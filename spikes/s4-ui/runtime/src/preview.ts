@@ -88,8 +88,8 @@ export function refusalParams(meta: EntityMeta | null, command: string | undefin
 
 export type PreviewState = 'idle' | 'pending' | 'ok' | 'refused';
 
-/** Debounced, latest-wins previews: `schedule` restarts the wait; only the answer to the most recent request is
- *  reported, so a slow early answer never overwrites a later one. `supersede` drops whatever is in flight (a submit
+/** Debounced, latest-wins previews: `schedule` restarts the wait; only the answer about the latest edit is
+ *  reported, so a slow early answer never overwrites a later one, nor stands for an edit still waiting to be sent. `supersede` drops whatever is in flight (a submit
  *  is about to answer instead). */
 export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>; onState: (s: PreviewState, out: WriteOutcome | null) => void; delay?: number }) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,6 +110,7 @@ export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>
     schedule(body: B) {
       if (disposed) return;
       clearTimeout(timer);
+      seq++; // an answer still in flight is about a value the user has since changed: drop it
       timer = setTimeout(() => void fire(body), opts.delay ?? PREVIEW_DEBOUNCE_MS);
     },
     supersede() {

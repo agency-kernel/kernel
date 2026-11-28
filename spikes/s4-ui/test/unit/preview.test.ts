@@ -132,6 +132,31 @@ test('previews are debounced and only the latest answer counts', async () => {
   }
 });
 
+test('an answer older than the latest edit is dropped, even while that edit still waits for its debounce', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const calls: { body: string; resolve: (o: WriteOutcome) => void }[] = [];
+    const states: [PreviewState, WriteOutcome | null][] = [];
+    const pv = createPreview<string>({ delay: 100, run: (body) => new Promise((resolve) => calls.push({ body, resolve })), onState: (s, o) => states.push([s, o]) });
+    pv.schedule('score');
+    mock.timers.tick(100);
+    assert.equal(calls.length, 1, 'the first edit is in flight');
+    pv.schedule('score+attitude'); // a second edit, its preview not sent yet
+    calls[0].resolve({ ok: true }); // the slow answer to the first edit lands now
+    await new Promise((r) => setImmediate(r));
+    assert.notDeepEqual(states.at(-1), ['ok', { ok: true }], 'an answer about a value the user has since changed is never shown as the form\'s state');
+    assert.equal(states.at(-1)?.[0], 'pending', 'the form still waits for the answer about what it now holds');
+    mock.timers.tick(100);
+    assert.deepEqual(calls.map((c) => c.body), ['score', 'score+attitude']);
+    calls[1].resolve({ ok: true });
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(states.at(-1), ['ok', { ok: true }]);
+    pv.dispose();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test('the records API previews with ?dry_run=true and reads the would-be record', async () => {
   const seen: { url: string; method: string; body: string }[] = [];
   const answers: [number, unknown][] = [

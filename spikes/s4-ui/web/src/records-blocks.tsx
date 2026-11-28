@@ -445,10 +445,17 @@ export const RecordsForm = ({ node, ctx }: NodeProps) => {
   const [submitted, setSubmitted] = useState(false);
   const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
   const [state, setState] = useState<PreviewState>('idle');
+  // The latest values and changed fields, kept in step with every edit as it happens. Handlers and effects read
+  // these, never a render's copy: on a loaded host an edit can land between a render and its effects (the record
+  // arriving, a Save click), and a render's copy would then miss it (finding: input lost under load).
+  const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: {}, touched: new Set(), labels: {} });
   useEffect(() => {
     if (src && loadedFor !== String(src.id)) {
       // What the user already changed wins over the record arriving after it.
-      setValues((cur) => ({ ...Object.fromEntries(Object.entries(src).filter(([k]) => k !== 'can')), ...Object.fromEntries([...touched].map((k) => [k, cur[k]])) }));
+      const cur = latest.current;
+      const merged = { ...Object.fromEntries(Object.entries(src).filter(([k]) => k !== 'can')), ...Object.fromEntries([...cur.touched].map((k) => [k, cur.values[k]])) };
+      cur.values = merged;
+      setValues(merged);
       setLoadedFor(String(src.id));
     }
   }, [src]);
@@ -477,14 +484,17 @@ export const RecordsForm = ({ node, ctx }: NodeProps) => {
   useEffect(() => () => preview.dispose(), [preview]);
   // Changes made before the record, its flags or the metadata arrived are previewed once they have.
   useEffect(() => {
-    if (enabled && meta && touched.size > 0) preview.schedule(bodyOf(values));
+    if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
   }, [enabled, meta, loadedFor]);
   const change = (n: string, v: any, extra: Record<string, any> = {}) => {
-    const next = { ...values, [n]: v };
-    setValues(next);
-    setLabels({ ...labels, ...extra });
-    setTouched(new Set([...touched, n]));
-    if (enabled && meta) preview.schedule(bodyOf(next));
+    const cur = latest.current;
+    cur.values = { ...cur.values, [n]: v };
+    cur.labels = { ...cur.labels, ...extra };
+    cur.touched = new Set([...cur.touched, n]);
+    setValues(cur.values);
+    setLabels(cur.labels);
+    setTouched(cur.touched);
+    if (enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
   const errors: Record<string, string> = {};
@@ -498,7 +508,7 @@ export const RecordsForm = ({ node, ctx }: NodeProps) => {
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
     setState('pending');
-    const r = await api(ctx).command(p.command, evalArgs(p.args, ctx.scope), bodyOf(values));
+    const r = await api(ctx).command(p.command, evalArgs(p.args, ctx.scope), bodyOf(latest.current.values));
     setOutcome(r);
     setState(r.ok ? 'ok' : 'refused');
     if (!r.ok) return;
