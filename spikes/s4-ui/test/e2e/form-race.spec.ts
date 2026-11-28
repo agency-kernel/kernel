@@ -1,7 +1,9 @@
-// A form keeps every edit the user made, whatever order the server's answers come back in. Reported on a loaded
-// host: two quick edits in a drawer, then Save, and the saved record missed one of them. The records API is
-// mocked here (page.route): the first dry-run preview answers 1.5 s late and the CPU is throttled, the order
-// a busy host produces. The saved (non-dry-run) write must carry both values.
+// A form keeps every edit the user made, whatever order the record and the server's answers come back in. Reported
+// on a loaded host: two quick edits in a drawer, then Save, and the saved record missed one of them. An edit made as
+// the record lands must survive it, and the record must survive the edit: the save carries both edits, the record's
+// stored values and its version. The records API is mocked (page.route): the record is held until the test lets it
+// land, the first dry-run preview answers 1.5 s late, and the CPU is throttled 20x, the order a busy host produces.
+// On the old form this is red on every run, one way or the other: the edit lost, or the record's values and version.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,8 +42,9 @@ function meta(entity: string) {
   };
 }
 
-const SECTION = { id: 's1', occurrence_id: 'o1', site_id: 'site-a', author_id: 'u1', role: 'provider', status: 'draft', summary: null, progress: null, homework: null, next_steps: null, due_at: '2026-11-29T18:00:00Z', submitted_at: null, validated_at: null, returned_reason: null, returned_at: null, version: 3, _can: { edit: true, hand_in: true } };
-const SCORE = { id: 'sc1', section_id: 's1', score: null, attitude: null, comment: null, version: 3, _can: { edit: true } };
+const SECTION = { id: 's1', occurrence_id: 'o1', site_id: 'site-a', author_id: 'u1', role: 'provider', status: 'draft', summary: null, progress: null, homework: 'Page 12', next_steps: null, due_at: '2026-11-29T18:00:00Z', submitted_at: null, validated_at: null, returned_reason: null, returned_at: null, version: 3, _can: { edit: true, hand_in: true } };
+const SECTION_2 = { ...SECTION, id: 's2', summary: 'Fractions review', homework: null, version: 7 };
+const SCORE = { id: 'sc1', section_id: 's1', score: null, attitude: null, comment: 'Reads well', version: 3, _can: { edit: true } };
 
 /** Mock the records API; returns the bodies of the real (non-dry-run) writes. */
 async function mockApi(page: Page) {
@@ -53,7 +56,7 @@ async function mockApi(page: Page) {
   await page.route('**/v1/**', async (route) => {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
-    const rows: Record<string, any[]> = { report_section: [SECTION], report_score: [SCORE] };
+    const rows: Record<string, any[]> = { report_section: [SECTION, SECTION_2], report_score: [SCORE] };
     if (route.request().method() !== 'GET') {
       const body = JSON.parse(route.request().postData() || '{}');
       const rec = (rows[entity] ?? []).find((r) => r.id === id) ?? {};
@@ -61,7 +64,7 @@ async function mockApi(page: Page) {
         if (previews++ === 0) await new Promise((r) => setTimeout(r, 1500)); // the first preview answers late
         return json(route, { record: { ...rec, ...body, version: 4 } });
       }
-      saved.push(body);
+      saved.push({ ...body, _id: id });
       return json(route, { ...rec, ...body, version: 4 });
     }
     if (kind === 'meta') return blueprints[entity] ? json(route, meta(entity)) : route.fulfill({ status: 404, body: '{}' });
@@ -119,7 +122,8 @@ test.describe('a form keeps every edit when the first preview answers late', () 
     await form.getByLabel('Progress').selectOption({ label: 'On track' });
     await form.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => saved.length, { timeout: 30_000 }).toBe(1);
-    expect(saved[0]).toMatchObject({ summary: 'Reading aloud', progress: 'on_track' });
+    // both edits, and the record they were made on: its stored values and the version the write is checked against
+    expect(saved[0]).toMatchObject({ summary: 'Reading aloud', progress: 'on_track', homework: 'Page 12', version: 3 });
   });
 
   test('score dialog: score picked as the record lands, then attitude, saved once the preview is ok', async ({ page }) => {
@@ -134,6 +138,24 @@ test.describe('a form keeps every edit when the first preview answers late', () 
     await expect(page.locator('form[data-node=score_form]')).toHaveAttribute('data-preview', 'ok', { timeout: 30_000 });
     await form.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => saved.length, { timeout: 30_000 }).toBe(1);
-    expect(saved[0]).toMatchObject({ score: 'secure', attitude: 'engaged' });
+    expect(saved[0]).toMatchObject({ score: 'secure', attitude: 'engaged', comment: 'Reads well', version: 3 });
   });
+});
+
+test('a form switched to another record without closing starts from that record', async ({ page }) => {
+  const { saved, release } = await mockApi(page);
+  release();
+  await open(page, '&write=s1');
+  const form = page.getByRole('dialog', { name: 'Write the report' });
+  await expect(form.getByLabel('Homework')).toHaveValue('Page 12');
+  await form.getByLabel('Summary').fill('Reading aloud');
+  await form.getByLabel('Progress').selectOption({ label: 'On track' });
+  // the same drawer, now on the second record (a link, back/forward, or an edited address)
+  await page.evaluate(() => (location.hash = '#/page.report?id=s1&write=s2'));
+  await expect(form.getByLabel('Summary')).toHaveValue('Fractions review');
+  await expect(form.getByLabel('Progress')).toHaveValue('');
+  await form.getByLabel('Next steps').fill('Word problems');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved.length, { timeout: 30_000 }).toBe(1);
+  expect(saved[0]).toEqual({ _id: 's2', summary: 'Fractions review', progress: null, homework: null, next_steps: 'Word problems', version: 7 });
 });
