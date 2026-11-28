@@ -1,0 +1,10 @@
+# Compile-time answers per role ("can this role run X on some learner"). Which learners: the kernel decides.
+roles:
+  manager:
+    queries: [q.learners.list, q.learner.one, q.learners.active, q.learners.archived, q.learners.remote, q.cohorts.list, q.org_units.list]
+    commands: [learner.create, learner.update, learner.archive, learner.assign_group]
+    attributes: { capabilities: [] }
+  coordinator:
+    queries: [q.learners.list, q.learner.one, q.learners.active, q.learners.archived, q.learners.remote, q.cohorts.list, q.org_units.list]
+    commands: [learner.update, learner.archive, learner.assign_group]
+    attributes: { capabilities: [] }

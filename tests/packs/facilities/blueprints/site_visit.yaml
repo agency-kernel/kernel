@@ -1,0 +1,14 @@
+# A planned visit to a site. Pure configuration.
+format: blueprint/1
+entity: site_visit
+table: site_visits
+label: entity.site_visit
+generic_api: true
+display: "{title}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: title, type: text, label: field.site_visit.title, rules: { min_len: 2, max_len: 80 } }
+list:
+  search: [title]
+  sort: [title]
+  default_sort: title

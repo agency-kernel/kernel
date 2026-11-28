@@ -1,0 +1,108 @@
+# Route registry (guard GA4: no route without a declared action). Every route the server mounts is listed here
+# with the kernel action it needs on an entity type of the pack (`action` + `entity`), or the blueprint command it
+# runs (`command` + `entity`), or for the test API the declared config key whose roles it requires (`guard`).
+# `crates/fitness/tests/routes.rs` fails when a mounted route is missing here, an entry is mounted nowhere, or an
+# action, entity, command or key is not declared. `kind` drives the generated same-tenant scope probes (GA3,
+# `crates/server/tests/slice1.rs::same_tenant_scope_probes`): `list` routes return `items`; routes with `{id}` take
+# the id of a record of `entity` (or of `id_of`), with `probe_body` for writes. A route whose `entity` and
+# `command` are the path placeholders `{entity}` and `{command}` runs any declared command (see below).
+# `preview: true` marks a write whose handler honours `?dry_run=true` (runs the write's unit of work and rolls it
+# back): the edge counts such a request as a preview, and every other write as a write (ADR 026,
+# `crates/server/tests/edge.rs` checks every non-GET route against this flag).
+format: routes/1
+routes:
+  - { method: GET, path: "/v1/occurrences", action: view, entity: occurrence, kind: list }
+  - { method: POST, path: "/v1/occurrences", action: create, entity: occurrence, kind: create }
+  - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
+  - { method: POST, path: "/v1/occurrences/{id}/edit", action: edit, entity: occurrence, kind: write, probe_body: { scope: this, title: probe } }
+  - { method: GET, path: "/v1/occurrences/{id}/report", action: view, entity: report, id_of: occurrence, kind: detail }
+  - { method: GET, path: "/v1/series", action: view, entity: series, kind: list }
+  - { method: POST, path: "/v1/series", action: create, entity: series, kind: create }
+  - { method: GET, path: "/v1/series/{id}", action: view, entity: series, kind: detail }
+  - { method: POST, path: "/v1/series/{id}/extend", action: edit, entity: series, kind: write, probe_body: { until_on: "2027-06-30" } }
+  - { method: GET, path: "/v1/periods", action: view, entity: period, kind: list }
+  - { method: POST, path: "/v1/periods", action: create, entity: period, kind: create }
+  - { method: POST, path: "/v1/reports/{id}/sign", command: sign, entity: report, kind: command, probe_body: {} }
+  # Matching module (ADR 022, crate mod-matching). Saving proposals is the caller's create, through this route only
+  # (the proposal blueprint's create is module-only, refused on the generic records edge); an accept runs the
+  # module-only `agree` (with the pair it creates and the capacity it takes); a group draft reads candidates only
+  # (the caller's view of availability and capacity) and its confirm creates accepted proposals.
+  - { method: POST, path: "/v1/matching/proposals", action: create, entity: proposal, kind: create }
+  - { method: POST, path: "/v1/matching/proposals/{id}/accept", command: agree, entity: proposal, kind: command, probe_body: { matcher: pairing } }
+  - { method: POST, path: "/v1/matching/group-drafts", action: view, entity: capacity, kind: create }
+  - { method: POST, path: "/v1/matching/group-drafts/confirm", action: create, entity: proposal, kind: create }
+  # Reporting module (planning step 13, crate mod-reports). Opening a report's sections needs the caller to see the
+  # report; the rows are then written by the flow principal from the roster and config (no caller value). The
+  # daily site staff report lists the sections the caller may see, per site.
+  - { method: POST, path: "/v1/reports/{id}/sections", action: view, entity: report_section, id_of: report, kind: write, probe_body: {} }
+  - { method: GET, path: "/v1/report-digest", action: view, entity: report_section, kind: list }
+  # The generic command route (step 3a): runs whichever blueprint command the path names, on that blueprint's
+  # table; the kernel refuses an unknown entity or command. `probe_bodies` gives, for every declared command
+  # (`entity.command`, all of them: the fitness test fails on a missing or unknown one), a body whose inputs are
+  # valid, so the scope probes reach the record check (malformed inputs are refused first, rule R2).
+  - method: POST
+    path: "/v1/commands/{entity}/{id}/{command}"
+    command: "{command}"
+    entity: "{entity}"
+    kind: command
+    preview: true
+    probe_bodies:
+      availability.archive: {}
+      capacity.archive: {}
+      capacity.reactivate: {}
+      capacity.set_places: { inputs: { slots: 3 } }
+      classroom.archive: {}
+      classroom.reactivate: {}
+      engagement.change_referent: { inputs: { referent_id: "00000000-0000-0000-0000-000000000001", end_kind: reassigned } }
+      engagement.end_pair: { inputs: { end_kind: completed } }
+      engagement.pause: {}
+      engagement.resume: {}
+      learner.archive: {}
+      learner.assign_group: {}
+      learner.reactivate: {}
+      occurrence.cancel: { inputs: { reason: site_closed } }
+      occurrence.move: { inputs: { starts_at: "2100-01-04T16:00:00Z", ends_at: "2100-01-04T17:00:00Z", reason: schedule_change } }
+      proposal.decline: {}
+      report.sign: {}
+      report_section.reopen: { inputs: { detail: probe } }
+      report_section.send_back: { inputs: { reason: incomplete } }
+      report_section.hand_in: {}
+      report_section.approve: {}
+      service_type.archive: {}
+      service_type.reactivate: {}
+# Generic records edge (blueprints with `generic_api: true`): the entity comes from the path; each request is
+# checked with the declared action on that entity (or the named blueprint command) by the kernel.
+generic_api:
+  - { method: GET, path: "/v1/meta/{entity}", action: view, entity: "{entity}" }
+  - { method: GET, path: "/v1/records/{entity}", action: view, entity: "{entity}" }
+  - { method: POST, path: "/v1/records/{entity}", action: create, entity: "{entity}", preview: true }
+  - { method: GET, path: "/v1/records/{entity}/count", action: view, entity: "{entity}" }
+  - { method: GET, path: "/v1/records/{entity}/export.csv", action: view, entity: "{entity}" }
+  - { method: GET, path: "/v1/records/{entity}/{id}", action: view, entity: "{entity}" }
+  - { method: PATCH, path: "/v1/records/{entity}/{id}", action: edit, entity: "{entity}", preview: true }
+  - { method: POST, path: "/v1/records/{entity}/{id}/{command}", command: "{command}", entity: "{entity}", preview: true }
+  # History of one record (its trail: action, actor, state change, inputs): the caller must see the record.
+  - { method: GET, path: "/v1/history/{entity}/{id}", action: view, entity: "{entity}" }
+  # Saved views of an entity's list: the caller must see the entity's records; sharing needs an admin role.
+  - { method: GET, path: "/v1/views/{entity}", action: view, entity: "{entity}" }
+  - { method: POST, path: "/v1/views/{entity}", action: view, entity: "{entity}" }
+  - { method: PATCH, path: "/v1/views/{entity}/{id}", action: view, entity: "{entity}" }
+  - { method: DELETE, path: "/v1/views/{entity}/{id}", action: view, entity: "{entity}" }
+  # Bulk commands (planning step 6, crates/server/src/bulk.rs): the bulk form of the generic command route, for any
+  # blueprint's declared command (entity or table name in the path; module-only commands refused). Each item runs
+  # as the single command would, judged by the kernel when the job runs. A job's status is answered only to the
+  # caller who sent it, while they may view the entity.
+  - { method: POST, path: "/v1/bulk/{entity}/{command}", command: "{command}", entity: "{entity}" }
+  - { method: GET, path: "/v1/bulk/{entity}/jobs/{id}", action: view, entity: "{entity}" }
+# Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate
+# (`crates/server/src/health.rs`). Only `kind: health` entries go here, and they answer no tenant data.
+health:
+  - { method: GET, path: "/livez", kind: health }
+  - { method: GET, path: "/readyz", kind: health }
+test_api:
+  - { method: POST, path: "/test/clock", guard: test_api.roles }
+  - { method: POST, path: "/test/timers/run", guard: test_api.roles }
+  - { method: GET, path: "/test/messages", guard: test_api.roles }
+  - { method: POST, path: "/test/tokens", guard: test_api.roles }
+  - { method: POST, path: "/test/scenarios/{name}", guard: test_api.roles }
+  - { method: POST, path: "/test/webhooks/joined", guard: test_api.roles }

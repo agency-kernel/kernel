@@ -1,0 +1,771 @@
+//! Planning step 10 (commands as config) over HTTP on a real database: the cancel's messages and its effect on
+//! reports (T5a), and the provider move (T6): who may move, its declared inputs and guards, its messages, its
+//! timers and its replay key. Every refusal is asserted after the positive case on the same data (GQ1).
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use chrono::{DateTime, Utc};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{
+    ActorId, Cause, Clock, PortError, Record, Records, RequestCtx, TenantId, Uuid, Value,
+};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    tenant: TenantId,
+    site: Uuid,
+    admin: String,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+        .await;
+    db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
+        .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let m = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let admin = s.auth.issue(tenant, ActorId(admin), 3600).unwrap();
+    Some(W {
+        db,
+        s,
+        tenant,
+        site,
+        admin,
+    })
+}
+
+fn at(s: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+}
+
+fn uuid(j: &J) -> Uuid {
+    Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
+}
+
+impl W {
+    async fn call(
+        &self,
+        path: &str,
+        tok: &str,
+        key: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        self.req(
+            if body.is_some() { "POST" } else { "GET" },
+            path,
+            tok,
+            key,
+            body,
+        )
+        .await
+    }
+
+    async fn req(
+        &self,
+        method: &str,
+        path: &str,
+        tok: &str,
+        key: Option<&str>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"));
+        if let Some(k) = key {
+            b = b.header("idempotency-key", k);
+        }
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn ok(&self, method: &str, path: &str, body: Option<J>) -> J {
+        let (st, j) = self
+            .req(method, path, &self.admin.clone(), None, body)
+            .await;
+        assert!(st.is_success(), "{method} {path}: {st} {j}");
+        j
+    }
+
+    async fn clock(&self, t: DateTime<Utc>) {
+        self.ok("POST", "/test/clock", Some(json!({ "set": t })))
+            .await;
+    }
+
+    async fn run_timers(&self) {
+        let j = self.ok("POST", "/test/timers/run", None).await;
+        assert_eq!(
+            (&j["jobs"]["dead"], &j["jobs"]["retried"]),
+            (&json!(0), &json!(0)),
+            "job failures: {j}"
+        );
+    }
+
+    /// (recipient, channel) of every captured message with this template, sorted.
+    async fn sent(&self, template: &str) -> Vec<(String, String)> {
+        let j = self.ok("GET", "/test/messages", None).await;
+        let mut v: Vec<(String, String)> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["template"] == template)
+            .map(|m| {
+                (
+                    m["to"].as_str().unwrap_or_default().to_string(),
+                    m["channel"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    async fn scenario(&self, name: &str) -> J {
+        self.ok(
+            "POST",
+            &format!("/test/scenarios/{name}"),
+            Some(json!({ "site": self.site })),
+        )
+        .await
+    }
+
+    /// (tutor id, tutor token)
+    async fn tutor(&self) -> (Uuid, String) {
+        let j = self.scenario("provider_ready").await;
+        (uuid(&j["tutor"]), j["token"].as_str().unwrap().to_string())
+    }
+
+    /// (parent id, child id, parent token)
+    async fn family(&self) -> (Uuid, Uuid, String) {
+        let j = self.scenario("family_with_child").await;
+        // The child has no phone of their own: the family SMS goes to the parent (fallback `guardian`).
+        self.db
+            .add_contact_point(
+                self.tenant,
+                kernel::testkit::ContactPoint::verified(
+                    uuid(&j["parent"]),
+                    "sms",
+                    "+15550101",
+                    &["session_updates"],
+                ),
+            )
+            .await;
+        (
+            uuid(&j["parent"]),
+            uuid(&j["child"]),
+            j["token"].as_str().unwrap().to_string(),
+        )
+    }
+
+    async fn occurrence(&self, tutor: Uuid, child: Uuid, start: &str, end: &str) -> Uuid {
+        let o = self
+            .ok(
+                "POST",
+                "/v1/occurrences",
+                Some(
+                    json!({ "site_id": self.site, "provider_id": tutor, "beneficiary_id": child,
+                             "title": "Maths", "starts_at": start, "ends_at": end }),
+                ),
+            )
+            .await;
+        uuid(&o["id"])
+    }
+
+    async fn get(&self, id: Uuid) -> J {
+        self.ok("GET", &format!("/v1/occurrences/{id}"), None).await
+    }
+
+    /// Trail actions of a record, in order.
+    async fn actions(&self, id: Uuid) -> Vec<String> {
+        self.db
+            .trail(self.tenant, id)
+            .await
+            .into_iter()
+            .map(|t| t.0)
+            .collect()
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+fn mv(start: &str, end: &str, reason: &str) -> J {
+    json!({ "inputs": { "starts_at": start, "ends_at": end, "reason": reason } })
+}
+
+const CANCELLED: &str = "message.occurrence.cancelled";
+const MOVED: &str = "message.occurrence.moved";
+
+/// T5a, messages: the first cancel tells the pupil (in the app), the family (SMS) and the tutor once each; a
+/// second cancel is refused and tells nobody.
+#[tokio::test]
+async fn t5a_cancel_tells_each_party_once() {
+    let Some(w) = world().await else {
+        return;
+    };
+    // The tutor cancels: the family is told of a provider's cancel only (F18, `event_actor.rs`).
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (parent, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let cancel = format!("/v1/commands/occurrences/{id}/cancel");
+    let body = json!({ "inputs": { "reason": "provider_unavailable" } });
+    w.run_timers().await;
+    assert_eq!(w.sent(CANCELLED).await, vec![], "nothing before the cancel");
+    let (st, j) = w.call(&cancel, &tutor_tok, None, Some(body.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.run_timers().await;
+    let first = w.sent(CANCELLED).await;
+    let mut want = vec![
+        (child.to_string(), "in_app".to_string()),
+        (tutor.to_string(), "in_app".to_string()),
+        (parent.to_string(), "sms".to_string()),
+    ];
+    want.sort();
+    assert_eq!(first, want, "one message per recipient and channel");
+    // A second cancel is refused and plans nothing.
+    let (st, j) = w.call(&cancel, &tutor_tok, None, Some(body.clone())).await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (409, json!("lifecycle.transition_not_allowed"))
+    );
+    w.run_timers().await;
+    assert_eq!(
+        w.sent(CANCELLED).await,
+        first,
+        "the refused cancel sent nothing"
+    );
+    assert_eq!(w.sent(MOVED).await, vec![], "a cancel is not a move");
+
+    w.done().await;
+}
+
+/// T5a, reports: a session with a draft report can still be cancelled (dropping the draft is the step 8
+/// cascade); then its report is frozen with `occurrence.cancelled`, while the report of a live session is not.
+#[tokio::test]
+async fn t5a_a_cancelled_sessions_report_is_frozen() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, _) = w.tutor().await;
+    let (_, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let live = w
+        .occurrence(tutor, child, "2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z")
+        .await;
+    let sys = RequestCtx::system(w.tenant, Cause::Timer);
+    let draft = |occ: Uuid| {
+        Record::from([
+            ("occurrence_id".to_string(), Value::Uuid(occ)),
+            ("site_id".to_string(), Value::Uuid(w.site)),
+            ("author_id".to_string(), Value::Uuid(tutor)),
+            ("beneficiary_id".to_string(), Value::Uuid(child)),
+        ])
+    };
+    let mut reports = vec![];
+    for occ in [id, live] {
+        let r =
+            w.s.kernel
+                .create(&sys, "reports", draft(occ))
+                .await
+                .unwrap();
+        let Some(Value::Uuid(rid)) = r.get("id") else {
+            panic!("{r:?}")
+        };
+        reports.push(kernel_api::RecordId(*rid));
+    }
+    let (st, j) = w
+        .call(
+            &format!("/v1/commands/occurrences/{id}/cancel"),
+            &w.admin.clone(),
+            None,
+            Some(json!({ "inputs": { "reason": "site_closed" } })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a session with a draft report is cancelled: {j}"
+    );
+    let author = RequestCtx::user(w.tenant, ActorId(tutor));
+    let sign = |r| {
+        w.s.kernel
+            .command(&author, "reports", r, "sign", Record::new(), Record::new())
+    };
+    sign(reports[1])
+        .await
+        .expect("the live session's report is signed");
+    match sign(reports[0]).await {
+        Err(PortError::Refused(r)) => assert_eq!(r.code, "occurrence.cancelled", "{r:?}"),
+        other => panic!("a report of a cancelled session was signed: {other:?}"),
+    }
+    w.done().await;
+}
+
+/// T6: the provider move. The session's provider (and staff) may move it, nobody else; a reason is required (a
+/// detail for "other"); it moves this one session only; it must not have started, must go to the future and to
+/// another slot; the end stays after the start. A valid move writes one trail entry, leaves the series' rule,
+/// tells each party once and plans the session's timers at the new time.
+#[tokio::test]
+async fn t6_provider_move_inputs_guards_access_messages_and_timers() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (_, other_tok) = w.tutor().await;
+    let (parent, child, parent_tok) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let path = format!("/v1/commands/occurrences/{id}/move");
+    let good = mv(
+        "2026-12-07T16:00:00Z",
+        "2026-12-07T17:00:00Z",
+        "schedule_change",
+    );
+
+    // Malformed inputs (422) are refused before the record is read.
+    let detail = json!({ "inputs": { "starts_at": "2026-12-07T16:00:00Z", "ends_at": "2026-12-07T17:00:00Z",
+                                    "reason": "other" } });
+    let scope = json!({ "inputs": { "starts_at": "2026-12-07T16:00:00Z", "ends_at": "2026-12-07T17:00:00Z",
+                                   "reason": "schedule_change", "scope": "following" } });
+    for (body, code, input) in [
+        (
+            json!({ "inputs": { "starts_at": "2026-12-07T16:00:00Z", "ends_at": "2026-12-07T17:00:00Z" } }),
+            "command.input_required",
+            Some("reason"),
+        ),
+        (detail, "command.input_required", Some("detail")),
+        (
+            json!({ "inputs": { "reason": "schedule_change" } }),
+            "command.input_required",
+            Some("starts_at"),
+        ),
+        (scope, "command.input_unknown", Some("scope")),
+        (
+            mv("2026-12-07T16:00:00Z", "2026-12-07T17:00:00Z", "rain"),
+            "field.not_an_option",
+            None,
+        ),
+        (
+            mv("tomorrow", "2026-12-07T17:00:00Z", "schedule_change"),
+            "field.wrong_type",
+            None,
+        ),
+    ] {
+        let (st, j) = w.call(&path, &tutor_tok, None, Some(body.clone())).await;
+        assert_eq!(
+            (st.as_u16(), j["code"].as_str()),
+            (422, Some(code)),
+            "{body}: {j}"
+        );
+        if let Some(i) = input {
+            assert_eq!(j["params"]["input"], i, "{j}");
+        }
+    }
+    // Guards and the record rule (409 / 422), each on the same session that the good move then moves.
+    for (body, st, code) in [
+        (
+            mv(
+                "2026-11-30T16:00:00Z",
+                "2026-11-30T17:00:00Z",
+                "schedule_change",
+            ),
+            409,
+            "occurrence.move_to_past",
+        ),
+        (
+            mv(
+                "2026-12-08T16:00:00Z",
+                "2026-12-08T17:00:00Z",
+                "schedule_change",
+            ),
+            409,
+            "occurrence.same_slot",
+        ),
+        (
+            mv(
+                "2026-12-07T17:00:00Z",
+                "2026-12-07T16:00:00Z",
+                "schedule_change",
+            ),
+            422,
+            "occurrence.ends_before_start",
+        ),
+    ] {
+        let (s, j) = w.call(&path, &tutor_tok, None, Some(body.clone())).await;
+        assert_eq!(
+            (s.as_u16(), j["code"].as_str()),
+            (st, Some(code)),
+            "{body}: {j}"
+        );
+    }
+    // A session whose start has passed is not moved, even while its state still lags the clock (no timer has run).
+    let soon = w
+        .occurrence(tutor, child, "2026-12-01T09:30:00Z", "2026-12-01T10:30:00Z")
+        .await;
+    let (st, j) = w
+        .call(
+            &format!("/v1/commands/occurrences/{soon}/move"),
+            &tutor_tok,
+            None,
+            Some(good.clone()),
+        )
+        .await;
+    assert_eq!(
+        (
+            st.as_u16(),
+            j["code"].clone(),
+            w.get(soon).await["status"].clone()
+        ),
+        (409, json!("occurrence.already_started"), json!("planned")),
+        "a started session: {j}"
+    );
+    // Who: another tutor does not see the session (404); the parent sees it but may not move it (403).
+    let (st, _) = w.call(&path, &other_tok, None, Some(good.clone())).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = w.call(&path, &parent_tok, None, Some(good.clone())).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert_eq!(
+        w.get(id).await["starts_at"],
+        "2026-12-08T16:00:00Z",
+        "nothing moved yet"
+    );
+    w.run_timers().await;
+    assert_eq!(w.sent(MOVED).await, vec![], "no message for a refused move");
+
+    // The provider moves it a day earlier.
+    let (st, j) = w.call(&path, &tutor_tok, None, Some(good.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (
+            j["record"]["status"].clone(),
+            j["record"]["overridden"].clone(),
+            j["replayed"].clone()
+        ),
+        (json!("planned"), json!(true), json!(false))
+    );
+    let o = w.get(id).await;
+    assert_eq!(
+        (o["starts_at"].clone(), o["ends_at"].clone()),
+        (json!("2026-12-07T16:00:00Z"), json!("2026-12-07T17:00:00Z"))
+    );
+    assert_eq!(
+        w.actions(id).await.iter().filter(|a| *a == "move").count(),
+        1
+    );
+    w.run_timers().await;
+    let sent = w.sent(MOVED).await;
+    assert_eq!(sent.len(), 3, "pupil, family, tutor: {sent:?}");
+    assert!(
+        sent.contains(&(child.to_string(), "in_app".into())),
+        "{sent:?}"
+    );
+    assert!(
+        sent.contains(&(tutor.to_string(), "in_app".into())),
+        "{sent:?}"
+    );
+    assert!(
+        sent.contains(&(parent.to_string(), "sms".into())),
+        "{sent:?}"
+    );
+    let pairs: std::collections::BTreeSet<_> = sent.iter().collect();
+    assert_eq!(
+        pairs.len(),
+        sent.len(),
+        "one message per recipient and channel"
+    );
+
+    // Timers follow the move: the day before the old slot, the session starts (derived status).
+    w.clock(at("2026-12-07T16:01:00Z")).await;
+    w.run_timers().await;
+    assert_eq!(
+        w.get(id).await["status"],
+        "in_progress",
+        "the move's new start was planned"
+    );
+    // A session that has started is not moved any more.
+    let (st, j) = w
+        .call(
+            &path,
+            &tutor_tok,
+            None,
+            Some(mv(
+                "2026-12-10T16:00:00Z",
+                "2026-12-10T17:00:00Z",
+                "schedule_change",
+            )),
+        )
+        .await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (409, json!("lifecycle.transition_not_allowed")),
+        "{j}"
+    );
+    w.done().await;
+}
+
+/// T6, replay: the same move with the same `Idempotency-Key` within the window answers the first result and
+/// writes and sends nothing; the key with another body is refused; another caller's key is theirs; after the
+/// window the key runs the command again (here refused: the session is already at that slot).
+#[tokio::test]
+async fn t6_move_replay_key_answers_the_first_result_once() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (_, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let path = format!("/v1/commands/occurrences/{id}/move");
+    let good = mv(
+        "2026-12-09T16:00:00Z",
+        "2026-12-09T17:00:00Z",
+        "schedule_change",
+    );
+    let (st, first) = w
+        .call(&path, &tutor_tok, Some("move-1"), Some(good.clone()))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{first}");
+    assert_eq!(first["replayed"], false);
+    w.run_timers().await;
+    let sent = w.sent(MOVED).await;
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    // Replayed: the first record, nothing new.
+    let (st, again) = w
+        .call(&path, &tutor_tok, Some("move-1"), Some(good.clone()))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a replay answers the first result: {again}"
+    );
+    assert_eq!(
+        (again["replayed"].clone(), again["record"].clone()),
+        (json!(true), first["record"].clone()),
+        "a replay answers the first result: {again}"
+    );
+    w.run_timers().await;
+    assert_eq!(w.sent(MOVED).await, sent, "a replay sends nothing");
+    assert_eq!(
+        w.actions(id).await.iter().filter(|a| *a == "move").count(),
+        1,
+        "a replay writes nothing"
+    );
+    assert_eq!(w.get(id).await["starts_at"], first["record"]["starts_at"]);
+    // Without the key the same body is a new command: the session is already there.
+    let (st, j) = w.call(&path, &tutor_tok, None, Some(good.clone())).await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (409, json!("occurrence.same_slot"))
+    );
+    // The same key for another body is refused.
+    let other = mv(
+        "2026-12-10T16:00:00Z",
+        "2026-12-10T17:00:00Z",
+        "schedule_change",
+    );
+    let (st, j) = w
+        .call(&path, &tutor_tok, Some("move-1"), Some(other.clone()))
+        .await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (422, json!("command.replay_mismatch"))
+    );
+    // Keys are per caller: the coordinator's "move-1" is a new key, and runs.
+    let (st, j) = w
+        .call(&path, &w.admin.clone(), Some("move-1"), Some(other.clone()))
+        .await;
+    assert_eq!(
+        (st, j["replayed"].clone()),
+        (StatusCode::OK, json!(false)),
+        "keys are per caller: {j}"
+    );
+    // A key longer than the declared bound (200 by default) is refused.
+    let long = "k".repeat(201);
+    let (st, j) = w
+        .call(&path, &tutor_tok, Some(&long), Some(good.clone()))
+        .await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (422, json!("command.replay_key_invalid"))
+    );
+    // After the window (declared, 1440 minutes by default) the tutor's key runs again.
+    w.clock(at("2026-12-02T10:01:00Z")).await;
+    let back = mv(
+        "2026-12-10T16:00:00Z",
+        "2026-12-10T17:00:00Z",
+        "schedule_change",
+    );
+    let (st, j) = w.call(&path, &tutor_tok, Some("move-1"), Some(back)).await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (409, json!("occurrence.same_slot")),
+        "after the window the key runs again: {j}"
+    );
+    // A refused command keeps no key: the first body under a fresh key, refused, then valid, runs once.
+    let (st, j) = w
+        .call(
+            &path,
+            &tutor_tok,
+            Some("move-2"),
+            Some(mv("2026-12-01T09:00:00Z", "2026-12-01T09:30:00Z", "other")),
+        )
+        .await;
+    assert_eq!(
+        (st.as_u16(), j["code"].clone()),
+        (422, json!("command.input_required"))
+    );
+    let (st, j) = w
+        .call(&path, &tutor_tok, Some("move-2"), Some(good.clone()))
+        .await;
+    assert_eq!(
+        (st, j["replayed"].clone()),
+        (StatusCode::OK, json!(false)),
+        "a refused command keeps no key: {j}"
+    );
+    w.done().await;
+}
+
+/// T6, replay under a race: two requests with one key at the same time move the session once; both answer the
+/// same record, one of them as a replay, and the parties are told once.
+#[tokio::test]
+async fn t6_two_racing_requests_with_one_key_move_once() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (_, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let path = format!("/v1/commands/occurrences/{id}/move");
+    let good = mv(
+        "2026-12-09T16:00:00Z",
+        "2026-12-09T17:00:00Z",
+        "schedule_change",
+    );
+    let (a, b) = tokio::join!(
+        w.call(&path, &tutor_tok, Some("race"), Some(good.clone())),
+        w.call(&path, &tutor_tok, Some("race"), Some(good.clone())),
+    );
+    assert_eq!(
+        (a.0, b.0),
+        (StatusCode::OK, StatusCode::OK),
+        "{} {}",
+        a.1,
+        b.1
+    );
+    assert_eq!(a.1["record"], b.1["record"]);
+    let replays = [&a.1, &b.1]
+        .iter()
+        .filter(|j| j["replayed"] == true)
+        .count();
+    assert_eq!(replays, 1, "{} {}", a.1, b.1);
+    assert_eq!(
+        w.actions(id).await.iter().filter(|x| *x == "move").count(),
+        1
+    );
+    w.run_timers().await;
+    assert_eq!(w.sent(MOVED).await.len(), 3);
+    w.done().await;
+}
+
+/// Review F2 (C33): a replay answers only a caller who still sees the record. The tutor moves with a key, the
+/// session is then given to another tutor (out of the first one's view): the replay with the same key is 404,
+/// never the stored record; the new tutor's own key works as usual.
+#[tokio::test]
+async fn t6_a_replay_is_answered_only_under_the_callers_view() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (other, _) = w.tutor().await;
+    let (_, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let path = format!("/v1/commands/occurrences/{id}/move");
+    let good = mv(
+        "2026-12-09T16:00:00Z",
+        "2026-12-09T17:00:00Z",
+        "schedule_change",
+    );
+    let (st, j) = w
+        .call(&path, &tutor_tok, Some("k1"), Some(good.clone()))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Still theirs: the replay answers.
+    let (st, j) = w
+        .call(&path, &tutor_tok, Some("k1"), Some(good.clone()))
+        .await;
+    assert_eq!(
+        (st, j["replayed"].clone()),
+        (StatusCode::OK, json!(true)),
+        "{j}"
+    );
+    // The session goes to another tutor (seeded as the database owner: no route reassigns a provider yet).
+    w.db.exec(&format!(
+        "UPDATE occurrences SET provider_id = '{other}' WHERE tenant_id = '{}' AND id = '{id}'",
+        w.tenant.0
+    ))
+    .await;
+    let (st, j) = w
+        .call(&path, &tutor_tok, Some("k1"), Some(good.clone()))
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::NOT_FOUND, json!("record.not_found")),
+        "a replay of a record out of view: {j}"
+    );
+    w.done().await;
+}

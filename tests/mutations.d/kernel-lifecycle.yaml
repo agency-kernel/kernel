@@ -1,0 +1,94 @@
+# Mutation checks of area `kernel-lifecycle` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Command inputs, guards and locks (planning step 3a, findings S22, C12, S12, C9).
+  - id: command-fields-subject
+    rule: S12
+    file: crates/kernel/src/lifecycle.rs
+    search: "        bad.extend(subjects_fixed(t, &fields));\n        bad.extend(variants_fixed(t, &fields));"
+    replace: "        bad.extend(variants_fixed(t, &fields));"
+    run: cargo test -p kernel --all-features --lib tests::commands::command_fields_cannot_rewrite_a_subject
+    fails_with: "field\\.immutable"
+    needs: [db]
+
+  - id: set-values-ref-check
+    rule: S12
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.check_refs(s, ctx, t, &fields).await?;\n        fields.insert(lc.field.clone(), Value::Text(cmd.to.clone()));"
+    replace: "        fields.insert(lc.field.clone(), Value::Text(cmd.to.clone()));"
+    run: cargo test -p kernel --all-features --lib tests::commands::set_values_pass_the_reference_check
+    fails_with: "expected field.ref_not_found"
+    needs: [db]
+
+  # Gap 4 review F1: the module check at every kernel entry point (one test calls them all).
+  - id: module-wall-command
+    rule: C73
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        let cmd = t.commands.get(name)"
+    replace: "        let cmd = t.commands.get(name)"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  # Record rules and optimistic concurrency (planning steps 3b, 3c; lessons gc-*).
+  - id: version-required-on-command-fields
+    rule: gc-4
+    file: crates/kernel/src/lifecycle.rs
+    search: "        if typed && !fields.is_empty() {\n            keep(&mut bad, integrity::version_required(t, expected))?;\n        }"
+    replace: "        let _ = typed;"
+    run: cargo test -p server --all-features --test records versions_refuse_stale_and_blind_updates
+    fails_with: 'Some\("record\.version_required"\)'
+    needs: [db]
+
+  # Planning pack (docs/planning-module.md step 1): the scope probes of crates/server/tests/planning.rs.
+  - id: input-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/lifecycle.rs
+    search: "        bad.extend(input_bad);"
+    replace: "        bad.extend(input_bad.into_iter().take(1));"
+    run: cargo test -p kernel --all-features --lib tests::refusals::every_field_and_input_refusal_is_answered_at_once
+    fails_with: "a command answered fewer than its three refusals"
+    needs: [db]
+
+  # Lifecycle variants (ADR 018, planning step 9): the fields that chose a record's variant are fixed at creation,
+  # and every write runs the record's own variant.
+  - id: variant-lifecycle-chosen
+    rule: lv-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "        Ok(Some((&v.lifecycle, Some(v))))"
+    replace: "        Ok(Some((base, Some(v))))"
+    run: cargo test -p kernel --all-features --lib tests::variants::each_record_runs_its_variants_lifecycle
+    fails_with: "a tutorial's transition"
+    needs: [db]
+
+  # Commands as config (docs/planning-module.md step 10): the move's replay key, the command trigger, timers after a
+  # generic command, the move's guards and the cancelled session's report lock (lessons cmd-1 to cmd-6).
+  - id: command-run-event
+    rule: cmd-2
+    file: crates/kernel/src/lifecycle.rs
+    search: '            command: Some(name.to_string()),'
+    replace: '            command: None,'
+    run: cargo test -p server --all-features --test commands t6_provider_move_inputs_guards_access_messages_and_timers
+    fails_with: "pupil, family, tutor"
+    needs: [db]
+
+  # Review round 2 of feat/conflict-rules-every-writer (F5).
+  - id: variant-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/lifecycle.rs
+    search: "    hit.into_iter()\n        .map(|f| Reason::new(\"field.immutable\").with(\"field\", f))"
+    replace: "    hit.into_iter()\n        .take(1)\n        .map(|f| Reason::new(\"field.immutable\").with(\"field\", f))"
+    run: cargo test -p kernel --all-features --lib tests::variants::variant_fields_are_fixed_at_creation
+    fails_with: "an update answered fewer than its two variant-field refusals"
+    needs: [db]
+
+  # feat/reports (planning step 13): a relation read with the kernel's rights is a core access protection (AGENTS:
+  # tier-1 entries stay); the module's feature checks are left to the nightly run.
+  - id: rv-kernel-read-relation
+    rule: rv-2
+    file: crates/kernel/src/lifecycle.rs
+    search: "                    _ if rel.kernel_read => Residual::Always,"
+    replace: "                    _ if rel.kernel_read && false => Residual::Always,"
+    run: cargo test -p server --all-features --test reports a_co_provider_writes_and_hands_in_their_own_section
+    fails_with: '403|access\.forbidden'
+    needs: [db]

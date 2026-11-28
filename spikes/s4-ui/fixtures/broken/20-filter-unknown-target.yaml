@@ -1,0 +1,4 @@
+# Controls bound to tables that are not records lists of the page: a missing node, and the detail block.
+base: oakridge-tutoring
+expect: ui.filter.unknown_target
+page_patch: { page: page.learners, ops: [ { set: { node: filters, props.targets: [ no_such_table ] } }, { set: { node: views, props.targets: [ detail ] } } ] }

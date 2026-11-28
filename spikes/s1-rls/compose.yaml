@@ -1,0 +1,27 @@
+name: ap-s1
+services:
+  pg:
+    image: postgres:17
+    container_name: ap-s1-pg
+    environment:
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: spike
+    command: >
+      postgres -c shared_buffers=6GB -c effective_cache_size=16GB -c work_mem=32MB
+      -c maintenance_work_mem=2GB -c max_wal_size=16GB -c checkpoint_timeout=15min
+      -c max_connections=200 -c max_parallel_maintenance_workers=4 -c random_page_cost=1.1
+      -c jit=off -c track_io_timing=on
+      -c shared_preload_libraries=pg_stat_statements -c compute_query_id=on -c pg_stat_statements.track_planning=on
+    shm_size: 8g
+    cpus: 8
+    mem_limit: 14g
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  bouncer:
+    build: ./pgbouncer
+    container_name: ap-s1-bouncer
+    ports: ["127.0.0.1:56432:6432"]
+    depends_on: [pg]
+volumes:
+  pgdata:
+    name: ap-s1-pgdata

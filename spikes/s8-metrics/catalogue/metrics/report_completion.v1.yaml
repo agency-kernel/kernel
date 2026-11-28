@@ -1,0 +1,13 @@
+id: report_completion
+version: 1
+owner: pack.tutoring
+label: metric.report_completion
+description: Held sessions with a signed report over held sessions (a missing report counts as not done).
+population:
+  entity: occurrence
+  filter: "status in ['done', 'beneficiary_absent']"
+measure: { kind: ratio, numerator: "reports.exists(r, r.status == 'signed')" }
+time: { field: starts_at, zone: tenant }
+grains: [day, week, month]
+dimensions: [site_id]
+access: { roles: [coordinator], policy_entity: Occurrence }

@@ -1,0 +1,135 @@
+# Mutation checks of area `pack-tutoring` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Planning pack (docs/planning-module.md step 1): the scope probes of crates/server/tests/planning.rs.
+  - id: planning-remote-engagements-mode
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource.mode == \"remote\" };"
+    replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning planning_records_follow_the_role_families
+    fails_with: "remote lists pairs"
+    needs: [db]
+
+  - id: planning-remote-occurrences-mode
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.mode == \"remote\" };"
+    replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning remote_coordinators_and_learners_see_their_sessions_only
+    fails_with: "remote_coordinators_and_learners_see_their_sessions_only"
+    needs: [db]
+
+  - id: planning-coordinator-engagements-site
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource.site in principal.scope };"
+    replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning planning_records_follow_the_role_families
+    fails_with: "coord_a lists pairs"
+    needs: [db]
+
+  # Matching (ADR 022, branch feat/matching, lessons match-*): candidates through the caller's view, the capacity
+  # ledger under concurrency, module-only commands.
+  - id: matching-ledger-rule
+    rule: match-3
+    file: packs/tutoring/blueprints/capacity.yaml
+    search: '  - { require: "record.remaining >= 0", refused: capacity.exhausted }'
+    replace: '  - { require: "record.remaining >= -1000", refused: capacity.exhausted }'
+    run: cargo test -p server --all-features --test matching concurrent_agreements_cannot_overbook
+    fails_with: "overbooked in round"
+    needs: [db]
+
+  # Commands as config (docs/planning-module.md step 10): the move's replay key, the command trigger, timers after a
+  # generic command, the move's guards and the cancelled session's report lock (lessons cmd-1 to cmd-6).
+  - id: move-to-the-future
+    rule: cmd-4
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: '      - { require: "now < inputs.starts_at", refused: occurrence.move_to_past }'
+    replace: '      - { require: "true", refused: occurrence.move_to_past }'
+    run: cargo test -p server --all-features --test commands t6_provider_move_inputs_guards_access_messages_and_timers
+    fails_with: 'occurrence\.move_to_past'
+    needs: [db]
+
+  - id: cancelled-report-lock
+    rule: cmd-5
+    file: packs/tutoring/blueprints/report.yaml
+    search: "  - { when: \"related.occurrence.status == 'cancelled'\", refused: occurrence.cancelled }"
+    replace: "  - { when: \"related.occurrence.status == 'never'\", refused: occurrence.cancelled }"
+    run: cargo test -p server --all-features --test commands t5a_a_cancelled_sessions_report_is_frozen
+    fails_with: "a report of a cancelled session was signed"
+    needs: [db]
+
+  - id: pair-provider-eligible
+    rule: cmd-7
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "  - { require: \"related.provider_roles.exists(m, m.role == 'tutor')\", refused: engagement.provider_not_eligible, on_set: [provider_id] }"
+    replace: "  - { require: \"true\", refused: engagement.provider_not_eligible, on_set: [provider_id] }"
+    run: cargo test -p server --all-features --test planning pair_participants_are_eligible_and_the_referent_changes_by_command
+    fails_with: 'left: \(201, None\)'
+    needs: [db]
+
+  - id: staff-memberships-only
+    rule: cmd-7
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-sees-staff-memberships\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant &&\n  (resource.role == \"tutor\""
+    replace: "@id(\"manager-sees-staff-memberships\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant &&\n  (true || resource.role == \"tutor\""
+    run: cargo test -p server --all-features --test planning pair_participants_are_eligible_and_the_referent_changes_by_command
+    fails_with: 'right: \(403, Some\("access\.forbidden"\)\)'
+    needs: [db]
+
+  # Review round 1 of feat/commands-as-config (lessons cmd-9 to cmd-11).
+  - id: pair-referent-eligible
+    rule: cmd-7
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "  - { require: \"record.referent_id == null || related.referent_roles.exists(m, m.role in ['referent', 'coordinator', 'manager'])\", refused: engagement.referent_not_eligible, on_set: [referent_id] }"
+    replace: "  - { require: \"true\", refused: engagement.referent_not_eligible, on_set: [referent_id] }"
+    run: cargo test -p server --all-features --test planning pair_participants_are_eligible_and_the_referent_changes_by_command
+    fails_with: 'engagement\.referent_not_eligible'
+    needs: [db]
+
+  - id: referent-not-the-same
+    rule: cmd-7
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: 'inputs.referent_id != record.referent_id", refused: engagement.same_referent }'
+    replace: 'true", refused: engagement.same_referent }'
+    run: cargo test -p server --all-features --test planning pair_participants_are_eligible_and_the_referent_changes_by_command
+    fails_with: 'engagement\.same_referent'
+    needs: [db]
+
+  - id: move-not-started
+    rule: cmd-4
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: '      - { require: "now < record.starts_at", refused: occurrence.already_started }'
+    replace: '      - { require: "true", refused: occurrence.already_started }'
+    run: cargo test -p server --all-features --test commands t6_provider_move_inputs_guards_access_messages_and_timers
+    fails_with: "a started session"
+    needs: [db]
+
+  - id: move-another-slot
+    rule: cmd-4
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: '      - { require: "inputs.starts_at != record.starts_at || inputs.ends_at != record.ends_at", refused: occurrence.same_slot }'
+    replace: '      - { require: "true", refused: occurrence.same_slot }'
+    run: cargo test -p server --all-features --test commands t6_provider_move_inputs_guards_access_messages_and_timers
+    fails_with: 'occurrence\.same_slot'
+    needs: [db]
+
+  # Occurrences on the generic records edge (feat/record-trail-read): creates and plain updates stay the occurrences
+  # module's. Without the declaration a client creates a session through the edge, past the module's checks.
+  - id: occurrence-edge-create-module-only
+    rule: hist-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "create: { module_only: true }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test history occurrence_generic_edge_reads_and_commands_but_never_writes
+    needs: [db]
+    fails_with: "create is the module's|record.module_only"
+  - id: occurrence-edge-update-module-only
+    rule: hist-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "update: { module_only: true }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test history occurrence_generic_edge_reads_and_commands_but_never_writes
+    needs: [db]
+    fails_with: "record.module_only"

@@ -1,0 +1,12 @@
+# Mutation checks of area `spike-s7-identity` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: profile-scope
+    rule: S9
+    file: spikes/s7-identity/sql/schema.sql
+    search: "OR %s = current_setting('app.acting_for', true))$p$, r.t, r.col);"
+    replace: "OR %s IS NOT NULL OR true)$p$, r.t, r.col);"
+    dir: spikes/s7-identity
+    run: ./run.sh down && ./run.sh up && ./run.sh test; rc=$?; ./run.sh down; exit $rc
+    fails_with: "✖ fix 3"
+    ci: false

@@ -1,0 +1,253 @@
+{
+  "records": 100000,
+  "principals": 20,
+  "decisions_checked": 2000000,
+  "total_mismatch": 0,
+  "cross_tenant_rows": 0,
+  "translate_ms_uncached": {
+    "p50": 0.294,
+    "p95": 0.836,
+    "max": 1.636
+  },
+  "expression_shapes_seen": [
+    "!",
+    "&&",
+    "-",
+    ".",
+    "<",
+    "<=",
+    "==",
+    "Set",
+    "Value",
+    "Var",
+    "contains",
+    "has",
+    "in"
+  ],
+  "per_principal": [
+    {
+      "principal": "t1 coordinator of a region",
+      "sql_rows": 16672,
+      "point_rows": 16672,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.site in [OrgUnit::\"t1-r1\"])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't1', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t1-r1'))) AND NOT (0))"
+    },
+    {
+      "principal": "t1 coordinator of one site",
+      "sql_rows": 4251,
+      "point_rows": 4251,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.site in [OrgUnit::\"t1-r2-s3\"])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't1', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t1-r2-s3'))) AND NOT (0))"
+    },
+    {
+      "principal": "t1 coordinator of two sites",
+      "sql_rows": 8286,
+      "point_rows": 8286,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.site in [OrgUnit::\"t1-r1-s1\", OrgUnit::\"t1-r3-s4\"])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't1', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t1-r1-s1', 't1-r3-s4'))) AND NOT (0))"
+    },
+    {
+      "principal": "t1 coordinator with empty scope",
+      "sql_rows": 0,
+      "point_rows": 0,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.site in [])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "(0 AND NOT (0))"
+    },
+    {
+      "principal": "t1 tutor (own + substitute)",
+      "sql_rows": 2311,
+      "point_rows": 2311,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"tutor-own\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.provider == User::\"t1-tutor-0\")\n};",
+        "@id(\"substitute-window\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource has substitute) && (resource.substitute == User::\"t1-tutor-0\") && (!(1790000000 < (resource.starts_at - 86400))) && (1790000000 <= resource.ends_at)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "(((COALESCE(tenant_id = 't1', 0) AND COALESCE(provider_id = 't1-tutor-0', 0)) OR ((((COALESCE(tenant_id = 't1', 0) AND substitute_id IS NOT NULL) AND COALESCE(substitute_id = 't1-tutor-0', 0)) AND NOT (COALESCE(1790000000 < (starts_at - 86400), 0))) AND COALESCE(1790000000 <= ends_at, 0))) AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t1 tutor who is also a parent",
+      "sql_rows": 3008,
+      "point_rows": 3008,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"tutor-own\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.provider == User::\"t1-tutor-1\")\n};",
+        "@id(\"substitute-window\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource has substitute) && (resource.substitute == User::\"t1-tutor-1\") && (!(1790000000 < (resource.starts_at - 86400))) && (1790000000 <= resource.ends_at)\n};",
+        "@id(\"parent-children\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && [User::\"t1-child-2\"].contains(resource.beneficiary)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "((((COALESCE(tenant_id = 't1', 0) AND COALESCE(provider_id = 't1-tutor-1', 0)) OR ((((COALESCE(tenant_id = 't1', 0) AND substitute_id IS NOT NULL) AND COALESCE(substitute_id = 't1-tutor-1', 0)) AND NOT (COALESCE(1790000000 < (starts_at - 86400), 0))) AND COALESCE(1790000000 <= ends_at, 0))) OR (COALESCE(tenant_id = 't1', 0) AND COALESCE(beneficiary_id IN ('t1-child-2'), 0))) AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t1 parent of two",
+      "sql_rows": 1449,
+      "point_rows": 1449,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"parent-children\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && [User::\"t1-child-0\", User::\"t1-child-1\"].contains(resource.beneficiary)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't1', 0) AND COALESCE(beneficiary_id IN ('t1-child-0', 't1-child-1'), 0)) AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t1 parent with no children",
+      "sql_rows": 0,
+      "point_rows": 0,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"parent-children\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && [].contains(resource.beneficiary)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "(0 AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t1 user with no role",
+      "sql_rows": 0,
+      "point_rows": 0,
+      "mismatch": 0,
+      "residuals": [],
+      "where": "0"
+    },
+    {
+      "principal": "t1 coordinator who also tutors",
+      "sql_rows": 18292,
+      "point_rows": 18292,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"substitute-window\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource has substitute) && (resource.substitute == User::\"t1-tutor-3\") && (!(1790000000 < (resource.starts_at - 86400))) && (1790000000 <= resource.ends_at)\n};",
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.site in [OrgUnit::\"t1-r3\"])\n};",
+        "@id(\"tutor-own\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t1\") && (resource.provider == User::\"t1-tutor-3\")\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "(((((((COALESCE(tenant_id = 't1', 0) AND substitute_id IS NOT NULL) AND COALESCE(substitute_id = 't1-tutor-3', 0)) AND NOT (COALESCE(1790000000 < (starts_at - 86400), 0))) AND COALESCE(1790000000 <= ends_at, 0)) OR (COALESCE(tenant_id = 't1', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t1-r3')))) OR (COALESCE(tenant_id = 't1', 0) AND COALESCE(provider_id = 't1-tutor-3', 0))) AND NOT (0))"
+    },
+    {
+      "principal": "t2 coordinator of a region",
+      "sql_rows": 16577,
+      "point_rows": 16577,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.site in [OrgUnit::\"t2-r1\"])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't2', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t2-r1'))) AND NOT (0))"
+    },
+    {
+      "principal": "t2 coordinator of one site",
+      "sql_rows": 4180,
+      "point_rows": 4180,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.site in [OrgUnit::\"t2-r2-s3\"])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't2', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t2-r2-s3'))) AND NOT (0))"
+    },
+    {
+      "principal": "t2 coordinator of two sites",
+      "sql_rows": 8311,
+      "point_rows": 8311,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.site in [OrgUnit::\"t2-r1-s1\", OrgUnit::\"t2-r3-s4\"])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't2', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t2-r1-s1', 't2-r3-s4'))) AND NOT (0))"
+    },
+    {
+      "principal": "t2 coordinator with empty scope",
+      "sql_rows": 0,
+      "point_rows": 0,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.site in [])\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "(0 AND NOT (0))"
+    },
+    {
+      "principal": "t2 tutor (own + substitute)",
+      "sql_rows": 2256,
+      "point_rows": 2256,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"substitute-window\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource has substitute) && (resource.substitute == User::\"t2-tutor-0\") && (!(1790000000 < (resource.starts_at - 86400))) && (1790000000 <= resource.ends_at)\n};",
+        "@id(\"tutor-own\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.provider == User::\"t2-tutor-0\")\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "((((((COALESCE(tenant_id = 't2', 0) AND substitute_id IS NOT NULL) AND COALESCE(substitute_id = 't2-tutor-0', 0)) AND NOT (COALESCE(1790000000 < (starts_at - 86400), 0))) AND COALESCE(1790000000 <= ends_at, 0)) OR (COALESCE(tenant_id = 't2', 0) AND COALESCE(provider_id = 't2-tutor-0', 0))) AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t2 tutor who is also a parent",
+      "sql_rows": 3013,
+      "point_rows": 3013,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"parent-children\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && [User::\"t2-child-2\"].contains(resource.beneficiary)\n};",
+        "@id(\"tutor-own\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.provider == User::\"t2-tutor-1\")\n};",
+        "@id(\"substitute-window\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource has substitute) && (resource.substitute == User::\"t2-tutor-1\") && (!(1790000000 < (resource.starts_at - 86400))) && (1790000000 <= resource.ends_at)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "((((COALESCE(tenant_id = 't2', 0) AND COALESCE(beneficiary_id IN ('t2-child-2'), 0)) OR (COALESCE(tenant_id = 't2', 0) AND COALESCE(provider_id = 't2-tutor-1', 0))) OR ((((COALESCE(tenant_id = 't2', 0) AND substitute_id IS NOT NULL) AND COALESCE(substitute_id = 't2-tutor-1', 0)) AND NOT (COALESCE(1790000000 < (starts_at - 86400), 0))) AND COALESCE(1790000000 <= ends_at, 0))) AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t2 parent of two",
+      "sql_rows": 1512,
+      "point_rows": 1512,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"parent-children\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && [User::\"t2-child-0\", User::\"t2-child-1\"].contains(resource.beneficiary)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "((COALESCE(tenant_id = 't2', 0) AND COALESCE(beneficiary_id IN ('t2-child-0', 't2-child-1'), 0)) AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t2 parent with no children",
+      "sql_rows": 0,
+      "point_rows": 0,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"parent-children\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && [].contains(resource.beneficiary)\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  resource.status == \"archived\"\n};"
+      ],
+      "where": "(0 AND NOT (COALESCE(status = 'archived', 0)))"
+    },
+    {
+      "principal": "t2 user with no role",
+      "sql_rows": 0,
+      "point_rows": 0,
+      "mismatch": 0,
+      "residuals": [],
+      "where": "0"
+    },
+    {
+      "principal": "t2 coordinator who also tutors",
+      "sql_rows": 18316,
+      "point_rows": 18316,
+      "mismatch": 0,
+      "residuals": [
+        "@id(\"substitute-window\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource has substitute) && (resource.substitute == User::\"t2-tutor-3\") && (!(1790000000 < (resource.starts_at - 86400))) && (1790000000 <= resource.ends_at)\n};",
+        "@id(\"coordinator-scope\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.site in [OrgUnit::\"t2-r3\"])\n};",
+        "@id(\"tutor-own\")\npermit(\n  principal,\n  action,\n  resource\n) when {\n  (resource.tenant == Tenant::\"t2\") && (resource.provider == User::\"t2-tutor-3\")\n};",
+        "@id(\"hide-archived\")\nforbid(\n  principal,\n  action,\n  resource\n) when {\n  (resource.status == \"archived\") && false\n};"
+      ],
+      "where": "(((((((COALESCE(tenant_id = 't2', 0) AND substitute_id IS NOT NULL) AND COALESCE(substitute_id = 't2-tutor-3', 0)) AND NOT (COALESCE(1790000000 < (starts_at - 86400), 0))) AND COALESCE(1790000000 <= ends_at, 0)) OR (COALESCE(tenant_id = 't2', 0) AND site_id IN (SELECT descendant FROM org_closure WHERE ancestor IN ('t2-r3')))) OR (COALESCE(tenant_id = 't2', 0) AND COALESCE(provider_id = 't2-tutor-3', 0))) AND NOT (0))"
+    }
+  ]
+}

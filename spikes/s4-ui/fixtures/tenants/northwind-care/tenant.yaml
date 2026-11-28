@@ -1,0 +1,28 @@
+# Northwind Home Care (fictional): field-first, phone-first, spacious. docs/ui-config.md §3.1
+format: ui/1
+tenant: northwind-care
+name: Northwind Home Care
+locales: [en, fr]
+roles: [carer, coordinator]
+role_sets: [[carer], [coordinator], [carer, coordinator]]
+link_hosts: [help.northwind.example]
+# Modules switched on (the kernel's `modules.enabled` value for the tenant): what an off module provides is pruned.
+modules: [scheduling, roster]
+clients: { min_version: { ios: 1.0.0, android: 1.0.0, web: 1.0.0 } }
+queries:
+  q.occurrences.mine_today: { entity: occurrence, fields: [id, title, start, end, place, state, beneficiary, geo] }
+  q.occurrence.one:         { entity: occurrence, fields: [id, title, start, end, place, state, beneficiary], params: { id: string } }
+  q.care_tasks.by_occurrence: { entity: care_task, fields: [id, occurrence, label, done], params: { occurrence: string } }
+  q.occurrences.range:      { entity: occurrence, fields: [id, title, start, end, carer, state] }
+  q.kpi.mine:               { entity: kpi, fields: [visits_left] }
+  q.kpi.today:              { entity: kpi, fields: [id, label, value] }
+  q.reports.late:           { entity: report, fields: [id, beneficiary, carer, due] }
+  q.me.profile:             { entity: party, fields: [display_name, phone, team, hours_week] }
+  q.invoices.month:         { entity: invoice, fields: [id, number, payer, amount, status] }
+commands: [occurrence.check_in, occurrence.complete, care_task.mark_done, report.submit, incident.report,
+           occurrence.reschedule, occurrence.create, report.remind, invoice.send]
+# Plugin actions the tenant installs, and plugin blocks with their declared props (typed refs are checked
+# against Cedar like core ones; an undeclared prop or plugin block is rejected).
+plugins: [esign.request, esign.cancel]
+plugin_blocks:
+  "plugin:esign-status@1": { props: { query: query, title: label, plugin: plugin } }

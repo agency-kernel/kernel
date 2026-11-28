@@ -1,0 +1,18 @@
+# Planning: the sessions back office (filters, list, detail with a history tab, cancel and move dialogs). The full
+# screen is rendered from `spikes/s4-ui/fixtures/tenants/*/pages/sessions.yaml`; this is its targeting skeleton.
+format: page/1
+id: page.sessions
+entity: occurrence
+root:
+  id: root
+  block: stack
+  children:
+    - { id: filters, block: filters, fields: [starts_at, status, delivery_mode] }
+    - { id: list, block: table, variant: table, fields: [starts_at, title, status, delivery_mode] }
+    - id: record
+      block: tabs
+      children:
+        - { id: detail, block: detail, fields: [title, starts_at, ends_at, status, kind, delivery_mode] }
+        - { id: trail, block: history }
+    - { id: cancel_form, block: form, fields: [] }
+    - { id: move_form, block: form, fields: [starts_at, ends_at] }

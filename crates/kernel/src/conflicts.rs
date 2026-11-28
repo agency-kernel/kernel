@@ -1,0 +1,228 @@
+//! Declared overlap rules (planning step 4, §3.1 #3): a blueprint's `conflicts` names a time range and the fields
+//! whose values each occupy it (a room, a provider, a beneficiary). Checked in [`Kernel::insert_record`] and
+//! [`Kernel::apply`], the only writes of a blueprint record (lesson cw-1), so every writer is held to it: records
+//! API, module routes, series, commands, batches, dry runs, flows and timers. Nothing here names an entity, a field
+//! or a state.
+//!
+//! Design B of spike S10, which had no false accept and no false refusal under contention: in the write's
+//! transaction, a transaction-scoped advisory lock per (tenant, table, field, value), taken in one sorted order (no
+//! deadlock between two single writes), then the overlap lookup. Writes run at READ COMMITTED, so a writer that
+//! waited for the lock sees the winner's committed row. A refusal never names a record the caller may not see
+//! (GA17): it lists the visible conflicting records and only counts the others; a dry run gives the same answer.
+use std::collections::{BTreeMap, BTreeSet};
+
+use kernel_api::{Dir, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value};
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::catalog::{Conflicts, Table};
+use crate::db::Param;
+use crate::query::{self, Binder, Built};
+use crate::{Kernel, KernelError, Session, db};
+
+/// The occupancy keys of `rec` under `c`: one per non-null `over` value, as `table:field:value`.
+fn keys(c: &Conflicts, rec: &Record) -> Vec<(&'static str, Uuid)> {
+    c.over
+        .iter()
+        .filter_map(|f| match rec.get(*f) {
+            Some(Value::Uuid(u)) => Some((*f, *u)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `SELECT pg_advisory_xact_lock(...)` over the keys, in hash order (one global order for every writer).
+pub(crate) fn lock_keys(t: &Table, tenant: TenantId, keys: &[(&str, Uuid)]) -> Built {
+    let mut b = Binder::new(tenant);
+    let texts: Vec<String> = keys
+        .iter()
+        .map(|(f, u)| format!("{}:{f}:{u}", t.name))
+        .collect();
+    let arr = b.bind(Param::TextArray(texts));
+    b.finish(format!(
+        "SELECT pg_advisory_xact_lock(h) FROM (SELECT hashtextextended({}::uuid::text || ':' || x, 0) AS h \
+         FROM unnest({arr}::text[]) AS x ORDER BY 1 OFFSET 0) AS s",
+        Binder::TENANT
+    ))
+}
+
+/// Whether this write can change what the record occupies: a create, or an update that sets the range, an `over`
+/// field or the lifecycle field (a reactivation).
+fn touches(t: &Table, c: &Conflicts, written: Option<&BTreeSet<String>>) -> bool {
+    let Some(w) = written else {
+        return true;
+    };
+    let state = t.lifecycle.as_ref().map(|l| l.field.as_str());
+    w.iter().any(|f| {
+        f == c.starts || f == c.ends || c.over.contains(&f.as_str()) || Some(f.as_str()) == state
+    })
+}
+
+fn time(rec: &Record, f: &str) -> Option<Value> {
+    match rec.get(f) {
+        Some(v @ Value::Time(_)) => Some(v.clone()),
+        _ => None,
+    }
+}
+
+fn json_time(v: Option<&Value>) -> serde_json::Value {
+    match v {
+        Some(Value::Time(t)) => serde_json::Value::String(t.to_rfc3339()),
+        _ => serde_json::Value::Null,
+    }
+}
+
+impl Kernel {
+    /// The blueprint's overlap rule on the row as written (`rec`), in the write's transaction. `written`: the
+    /// fields the write set (`None` for a create).
+    pub(crate) async fn check_conflicts(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        rec: &Record,
+        written: Option<&BTreeSet<String>>,
+    ) -> Result<(), KernelError> {
+        let Some(c) = &t.conflicts else {
+            return Ok(());
+        };
+        if !touches(t, c, written) {
+            return Ok(());
+        }
+        let state = t
+            .lifecycle
+            .as_ref()
+            .and_then(|l| crate::records::text_of(rec, &l.field));
+        if state.is_some_and(|st| c.ignore_states.contains(&st)) {
+            return Ok(());
+        }
+        // An empty or inverted range overlaps nothing: the record rules refuse it with their own 422 (ADR 024).
+        let (Some(starts), Some(ends)) = (time(rec, c.starts), time(rec, c.ends)) else {
+            return Ok(());
+        };
+        if !matches!((&starts, &ends), (Value::Time(a), Value::Time(b)) if a < b) {
+            return Ok(());
+        }
+        let id = rec.get(t.id_column).cloned();
+        let keys = keys(c, rec);
+        if keys.is_empty() {
+            return Ok(());
+        }
+        s.tx.query(&lock_keys(t, ctx.tenant, &keys)).await?;
+        // Every clash, read as the kernel: id → the fields it shares and its range. At most the related-read limit
+        // per field (`command.related_max`): the refusal stays exact up to it, and is a refusal all the same.
+        let mut clash: BTreeMap<Uuid, (Vec<&str>, Record)> = BTreeMap::new();
+        let mut visible: BTreeSet<Uuid> = BTreeSet::new();
+        let view = self.residual(s, ctx, t, "view")?;
+        for (f, u) in &keys {
+            let q = ListQuery::default()
+                .filter(f, Op::Eq, Value::Uuid(*u))
+                .filter(c.starts, Op::Lt, ends.clone())
+                .filter(c.ends, Op::Gt, starts.clone())
+                .order(t.id_column, Dir::Asc)
+                .limit(self.limits.related);
+            let mut found = false;
+            for row in
+                s.tx.query(&query::select_list(
+                    t,
+                    ctx.tenant,
+                    &q,
+                    &Residual::Always,
+                    self.limits.list,
+                )?)
+                .await?
+            {
+                let r = db::decode(t, &row)?;
+                let Some(Value::Uuid(rid)) = r.get(t.id_column).cloned() else {
+                    continue;
+                };
+                if Some(Value::Uuid(rid)) == id {
+                    continue;
+                }
+                let st = t
+                    .lifecycle
+                    .as_ref()
+                    .and_then(|l| crate::records::text_of(&r, &l.field));
+                if st.is_some_and(|st| c.ignore_states.contains(&st)) {
+                    continue;
+                }
+                found = true;
+                clash.entry(rid).or_insert_with(|| (vec![], r)).0.push(f);
+            }
+            if found && !matches!(view, Residual::Never) {
+                for row in
+                    s.tx.query(&query::select_list(
+                        t,
+                        ctx.tenant,
+                        &q,
+                        &view,
+                        self.limits.list,
+                    )?)
+                    .await?
+                {
+                    if let Some(Value::Uuid(rid)) = db::decode(t, &row)?.get(t.id_column) {
+                        visible.insert(*rid);
+                    }
+                }
+            }
+        }
+        if clash.is_empty() {
+            return Ok(());
+        }
+        let shown: Vec<serde_json::Value> = clash
+            .iter()
+            .filter(|(rid, _)| visible.contains(rid))
+            .map(|(rid, (on, r))| {
+                serde_json::json!({
+                    "id": rid.to_string(),
+                    "on": on,
+                    "starts_at": json_time(r.get(c.starts)),
+                    "ends_at": json_time(r.get(c.ends)),
+                })
+            })
+            .collect();
+        let hidden = clash.len() - shown.len();
+        Err(KernelError::Refused(
+            Reason::new(&c.refused)
+                .with("conflicts", serde_json::Value::Array(shown))
+                .with("hidden", hidden),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table() -> Table {
+        crate::Catalog::from_manifest(manifest::tutoring())
+            .table("occurrences")
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn keys_skip_nulls_and_writes_that_move_nothing() {
+        let t = table();
+        let c = t
+            .conflicts
+            .clone()
+            .expect("the tutoring occurrence declares conflicts");
+        let (room, who) = (Uuid::new_v4(), Uuid::new_v4());
+        let rec = Record::from([
+            ("classroom_id".into(), Value::Uuid(room)),
+            ("provider_id".into(), Value::Uuid(who)),
+            ("beneficiary_id".into(), Value::Null),
+        ]);
+        assert_eq!(
+            keys(&c, &rec),
+            vec![("classroom_id", room), ("provider_id", who)]
+        );
+        assert!(touches(&t, &c, None), "a create always checks");
+        let w = |f: &[&str]| f.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        assert!(!touches(&t, &c, Some(&w(&["title"]))));
+        for f in ["starts_at", "ends_at", "classroom_id", "status"] {
+            assert!(touches(&t, &c, Some(&w(&[f]))), "{f}");
+        }
+    }
+}

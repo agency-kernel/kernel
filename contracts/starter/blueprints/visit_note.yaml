@@ -1,0 +1,42 @@
+# kind: document
+# A record its author signs (on main: report). Signing is subject-only, stamps the time through `set`, and a lock
+# freezes every field once signed. Structured content is a `json` field with a declared schema (H9).
+format: blueprint/1
+entity: visit_note
+table: visit_notes
+label: entity.visit_note
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: appointment_id, type: uuid, label: field.visit_note.appointment, ref: appointment }
+  - { name: author_id, type: uuid, label: field.visit_note.author }
+  - { name: summary, type: text, nullable: true, label: field.visit_note.summary, rules: { max_len: 4000 } }
+  - { name: body, type: json, schema: visit_note_body, default: "{}", label: field.visit_note.body }
+  - { name: signed_at, type: timestamp, nullable: true, label: field.visit_note.signed_at }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: visit_notes_appointment, columns: [tenant_id, appointment_id], unique: true }
+lifecycle:
+  field: status
+  initial: draft
+  states:
+    - { id: draft, label: state.visit_note.draft }
+    - { id: signed, label: state.visit_note.signed }
+  transitions: []
+commands:
+  sign:
+    label: command.visit_note.sign
+    from: [draft]
+    to: signed
+    by: [user]
+    subject_only: true
+    subject_field: author_id
+    set:
+      signed_at: now
+locks:
+  - { when: "record.status == 'signed'" }
+access:
+  entity_type: VisitNote
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    author: { field: author_id, ref: User }
+    status: { field: status, kind: string }

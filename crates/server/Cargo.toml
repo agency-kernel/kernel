@@ -1,0 +1,50 @@
+[package]
+name = "server"
+description = "HTTP edge (axum): dev JWT auth, tenant from the token, the slice-1 API, and the test API behind `testkit`."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Test API (ADR 023): controlled clock, scenarios, captured messages, dev tokens. Never in production builds.
+testkit = ["dep:testkit", "kernel/testkit"]
+
+[dependencies]
+kernel.workspace = true
+kernel-api.workspace = true
+manifest.workspace = true
+mod-occurrences.workspace = true
+mod-matching.workspace = true
+mod-reports.workspace = true
+adapter-channels.workspace = true
+testkit = { workspace = true, optional = true }
+axum.workspace = true
+# `signal`: the worker drains on SIGTERM (ADR 027).
+tokio = { workspace = true, features = ["signal"] }
+serde.workspace = true
+serde_json.workspace = true
+jsonwebtoken.workspace = true
+chrono.workspace = true
+rand.workspace = true
+uuid.workspace = true
+tower.workspace = true
+# The route registry (`routes.yaml`) is built in: the edge reads which routes take a preview (ADR 026).
+serde_yaml_ng.workspace = true
+# Origin check (ADR 027): the secret's digest, compared in constant time.
+sha2 = "0.10"
+subtle = "2"
+
+[dev-dependencies]
+http-body-util.workspace = true
+# The contract check and its frozen files (`tests/contract_http.rs`, docs/contract-v1.md).
+fitness = { path = "../fitness" }
+chrono-tz.workspace = true
+
+[lints]
+workspace = true
+
+# Demo server for browser tests: a throw-away database seeded from a JSON spec (test tenants only).
+[[example]]
+name = "seeded"
+required-features = ["testkit"]

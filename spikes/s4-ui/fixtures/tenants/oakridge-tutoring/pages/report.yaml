@@ -1,0 +1,86 @@
+# One report section: its text and review dates, its score rows (one per pupil) and its trail, with the write and
+# score dialogs. Returning and reopening open their dialog on the list page. Which commands are enabled: the API.
+format: ui/1
+id: page.report
+route: /report
+title: { t: title.report }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: tabs
+      id: record_tabs
+      tabs:
+        - id: details
+          label: { t: tab.details }
+          children:
+            - type: block
+              id: detail
+              block: detail@1
+              props:
+                query: q.report_section.one
+                args: { id: params.id }
+                sections:
+                  - { label: { t: sec.report }, fields: [summary, progress, homework, next_steps] }
+                  - { label: { t: sec.review }, fields: [status, { field: due_at, format: datetime }, { field: submitted_at, format: datetime }, { field: validated_at, format: datetime }, returned_reason, { field: returned_at, format: datetime }] }
+              actions:
+                - { command: report_section.update, form: { route: page.report, args: { id: params.id, write: params.id } }, label: { t: action.write } }
+                - { command: report_section.hand_in, args: { id: params.id }, label: { t: action.hand_in }, confirm: { t: confirm.hand_in } }
+                - { command: report_section.approve, args: { id: params.id }, label: { t: action.approve }, confirm: { t: confirm.approve } }
+                - { command: report_section.send_back, form: { route: page.reports, args: { send_back: params.id } }, label: { t: action.send_back } }
+                - { command: report_section.reopen, form: { route: page.reports, args: { reopen: params.id } }, label: { t: action.reopen } }
+        - id: scores
+          label: { t: tab.scores }
+          children:
+            - type: block
+              id: score_list
+              block: table@2
+              props:
+                query: q.report_scores.list
+                args: { f.section_id: params.id }
+                density: compact
+                columns: [score, attitude, comment]
+                row_actions:
+                  - { command: report_score.update, form: { route: page.report, args: { id: params.id, score: row.id } }, label: { t: action.score } }
+        - id: history
+          label: { t: tab.history }
+          children:
+            - { type: block, id: trail, block: history@1, props: { query: q.report_section.history, args: { id: params.id } } }
+    - type: region
+      id: writer
+      label: { t: title.write }
+      drawer: { open_on: write, close: { route: page.report, args: { id: params.write } } }
+      children:
+        - type: block
+          id: write_form
+          block: form@2
+          props:
+            entity: report_section
+            mode: edit
+            title: { t: title.write }
+            command: report_section.update
+            args: { id: params.write }
+            record: { query: q.report_section.one, args: { id: params.write } }
+            on_success: { route: page.report, args: { id: params.write } }
+            layout:
+              - { fields: [{ field: summary, widget: textarea }, progress] }
+              - { columns: { compact: 1, medium: 2 }, fields: [{ field: homework, widget: textarea }, { field: next_steps, widget: textarea }] }
+    - type: region
+      id: scorer
+      label: { t: title.score }
+      drawer: { open_on: score, close: { route: page.report, args: { id: params.id } } }
+      children:
+        - type: block
+          id: score_form
+          block: form@2
+          props:
+            entity: report_score
+            mode: edit
+            title: { t: title.score }
+            command: report_score.update
+            args: { id: params.score }
+            record: { query: q.report_score.one, args: { id: params.score } }
+            on_success: { route: page.report, args: { id: params.id } }
+            layout:
+              - { columns: { compact: 1, medium: 2 }, fields: [score, attitude] }
+              - { fields: [{ field: comment, widget: textarea }] }

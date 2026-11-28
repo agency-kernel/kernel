@@ -1,0 +1,6 @@
+{
+  "id": "evil.flood", "version": "1.0.0", "world": "event-handler", "component": "hostile-1.0.0.wasm",
+  "hooks": ["event:*"], "scopes": ["read:occurrences", "emit:events"], "wasi": [],
+  "limits": { "fuel": 500000000, "timeout_ms": 200, "memory_bytes": 16777216, "max_output_bytes": 1048576,
+              "max_events": 100, "max_event_bytes": 65536, "max_host_bytes": 2097152, "max_log_lines": 100 }
+}

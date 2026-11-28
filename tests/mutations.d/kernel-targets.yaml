@@ -1,0 +1,23 @@
+# Mutation checks of area `kernel-targets` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Command inputs, guards and locks (planning step 3a, findings cmd-1 to cmd-4).
+  # H10, the closed `applies_when` vocabulary (branch applies-when). Each removes one wall of the targeting
+  # resolver or its publish checks.
+  - id: setting-audience-from-principal
+    rule: H10
+    file: crates/kernel/src/targets.rs
+    search: "            t.audience = s.principal.roles.iter().cloned().collect();\n"
+    replace: "            t.audience = targets.audience.clone();\n"
+    run: cargo test -p kernel --all-features --lib tests::targets::settings_resolve_by_target_with_the_principals_audience
+    fails_with: "the audience comes from the principal's roles"
+    needs: [db]
+
+  - id: setting-unknown-target
+    rule: H10
+    file: crates/kernel/src/targets.rs
+    search: "            .check_targets(targets)\n            .map_err(|(dim, value)| messaging::unknown_target(dim, &value))?;\n"
+    replace: "            .check_targets(&Targets::default())\n            .map_err(|(dim, value)| messaging::unknown_target(dim, &value))?;\n"
+    run: cargo test -p kernel --all-features --lib tests::targets::settings_resolve_by_target_with_the_principals_audience
+    fails_with: "unknown target accepted|a caller-supplied audience was accepted"
+    needs: [db]

@@ -1,0 +1,135 @@
+//! Reports: what happened in one occurrence. Created as a draft when the occurrence reaches a state the blueprint
+//! names (`on_enter`), written by its author, frozen once signed. Signing is `subject_only`: nobody signs on
+//! someone's behalf (ADR 004); the kernel refuses it when the actor is not the subject.
+use std::collections::BTreeMap;
+
+use manifest::Manifest;
+
+use crate::{Bound, SEAL, bound};
+use kernel_api::{
+    ListQuery, Op, PortError, PortResult, Record, RecordId, Records, RequestCtx, Uuid, Value, read,
+};
+
+pub const ENTITY: &str = "reports";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub id: RecordId,
+    pub occurrence_id: Uuid,
+    pub author_id: Uuid,
+    pub beneficiary_id: Uuid,
+    pub status: String,
+    /// Answers by template field id (declared schema `report_body`, H9).
+    pub body: BTreeMap<String, String>,
+    pub signed_at: Option<kernel_api::DateTime<kernel_api::Utc>>,
+    /// The kernel's version of the row (GT13).
+    pub version: i64,
+}
+
+impl Report {
+    pub fn from_record(r: &Record) -> PortResult<Self> {
+        Ok(Self {
+            id: RecordId(read::uuid(r, "id")?),
+            occurrence_id: read::uuid(r, "occurrence_id")?,
+            author_id: read::uuid(r, "author_id")?,
+            beneficiary_id: read::uuid(r, "beneficiary_id")?,
+            status: read::text(r, "status")?,
+            body: serde_json::from_value(read::json(r, "body")?)
+                .map_err(|e| PortError::Internal(format!("report body: {e}")))?,
+            signed_at: read::opt_time(r, "signed_at")?,
+            version: read::int(r, manifest::VERSION)?,
+        })
+    }
+}
+
+/// The draft report of an occurrence, authored by its provider. One per occurrence (unique): a second draft is
+/// a no-op.
+pub async fn draft<R: Records>(
+    records: &R,
+    ctx: &RequestCtx,
+    occurrence: &Record,
+) -> PortResult<()> {
+    let r = Record::from([
+        (
+            "occurrence_id".to_string(),
+            Value::Uuid(read::uuid(occurrence, "id")?),
+        ),
+        (
+            "site_id".to_string(),
+            Value::Uuid(read::uuid(occurrence, "site_id")?),
+        ),
+        (
+            "author_id".to_string(),
+            Value::Uuid(read::uuid(occurrence, "provider_id")?),
+        ),
+        (
+            "beneficiary_id".to_string(),
+            Value::Uuid(read::uuid(occurrence, "beneficiary_id")?),
+        ),
+    ]);
+    match records.create(ctx, ENTITY, r).await {
+        Ok(_) => Ok(()),
+        Err(PortError::Refused(r)) if r.code == "record.duplicate" => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+pub struct Reports<R> {
+    records: R,
+    /// The command bound to the module's `seal` slot (the report blueprint's subject-only command).
+    seal: Bound,
+}
+
+impl<R: Records> Reports<R> {
+    /// `manifest` binds the command that signs a report (module manifest `bindings`).
+    pub fn new(records: R, manifest: &Manifest) -> PortResult<Self> {
+        Ok(Self {
+            records,
+            seal: bound(manifest, SEAL)?,
+        })
+    }
+
+    pub async fn get(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Report> {
+        Report::from_record(&self.records.get(ctx, ENTITY, id).await?)
+    }
+
+    pub async fn of_occurrence(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+    ) -> PortResult<Option<Report>> {
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+            .limit(1);
+        self.records
+            .list(ctx, ENTITY, q)
+            .await?
+            .first()
+            .map(Report::from_record)
+            .transpose()
+    }
+
+    pub async fn write(
+        &self,
+        ctx: &RequestCtx,
+        id: RecordId,
+        version: i64,
+        body: BTreeMap<String, String>,
+    ) -> PortResult<Report> {
+        let r = Record::from([
+            ("body".to_string(), Value::Json(serde_json::json!(body))),
+            (manifest::VERSION.to_string(), Value::Int(version)),
+        ]);
+        Report::from_record(&self.records.update(ctx, ENTITY, id, r).await?)
+    }
+
+    /// Signs the report: only its author, acting for themself. The blueprint's `set` stamps `signed_at`.
+    pub async fn sign(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Report> {
+        let b = &self.seal;
+        let r = self
+            .records
+            .command(ctx, &b.table, id, &b.command, Record::new(), Record::new())
+            .await?;
+        Report::from_record(&r)
+    }
+}

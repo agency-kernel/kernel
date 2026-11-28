@@ -1,0 +1,4 @@
+# A container shown on a client-time rule (form state): no renderer evaluates it there.
+base: northwind-care
+expect: ui.cel.client_root_not_allowed
+page_patch: { page: page.me, ops: [ { set: { node: root, show_if: "form.mood == 'low'" } } ] }

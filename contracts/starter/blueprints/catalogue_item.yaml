@@ -1,0 +1,41 @@
+# kind: reference
+# Reference data the agency edits (on main: service_type, classroom). Served by the generic records edge; archived
+# rows are read-only and can be reactivated. Behaviour is named flags on the row (GD8), never a code list.
+format: blueprint/1
+entity: catalogue_item
+table: catalogue_items
+label: entity.catalogue_item
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: name, type: text, label: field.catalogue_item.name, rules: { min_len: 2, max_len: 80 } }
+  - { name: is_billable, type: bool, default: true, label: field.catalogue_item.is_billable }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: catalogue_items_tenant_name, columns: [tenant_id, name] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.catalogue_item.active }
+    - { id: archived, label: state.catalogue_item.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.catalogue_item.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.catalogue_item.reactivate, from: [archived], to: active, by: [user] }
+create:
+  fields: [name, is_billable]
+update:
+  fields: [name, is_billable]
+list:
+  search: [name]
+  filter: [status, is_billable]
+  sort: [name]
+  default_sort: name
+access:
+  entity_type: CatalogueItem
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

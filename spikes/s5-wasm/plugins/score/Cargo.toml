@@ -1,0 +1,15 @@
+[package]
+name = "plugin-score"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "=0.63.0"
+
+[features]
+# Version 2.0.0 of the scoring plugin (upgrade test): different weights.
+v2 = []

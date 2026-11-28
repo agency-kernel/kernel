@@ -1,0 +1,26 @@
+{
+  "name": "s4-ui",
+  "private": true,
+  "type": "module",
+  "workspaces": ["schema", "runtime", "compiler", "fixtures", "web", "native", "test"],
+  "scripts": {
+    "schema:emit": "tsx schema/scripts/emit-json-schema.ts",
+    "compile": "tsx compiler/src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build:web": "vite build -c web/vite.config.ts",
+    "build:native-web": "vite build -c native/harness/vite.config.ts",
+    "export:expo-web": "cd native && expo export --platform web --output-dir ../out/expo-web",
+    "test:unit": "node --import tsx --test test/unit/*.test.ts",
+    "check:assets": "tsx scripts/asset-names.ts",
+    "test:e2e": "playwright test -c test/playwright.config.ts",
+    "test": "npm run compile && npm run test:unit && npm run build:web && npm run build:native-web && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
+  }
+}

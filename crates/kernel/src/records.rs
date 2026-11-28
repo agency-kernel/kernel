@@ -1,0 +1,633 @@
+//! Records: list, get, create, update, batches and dry runs, with their trail rows (the `Records` port).
+use kernel_api::{
+    ListQuery, PortResult, Reason, Record, RecordId, Records, RequestCtx, Value, Write,
+};
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::catalog::Table;
+use crate::db::tx::TenantTx;
+use crate::error::refused;
+use crate::session::{CONTENDED_RETRIES, unit};
+use crate::{Kernel, KernelError, Session, automations, command, db, integrity, query};
+
+/// A command's subject (who may perform it) is fixed at create: rewriting it, by a plain update or by the
+/// `fields` of any command, would hand the command to someone else (ADR 004). Every such field is refused.
+pub(crate) fn subjects_fixed(t: &Table, fields: &Record) -> Vec<Reason> {
+    let hit: std::collections::BTreeSet<&String> = t
+        .commands
+        .values()
+        .filter_map(|c| c.subject_field.as_ref())
+        .filter(|f| fields.contains_key(*f))
+        .collect();
+    hit.into_iter()
+        .map(|f| Reason::new("field.immutable").with("field", f.as_str()))
+        .collect()
+}
+
+pub(crate) fn text_of(r: &Record, f: &str) -> Option<String> {
+    match r.get(f) {
+        Some(Value::Text(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// Every refusal of a stage as one 422 (planning step 5): nothing when the list is empty.
+pub(crate) fn invalid_all(refusals: Vec<Reason>) -> Result<(), KernelError> {
+    match Reason::gather(refusals) {
+        Some(r) => Err(KernelError::Invalid(r)),
+        None => Ok(()),
+    }
+}
+
+/// The 422 of a check, kept with the others of its stage; any other error is not a refusal of the fields.
+pub(crate) fn keep(out: &mut Vec<Reason>, r: Result<(), KernelError>) -> Result<(), KernelError> {
+    match r {
+        Err(KernelError::Invalid(r)) => {
+            out.push(r);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+impl Kernel {
+    /// H9: every json value written to a column with a declared schema must fit it (all such fields at once).
+    pub(crate) fn json_refusals(&self, t: &Table, fields: &Record) -> Vec<Reason> {
+        let mut out = vec![];
+        for (name, v) in fields {
+            if let (Some(c), Value::Json(j)) = (t.column(name), v)
+                && let Err(path) = self.catalog.check_json(c, j)
+            {
+                out.push(
+                    Reason::new("field.schema_mismatch")
+                        .with("field", name.as_str())
+                        .with("path", path),
+                );
+            }
+        }
+        out
+    }
+
+    /// Writes the trail row of a change, in the change's transaction.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn trail(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+        action: &str,
+        from: Option<String>,
+        to: Option<String>,
+        inputs: Option<&Record>,
+    ) -> Result<(), KernelError> {
+        let tt = self.internal("trail")?;
+        let opt = |v: Option<String>| v.map_or(Value::Null, Value::Text);
+        let inputs = inputs.map_or(Value::Null, |i| {
+            Value::Json(
+                i.iter()
+                    .map(|(k, v)| (k.clone(), command::value_json(v)))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
+            )
+        });
+        let rec = Record::from([
+            ("inputs".to_string(), inputs),
+            ("entity".to_string(), Value::Text(t.name.to_string())),
+            ("record_id".to_string(), Value::Uuid(id)),
+            ("action".to_string(), Value::Text(action.to_string())),
+            ("actor_id".to_string(), Value::Uuid(ctx.actor.0)),
+            ("subject_id".to_string(), Value::Uuid(ctx.subject.0)),
+            (
+                "cause".to_string(),
+                Value::Text(ctx.cause.as_str().to_string()),
+            ),
+            ("from_state".to_string(), opt(from)),
+            ("to_state".to_string(), opt(to)),
+        ]);
+        tx.query(&query::insert(tt, ctx.tenant, &rec)?.0).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn k_list(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        q: ListQuery,
+    ) -> Result<Vec<Record>, KernelError> {
+        let s = self.open(ctx, false).await?;
+        let r = self.s_list(&s, ctx, entity, q).await;
+        self.finish(s, r).await
+    }
+
+    /// A list read in the caller's session (a job's unit of work reads what its own writes did).
+    pub(crate) async fn s_list(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        q: ListQuery,
+    ) -> Result<Vec<Record>, KernelError> {
+        let t = self.exposed(entity)?;
+        // A module's typed filter goes through the back-office filter's checks before any read (contract,
+        // operators, values, limits), then is compiled with the caller's view of every reference target.
+        let plan = match &q.filter {
+            Some(f) => Some(crate::filter::check(
+                t,
+                &crate::filter::from_port(f),
+                &self.limits.filter,
+            )?),
+            None => None,
+        };
+        self.module_gate(&s.tx, ctx.tenant, t).await?;
+        let r = self.residual(s, ctx, t, "view")?;
+        if r == Residual::Never {
+            return Ok(vec![]);
+        }
+        let compiled = match plan {
+            Some(p) => Some(self.compile_filter(s, ctx, p).await?),
+            None => None,
+        };
+        let masks = self.label_masks(s, ctx, t)?;
+        let rows =
+            s.tx.query(&query::select_list_with(
+                t,
+                ctx.tenant,
+                &q,
+                compiled.as_ref(),
+                &r,
+                self.limits.list,
+                &[],
+                &masks,
+            )?)
+            .await?;
+        rows.iter().map(|row| db::decode(t, row)).collect()
+    }
+
+    pub(crate) async fn k_get(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+    ) -> Result<Record, KernelError> {
+        let s = self.open(ctx, false).await?;
+        let r = self.s_get(&s, ctx, entity, id).await;
+        self.finish(s, r).await
+    }
+
+    /// One record read in the caller's session.
+    pub(crate) async fn s_get(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+    ) -> Result<Record, KernelError> {
+        let t = self.exposed(entity)?;
+        self.module_gate(&s.tx, ctx.tenant, t).await?;
+        let r = self.residual(s, ctx, t, "view")?;
+        if r == Residual::Never {
+            return Err(KernelError::NotFound);
+        }
+        let masks = self.label_masks(s, ctx, t)?;
+        let rows =
+            s.tx.query(&query::select_by_id_masked(
+                t, ctx.tenant, id.0, &r, &masks,
+            )?)
+            .await?;
+        rows.first()
+            .map(|row| db::decode(t, row))
+            .ok_or(KernelError::NotFound)?
+    }
+
+    pub(crate) async fn k_create(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        fields: Record,
+    ) -> Result<Record, KernelError> {
+        unit!(self, ctx, true, |s| self
+            .s_create(s, ctx, entity, fields.clone())
+            .await)
+    }
+
+    /// A create whose fields a client sent (the generic HTTP edge, its preview included). The client never chooses
+    /// the id, on every entity, whether or not its blueprint closes the create fields: the id is unique per tenant,
+    /// so a chosen one would tell a hidden record's existence apart (409 `record.duplicate` against 201, GA17).
+    /// Module code names ids through the port (`Records::create`, a unit of work's `Write::Create`), unchanged.
+    pub async fn client_create(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        fields: Record,
+        dry_run: bool,
+    ) -> PortResult<Record> {
+        let t = self.exposed(entity)?;
+        if fields.contains_key(t.id_column) {
+            // The chosen id is refused with every other field refusal of the create (planning step 5).
+            let mut rest = fields.clone();
+            rest.remove(t.id_column);
+            let mut bad = vec![Reason::new("field.not_creatable").with("field", t.id_column)];
+            bad.extend(self.create_field_refusals(t, &rest)?);
+            return Err(KernelError::Invalid(
+                Reason::gather(bad).ok_or(KernelError::Db("refusals vanished".into()))?,
+            )
+            .into());
+        }
+        if !dry_run {
+            return Ok(self.k_create(ctx, entity, fields).await?);
+        }
+        let w = Write::Create {
+            entity: entity.to_string(),
+            fields,
+        };
+        let out = self.k_dry_run(ctx, vec![w]).await?;
+        Ok(out.into_iter().next().unwrap_or_default())
+    }
+
+    /// Every field refusal of a create's `fields`, without the database (422, planning step 5): json schemas,
+    /// fields the blueprint does not let a create set, a record no lifecycle variant fits, and the builders' own
+    /// field checks on the row as it would be inserted (the initial state filled in). The create path and the
+    /// client create (which also refuses a chosen id) answer them together.
+    pub(crate) fn create_field_refusals(
+        &self,
+        t: &Table,
+        fields: &Record,
+    ) -> Result<Vec<Reason>, KernelError> {
+        let mut bad = self.json_refusals(t, fields);
+        // A blueprint may close the list of fields a create sets (the rest through commands or the kernel).
+        // Kernel-owned columns are left to the builder, which names them `field.kernel_owned`. The id is the
+        // port's own (generated when absent, `Records::create`): a module that links records within one unit of
+        // work names them up front. The HTTP edge keeps refusing a client's id (`records::create`).
+        if let Some(allowed) = &t.create_fields {
+            bad.extend(
+                fields
+                    .keys()
+                    .filter(|f| {
+                        !allowed.contains(f)
+                            && **f != t.id_column
+                            && !t.column(f).is_some_and(|c| c.kernel_owned)
+                    })
+                    .map(|f| Reason::new("field.not_creatable").with("field", f.as_str())),
+            );
+        }
+        let mut row = fields.clone();
+        match t.lifecycle_of(fields) {
+            Ok(Some((lc, _))) => {
+                row.entry(lc.field.clone())
+                    .or_insert_with(|| Value::Text(lc.initial.clone()));
+            }
+            Ok(None) => {}
+            Err(KernelError::Invalid(r)) => bad.push(r),
+            Err(e) => return Err(e),
+        }
+        bad.extend(query::field_refusals(t, &row, true));
+        Ok(bad)
+    }
+
+    pub(crate) async fn s_create(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        mut fields: Record,
+    ) -> Result<Record, KernelError> {
+        let t = self.exposed(entity)?;
+        self.module_gate(&s.tx, ctx.tenant, t).await?;
+        // Every field refusal of the create at once (422, planning step 5).
+        invalid_all(self.create_field_refusals(t, &fields)?)?;
+        let mut state = None;
+        // The variant the record will run is chosen by its fixed fields as given (or their defaults).
+        let lc = t.lifecycle_of(&fields)?.map(|(lc, _)| lc);
+        if let Some(lc) = lc {
+            fields
+                .entry(lc.field.clone())
+                .or_insert_with(|| Value::Text(lc.initial.clone()));
+        }
+        if let Some(lc) = lc {
+            if fields.get(&lc.field) != Some(&Value::Text(lc.initial.clone())) {
+                return Err(KernelError::Refused(
+                    refused("lifecycle.initial_state")
+                        .with("entity", t.name)
+                        .with("expected", lc.initial.as_str()),
+                ));
+            }
+            state = Some(lc.initial.clone());
+        }
+        let r = self.residual(s, ctx, t, "create")?;
+        if r == Residual::Never {
+            return Err(KernelError::Forbidden);
+        }
+        self.check_refs(s, ctx, t, &fields).await?;
+        // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
+        let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
+        self.trail(&s.tx, ctx, t, id, "create", None, state.clone(), None)
+            .await?;
+        let ev = automations::WriteEvent {
+            created: true,
+            fields: rec.keys().cloned().collect(),
+            from: None,
+            to: state,
+            command: None,
+        };
+        self.plan_on_write(s, ctx, t, &ev, &rec).await?;
+        Ok(rec)
+    }
+
+    /// Reads and locks a record the caller can see; anything else is "not found" (ADR 024: 404 = not visible).
+    pub(crate) async fn locked(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<Record, KernelError> {
+        let view = self.residual(s, ctx, t, "view")?;
+        if view == Residual::Never {
+            return Err(KernelError::NotFound);
+        }
+        let rows =
+            s.tx.query(&query::select_by_id_for_update(t, ctx.tenant, id, &view)?)
+                .await?;
+        db::decode(t, rows.first().ok_or(KernelError::NotFound)?)
+    }
+
+    /// A visible record the access rules do not let the caller change: forbidden (403), not "not found".
+    pub(crate) async fn may_edit(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+        edit: &Residual,
+    ) -> Result<(), KernelError> {
+        let ok = match edit {
+            Residual::Always => true,
+            Residual::Never => false,
+            Residual::Conditional(_) => !s
+                .tx
+                .query(&query::exists_by_id(t, ctx.tenant, id, edit)?)
+                .await?
+                .is_empty(),
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err(KernelError::Forbidden)
+        }
+    }
+
+    pub(crate) async fn k_update(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        fields: Record,
+    ) -> Result<Record, KernelError> {
+        unit!(self, ctx, true, |s| self
+            .s_update(s, ctx, entity, id, fields.clone())
+            .await)
+    }
+
+    pub(crate) async fn s_update(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        mut fields: Record,
+    ) -> Result<Record, KernelError> {
+        let t = self.exposed(entity)?;
+        self.module_gate(&s.tx, ctx.tenant, t).await?;
+        // Every field refusal of the update at once (422, planning step 5), before the record is read.
+        let mut bad = self.json_refusals(t, &fields);
+        bad.extend(subjects_fixed(t, &fields));
+        bad.extend(crate::lifecycle::variants_fixed(t, &fields));
+        // A plain update says which version it was computed from (GT13): no blind overwrite of a newer row.
+        let (expected, typed) = match integrity::take_version(t, &mut fields) {
+            Ok(v) => (v, true),
+            Err(KernelError::Invalid(r)) => {
+                bad.push(r);
+                (None, false)
+            }
+            Err(e) => return Err(e),
+        };
+        // A blueprint may close the list of fields a plain update sets (the rest change through commands).
+        if let Some(allowed) = &t.update_fields {
+            bad.extend(
+                fields
+                    .keys()
+                    .filter(|f| !allowed.contains(f))
+                    .map(|f| Reason::new("field.not_updatable").with("field", f.as_str())),
+            );
+        }
+        bad.extend(query::field_refusals(t, &fields, false));
+        if typed {
+            keep(&mut bad, integrity::version_required(t, expected))?;
+        }
+        invalid_all(bad)?;
+        let cur = self.current(s, ctx, t, id.0, expected).await?;
+        // A record in a read-only state keeps its fields; only commands declared from that state run (409).
+        if let Some((lc, _)) = t.lifecycle_of(&cur)?
+            && let Some(st) = text_of(&cur, &lc.field)
+            && lc.read_only.contains(&st)
+        {
+            return Err(KernelError::Refused(
+                refused("lifecycle.read_only")
+                    .with("entity", t.name)
+                    .with("state", st.as_str()),
+            ));
+        }
+        self.check_refs(s, ctx, t, &fields).await?;
+        let mut change = (None, None);
+        if let Some(lc) = &t.lifecycle
+            && let Some(v) = fields.get(&lc.field)
+        {
+            let Value::Text(to) = v else {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.wrong_type")
+                        .with("field", lc.field.as_str())
+                        .with("expected", "text"),
+                ));
+            };
+            let from =
+                Self::check_transition(t, ctx, &cur, to, None, "lifecycle.transition_not_allowed")?;
+            if from != *to {
+                change = (Some(from), Some(to.clone()));
+            }
+        }
+        // Field locks hold for every writer (GD15): 409 before the access check, like any state refusal.
+        let changed = command::changed(&cur, &fields);
+        if !changed.is_empty() && !t.locks.is_empty() {
+            let env = self
+                .env(s, ctx, t, &cur, t.locks.iter().map(|l| l.when.as_str()))
+                .await?;
+            command::check_locks(&t.locks, &changed, &env)?;
+        }
+        let edit = self.residual(s, ctx, t, "edit")?;
+        self.may_edit(s, ctx, t, id.0, &edit).await?;
+        let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
+        self.trail(
+            &s.tx,
+            ctx,
+            t,
+            id.0,
+            "update",
+            change.0.clone(),
+            change.1.clone(),
+            None,
+        )
+        .await?;
+        let ev = automations::WriteEvent {
+            created: false,
+            fields: fields.keys().cloned().collect(),
+            from: change.0,
+            to: change.1,
+            command: None,
+        };
+        self.plan_on_write(s, ctx, t, &ev, &rec).await?;
+        Ok(rec)
+    }
+
+    /// One unit of work: every write in one transaction, in order; the first error undoes them all.
+    pub(crate) async fn k_batch(
+        &self,
+        ctx: &RequestCtx,
+        writes: Vec<Write>,
+    ) -> Result<Vec<Record>, KernelError> {
+        unit!(self, ctx, true, |s| self
+            .s_batch(s, ctx, writes.clone())
+            .await)
+    }
+
+    /// The same unit of work, always rolled back: every check runs on the real rows (RLS included), nothing stays.
+    pub(crate) async fn k_dry_run(
+        &self,
+        ctx: &RequestCtx,
+        writes: Vec<Write>,
+    ) -> Result<Vec<Record>, KernelError> {
+        unit!(self, ctx, false, |s| self
+            .s_batch(s, ctx, writes.clone())
+            .await)
+    }
+
+    /// The writes of a unit of work, in order. A refused write (422 or 409) does not hide the ones after it: each
+    /// write runs under a savepoint, a refused one is rolled back to it and the next ones still run, and every
+    /// refusal of every write is answered at once, each tagged with its write's position (`write`, from 0; planning
+    /// step 5). Any other error (404, 403, a contended or broken transaction) ends the batch at once, unless
+    /// refusals came before it (then it may follow from them, and the refusals are the answer). Nothing is kept
+    /// unless every write passes: the unit of work rolls back on any error.
+    pub(crate) async fn s_batch(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        writes: Vec<Write>,
+    ) -> Result<Vec<Record>, KernelError> {
+        if writes.len() < 2 {
+            let mut out = Vec::with_capacity(writes.len());
+            for w in writes {
+                out.push(self.s_write(s, ctx, w).await?);
+            }
+            return Ok(out);
+        }
+        let mut out = Vec::with_capacity(writes.len());
+        let mut refusals: Vec<(bool, Reason)> = vec![];
+        for (i, w) in writes.into_iter().enumerate() {
+            s.tx.batch_savepoint().await?;
+            match self.s_write(s, ctx, w).await {
+                Ok(r) => {
+                    s.tx.release_batch_savepoint().await?;
+                    out.push(r);
+                }
+                Err(e @ (KernelError::Invalid(_) | KernelError::Refused(_))) => {
+                    s.tx.rollback_to_batch_savepoint().await?;
+                    let (invalid, r) = match e {
+                        KernelError::Invalid(r) => (true, r),
+                        KernelError::Refused(r) => (false, r),
+                        _ => unreachable!("matched above"),
+                    };
+                    refusals.extend(r.each().into_iter().map(|x| (invalid, x.with("write", i))));
+                }
+                Err(e) if refusals.is_empty() => return Err(e),
+                Err(_) => break,
+            }
+        }
+        let Some((invalid, _)) = refusals.first().cloned() else {
+            return Ok(out);
+        };
+        let all = Reason::gather(refusals.into_iter().map(|(_, r)| r))
+            .ok_or(KernelError::Db("refusals vanished".into()))?;
+        Err(if invalid {
+            KernelError::Invalid(all)
+        } else {
+            KernelError::Refused(all)
+        })
+    }
+
+    async fn s_write(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        w: Write,
+    ) -> Result<Record, KernelError> {
+        match w {
+            Write::Create { entity, fields } => self.s_create(s, ctx, &entity, fields).await,
+            Write::Update { entity, id, fields } => {
+                self.s_update(s, ctx, &entity, id, fields).await
+            }
+            Write::Command {
+                entity,
+                id,
+                command,
+                inputs,
+                fields,
+            } => {
+                self.s_command(s, ctx, &entity, id, &command, inputs, fields)
+                    .await
+            }
+            Write::Deliver(intent) => self.s_deliver(s, ctx, *intent).await,
+            Write::Timer(job) => self.s_plan_timer(s, ctx, &job).await,
+        }
+    }
+}
+
+impl Records for Kernel {
+    async fn list(&self, ctx: &RequestCtx, entity: &str, q: ListQuery) -> PortResult<Vec<Record>> {
+        Ok(self.k_list(ctx, entity, q).await?)
+    }
+    async fn get(&self, ctx: &RequestCtx, entity: &str, id: RecordId) -> PortResult<Record> {
+        Ok(self.k_get(ctx, entity, id).await?)
+    }
+    async fn create(&self, ctx: &RequestCtx, entity: &str, fields: Record) -> PortResult<Record> {
+        Ok(self.k_create(ctx, entity, fields).await?)
+    }
+    async fn update(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        fields: Record,
+    ) -> PortResult<Record> {
+        Ok(self.k_update(ctx, entity, id, fields).await?)
+    }
+    async fn command(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        command: &str,
+        inputs: Record,
+        fields: Record,
+    ) -> PortResult<Record> {
+        Ok(self
+            .k_command(ctx, entity, id, command, inputs, fields)
+            .await?)
+    }
+    async fn batch(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Record>> {
+        Ok(self.k_batch(ctx, writes).await?)
+    }
+    async fn dry_run(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Record>> {
+        Ok(self.k_dry_run(ctx, writes).await?)
+    }
+}

@@ -1,0 +1,75 @@
+# Scheduling module (crate `mod-occurrences`): periods, series, occurrences, presence and reports. Switched on per
+# tenant by the `modules.enabled` config value; when it is off, its routes answer 404, the kernel refuses its
+# entities and commands, the UI compiler prunes what refers to them, and its data stays in place.
+format: module/1
+id: scheduling
+version: 1.0.0
+label: module.scheduling
+provides:
+  # Planning reference data and pairs (docs/planning-module.md step 1) are served by the generic records edge.
+  entities: [period, series, occurrence, participation, report, service_type, classroom, engagement, availability]
+  commands: [occurrence.cancel, occurrence.move, service_type.archive, service_type.reactivate, classroom.archive,
+    classroom.reactivate, engagement.pause, engagement.resume, engagement.end_pair, engagement.change_referent, availability.archive, report.sign]
+  routes:
+    - { method: GET, path: "/v1/occurrences" }
+    - { method: POST, path: "/v1/occurrences" }
+    - { method: GET, path: "/v1/occurrences/{id}" }
+    - { method: POST, path: "/v1/occurrences/{id}/edit" }
+    - { method: GET, path: "/v1/occurrences/{id}/report" }
+    - { method: GET, path: "/v1/series" }
+    - { method: POST, path: "/v1/series" }
+    - { method: GET, path: "/v1/series/{id}" }
+    - { method: POST, path: "/v1/series/{id}/extend" }
+    - { method: GET, path: "/v1/periods" }
+    - { method: POST, path: "/v1/periods" }
+    - { method: POST, path: "/v1/reports/{id}/sign" }
+  config_keys:
+    - occurrence.late_alert_minutes
+    - occurrence.participations_read_max
+    - occurrence.join_window_minutes
+    - occurrence.overrun_grace_minutes
+    - occurrence.related_read_max
+    - series.max_occurrences
+    - series.monthly_short_month
+    - series.read_max_occurrences
+    - series.closed_day_policy
+    - series.retro_edit_days
+    - calendar.closed_days
+    - period.list_max
+  reasons:
+    - occurrence.unknown_status
+    - occurrence.ends_before_start
+    - period.ends_before_start
+    - period.closed
+    - series.time_zone_invalid
+    - series.start_nonexistent
+    - series.rrule_invalid
+    - series.duration_range
+    - series.after_period_end
+    - series.before_period_start
+    - series.not_in_series
+    - series.scope_this_only
+    - series.edit_past
+    - series.edit_scope
+    - series.no_occurrence
+    - series.frequency_unsupported
+    - series.closed_day_policy_unknown
+    - occurrence.closed_day
+    - occurrence.conflict
+    - presence.not_a_participant
+    - report.already_signed
+  # Timer jobs its code schedules (crate mod-occurrences, `derived`): derived status, and each blueprint timer.
+  jobs: [occurrence.derive, occurrence.timer.]
+needs:
+  capabilities:
+    records: "^1.0"
+    settings: "^1.0"
+    clock: "^1.0"
+    timers: "^1.0"
+    video_rooms: "^1.0"
+# The blueprint commands the module's code runs, by the module's own slot names (no pack name in module code).
+bindings:
+  # Freezes a report: the report blueprint's subject-only command.
+  seal: { entity: report, command: sign }
+  # Calls off one occurrence of a series ("this" scope).
+  void_one: { entity: occurrence, command: cancel }

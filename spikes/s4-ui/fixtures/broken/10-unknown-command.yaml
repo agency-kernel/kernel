@@ -1,0 +1,4 @@
+# A row action bound to a command the kernel does not have.
+base: brightpath
+expect: ui.ref.unknown_command
+page_patch: { page: page.my_week, ops: [ { set: { node: sessions_table, props.row_actions: [ { command: occurrence.teleport } ] } } ] }

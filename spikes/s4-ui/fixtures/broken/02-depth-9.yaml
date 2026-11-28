@@ -1,0 +1,4 @@
+# Ten levels of nesting (9 stacks + a block): over the depth limit of 8.
+base: northwind-care
+expect: ui.limit.depth
+generate: { kind: depth, page: page.deep, levels: 9 }

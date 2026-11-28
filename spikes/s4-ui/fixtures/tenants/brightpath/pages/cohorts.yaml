@@ -1,0 +1,21 @@
+format: ui/1
+id: page.cohorts
+route: /groups
+title: { t: title.cohorts }
+data: { cohorts: { query: q.cohorts.list } }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: grid
+      id: cohort_tiles
+      children:
+        - type: repeat
+          id: cohort_repeat
+          source: cohorts
+          span: { compact: 12, medium: 6, expanded: 4, xlarge: 3 }
+          template: { type: block, id: cohort_tile, block: tile@1, props: { source: cohorts, label: Group, label_field: name, value: learners, format: integer } }
+    - type: block
+      id: cohort_table
+      block: table@2
+      props: { source: cohorts, title: { t: title.cohorts }, columns: [name, service, learners], collapse: cards, card: { title: name, meta: [service, learners] } }

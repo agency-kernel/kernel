@@ -1,0 +1,5 @@
+# An operator that does not apply to the field's kind (a range on a closed list), and `contains` on a field that
+# is not in the list's search fields.
+base: oakridge-tutoring
+expect: [ui.filter.bad_operator, ui.filter.not_searchable]
+page_patch: { page: page.learners, ops: [ { set: { node: filters, props.fields: [ { field: level, ops: [in, range] }, { field: mode, ops: [contains] } ] } } ] }

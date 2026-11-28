@@ -1,0 +1,4 @@
+# A pack only the H1 self-test reads: proves names come from pack files, not from a list in the test.
+format: blueprint/1
+entity: home_visit
+table: home_visits

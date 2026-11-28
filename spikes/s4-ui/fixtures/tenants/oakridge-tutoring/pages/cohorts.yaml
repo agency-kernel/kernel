@@ -1,0 +1,18 @@
+# Cohorts (learner groups): a plain list, config only.
+format: ui/1
+id: page.cohorts
+route: /cohorts
+title: { t: title.cohorts }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: cohorts
+      block: table@2
+      props:
+        query: q.cohorts.list
+        title: { t: title.cohorts }
+        page_size: 20
+        columns:
+          - { field: name }

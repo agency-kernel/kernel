@@ -1,0 +1,84 @@
+# A matching proposal (ADR 022): one provider proposed for one beneficiary on one weekly slot, with its score and
+# the scoring rules that gave it (explainable). A person decides: `agree` (module-only: it runs in the matching
+# module's unit of work with the pair it creates and the capacity it takes, never alone) or `decline`. Nothing is
+# ever assigned without an agreement. Past `expires_at` it can no longer be accepted.
+format: blueprint/1
+entity: proposal
+table: proposals
+label: entity.proposal
+generic_api: true
+display: "{title}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: title, type: text, label: field.common.title, rules: { min_len: 2, max_len: 120 } }
+  - { name: service_type_id, type: uuid, label: field.engagement.service_type, ref: service_type }
+  - { name: delivery_mode, type: text, label: field.engagement.delivery_mode, rules: { options: [in_person, remote] } }
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  - { name: weekday, type: text, label: field.availability.weekday, rules: { options: [mon, tue, wed, thu, fri, sat, sun] } }
+  - { name: start_minute, type: int, label: field.availability.start_minute }
+  - { name: end_minute, type: int, label: field.availability.end_minute }
+  - { name: starts_on, type: date, label: field.engagement.starts_on }
+  - { name: score, type: int, label: field.proposal.score }
+  # The scoring rules that held, each with its weight (`[{rule, weight}]`).
+  - { name: reasons, type: json, schema: match_reasons, label: field.proposal.reasons }
+  - { name: expires_at, type: timestamp, label: field.proposal.expires_at }
+  # The pair the agreement created.
+  - { name: engagement_id, type: uuid, nullable: true, ref: engagement, label: field.proposal.engagement }
+  - { name: refusal_reason, type: text, nullable: true, label: field.proposal.refusal_reason }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: proposals_tenant_site, columns: [tenant_id, site_id] }
+  - { name: proposals_tenant_provider, columns: [tenant_id, provider_id] }
+lifecycle:
+  field: status
+  initial: proposed
+  states:
+    - { id: proposed, label: state.proposal.proposed }
+    - { id: agreed, label: state.proposal.agreed }
+    - { id: declined, label: state.proposal.declined }
+  transitions: []
+  read_only: [agreed, declined]
+commands:
+  agree:
+    label: command.proposal.agree
+    from: [proposed]
+    to: agreed
+    by: [user]
+    module_only: true
+    fields: [engagement_id]
+    guards:
+      - { require: "now < record.expires_at", refused: proposal.expired }
+  decline:
+    label: command.proposal.decline
+    from: [proposed]
+    to: declined
+    by: [user]
+    inputs:
+      - { name: reason, type: text, max: 500, label: input.proposal.decline.reason }
+    set:
+      refusal_reason: inputs.reason
+# Only the matching module saves proposals (from real candidates): the generic records edge refuses a create.
+create:
+  module_only: true
+  fields: [site_id, title, service_type_id, delivery_mode, provider_id, beneficiary_id, weekday, start_minute, end_minute, starts_on, score, reasons, expires_at]
+update:
+  fields: []
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.proposal.site_label }
+list:
+  search: [title]
+  filter: [site_id, status, provider_id, beneficiary_id, service_type_id, delivery_mode, score]
+  sort: [score, expires_at, title, site_label]
+  default_sort: score
+access:
+  entity_type: Proposal
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
+    mode: { field: delivery_mode, kind: string }
+    status: { field: status, kind: string }

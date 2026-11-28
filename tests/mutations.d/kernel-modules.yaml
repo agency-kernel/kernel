@@ -1,0 +1,22 @@
+# Mutation checks of area `kernel-modules` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Gap 4 (module-wiring): modules switched on per tenant through config.
+  - id: module-gate-kernel
+    rule: C73
+    file: crates/kernel/src/modules.rs
+    search: "        Ok(self.enabled_in(tx, tenant).await?.contains(module))"
+    replace: "        Ok(true || self.enabled_in(tx, tenant).await?.contains(module))"
+    run: cargo test -p server --all-features --test modules two_tenants_one_build_module_on_and_off
+    fails_with: "kernel wall"
+    needs: [db]
+
+  # Gap 4 review F4: a stored module set this build does not accept fails closed on read.
+  - id: module-set-on-read
+    rule: C81
+    file: crates/kernel/src/modules.rs
+    search: "        if let Err(KernelError::Invalid(r)) = self.check_module_set(&v) {"
+    replace: "        if let Some(r) = None::<Reason> {"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "stale set"
+    needs: [db]

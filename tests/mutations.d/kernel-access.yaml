@@ -1,0 +1,45 @@
+# Mutation checks of area `kernel-access` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Branch feat/residual-renderer: the public residual renderer (`Residual::to_sql`) and its one consumer outside
+  # the kernel, the S8 metrics compiler.
+  - id: residual-sql-optional-null
+    rule: S80
+    file: crates/kernel/src/access/render.rs
+    search: "Ok((c.sql, c.nullable || a.nullable))"
+    replace: "Ok((c.sql, c.nullable))"
+    run: cargo test -p kernel --all-features --lib tests::cedar_property::nullable_attributes_under_unless_match_cedar
+    fails_with: "public renderer differs from the kernel's"
+    needs: [db]
+
+  - id: residual-sql-tenant-placeholder
+    rule: S81
+    file: crates/kernel/src/access/render.rs
+    search: "        tenant_ok(target)?;\n"
+    replace: "        let _ = tenant_ok(target);\n"
+    run: cargo test -p kernel --all-features --lib tests::residual_render::tenant_placeholder_must_be_bound_before_the_residual
+    fails_with: "tenant placeholder .* accepted"
+
+  - id: residual-sql-param-offset
+    rule: S81
+    file: crates/kernel/src/access/render.rs
+    search: "            self.target.params_before + self.params.len()\n"
+    replace: "            1 + self.params.len()\n"
+    run: cargo test -p kernel --all-features --lib tests::residual_render::residual_placeholders_follow_the_targets_own
+    fails_with: "residual placeholder numbering ignores"
+
+  - id: residual-sql-mapped-column
+    rule: S82
+    file: crates/kernel/src/access/render.rs
+    search: "    let (c, _) = out.column(a)?;\n"
+    replace: "    let c = a.column.to_string();\n"
+    run: cargo test -p kernel --all-features --lib tests::residual_render::every_attribute_reads_the_targets_column
+    fails_with: "read unmapped"
+
+  - id: residual-sql-empty-column
+    rule: S82
+    file: crates/kernel/src/access/render.rs
+    search: "        if c.sql.trim().is_empty() {\n"
+    replace: "        if c.sql.trim().is_empty() && false {\n"
+    run: cargo test -p kernel --all-features --lib tests::residual_render::an_attribute_without_a_column_refuses_the_residual
+    fails_with: "a residual rendered with an attribute the target has no column for"

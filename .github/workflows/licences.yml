@@ -1,0 +1,84 @@
+# Licence gate (docs/licences.md, lesson H12, guard GO11): fails on any dependency whose licence is outside the
+# allow-list in deny.toml without a reasoned exception. Runs only when a manifest, a lockfile or the gate itself
+# changes, plus weekly (a licence can change upstream under an unchanged version range). No build, no database:
+# it reads lockfiles and package metadata only, so it stays a few minutes of the free Actions quota.
+name: licences
+
+# Branches are checked through their pull request only (a push to main runs it once more), so one push runs it once.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/package-lock.json"
+      - "**/package.json"
+      - "deny.toml"
+      - "tools/licences/**"
+      - ".github/workflows/**"
+      - ".github/actions/**"
+  pull_request:
+    paths:
+      - "**/Cargo.lock"
+      - "**/Cargo.toml"
+      - "**/package-lock.json"
+      - "**/package.json"
+      - "deny.toml"
+      - "tools/licences/**"
+      - ".github/workflows/**"
+      - ".github/actions/**"
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+  workflow_call: # the merge queue tests its merge commit with this workflow (tools/merge-queue/README.md)
+    inputs:
+      base: { type: string, default: "" }
+      head: { type: string, default: "" }
+      branch: { type: string, default: "" }
+      merge_sha: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Main pushes share one group, never cancelled: only the newest
+# pending one waits. Merge-queue runs: one group per merge commit, never cancelled or replaced; other runs one group per
+# commit (tools/ci/selftest.py "concurrency").
+concurrency:
+  group: licences-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
+
+jobs:
+  gate:
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      # The runner image ships rustup and cargo. cargo-deny is built once and cached by version (about two minutes
+      # on a cold cache, seconds after that).
+      - uses: actions/cache@v4
+        id: deny-bin
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.1-${{ runner.os }}
+      - if: steps.deny-bin.outputs.cache-hit != 'true'
+        run: cargo install cargo-deny --version 0.22.1 --locked
+      # Crate sources are read for licence texts; cache the registry between runs.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: licences-cargo-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: licences-cargo-
+      - name: Self-test (the gate fails on GPL, AGPL, BUSL, SSPL, unknown and unlocked inputs)
+        run: python3 tools/licences/selftest.py
+      - name: Licence gate (every Cargo.lock and package-lock.json)
+        run: python3 tools/licences/gate.py

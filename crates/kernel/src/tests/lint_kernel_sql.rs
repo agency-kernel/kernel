@@ -1,0 +1,590 @@
+//! Every SQL text the kernel can send passes the lint: fixed statements, the migration, and builder output for
+//! each operation under real residuals (always, coordinator scope with closure sub-select, tutor, parent, combined).
+use kernel_api::{ActorId, Dir, ListQuery, Op, Record, TenantId, Utc, Value};
+use uuid::Uuid;
+
+use super::fixtures::NOW;
+use super::harness::migration;
+use crate::access::{AccessEngine, PrincipalInfo, Residual};
+use crate::catalog::Catalog;
+use crate::guardrails::{kernel_static_sql, lint};
+use crate::query;
+
+fn principals() -> Vec<PrincipalInfo> {
+    let u = || Uuid::new_v4();
+    let p = |roles: &[&str], scope: Vec<Uuid>, children: Vec<Uuid>| PrincipalInfo {
+        roles: roles.iter().map(|s| s.to_string()).collect(),
+        scope,
+        children,
+    };
+    vec![
+        p(&["coordinator"], vec![u()], vec![]),
+        p(&["coordinator"], vec![u(), u()], vec![]),
+        p(&["tutor"], vec![], vec![]),
+        p(&["parent"], vec![], vec![u(), u()]),
+        p(&["tutor", "parent"], vec![], vec![u()]),
+        p(&["coordinator", "tutor"], vec![u()], vec![]),
+        p(&[], vec![], vec![]),
+    ]
+}
+
+#[test]
+fn builder_output_and_fixed_sql_pass_the_lint() {
+    let cat = Catalog::builtin();
+    let tenant_tables = cat.tenant_table_names();
+    let eng = AccessEngine::builtin().unwrap();
+    let t = cat.table("occurrences").unwrap();
+    let map = t.access.as_ref().unwrap();
+    let (tenant, actor) = (TenantId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
+    let mut residuals = vec![Residual::Always];
+    let mut conditional = 0;
+    for p in principals() {
+        for a in crate::access::ACTIONS {
+            let r = eng.residual(map, tenant, actor, &p, a, NOW).unwrap();
+            conditional += matches!(r, Residual::Conditional(_)) as usize;
+            residuals.push(r);
+        }
+    }
+    assert!(
+        conditional >= 10,
+        "the sample must exercise real residuals, got {conditional}"
+    );
+
+    let q = ListQuery::default()
+        .filter("starts_at", Op::Lt, Value::Time(Utc::now()))
+        .filter("status", Op::Eq, Value::Text("planned".into()))
+        .order("starts_at", Dir::Desc)
+        .limit(20);
+    let mut rec = Record::new();
+    rec.insert("title".into(), Value::Text("x".into()));
+    rec.insert("status".into(), Value::Text("done".into()));
+    let id = Uuid::new_v4();
+    let mut sqls: Vec<String> = vec![];
+    // An insert must carry every required field (`field.missing` otherwise).
+    let mut full = rec.clone();
+    for f in ["site_id", "provider_id", "beneficiary_id"] {
+        full.insert(f.into(), Value::Uuid(Uuid::new_v4()));
+    }
+    for f in ["starts_at", "ends_at"] {
+        full.insert(f.into(), Value::Time(Utc::now()));
+    }
+    sqls.push(
+        query::insert_with(
+            t,
+            tenant,
+            &full,
+            &Record::new(),
+            &[],
+            &crate::integrity::RecordWrite::for_tests(),
+        )
+        .unwrap()
+        .0
+        .sql,
+    );
+    for r in residuals.iter().filter(|r| **r != Residual::Never) {
+        sqls.push(
+            query::select_list(t, tenant, &q, r, crate::Limits::declared().list)
+                .unwrap()
+                .sql,
+        );
+        sqls.push(query::select_by_id(t, tenant, id, r).unwrap().sql);
+        sqls.push(query::exists_by_id(t, tenant, id, r).unwrap().sql);
+        sqls.push(
+            query::update_with(
+                t,
+                tenant,
+                id,
+                &rec,
+                &Record::new(),
+                r,
+                &[],
+                &crate::integrity::RecordWrite::for_tests(),
+            )
+            .unwrap()
+            .sql,
+        );
+    }
+    // Generic browse (back-office lists): search, offset, totals, grouped counts and per-row edit flags, on every
+    // table that has an access map and a text column, under that table's real residuals.
+    let mut browsed = 0;
+    for bt in cat.tables().filter(|bt| bt.access.is_some()) {
+        let Some(text) = bt
+            .columns
+            .iter()
+            .find(|c| c.ty == crate::catalog::SqlType::Text && !c.kernel_owned)
+        else {
+            continue;
+        };
+        let mut rs = vec![Residual::Always];
+        for p in principals() {
+            for a in crate::access::ACTIONS {
+                let r = eng
+                    .residual(bt.access.as_ref().unwrap(), tenant, actor, &p, a, NOW)
+                    .unwrap();
+                if r != Residual::Never {
+                    rs.push(r);
+                }
+            }
+        }
+        let mut bq = ListQuery::default().order(text.name, Dir::Asc).limit(25);
+        bq.search = Some((vec![text.name.to_string()], "50%_off\\".into()));
+        bq.offset = Some(50);
+        for r in &rs {
+            sqls.push(
+                query::select_list(bt, tenant, &bq, r, crate::Limits::declared().list)
+                    .unwrap()
+                    .sql,
+            );
+            sqls.push(
+                query::count_list(bt, tenant, &bq, None, r, &[], &[])
+                    .unwrap()
+                    .sql,
+            );
+            sqls.push(
+                query::count_grouped(bt, tenant, &bq, None, r, text.name, &[], &[])
+                    .unwrap()
+                    .sql,
+            );
+            sqls.push(query::ids_matching(bt, tenant, &[id], r).unwrap().sql);
+        }
+        browsed += 1;
+    }
+    assert!(browsed >= 2, "browse builders linted on {browsed} tables");
+    // Read model: count sub-selects (selected, filtered and sorted on) under every residual of the related
+    // table, label copies on insert and update, and the label cascade.
+    let mut counted = 0;
+    for bt in cat.tables().filter(|bt| !bt.counts.is_empty()) {
+        for c in &bt.counts {
+            let rel = cat.table(c.table).unwrap();
+            let mut rs = vec![Residual::Always];
+            for p in principals() {
+                let r = eng
+                    .residual(rel.access.as_ref().unwrap(), tenant, actor, &p, "view", NOW)
+                    .unwrap();
+                rs.push(r);
+            }
+            // The listed table's own residuals (its view for every principal), paired with the related ones.
+            let views: Vec<Residual> = principals()
+                .iter()
+                .map(|p| {
+                    eng.residual(bt.access.as_ref().unwrap(), tenant, actor, p, "view", NOW)
+                        .unwrap()
+                })
+                .collect();
+            for (i, r) in rs.into_iter().enumerate() {
+                let count = query::Count {
+                    name: c.name,
+                    table: rel,
+                    by: c.by,
+                    view: r,
+                };
+                let cq = ListQuery::default()
+                    .filter(c.name, Op::Ge, Value::Int(1))
+                    .order(c.name, Dir::Desc);
+                let counts = [count];
+                for own in [Residual::Always, views[i % views.len()].clone()] {
+                    if own == Residual::Never {
+                        continue;
+                    }
+                    let lim = crate::Limits::declared().list;
+                    sqls.push(
+                        query::select_list_with(bt, tenant, &cq, None, &own, lim, &counts, &[])
+                            .unwrap()
+                            .sql,
+                    );
+                    sqls.push(
+                        query::count_list(bt, tenant, &cq, None, &own, &counts, &[])
+                            .unwrap()
+                            .sql,
+                    );
+                }
+                counted += 1;
+            }
+        }
+    }
+    assert!(counted >= 2, "count sub-selects linted {counted} times");
+    let mut labelled = 0;
+    for bt in cat.tables().filter(|bt| !bt.labels.is_empty()) {
+        let mut derived = Record::new();
+        let mut set = Record::new();
+        for l in &bt.labels {
+            derived.insert(l.column.into(), Value::Text("x".into()));
+            set.insert(l.of.into(), Value::Uuid(id));
+            sqls.push(
+                query::set_label(bt, tenant, l.column, l.of, id, &Value::Text("x".into()))
+                    .unwrap()
+                    .sql,
+            );
+        }
+        // Labels masked for each reader (under every principal's view of each target): projection, search,
+        // filter, grouping and the returned row of a write.
+        for p in principals() {
+            let masks: Vec<query::LabelMask> = bt
+                .labels
+                .iter()
+                .map(|l| {
+                    let target = cat.table(l.target).unwrap();
+                    query::LabelMask {
+                        column: l.column,
+                        of: l.of,
+                        target,
+                        view: eng
+                            .residual(
+                                target.access.as_ref().unwrap(),
+                                tenant,
+                                actor,
+                                &p,
+                                "view",
+                                NOW,
+                            )
+                            .unwrap(),
+                    }
+                })
+                .collect();
+            let l0 = bt.labels[0].column;
+            let mut lq = ListQuery::default()
+                .filter(l0, Op::Eq, Value::Text("x".into()))
+                .order(l0, Dir::Asc);
+            lq.search = Some((vec![l0.to_string()], "x".into()));
+            let lim = crate::Limits::declared().list;
+            sqls.push(
+                query::select_list_with(bt, tenant, &lq, None, &Residual::Always, lim, &[], &masks)
+                    .unwrap()
+                    .sql,
+            );
+            sqls.push(
+                query::count_grouped(bt, tenant, &lq, None, &Residual::Always, l0, &[], &masks)
+                    .unwrap()
+                    .sql,
+            );
+            sqls.push(
+                query::select_by_id_masked(bt, tenant, id, &Residual::Always, &masks)
+                    .unwrap()
+                    .sql,
+            );
+            sqls.push(
+                query::update_with(
+                    bt,
+                    tenant,
+                    id,
+                    &set,
+                    &derived,
+                    &Residual::Always,
+                    &masks,
+                    &crate::integrity::RecordWrite::for_tests(),
+                )
+                .unwrap()
+                .sql,
+            );
+        }
+        sqls.push(
+            query::update_with(
+                bt,
+                tenant,
+                id,
+                &set,
+                &derived,
+                &Residual::Always,
+                &[],
+                &crate::integrity::RecordWrite::for_tests(),
+            )
+            .unwrap()
+            .sql,
+        );
+        labelled += 1;
+    }
+    assert!(labelled >= 2, "label builders linted on {labelled} tables");
+    // Reference checks (`ref:` fields): internal targets such as the org closure are read under Always.
+    let closure = cat.table("org_closure").unwrap();
+    sqls.push(
+        query::exists_by_id(closure, tenant, id, &Residual::Always)
+            .unwrap()
+            .sql,
+    );
+    // Saved views: the reader's own and role-shared views (list and one locked), the insert, update and delete.
+    let sv = cat.table("saved_views").unwrap();
+    let roles = vec!["coordinator".to_string()];
+    for one in [None, Some(id)] {
+        sqls.push(
+            query::select_views(sv, tenant, "learners", id, &roles, one, 10)
+                .unwrap()
+                .sql,
+        );
+    }
+    let mut view = Record::new();
+    view.insert("entity".into(), Value::Text("learners".into()));
+    view.insert("name".into(), Value::Text("x".into()));
+    view.insert("owner_id".into(), Value::Uuid(id));
+    view.insert("definition".into(), Value::Json(serde_json::json!({})));
+    sqls.push(query::insert(sv, tenant, &view).unwrap().0.sql);
+    sqls.push(
+        query::update(sv, tenant, id, &view, &Residual::Always)
+            .unwrap()
+            .sql,
+    );
+    sqls.push(query::delete_by_id(sv, tenant, id).unwrap().sql);
+    // Messaging: the outbox insert (duplicates ignored by the unique index) and the reads of the dispatcher.
+    let d = cat.table("deliveries").unwrap();
+    let mut row = Record::new();
+    row.insert("flow".into(), Value::Text("occurrence".into()));
+    sqls.push(query::ignoring_duplicates(query::insert(d, tenant, &row).unwrap().0).sql);
+    // Durable jobs: the insert of a planned job (duplicates ignored by the unique key).
+    let j = cat.table("jobs").unwrap();
+    let mut job = Record::new();
+    job.insert("job_key".into(), Value::Text("ev/x".into()));
+    sqls.push(query::ignoring_duplicates(query::insert(j, tenant, &job).unwrap().0).sql);
+    let cp = cat.table("contact_points").unwrap();
+    let q2 = ListQuery::default()
+        .filter("party_id", Op::Eq, Value::Uuid(id))
+        .filter("verified", Op::Eq, Value::Bool(true));
+    sqls.push(
+        query::select_list(
+            cp,
+            tenant,
+            &q2,
+            &Residual::Always,
+            crate::Limits::declared().list,
+        )
+        .unwrap()
+        .sql,
+    );
+    let q3 = ListQuery::default()
+        .filter("reached_id", Op::Eq, Value::Uuid(id))
+        .filter("sent_at", Op::Gt, Value::Time(Utc::now()))
+        .order("sent_at", Dir::Asc);
+    sqls.push(
+        query::select_list(
+            d,
+            tenant,
+            &q3,
+            &Residual::Always,
+            crate::Limits::declared().list,
+        )
+        .unwrap()
+        .sql,
+    );
+    for sql in &sqls {
+        let v = lint::lint(sql, &tenant_tables);
+        assert!(v.is_empty(), "{sql}\n=> {v:?}");
+        assert!(
+            sql.contains("tenant_id = $1")
+                || sql.contains("(tenant_id, id") && sql.contains("VALUES ($1,"),
+            "{sql}"
+        );
+    }
+    for sql in kernel_static_sql() {
+        let v = lint::lint(sql, &tenant_tables);
+        assert!(v.is_empty(), "{sql}\n=> {v:?}");
+    }
+    assert!(
+        lint::lint_tokens(&migration()).is_empty(),
+        "{:?}",
+        lint::lint_tokens(&migration())
+    );
+}
+
+#[test]
+fn builder_refuses_what_modules_may_not_do() {
+    let cat = Catalog::builtin();
+    let t = cat.table("occurrences").unwrap();
+    let tenant = TenantId(Uuid::new_v4());
+    let mut rec = Record::new();
+    rec.insert("tenant_id".into(), Value::Uuid(Uuid::new_v4()));
+    assert!(
+        query::insert_with(
+            t,
+            tenant,
+            &rec,
+            &Record::new(),
+            &[],
+            &crate::integrity::RecordWrite::for_tests()
+        )
+        .is_err(),
+        "modules never stamp the tenant"
+    );
+    let mut rec = Record::new();
+    rec.insert("title; DROP TABLE x".into(), Value::Text("x".into()));
+    assert!(
+        query::insert_with(
+            t,
+            tenant,
+            &rec,
+            &Record::new(),
+            &[],
+            &crate::integrity::RecordWrite::for_tests()
+        )
+        .is_err(),
+        "field names come from the catalog only"
+    );
+    let mut rec = Record::new();
+    rec.insert("title".into(), Value::Int(3));
+    assert!(
+        query::insert_with(
+            t,
+            tenant,
+            &rec,
+            &Record::new(),
+            &[],
+            &crate::integrity::RecordWrite::for_tests()
+        )
+        .is_err(),
+        "values are type-checked"
+    );
+    let q = ListQuery::default().filter("tenant_id", Op::Eq, Value::Uuid(Uuid::new_v4()));
+    assert!(
+        query::select_list(
+            t,
+            tenant,
+            &q,
+            &Residual::Always,
+            crate::Limits::declared().list
+        )
+        .is_err(),
+        "the tenant is not a filter"
+    );
+    let mut rec = Record::new();
+    rec.insert("updated_at".into(), Value::Time(Utc::now()));
+    assert!(
+        query::update_with(
+            t,
+            tenant,
+            Uuid::new_v4(),
+            &rec,
+            &Record::new(),
+            &Residual::Always,
+            &[],
+            &crate::integrity::RecordWrite::for_tests()
+        )
+        .is_err(),
+        "kernel-owned column"
+    );
+    // The plain builders are for kernel tables: a blueprint record is written through the record paths only, which
+    // check its record rules and version (lesson cw-1). The same write passes on the record builders.
+    let mut ok = Record::from([("title".to_string(), Value::Text("x".into()))]);
+    assert!(
+        query::update_with(
+            t,
+            tenant,
+            Uuid::new_v4(),
+            &ok,
+            &Record::new(),
+            &Residual::Always,
+            &[],
+            &crate::integrity::RecordWrite::for_tests()
+        )
+        .is_ok()
+    );
+    assert!(
+        matches!(
+            query::update(t, tenant, Uuid::new_v4(), &ok, &Residual::Always),
+            Err(crate::KernelError::Config(_))
+        ),
+        "a plain update wrote a blueprint record"
+    );
+    for f in ["site_id", "provider_id", "beneficiary_id"] {
+        ok.insert(f.into(), Value::Uuid(Uuid::new_v4()));
+    }
+    for f in ["starts_at", "ends_at"] {
+        ok.insert(f.into(), Value::Time(Utc::now()));
+    }
+    ok.insert("status".into(), Value::Text("planned".into()));
+    let made = query::insert_with(
+        t,
+        tenant,
+        &ok,
+        &Record::new(),
+        &[],
+        &crate::integrity::RecordWrite::for_tests(),
+    );
+    assert!(made.is_ok(), "{:?}", made.err());
+    assert!(
+        matches!(
+            query::insert(t, tenant, &ok),
+            Err(crate::KernelError::Config(_))
+        ),
+        "a plain insert wrote a blueprint record"
+    );
+    let q = ListQuery::default().limit(1_000_000);
+    let b = query::select_list(
+        t,
+        tenant,
+        &q,
+        &Residual::Always,
+        crate::Limits::declared().list,
+    )
+    .unwrap();
+    assert_eq!(
+        b.params.last(),
+        Some(&crate::db::Param::Int8(
+            crate::Limits::declared().list.max as i64
+        ))
+    );
+}
+
+/// Lesson msg-15: the migration list is the folder, in file-name order, and the placement upgrade is last (it
+/// brings own-schema placements up to every earlier migration). A file added to the folder and not to the list,
+/// or numbered after the upgrade, fails here.
+#[test]
+fn migration_list_is_the_folder() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".sql"))
+        .collect();
+    files.sort();
+    let listed: Vec<String> = crate::migrate::MIGRATIONS
+        .iter()
+        .map(|(n, _)| n.to_string())
+        .collect();
+    assert_eq!(
+        listed, files,
+        "crate::migrate::MIGRATIONS must list migrations/ in order"
+    );
+    assert_eq!(check_list(&files), Ok(()));
+    for (n, text) in crate::migrate::MIGRATIONS {
+        let on_disk = std::fs::read_to_string(dir.join(n)).unwrap();
+        assert_eq!(on_disk, text, "{n}");
+    }
+    // The check can fail: a migration numbered after the placement upgrade.
+    let mut late = files.clone();
+    late.push("99991_late.sql".into());
+    assert!(check_list(&late).is_err());
+    // And can fail on the order: two files with one number, a file without a number, a number that goes back.
+    for bad in [
+        &["0001_a.sql", "0001_b.sql", "9999_placement_schemas.sql"][..],
+        &["0001_a.sql", "b.sql", "9999_placement_schemas.sql"],
+        &["0002_a.sql", "0001_b.sql", "9999_placement_schemas.sql"],
+        &["0001_a.sql", "01_b.sql", "9999_placement_schemas.sql"],
+    ] {
+        let bad: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
+        assert!(check_list(&bad).is_err(), "{bad:?} must be refused");
+    }
+}
+
+/// Every migration starts with a numeric prefix and an underscore, the prefixes strictly increase in list order
+/// (so no two share a number and a new file can only go after the newest), and the placement upgrade is the last
+/// migration with nothing numbered after it.
+fn check_list(files: &[String]) -> Result<(), String> {
+    let mut prev: Option<u64> = None;
+    for f in files {
+        let n = f
+            .split_once('_')
+            .filter(|(d, _)| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|(d, _)| d.parse::<u64>().ok())
+            .ok_or_else(|| format!("migration {f} has no numeric prefix"))?;
+        if prev.is_some_and(|p| n <= p) {
+            return Err(format!(
+                "migration {f}: numeric prefixes must strictly increase (unique, in order)"
+            ));
+        }
+        prev = Some(n);
+    }
+    match files.last() {
+        Some(l) if l.as_str() == "9999_placement_schemas.sql" => Ok(()),
+        other => Err(format!(
+            "last migration is {other:?}, not the placement upgrade"
+        )),
+    }
+}

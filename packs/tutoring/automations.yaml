@@ -1,0 +1,218 @@
+# Automations (docs/automations.md, ADR 008 amendment): config, never code. Each one has a closed trigger, an
+# optional CEL condition over `record`, `event` and `now`, and actions that are blueprint commands or message
+# steps. It runs through the kernel's one door as a declared system principal whose rights are the Cedar policies
+# of the role `system_<principal>` (access/policies.cedar). Versions are immutable: a changed definition needs a
+# new version (automations.lock); a job keeps the version it was planned with, so older versions stay listed
+# until their jobs have run.
+format: automations/1
+principals:
+  - { id: reminders, label: principal.reminders }
+  - { id: planning, label: principal.planning }
+automations:
+  # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
+  - id: session_reminder
+    version: 1
+    label: automation.session_reminder
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 } } }
+    when: "record.status == 'planned'"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # When a session ends with the tutor present, the tutor is asked for the report.
+  - id: report_nudge
+    version: 1
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent] } }
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.report.write_now
+          purpose: session_updates
+          payload: { title: title }
+  # A cancellation asked for through the session's data (a form field) is applied by the planning principal.
+  # Version 2: the cancel command takes a reason (version 1, never deployed, ran it without one).
+  - id: requested_cancellation
+    version: 2
+    label: automation.requested_cancellation
+    run_as: planning
+    trigger: { record_changed: { entity: occurrence, fields: [data] } }
+    when: "has(record.data.cancel_requested) && record.data.cancel_requested == true"
+    actions:
+      - command: { name: cancel, inputs: { reason: beneficiary_unavailable } }
+  # Working days at 18:00 in the tenant's zone: tutors with a session in the next 24 hours get a reminder.
+  - id: evening_reminder
+    version: 1
+    label: automation.evening_reminder
+    run_as: reminders
+    trigger: { schedule: { at: "18:00", days: [mon, tue, wed, thu, fri], for_each: occurrence } }
+    when: "record.status == 'planned' && record.starts_at > now && record.starts_at <= now + duration('24h')"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # Version 2: the declared fan-out filter reads only the planned sessions starting in the next 24 hours (in SQL,
+  # under the cap), instead of every session the principal can see; the condition stays as the per-record check.
+  - id: evening_reminder
+    version: 2
+    label: automation.evening_reminder
+    run_as: reminders
+    trigger:
+      schedule:
+        at: "18:00"
+        days: [mon, tue, wed, thu, fri]
+        for_each: occurrence
+        filter: "record.status == 'planned' && record.starts_at >= now && record.starts_at < now + duration('24h')"
+    when: "record.status == 'planned' && record.starts_at > now && record.starts_at <= now + duration('24h')"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # A cancelled session: the pupil (in the app), the family (SMS, the guardian for a child) and the tutor are told
+  # once each; a second cancel is refused, so it plans nothing (planning T5a).
+  - id: session_cancelled
+    version: 1
+    label: automation.session_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_family
+          to: beneficiary_id
+          channel: sms
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          fallback: guardian
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # Version 2 (F18): the family is no longer told here; `session_cancelled_family` tells them when the provider
+  # cancelled. The pupil and the tutor are still told once each.
+  - id: session_cancelled
+    version: 2
+    label: automation.session_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # F18: the family (SMS, the guardian for a child) is told of a cancellation the session's provider made, not of
+  # one the staff made (they tell the family themselves). The condition reads who made the write (`event.actor`).
+  - id: session_cancelled_family
+    version: 1
+    label: automation.session_cancelled_family
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "event.actor == record.provider_id"
+    actions:
+      - notify:
+          id: tell_family
+          to: beneficiary_id
+          channel: sms
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          fallback: guardian
+          payload: { title: title, starts_at: starts_at }
+  # A moved session (the move command only; a series edit is not a move of one session): the pupil, the family
+  # and the tutor get the new time once each. A refused move plans nothing; a replayed one writes nothing.
+  - id: session_moved
+    version: 1
+    label: automation.session_moved
+    run_as: reminders
+    trigger: { command_run: { entity: occurrence, commands: [move] } }
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.moved
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_family
+          to: beneficiary_id
+          channel: sms
+          template: message.occurrence.moved
+          purpose: session_updates
+          fallback: guardian
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.moved
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # Reporting (planning step 13). A report section still a draft at its deadline: its author is reminded. The
+  # deadline is the section's own `due_at`, fixed when it opened, so changing `report.section_due_days` later moves
+  # no reminder that is already planned (and the job is keyed by that instant).
+  - id: report_section_overdue
+    version: 1
+    label: automation.report_section_overdue
+    run_as: reminders
+    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }
+    when: "record.status == 'draft'"
+    actions:
+      - notify:
+          id: tell_author
+          to: author_id
+          channel: in_app
+          template: message.report.section_overdue
+          purpose: session_updates
+          payload: { due_at: due_at }
+  # The daily site staff report: working days at 07:40 in the tenant's zone, every coordinator and manager is
+  # told it is ready. The message carries no number: the report is read live under the reader's own view
+  # (`GET /v1/report-digest`), so it never shows a section its reader may not see.
+  - id: staff_report_digest
+    version: 1
+    label: automation.staff_report_digest
+    run_as: reminders
+    trigger: { schedule: { at: "07:40", days: [mon, tue, wed, thu, fri], for_each: membership } }
+    when: "record.role in ['coordinator', 'manager']"
+    actions:
+      - notify:
+          id: tell_staff
+          to: actor_id
+          channel: in_app
+          template: message.report.daily_digest
+          purpose: session_updates

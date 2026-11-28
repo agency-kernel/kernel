@@ -1,0 +1,34 @@
+# Reusable workflow for a private pack repository (packs/README.md): checks out the caller and validates the pack
+# directories it lists with this platform's pack loader (built-in packs plus the caller's, same validation). No
+# secret and no cross-repository token: the platform source comes with the action below, which the runner downloads
+# because this repository lets the organisation's repositories use its actions and workflows.
+#
+#   jobs:
+#     packs:
+#       uses: agency-kernel/kernel/.github/workflows/pack-checks.yml@main
+#       with: { packs: "packs/my_pack" }
+#
+# The action is pinned to the platform's main (a `uses:` ref cannot be an expression). To check against another
+# platform ref, call `agency-kernel/kernel/.github/actions/pack-checks@<ref>` from a job of your own.
+name: pack-checks
+
+on:
+  workflow_call:
+    inputs:
+      packs:
+        description: "pack directories in the calling repository, separated by ':' or new lines"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  packs:
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agency-kernel/kernel/.github/actions/pack-checks@main
+        with:
+          packs: ${{ inputs.packs }}

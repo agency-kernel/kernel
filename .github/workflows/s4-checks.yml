@@ -1,0 +1,57 @@
+# Fast S4 renderer checks on every push that touches the renderer or the packs it scans: the TypeScript names scan
+# (H1, H6 / GA1) and the asset-name check (GO5a). About 2 minutes; the full S4 suite (Playwright) stays manual.
+name: s4-checks
+
+# Branches are checked through their pull request only (a push to main runs it once more), so one push runs it once.
+on:
+  push:
+    branches: [main]
+    paths: ["spikes/s4-ui/**", "packs/**", "crates/fitness/generated/**", ".github/workflows/**", ".github/actions/**"]
+  pull_request:
+    paths: ["spikes/s4-ui/**", "packs/**", "crates/fitness/generated/**", ".github/workflows/**", ".github/actions/**"]
+  workflow_call: # the merge queue tests its merge commit with this workflow (tools/merge-queue/README.md)
+    inputs:
+      base: { type: string, default: "" }
+      head: { type: string, default: "" }
+      branch: { type: string, default: "" }
+      merge_sha: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Main pushes share one group, never cancelled: only the newest
+# pending one waits. Merge-queue runs: one group per merge commit, never cancelled or replaced; other runs one group per
+# commit (tools/ci/selftest.py "concurrency").
+concurrency:
+  group: s4-checks-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
+
+defaults:
+  run:
+    working-directory: spikes/s4-ui
+
+jobs:
+  check:
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: spikes/s4-ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc -p tsconfig.json --noEmit
+      - name: names scan and asset-name comparator (H1, H6, GO5a)
+        run: node --import tsx --test test/unit/fitness.test.ts test/unit/asset-names.test.ts
+      - name: asset names across two builds (GO5a)
+        run: npm run -s compile && npm run -s check:assets

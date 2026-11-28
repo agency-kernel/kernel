@@ -1,0 +1,11 @@
+# Mock Cedar answers ("can this principal run X for any resource?"), standing in for S2's TPE decisions.
+roles:
+  carer:
+    queries: [q.occurrences.mine_today, q.occurrence.one, q.care_tasks.by_occurrence, q.kpi.mine, q.me.profile]
+    commands: [occurrence.check_in, occurrence.complete, care_task.mark_done, report.submit, incident.report]
+    attributes: { capabilities: [], org_units: [north] }
+  coordinator:
+    queries: [q.occurrences.range, q.kpi.today, q.reports.late, q.me.profile, q.occurrence.one, q.care_tasks.by_occurrence, q.invoices.month]
+    commands: [occurrence.reschedule, occurrence.create, report.remind, incident.report, invoice.send]
+    plugins: [esign.request]
+    attributes: { capabilities: [planning.edit, billing.view], org_units: [north, south] }

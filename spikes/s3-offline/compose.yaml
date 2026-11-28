@@ -1,0 +1,50 @@
+name: ap-s3
+# Spike S3: Postgres 17 (source + bucket storage in separate databases on one server, allowed from PG 14)
+# and the self-hosted PowerSync Open Edition service. Small data only.
+# The PowerSync config is rendered into .local/powersync by `./run.sh gen` (keys are generated there, never committed).
+services:
+  pg:
+    image: postgres:17.11
+    container_name: ap-s3-pg
+    environment:
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: spike
+    command: >
+      postgres -c wal_level=logical -c max_replication_slots=10 -c max_wal_senders=10
+      -c max_slot_wal_keep_size=1GB -c shared_buffers=256MB -c max_connections=100
+    cpus: 2
+    mem_limit: 1g
+    ports: ["127.0.0.1:57432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/00-storage.sql:/docker-entrypoint-initdb.d/00-storage.sql:ro
+      - ./sql/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/02-rls.sql:/docker-entrypoint-initdb.d/02-rls.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d spike"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  powersync:
+    # Apache-2.0 Open Edition image, pinned exactly.
+    image: journeyapps/powersync-service:1.29.1
+    container_name: ap-s3-powersync
+    command: ["start", "-r", "unified"]
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      NODE_OPTIONS: --max-old-space-size=512
+    volumes: ["./.local/powersync:/config:ro"]
+    cpus: 1
+    mem_limit: 768m
+    ports: ["127.0.0.1:58080:8080"]
+    depends_on:
+      pg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/probes/liveness').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 40
+volumes:
+  pgdata:
+    name: ap-s3-pgdata

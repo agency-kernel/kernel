@@ -1,0 +1,1026 @@
+//! Table metadata. The query builder reads it to add the tenant predicate, check fields and types, and map Cedar
+//! attributes to columns; the schema generator reads it to write migrations. Pack tables come from blueprints
+//! (`manifest`); the kernel's own tables (closure, trail, config, policies, contact points, outbox, jobs) are declared here.
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::{Mutex, OnceLock};
+
+use manifest::targets::{AppliesWhen, Dimension};
+use manifest::{AttrKind as BpAttr, CommandDecl, FieldType, Lifecycle, LockDecl, Manifest};
+
+/// Column types the kernel maps to and from `kernel_api::Value`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SqlType {
+    Uuid,
+    Text,
+    Int8,
+    Bool,
+    Timestamptz,
+    Date,
+    Jsonb,
+}
+
+impl SqlType {
+    pub fn sql(self) -> &'static str {
+        match self {
+            SqlType::Uuid => "uuid",
+            SqlType::Text => "text",
+            SqlType::Int8 => "int8",
+            SqlType::Bool => "boolean",
+            SqlType::Timestamptz => "timestamptz",
+            SqlType::Date => "date",
+            SqlType::Jsonb => "jsonb",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Column {
+    pub name: &'static str,
+    pub ty: SqlType,
+    pub nullable: bool,
+    /// Set by the kernel only (tenant column, `updated_at`); modules may not write it.
+    pub kernel_owned: bool,
+    /// SQL default expression (generated migrations only).
+    pub default: Option<&'static str>,
+    /// Declared schema of a `jsonb` column (H9), checked by the kernel on every write. Only kernel-internal
+    /// columns (typed by their own code, e.g. `config_values.value` by the key's declared type) have none.
+    pub schema: Option<&'static str>,
+    /// SQL of a database-generated column (a blueprint's computed read-model column).
+    pub generated: Option<&'static str>,
+}
+
+/// How a Cedar resource attribute is read from a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttrKind {
+    /// Entity reference stored as a uuid column.
+    EntityUuid,
+    /// Cedar `String` from a text column.
+    String,
+    /// Cedar `Long` from an int8 column.
+    Long,
+    /// Cedar `Long` (epoch seconds) from a timestamptz column.
+    EpochSeconds,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attr {
+    pub column: &'static str,
+    pub kind: AttrKind,
+    /// Cedar entity type of a reference attribute (`None` for strings and numbers). Literals of another type
+    /// never equal it.
+    pub ent_type: Option<&'static str>,
+    /// The column may be NULL: the Cedar attribute is optional, and reading it when absent is an error.
+    pub nullable: bool,
+}
+
+/// Hierarchy answered by a closure table: `resource.<column> in [ids]` becomes a sub-select on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closure {
+    pub column: &'static str,
+    pub table: &'static str,
+}
+
+/// Cedar view of a table: its entity type, attributes and hierarchies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessMap {
+    pub entity_type: &'static str,
+    pub attrs: BTreeMap<&'static str, Attr>,
+    pub closures: Vec<Closure>,
+    /// Cedar type of each entity-reference attribute (schema generation).
+    pub ref_types: BTreeMap<&'static str, &'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Index {
+    pub name: &'static str,
+    /// Column names, optionally with ` DESC`.
+    pub columns: Vec<&'static str>,
+    pub unique: bool,
+}
+
+/// A table whose record rules read another one through `relation`: its rows with `on` equal to the written row's
+/// `to` value depend on that row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleDependent {
+    pub table: &'static str,
+    pub relation: String,
+    pub on: &'static str,
+    pub to: &'static str,
+}
+
+/// A blueprint record rule with the kind of its declared reason (409 conflict or 422 invalid).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordRule {
+    pub require: String,
+    pub refused: String,
+    pub conflict: bool,
+    /// Checked only on writes that set one of these fields (`RuleDecl::on_set`); never a dependent's rule.
+    pub on_set: Vec<String>,
+}
+
+impl RecordRule {
+    /// An invariant (no `on_set`): checked again when a related record changes.
+    pub fn invariant(&self) -> bool {
+        self.on_set.is_empty()
+    }
+    /// Whether this write is checked by the rule: `written` is `None` for a create (every field is set).
+    pub fn applies(&self, written: Option<&BTreeSet<String>>) -> bool {
+        match written {
+            _ if self.on_set.is_empty() => true,
+            None => true,
+            Some(w) => self.on_set.iter().any(|f| w.contains(f)),
+        }
+    }
+}
+
+/// A blueprint's overlap rule (`ConflictDecl`), with catalog names. See `conflicts.rs`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conflicts {
+    pub starts: &'static str,
+    pub ends: &'static str,
+    pub over: Vec<&'static str>,
+    pub ignore_states: Vec<String>,
+    pub refused: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table {
+    pub name: &'static str,
+    /// Every tenant table has one; the builder always binds it.
+    pub tenant_column: &'static str,
+    pub id_column: &'static str,
+    pub columns: Vec<Column>,
+    /// Modules may reach it through `Records`. Internal tables (closures, trail) are kernel-only.
+    pub exposed: bool,
+    /// Without an access map an exposed table is refused (fail closed).
+    pub access: Option<AccessMap>,
+    pub primary_key: Vec<&'static str>,
+    /// Hash-partitioned by tenant (16 partitions).
+    pub partitioned: bool,
+    pub indexes: Vec<Index>,
+    /// State machine of the lifecycle field (blueprint), enforced by the kernel on every write. With variants it
+    /// holds the shared states and field; each record runs its variant's lifecycle ([`Table::lifecycle_of`]).
+    pub lifecycle: Option<Lifecycle>,
+    /// Lifecycle variants (ADR 018), chosen by fields fixed at creation.
+    pub variants: Option<Variants>,
+    /// Named commands (blueprint).
+    pub commands: BTreeMap<String, CommandDecl>,
+    /// Records guards and locks may read (blueprint `relations`), by name.
+    pub relations: BTreeMap<String, Relation>,
+    /// Field locks (blueprint), enforced on every update and command.
+    pub locks: Vec<LockDecl>,
+    /// Value rules per field (blueprint), checked on every write.
+    pub rules: BTreeMap<&'static str, manifest::FieldRules>,
+    /// Record rules (blueprint `rules`), checked on the written row of every create, update and command.
+    pub record_rules: Vec<RecordRule>,
+    /// Records whose record rules read this table through a relation: when a row here is written, their rules are
+    /// checked again in the same transaction (a cross-record rule holds whichever side is written).
+    pub rule_dependents: Vec<RuleDependent>,
+    /// Overlap rule (blueprint `conflicts`), checked on the written row of every create, update and command.
+    pub conflicts: Option<Conflicts>,
+    /// Generic list contract: searchable, filterable and sortable fields (blueprint).
+    pub list: manifest::ListDecl,
+    /// Reference fields → target table: checked on every write against the caller's view of the target.
+    pub refs: BTreeMap<&'static str, String>,
+    /// Fields a plain update may set (`None`: any writable field).
+    pub update_fields: Option<Vec<String>>,
+    /// Fields a create may set (`None`: any writable field).
+    pub create_fields: Option<Vec<String>>,
+    /// Display template of this table's records where others reference them (`{field}` placeholders).
+    pub display: Option<String>,
+    /// Reference label columns of this table (H8), set by the kernel from the target's display.
+    pub labels: Vec<LabelCol>,
+    /// Label columns of other tables that copy this table's display: rewritten when a record here changes.
+    pub label_dependents: Vec<LabelDependent>,
+    /// Counts of related records (read model), computed per request under the caller's view of the related table.
+    pub counts: Vec<CountCol>,
+}
+
+/// A stored reference label: `column` holds the display of the record `of` points at, in table `target`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelCol {
+    pub column: &'static str,
+    pub of: &'static str,
+    pub target: &'static str,
+}
+
+/// `table.column` copies the display of the record its `of` field points at (the table holding this entry).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelDependent {
+    pub table: &'static str,
+    pub column: &'static str,
+    pub of: &'static str,
+}
+
+/// `name` = the number of rows of `table` whose `by` column holds this record's id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountCol {
+    pub name: &'static str,
+    pub table: &'static str,
+    pub by: &'static str,
+}
+
+/// `related.<name>`: rows of `table` whose `to` column equals this record's `on` column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relation {
+    pub table: &'static str,
+    pub on: &'static str,
+    pub to: &'static str,
+    pub many: bool,
+    /// Read with the kernel's rights for guards, locks and rules (`read: kernel`, a fixed parent link).
+    pub kernel_read: bool,
+}
+
+impl Table {
+    pub fn column(&self, name: &str) -> Option<&Column> {
+        self.columns.iter().find(|c| c.name == name)
+    }
+}
+
+/// Lifecycle variants of a table, compiled from the blueprint (validated at load: every value combination of the
+/// `by` fields finds exactly one variant).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variants {
+    /// Dimension, the field that gives it, and the field's default (used at create when the field is not given).
+    pub by: Vec<(Dimension, &'static str, Option<String>)>,
+    pub list: Vec<VariantRun>,
+}
+
+/// One variant: its condition and the lifecycle it runs (base plus its own).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariantRun {
+    pub when: AppliesWhen,
+    pub lifecycle: Lifecycle,
+}
+
+impl Variants {
+    fn compile(b: &manifest::Blueprint) -> Option<Self> {
+        b.variants.as_ref()?;
+        let by = b
+            .variant_fields()
+            .into_iter()
+            .map(|(d, f)| {
+                let default = b.field(f).and_then(|x| match &x.default {
+                    Some(serde_yaml_ng::Value::String(s)) => Some(s.clone()),
+                    _ => None,
+                });
+                (d, intern(f), default)
+            })
+            .collect();
+        let list = b
+            .variants
+            .iter()
+            .flat_map(|v| v.list.iter())
+            .filter_map(|v| {
+                let mut t = manifest::targets::Targets::default();
+                for (d, x) in v.applies_when.conditions() {
+                    t.set(d, x);
+                }
+                let c = b.variant_for(&t).ok().flatten()?;
+                Some(VariantRun {
+                    when: v.applies_when.clone(),
+                    lifecycle: c.lifecycle,
+                })
+            })
+            .collect();
+        Some(Variants { by, list })
+    }
+
+    /// The variant of a record whose fixed fields read `value` (absent: the field's default).
+    pub fn of<'v>(&self, value: impl Fn(&str) -> Option<&'v str>) -> Option<&VariantRun> {
+        let mut t = manifest::targets::Targets::default();
+        for (d, f, default) in &self.by {
+            if let Some(v) = value(f).or(default.as_deref()) {
+                t.set(*d, v);
+            }
+        }
+        let idx: Vec<usize> = (0..self.list.len()).collect();
+        let entries: Vec<manifest::targets::Entry<'_, usize>> = self
+            .list
+            .iter()
+            .zip(&idx)
+            .map(|(v, i)| manifest::targets::Entry {
+                when: &v.when,
+                value: i,
+            })
+            .collect();
+        let i = manifest::targets::resolve(&entries, &t).ok().flatten()?;
+        self.list.get(*i)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Catalog {
+    /// Migration order: kernel tables first, then the pack's in `pack.yaml` order.
+    order: Vec<&'static str>,
+    tables: BTreeMap<&'static str, Table>,
+    /// The pack's declared json schemas (H9).
+    schemas: BTreeMap<String, manifest::JsonSchema>,
+}
+
+/// Interns names read from blueprints. Catalogs are built a handful of times per process (one per pack load),
+/// and every name is kept once, so memory stays bounded while the builder keeps `&'static str` names.
+fn intern(s: &str) -> &'static str {
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut set = NAMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if let Some(n) = set.get(s) {
+        return n;
+    }
+    let n: &'static str = Box::leak(s.to_string().into_boxed_str());
+    set.insert(n);
+    n
+}
+
+fn col(name: &'static str, ty: SqlType, nullable: bool) -> Column {
+    Column {
+        name,
+        ty,
+        nullable,
+        kernel_owned: false,
+        default: None,
+        schema: None,
+        generated: None,
+    }
+}
+
+fn kernel_col(name: &'static str, ty: SqlType, default: Option<&'static str>) -> Column {
+    Column {
+        name,
+        ty,
+        nullable: false,
+        kernel_owned: true,
+        default,
+        schema: None,
+        generated: None,
+    }
+}
+
+fn internal(
+    name: &'static str,
+    id: &'static str,
+    columns: Vec<Column>,
+    pk: Vec<&'static str>,
+    indexes: Vec<Index>,
+) -> Table {
+    Table {
+        name,
+        tenant_column: "tenant_id",
+        id_column: id,
+        columns,
+        exposed: false,
+        access: None,
+        primary_key: pk,
+        partitioned: false,
+        indexes,
+        lifecycle: None,
+        variants: None,
+        commands: BTreeMap::new(),
+        relations: BTreeMap::new(),
+        locks: vec![],
+        record_rules: vec![],
+        rule_dependents: vec![],
+        conflicts: None,
+        rules: BTreeMap::new(),
+        list: manifest::ListDecl::default(),
+        refs: BTreeMap::new(),
+        update_fields: None,
+        create_fields: None,
+        display: None,
+        labels: vec![],
+        label_dependents: vec![],
+        counts: vec![],
+    }
+}
+
+/// The kernel's own tenant tables.
+pub(crate) fn kernel_tables() -> Vec<Table> {
+    use SqlType::*;
+    let t = || kernel_col("tenant_id", Uuid, None);
+    vec![
+        // Org tree closure (self links included): answers Cedar `in` on the org hierarchy (ADR 004).
+        internal(
+            "org_closure",
+            "descendant",
+            vec![
+                t(),
+                col("ancestor", Uuid, false),
+                col("descendant", Uuid, false),
+            ],
+            vec!["tenant_id", "ancestor", "descendant"],
+            vec![],
+        ),
+        // Every write: who acted, for whom, why, and the state change (domain model: Event / Trail).
+        internal(
+            "trail",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("entity", Text, false),
+                col("record_id", Uuid, false),
+                col("action", Text, false),
+                col("actor_id", Uuid, false),
+                col("subject_id", Uuid, false),
+                col("cause", Text, false),
+                col("from_state", Text, true),
+                col("to_state", Text, true),
+                // The command's declared inputs as given (a reason, a detail), null for plain writes.
+                col("inputs", Jsonb, true),
+                Column {
+                    default: Some("now()"),
+                    ..col("at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "trail_record",
+                columns: vec!["tenant_id", "record_id"],
+                unique: false,
+            }],
+        ),
+        // Tenant overlay of declared config keys (ADR 011, 024).
+        internal(
+            "config_values",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("key", Text, false),
+                col("value", Jsonb, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "config_values_key",
+                columns: vec!["tenant_id", "key"],
+                unique: true,
+            }],
+        ),
+        // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
+        // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
+        // index are unchanged.
+        internal(
+            "org_unit_config_values",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("org_unit_id", Uuid, false),
+                col("key", Text, false),
+                col("value", Jsonb, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "org_unit_config_values_key",
+                columns: vec!["tenant_id", "key", "org_unit_id"],
+                unique: true,
+            }],
+        ),
+        // Contact points (ADR 006): the only addresses messaging uses. Login identifiers never are. A point is usable
+        // when verified, not opted out, and its `purposes` (text list) holds the step's purpose; `preferred` first.
+        internal(
+            "contact_points",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("party_id", Uuid, false),
+                col("channel", Text, false),
+                col("value", Text, false),
+                Column {
+                    default: Some("false"),
+                    ..col("verified", Bool, false)
+                },
+                Column {
+                    default: Some("'[]'"),
+                    ..col("purposes", Jsonb, false)
+                },
+                Column {
+                    default: Some("false"),
+                    ..col("preferred", Bool, false)
+                },
+                Column {
+                    default: Some("false"),
+                    ..col("opted_out", Bool, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "contact_points_party",
+                columns: vec!["tenant_id", "party_id", "channel"],
+                unique: false,
+            }],
+        ),
+        // Transactional outbox (ADR 007, docs/messaging.md): one row per (flow step, recipient, channel, record,
+        // occurrence), written in the transaction of the command that causes it. The unique index is what makes a
+        // replay send nothing new (GM2); dispatchers claim rows with a lease and retry with backoff.
+        internal(
+            "deliveries",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("flow", Text, false),
+                col("step", Text, false),
+                col("recipient_id", Uuid, false),
+                col("channel", Text, false),
+                col("record_id", Uuid, false),
+                col("occurrence_key", Text, false),
+                col("template", Text, false),
+                col("params", Jsonb, false),
+                col("targets", Jsonb, false),
+                Column {
+                    default: Some("'pending'"),
+                    ..col("state", Text, false)
+                },
+                Column {
+                    default: Some("0"),
+                    ..col("attempts", Int8, false)
+                },
+                col("next_at", Timestamptz, false),
+                col("lease_owner", Uuid, true),
+                col("lease_until", Timestamptz, true),
+                col("reached_id", Uuid, true),
+                col("route", Text, true),
+                col("mode", Text, true),
+                col("variant", Text, true),
+                col("provider_ref", Text, true),
+                col("reason", Jsonb, true),
+                col("sent_at", Timestamptz, true),
+                Column {
+                    default: Some("now()"),
+                    ..col("created_at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "deliveries_once",
+                    columns: vec![
+                        "tenant_id",
+                        "flow",
+                        "step",
+                        "recipient_id",
+                        "channel",
+                        "record_id",
+                        "occurrence_key",
+                    ],
+                    unique: true,
+                },
+                Index {
+                    name: "deliveries_due",
+                    columns: vec!["tenant_id", "state", "next_at"],
+                    unique: false,
+                },
+                Index {
+                    name: "deliveries_sent_to",
+                    columns: vec!["tenant_id", "reached_id", "channel", "sent_at"],
+                    unique: false,
+                },
+            ],
+        ),
+        // Saved list views (docs/filters.md): config data per person (`role` NULL) or shared with a role. The
+        // definition is typed by the kernel (`views::Definition`) and checked against the entity's list contract
+        // when saved and again when read.
+        internal(
+            "saved_views",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("entity", Text, false),
+                col("name", Text, false),
+                col("owner_id", Uuid, false),
+                col("role", Text, true),
+                col("definition", Jsonb, false),
+                kernel_col("created_at", Timestamptz, Some("now()")),
+                kernel_col("updated_at", Timestamptz, Some("now()")),
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "saved_views_owner",
+                    columns: vec!["tenant_id", "entity", "owner_id"],
+                    unique: false,
+                },
+                Index {
+                    name: "saved_views_role",
+                    columns: vec!["tenant_id", "entity", "role"],
+                    unique: false,
+                },
+            ],
+        ),
+        // Durable jobs (ADR 008 amendment, docs/automations.md): one row per automation run or schedule firing,
+        // planned in the transaction of the write that causes it, claimed with the lease core (`crate::lease`).
+        // `job_key` is unique per tenant: planning the same run twice adds nothing. `spec` is the automation
+        // version the job is pinned to, copied at planning, so a later version never changes a planned run.
+        internal(
+            "jobs",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("kind", Text, false),
+                col("flow", Text, false),
+                col("version", Int8, false),
+                col("job_key", Text, false),
+                col("entity", Text, false),
+                col("record_id", Uuid, true),
+                col("spec", Jsonb, false),
+                col("event", Jsonb, false),
+                Column {
+                    default: Some("0"),
+                    ..col("depth", Int8, false)
+                },
+                Column {
+                    default: Some("'pending'"),
+                    ..col("state", Text, false)
+                },
+                Column {
+                    default: Some("0"),
+                    ..col("attempts", Int8, false)
+                },
+                col("next_at", Timestamptz, false),
+                // When the job was meant to run (business time): due-at-once jobs carry the epoch in `next_at`,
+                // so claims take jobs in this order and a burst of them cannot starve a job due earlier.
+                col("planned_at", Timestamptz, false),
+                col("lease_owner", Uuid, true),
+                col("lease_until", Timestamptz, true),
+                col("reason", Jsonb, true),
+                Column {
+                    default: Some("now()"),
+                    ..col("created_at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "jobs_once",
+                    columns: vec!["tenant_id", "job_key"],
+                    unique: true,
+                },
+                Index {
+                    name: "jobs_due",
+                    columns: vec!["tenant_id", "state", "next_at"],
+                    unique: false,
+                },
+            ],
+        ),
+        // Command replay keys (`crate::replay`): one row per (actor, key), written in the transaction of the command
+        // it answers for, with the result the edge returned. `created_at` is the tenant's business clock, so the
+        // replay window follows a test clock.
+        internal(
+            "command_replays",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("actor_id", Uuid, false),
+                col("replay_key", Text, false),
+                col("fingerprint", Text, false),
+                col("result", Jsonb, true),
+                col("created_at", Timestamptz, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "command_replays_once",
+                columns: vec!["tenant_id", "actor_id", "replay_key"],
+                unique: true,
+            }],
+        ),
+        // Published Cedar policy sets per tenant (roles as tenant data, ADR 004). Highest version is live.
+        internal(
+            "access_policies",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("version", Int8, false),
+                col("source", Text, false),
+                Column {
+                    default: Some("now()"),
+                    ..col("published_at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "access_policies_version",
+                columns: vec!["tenant_id", "version DESC"],
+                unique: true,
+            }],
+        ),
+    ]
+}
+
+fn sql_default(f: &manifest::Field) -> Option<&'static str> {
+    let d = f.default.as_ref()?;
+    let lit = match d {
+        serde_yaml_ng::Value::String(s) if f.ty == manifest::FieldType::Timestamp && s == "now" => {
+            "now()".into()
+        }
+        serde_yaml_ng::Value::String(s) => format!("'{}'", s.replace('\'', "''")),
+        serde_yaml_ng::Value::Bool(b) => b.to_string(),
+        serde_yaml_ng::Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    Some(intern(&lit))
+}
+
+impl Catalog {
+    pub fn table(&self, name: &str) -> Option<&Table> {
+        self.tables.get(name)
+    }
+    /// Tables in migration order.
+    pub fn tables(&self) -> impl Iterator<Item = &Table> {
+        self.order.iter().map(|n| &self.tables[n])
+    }
+    pub fn tenant_table_names(&self) -> BTreeSet<String> {
+        self.tables.keys().map(|k| k.to_string()).collect()
+    }
+
+    /// Kernel tables plus one table per blueprint. Field order is the column order; the kernel adds `tenant_id`
+    /// first and `version` and `updated_at` last.
+    pub fn from_manifest(m: &Manifest) -> Self {
+        let mut tables: Vec<Table> = kernel_tables();
+        let table_of = |entity: &str| {
+            m.blueprints
+                .iter()
+                .find(|x| x.entity == entity)
+                .map(|x| intern(&x.table))
+        };
+        for b in &m.blueprints {
+            let mut columns = vec![kernel_col("tenant_id", SqlType::Uuid, None)];
+            for f in &b.fields {
+                columns.push(Column {
+                    name: intern(&f.name),
+                    ty: match f.ty {
+                        FieldType::Uuid => SqlType::Uuid,
+                        FieldType::Text => SqlType::Text,
+                        FieldType::Int => SqlType::Int8,
+                        FieldType::Bool => SqlType::Bool,
+                        FieldType::Timestamp => SqlType::Timestamptz,
+                        FieldType::Date => SqlType::Date,
+                        FieldType::Json => SqlType::Jsonb,
+                    },
+                    nullable: f.nullable,
+                    kernel_owned: f.kernel_owned(),
+                    default: sql_default(f),
+                    schema: f.schema.as_deref().map(intern),
+                    generated: None,
+                });
+            }
+            // Read model (H8): label copies and computed columns are stored, never written by callers.
+            for l in &b.read_model.labels {
+                columns.push(Column {
+                    nullable: true,
+                    ..kernel_col(intern(&l.name), SqlType::Text, None)
+                });
+            }
+            for c in &b.read_model.computed {
+                // Validated at load; a broken expression cannot reach here.
+                let base = |n: &str| manifest::base_type(b, n);
+                let (e, ty) = manifest::expr::compile(&c.expr, &base)
+                    .unwrap_or_else(|e| panic!("computed {}: {e}", c.name));
+                columns.push(Column {
+                    nullable: true,
+                    generated: Some(intern(&e.sql())),
+                    ..kernel_col(
+                        intern(&c.name),
+                        match ty {
+                            FieldType::Int => SqlType::Int8,
+                            FieldType::Bool => SqlType::Bool,
+                            _ => SqlType::Text,
+                        },
+                        None,
+                    )
+                });
+            }
+            // Optimistic concurrency (GT13): 1 at create, one more on every update and command.
+            columns.push(kernel_col(manifest::VERSION, SqlType::Int8, Some("1")));
+            columns.push(kernel_col(
+                "updated_at",
+                SqlType::Timestamptz,
+                Some("now()"),
+            ));
+            let access = b.access.as_ref().map(|a| {
+                let mut attrs = BTreeMap::new();
+                let mut closures = vec![];
+                let mut ref_types = BTreeMap::new();
+                for (name, d) in &a.attrs {
+                    let column = intern(&d.field);
+                    let ent_type = d.ref_type.as_deref().map(intern);
+                    let nullable = b.fields.iter().any(|f| f.name == d.field && f.nullable);
+                    let kind = match (&d.ref_type, d.kind) {
+                        (Some(r), _) => {
+                            ref_types.insert(intern(name), intern(r));
+                            AttrKind::EntityUuid
+                        }
+                        (None, Some(BpAttr::String)) => AttrKind::String,
+                        (None, Some(BpAttr::Long)) => AttrKind::Long,
+                        (None, Some(BpAttr::Epoch)) => AttrKind::EpochSeconds,
+                        // Validation guarantees one of the two.
+                        (None, None) => AttrKind::String,
+                    };
+                    attrs.insert(
+                        intern(name),
+                        Attr {
+                            column,
+                            kind,
+                            ent_type,
+                            nullable,
+                        },
+                    );
+                    if let Some(c) = &d.closure {
+                        closures.push(Closure {
+                            column,
+                            table: intern(c),
+                        });
+                    }
+                }
+                AccessMap {
+                    entity_type: intern(&a.entity_type),
+                    attrs,
+                    closures,
+                    ref_types,
+                }
+            });
+            tables.push(Table {
+                name: intern(&b.table),
+                tenant_column: "tenant_id",
+                id_column: "id",
+                columns,
+                exposed: true,
+                access,
+                primary_key: vec!["tenant_id", "id"],
+                partitioned: b.partitioned,
+                indexes: b
+                    .indexes
+                    .iter()
+                    .map(|i| Index {
+                        name: intern(&i.name),
+                        columns: i.columns.iter().map(|c| intern(c)).collect(),
+                        unique: i.unique,
+                    })
+                    .collect(),
+                lifecycle: b.lifecycle.clone(),
+                variants: Variants::compile(b),
+                commands: b.commands.clone(),
+                relations: b
+                    .relations
+                    .iter()
+                    .filter_map(|(name, r)| {
+                        let target = m.blueprint(&r.entity)?;
+                        Some((
+                            name.clone(),
+                            Relation {
+                                table: intern(&target.table),
+                                on: intern(&r.on),
+                                to: intern(&r.to),
+                                many: r.many,
+                                kernel_read: r.read == manifest::RelationRead::Kernel,
+                            },
+                        ))
+                    })
+                    .collect(),
+                locks: b.locks.clone(),
+                record_rules: b
+                    .rules
+                    .iter()
+                    .map(|r| RecordRule {
+                        require: r.require.clone(),
+                        refused: r.refused.clone(),
+                        conflict: m.reason(&r.refused).is_some_and(|d| d.status == 409),
+                        on_set: r.on_set.clone(),
+                    })
+                    .collect(),
+                conflicts: b.conflicts.as_ref().map(|c| Conflicts {
+                    starts: intern(&c.starts),
+                    ends: intern(&c.ends),
+                    over: c.over.iter().map(|o| intern(o)).collect(),
+                    ignore_states: c.ignore_states.clone(),
+                    refused: c.refused.clone(),
+                }),
+                rules: b
+                    .fields
+                    .iter()
+                    .filter(|f| f.rules != manifest::FieldRules::default())
+                    .map(|f| (intern(&f.name), f.rules.clone()))
+                    .collect(),
+                list: b.list.clone(),
+                refs: b
+                    .fields
+                    .iter()
+                    .filter_map(|f| {
+                        Some((intern(&f.name), table_of(f.ref_to.as_deref()?)?.to_string()))
+                    })
+                    .collect(),
+                update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),
+                create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),
+                display: b.display.clone(),
+                labels: b
+                    .read_model
+                    .labels
+                    .iter()
+                    .filter_map(|l| {
+                        let of = b.field(&l.of)?;
+                        Some(LabelCol {
+                            column: intern(&l.name),
+                            of: intern(&of.name),
+                            target: table_of(of.ref_to.as_deref()?)?,
+                        })
+                    })
+                    .collect(),
+                label_dependents: vec![],
+                rule_dependents: vec![],
+                counts: b
+                    .read_model
+                    .counts
+                    .iter()
+                    .filter_map(|c| {
+                        Some(CountCol {
+                            name: intern(&c.name),
+                            table: table_of(&c.entity)?,
+                            by: intern(&c.by),
+                        })
+                    })
+                    .collect(),
+            });
+        }
+        // Reverse index of the label copies: who must be rewritten when a target changes.
+        let deps: Vec<(&'static str, LabelDependent)> = tables
+            .iter()
+            .flat_map(|t| {
+                t.labels.iter().map(|l| {
+                    (
+                        l.target,
+                        LabelDependent {
+                            table: t.name,
+                            column: l.column,
+                            of: l.of,
+                        },
+                    )
+                })
+            })
+            .collect();
+        for (target, d) in deps {
+            if let Some(t) = tables.iter_mut().find(|t| t.name == target) {
+                t.label_dependents.push(d);
+            }
+        }
+        // Reverse index of the cross-record rules: whose rules must be checked again when a target row changes.
+        let rule_deps: Vec<(&'static str, RuleDependent)> = tables
+            .iter()
+            .flat_map(|t| {
+                // Rules about the moment a field is set (`on_set`) are not invariants of the related rows.
+                let read = crate::command::relations_read(
+                    t.record_rules
+                        .iter()
+                        .filter(|r| r.invariant())
+                        .map(|r| r.require.as_str()),
+                );
+                t.relations
+                    .iter()
+                    .filter(move |(name, _)| read.contains(*name))
+                    .map(|(name, r)| {
+                        (
+                            r.table,
+                            RuleDependent {
+                                table: t.name,
+                                relation: name.clone(),
+                                on: r.on,
+                                to: r.to,
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for (target, d) in rule_deps {
+            if let Some(t) = tables.iter_mut().find(|t| t.name == target) {
+                t.rule_dependents.push(d);
+            }
+        }
+        Self {
+            order: tables.iter().map(|t| t.name).collect(),
+            tables: tables.into_iter().map(|t| (t.name, t)).collect(),
+            schemas: m.schemas.clone(),
+        }
+    }
+
+    /// Checks a json value written to `col` against its declared schema (H9).
+    pub fn check_json(&self, col: &Column, v: &serde_json::Value) -> Result<(), String> {
+        match col.schema {
+            Some(sc) => manifest::check_json(&self.schemas, sc, v),
+            None => Ok(()),
+        }
+    }
+
+    /// The tutoring pack's catalog (must match the generated `migrations/0002_tenant_tables.sql`).
+    pub fn builtin() -> Self {
+        static C: OnceLock<Catalog> = OnceLock::new();
+        C.get_or_init(|| Catalog::from_manifest(manifest::tutoring()))
+            .clone()
+    }
+}

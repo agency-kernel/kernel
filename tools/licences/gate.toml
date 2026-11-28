@@ -1,0 +1,131 @@
+# Licence gate settings that cargo-deny cannot hold (its deny.toml schema refuses unknown keys).
+# The allow-list itself lives only in deny.toml. Every entry here needs a reason that points to docs/licences.md;
+# the gate refuses an entry without one. See docs/licences.md, "How the gate works".
+
+# Check 5 (api-only services, below) skips these files: documents may name an upstream repository, and this file
+# names it to configure the check. A glob must start with docs/ and end with .md (`*` stays inside one directory);
+# any other file is named exactly, so a vendored LICENSE.md or README.md elsewhere is still scanned.
+# Top-level key: it must stay above the first [[table]].
+api_only_exempt = [
+  "docs/**/*.md",
+  "tools/licences/gate.toml",
+]
+
+# ---- Projects without a lockfile: their dependencies cannot be checked until one is committed.
+
+[[uncovered]]
+path = "spikes/s1-rls/client/Cargo.toml"
+reason = "Spike load client, never shipped, no Cargo.lock; licences resolved by hand in docs/licences.md#spikes-without-a-lockfile"
+
+[[uncovered]]
+path = "spikes/s1-rls/client2/Cargo.toml"
+reason = "Spike load client, never shipped, no Cargo.lock; licences resolved by hand in docs/licences.md#spikes-without-a-lockfile"
+
+[[uncovered]]
+path = "spikes/s2-cedar/Cargo.toml"
+reason = "Spike benchmark, never shipped, no Cargo.lock; licences resolved by hand in docs/licences.md#spikes-without-a-lockfile"
+
+# ---- npm packages whose licence is outside the allow-list. Matched on package name AND exact licence string
+# ---- (if a new version changes its licence, the gate fails again), or on the licence string alone.
+
+# Licence-wide: covers every package whose licence string is exactly "BlueOak-1.0.0" (9 packages today, all
+# file-system and glob helpers pulled in by the Expo, Metro and test toolchains).
+[[npm_exceptions]]
+licence = "BlueOak-1.0.0"
+reason = "Permissive, OSI approved, notice only; see docs/licences.md#npm-exceptions"
+
+[[npm_exceptions]]
+package = "big-integer"
+licence = "Unlicense"
+reason = "Public-domain dedication, OSI approved, no obligations; see docs/licences.md#npm-exceptions"
+
+[[npm_exceptions]]
+package = "stream-buffers"
+licence = "Unlicense"
+reason = "Public-domain dedication, OSI approved, no obligations; see docs/licences.md#npm-exceptions"
+
+[[npm_exceptions]]
+package = "jsc-safe-url"
+licence = "0BSD"
+reason = "Permissive, OSI approved, no notice required; see docs/licences.md#npm-exceptions"
+
+[[npm_exceptions]]
+package = "argparse"
+licence = "Python-2.0"
+reason = "Permissive (PSF licence), OSI approved, notice only; build tooling; see docs/licences.md#npm-exceptions"
+
+[[npm_exceptions]]
+package = "caniuse-lite"
+licence = "CC-BY-4.0"
+reason = "Browser support data used at build time, not shipped code; attribution only; see docs/licences.md#npm-exceptions"
+
+# ---- AGPL services used through their API only (check 5 in gate.py; ADR 006, docs/licences.md rule 3).
+# ---- `source`: the upstream server repository (as URL, git remote or Go module path); any reference to it in a
+# ---- tracked file outside the exempt globs fails (source dependency, submodule, fork, patch, vendored copy).
+# ---- `images`: the only image repositories allowed for a container whose image name contains one of `image_names`;
+# ---- a Dockerfile `FROM` any such image fails too (a derived image is a modified version).
+# ---- Any repository or registry path whose name (after the owner, any host) contains one of `image_names` fails
+# ---- unless it is an official image or a `release_downloads` artefact of `source`: forks under another owner too.
+# ---- `allowed_repos` (optional): a separate, permissively licensed upstream repository whose name contains the
+# ---- service name (an SDK), listed one by one with the licence checked in docs/licences.md.
+
+[[api_only]]
+service = "Zitadel"
+adr = "docs/decisions/006-zitadel-identity.md"
+source = ["github.com/zitadel/zitadel"]
+# The server (AGPL-3.0-only) and the separately published login app (MIT, apps/login upstream), both unmodified.
+images = ["ghcr.io/zitadel/zitadel", "ghcr.io/zitadel/zitadel-login"]
+image_names = ["zitadel"]
+# Official release artefacts (the upstream binary, unchanged) of a `source` repository are allowed like the official
+# image: exactly `<source>/releases/download/<tag>/<asset>`, no `..`, nothing after the asset (S9 runs the
+# checksum-pinned release binary). Source archives and every other path stay forbidden.
+release_downloads = true
+reason = "AGPL-3.0-only: a modified version reached over the network must be offered as source; we run it unmodified, API only. See docs/decisions/006-zitadel-identity.md and docs/licences.md#zitadel-agpl-network-clause"
+
+# ---- Check 6: GitHub Actions and reusable workflows named in `uses:` (local ./ paths excepted). Licence read from the
+# ---- action's own LICENSE file at the version in use; re-check it when an action's major version changes.
+
+[[actions]]
+repo = "actions/checkout"
+licence = "MIT"
+reason = "GitHub's own action, LICENSE file checked; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "actions/upload-artifact"
+licence = "MIT"
+reason = "GitHub's own action (the nightly's summary artifact), LICENSE file checked; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "actions/download-artifact"
+licence = "MIT"
+reason = "GitHub's own action (the nightly report reads the job summaries), LICENSE file checked; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "actions/cache"
+licence = "MIT"
+reason = "GitHub's own action (restore and save sub-actions), LICENSE file checked; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "actions/setup-node"
+licence = "MIT"
+reason = "GitHub's own action, LICENSE file checked; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "dtolnay/rust-toolchain"
+licence = "MIT"
+reason = "Toolchain installer, LICENSE file checked (MIT); see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "opentofu/setup-opentofu"
+licence = "MPL-2.0"
+reason = "Installs the OpenTofu CLI for infra.yml (validate only), LICENSE file checked at the pinned SHA; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "terraform-linters/setup-tflint"
+licence = "MIT"
+reason = "Installs tflint for infra.yml, LICENSE file checked at the pinned SHA; see docs/licences.md#github-actions"
+
+[[actions]]
+repo = "agency-kernel/kernel"
+own = true
+reason = "This repository's own pack-checks action and workflow, called by pack repositories; see docs/licences.md#github-actions"

@@ -1,0 +1,962 @@
+//! The outbox dispatcher, built on the generic lease core ([`crate::lease`]). One bounded round per tenant (no
+//! statement crosses tenants):
+//!
+//! 1. **reconcile**: rows whose last send had an unknown result (`unknown`) are claimed (`checking`) and the
+//!    adapter is asked whether it got them: yes → `sent`; no → `pending` (sent again, same key); still unknown →
+//!    `unknown` later, dead after `messaging.max_attempts`;
+//! 2. **claim**: up to `messaging.dispatch_batch` due rows (`pending` with `next_at <= now`, or `sending` whose
+//!    lease expired by the database clock) move to `sending`, `FOR UPDATE SKIP LOCKED`, attempts + 1; a row
+//!    claimed more than `messaging.max_attempts` times is dead-lettered instead (a poison row);
+//! 3. **prepare**: resolve the recipient from contact points (refused with a reason code when there is none),
+//!    route by the tenant's environment (capture is the default, live only in production), hold back for quiet
+//!    hours, pick the template variant by `applies_when`;
+//! 4. **reserve**: under a per-recipient advisory lock, check the hourly limit (sent rows and rows other
+//!    dispatchers are sending), then touch the lease (only if still ours and not expired) and stamp the route;
+//!    a row whose lease is gone is skipped, never sent;
+//! 5. **send** with the row's idempotency key; 6. **mark** sent, retry (backoff), unknown, dead or refused,
+//!    only while the lease is ours.
+//!
+//! A failure while handling one row (a database error, a bug) releases that row for a retry and the round goes on
+//! with the others.
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use chrono::{DateTime, TimeDelta, Utc};
+use chrono_tz::Tz;
+use kernel_api::messaging::{
+    ChannelMode, Channels, Environment, Message, RESULT_UNKNOWN, Receipt, Route, route,
+};
+use kernel_api::{
+    Cause, ConfigKey, PortError, PortResult, Reason, Record, RecordId, RequestCtx, TenantId, Value,
+    settings,
+};
+use uuid::Uuid;
+
+use super::policy::{parse_hhmm, quiet_until};
+use super::recipients::{Request, Resolved};
+use super::{DELIVERIES, StepDecl};
+use crate::db::Param;
+use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff};
+use crate::query::Binder;
+use crate::{Kernel, KernelError};
+
+const TEST_RECIPIENTS: ConfigKey = ConfigKey("messaging.test_recipients");
+const INBOX_CHANNELS: ConfigKey = ConfigKey("messaging.inbox_channels");
+const QUIET_START: ConfigKey = ConfigKey("messaging.quiet_hours_start");
+const QUIET_END: ConfigKey = ConfigKey("messaging.quiet_hours_end");
+const QUIET_CHANNELS: ConfigKey = ConfigKey("messaging.quiet_hours_channels");
+const RATE_PER_HOUR: ConfigKey = ConfigKey("messaging.rate_limit_per_hour");
+const MAX_ATTEMPTS: ConfigKey = ConfigKey("messaging.max_attempts");
+const RETRY_BASE: ConfigKey = ConfigKey("messaging.retry_base_seconds");
+const RETRY_MAX: ConfigKey = ConfigKey("messaging.retry_max_seconds");
+const LEASE: ConfigKey = ConfigKey("messaging.lease_seconds");
+const BATCH: ConfigKey = ConfigKey("messaging.dispatch_batch");
+const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
+
+/// The outbox as a leased queue.
+pub(crate) static OUTBOX: LeasedTable = LeasedTable::new(DELIVERIES, "pending", "sending");
+/// Rows whose send result is unknown, checked with the adapter (same table, second queue).
+pub(crate) static CHECKS: LeasedTable = LeasedTable::new(DELIVERIES, "unknown", "checking");
+
+/// `$2` id, `$3` owner, `$4` sent at, `$5` provider ref, `$6` the queue's leased state.
+pub(crate) const MARK_SENT: &str = "UPDATE deliveries SET state = 'sent', sent_at = $4, provider_ref = $5, \
+     reason = NULL, lease_owner = NULL, lease_until = NULL \
+     WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = $6 RETURNING id";
+
+/// `$2` id, `$3` reached, `$4` route, `$5` mode, `$6` variant. Run after a successful touch, in its transaction.
+pub(crate) const STAMP: &str = "UPDATE deliveries SET reached_id = $3, route = $4, mode = $5, variant = $6 \
+     WHERE tenant_id = $1 AND id = $2 RETURNING id";
+
+/// Serialises the rate check of one recipient and channel (`$2` reached, `$3` channel) until commit.
+pub(crate) const RATE_LOCK: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/' || $2::uuid::text || '/' || $3::text, 0))";
+
+/// Messages to `$2` on `$3` sent since `$4`, plus those another dispatcher is sending (`$5` this row): count and
+/// the oldest send time.
+pub(crate) const RATE_COUNT: &str = "SELECT count(*), min(sent_at) FROM deliveries WHERE tenant_id = $1 \
+     AND reached_id = $2 AND channel = $3 AND ((state = 'sent' AND sent_at > $4) \
+     OR (state = 'sending' AND id <> $5 AND lease_until > now()))";
+
+/// Fixed statements of the dispatcher (lint test).
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    let mut v = vec![MARK_SENT, STAMP, RATE_LOCK, RATE_COUNT];
+    v.extend(OUTBOX.static_sql());
+    v.extend(CHECKS.static_sql());
+    v
+}
+
+/// A row this dispatcher holds the lease of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Claimed {
+    pub id: Uuid,
+    pub attempts: i64,
+    row: Record,
+}
+
+impl Claimed {
+    fn from_row(row: Record) -> Result<Self, KernelError> {
+        let id = match row.get("id") {
+            Some(Value::Uuid(u)) => *u,
+            _ => return Err(KernelError::Db("claimed row without id".into())),
+        };
+        let attempts = match row.get("attempts") {
+            Some(Value::Int(a)) => *a,
+            _ => 0,
+        };
+        Ok(Self { id, attempts, row })
+    }
+    fn text(&self, f: &str) -> String {
+        match self.row.get(f) {
+            Some(Value::Text(s)) => s.clone(),
+            _ => String::new(),
+        }
+    }
+    fn uuid(&self, f: &str) -> Uuid {
+        match self.row.get(f) {
+            Some(Value::Uuid(u)) => *u,
+            _ => Uuid::nil(),
+        }
+    }
+    fn json(&self, f: &str) -> serde_json::Value {
+        match self.row.get(f) {
+            Some(Value::Json(j)) => j.clone(),
+            _ => serde_json::Value::Null,
+        }
+    }
+    fn key(&self, tenant: TenantId) -> String {
+        format!("{tenant}/{}", self.id)
+    }
+}
+
+/// What happened to one claimed row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Sent,
+    /// Held back (quiet hours, rate limit); the attempt does not count.
+    Deferred,
+    /// Failed for now; retried after the backoff.
+    Retry,
+    /// The send may or may not have arrived; the adapter is asked later, nothing is sent blindly.
+    Unknown,
+    /// Failed for good (provider refusal, attempts exhausted).
+    Dead,
+    /// Nobody to send to (no contact point, opted out).
+    Refused,
+    /// The lease is gone (expired, or another dispatcher took the row): nothing was sent or marked.
+    LostLease,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DispatchReport {
+    pub sent: usize,
+    pub deferred: usize,
+    pub retried: usize,
+    pub unknown: usize,
+    pub dead: usize,
+    pub refused: usize,
+    pub lost: usize,
+    /// Claimed rows given back unsent because the dispatcher was asked to stop (`Stop`).
+    pub released: usize,
+}
+
+impl DispatchReport {
+    fn add(&mut self, o: &Outcome) {
+        match o {
+            Outcome::Sent => self.sent += 1,
+            Outcome::Deferred => self.deferred += 1,
+            Outcome::Retry => self.retried += 1,
+            Outcome::Unknown => self.unknown += 1,
+            Outcome::Dead => self.dead += 1,
+            Outcome::Refused => self.refused += 1,
+            Outcome::LostLease => self.lost += 1,
+        }
+    }
+    fn merge(&mut self, r: &DispatchReport) {
+        self.sent += r.sent;
+        self.deferred += r.deferred;
+        self.retried += r.retried;
+        self.unknown += r.unknown;
+        self.dead += r.dead;
+        self.refused += r.refused;
+        self.lost += r.lost;
+        self.released += r.released;
+    }
+    pub fn handled(&self) -> usize {
+        self.sent
+            + self.deferred
+            + self.retried
+            + self.unknown
+            + self.dead
+            + self.refused
+            + self.lost
+    }
+}
+
+/// Settings of one tenant for one round.
+struct Round {
+    env: Environment,
+    now: DateTime<Utc>,
+    allow: Vec<String>,
+    inbox: Vec<String>,
+    quiet: Option<(chrono::NaiveTime, chrono::NaiveTime, Tz)>,
+    quiet_channels: Vec<String>,
+    rate: i64,
+    max_attempts: i64,
+    retry_base: i64,
+    retry_max: i64,
+    lease_secs: i64,
+    batch: i64,
+}
+
+/// A decision before sending.
+enum Hold {
+    Refuse(Reason),
+    Defer(DateTime<Utc>, Reason),
+    Dead(Reason),
+}
+
+struct Prepared {
+    msg: Message,
+    adapter: Arc<dyn Channels>,
+    route: Route,
+    mode: ChannelMode,
+}
+
+enum Reserve {
+    Go,
+    /// Rate-limited: already put back in the queue, in the reserve transaction (under the recipient's lock).
+    Deferred,
+    Lost,
+}
+
+/// Dispatches the outbox. Holds one adapter per channel and the capture sink every message falls back to.
+pub struct Dispatcher {
+    kernel: Arc<Kernel>,
+    adapters: BTreeMap<String, Arc<dyn Channels>>,
+    capture: Arc<dyn Channels>,
+    owner: Uuid,
+    stop: Stop,
+    /// The row being handled now (tenant, id), if any: left set when the round is cut off mid-row, so
+    /// [`Dispatcher::release_held`] keeps it (a message may have been sent).
+    in_hand: std::sync::Mutex<Option<(TenantId, Uuid)>>,
+    /// Test support: rows whose handling fails (a stand-in for a bug or a database error on one row).
+    #[cfg(test)]
+    failing: std::collections::BTreeSet<Uuid>,
+    /// Test support: every reserve waits here once it has committed (makes two dispatchers' reserves overlap).
+    #[cfg(test)]
+    after_reserve: Option<Arc<tokio::sync::Barrier>>,
+    /// Test support: requests the stop once this many outbox rows of a batch have been delivered.
+    #[cfg(test)]
+    stop_after: Option<usize>,
+}
+
+fn text_list(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn exhausted(attempts: i64, last: &str) -> Reason {
+    Reason::new("messaging.attempts_exhausted")
+        .with("attempts", attempts)
+        .with("last", last)
+}
+
+impl Dispatcher {
+    /// `capture` must be a capture adapter: it is where every message goes that may not reach a provider.
+    pub fn new(kernel: Arc<Kernel>, capture: Arc<dyn Channels>) -> Result<Self, KernelError> {
+        if capture.mode() != ChannelMode::Capture {
+            return Err(KernelError::Config(
+                "the capture sink must be a capture adapter".into(),
+            ));
+        }
+        Ok(Self {
+            kernel,
+            adapters: BTreeMap::new(),
+            capture,
+            owner: Uuid::new_v4(),
+            stop: Stop::default(),
+            in_hand: Default::default(),
+            #[cfg(test)]
+            failing: Default::default(),
+            #[cfg(test)]
+            after_reserve: None,
+            #[cfg(test)]
+            stop_after: None,
+        })
+    }
+
+    /// The same dispatcher, stopping when `stop` is requested: it then claims nothing more, starts no claimed row
+    /// (the one being delivered finishes) and gives the claimed rows it did not start back, due as before, attempt
+    /// not counted. A row cut off mid-send is not given back: it may have been sent, so it waits for its lease like
+    /// a crashed dispatcher's row.
+    pub fn with_stop(mut self, stop: Stop) -> Self {
+        self.stop = stop;
+        self
+    }
+
+    /// The adapter of one channel. Channels without one are captured.
+    pub fn with_adapter(mut self, channel: &str, adapter: Arc<dyn Channels>) -> Self {
+        self.adapters.insert(channel.to_string(), adapter);
+        self
+    }
+
+    /// Test support: see `stop_after`.
+    #[cfg(test)]
+    pub(crate) fn stop_after(mut self, rows: usize) -> Self {
+        self.stop_after = Some(rows);
+        self
+    }
+
+    /// Before the `i`-th outbox row of a batch: the test hook (`stop_after`); nothing in a build.
+    #[cfg(test)]
+    fn before_row(&self, i: usize) {
+        if self.stop_after == Some(i) {
+            self.stop.request();
+        }
+    }
+    #[cfg(not(test))]
+    fn before_row(&self, _: usize) {}
+
+    /// Test support: wait at `b` after each reserve (lesson msg-14 test).
+    #[cfg(test)]
+    pub(crate) fn after_reserve(mut self, b: Arc<tokio::sync::Barrier>) -> Self {
+        self.after_reserve = Some(b);
+        self
+    }
+
+    /// Test support: handling this delivery fails every time.
+    #[cfg(test)]
+    pub(crate) fn failing_on(mut self, delivery: Uuid) -> Self {
+        self.failing.insert(delivery);
+        self
+    }
+
+    fn sys(tenant: TenantId) -> RequestCtx {
+        RequestCtx::system(tenant, Cause::Flow)
+    }
+
+    async fn round(&self, tenant: TenantId) -> PortResult<Round> {
+        let k = &*self.kernel;
+        let ctx = Self::sys(tenant);
+        let env = k.environment(tenant).await?;
+        let zone = settings::text(k, &ctx, TIME_ZONE).await?;
+        // Validated at write time; a zone that still does not parse stops the tenant's round instead of
+        // silently shifting quiet hours to UTC.
+        let tz: Tz = zone.parse().map_err(|_| {
+            PortError::Invalid(Reason::new("config.unknown_time_zone").with("key", TIME_ZONE.0))
+        })?;
+        let start = parse_hhmm(&settings::text(k, &ctx, QUIET_START).await?);
+        let end = parse_hhmm(&settings::text(k, &ctx, QUIET_END).await?);
+        Ok(Round {
+            env,
+            now: k.clock.now(tenant),
+            allow: text_list(&k.k_setting(&ctx, TEST_RECIPIENTS).await?),
+            inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
+            quiet: start.zip(end).map(|(s, e)| (s, e, tz)),
+            quiet_channels: text_list(&k.k_setting(&ctx, QUIET_CHANNELS).await?),
+            rate: settings::int(k, &ctx, RATE_PER_HOUR).await?,
+            max_attempts: settings::int(k, &ctx, MAX_ATTEMPTS).await?,
+            retry_base: settings::int(k, &ctx, RETRY_BASE).await?,
+            retry_max: settings::int(k, &ctx, RETRY_MAX).await?,
+            lease_secs: settings::int(k, &ctx, LEASE).await?,
+            batch: settings::int(k, &ctx, BATCH).await?,
+        })
+    }
+
+    async fn k_claim(
+        &self,
+        q: &'static LeasedTable,
+        tenant: TenantId,
+        r: &Round,
+    ) -> Result<(Vec<Claimed>, usize), KernelError> {
+        let gone = exhausted(r.max_attempts, "messaging.dispatch_failed");
+        let spec = ClaimSpec {
+            owner: self.owner,
+            lease_secs: r.lease_secs,
+            batch: r.batch,
+            now: r.now,
+            max_attempts: r.max_attempts,
+            exhausted: &gone,
+        };
+        let c = self.kernel.lease_claim(q, tenant, &spec).await?;
+        let mut out = c
+            .rows
+            .into_iter()
+            .map(Claimed::from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        out.sort_by_key(|c| c.id);
+        Ok((out, c.dead))
+    }
+
+    /// Claims due rows of one tenant under this dispatcher's lease (rows past the attempt cap are dead-lettered,
+    /// not returned).
+    pub async fn claim(&self, tenant: TenantId) -> PortResult<Vec<Claimed>> {
+        let r = self.round(tenant).await?;
+        Ok(self.k_claim(&OUTBOX, tenant, &r).await?.0)
+    }
+
+    async fn prepare(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Result<Prepared, Hold>, KernelError> {
+        #[cfg(test)]
+        if self.failing.contains(&c.id) {
+            return Err(KernelError::Db("injected failure".into()));
+        }
+        let k = &*self.kernel;
+        let decl = &k
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: messaging is off".into()))?
+            .messaging;
+        let (flow, step) = (c.text("flow"), c.text("step"));
+        let Some(StepDecl {
+            purpose, fallback, ..
+        }) = decl.steps.get(&(flow.clone(), step.clone()))
+        else {
+            // The pack no longer declares the step: nothing can decide what to send.
+            return Ok(Err(Hold::Dead(
+                Reason::new("messaging.unknown_step")
+                    .with("flow", flow)
+                    .with("step", step),
+            )));
+        };
+        let channel = c.text("channel");
+        let party = c.uuid("recipient_id");
+        let tx = k.begin(tenant, false).await?;
+        let resolved = k
+            .resolve_recipient(
+                &tx,
+                tenant,
+                &Request {
+                    party,
+                    channel: &channel,
+                    purpose,
+                    fallback: *fallback,
+                    inbox: &r.inbox,
+                },
+            )
+            .await;
+        let _ = tx.commit().await;
+        let Resolved {
+            reached,
+            address,
+            audience,
+        } = match resolved? {
+            Ok(x) => x,
+            Err(reason) => return Ok(Err(Hold::Refuse(reason))),
+        };
+
+        // Environment (GM4): the allow-list matches the address, or the Party for inbox channels.
+        let allow_listed = r
+            .allow
+            .iter()
+            .any(|a| Some(a) == address.as_ref() || *a == reached.to_string());
+        let adapter = self.adapters.get(&channel);
+        let route = route(r.env, adapter.map(|a| a.mode()), allow_listed);
+        let (adapter, mode) = match (route, adapter) {
+            (Route::Adapter, Some(a)) => (a.clone(), a.mode()),
+            _ => (self.capture.clone(), ChannelMode::Capture),
+        };
+
+        // Quiet hours, from config, in the tenant's zone.
+        if r.quiet_channels.contains(&channel)
+            && let Some((s, e, tz)) = r.quiet
+            && let Some(until) = quiet_until(r.now, tz, s, e)
+        {
+            return Ok(Err(Hold::Defer(
+                until,
+                Reason::new("messaging.quiet_hours").with("until", until.to_rfc3339()),
+            )));
+        }
+
+        let template = c.text("template");
+        // The stored targets, with the audience this attempt reached (never the enqueuer's).
+        let mut targets = super::targets_of(&c.json("targets"));
+        targets.audience = [audience.as_str().to_string()].into();
+        // An ambiguity is refused at load; if one still shows, the row dies with its own reason (fail closed).
+        let variant = match decl.templates.get(&template).map(|t| t.variant(&targets)) {
+            Some(Err(_)) => {
+                return Ok(Err(Hold::Dead(
+                    Reason::new("config.ambiguous_target").with("key", template),
+                )));
+            }
+            Some(Ok(v)) => v.map(|v| v.id.clone()),
+            None => None,
+        };
+        let Some(variant) = variant else {
+            return Ok(Err(Hold::Dead(
+                Reason::new("messaging.no_variant").with("template", template),
+            )));
+        };
+        Ok(Ok(Prepared {
+            msg: Message {
+                delivery: c.id,
+                to: reached,
+                address,
+                channel,
+                template,
+                variant,
+                audience,
+                record: RecordId(c.uuid("record_id")),
+                params: c.json("params"),
+                idempotency_key: c.key(tenant),
+                environment: r.env,
+            },
+            adapter,
+            route,
+            mode,
+        }))
+    }
+
+    /// Right before the send: the hourly limit under a per-recipient lock (sent rows and rows being sent count),
+    /// then the guarded lease touch and the route stamp, in one transaction. A rate-limited row is deferred in
+    /// the same transaction, before the lock is released: deferred in a second one, it would still count as
+    /// "being sent" for the other dispatchers, and two of them could defer each other's rows forever (msg-14).
+    async fn reserve(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        p: &Prepared,
+        r: &Round,
+    ) -> Result<Reserve, KernelError> {
+        let k = &*self.kernel;
+        let tx = k.begin(tenant, true).await?;
+        let res = async {
+            if r.rate > 0 {
+                let mut b = Binder::new(tenant);
+                b.bind(Param::Uuid(p.msg.to));
+                b.bind(Param::Text(p.msg.channel.clone()));
+                tx.query(&b.finish(RATE_LOCK.to_string())).await?;
+                let mut b = Binder::new(tenant);
+                b.bind(Param::Uuid(p.msg.to));
+                b.bind(Param::Text(p.msg.channel.clone()));
+                b.bind(Param::Time(r.now - TimeDelta::hours(1)));
+                b.bind(Param::Uuid(c.id));
+                let rows = tx.query(&b.finish(RATE_COUNT.to_string())).await?;
+                let row = rows
+                    .first()
+                    .ok_or_else(|| KernelError::Db("count returned no row".into()))?;
+                let n: i64 = row.try_get(0).map_err(|e| KernelError::Db(e.to_string()))?;
+                let oldest: Option<DateTime<Utc>> =
+                    row.try_get(1).map_err(|e| KernelError::Db(e.to_string()))?;
+                if n >= r.rate {
+                    let until = oldest
+                        .map(|t| t + TimeDelta::hours(1))
+                        .filter(|u| *u > r.now)
+                        .unwrap_or(r.now + TimeDelta::seconds(r.retry_base.max(1)));
+                    let reason =
+                        Reason::new("messaging.rate_limited").with("until", until.to_rfc3339());
+                    let rel = Release {
+                        state: OUTBOX.ready,
+                        next_at: until,
+                        reason: Some(&reason),
+                        give_back: true,
+                    };
+                    let ours =
+                        Kernel::lease_release_in(&tx, &OUTBOX, tenant, c.id, self.owner, rel)
+                            .await?;
+                    return Ok(if ours {
+                        Reserve::Deferred
+                    } else {
+                        Reserve::Lost
+                    });
+                }
+            }
+            if !Kernel::lease_touch_in(&tx, &OUTBOX, tenant, c.id, self.owner, r.lease_secs).await?
+            {
+                return Ok(Reserve::Lost);
+            }
+            let mut b = Binder::new(tenant);
+            b.bind(Param::Uuid(c.id));
+            b.bind(Param::Uuid(p.msg.to));
+            b.bind(Param::Text(
+                match p.route {
+                    Route::Adapter if p.mode != ChannelMode::Capture => "adapter",
+                    _ => "capture",
+                }
+                .into(),
+            ));
+            b.bind(Param::Text(p.mode.as_str().into()));
+            b.bind(Param::Text(p.msg.variant.clone()));
+            tx.query(&b.finish(STAMP.to_string())).await?;
+            Ok(Reserve::Go)
+        }
+        .await;
+        Kernel::end(tx, res).await
+    }
+
+    async fn mark_sent(
+        &self,
+        q: &'static LeasedTable,
+        tenant: TenantId,
+        c: &Claimed,
+        receipt: &Receipt,
+        now: DateTime<Utc>,
+    ) -> Result<Outcome, KernelError> {
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Uuid(c.id));
+        b.bind(Param::Uuid(self.owner));
+        b.bind(Param::Time(now));
+        b.bind(Param::Text(receipt.provider_ref.clone()));
+        b.bind(Param::Text(q.leased.into()));
+        let ours = self
+            .kernel
+            .lease_write(tenant, b.finish(MARK_SENT.to_string()))
+            .await?;
+        Ok(if ours {
+            Outcome::Sent
+        } else {
+            Outcome::LostLease
+        })
+    }
+
+    async fn mark(
+        &self,
+        q: &'static LeasedTable,
+        tenant: TenantId,
+        c: &Claimed,
+        r: Release<'_>,
+        outcome: Outcome,
+    ) -> Result<Outcome, KernelError> {
+        let ours = self
+            .kernel
+            .lease_release(q, tenant, c.id, self.owner, r)
+            .await?;
+        Ok(if ours { outcome } else { Outcome::LostLease })
+    }
+
+    /// Back to the queue's ready state after the backoff, or dead once the attempts are used up.
+    async fn retry_or_dead(
+        &self,
+        q: &'static LeasedTable,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+        last: Reason,
+        retry: Outcome,
+    ) -> Result<Outcome, KernelError> {
+        if c.attempts >= r.max_attempts {
+            let dead = exhausted(c.attempts, &last.code);
+            let rel = Release {
+                state: "dead",
+                next_at: r.now,
+                reason: Some(&dead),
+                give_back: false,
+            };
+            return self.mark(q, tenant, c, rel, Outcome::Dead).await;
+        }
+        let rel = Release {
+            state: q.ready,
+            next_at: r.now + backoff(r.retry_base, r.retry_max, c.attempts),
+            reason: Some(&last),
+            give_back: false,
+        };
+        self.mark(q, tenant, c, rel, retry).await
+    }
+
+    async fn hold(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        h: Hold,
+        now: DateTime<Utc>,
+    ) -> Result<Outcome, KernelError> {
+        let (state, next_at, reason, give_back, outcome) = match &h {
+            Hold::Refuse(r) => ("refused", now, r, false, Outcome::Refused),
+            Hold::Dead(r) => ("dead", now, r, false, Outcome::Dead),
+            Hold::Defer(until, r) => ("pending", *until, r, true, Outcome::Deferred),
+        };
+        let rel = Release {
+            state,
+            next_at,
+            reason: Some(reason),
+            give_back,
+        };
+        self.mark(&OUTBOX, tenant, c, rel, outcome).await
+    }
+
+    /// Prepare and reserve; `Err(outcome)` when the row is settled without a send.
+    async fn ready(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Result<Prepared, Outcome>, KernelError> {
+        let p = match self.prepare(tenant, c, r).await? {
+            Ok(p) => p,
+            Err(h) => return Ok(Err(self.hold(tenant, c, h, r.now).await?)),
+        };
+        let res = self.reserve(tenant, c, &p, r).await?;
+        #[cfg(test)]
+        if let Some(b) = &self.after_reserve {
+            b.wait().await;
+        }
+        Ok(match res {
+            Reserve::Go => Ok(p),
+            Reserve::Lost => Err(Outcome::LostLease),
+            Reserve::Deferred => Err(Outcome::Deferred),
+        })
+    }
+
+    async fn deliver_in(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Outcome, KernelError> {
+        let p = match self.ready(tenant, c, r).await? {
+            Ok(p) => p,
+            Err(o) => return Ok(o),
+        };
+        let ctx = Self::sys(tenant);
+        match p.adapter.send(&ctx, &p.msg).await {
+            Ok(receipt) => self.mark_sent(&OUTBOX, tenant, c, &receipt, r.now).await,
+            // The request may have arrived: ask the adapter later instead of sending again.
+            Err(PortError::Unavailable(reason)) if reason.code == RESULT_UNKNOWN => {
+                if c.attempts >= r.max_attempts {
+                    return self
+                        .retry_or_dead(&OUTBOX, tenant, c, r, reason, Outcome::Unknown)
+                        .await;
+                }
+                let rel = Release {
+                    state: CHECKS.ready,
+                    next_at: r.now + backoff(r.retry_base, r.retry_max, 1),
+                    reason: Some(&reason),
+                    give_back: false,
+                };
+                self.mark(&OUTBOX, tenant, c, rel, Outcome::Unknown).await
+            }
+            Err(e @ (PortError::Unavailable(_) | PortError::Internal(_))) => {
+                self.retry_or_dead(&OUTBOX, tenant, c, r, e.reason(), Outcome::Retry)
+                    .await
+            }
+            Err(e) => {
+                let reason = e.reason();
+                let rel = Release {
+                    state: "dead",
+                    next_at: r.now,
+                    reason: Some(&reason),
+                    give_back: false,
+                };
+                self.mark(&OUTBOX, tenant, c, rel, Outcome::Dead).await
+            }
+        }
+    }
+
+    /// Asks the adapter that sent a row with an unknown result whether it got it.
+    async fn check_in(
+        &self,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Outcome, KernelError> {
+        #[cfg(test)]
+        if self.failing.contains(&c.id) {
+            return Err(KernelError::Db("injected failure".into()));
+        }
+        let adapter = match c.text("route").as_str() {
+            "adapter" => self
+                .adapters
+                .get(&c.text("channel"))
+                .cloned()
+                .unwrap_or_else(|| self.capture.clone()),
+            _ => self.capture.clone(),
+        };
+        if !self
+            .kernel
+            .lease_touch(&CHECKS, tenant, c.id, self.owner, r.lease_secs)
+            .await?
+        {
+            return Ok(Outcome::LostLease);
+        }
+        match adapter.lookup(&Self::sys(tenant), &c.key(tenant)).await {
+            Ok(Some(receipt)) => self.mark_sent(&CHECKS, tenant, c, &receipt, r.now).await,
+            Ok(None) => {
+                // It never arrived: send it again, with the same key.
+                let reason = Reason::new(RESULT_UNKNOWN);
+                let rel = Release {
+                    state: OUTBOX.ready,
+                    next_at: r.now,
+                    reason: Some(&reason),
+                    give_back: false,
+                };
+                self.mark(&CHECKS, tenant, c, rel, Outcome::Retry).await
+            }
+            Err(e) => {
+                self.retry_or_dead(&CHECKS, tenant, c, r, e.reason(), Outcome::Unknown)
+                    .await
+            }
+        }
+    }
+
+    /// A row whose handling failed (not an adapter answer): released for a retry, or dead after the cap.
+    async fn failed(
+        &self,
+        q: &'static LeasedTable,
+        tenant: TenantId,
+        c: &Claimed,
+        r: &Round,
+    ) -> Result<Outcome, KernelError> {
+        self.retry_or_dead(
+            q,
+            tenant,
+            c,
+            r,
+            Reason::new("messaging.dispatch_failed"),
+            Outcome::Retry,
+        )
+        .await
+    }
+
+    /// Delivers one claimed row (prepare, reserve, send, mark).
+    pub async fn deliver(&self, tenant: TenantId, c: &Claimed) -> PortResult<Outcome> {
+        let r = self.round(tenant).await?;
+        Ok(self.deliver_in(tenant, c, &r).await?)
+    }
+
+    async fn round_in(&self, tenant: TenantId, r: &Round) -> Result<DispatchReport, KernelError> {
+        let mut rep = DispatchReport::default();
+        let (checks, dead) = self.k_claim(&CHECKS, tenant, r).await?;
+        rep.dead += dead;
+        for c in &checks {
+            if self.stop.requested() {
+                rep.released += self
+                    .kernel
+                    .lease_release_owned(&CHECKS, tenant, self.owner, None)
+                    .await?;
+                return Ok(rep);
+            }
+            self.hold_in_hand(tenant, c.id);
+            let o = match self.check_in(tenant, c, r).await {
+                Ok(o) => o,
+                Err(_) => self.failed(&CHECKS, tenant, c, r).await?,
+            };
+            self.clear_in_hand();
+            rep.add(&o);
+        }
+        if self.stop.requested() {
+            return Ok(rep);
+        }
+        let (claimed, dead) = self.k_claim(&OUTBOX, tenant, r).await?;
+        rep.dead += dead;
+        for (i, c) in claimed.iter().enumerate() {
+            self.before_row(i);
+            if self.stop.requested() {
+                rep.released += self
+                    .kernel
+                    .lease_release_owned(&OUTBOX, tenant, self.owner, None)
+                    .await?;
+                break;
+            }
+            self.hold_in_hand(tenant, c.id);
+            let o = match self.deliver_in(tenant, c, r).await {
+                Ok(o) => o,
+                Err(_) => self.failed(&OUTBOX, tenant, c, r).await?,
+            };
+            self.clear_in_hand();
+            rep.add(&o);
+        }
+        Ok(rep)
+    }
+
+    fn hold_in_hand(&self, tenant: TenantId, id: Uuid) {
+        *self.in_hand.lock().unwrap_or_else(|p| p.into_inner()) = Some((tenant, id));
+    }
+
+    fn clear_in_hand(&self) {
+        *self.in_hand.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// After a stopped round (ADR 027 drain): gives back every outbox and check row this dispatcher still holds,
+    /// per tenant, pending or unknown as before with the attempt not counted. The row in hand when a round was
+    /// cut off is kept: its message may have been sent, so it waits for its lease like a crashed worker's.
+    pub async fn release_held(&self) -> Vec<(TenantId, PortResult<usize>)> {
+        let tenants = match self.kernel.tenant_ids().await {
+            Ok(t) => t,
+            Err(e) => return vec![(TenantId(Uuid::nil()), Err(e.into()))],
+        };
+        let in_hand = *self.in_hand.lock().unwrap_or_else(|p| p.into_inner());
+        let mut out = vec![];
+        for t in tenants {
+            let except = in_hand.filter(|(ht, _)| *ht == t).map(|(_, id)| id);
+            let mut n = 0;
+            let mut r = Ok(());
+            for q in [&OUTBOX, &CHECKS] {
+                match self
+                    .kernel
+                    .lease_release_owned(q, t, self.owner, except)
+                    .await
+                {
+                    Ok(k) => n += k,
+                    Err(e) => r = Err(e),
+                }
+            }
+            out.push((t, r.map(|()| n).map_err(Into::into)));
+        }
+        out
+    }
+
+    /// Test support: marks a claimed row as the one in hand, as a round cut off mid-row leaves it.
+    #[cfg(test)]
+    pub(crate) fn cut_off_holding(&self, tenant: TenantId, id: Uuid) {
+        self.hold_in_hand(tenant, id);
+    }
+
+    /// One bounded round for one tenant: reconcile unknown results, claim one batch, handle each row (a failing
+    /// row is released and the others go on).
+    pub async fn dispatch_once(&self, tenant: TenantId) -> PortResult<DispatchReport> {
+        if self.stop.requested() {
+            return Ok(DispatchReport::default());
+        }
+        let r = self.round(tenant).await?;
+        Ok(self.round_in(tenant, &r).await?)
+    }
+
+    /// Rounds until a tenant has nothing due.
+    pub async fn drain(&self, tenant: TenantId) -> PortResult<DispatchReport> {
+        let mut total = DispatchReport::default();
+        loop {
+            let r = self.dispatch_once(tenant).await?;
+            total.merge(&r);
+            // Deferred, retried and unknown rows are due later: do not spin on them.
+            if r.handled() == 0 || r.sent + r.dead + r.refused == 0 {
+                return Ok(total);
+            }
+        }
+    }
+
+    /// One bounded round for every tenant, so a busy tenant cannot starve the others; call it again for more.
+    /// A failing tenant does not stop the others.
+    pub async fn dispatch_all(&self) -> Vec<(TenantId, PortResult<DispatchReport>)> {
+        let tenants = match self.kernel.tenant_ids().await {
+            Ok(t) => t,
+            Err(e) => return vec![(TenantId(Uuid::nil()), Err(e.into()))],
+        };
+        let mut out = vec![];
+        for t in tenants {
+            if self.stop.requested() {
+                break;
+            }
+            out.push((t, self.dispatch_once(t).await));
+        }
+        out
+    }
+
+    /// Test support: does everything [`Dispatcher::deliver`] does up to and including the send, then stops as if
+    /// the process died before marking the row.
+    #[cfg(any(test, feature = "testkit"))]
+    pub async fn send_then_crash(&self, tenant: TenantId, c: &Claimed) -> PortResult<()> {
+        let r = self.round(tenant).await?;
+        if let Ok(p) = self.ready(tenant, c, &r).await? {
+            let _ = p.adapter.send(&Self::sys(tenant), &p.msg).await;
+        }
+        Ok(())
+    }
+}

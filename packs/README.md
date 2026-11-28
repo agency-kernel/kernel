@@ -1,0 +1,89 @@
+# Packs
+
+An industry pack (ADR 019) is config and data on the core model: blueprints, i18n, access policies, config
+values, messaging, targets, UI and module manifests. Layout of one pack directory:
+
+```
+<pack_id>/
+  pack.yaml                 format pack/1, id (= the directory name), label, blueprints, modules
+  blueprints/<entity>.yaml
+  i18n/en.yaml
+  access/policies.cedar     config.yaml  messaging.yaml  schemas.yaml  targets.yaml  automations.yaml
+  automations.lock          one line per automation version (ADR 008), required when the pack has automations
+  modules/<id>.yaml  ui/screens.yaml  ui/overlays.yaml  ui/pages/<page>.yaml
+```
+
+`core/` is not a pack: it holds the platform's registry, reason codes and their labels, shared by every pack.
+
+## In-repo and external packs
+
+The packs in this directory are embedded at build time (`crates/manifest/build.rs`). The server also loads
+**external packs** from the directories listed in `AP_PACKS_PATH` (colon-separated, one pack directory per entry,
+`config/env.yaml`):
+
+```sh
+AP_PACKS_PATH=/srv/packs/pack_a:/srv/packs/pack_b server
+```
+
+Every pack, built-in or external, goes through the same validation (`Manifest::from_sources` with the same core
+files, plus the automation lock), in `manifest::load_packs` (`crates/manifest/src/packs.rs`), before anything else at
+start-up. The load is refused as a whole, and the server exits with code 2 and the reason, when:
+
+- an entry is empty (`a::b`), missing, unreadable, not a directory, or has no `pack.yaml`: nothing is skipped;
+- a pack id is used twice (two entries, or an external pack with a built-in pack's id), or differs from its
+  directory name, or is `core`;
+- an entity or table name is already defined by another loaded pack (built-in or external);
+- a blueprint's entity or table is a kernel entity (`manifest::KERNEL_TABLES`: `trail`, `jobs`, `tenants`...);
+- any file fails the built-in validation (unknown file, untranslated label, bad CEL, unknown state...). Errors
+  name the file by its real path.
+
+`AP_PACKS_PATH` unset or empty: built-in packs only. Files other than `.yaml` and `.cedar` are not read (as for
+built-in packs), so keep a pack in its own directory, not at the root of a repository with `.github/`.
+
+Tests: `crates/manifest/tests/external_packs.rs` (fixture `tests/packs/facilities`, each refusal on a broken copy),
+`crates/server/tests/startup.rs` (the server binary with good and refused pack sets),
+`crates/fitness/tests/kernel_tables.rs` (`KERNEL_TABLES` equals the tables the kernel migrations create).
+
+**Not yet:** the kernel serves one pack per process, the tutoring pack; external packs are validated at start-up
+but no tenant runs on one. Running a tenant on an external pack needs one catalog per pack (and modules that do
+not assume the tutoring blueprints).
+
+## Checking a private pack repository
+
+A pack that must stay private (a customer's) lives in its own repository and runs this repository's pack checks
+in its own CI, with no secret and no cross-repository token. Call the reusable workflow:
+
+```yaml
+# .github/workflows/packs.yml in the private pack repository
+name: packs
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  packs:
+    uses: agency-kernel/kernel/.github/workflows/pack-checks.yml@main
+    with:
+      packs: packs/my_pack # directories in the pack repository, ':' or one per line
+```
+
+It checks out the pack repository and runs the composite action `.github/actions/pack-checks`, which builds this
+platform at that ref and runs `cargo run -p manifest --bin check-packs` with `AP_PACKS_PATH` set to the listed
+directories: the same `load_packs` as server start-up, built-in packs included, so a duplicate id is caught too.
+
+How it works without a token: to run an action, the runner downloads the action's whole repository, so the
+platform source comes with it. For that, this repository's **Settings → Actions → General → Access** must allow
+repositories of the organisation (it is private). That is a one-time setting by the owner, not a secret.
+
+The workflow uses the action from `main`. To check against a pinned platform version, use the action directly
+from a job of your own:
+
+```yaml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: agency-kernel/kernel/.github/actions/pack-checks@<commit sha>
+        with: { packs: packs/my_pack }
+```
+
+What it does not run: this repository's own tests and fitness scans (they cover the platform's code and in-repo
+packs) and the leak check (a private pack may name its customer). This repository's CI runs the same action on
+the fixture pack (`ci.yml`, step "pack checks action").

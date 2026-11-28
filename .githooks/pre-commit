@@ -1,0 +1,12 @@
+#!/bin/sh
+# Enable once per clone: git config core.hooksPath .githooks
+# Leak check on the staged files, then the mutation registry (every entry's search text once in its file, < 1 s), so a
+# change that breaks a mutation entry is refused here, not in CI's mutate job (tools/ci/selftest.py "pre-commit").
+# A staged workflow or action also runs the licence gate's actions check (seconds): an unlisted action fails here,
+# not after a queue wait (lesson fast-3, docs/lessons.d/ci-fast-gate.md).
+python3 tools/leak-check/check.py --staged || exit 1
+if git diff --cached --name-only | grep -Eq '^\.github/(workflows|actions)/'; then
+  py=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || echo python3)
+  "$py" tools/licences/gate.py --skip-cargo --skip-npm || exit 1
+fi
+exec scripts/mutate.sh --check

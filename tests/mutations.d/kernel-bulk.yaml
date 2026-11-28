@@ -1,0 +1,58 @@
+# Mutation checks of area `kernel-bulk` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Bulk commands (docs/planning-module.md step 6, crates/kernel/src/bulk): each item as the sender, exactly once,
+  # a bounded request, a replay key that means one request, a status for the sender only (lessons bulk-1 to bulk-4).
+  - id: bulk-runs-as-the-sender
+    rule: bulk-1
+    file: crates/kernel/src/automations/run.rs
+    search: "                Some(c) => (c, None),"
+    replace: "                Some(_) => (RequestCtx::system(tenant, Cause::Timer), None),"
+    run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
+    fails_with: 'right: "ok"'
+    needs: [db]
+
+  - id: bulk-resumes-after-its-results
+    rule: bulk-2
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        for item in spec.items.iter().skip(from).take(chunk) {"
+    replace: "        for item in spec.items.iter().take(chunk) {"
+    run: cargo test -p server --all-features --test bulk a_crashed_chunk_keeps_nothing_and_items_run_once
+    fails_with: 'right: \(String\("cancelled"\), String\("cancelled"\)\)'
+    needs: [db]
+
+  - id: bulk-item-count-bounded
+    rule: bulk-3
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        if items.is_empty() || i64::try_from(items.len()).unwrap_or(i64::MAX) > max {"
+    replace: "        if items.is_empty() {"
+    run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
+    fails_with: 'bulk\.item_count'
+    needs: [db]
+
+  - id: bulk-replay-same-request
+    rule: bulk-3
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            && first.items == spec.items;"
+    replace: "            ;"
+    run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
+    fails_with: 'command\.replay_mismatch'
+    needs: [db]
+
+  - id: bulk-status-sender-only
+    rule: bulk-4
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            && spec_of(&row)?.actor == ctx.actor.0;"
+    replace: "            ;"
+    run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
+    fails_with: 'right: 404'
+    needs: [db]
+
+  - id: bulk-status-of-its-entity
+    rule: bulk-4
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            if job.entity != t.name {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
+    fails_with: 'jobs/[0-9a-f-]+: '
+    needs: [db]

@@ -1,0 +1,31 @@
+# Spike S8: metrics catalogue. Its own workspace (like S5): it reuses the kernel's catalog, access engine and SQL
+# lint by path, and has its own database driver for the analytics side and the tests.
+[workspace]
+
+[package]
+name = "s8-metrics"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+kernel = { path = "../../crates/kernel" }
+kernel-api = { path = "../../crates/kernel-api" }
+manifest = { path = "../../crates/manifest" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+# Same parser the interpreter uses: the compiler translates the parsed CEL, the oracle runs the interpreter.
+cel-parser = "=0.10.1"
+cel-interpreter = { version = "0.10", default-features = false, features = ["chrono"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio-postgres = { version = "0.7", features = ["with-uuid-1", "with-chrono-0_4", "with-serde_json-1"] }
+
+# Same version and features as the kernel lint: canonical residuals (fingerprint) and SQL tokens (tests).
+sqlparser = { version = "0.64", features = ["visitor"] }
+
+[dev-dependencies]

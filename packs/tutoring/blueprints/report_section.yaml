@@ -1,0 +1,125 @@
+# One participant's part of an occurrence's report (planning step 13, G13): each party who takes a role listed in
+# `report.section_roles` (a provider, both providers of a group) writes their own section. Sections are opened by
+# the reporting module from the occurrence's participations (`POST /v1/reports/{id}/sections`) and then written
+# through the generic records edge. Validation and correction (G14–G16): the author submits (their own act), a
+# member of staff who may edit it validates or sends it back with a reason, a validated section can be reopened for a
+# correction with a reason. Nobody validates, sends back or reopens a section they wrote (four eyes): with Cedar's
+# view/edit/create actions this is what keeps validation to staff, since an author may edit their own section.
+format: blueprint/1
+entity: report_section
+table: report_sections
+label: entity.report_section
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: report_id, type: uuid, label: field.report_section.report, ref: report }
+  - { name: occurrence_id, type: uuid, label: field.report.occurrence, ref: occurrence }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: author_id, type: uuid, label: field.report.author }
+  # The participation role the author takes in the occurrence (one of `report.section_roles` when opened).
+  - { name: role, type: text, label: field.participation.role }
+  - { name: status, type: text, label: field.common.status }
+  - { name: summary, type: text, nullable: true, label: field.report.summary, rules: { max_len: 4000 } }
+  - { name: progress, type: text, nullable: true, label: field.report.progress, rules: { options: [behind, on_track, ahead] } }
+  - { name: homework, type: text, nullable: true, label: field.report.homework, rules: { max_len: 2000 } }
+  - { name: next_steps, type: text, nullable: true, label: field.report.next_steps, rules: { max_len: 2000 } }
+  # When the section is due: the occurrence's end plus `report.section_due_days` local days, fixed when the
+  # section is opened (a later change of the key moves no open deadline; the reminder is keyed by this instant).
+  - { name: due_at, type: timestamp, label: field.report_section.due_at }
+  - { name: submitted_at, type: timestamp, nullable: true, label: field.report_section.submitted_at }
+  - { name: validated_at, type: timestamp, nullable: true, label: field.report_section.validated_at }
+  # The last send-back or reopening: why the section came back to its author.
+  - { name: returned_reason, type: text, nullable: true, label: field.report_section.returned_reason, rules: { options: [incomplete, inaccurate, correction, other] } }
+  - { name: returned_at, type: timestamp, nullable: true, label: field.report_section.returned_at }
+indexes:
+  - { name: report_sections_once, columns: [tenant_id, report_id, author_id], unique: true }
+  - { name: report_sections_site_status, columns: [tenant_id, site_id, status] }
+  - { name: report_sections_author, columns: [tenant_id, author_id] }
+lifecycle:
+  field: status
+  initial: draft
+  states:
+    - { id: draft, label: state.report_section.draft }
+    - { id: submitted, label: state.report_section.submitted }
+    - { id: validated, label: state.report_section.validated }
+  transitions: []
+commands:
+  # The author hands their section in; it needs a summary and every score row of the section filled.
+  hand_in:
+    label: command.report_section.hand_in
+    from: [draft]
+    to: submitted
+    by: [user]
+    subject_only: true
+    subject_field: author_id
+    guards:
+      - { require: "record.summary != null", refused: report_section.incomplete }
+      - { require: "related.scores.all(s, s.score != null)", refused: report_section.incomplete }
+    set:
+      submitted_at: now
+  approve:
+    label: command.report_section.approve
+    from: [submitted]
+    to: validated
+    by: [user]
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
+    set:
+      validated_at: now
+  # Back to the author before validation, with a reason ("other" needs a detail, kept in the trail).
+  send_back:
+    label: command.report_section.send_back
+    from: [submitted]
+    to: draft
+    by: [user]
+    inputs:
+      - { name: reason, type: text, required: true, options: [incomplete, inaccurate, other], label: input.report_section.send_back.reason }
+      - { name: detail, type: text, max: 500, required_when: "inputs.reason == 'other'", label: input.report_section.send_back.detail }
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
+    set:
+      returned_reason: inputs.reason
+      returned_at: now
+  # A correction after validation: the section goes back to its author, with a detail of what to correct.
+  reopen:
+    label: command.report_section.reopen
+    from: [validated]
+    to: draft
+    by: [user]
+    inputs:
+      - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
+    set:
+      returned_reason: "'correction'"
+      returned_at: now
+      validated_at: "null"
+# The report is read with the kernel's rights (a fixed parent link): a co-provider who writes their own section may
+# not see the report, which is the first provider's, and is still held to it.
+relations:
+  report: { entity: report, on: report_id, read: kernel }
+  scores: { entity: report_score, on: id, to: section_id, many: true }
+# A section is about its report's occurrence and site, whoever writes it.
+rules:
+  - require: "related.report.occurrence_id == record.occurrence_id && related.report.site_id == record.site_id"
+    refused: report.occurrence_mismatch
+# Handed in or validated: the written fields are frozen until it is returned or reopened.
+locks:
+  - { fields: [summary, progress, homework, next_steps], when: "record.status != 'draft'", refused: report_section.locked }
+  # A signed report freezes its sections whole: no field, no command (no reopening a section of a signed report).
+  - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
+# No `create` list: the module writes a section and its score rows in one unit of work, so it gives the section's
+# id. Nobody but the flow principal may create one (no create policy for any role; probed in the reports tests).
+update:
+  fields: [summary, progress, homework, next_steps]
+list:
+  filter: [report_id, occurrence_id, site_id, author_id, status, due_at, validated_at]
+  sort: [due_at, submitted_at, validated_at]
+  default_sort: due_at
+access:
+  entity_type: ReportSection
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    author: { field: author_id, ref: User }
+    status: { field: status, kind: string }

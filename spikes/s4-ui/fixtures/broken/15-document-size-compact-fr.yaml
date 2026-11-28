@@ -1,0 +1,4 @@
+# Long French labels on blocks shown only on phones: over 32 KB gzipped at compact in fr only.
+base: northwind-care
+expect: ui.limit.document_size
+generate: { kind: big_doc, page: page.huge, blocks: 30, label_bytes: 1600, locale: fr, only: compact }

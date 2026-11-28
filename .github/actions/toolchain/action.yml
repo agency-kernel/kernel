@@ -1,0 +1,40 @@
+# The pinned Rust toolchain (rust-toolchain.toml, ADR 028) for every CI job. The runner image has that exact version
+# baked in, so a self-hosted job skips the install; anywhere else, or when the image's rustc differs from the pin
+# (a bump of the pin before the image is rebuilt), it installs the pinned version as before.
+#   - id: toolchain
+#     uses: ./.github/actions/toolchain
+#   (then steps.toolchain.outputs.cachekey for ./.github/actions/rust-cache)
+name: toolchain
+description: Install the Rust toolchain pinned in rust-toolchain.toml unless the runner image already has it
+outputs:
+  cachekey:
+    description: rustc version key for the build cache
+    value: ${{ steps.key.outputs.cachekey }}
+  baked:
+    description: "'true' when the image's toolchain matched the pin and nothing was installed"
+    value: ${{ steps.pin.outputs.baked }}
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        version=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/rust-toolchain.toml")
+        [ -n "$version" ] || { echo "rust-toolchain.toml: no channel" >&2; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        have=$(rustc --version 2>/dev/null || true)
+        if [ "$RUNNER_ENVIRONMENT" = self-hosted ] && [[ "$have" == "rustc $version "* ]] \
+           && cargo clippy --version >/dev/null 2>&1 && cargo fmt --version >/dev/null 2>&1; then
+          echo baked=true >> "$GITHUB_OUTPUT"
+        elif [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+          echo "::warning::runner image has '${have:-no rustc}', the pin is $version: installing it (bump the pin, then rebuild the image)"
+        fi
+    - if: steps.pin.outputs.baked != 'true'
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ steps.pin.outputs.version }}
+        components: rustfmt, clippy
+    - id: key
+      shell: bash
+      run: echo "cachekey=$(rustc --version | tr -c 'a-zA-Z0-9.\n' '-')" >> "$GITHUB_OUTPUT"

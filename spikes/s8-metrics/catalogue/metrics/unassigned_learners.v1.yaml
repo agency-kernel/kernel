@@ -1,0 +1,12 @@
+id: unassigned_learners
+version: 1
+owner: pack.tutoring
+label: metric.unassigned_learners
+description: Active learners with no active series as beneficiary (snapshot).
+population:
+  entity: party
+  filter: "party_type == 'learner' && status == 'active' && !series_as_beneficiary.exists(s, s.status == 'active')"
+measure: { kind: count }
+grains: [total]
+dimensions: [site_id]
+access: { roles: [coordinator], policy_entity: Occurrence, attrs: { tenant: tenant_id, site: site_id } }

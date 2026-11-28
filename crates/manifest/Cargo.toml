@@ -1,0 +1,22 @@
+[package]
+name = "manifest"
+description = "Pack manifests: YAML blueprints, the config registry, reason codes and labels, loaded and validated."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+thiserror.workspace = true
+kernel-api.workspace = true
+cel-interpreter.workspace = true
+cel-parser.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+semver.workspace = true
+
+[lints]
+workspace = true

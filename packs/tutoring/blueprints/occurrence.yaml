@@ -1,0 +1,305 @@
+# One delivery: a lesson. Columns and order are the table's (the kernel adds tenant_id first and updated_at last).
+format: blueprint/1
+entity: occurrence
+table: occurrences
+label: entity.occurrence
+partitioned: true
+# Served by the generic records edge for reads, commands (cancel, move) and their metadata (planning step 14). Creates
+# and plain updates stay the occurrences module's (`create`, `update` below): its routes check titles, closed days
+# and the video room, so the edge refuses both and does not offer them.
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  - { name: substitute_id, type: uuid, nullable: true, label: field.occurrence.substitute }
+  - { name: status, type: text, label: field.common.status }
+  - { name: title, type: text, label: field.common.title }
+  - { name: starts_at, type: timestamp, label: field.occurrence.starts_at }
+  - { name: ends_at, type: timestamp, label: field.occurrence.ends_at }
+  - { name: data, type: json, schema: delivery_data, default: "{}", label: field.common.data }
+  - { name: series_id, type: uuid, nullable: true, label: field.occurrence.series }
+  # Regeneration key with series_id: the start the series rule gave this occurrence, kept when it is moved.
+  - { name: original_start, type: timestamp, nullable: true, label: field.occurrence.original_start }
+  # IANA zone the occurrence is planned in (null: the tenant's zone). Instants are stored in UTC.
+  - { name: time_zone, type: text, nullable: true, label: field.common.time_zone }
+  - { name: overridden, type: bool, default: false, label: field.occurrence.overridden }
+  # May take place on a closed day of its site's calendar (a one-off allowed on purpose, or a series that allows them).
+  - { name: closed_day_allowed, type: bool, default: false, label: field.occurrence.closed_day_allowed }
+  # Planning (docs/planning-module.md step 1): the pair it belongs to, its room, its service type and its
+  # delivery mode. Occurrences reference the pair, never copy it (GD16). Mode and type will choose the lifecycle
+  # variant (step 9); mode also scopes remote coordinators (policies).
+  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement }
+  - { name: classroom_id, type: uuid, nullable: true, label: field.occurrence.classroom, ref: classroom }
+  - { name: service_type_id, type: uuid, nullable: true, label: field.occurrence.service_type, ref: service_type }
+  - { name: delivery_mode, type: text, default: in_person, label: field.occurrence.delivery_mode, rules: { options: [in_person, remote] } }
+  # Fixed at creation, with `delivery_mode`: together they choose the lifecycle variant (`variants`), never a copy
+  # of the entity per kind or mode (GD18). An update or a command that names either is refused (`field.immutable`).
+  - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting, field_event] } }
+indexes:
+  - { name: occ_tenant_starts, columns: [tenant_id, starts_at DESC] }
+  - { name: occ_series_key, columns: [tenant_id, series_id, original_start], unique: true }
+  # Overlap lookups of the conflict rule (step 4), one per `conflicts.over` field.
+  - { name: occ_classroom_starts, columns: [tenant_id, classroom_id, starts_at] }
+  - { name: occ_provider_starts, columns: [tenant_id, provider_id, starts_at] }
+  - { name: occ_beneficiary_starts, columns: [tenant_id, beneficiary_id, starts_at] }
+# Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
+list:
+  search: [title]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id]
+  sort: [starts_at, title, status]
+  default_sort: starts_at
+create: { module_only: true }
+update: { module_only: true }
+lifecycle:
+  field: status
+  initial: planned
+  states:
+    - { id: planned, label: state.occurrence.planned }
+    - { id: in_progress, label: state.occurrence.in_progress }
+    - { id: done, label: state.occurrence.done }
+    - { id: beneficiary_absent, label: state.occurrence.beneficiary_absent }
+    - { id: provider_absent, label: state.occurrence.provider_absent }
+    - { id: missed, label: state.occurrence.missed }
+    - { id: cancelled, label: state.occurrence.cancelled }
+    - { id: archived, label: state.occurrence.archived }
+  # Every variant: archiving a finished or cancelled occurrence. The rest is each variant's (`variants`).
+  transitions:
+    - { from: done, to: archived, by: [user, flow] }
+    - { from: beneficiary_absent, to: archived, by: [user, flow] }
+    - { from: provider_absent, to: archived, by: [user, flow] }
+    - { from: missed, to: archived, by: [user, flow] }
+    - { from: cancelled, to: archived, by: [user, flow] }
+# One entity, four lifecycles over the same states (ADR 018), chosen by the fields fixed at creation through the
+# targeting vocabulary (`targets.yaml`): the most specific matching entry wins, and every combination of kind and
+# mode has exactly one (checked at load).
+variants:
+  by: { kind: kind, mode: delivery_mode }
+  list:
+    # In-person tutorial: attendance is taken on site, so the outcome is settled after the overrun grace.
+    - applies_when: { kind: tutorial, mode: in_person }
+      transitions: &tutorial_transitions
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: beneficiary_absent, by: [timer] }
+        - { from: in_progress, to: beneficiary_absent, by: [timer] }
+        - { from: planned, to: provider_absent, by: [timer] }
+        - { from: in_progress, to: provider_absent, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
+      derived:
+        applies_in: [planned, in_progress]
+        at: [starts_at, closes_at]
+        rules:
+          - state: done
+            when: "now >= closes_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+          - state: beneficiary_absent
+            when: "now >= closes_at && participations.exists(p, p.role == 'provider' && p.joined)"
+          - state: provider_absent
+            when: "now >= closes_at && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+          - state: missed
+            when: "now >= closes_at"
+          - state: in_progress
+            when: "now >= starts_at"
+        on_enter:
+          - { states: [done, beneficiary_absent], effect: report.draft }
+    # Remote tutorial: presence from the video room's join webhooks; under way once the room opens (join window).
+    - applies_when: { kind: tutorial, mode: remote }
+      transitions: *tutorial_transitions
+      derived:
+        applies_in: [planned, in_progress]
+        at: [opens_at, ends_at]
+        rules:
+          - state: done
+            when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+          - state: beneficiary_absent
+            when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined)"
+          - state: provider_absent
+            when: "now >= ends_at && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+          - state: missed
+            when: "now >= ends_at"
+          - state: in_progress
+            when: "now >= opens_at"
+        on_enter:
+          - { states: [done, beneficiary_absent], effect: report.draft }
+    # Meeting, in either mode: under way once the join window opens, held if anyone joined, no report.
+    - applies_when: { kind: meeting }
+      transitions:
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
+      derived:
+        applies_in: [planned, in_progress]
+        at: [opens_at, ends_at]
+        rules:
+          - state: done
+            when: "now >= ends_at && participations.exists(p, p.joined)"
+          - state: missed
+            when: "now >= ends_at"
+          - state: in_progress
+            when: "now >= opens_at"
+    # Field event, in either mode: attendance read through the `attendance` relation, settled after the grace.
+    - applies_when: { kind: field_event }
+      transitions:
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
+      derived:
+        applies_in: [planned, in_progress]
+        at: [starts_at, closes_at]
+        rules:
+          - state: done
+            when: "now >= closes_at && related.attendance.exists(p, p.role == 'beneficiary' && p.joined_at != null && p.joined_at <= closes_at)"
+          - state: missed
+            when: "now >= closes_at"
+          - state: in_progress
+            when: "now >= starts_at"
+# Derived instants (step 9): a field plus or minus a declared config offset, read by derived rules like a field.
+instants:
+  - { name: opens_at, field: starts_at, before: true, offset_key: occurrence.join_window_minutes }
+  - { name: closes_at, field: ends_at, offset_key: occurrence.overrun_grace_minutes }
+# Records derived rules and guards may read as `related.<name>`.
+relations:
+  attendance: { entity: participation, on: id, to: occurrence_id, many: true }
+commands:
+  # Cancel is allowed until the occurrence is over (in progress included); the roster freezes with it. A reason
+  # from the list is required, and a detail when the reason is "other". The state lags the clock until the
+  # end-of-session timer has run, so the guard also refuses a session whose end has passed. A cancelled
+  # occurrence no longer follows its series' rule (`overridden`).
+  cancel:
+    label: command.occurrence.cancel
+    from: [planned, in_progress]
+    to: cancelled
+    by: [user, flow]
+    inputs:
+      - name: reason
+        type: text
+        required: true
+        options: [provider_unavailable, beneficiary_unavailable, site_closed, other]
+        label: input.occurrence.cancel.reason
+      - name: detail
+        type: text
+        max: 500
+        required_when: "inputs.reason == 'other'"
+        label: input.occurrence.cancel.detail
+    guards:
+      - { require: "now < record.ends_at", refused: occurrence.already_ended }
+    set:
+      overridden: "true"
+  # Moves this one occurrence to a new slot (planning F10-F15): the provider of the session or staff, with a
+  # reason (a detail for "other"), while it has not started and to a slot that starts in the future and differs
+  # from the current one. The move is kept in the trail with its inputs (history) and the occurrence leaves its
+  # series' rule (`overridden`). Only this occurrence: the command writes one record, a series edit is the edit
+  # route. A client may send `Idempotency-Key`: a replay within `command.replay_window_minutes` answers the first
+  # result and writes and sends nothing.
+  move:
+    label: command.occurrence.move
+    from: [planned]
+    to: planned
+    by: [user]
+    inputs:
+      - { name: starts_at, type: timestamp, required: true, label: input.occurrence.move.starts_at }
+      - { name: ends_at, type: timestamp, required: true, label: input.occurrence.move.ends_at }
+      - name: reason
+        type: text
+        required: true
+        options: [provider_unavailable, beneficiary_unavailable, schedule_change, other]
+        label: input.occurrence.move.reason
+      - name: detail
+        type: text
+        max: 500
+        required_when: "inputs.reason == 'other'"
+        label: input.occurrence.move.detail
+    guards:
+      - { require: "now < record.starts_at", refused: occurrence.already_started }
+      - { require: "now < inputs.starts_at", refused: occurrence.move_to_past }
+      - { require: "inputs.starts_at != record.starts_at || inputs.ends_at != record.ends_at", refused: occurrence.same_slot }
+    set:
+      starts_at: inputs.starts_at
+      ends_at: inputs.ends_at
+      overridden: "true"
+# Record rules hold on every create, update and command, whoever writes (a module route, a batch, a flow).
+rules:
+  - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }
+# Double booking (step 4): a room, a provider or a beneficiary is in one live session at a time. Checked by the
+# kernel for every writer; the refusal lists the conflicting sessions the caller may see and counts the others.
+conflicts:
+  starts: starts_at
+  ends: ends_at
+  over: [classroom_id, provider_id, beneficiary_id]
+  ignore_states: [cancelled, archived]
+  refused: occurrence.conflict
+# Who takes which participation role (a substitute delivers in the provider role).
+participants:
+  provider: [provider_id, substitute_id]
+  beneficiary: [beneficiary_id]
+# Status computed from participations and the clock (domain model §8). Every variant of the pack declares its own;
+# this one is the fallback a new variant without `derived` runs. Rules are
+# tried in order; the first true one gives the state. Only records in `applies_in` move; a cancelled occurrence
+# never does. Variables: the record's fields and instants, `now`, `participations` (list of {role, joined}) and
+# `related` (the relations above).
+derived:
+  applies_in: [planned, in_progress]
+  at: [starts_at, ends_at]
+  rules:
+    - state: done
+      when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined) && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+    - state: beneficiary_absent
+      when: "now >= ends_at && participations.exists(p, p.role == 'provider' && p.joined)"
+    - state: provider_absent
+      when: "now >= ends_at && participations.exists(p, p.role == 'beneficiary' && p.joined)"
+    - state: missed
+      when: "now >= ends_at"
+    - state: in_progress
+      when: "now >= starts_at"
+  on_enter:
+    - { states: [done, beneficiary_absent], effect: report.draft }
+# Alerts at known instants. `offset_key` is a declared config key (minutes after `field`). `when` sees the same
+# variables as the derived rules plus `deadline` (the timer's instant); a participant counts as on time if they
+# joined at or before it.
+timers:
+  - id: provider_late
+    field: starts_at
+    offset_key: occurrence.late_alert_minutes
+    when: "status in ['planned', 'in_progress'] && !participations.exists(p, p.role == 'provider' && p.joined && p.joined_at <= deadline)"
+    # Each entry is one flow step (`provider_late.<id>`): sent once per (recipient, channel, occurrence, instant).
+    # `payload` maps the template's typed variables to fields (checked against messaging.yaml at load).
+    notify:
+      - id: tell_beneficiary
+        to: beneficiary_id
+        channel: in_app
+        template: message.occurrence.provider_late
+        purpose: session_updates
+        payload: { title: title, starts_at: starts_at }
+      # A child has no phone of their own: the guardian gets the SMS (variant for_guardian).
+      - id: tell_family
+        to: beneficiary_id
+        channel: sms
+        template: message.occurrence.provider_late
+        purpose: session_updates
+        fallback: guardian
+        payload: { title: title, starts_at: starts_at }
+      - id: tell_provider
+        to: provider_id
+        channel: sms
+        template: message.occurrence.you_are_late
+        purpose: session_updates
+        payload: { starts_at: starts_at }
+access:
+  entity_type: Occurrence
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
+    substitute: { field: substitute_id, ref: User }
+    status: { field: status, kind: string }
+    starts_at: { field: starts_at, kind: epoch }
+    ends_at: { field: ends_at, kind: epoch }
+    mode: { field: delivery_mode, kind: string }

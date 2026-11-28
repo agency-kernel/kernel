@@ -1,0 +1,29 @@
+# PowerSync service config template (Open Edition, self-hosted). Rendered by `node tools/jwt-issuer.ts init`
+# into .local/powersync/service.yaml with the dev JWKS inlined (keys are generated at run time, never committed).
+# Dev-only credentials below; production takes them from the secret store.
+telemetry:
+  disable_telemetry_sharing: true
+
+replication:
+  connections:
+    - type: postgresql
+      # Direct connection (not through PgBouncer): logical replication needs it.
+      uri: postgresql://powersync_role:powersync@ap-s3-pg:5432/spike
+      sslmode: disable
+
+storage:
+  type: postgresql
+  uri: postgresql://ps_storage:ps_storage@ap-s3-pg:5432/ps_storage
+  sslmode: disable
+
+port: 8080
+
+sync_config:
+  path: sync-config.yaml
+
+client_auth:
+  jwks: __JWKS__
+  audience: ["powersync-dev"]
+
+api:
+  tokens: []

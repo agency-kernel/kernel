@@ -1,0 +1,24 @@
+# Lumen Learning (fictional): the same learner module organised as cards with a side detail (split), filters on
+# mode and level, a separate page for the form, and other KPI cards. Same blocks, no code.
+format: ui/1
+tenant: lumen-learning
+name: Lumen Learning
+locales: [en, fr]
+roles: [manager, coordinator]
+role_sets: [[manager], [coordinator]]
+pack: tutoring
+link_hosts: []
+# Modules switched on (the kernel's `modules.enabled` value for the tenant): what an off module provides is pruned.
+modules: [scheduling, roster]
+clients: { min_version: { ios: 1.0.0, android: 1.0.0, web: 1.0.0 } }
+api: records
+queries:
+  q.learners.list:     { entity: learner, kind: list, fields: [id, first_name, last_name, level, mode, status, group_id, email, created_at] }
+  q.learner.one:       { entity: learner, kind: one, fields: [id, site_id, first_name, last_name, level, mode, status, group_id, email, birth_date, notes, created_at], params: { id: string } }
+  q.learners.active:   { entity: learner, kind: count, fields: [count], args: { f.status: active } }
+  q.learners.archived: { entity: learner, kind: count, fields: [count], args: { f.status: archived } }
+  q.learners.remote:   { entity: learner, kind: count, fields: [count], args: { f.mode: remote } }
+  q.cohorts.list:      { entity: cohort, kind: list, fields: [id, name], args: { limit: "100" } }
+  # The ref-picker of org units: searched under the caller\'s org reach (the server\'s org-unit view).
+  q.org_units.list:    { entity: org_unit, kind: list, fields: [id, name], args: { limit: "20" } }
+commands: [learner.create, learner.update, learner.archive, learner.assign_group]

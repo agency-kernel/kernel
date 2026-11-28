@@ -1,0 +1,745 @@
+//! Planning step 4 (declared conflict rules) over HTTP on a real database: a room, a provider or a beneficiary is in
+//! one live session at a time, for every writer (one-off create, series create, series edit, the move command).
+//! T3a: each accepted slot is paired with a refusal on the same data one minute into the overlap. T6 (conflict
+//! clause): a move onto a taken slot is 409 and sends nothing. P2 and P8: a refusal names no record the caller may
+//! not see, only a hidden count, and the kernel's dry run gives the same answer. Every refusal is asserted after the
+//! positive case on the same data (GQ1).
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{
+    ActorId, Clock, PortError, Record, Records, RequestCtx, TenantId, Uuid, Value, Write,
+};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+const CONFLICT: &str = "occurrence.conflict";
+const MOVED: &str = "message.occurrence.moved";
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    /// Coordinator of the whole network (sees both sites) and test admin.
+    admin: String,
+    /// Coordinator of site A only.
+    coord_a: String,
+    coord_a_id: Uuid,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(
+        tenant,
+        &[(net, None), (site_a, Some(net)), (site_b, Some(net))],
+    )
+    .await;
+    let (admin, coord_a) = (Uuid::new_v4(), Uuid::new_v4());
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+        .await;
+    db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
+        .await;
+    db.bootstrap_member(tenant, ActorId(coord_a), site_a, "coordinator", &[site_a])
+        .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let m = manifest::tutoring();
+    let s = Arc::new(AppState {
+        // These tests are about conflicts, not the edge: its rate keys at their declared maximum.
+        kernel: Arc::new(
+            server::edge::widest_rates(m)
+                .into_iter()
+                .fold(db.kernel(clock.clone()).with_manifest(m), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let tok = |a: Uuid| s.auth.issue(tenant, ActorId(a), 3600).unwrap();
+    let (admin, coord_a_tok) = (tok(admin), tok(coord_a));
+    let w = W {
+        db,
+        s,
+        tenant,
+        site_a,
+        site_b,
+        admin,
+        coord_a: coord_a_tok,
+        coord_a_id: coord_a,
+    };
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2026-12-01T10:00:00Z" })),
+    )
+    .await;
+    Some(w)
+}
+
+fn uuid(j: &J) -> Uuid {
+    Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
+}
+
+/// (status, code, ids of the visible conflicts, hidden count) of an answer.
+fn refusal(st: StatusCode, j: &J) -> (u16, String, Vec<String>, u64) {
+    let mut ids: Vec<String> = j["params"]["conflicts"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| c["id"].as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    (
+        st.as_u16(),
+        j["code"].as_str().unwrap_or_default().to_string(),
+        ids,
+        j["params"]["hidden"].as_u64().unwrap_or(u64::MAX),
+    )
+}
+
+fn sorted(v: &[Uuid]) -> Vec<String> {
+    let mut v: Vec<String> = v.iter().map(|u| u.to_string()).collect();
+    v.sort();
+    v
+}
+
+impl W {
+    async fn req(&self, method: &str, path: &str, tok: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn ok(&self, method: &str, path: &str, body: Option<J>) -> J {
+        let (st, j) = self.req(method, path, &self.admin.clone(), body).await;
+        assert!(st.is_success(), "{method} {path}: {st} {j}");
+        j
+    }
+
+    /// A tutor and a child (with the family's SMS) at `site`: (tutor, child).
+    async fn people(&self, site: Uuid) -> (Uuid, Uuid) {
+        let t = self
+            .ok(
+                "POST",
+                "/test/scenarios/provider_ready",
+                Some(json!({ "site": site })),
+            )
+            .await;
+        let f = self
+            .ok(
+                "POST",
+                "/test/scenarios/family_with_child",
+                Some(json!({ "site": site })),
+            )
+            .await;
+        self.db
+            .add_contact_point(
+                self.tenant,
+                kernel::testkit::ContactPoint::verified(
+                    uuid(&f["parent"]),
+                    "sms",
+                    "+15550101",
+                    &["session_updates"],
+                ),
+            )
+            .await;
+        (uuid(&t["tutor"]), uuid(&f["child"]))
+    }
+
+    async fn room(&self, site: Uuid, name: &str) -> Uuid {
+        let j = self
+            .ok(
+                "POST",
+                "/v1/records/classroom",
+                Some(json!({ "site_id": site, "name": name })),
+            )
+            .await;
+        uuid(&j["id"])
+    }
+
+    fn occ_body(site: Uuid, who: (Uuid, Uuid), room: Option<Uuid>, start: &str, end: &str) -> J {
+        json!({ "site_id": site, "provider_id": who.0, "beneficiary_id": who.1, "classroom_id": room,
+                "title": "Maths", "starts_at": start, "ends_at": end })
+    }
+
+    async fn occ(
+        &self,
+        tok: &str,
+        site: Uuid,
+        who: (Uuid, Uuid),
+        room: Option<Uuid>,
+        start: &str,
+        end: &str,
+    ) -> (StatusCode, J) {
+        self.req(
+            "POST",
+            "/v1/occurrences",
+            tok,
+            Some(Self::occ_body(site, who, room, start, end)),
+        )
+        .await
+    }
+
+    async fn occ_ok(
+        &self,
+        site: Uuid,
+        who: (Uuid, Uuid),
+        room: Option<Uuid>,
+        start: &str,
+        end: &str,
+    ) -> Uuid {
+        let (st, j) = self
+            .occ(&self.admin.clone(), site, who, room, start, end)
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{start}: {j}");
+        uuid(&j["id"])
+    }
+
+    async fn period(&self) -> Uuid {
+        let j = self
+            .ok(
+                "POST",
+                "/v1/periods",
+                Some(json!({
+                    "org_unit_id": self.site_a, "kind": "school_year", "name": "2026-2027",
+                    "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris",
+                    "closed_days": [],
+                })),
+            )
+            .await;
+        uuid(&j["id"])
+    }
+
+    /// A weekly series on Mondays in January 2027 (local time), 60 minutes.
+    async fn series(
+        &self,
+        period: Uuid,
+        who: (Uuid, Uuid),
+        room: Option<Uuid>,
+        start: &str,
+    ) -> (StatusCode, J) {
+        self.req(
+            "POST",
+            "/v1/series",
+            &self.admin.clone(),
+            Some(json!({
+                "site_id": self.site_a, "provider_id": who.0, "beneficiary_id": who.1, "period_id": period,
+                "classroom_id": room, "title": "Maths", "starts_at": start, "time_zone": "Europe/Paris",
+                "rrule": "FREQ=WEEKLY;BYDAY=MO", "duration_minutes": 60, "until_on": "2027-01-31",
+            })),
+        )
+        .await
+    }
+
+    async fn occurrence_ids(&self) -> Vec<Uuid> {
+        let j = self.ok("GET", "/v1/occurrences?limit=200", None).await;
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| uuid(&o["id"]))
+            .collect()
+    }
+
+    async fn sent(&self, template: &str) -> usize {
+        self.ok("POST", "/test/timers/run", None).await;
+        let j = self.ok("GET", "/test/messages", None).await;
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["template"] == template)
+            .count()
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+/// T3a, one-off creates: for the room, the provider and the beneficiary in turn, a slot adjacent to a booked one
+/// is accepted and the same slot one minute into the booked one is refused, naming the booked session and only
+/// the field it shares. A cancelled session takes no slot.
+#[tokio::test]
+async fn t3a_one_off_adjacent_accepted_overlap_refused() {
+    let Some(w) = world().await else { return };
+    let site = w.site_a;
+    let (t1, c1) = w.people(site).await;
+    let (t2, c2) = w.people(site).await;
+    let room = w.room(site, "Room 1").await;
+    let booked = w
+        .occ_ok(
+            site,
+            (t1, c1),
+            Some(room),
+            "2026-12-08T16:00:00Z",
+            "2026-12-08T17:00:00Z",
+        )
+        .await;
+    // Each case shares exactly one thing with the booked session.
+    let cases: [(&str, (Uuid, Uuid), Option<Uuid>); 3] = [
+        ("classroom_id", (t2, c2), Some(room)),
+        ("provider_id", (t1, c2), None),
+        ("beneficiary_id", (t2, c1), None),
+    ];
+    for (i, (field, who, r)) in cases.into_iter().enumerate() {
+        // Each case on its own day so the cases never meet each other: the booked session is copied there.
+        let day = format!("2026-12-{:02}", 9 + i);
+        let at = |hm: &str| format!("{day}T{hm}:00Z");
+        let mine = w
+            .occ_ok(site, (t1, c1), Some(room), &at("16:00"), &at("17:00"))
+            .await;
+        let (st, j) = w
+            .occ(&w.admin.clone(), site, who, r, &at("15:01"), &at("16:01"))
+            .await;
+        assert_eq!(
+            refusal(st, &j),
+            (409, CONFLICT.into(), sorted(&[mine]), 0),
+            "{field}: one minute into the booked slot is refused"
+        );
+        assert_eq!(j["params"]["conflicts"][0]["on"], json!([field]), "{j}");
+        let (st, j) = w
+            .occ(&w.admin.clone(), site, who, r, &at("15:00"), &at("16:00"))
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "{field}: the adjacent slot is accepted: {j}"
+        );
+        let (st, j) = w
+            .occ(&w.admin.clone(), site, who, r, &at("17:00"), &at("18:00"))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{field}: adjacent after: {j}");
+    }
+    // A cancelled session frees its slot.
+    let (st, j) = w
+        .occ(
+            &w.admin.clone(),
+            site,
+            (t2, c2),
+            Some(room),
+            "2026-12-08T16:30:00Z",
+            "2026-12-08T17:30:00Z",
+        )
+        .await;
+    assert_eq!(
+        refusal(st, &j),
+        (409, CONFLICT.into(), sorted(&[booked]), 0)
+    );
+    w.ok(
+        "POST",
+        &format!("/v1/commands/occurrences/{booked}/cancel"),
+        Some(json!({ "inputs": { "reason": "site_closed" } })),
+    )
+    .await;
+    let (st, j) = w
+        .occ(
+            &w.admin.clone(),
+            site,
+            (t2, c2),
+            Some(room),
+            "2026-12-08T16:30:00Z",
+            "2026-12-08T17:30:00Z",
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a cancelled session takes no slot: {j}"
+    );
+    w.done().await;
+}
+
+/// T3a, series and series edits: a series adjacent to another one's slots is accepted, the same series one minute
+/// later is refused whole (nothing is kept, the series record included); a series edited onto its own slots is
+/// accepted, onto another series' slots refused; a "this" edit onto a taken slot is refused.
+#[tokio::test]
+async fn t3a_series_and_edits() {
+    let Some(w) = world().await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    let (t2, c2) = w.people(w.site_a).await;
+    let room = w.room(w.site_a, "Room 1").await;
+    // Mondays 4, 11, 18 and 25 January 2027, 17:00 to 18:00 in Paris (16:00 UTC).
+    let (st, s1) = w
+        .series(period, (t1, c1), Some(room), "2027-01-04T16:00:00Z")
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let first: Vec<Uuid> = s1["occurrences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| uuid(&o["id"]))
+        .collect();
+    assert_eq!(first.len(), 4, "{s1}");
+    let (st, j) = w
+        .series(period, (t2, c2), Some(room), "2027-01-04T15:01:00Z")
+        .await;
+    assert_eq!(
+        refusal(st, &j),
+        (409, CONFLICT.into(), sorted(&first[..1]), 0),
+        "the first clash refuses the series"
+    );
+    let before = w.occurrence_ids().await.len();
+    let j = w.ok("GET", "/v1/series", None).await;
+    assert_eq!(j["items"].as_array().unwrap().len(), 1, "nothing kept: {j}");
+    let (st, s2) = w
+        .series(period, (t2, c2), Some(room), "2027-01-04T15:00:00Z")
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "adjacent series accepted: {s2}");
+    assert_eq!(w.occurrence_ids().await.len(), before + 4);
+    let second: Vec<Uuid> = s2["occurrences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| uuid(&o["id"]))
+        .collect();
+
+    // Onto its own slots: half an hour later overlaps only its own former ranges.
+    let edit = |id: Uuid| format!("/v1/occurrences/{id}/edit");
+    let (st, j) = w
+        .req(
+            "POST",
+            &edit(first[0]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "all", "local_time": "17:30:00" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "a series onto its own slots: {j}");
+    // Onto the other series: 16:30 local overlaps its 16:00-17:00.
+    let (st, j) = w
+        .req(
+            "POST",
+            &edit(first[0]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "all", "local_time": "16:30:00" })),
+        )
+        .await;
+    let (code, status) = (j["code"].clone(), st.as_u16());
+    assert_eq!((status, code), (409, json!(CONFLICT)), "{j}");
+    assert!(
+        second.contains(&uuid(&j["params"]["conflicts"][0]["id"])),
+        "names the other series' session: {j}"
+    );
+    // One occurrence moved on its own ("this", one minute into the other series), then the adjacent slot.
+    let (st, j) = w
+        .req(
+            "POST",
+            &edit(first[1]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "this", "local_time": "16:59:00" })),
+        )
+        .await;
+    assert_eq!(
+        refusal(st, &j),
+        (409, CONFLICT.into(), sorted(&second[1..2]), 0),
+        "{j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &edit(first[1]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "this", "local_time": "17:00:00" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "adjacent: {j}");
+    w.done().await;
+}
+
+/// T6, conflict clause: a valid move sends the move messages; a move one minute into another session of the same
+/// tutor is 409 `occurrence.conflict` and sends nothing.
+#[tokio::test]
+async fn t6_move_onto_a_taken_slot_is_refused_and_silent() {
+    let Some(w) = world().await else { return };
+    let (t1, c1) = w.people(w.site_a).await;
+    let (_, c2) = w.people(w.site_a).await;
+    let a = w
+        .occ_ok(
+            w.site_a,
+            (t1, c1),
+            None,
+            "2026-12-08T16:00:00Z",
+            "2026-12-08T17:00:00Z",
+        )
+        .await;
+    let other = w
+        .occ_ok(
+            w.site_a,
+            (t1, c2),
+            None,
+            "2026-12-09T16:00:00Z",
+            "2026-12-09T17:00:00Z",
+        )
+        .await;
+    let mv = |s: &str, e: &str| json!({ "inputs": { "starts_at": s, "ends_at": e, "reason": "schedule_change" } });
+    let path = format!("/v1/commands/occurrences/{a}/move");
+    assert_eq!(w.sent(MOVED).await, 0);
+    let (st, j) = w
+        .req(
+            "POST",
+            &path,
+            &w.admin.clone(),
+            Some(mv("2026-12-09T15:00:00Z", "2026-12-09T16:00:00Z")),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "adjacent move: {j}");
+    let after_valid = w.sent(MOVED).await;
+    assert!(after_valid > 0, "a valid move sends its messages");
+    let (st, j) = w
+        .req(
+            "POST",
+            &path,
+            &w.admin.clone(),
+            Some(mv("2026-12-09T15:01:00Z", "2026-12-09T16:01:00Z")),
+        )
+        .await;
+    assert_eq!(refusal(st, &j), (409, CONFLICT.into(), sorted(&[other]), 0));
+    assert_eq!(
+        w.sent(MOVED).await,
+        after_valid,
+        "a refused move sends nothing"
+    );
+    w.done().await;
+}
+
+/// P2: a site-A coordinator booking a room taken by a site-B session is refused without that session's id, title,
+/// site or time: only a hidden count. The network coordinator, who sees it, is told which session it is.
+#[tokio::test]
+async fn p2_room_clash_with_another_site_names_nothing() {
+    let Some(w) = world().await else { return };
+    let (ta, ca) = w.people(w.site_a).await;
+    let (tb, cb) = w.people(w.site_b).await;
+    let room = w.room(w.site_a, "Room 1").await;
+    let hidden = w
+        .occ_ok(
+            w.site_b,
+            (tb, cb),
+            Some(room),
+            "2026-12-08T16:00:00Z",
+            "2026-12-08T17:00:00Z",
+        )
+        .await;
+    let coord = w.coord_a.clone();
+    let (st, j) = w
+        .occ(
+            &coord,
+            w.site_a,
+            (ta, ca),
+            Some(room),
+            "2026-12-08T17:00:00Z",
+            "2026-12-08T18:00:00Z",
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the coordinator books the adjacent slot: {j}"
+    );
+    let (st, j) = w
+        .occ(
+            &coord,
+            w.site_a,
+            (ta, ca),
+            Some(room),
+            "2026-12-08T15:01:00Z",
+            "2026-12-08T16:01:00Z",
+        )
+        .await;
+    assert_eq!(refusal(st, &j), (409, CONFLICT.into(), vec![], 1), "{j}");
+    let text = j.to_string();
+    for leak in [
+        hidden.to_string(),
+        w.site_b.to_string(),
+        "16:00".into(),
+        "17:00".into(),
+        "Maths".into(),
+    ] {
+        assert!(!text.contains(&leak), "the refusal names {leak}: {text}");
+    }
+    let (st, j) = w
+        .occ(
+            &w.admin.clone(),
+            w.site_a,
+            (ta, ca),
+            Some(room),
+            "2026-12-08T15:01:00Z",
+            "2026-12-08T16:01:00Z",
+        )
+        .await;
+    assert_eq!(
+        refusal(st, &j),
+        (409, CONFLICT.into(), sorted(&[hidden]), 0)
+    );
+    w.done().await;
+}
+
+/// P8: a site-A coordinator planning a provider, then a beneficiary, already booked at site B is refused, the
+/// refusal names no site-B record, and the kernel's dry run of the same write gives the same hidden count.
+#[tokio::test]
+async fn p8_provider_and_beneficiary_clash_hidden_count_and_dry_run() {
+    let Some(w) = world().await else { return };
+    let (ta, ca) = w.people(w.site_a).await;
+    let (tb, cb) = w.people(w.site_b).await;
+    // The site-A tutor and the site-A child each have a session at site B (planned by the network coordinator).
+    let b1 = w
+        .occ_ok(
+            w.site_b,
+            (ta, cb),
+            None,
+            "2026-12-08T16:00:00Z",
+            "2026-12-08T17:00:00Z",
+        )
+        .await;
+    let b2 = w
+        .occ_ok(
+            w.site_b,
+            (tb, ca),
+            None,
+            "2026-12-10T16:00:00Z",
+            "2026-12-10T17:00:00Z",
+        )
+        .await;
+    let coord = w.coord_a.clone();
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.coord_a_id));
+    let (_, c_other) = w.people(w.site_a).await;
+    let (t_other, _) = w.people(w.site_a).await;
+    for (day, who, hidden) in [
+        ("2026-12-08", (ta, c_other), b1),
+        ("2026-12-10", (t_other, ca), b2),
+    ] {
+        let at = |hm: &str| format!("{day}T{hm}:00Z");
+        let (st, j) = w
+            .occ(&coord, w.site_a, who, None, &at("15:00"), &at("16:00"))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "adjacent accepted: {j}");
+        let (st, j) = w
+            .occ(&coord, w.site_a, who, None, &at("16:59"), &at("17:59"))
+            .await;
+        assert_eq!(refusal(st, &j), (409, CONFLICT.into(), vec![], 1), "{j}");
+        let text = j.to_string();
+        for leak in [hidden.to_string(), w.site_b.to_string()] {
+            assert!(!text.contains(&leak), "the refusal names {leak}: {text}");
+        }
+        // The dry run: same refusal, same count, nothing kept.
+        let fields = Record::from([
+            ("site_id".to_string(), Value::Uuid(w.site_a)),
+            ("provider_id".to_string(), Value::Uuid(who.0)),
+            ("beneficiary_id".to_string(), Value::Uuid(who.1)),
+            ("title".to_string(), Value::Text("Maths".into())),
+            (
+                "starts_at".to_string(),
+                Value::Time(at("16:59").parse().unwrap()),
+            ),
+            (
+                "ends_at".to_string(),
+                Value::Time(at("17:59").parse().unwrap()),
+            ),
+        ]);
+        let dry =
+            w.s.kernel
+                .dry_run(
+                    &ctx,
+                    vec![Write::Create {
+                        entity: "occurrences".into(),
+                        fields,
+                    }],
+                )
+                .await;
+        match dry {
+            Err(PortError::Refused(r)) => {
+                assert_eq!(r.code, CONFLICT);
+                assert_eq!(r.params["hidden"], json!(1));
+                assert_eq!(r.params["conflicts"], json!([]));
+            }
+            other => panic!("dry run: {other:?}"),
+        }
+    }
+    w.done().await;
+}
+
+/// Concurrent writers (spike S10, design B): eight simultaneous bookings of one room at overlapping times, each
+/// with its own tutor and child, keep exactly one, round after round. Without the lock taken before the lookup,
+/// two writers that both read before either commits would both book.
+#[tokio::test]
+async fn concurrent_bookings_of_one_slot_keep_one() {
+    let Some(w) = world().await else { return };
+    let room = w.room(w.site_a, "Room 1").await;
+    let mut people = vec![];
+    for _ in 0..8 {
+        people.push(w.people(w.site_a).await);
+    }
+    for round in 0..12 {
+        let day = 2 + round;
+        let mut tasks = vec![];
+        for (i, who) in people.iter().enumerate() {
+            let (s, tok) = (w.s.clone(), w.admin.clone());
+            let body = W::occ_body(
+                w.site_a,
+                *who,
+                Some(room),
+                &format!("2027-02-{day:02}T16:{i:02}:00Z"),
+                &format!("2027-02-{day:02}T17:{i:02}:00Z"),
+            );
+            tasks.push(tokio::spawn(async move {
+                let req = Request::builder()
+                    .method("POST")
+                    .uri("/v1/occurrences")
+                    .header("authorization", format!("Bearer {tok}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap();
+                app(s).oneshot(req).await.unwrap().status()
+            }));
+        }
+        let mut created = 0;
+        for t in tasks {
+            let st = t.await.unwrap();
+            assert!(
+                st == StatusCode::CREATED || st == StatusCode::CONFLICT,
+                "round {round}: {st}"
+            );
+            created += usize::from(st == StatusCode::CREATED);
+        }
+        assert_eq!(
+            created, 1,
+            "concurrent writers both booked in round {round}"
+        );
+    }
+    w.done().await;
+}

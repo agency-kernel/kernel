@@ -1,0 +1,341 @@
+//! Lifecycle transitions and commands: related records for guards and locks, the command checks.
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use kernel_api::{Cause, Dir, ListQuery, Op, Reason, Record, RecordId, RequestCtx, Value};
+use manifest::{CauseName, Lifecycle};
+
+use crate::access::Residual;
+use crate::catalog::{Table, VariantRun};
+use crate::error::refused;
+use crate::records::{invalid_all, keep, subjects_fixed};
+use crate::session::{CONTENDED_RETRIES, unit};
+use crate::{Kernel, KernelError, Session, automations, command, db, integrity, query, text_of};
+
+pub(crate) fn cause_name(c: Cause) -> CauseName {
+    match c {
+        Cause::User => CauseName::User,
+        Cause::Timer => CauseName::Timer,
+        Cause::Webhook => CauseName::Webhook,
+        Cause::Flow => CauseName::Flow,
+    }
+}
+
+/// The fields that choose a record's lifecycle variant are fixed at creation (ADR 018): a plain update or the
+/// `fields` of a command that names one is refused, whatever the value, before the record is read. Changing one
+/// would move a record into another lifecycle with a state that lifecycle may never reach.
+pub(crate) fn variants_fixed(t: &Table, fields: &Record) -> Vec<Reason> {
+    let hit: std::collections::BTreeSet<&str> = t
+        .variants
+        .iter()
+        .flat_map(|v| v.by.iter())
+        .map(|(_, f, _)| *f)
+        .filter(|f| fields.contains_key(*f))
+        .collect();
+    // Every variant field the write names, each refused (one answer, planning step 5).
+    hit.into_iter()
+        .map(|f| Reason::new("field.immutable").with("field", f))
+        .collect()
+}
+
+impl Table {
+    /// The lifecycle `rec` runs, and its variant when the table has variants (chosen by `rec`'s fixed fields, or
+    /// their defaults). `None`: the table has no lifecycle. A record no variant fits is 422 `lifecycle.no_variant`
+    /// (load validation makes every allowed value fit, so only a value outside the field's options gets here).
+    pub(crate) fn lifecycle_of(
+        &self,
+        rec: &Record,
+    ) -> Result<Option<(&Lifecycle, Option<&VariantRun>)>, KernelError> {
+        let Some(base) = &self.lifecycle else {
+            return Ok(None);
+        };
+        let Some(vs) = &self.variants else {
+            return Ok(Some((base, None)));
+        };
+        let v = vs
+            .of(|f| match rec.get(f) {
+                Some(Value::Text(s)) => Some(s.as_str()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                KernelError::Invalid(Reason::new("lifecycle.no_variant").with("entity", self.name))
+            })?;
+        Ok(Some((&v.lifecycle, Some(v))))
+    }
+}
+
+impl Kernel {
+    /// `related`: the relations `names` of `cur`, read in this transaction under the caller's view rule and
+    /// locked `FOR SHARE` until commit (relations in name order, rows in id order: rule R2, see `unit!`), so the
+    /// rule checked is the rule that holds when the write lands. A related record that exists but that the caller
+    /// may not see refuses the write (403): a rule is never judged on a partial picture, and a hidden record never
+    /// decides a 409.
+    pub(crate) async fn related(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: &Record,
+        names: &BTreeSet<String>,
+        as_kernel: bool,
+    ) -> Result<cel_interpreter::Value, KernelError> {
+        let mut out = HashMap::new();
+        for name in names {
+            let rel = t
+                .relations
+                .get(name)
+                .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
+            let target = self.internal(rel.table)?;
+            let key = cur.get(rel.on).cloned().unwrap_or(Value::Null);
+            let max = if rel.many { self.limits.related } else { 1 };
+            let mut rows = vec![];
+            if key != Value::Null {
+                let q = ListQuery::default()
+                    .filter(rel.to, Op::Eq, key)
+                    .order(target.id_column, Dir::Asc)
+                    .limit(max + 1);
+                let all =
+                    s.tx.query(&query::for_share(query::select_list(
+                        target,
+                        ctx.tenant,
+                        &q,
+                        &Residual::Always,
+                        self.limits.list,
+                    )?))
+                    .await?;
+                if all.len() > max as usize {
+                    return Err(KernelError::Refused(
+                        refused("command.related_too_many")
+                            .with("relation", name.as_str())
+                            .with("max", max),
+                    ));
+                }
+                let view = match &target.access {
+                    // A dependent's rule checked again on another record's write reads as the kernel (see
+                    // `integrity::check_dependents`): integrity holds whoever writes.
+                    _ if as_kernel => Residual::Always,
+                    // A fixed link to a parent declared `read: kernel` (checked at load): the caller chose
+                    // nothing, so the child is held to its parent whoever writes it.
+                    _ if rel.kernel_read => Residual::Always,
+                    Some(_) => self.residual(s, ctx, target, "view")?,
+                    None => Residual::Never,
+                };
+                let existing = all.len();
+                let visible = match view {
+                    Residual::Never => vec![],
+                    Residual::Always => all,
+                    Residual::Conditional(_) => {
+                        s.tx.query(&query::select_list(
+                            target,
+                            ctx.tenant,
+                            &q,
+                            &view,
+                            self.limits.list,
+                        )?)
+                        .await?
+                    }
+                };
+                if visible.len() != existing {
+                    return Err(KernelError::Forbidden);
+                }
+                for row in &visible {
+                    rows.push(command::record_cel(target, &db::decode(target, row)?));
+                }
+            }
+            let v = if rel.many {
+                cel_interpreter::Value::List(Arc::new(rows))
+            } else {
+                rows.pop().unwrap_or(cel_interpreter::Value::Null)
+            };
+            out.insert(name.clone(), v);
+        }
+        Ok(out.into())
+    }
+
+    /// Lifecycle check of a change of `cur` to `to` (409 with `code` when the state does not allow it).
+    pub(crate) fn check_transition(
+        t: &Table,
+        ctx: &RequestCtx,
+        cur: &Record,
+        to: &str,
+        allowed_from: Option<&[String]>,
+        code: &str,
+    ) -> Result<String, KernelError> {
+        let (lc, _) = t.lifecycle_of(cur)?.ok_or(KernelError::Forbidden)?;
+        let from = text_of(cur, &lc.field).unwrap_or_default();
+        let ok = match allowed_from {
+            Some(list) => list.contains(&from),
+            None => from == to || lc.allows(&from, to, cause_name(ctx.cause)),
+        };
+        if !ok {
+            return Err(KernelError::Refused(
+                refused(code)
+                    .with("entity", t.name)
+                    .with("from", from.as_str())
+                    .with("to", to)
+                    .with("cause", ctx.cause.as_str()),
+            ));
+        }
+        Ok(from)
+    }
+
+    /// Variables for guards and locks of `cur`, with the relations `srcs` read.
+    pub(crate) async fn env<'a>(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: &Record,
+        srcs: impl Iterator<Item = &'a str>,
+    ) -> Result<command::Env, KernelError> {
+        let names = command::relations_read(srcs);
+        let related = self.related(s, ctx, t, cur, &names, false).await?;
+        Ok(command::Env::new(t, cur, ctx, self.clock.now(ctx.tenant)).with("related", related))
+    }
+
+    pub(crate) async fn k_command(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        name: &str,
+        inputs: Record,
+        fields: Record,
+    ) -> Result<Record, KernelError> {
+        unit!(self, ctx, true, |s| self
+            .s_command(s, ctx, entity, id, name, inputs.clone(), fields.clone())
+            .await)
+    }
+
+    /// Order of checks (ADR 024): malformed inputs (422) need no record; then 404 when not visible, 409 when the
+    /// state, a guard or a lock forbids it, 403 when the access rules do. Nothing is written before the last check.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn s_command(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        name: &str,
+        inputs: Record,
+        mut fields: Record,
+    ) -> Result<Record, KernelError> {
+        let t = self.exposed(entity)?;
+        self.module_gate(&s.tx, ctx.tenant, t).await?;
+        let cmd = t.commands.get(name).ok_or_else(|| {
+            KernelError::Invalid(
+                Reason::new("command.unknown")
+                    .with("entity", entity)
+                    .with("command", name),
+            )
+        })?;
+        // A command that carries fields of its own was computed from a version and must say which (GT13); a bare
+        // transition is checked on the locked row (`from`, guards) and may carry one.
+        let version = integrity::take_version(t, &mut fields);
+        let lc = t.lifecycle.as_ref().ok_or(KernelError::Forbidden)?;
+        if !cmd.by.contains(&cause_name(ctx.cause)) {
+            return Err(KernelError::Refused(
+                refused("command.cause_not_allowed")
+                    .with("command", name)
+                    .with("cause", ctx.cause.as_str()),
+            ));
+        }
+        // ADR 004: someone acting on behalf may fill steps, never perform a subject-only one.
+        if cmd.subject_only && ctx.actor != ctx.subject {
+            return Err(KernelError::Refused(
+                refused("command.subject_only").with("command", name),
+            ));
+        }
+        // Every refusal of the command's fields and inputs at once (422, planning step 5), before the record is read.
+        let mut bad = self.json_refusals(t, &fields);
+        let (expected, typed) = match version {
+            Ok(v) => (v, true),
+            Err(KernelError::Invalid(r)) => {
+                bad.push(r);
+                (None, false)
+            }
+            Err(e) => return Err(e),
+        };
+        // The lifecycle field and the command's declared `set` fields are the kernel's to write.
+        bad.extend(
+            fields
+                .keys()
+                .filter(|f| **f == lc.field || cmd.set.contains_key(*f))
+                .map(|f| Reason::new("field.kernel_owned").with("field", f.as_str())),
+        );
+        // Nor any command's subject: `fields` of one command must not hand another to someone else.
+        bad.extend(subjects_fixed(t, &fields));
+        bad.extend(variants_fixed(t, &fields));
+        // A command sets only the fields its blueprint declares (no update smuggled through a transition).
+        bad.extend(fields.keys().filter(|f| !cmd.fields.contains(f)).map(|f| {
+            Reason::new("command.field_not_allowed")
+                .with("command", name)
+                .with("field", f.as_str())
+        }));
+        bad.extend(query::field_refusals(t, &fields, false));
+        let (inputs, input_bad) = command::input_refusals(name, cmd, &inputs);
+        bad.extend(input_bad);
+        if typed && !fields.is_empty() {
+            keep(&mut bad, integrity::version_required(t, expected))?;
+        }
+        invalid_all(bad)?;
+        let cur = self.current(s, ctx, t, id.0, expected).await?;
+        let from = Self::check_transition(
+            t,
+            ctx,
+            &cur,
+            &cmd.to,
+            Some(&cmd.from),
+            cmd.refused
+                .as_deref()
+                .unwrap_or("lifecycle.transition_not_allowed"),
+        )?;
+        if cmd.subject_only
+            && let Some(sf) = &cmd.subject_field
+            && cur.get(sf) != Some(&Value::Uuid(ctx.subject.0))
+        {
+            return Err(KernelError::Refused(
+                refused("command.not_subject").with("command", name),
+            ));
+        }
+        let srcs = cmd
+            .guards
+            .iter()
+            .map(|g| g.require.as_str())
+            .chain(cmd.set.values().map(String::as_str))
+            .chain(t.locks.iter().map(|l| l.when.as_str()));
+        let env = self
+            .env(s, ctx, t, &cur, srcs)
+            .await?
+            .with("inputs", command::inputs_cel(cmd, &inputs));
+        command::check_guards(name, cmd, &env)?;
+        fields.extend(command::set_fields(t, cmd, &env)?);
+        // Every value written, the caller's and the command's own, points at a record the caller may see.
+        self.check_refs(s, ctx, t, &fields).await?;
+        fields.insert(lc.field.clone(), Value::Text(cmd.to.clone()));
+        command::check_locks(&t.locks, &command::changed(&cur, &fields), &env)?;
+        let edit = self.residual(s, ctx, t, "edit")?;
+        self.may_edit(s, ctx, t, id.0, &edit).await?;
+        let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
+        self.trail(
+            &s.tx,
+            ctx,
+            t,
+            id.0,
+            name,
+            Some(from.clone()),
+            Some(cmd.to.clone()),
+            Some(&inputs),
+        )
+        .await?;
+        let ev = automations::WriteEvent {
+            created: false,
+            fields: fields.keys().cloned().collect(),
+            to: (from != cmd.to).then(|| cmd.to.clone()),
+            from: Some(from),
+            command: Some(name.to_string()),
+        };
+        self.plan_on_write(s, ctx, t, &ev, &rec).await?;
+        Ok(rec)
+    }
+}

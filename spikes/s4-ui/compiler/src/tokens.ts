@@ -1,0 +1,124 @@
+// DTCG tokens → flat resolved map per (brand overlay, scheme, density). Web turns it into CSS variables,
+// native into a theme object; one source for both (ADR 012 point 5).
+import type { ReasonCode } from '@s4/schema';
+
+type Flat = Record<string, unknown>;
+
+function flatten(tree: any, prefix = '', out: Record<string, { $type: string; $value: unknown }> = {}) {
+  for (const [k, v] of Object.entries(tree)) {
+    if (k.startsWith('$')) continue;
+    const name = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && '$value' in (v as any)) out[name] = v as any;
+    else if (v && typeof v === 'object') flatten(v, name, out);
+  }
+  return out;
+}
+
+function toCss(type: string, v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (type === 'color' && v && typeof v === 'object') return (v as any).hex;
+  if (type === 'dimension' && v && typeof v === 'object') return `${(v as any).value}${(v as any).unit}`;
+  if (type === 'fontFamily' && Array.isArray(v)) return v.map((f) => (/\s/.test(f) ? `"${f}"` : f)).join(', ');
+  return String(v);
+}
+
+export function tokenNames(core: any): string[] {
+  return Object.keys(flatten(core));
+}
+
+/**
+ * Layers per (scheme, density): core defaults, pack base, the scheme layer (the pack's values for that scheme when it
+ * declares it, else the core resolver's), the agency overlay, then density. Only known names are written.
+ */
+export function compileTheme(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, string> {
+  const defs = flatten(core);
+  const raw: Flat = Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, d.$value]));
+  const layer = (vals: Record<string, unknown> | undefined) => {
+    for (const [k, v] of Object.entries(vals ?? {})) if (k in raw) raw[k] = v;
+  };
+  layer(pack?.set);
+  layer(pack?.schemes?.[scheme] ?? resolver.modifiers.scheme[scheme]);
+  layer(overlay?.set);
+  const dens = resolver.modifiers.density[density] ?? {};
+  const out: Record<string, string> = {};
+  const resolve = (k: string, seen = new Set<string>()): string => {
+    const v = raw[k];
+    if (typeof v === 'string' && /^\{[^}]+\}$/.test(v)) {
+      const ref = v.slice(1, -1);
+      if (seen.has(ref)) throw new Error(`token cycle at ${ref}`);
+      return resolve(ref, new Set([...seen, ref]));
+    }
+    return toCss(defs[k]?.$type ?? 'string', v);
+  };
+  for (const k of Object.keys(raw)) out[k] = resolve(k);
+  for (const [group, factor] of Object.entries(dens.$scale ?? {})) {
+    for (const k of Object.keys(out)) {
+      if (k.startsWith(`${group}.`)) out[k] = `${Math.round(parseFloat(out[k]) * (factor as number))}px`;
+    }
+  }
+  for (const [k, v] of Object.entries(dens)) if (!k.startsWith('$')) out[k] = String(v);
+  out['target.min.pointer'] = `${resolver.constraints.min_target_px.pointer}px`;
+  out['target.min.touch'] = `${resolver.constraints.min_target_px.touch}px`;
+  out['mode.scheme'] = scheme;
+  out['mode.density'] = density;
+  return out;
+}
+
+// WCAG relative luminance contrast
+function lum(hex: string): number {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return NaN;
+  const n = parseInt(m[1], 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+export function contrast(a: string, b: string): number {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+/** Text on background pairs every compiled theme must keep readable (WCAG AA for body text). */
+export const CONTRAST_PAIRS: [string, string][] = [
+  ['color.brand.onPrimary', 'color.brand.primary'],
+  ['color.brand.onSecondary', 'color.brand.secondary'],
+  ['color.text.default', 'color.surface.base'],
+  ['color.text.default', 'color.surface.raised'],
+  ['color.text.default', 'color.brand.soft'],
+  ['color.text.muted', 'color.surface.base'],
+  ['color.text.muted', 'color.surface.raised'],
+  ['color.link', 'color.surface.base'],
+  ['color.link', 'color.surface.raised'],
+  ['color.status.danger', 'color.surface.raised'],
+  ['color.status.warning', 'color.surface.raised'],
+  ['color.status.success', 'color.surface.raised'],
+  ['color.status.info', 'color.surface.raised'],
+];
+
+export function validateTheme(core: any, resolver: any, overlay: any, pack?: any): ReasonCode[] {
+  const errs: ReasonCode[] = [];
+  const names = new Set(tokenNames(core));
+  const unknown = (vals: Record<string, unknown> | undefined, source: string) => {
+    for (const k of Object.keys(vals ?? {})) if (!names.has(k)) errs.push({ code: 'ui.theme.unknown_token', params: { token: k, source } });
+  };
+  unknown(overlay?.set, 'tenant');
+  unknown(pack?.set, 'pack');
+  for (const [scheme, vals] of Object.entries<any>(pack?.schemes ?? {})) {
+    if (!(scheme in resolver.modifiers.scheme)) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme } });
+    unknown(vals, `pack:${scheme}`);
+  }
+  const min = resolver.constraints.min_contrast.text;
+  for (const scheme of Object.keys(resolver.modifiers.scheme)) {
+    const t = compileTheme(core, resolver, overlay, scheme, 'comfortable', pack);
+    const pairs = CONTRAST_PAIRS;
+    for (const [fg, bg] of pairs) {
+      const r = contrast(t[fg], t[bg]);
+      if (!(r >= min)) errs.push({ code: 'ui.theme.contrast_low', params: { scheme, pair: `${fg}/${bg}`, ratio: r.toFixed(2), min: String(min) } });
+    }
+  }
+  const fs = parseFloat(String(overlay?.set?.['font.size.body'] ?? pack?.set?.['font.size.body'] ?? '16'));
+  if (fs < resolver.constraints.min_font_px.touch) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(fs), min: String(resolver.constraints.min_font_px.touch) } });
+  return errs;
+}

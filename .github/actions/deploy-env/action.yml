@@ -1,0 +1,74 @@
+name: deploy-env
+description: Roll one image digest out to one environment on DigitalOcean App Platform (ADR 027)
+inputs:
+  image: { description: "registry/owner/name, lower case, no tag", required: true }
+  digest: { description: "sha256:... digest built once by the build job", required: true }
+  do-token: { required: true }
+  app-id: { required: true }
+  app-url: { description: "public base URL checked at /readyz", required: true }
+runs:
+  using: composite
+  steps:
+    - name: Roll out (migrate pre-deploy job first, then api and worker)
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        DO_TOKEN: ${{ inputs.do-token }}
+        APP_ID: ${{ inputs.app-id }}
+      run: |
+        set -euo pipefail
+        [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "digest must be sha256:<64 hex>"; exit 1; }
+        base="https://api.digitalocean.com/v2/apps/$APP_ID"
+        api() { curl -fsS -H "Authorization: Bearer $DO_TOKEN" -H "Content-Type: application/json" "$@"; }
+        registry="${IMAGE#*/}"; owner="${registry%%/*}"; repo="${registry#*/}"
+        api "$base" | jq .app.spec > spec.json
+        # The app spec must have the three roles of ADR 027, and migrate must be a pre-deploy job: then App Platform
+        # runs it before api and worker roll out and fails the deployment when it fails.
+        jq -e '(.services // [] | map(.name) | index("api")) != null
+               and (.workers // [] | map(.name) | index("worker")) != null
+               and ((.jobs // [] | map(select(.name == "migrate" and .kind == "PRE_DEPLOY")) | length) == 1)' spec.json >/dev/null \
+          || { echo "app spec needs service api, worker worker and PRE_DEPLOY job migrate (docs/deploy.md)"; exit 1; }
+        # Merge into the existing image object: it carries registry_credentials, which a replacement would drop.
+        jq --arg owner "$owner" --arg repo "$repo" --arg digest "$DIGEST" '
+          def pin: .image |= (del(.tag) + {registry_type: "GHCR", registry: $owner, repository: $repo, digest: $digest});
+          .services |= map(if .name == "api" then pin else . end)
+          | .workers |= map(if .name == "worker" then pin else . end)
+          | .jobs |= map(if .name == "migrate" then pin else . end)' spec.json > spec.new.json
+        # The deployment we wait for must carry this digest in all three roles, or an older ACTIVE one could pass.
+        carries='([.spec.services[]?|select(.name=="api")] + [.spec.workers[]?|select(.name=="worker")] + [.spec.jobs[]?|select(.name=="migrate")])
+                 | length == 3 and all(.image.digest == $d)'
+        dep=""
+        if cmp -s <(jq -S . spec.json) <(jq -S . spec.new.json); then
+          # Same digest already in the spec: ask for a fresh deployment explicitly.
+          dep="$(api -X POST -d '{"force_build": false}' "$base/deployments" | jq -r '.deployment.id // empty')"
+        else
+          resp="$(jq -n --slurpfile s spec.new.json '{spec: $s[0]}' | api -X PUT -d @- "$base")"
+          dep="$(echo "$resp" | jq -r '.app.pending_deployment.id // .app.in_progress_deployment.id // empty')"
+          if [ -z "$dep" ]; then
+            for i in $(seq 1 12); do
+              dep="$(api "$base/deployments?per_page=5" | jq -r --arg d "$DIGEST" ".deployments | map(select($carries)) | .[0].id // empty")"
+              [ -n "$dep" ] && break; sleep 10
+            done
+          fi
+        fi
+        [ -n "$dep" ] || { echo "no new deployment appeared"; exit 1; }
+        api "$base/deployments/$dep" | jq -e --arg d "$DIGEST" ".deployment | $carries" >/dev/null \
+          || { echo "deployment $dep does not carry $DIGEST"; exit 1; }
+        for i in $(seq 1 60); do
+          phase="$(api "$base/deployments/$dep" | jq -r .deployment.phase)"
+          echo "deployment $dep: $phase"
+          case "$phase" in
+            ACTIVE) break ;;
+            ERROR | CANCELED | SUPERSEDED) echo "deployment did not become active (migrate failed or rollout refused)"; exit 1 ;;
+          esac
+          [ "$i" -lt 60 ] || { echo "deployment timed out"; exit 1; }
+          sleep 20
+        done
+    - name: Check /readyz
+      shell: bash
+      env:
+        APP_URL: ${{ inputs.app-url }}
+      run: |
+        set -euo pipefail
+        curl -fsS --retry 12 --retry-delay 10 --retry-all-errors --max-time 10 "${APP_URL%/}/readyz"

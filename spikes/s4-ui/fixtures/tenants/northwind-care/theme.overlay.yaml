@@ -1,0 +1,4 @@
+format: ui/1
+extends: core/tokens.core
+set: { color.brand.primary: "#0f766e", font.size.body: 18px, font.family.body: ["Atkinson Hyperlegible", "system-ui", "sans-serif"] }
+defaults: { scheme: light, density: spacious }

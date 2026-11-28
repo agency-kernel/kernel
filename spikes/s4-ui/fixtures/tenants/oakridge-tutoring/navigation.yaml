@@ -1,0 +1,8 @@
+format: ui/1
+id: nav.main
+pattern: { compact: bottom-tabs, medium: rail, expanded: sidebar }
+items:
+  - { id: sessions, label: { t: nav.sessions }, icon: calendar, route: page.sessions }
+  - { id: reports, label: { t: nav.reports }, icon: receipt, route: page.reports }
+  - { id: learners, label: { t: nav.learners }, icon: users, route: page.learners }
+  - { id: cohorts, label: { t: nav.cohorts }, icon: users, route: page.cohorts }

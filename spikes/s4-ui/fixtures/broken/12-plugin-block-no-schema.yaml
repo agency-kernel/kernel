@@ -1,0 +1,4 @@
+# A plugin block the tenant never declared: no props schema, so its references cannot be checked.
+base: brightpath
+expect: ui.plugin.no_schema
+page_patch: { page: page.invoices, ops: [ { add: { into: root, node: { type: block, id: evil, block: "plugin:evil@1", props: { query: q.invoices.list, command: invoice.void } } } } ] }

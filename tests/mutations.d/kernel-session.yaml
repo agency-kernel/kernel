@@ -1,0 +1,22 @@
+# Mutation checks of area `kernel-session` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Command inputs, guards and locks (planning step 3a, findings S22, C12, S12, C9).
+  - id: contended-retry
+    rule: R2
+    file: crates/kernel/src/session.rs
+    search: 'const CONTENDED_RETRIES: u32 = 1;'
+    replace: 'const CONTENDED_RETRIES: u32 = 0;'
+    run: cargo test -p kernel --all-features --lib tests::commands::cross_entity_guards_that_deadlock_are_retried
+    fails_with: "write\\.contended"
+    needs: [db]
+
+  # Review round 1 of feat/commands-as-config (lessons cmd-9 to cmd-11).
+  - id: replay-key-rolled-back-with-a-refusal
+    rule: cmd-1
+    file: crates/kernel/src/session.rs
+    search: "                let _ = s.tx.rollback().await;\n                Err(e)"
+    replace: "                let _ = s.tx.commit().await;\n                Err(e)"
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers_the_first_result_once
+    fails_with: "a refused command keeps no key"
+    needs: [db]

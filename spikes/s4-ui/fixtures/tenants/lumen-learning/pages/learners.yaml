@@ -1,0 +1,50 @@
+# Cards on the left, the selected learner on the right (stacked on phones); KPIs as a strip above.
+format: ui/1
+id: page.learners
+route: /learners
+title: { t: title.learners }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: grid
+      id: kpis
+      children:
+        - { type: block, id: kpi_active, block: tile@1, span: { compact: 6, medium: 6 }, props: { query: q.learners.active, label: { t: kpi.active }, value: count } }
+        - { type: block, id: kpi_remote, block: tile@1, span: { compact: 6, medium: 6 }, props: { query: q.learners.remote, label: { t: kpi.remote }, value: count } }
+    - type: split
+      id: main
+      ratio: 5/7
+      at: { compact: { collapse: stack }, medium: { collapse: stack } }
+      primary:
+        - type: block
+          id: list
+          block: table@2
+          props:
+            query: q.learners.list
+            default_view: cards
+            collapse: cards
+            view_toggle: true
+            page_size: 6
+            search: {}
+            filters: [ { field: mode }, { field: level } ]
+            export: { label: { t: action.export } }
+            card: { title: last_name, meta: [first_name, level, mode], badge: status }
+            columns: [ { field: last_name, sort: true }, first_name, level, mode, status ]
+            row_action: { route: page.learners, args: { id: row.id } }
+            row_actions:
+              - { command: learner.assign_group, args: { id: row.id }, label: { t: action.assign }, input: { field: group_id, query: q.cohorts.list, value: id, label: name } }
+              - { command: learner.archive, args: { id: row.id }, label: { t: action.archive } }
+      secondary:
+        - type: block
+          id: detail
+          block: detail@1
+          props:
+            query: q.learner.one
+            args: { id: params.id }
+            title: first_name
+            sections:
+              - { label: { t: sec.about }, fields: [first_name, last_name, level, mode, status] }
+              - { label: { t: sec.contact }, fields: [email, birth_date] }
+          actions:
+            - { route: page.learner_edit, args: { id: params.id }, label: { t: action.edit } }

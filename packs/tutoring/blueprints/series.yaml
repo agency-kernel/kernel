@@ -1,0 +1,56 @@
+# A recurring set of occurrences: RFC 5545 rule, IANA zone, exceptions, bounded by its period.
+format: blueprint/1
+entity: series
+table: series
+label: entity.series
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  - { name: period_id, type: uuid, label: field.series.period }
+  - { name: title, type: text, label: field.common.title }
+  - { name: status, type: text, label: field.common.status }
+  # First occurrence's start (UTC); its wall time in `time_zone` is the series' local time.
+  - { name: starts_at, type: timestamp, label: field.series.starts_at }
+  - { name: time_zone, type: text, label: field.common.time_zone }
+  - { name: rrule, type: text, label: field.series.rrule }
+  - { name: duration_minutes, type: int, label: field.series.duration }
+  # Original starts removed from the rule ("this" cancelled or moved out), as RFC 3339 instants.
+  - { name: exdates, type: json, schema: timestamp_list, default: "[]", label: field.series.exdates }
+  # Generation stops before this instant: the period end, or the split point of a "this and following" edit.
+  - { name: horizon_end, type: timestamp, label: field.series.horizon_end }
+  - { name: split_from, type: uuid, nullable: true, label: field.series.split_from }
+  # More rules of the set (A/B weeks): each runs from its own first local day, at the series' local time.
+  - { name: rules, type: json, schema: series_rules, default: "[]", label: field.series.rules }
+  # Explicit local dates added to the set (RDATE), at the series' local time.
+  - { name: rdates, type: json, schema: date_list, default: "[]", label: field.series.rdates }
+  # A closed day of the site's calendar (or the period's): skipped, or allowed. Set at creation from the site's
+  # `series.closed_day_policy` when the request does not say.
+  - { name: closed_day_policy, type: text, default: skip, label: field.series.closed_day_policy, rules: { options: [skip, allow] } }
+  # Last local day the series may run (a provider commitment's end): generation stops after it; a later date
+  # extends the series (only the missing occurrences are added).
+  - { name: until_on, type: date, nullable: true, label: field.series.until_on }
+  # Participants every generated occurrence gets (party and participation role).
+  - { name: roster, type: json, schema: roster_template, default: "[]", label: field.series.roster }
+  - { name: data, type: json, schema: delivery_data, default: "{}", label: field.common.data }
+  # The room every occurrence of the series takes (double booking refused, step 4).
+  - { name: classroom_id, type: uuid, nullable: true, label: field.occurrence.classroom, ref: classroom }
+indexes:
+  - { name: series_tenant_starts, columns: [tenant_id, starts_at DESC] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.series.active }
+    - { id: ended, label: state.series.ended }
+  transitions:
+    - { from: active, to: ended, by: [user, flow] }
+access:
+  entity_type: Series
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
+    status: { field: status, kind: string }

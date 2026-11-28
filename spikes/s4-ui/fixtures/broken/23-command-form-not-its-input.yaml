@@ -1,0 +1,5 @@
+# A form running a blueprint command lays out only what that command takes (the fields it sets and its declared
+# inputs): a plain field of the record is refused, so the form never sends what the server would refuse anyway.
+base: oakridge-tutoring
+expect: ui.form.field_not_writable
+page_patch: { page: page.learners, ops: [ { set: { node: edit_form, props.command: learner.assign_group, props.layout: [ { fields: [ first_name ] } ] } } ] }

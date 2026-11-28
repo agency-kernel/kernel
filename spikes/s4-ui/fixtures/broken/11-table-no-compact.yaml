@@ -1,0 +1,4 @@
+# A wide table with no compact variant (would scroll sideways at 320 px).
+base: brightpath
+expect: ui.responsive.no_compact_variant
+page_patch: { page: page.cohorts, ops: [ { set: { node: cohort_table, props.collapse: null, props.columns: [name, service, learners, id] } } ] }

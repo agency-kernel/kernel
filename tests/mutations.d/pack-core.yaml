@@ -1,0 +1,30 @@
+# Mutation checks of area `pack-core` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # --- feat/edge-rate-limits (ADR 026) ---
+  - id: edge-tenant-ceiling
+    rule: edge-rate-limits-3
+    file: packs/core/config-registry.yaml
+    search: "    ceiling: true\n    scopes: [platform, tenant]\n    consumers: [server]\n    label: config.edge.write_burst\n"
+    replace: "    scopes: [platform, tenant]\n    consumers: [server]\n    label: config.edge.write_burst\n"
+    run: cargo test -p server --all-features --test edge a_tenant_lowers_its_limits_and_cannot_raise_them
+    fails_with: "rate limited: "
+    needs: [db]
+
+  # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
+  - id: contract-reason-code
+    rule: contract-v1-1
+    file: packs/core/reasons.yaml
+    search: "{ code: field.too_short,"
+    replace: "{ code: field.min_length,"
+    run: cargo test -p fitness --test contract contract_v1_surface_is_unchanged_or_bumped
+    fails_with: "contract v[0-9]+ changed without a version bump"
+
+  - id: rerun-cures-stale
+    rule: auto-jobs-11
+    file: packs/core/reasons.yaml
+    search: "params: [entity, expected, current], rerun_cures: true }"
+    replace: "params: [entity, expected, current] }"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_rerun_curable_refusal_from_a_module_is_retried_not_dead
+    fails_with: 'a rerun-curable refusal is retried, not dead \(record\.stale\)'
+    needs: [db]

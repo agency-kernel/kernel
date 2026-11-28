@@ -1,0 +1,2 @@
+BEGIN;
+SELECT set_config('app.tenant_id', md5('t'||:tno)::uuid::text, true), set_config('app.tenant_at', extract(epoch FROM now())::text, true);

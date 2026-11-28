@@ -1,0 +1,12 @@
+# Planted mutations for scripts/mutate.sh itself (tests/mutate-selftest/run.sh): one per outcome, led by a test that reads stdin (it must not swallow the entries after it).
+format: mutations/1
+mutations:
+  - { id: reads-stdin, rule: T0, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=removed", run: "cat >/dev/null; tests/mutate-selftest/wall.sh", fails_with: "wall breached" }
+  - { id: caught, rule: T1, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=removed", run: tests/mutate-selftest/wall.sh, fails_with: "wall breached" }
+  - { id: build-error, rule: T2, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=broken", run: tests/mutate-selftest/wall.sh, fails_with: "." }
+  - { id: other-failure, rule: T3, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=other", run: tests/mutate-selftest/wall.sh, fails_with: "wall breached" }
+  - { id: survived, rule: T4, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=gone", run: tests/mutate-selftest/wall.sh, fails_with: "wall breached" }
+  - { id: reads-fd3, rule: T7, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=removed", run: "cat <&3 >/dev/null 2>&1; tests/mutate-selftest/wall.sh", fails_with: "wall breached" }
+  - { id: no-file, rule: T8, file: tests/mutate-selftest/nope.conf, search: "guard=on", replace: "x", run: tests/mutate-selftest/wall.sh, fails_with: "wall breached" }
+  - { id: stale, rule: T5, file: tests/mutate-selftest/wall.conf, search: "no such text", replace: "x", run: tests/mutate-selftest/wall.sh, fails_with: "wall breached" }
+  - { id: built, rule: T6, file: tests/mutate-selftest/wall.conf, search: "guard=on", replace: "guard=removed", run: tests/mutate-selftest/wall-built.sh, fails_with: "wall breached" }

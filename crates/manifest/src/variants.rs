@@ -1,0 +1,315 @@
+//! Load-time checks of lifecycle variants, derived instants and derived statuses (ADR 018, planning step 9).
+//! Everything that decides which lifecycle a record runs is settled here, so the kernel never meets a record
+//! without a lifecycle or with two.
+use std::collections::{BTreeSet, VecDeque};
+
+use crate::model::*;
+use crate::targets::{Audiences, Dimension, Targets};
+use crate::{ManifestError, err};
+
+/// Variable names derived rules already give; an instant may not take one.
+const DERIVED_VARS: [&str; 4] = ["now", "related", crate::cel::PARTICIPATIONS_VAR, "deadline"];
+
+fn ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Instants: identifier names that are no field or variable, a timestamp field, a declared int key.
+pub(crate) fn instants(m: &Manifest, b: &Blueprint) -> Result<(), ManifestError> {
+    let f = b.entity.as_str();
+    let mut seen = BTreeSet::new();
+    for i in &b.instants {
+        if !ident(&i.name)
+            || !seen.insert(i.name.as_str())
+            || b.field(&i.name).is_some()
+            || DERIVED_VARS.contains(&i.name.as_str())
+        {
+            return Err(err(
+                f,
+                format!(
+                    "instant {}: malformed, repeated, or the name of a field or variable",
+                    i.name
+                ),
+            ));
+        }
+        if b.field(&i.field).map(|x| x.ty) != Some(FieldType::Timestamp) {
+            return Err(err(
+                f,
+                format!("instant {}: {} is not a timestamp field", i.name, i.field),
+            ));
+        }
+        if m.key(&i.offset_key).map(|k| k.ty) != Some(KeyType::Int) {
+            return Err(err(
+                f,
+                format!(
+                    "instant {}: {} is not a declared int key",
+                    i.name, i.offset_key
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Every derived status (the blueprint's and each variant's): known states, instants that are timestamp fields
+/// or declared instants, rules that type-check against the runner's variables.
+pub(crate) fn derived(
+    m: &Manifest,
+    b: &Blueprint,
+    states: &BTreeSet<&str>,
+) -> Result<(), ManifestError> {
+    let f = b.entity.as_str();
+    let env = crate::cel::derived_env(m, b, false);
+    for d in b.all_derived() {
+        if b.lifecycle.is_none() {
+            return Err(err(f, "a derived status needs a lifecycle"));
+        }
+        for s in d
+            .applies_in
+            .iter()
+            .chain(d.rules.iter().map(|r| &r.state))
+            .chain(d.on_enter.iter().flat_map(|o| o.states.iter()))
+        {
+            if !states.contains(s.as_str()) {
+                return Err(err(f, format!("derived: unknown state {s}")));
+            }
+        }
+        for a in &d.at {
+            let field = b.field(a).is_some_and(|x| x.ty == FieldType::Timestamp);
+            if !field && !b.instants.iter().any(|i| &i.name == a) {
+                return Err(err(
+                    f,
+                    format!("derived.at: {a} is neither a timestamp field nor a declared instant"),
+                ));
+            }
+        }
+        for r in &d.rules {
+            crate::cel::check_bool(&r.when, &env)
+                .map_err(|e| err(f, format!("derived rule {}: {e}", r.state)))?;
+        }
+    }
+    Ok(())
+}
+
+/// States reachable from `lc.initial` by its transitions and the blueprint's commands.
+fn reachable<'a>(b: &'a Blueprint, lc: &'a Lifecycle) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::from([lc.initial.as_str()]);
+    let mut q = VecDeque::from([lc.initial.as_str()]);
+    while let Some(s) = q.pop_front() {
+        let next = lc
+            .transitions
+            .iter()
+            .filter(|t| t.from == s)
+            .map(|t| t.to.as_str())
+            .chain(
+                b.commands
+                    .values()
+                    .filter(|c| c.from.iter().any(|x| x == s))
+                    .map(|c| c.to.as_str()),
+            );
+        for n in next {
+            if seen.insert(n) {
+                q.push_back(n);
+            }
+        }
+    }
+    seen
+}
+
+/// No unreachable state: without variants, every state is reachable from the initial one; with variants, every
+/// state is reachable in some variant, and no variant declares a transition out of a state it never reaches.
+pub(crate) fn reachability(b: &Blueprint, states: &BTreeSet<&str>) -> Result<(), ManifestError> {
+    let f = b.entity.as_str();
+    let Some(base) = &b.lifecycle else {
+        return Ok(());
+    };
+    let Some(vs) = &b.variants else {
+        let seen = reachable(b, base);
+        if let Some(s) = states.iter().find(|s| !seen.contains(*s)) {
+            return Err(err(
+                f,
+                format!("state {s} is unreachable from {}", base.initial),
+            ));
+        }
+        return Ok(());
+    };
+    let mut any = BTreeSet::new();
+    for v in &vs.list {
+        let t = targets_of(v);
+        let c = b
+            .variant_for(&t)
+            .map_err(|e| err(f, e))?
+            .ok_or_else(|| err(f, "variants need a lifecycle"))?;
+        let seen = reachable(b, &c.lifecycle);
+        if let Some(t) = v
+            .transitions
+            .iter()
+            .find(|t| !seen.contains(t.from.as_str()))
+        {
+            return Err(err(
+                f,
+                format!(
+                    "variant {}: transition {} -> {} leaves a state the variant never reaches",
+                    v.applies_when.describe(),
+                    t.from,
+                    t.to
+                ),
+            ));
+        }
+        any.extend(seen.into_iter().map(str::to_string));
+    }
+    if let Some(s) = states.iter().find(|s| !any.contains(**s)) {
+        return Err(err(f, format!("state {s} is unreachable in every variant")));
+    }
+    Ok(())
+}
+
+/// The targets a variant's own condition names (the context it was written for).
+fn targets_of(v: &LifecycleVariant) -> Targets {
+    let mut t = Targets::default();
+    for (d, x) in v.applies_when.conditions() {
+        t.set(d, x);
+    }
+    t
+}
+
+/// The variants of one blueprint: the fields that choose them, each variant's own declarations, one variant for
+/// every value the fields allow, and the fields kept out of every later write.
+pub(crate) fn variants(
+    m: &Manifest,
+    b: &Blueprint,
+    states: &BTreeSet<&str>,
+) -> Result<(), ManifestError> {
+    let f = b.entity.as_str();
+    let Some(vs) = &b.variants else {
+        return Ok(());
+    };
+    let Some(lc) = &b.lifecycle else {
+        return Err(err(f, "variants need a lifecycle"));
+    };
+    if vs.by.is_empty() || vs.list.is_empty() {
+        return Err(err(f, "variants: `by` and `list` must not be empty"));
+    }
+    // The fields that choose: text, never null, a closed option list every value of which the vocabulary knows.
+    let mut options: Vec<(Dimension, Vec<String>)> = vec![];
+    let mut used = BTreeSet::new();
+    for (dim, field) in &vs.by {
+        let d = Dimension::parse(dim)
+            .filter(|d| *d != Dimension::Audience && *d != Dimension::Platform)
+            .ok_or_else(|| {
+                err(
+                    f,
+                    format!(
+                        "variants.by: {dim} is not a record dimension of the vocabulary ({})",
+                        crate::targets::UNKNOWN_TARGET
+                    ),
+                )
+            })?;
+        let fd = b
+            .field(field)
+            .filter(|x| x.ty == FieldType::Text && !x.nullable && !x.rules.options.is_empty())
+            .ok_or_else(|| {
+                err(
+                    f,
+                    format!("variants.by: {field} is not a non-null text field with options"),
+                )
+            })?;
+        if !used.insert(field.as_str()) || field == &lc.field {
+            return Err(err(
+                f,
+                format!("variants.by: {field} is repeated or the lifecycle field"),
+            ));
+        }
+        if let Some(o) = fd.rules.options.iter().find(|o| !m.targets.allows(d, o)) {
+            return Err(err(
+                f,
+                format!(
+                    "variants.by: {field} allows {o}, which is not a {dim} value of targets.yaml ({})",
+                    crate::targets::UNKNOWN_TARGET
+                ),
+            ));
+        }
+        // Fixed at creation: a create can give it (or its default does), nothing after can change it.
+        let creatable = b
+            .create
+            .as_ref()
+            .is_none_or(|c| c.fields.as_ref().is_none_or(|f| f.contains(field)));
+        if !creatable && fd.default.is_none() {
+            return Err(err(
+                f,
+                format!("variants.by: {field} can neither be created nor defaults"),
+            ));
+        }
+        if b.update
+            .as_ref()
+            .is_some_and(|u| u.fields.as_ref().is_some_and(|f| f.contains(field)))
+        {
+            return Err(err(
+                f,
+                format!("variants.by: {field} is fixed at creation; remove it from update.fields"),
+            ));
+        }
+        if let Some((n, _)) = b
+            .commands
+            .iter()
+            .find(|(_, c)| c.fields.contains(field) || c.set.contains_key(field))
+        {
+            return Err(err(
+                f,
+                format!("variants.by: {field} is fixed at creation; command {n} sets it"),
+            ));
+        }
+        options.push((d, fd.rules.options.clone()));
+    }
+    let dims: BTreeSet<Dimension> = options.iter().map(|(d, _)| *d).collect();
+    for v in &vs.list {
+        let what = format!("variant {}", v.applies_when.describe());
+        m.targets
+            .check(&v.applies_when, Audiences::Roles)
+            .map_err(|e| err(f, format!("{what}: {e}")))?;
+        if let Some((d, _)) = v.applies_when.conditions().find(|(d, _)| !dims.contains(d)) {
+            return Err(err(
+                f,
+                format!("{what}: {} is not one of variants.by", d.as_str()),
+            ));
+        }
+        for s in v
+            .initial
+            .iter()
+            .chain(&v.read_only)
+            .chain(v.transitions.iter().flat_map(|t| [&t.from, &t.to]))
+        {
+            if !states.contains(s.as_str()) {
+                return Err(err(f, format!("{what}: unknown state {s}")));
+            }
+        }
+        if v.transitions.iter().any(|t| t.by.is_empty()) {
+            return Err(err(f, format!("{what}: a transition has no cause")));
+        }
+    }
+    // Every combination of the fields' values finds exactly one variant: no record without a lifecycle, and none
+    // decided by order (`config.ambiguous_target`).
+    // The fields' option lists are the pack's own closed lists, so the walk is as long as the pack makes it.
+    let total = options
+        .iter()
+        .try_fold(1usize, |n, (_, o)| n.checked_mul(o.len()))
+        .ok_or_else(|| err(f, "variants: too many value combinations"))?;
+    for i in 0..total {
+        let mut t = Targets::default();
+        let mut rest = i;
+        for (d, o) in &options {
+            t.set(*d, &o[rest % o.len()]);
+            rest /= o.len();
+        }
+        if let Err(e) = b.variant_for(&t) {
+            return Err(err(
+                f,
+                format!("variants: {} -> {e}", crate::targets::describe_targets(&t)),
+            ));
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,389 @@
+{
+  "org_unit": {
+    "parent_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ]
+  },
+  "occurrence": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "title": [
+      "contains"
+    ],
+    "starts_at": [
+      "range",
+      "relative"
+    ],
+    "series_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "delivery_mode": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "learner": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "first_name": [
+      "contains"
+    ],
+    "last_name": [
+      "contains"
+    ],
+    "level": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "mode": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "email": [
+      "contains"
+    ],
+    "birth_date": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "group_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
+  },
+  "cohort": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ]
+  },
+  "service_type": {
+    "name": [
+      "contains"
+    ],
+    "delivery_mode": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "needs_report": [
+      "eq"
+    ],
+    "allows_group": [
+      "eq"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "classroom": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ],
+    "conflict_severity": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "engagement": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "title": [
+      "contains"
+    ],
+    "service_type_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "delivery_mode": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "referent_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "starts_on": [
+      "range",
+      "relative"
+    ],
+    "commitment_ends_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "end_kind": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "availability": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "weekday": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "start_minute": [
+      "eq",
+      "range"
+    ],
+    "end_minute": [
+      "eq",
+      "range"
+    ],
+    "valid_from": [
+      "range",
+      "relative"
+    ],
+    "valid_until": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "capacity": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "remaining": [
+      "eq",
+      "range"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "proposal": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "title": [
+      "contains"
+    ],
+    "service_type_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "delivery_mode": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "score": [
+      "eq",
+      "range"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "report_section": {
+    "report_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "author_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "due_at": [
+      "range",
+      "relative"
+    ],
+    "validated_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
+  "report_score": {
+    "section_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "author_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  }
+}

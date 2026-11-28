@@ -1,0 +1,46 @@
+# Licence gate for every Cargo workspace in this repository (see docs/licences.md, lesson H12, guard GO11).
+# Run: tools/licences/gate.sh   (CI: .github/workflows/licences.yml)
+#
+# Only the [licenses] check is used here. The same allow-list is read by the npm check
+# (tools/licences/check_npm.py), so this file is the one source of the allow-list.
+
+[graph]
+# Every feature and every target: a licence that enters through an optional feature or a dev-dependency still counts.
+all-features = true
+
+[licenses]
+# Allow-list. Anything else (AGPL, GPL, LGPL, BSL/BUSL, SSPL, FSL, Elastic, CC, unknown) fails the gate unless an
+# exception below names the crate. Every exception needs a "# reason:" comment that points to docs/licences.md;
+# the gate refuses an exception without one.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  # Apache-2.0 plus the LLVM exception, which only adds permissions (embedded compiled portions need no notice).
+  # Used by wasmtime and cranelift (31 crates) and ar_archive_writer. See docs/licences.md, "Allow-list".
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  # File-level copyleft: changes to MPL files are published, the rest of our code is not affected.
+  "MPL-2.0",
+  "PostgreSQL",
+]
+# Licence text detection must be near certain; below this a crate counts as unknown and fails.
+confidence-threshold = 0.93
+# One allow-list serves several workspaces, so a licence unused in one of them is not an error.
+unused-allowed-license = "allow"
+# cargo-deny skips dev-dependencies of workspace crates by default; a GPL test dependency then passes unseen.
+include-dev = true
+
+# Exceptions: one entry per crate, with a "# reason:" comment pointing to docs/licences.md. None are needed today.
+# Example:
+# # reason: <why it is acceptable for a paid SaaS>, see docs/licences.md#<anchor>
+# [[licenses.exceptions]]
+# crate = "some-crate"
+# allow = ["GPL-3.0-only"]
+
+[licenses.private]
+# Our own crates are UNLICENSED and publish = false; they are not third-party components.
+ignore = true

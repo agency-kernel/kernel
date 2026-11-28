@@ -1,0 +1,8 @@
+format: ui/1
+home: page.home
+routes:
+  page.home:
+    variants:
+      - { when: "principal.roles.exists(r, r == 'planner')", page: page.planning }
+      - { when: "principal.roles.exists(r, r == 'finance')", page: page.invoices }
+      - { page: page.my_week }

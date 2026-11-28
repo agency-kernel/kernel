@@ -1,0 +1,7 @@
+# sha256 of lower-case words that must never appear in this repo (names of real customers, employers, private hosts).
+# Add one with: python3 tools/leak-check/check.py --hash <word>
+7644c6b5280904d3674801b4f9155e105dc75c7cf4017fdd66f9da03d49ec94d
+8cb666c1f400430ed087770da92e45c12713aa1f6c12136a2da64a3f51d155c5
+a7fb7f11246f072de8b6d2fdbb8f127eab0d13031194bc21fe2663ebf8a159dc
+cf9ba7ba047b91ed0ac5fb9a7c5569d2a06f9f9ea160fad08fd4c29783811cd6
+e85b8e52bfdf8d45fbb28549a316f4d86207b07024948c66dc89ca9ecb914a36

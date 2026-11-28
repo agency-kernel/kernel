@@ -1,0 +1,30 @@
+schema: 0.2 s
+generate occ_c + prov_c (scoped): 54.3 s
+copy into a and b: 84.7 s
+== indexes c
+Time: 0.147 ms
+Time: 0.070 ms
+Time: 1348.348 ms (00:01.348)
+Time: 0.376 ms
+Time: 0.598 ms
+== indexes b
+Time: 0.164 ms
+Time: 0.035 ms
+Time: 1018.039 ms (00:01.018)
+Time: 0.338 ms
+Time: 0.402 ms
+-- btree lookup index on occurrences (room)
+Time: 1502.877 ms (00:01.503)
+-- btree lookup index on provider occupancy
+Time: 2146.246 ms (00:02.146)
+== indexes a
+Time: 0.127 ms
+Time: 0.038 ms
+Time: 1435.448 ms (00:01.435)
+Time: 0.361 ms
+Time: 0.520 ms
+-- EXCLUDE on occurrences (room)
+Time: 161137.025 ms (02:41.137)
+-- EXCLUDE on provider occupancy
+Time: 243782.753 ms (04:03.783)
+vacuum analyze: 36.4 s

@@ -1,0 +1,4 @@
+# Seven page-level queries: over the limit of 6.
+base: brightpath
+expect: ui.limit.queries
+generate: { kind: queries, page: page.busy, count: 7 }

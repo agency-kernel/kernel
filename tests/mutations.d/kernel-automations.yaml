@@ -1,0 +1,352 @@
+# Mutation checks of area `kernel-automations` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # --- Automations and durable jobs (docs/automations.md, docs/lessons.d/automations-timers.md) ---
+  - id: job-completion-in-run-transaction
+    rule: C35
+    file: crates/kernel/src/automations/run.rs
+    search: "            if !Kernel::lease_release_in(&s.tx, &QUEUE, tenant, job.id, self.owner, rel).await? {\n                return Ok(None);\n            }\n"
+    replace: "            let _ = rel;\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::crash_mid_run_leaves_nothing_and_runs_once
+    fails_with: "a finished job ran again"
+    needs: [db]
+
+  - id: job-pinned-version
+    rule: C36
+    file: crates/kernel/src/automations/run.rs
+    search: "            (_, Some(spec)) => (principal_ctx(tenant, &spec.run_as), Some(spec)),"
+    replace: "            (_, Some(spec)) => { let spec = k.automation_decls().and_then(|d| d.by_table.values().flatten().find(|a| a.id == job.flow).cloned()).unwrap_or(spec); (principal_ctx(tenant, &spec.run_as), Some(spec)) }"
+    run: cargo test -p kernel --all-features --lib tests::automations::pinned_job_runs_its_version_after_a_new_one_is_published
+    fails_with: 'right: \["v1\.tell_beneficiary"'
+    needs: [db]
+
+  - id: due-on-database-clock
+    rule: C37
+    file: crates/kernel/src/automations/mod.rs
+    search: "        let t = db + shift;"
+    replace: "        let t = self.clock.now(tenant) + (db - db) + (shift - shift);"
+    run: cargo test -p kernel --all-features --lib tests::automations::skewed_instances_run_jobs_on_the_database_clock
+    fails_with: "ran early"
+    needs: [db]
+
+  - id: offset-tenant-zone
+    rule: C38
+    file: crates/kernel/src/automations/mod.rs
+    search: "                            let z = self.zone_in(&s.tx, ctx.tenant).await?;"
+    replace: "                            let z = chrono_tz::Tz::UTC;"
+    run: cargo test -p kernel --all-features --lib tests::automations::schedules_and_offsets_follow_the_tenant_zone_across_dst
+    fails_with: "2026-03-28T15:00:00Z"
+    needs: [db]
+
+  - id: schedule-tenant-zone
+    rule: C38
+    file: crates/kernel/src/automations/run.rs
+    search: "            let tz = k.zone_in(&tx, tenant).await?;"
+    replace: "            let tz = chrono_tz::Tz::UTC;"
+    run: cargo test -p kernel --all-features --lib tests::automations::schedules_and_offsets_follow_the_tenant_zone_across_dst
+    fails_with: "2026-03-27T17:00:00Z"
+    needs: [db]
+
+  - id: calendar-day-offset
+    rule: C38
+    file: crates/kernel/src/automations/time.rs
+    search: "            resolve_local(local.checked_add_signed(TimeDelta::try_days(d)?)?, tz)"
+    replace: "            base.checked_add_signed(TimeDelta::try_days(d)?).filter(|_| local == local)"
+    run: cargo test -p kernel --all-features --lib automations::time::tests::day_offsets_follow_the_calendar
+    fails_with: "2026-03-28T15:00:00Z"
+
+  - id: chain-depth
+    rule: C39
+    file: crates/kernel/src/automations/mod.rs
+    search: "            let dead = (s.depth >= max)"
+    replace: "            let dead = (s.depth >= max && max < 0)"
+    run: cargo test -p kernel --all-features --lib tests::automations::chain_depth_is_bounded_by_config
+    fails_with: "chain_too_deep"
+    needs: [db]
+
+  - id: automation-names-scan
+    rule: C40
+    file: crates/kernel/src/automations/run.rs
+    search: "        let Some(d) = k.automation_decls() else {"
+    replace: "        let _table = \"occurrences\";\n        let Some(d) = k.automation_decls() else {"
+    run: cargo test -p kernel --all-features --test automations_fitness automation_code_names_nothing_the_pack_owns
+    fails_with: "\\[\"occurrences\"\\]"
+
+  # --- Review round 1 of feat/automations-timers ---
+  - id: condition-error-dead
+    rule: C41
+    file: crates/kernel/src/automations/run.rs
+    search: "                    return Ok(Finish::Dead(\n                        Reason::new(\"automation.condition_error\").with(\"detail\", e),\n                    ));"
+    replace: "                    let _ = e;\n                    return Ok(skipped(\"automation.condition_false\"));"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_condition_error_is_a_dead_letter
+    fails_with: "a_condition_error_is_a_dead_letter.*panicked"
+    needs: [db]
+
+  - id: claim-by-planned-time
+    rule: C48
+    file: crates/kernel/src/automations/mod.rs
+    search: 'LeasedTable::new(JOBS, "pending", "running").ordered_by("planned_at");'
+    replace: 'LeasedTable::new(JOBS, "pending", "running");'
+    run: cargo test -p kernel --all-features --lib tests::automations::a_burst_does_not_starve_a_due_reminder
+    fails_with: "the reminder waited behind the burst"
+    needs: [db]
+
+  - id: fanout-cap
+    rule: C49
+    file: crates/kernel/src/automations/run.rs
+    search: "        let lim = r.page.min(r.fanout_max - job.event.count);"
+    replace: "        let lim = r.page;"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_schedule_firing_is_capped
+    fails_with: "a_schedule_firing_is_capped.*panicked"
+    needs: [db]
+
+  - id: zone-change-replan
+    rule: C50
+    file: crates/kernel/src/automations/replan.rs
+    search: "        if key == TIME_ZONE.0 {"
+    replace: "        if key == TIME_ZONE.0 && key.is_empty() {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_zone_change_replans_and_never_fires_twice
+    fails_with: "a_zone_change_replans_and_never_fires_twice.*panicked"
+    needs: [db]
+
+  - id: schedule-key-local
+    rule: C50
+    file: crates/kernel/src/automations/run.rs
+    search: '                let base = format!("sc/{}/{local}", a.id);'
+    replace: '                let base = format!("sc/{}/{local}/{}", a.id, when.timestamp());'
+    run: cargo test -p kernel --all-features --lib tests::automations::a_zone_change_replans_and_never_fires_twice
+    fails_with: "today's firing planned again"
+    needs: [db]
+
+  - id: stale-check
+    rule: C35
+    file: crates/kernel/src/automations/run.rs
+    search: "            if planned.is_none() || planned != now_at.as_deref() {"
+    replace: "            if planned.is_none() && planned != now_at.as_deref() {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_moved_record_skips_its_stale_job
+    fails_with: "a_moved_record_skips_its_stale_job.*panicked"
+    needs: [db]
+
+  # Gap 4 review F3: due jobs of an off module are kept, not run and lost (background runner and test route).
+  - id: module-timers-kept
+    rule: C80
+    file: crates/kernel/src/automations/run.rs
+    search: "                (JobKind::Timer, _) if !on => Finish::Deferred("
+    replace: "                (JobKind::Timer, _) if false => Finish::Deferred("
+    run: cargo test -p server --all-features --test modules due_jobs_of_an_off_module_are_kept_until_it_is_on
+    fails_with: "nothing of the off module ran or went dead|the job is kept, deferred"
+    needs: [db]
+
+  # Gap 4 review round 2, R3: a job's module comes from the manifests' `provides.jobs`.
+  - id: module-timers-by-manifest
+    rule: C83
+    file: crates/kernel/src/automations/run.rs
+    search: "            let on = k.module_on(&s.tx, tenant, k.exposed(&job.table)?).await?;"
+    replace: "            let on = k.exposed(&job.table).map(|_| true)?;"
+    run: cargo test -p server --all-features --test modules the_test_timer_route_keeps_jobs_of_an_off_module
+    fails_with: "no job of the off module ran|the derive and alert jobs are kept while the module is off"
+    needs: [db]
+
+  # --- Review round 2 of feat/automations-timers ---
+  - id: replan-revives-skipped
+    rule: C56
+    file: crates/kernel/src/automations/replan.rs
+    search: "     planned_at = $5 WHERE tenant_id = $1 AND job_key = $2 AND state = $4 RETURNING id\";"
+    replace: "     planned_at = $5 WHERE tenant_id = $1 AND job_key = $2 AND state = $4 AND false RETURNING id\";"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_zone_round_trip_keeps_one_pending_job
+    fails_with: "the round trip lost or doubled the reminder"
+    needs: [db]
+
+  - id: stale-run-replans
+    rule: C57
+    file: crates/kernel/src/automations/run.rs
+    search: "                if let Some(at) = instant {"
+    replace: "                if let Some(at) = instant.filter(|_| false) {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_held_job_is_replanned_when_it_runs_stale
+    fails_with: "the held job was not re-planned"
+
+  # Gap 4 delta check D1: the automation runner honours the module wall (skips, never dead).
+  - id: module-automations
+    rule: S60
+    file: crates/kernel/src/automations/run.rs
+    search: "                _ if !on => skipped(\"automation.module_off\"),"
+    replace: "                _ if on && !on => skipped(\"automation.module_off\"),"
+    run: cargo test -p server --all-features --test modules automations_of_an_off_module_do_not_run
+    fails_with: "nothing of the off module ran|the reminder job was skipped|no message for the off module"
+    needs: [db]
+
+  # --- test/automations-followups ---
+  - id: replan-skips-only-when-replaced
+    rule: afu-1
+    file: crates/kernel/src/automations/replan.rs
+    search: "                if !self\n                    .plan_replacement(&s.tx, ctx.tenant, &spec, *rec, t.name, at, depth)\n                    .await?\n                {\n                    continue;\n                }\n"
+    replace: "                self.plan_replacement(&s.tx, ctx.tenant, &spec, *rec, t.name, at, depth)\n                    .await?;\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_replan_onto_a_dead_key_keeps_the_current_job
+    fails_with: "the current job was skipped although no live replacement exists"
+    needs: [db]
+
+  - id: chain-depth-increment
+    rule: afu-2
+    file: crates/kernel/src/automations/run.rs
+    search: "        s.depth = job.depth + 1;"
+    replace: "        s.depth = job.depth;"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_cycle_of_automations_stops_at_the_platform_depth
+    fails_with: "drain did not finish in [0-9]+ rounds"
+
+  # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
+  - id: timer-planned-in-write
+    rule: auto-jobs-1
+    file: crates/kernel/src/automations/mod.rs
+    search: "            self.plan_timers(s, ctx, t, ev, rec, id, &timer_plans(b, rec)?)\n                .await?;\n"
+    replace: "            let _ = (b, rec);\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::module_timers_survive_a_restart_and_fire_once
+    fails_with: "derive at start and end"
+    needs: [db]
+
+  - id: timer-key-per-instant
+    rule: auto-jobs-1
+    file: crates/kernel/src/automations/mod.rs
+    search: "    format!(\"tm/{kind}/{record}/{}\", at.timestamp())"
+    replace: "    format!(\"tm/{kind}/{record}/{}/{}\", at.timestamp(), Uuid::now_v7())"
+    run: cargo test -p kernel --all-features --lib tests::automations::module_timers_survive_a_restart_and_fire_once
+    fails_with: "the same instants plan nothing new"
+    needs: [db]
+
+  - id: timer-writes-in-job-tx
+    rule: auto-jobs-2
+    file: crates/kernel/src/automations/run.rs
+    search: "        self.timers.run(&unit, ctx, &tj).await.map_err(from_port)?;"
+    replace: "        self.timers.run(k, ctx, &tj).await.map_err(from_port)?;"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_crashed_timer_job_leaves_nothing_and_runs_once
+    fails_with: "the crashed run's update was rolled back"
+    needs: [db]
+
+  - id: job-unit-principal
+    rule: auto-jobs-3
+    file: crates/kernel/src/automations/unit.rs
+    search: "        if *ctx == self.ctx {"
+    replace: "        if ctx.tenant == self.ctx.tenant {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_timer_job_unit_refuses_another_principal
+    fails_with: "refused as another principal"
+    needs: [db]
+
+  - id: pause-holds
+    rule: auto-jobs-4
+    file: crates/kernel/src/automations/run.rs
+    search: "                _ if paused => Finish::Held,"
+    replace: "                _ if paused && false => Finish::Held,"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_paused_flow_holds_its_runs_and_resume_continues_them
+    fails_with: "a paused flow's run waits"
+    needs: [db]
+
+  - id: pause-resume
+    rule: auto-jobs-4
+    file: crates/kernel/src/automations/run.rs
+    search: "            resumed: self.resume(tenant).await?,"
+    replace: "            resumed: 0,"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_paused_flow_holds_its_runs_and_resume_continues_them
+    fails_with: "resume continues the held run"
+    needs: [db]
+
+  - id: shadow-savepoint
+    rule: auto-jobs-6
+    file: crates/kernel/src/automations/run.rs
+    search: "            s.tx.rollback_to_savepoint().await?;\n"
+    replace: "            let _ = ();\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_shadow_run_records_what_it_would_do_and_writes_nothing
+    fails_with: "the cancel was not written"
+    needs: [db]
+
+  - id: fanout-filter-applied
+    rule: auto-jobs-7
+    file: crates/kernel/src/automations/run.rs
+    search: "                compiled.as_ref(),\n"
+    replace: "                None,\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_fanout_filter_reads_only_matching_records
+    fails_with: "only the matching record|the cap counts matching records only"
+    needs: [db]
+
+  - id: retryable-by-reason
+    rule: auto-jobs-10
+    file: crates/kernel/src/automations/run.rs
+    search: "        KernelError::Invalid(r) | KernelError::Refused(r) if !rerun_cures.contains(&r.code) => {"
+    replace: "        KernelError::Invalid(r) | KernelError::Refused(r) if !rerun_cures.is_empty() || true => {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_rerun_curable_refusal_from_a_module_is_retried_not_dead
+    fails_with: "a rerun-curable refusal is retried, not dead"
+    needs: [db]
+
+  - id: timer-plan-instants
+    rule: auto-jobs-12
+    file: crates/kernel/src/automations/mod.rs
+    search: "                    offset_key: Some(i.offset_key.clone()),\n"
+    replace: "                    offset_key: None,\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::derive_jobs_follow_the_variant_and_its_declared_instants
+    fails_with: "derive jobs at the variant's declared instants"
+    needs: [db]
+
+  - id: timer-plan-variant
+    rule: auto-jobs-12
+    file: crates/kernel/src/automations/mod.rs
+    search: "    if let Some(d) = b.derived_of(chosen.as_ref()) {\n"
+    replace: "    if let Some(d) = b.derived_of(None.or(chosen.as_ref().filter(|_| false))) {\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::derive_jobs_follow_the_variant_and_its_declared_instants
+    fails_with: "derive jobs at the variant's declared instants"
+    needs: [db]
+
+  - id: timer-write-kind
+    rule: auto-jobs-13
+    file: crates/kernel/src/automations/mod.rs
+    search: "                    job.kind == b.derive_job()\n"
+    replace: "                    !job.kind.is_empty() || job.kind == b.derive_job()\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_module_plans_timers_in_its_unit_of_work
+    fails_with: "an undeclared timer kind is refused"
+    needs: [db]
+
+  - id: timer-write-visible
+    rule: auto-jobs-13
+    file: crates/kernel/src/automations/mod.rs
+    search: "        self.s_get(s, ctx, t.name, job.record).await?;\n"
+    replace: "        let _ = self.s_get(s, ctx, t.name, job.record).await;\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_module_plans_timers_in_its_unit_of_work
+    fails_with: "a timer on a record the caller cannot see is refused"
+    needs: [db]
+
+  - id: timer-write-in-job-unit
+    rule: auto-jobs-13
+    file: crates/kernel/src/automations/unit.rs
+    search: "        Ok(self.kernel.s_batch(self.session, ctx, writes).await?)\n"
+    replace: "        Ok(self.kernel.k_batch(ctx, writes).await?)\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_module_plans_timers_in_its_unit_of_work
+    fails_with: "the crashed job's planned timer is rolled back"
+
+  # Commands as config (docs/planning-module.md step 10): the move's replay key, the command trigger, timers after a
+  # generic command, the move's guards and the cancelled session's report lock (lessons cmd-1 to cmd-6).
+  - id: command-run-trigger-named
+    rule: cmd-2
+    file: crates/kernel/src/automations/mod.rs
+    search: 'Some(c) if commands.contains(c) => Some(('
+    replace: 'Some(c) if !c.is_empty() => Some(('
+    run: cargo test -p server --all-features --test commands t5a_cancel_tells_each_party_once
+    fails_with: "a cancel is not a move"
+    needs: [db]
+
+  # A move through the generic command route plans the session's timers at its new instants: the kernel plans
+  # module timers in the write's transaction (PR 24), so a replay or a lost after-commit step cannot strand them.
+  - id: move-timers-planned-in-write
+    rule: cmd-3
+    file: crates/kernel/src/automations/mod.rs
+    search: "            self.plan_timers(s, ctx, t, ev, rec, id, &timer_plans(b, rec)?)\n                .await?;\n"
+    replace: "            let _ = (b, rec);\n"
+    run: cargo test -p server --all-features --test commands t6_provider_move_inputs_guards_access_messages_and_timers
+    fails_with: "the move's new start was planned"
+    needs: [db]
+
+  # F18: a record event carries the write's actor, so a condition tells a provider's cancel from a staff one.
+  - id: event-actor
+    rule: GQ1
+    file: crates/kernel/src/automations/mod.rs
+    search: "                event.actor = Some(ctx.actor.0);\n"
+    replace: "                event.actor = None;\n"
+    run: cargo test -p server --all-features --test event_actor family_told_of_a_provider_cancel_not_of_a_staff_cancel
+    fails_with: "no dead job|a provider cancel tells the family"
+    needs: [db]

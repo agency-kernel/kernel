@@ -1,0 +1,297 @@
+// Shared React host: loads the screen document for the current size class, runs page queries through the
+// API, dispatches actions, and renders nodes through a platform registry. Web and native only differ in
+// their registries (and shell).
+import { createElement, Fragment, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import type { DocAction, DocNode, PrimitiveType, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
+import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
+import { createRecordsApi, type RecordsApi } from './records.ts';
+import { evalArgs, interpolate, sizeClassFor } from './core.ts';
+
+/** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
+export function resolveScheme(scheme: string, prefersDark: boolean): string {
+  return scheme === 'auto' ? (prefersDark ? 'dark' : 'light') : scheme;
+}
+
+/** The device's colour-scheme preference, live (web: prefers-color-scheme; elsewhere false until a native hook). */
+function usePrefersDark(): boolean {
+  const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const [dark, setDark] = useState(mq?.matches ?? false);
+  useEffect(() => {
+    if (!mq) return;
+    const on = () => setDark(mq.matches);
+    mq.addEventListener?.('change', on);
+    return () => mq.removeEventListener?.('change', on);
+  }, [mq?.media]);
+  return dark;
+}
+
+export type Selection = { tenant: string; roles: string[]; client: string; locale: string; scheme?: string; density?: string; token?: string; api_base?: string };
+/** The data door: the spike's synchronous mock, or the kernel's records API (asynchronous). */
+export type DataApi = MockApi | RecordsApi;
+export type Loc = { page: string; args: Record<string, string> };
+
+export interface RenderCtx {
+  doc: ScreenDoc;
+  api: DataApi;
+  /** Bumped after every command so bound blocks read again. */
+  tick: number;
+  /** Re-reads every live binding after a write that did not go through `run` (forms). */
+  refresh?: () => void;
+  data: Record<string, QueryResult>;
+  /** Page state shared between blocks of the page (a filter bar and its target tables), reset on navigation. */
+  state: Record<string, string>;
+  setState(key: string, value: string | null): void;
+  scope: Record<string, unknown>;
+  locale: string;
+  sizeClass: SizeClass;
+  theme: Record<string, string>;
+  navigate(route: string, args?: Record<string, string>): void;
+  run(action: DocAction, scope?: Record<string, unknown>): void;
+  render(node: DocNode, scope?: Record<string, unknown>): ReactNode;
+  s(key: string, fallback?: string): string;
+}
+export type NodeProps<N = any> = { node: N; ctx: RenderCtx };
+export interface Registry {
+  platform: 'web' | 'native';
+  /** Must equal the client manifest's `blocks` (checked by the unit tests). */
+  blocks: Record<string, ComponentType<NodeProps>>;
+  primitives: Record<PrimitiveType, ComponentType<NodeProps>>;
+  /** Renderer-side safety net: a block the document names but this build does not know. */
+  Fallback: ComponentType<NodeProps>;
+}
+
+export function renderNode(reg: Registry, node: DocNode, ctx: RenderCtx): ReactNode {
+  if (node.type === 'block') {
+    const C = reg.blocks[node.block] ?? reg.Fallback;
+    return createElement(C, { key: node.id, node, ctx });
+  }
+  const P = reg.primitives[node.type as PrimitiveType];
+  if (!P) return createElement(reg.Fallback, { key: node.id, node, ctx });
+  return createElement(P, { key: node.id, node, ctx });
+}
+
+export function parseHash(hash: string, home: string): Loc {
+  const m = /^#\/([^?]+)(?:\?(.*))?$/.exec(hash || '');
+  if (!m) return { page: home, args: {} };
+  return { page: decodeURIComponent(m[1]), args: Object.fromEntries(new URLSearchParams(m[2] ?? '')) };
+}
+export function toHash(page: string, args: Record<string, string> = {}): string {
+  const q = new URLSearchParams(args).toString();
+  return `#/${page}${q ? `?${q}` : ''}`;
+}
+export function rolesKey(roles: string[]): string {
+  return [...roles].sort().join('+');
+}
+
+const EMPTY: QueryResult = { rows: [], can: {} };
+
+/** Block data: a page data entry (`source`) or the block's own query (mock API only: synchronous). */
+export function bindingResult(props: Record<string, any>, ctx: RenderCtx): QueryResult {
+  if (typeof props.source === 'string') return ctx.data[props.source] ?? EMPTY;
+  if (props.query && ctx.api.kind !== 'records') return (ctx.api as MockApi).query(props.query, evalArgs(props.args, ctx.scope));
+  return EMPTY;
+}
+
+/** Block data for any API: synchronous for the mock, fetched (and re-fetched on `extra` or after a command) for
+ * the records API. `extra` carries the block's own list controls (search, filters, sort, page). */
+export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { res: QueryResult & { total?: number }; loading: boolean } {
+  const q = query ?? props.query;
+  const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query);
+  const args = { ...evalArgs(query ? undefined : props.args, ctx.scope), ...(extra ?? {}) };
+  const key = JSON.stringify([q, args, ctx.tick]);
+  const [st, setSt] = useState<{ key: string; res: QueryResult & { total?: number } } | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    let on = true;
+    (ctx.api as RecordsApi).query(q, args).then((res) => on && setSt({ key, res }));
+    return () => {
+      on = false;
+    };
+  }, [live, key]);
+  if (!live) return { res: query ? (ctx.api.kind === 'records' ? EMPTY : (ctx.api as MockApi).query(query, args)) : bindingResult(props, ctx), loading: false };
+  return { res: st?.res ?? EMPTY, loading: st?.key !== key };
+}
+
+type State =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'update'; doc: UpdateRequiredDoc }
+  | { status: 'ready'; doc: ScreenDoc; theme: Record<string, string>; ctx: RenderCtx };
+
+export function useScreenHost(opts: {
+  base: string;
+  sel: Selection;
+  width: number;
+  registry: Registry;
+  home: string;
+  location: { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
+  openLink?: (href: string) => void;
+}): State & { toast: string | null; loc: Loc } {
+  const { base, sel, width, registry, location } = opts;
+  const sizeClass = sizeClassFor(width);
+  const [loc, setLoc] = useState<Loc>(() => location.get());
+  const [tenantData, setTenantData] = useState<TenantData | null>(null);
+  const [theme, setTheme] = useState<Record<string, string> | null>(null);
+  const [doc, setDoc] = useState<ScreenDoc | UpdateRequiredDoc | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [pageState, setPageState] = useState<{ page: string; vals: Record<string, string> }>({ page: '', vals: {} });
+
+  useEffect(() => location.subscribe(() => setLoc(location.get())), [location]);
+  useEffect(() => {
+    fetch(`${base}/data/${sel.tenant}.json`).then((r) => r.json()).then(setTenantData, (e) => setError(String(e)));
+  }, [base, sel.tenant]);
+  const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${loc.page}/${sizeClass}.json`;
+  useEffect(() => {
+    let live = true;
+    fetch(docUrl)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status} ${docUrl}`))))
+      .then((d) => live && (setDoc(d), setToast(null)), (e) => live && setError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [docUrl]);
+  const prefersDark = usePrefersDark();
+  const scheme = doc && doc.kind === 'screen' ? resolveScheme(sel.scheme ?? doc.theme.scheme, prefersDark) : null;
+  const themeRef = doc && doc.kind === 'screen' ? `${scheme}-${sel.density ?? doc.theme.density}` : null;
+  useEffect(() => {
+    if (!themeRef) return;
+    fetch(`${base}/theme/${sel.tenant}/${themeRef}.json`).then((r) => r.json()).then(setTheme, (e) => setError(String(e)));
+  }, [base, sel.tenant, themeRef]);
+
+  const api = useMemo<DataApi | null>(
+    () =>
+      !tenantData
+        ? null
+        : (tenantData as any).api === 'records'
+          ? createRecordsApi(tenantData as any, sel.roles, sel.api_base ?? '', sel.token ?? '')
+          : createMockApi(tenantData, sel.roles),
+    [tenantData, sel.roles.join('+'), sel.token],
+  );
+  const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
+  const navigate = useCallback((page: string, args: Record<string, string> = {}) => location.set({ page, args }), [location]);
+
+  const ctx = useMemo<RenderCtx | null>(() => {
+    if (!api || !doc || doc.kind !== 'screen' || !theme) return null;
+    const scope: Record<string, unknown> = { params: loc.args, principal: api.principal, client: { id: sel.client } };
+    const dataKey = JSON.stringify([doc.key, doc.page, loc.args, tick]);
+    let data: Record<string, QueryResult> = {};
+    if (api.kind === 'records') {
+      data = pageData?.key === dataKey ? pageData.data : {};
+    } else {
+      for (const [name, b] of Object.entries(doc.data)) {
+        data[name] = (api as MockApi).query(b.query, evalArgs(b.args, scope));
+      }
+    }
+    for (const name of Object.keys(doc.data)) scope[name] = data[name]?.rows[0] ?? {};
+    const s = (key: string, fallback?: string) => doc.strings[key] ?? fallback ?? key;
+    const state = pageState.page === loc.page ? pageState.vals : {};
+    const ctx: RenderCtx = {
+      doc,
+      api,
+      tick,
+      state,
+      setState: (key, value) =>
+        setPageState((cur) => {
+          const vals = { ...(cur.page === loc.page ? cur.vals : {}) };
+          if (value === null || value === '') delete vals[key];
+          else vals[key] = value;
+          return { page: loc.page, vals };
+        }),
+      refresh: () => setTick((t) => t + 1),
+      data,
+      scope,
+      locale: doc.key.locale,
+      sizeClass,
+      theme,
+      navigate,
+      s,
+      render: (node, extra) => renderNode(registry, node, extra ? { ...ctx, scope: { ...ctx.scope, ...extra } } : ctx),
+      run: (action, extra) => {
+        const sc = { ...scope, ...(extra ?? {}) };
+        if (action.kind === 'route') return navigate(action.route, evalArgs(action.args, sc));
+        if (action.kind === 'link') return opts.openLink?.(action.href);
+        if (action.kind === 'command') {
+          const done = (res: { ok: true } | { ok: false; error: { code: string; params: Record<string, string> } }) => {
+            setToast(res.ok ? s('toast.done') : interpolate(s(`reason.${res.error.code}`), res.error.params));
+            setTick((t) => t + 1);
+            const os = (action as any).on_success;
+            if (res.ok && os && typeof os === 'object') navigate(os.route, evalArgs(os.args, sc));
+          };
+          const res = api.command(action.command, { ...evalArgs(action.args, sc), ...((extra as any)?.input ?? {}) });
+          if (res instanceof Promise) res.then(done);
+          else done(res);
+        }
+      },
+    };
+    return ctx;
+  }, [api, doc, theme, loc, sizeClass, registry, tick, pageData, pageState]);
+
+  // Page data through the records API: fetched, then the context is rebuilt.
+  useEffect(() => {
+    if (!api || api.kind !== 'records' || !doc || doc.kind !== 'screen') return;
+    const scope: Record<string, unknown> = { params: loc.args, principal: api.principal, client: { id: sel.client } };
+    const key = JSON.stringify([doc.key, doc.page, loc.args, tick]);
+    let on = true;
+    Promise.all(Object.entries(doc.data).map(async ([n, b]) => [n, await api.query(b.query, evalArgs(b.args, scope))] as const)).then(
+      (es) => on && setPageData({ key, data: Object.fromEntries(es) }),
+    );
+    return () => {
+      on = false;
+    };
+  }, [api, doc, loc, tick]);
+
+  if (error) return { status: 'error', message: error, toast, loc };
+  if (doc && doc.kind === 'update_required') return { status: 'update', doc, toast, loc };
+  if (!ctx || !doc || doc.kind !== 'screen' || !theme) return { status: 'loading', toast, loc };
+  // test hook: which document is on screen (key, fallbacks), read by the Playwright specs
+  (globalThis as any).__s4 = { key: doc.key, page: doc.page, fallbacks: doc.fallbacks };
+  return { status: 'ready', doc, theme, ctx, toast, loc };
+}
+
+export function hashLocation(home: string) {
+  return {
+    get: () => parseHash(globalThis.location?.hash ?? '', home),
+    set: (l: Loc) => {
+      globalThis.location.hash = toHash(l.page, l.args);
+    },
+    subscribe: (fn: () => void) => {
+      globalThis.addEventListener?.('hashchange', fn);
+      return () => globalThis.removeEventListener?.('hashchange', fn);
+    },
+  };
+}
+
+export function memoryLocation(home: string) {
+  let cur: Loc = { page: home, args: {} };
+  const subs = new Set<() => void>();
+  return {
+    get: () => cur,
+    set: (l: Loc) => {
+      cur = l;
+      subs.forEach((f) => f());
+    },
+    subscribe: (fn: () => void) => {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+  };
+}
+
+/** The URL names the tenant and the role set: renderer code knows no agency and no role (rule H1). */
+export function readSelection(search: string): Selection {
+  const p = new URLSearchParams(search);
+  return {
+    tenant: p.get('tenant') ?? '',
+    roles: (p.get('roles') ?? '').split('+').filter(Boolean),
+    client: p.get('client') ?? 'web-1',
+    locale: p.get('locale') ?? 'en',
+    scheme: p.get('scheme') ?? undefined,
+    density: p.get('density') ?? undefined,
+    token: p.get('token') ?? undefined,
+    api_base: p.get('api') ?? undefined,
+  };
+}
+
+export const Frag = Fragment;

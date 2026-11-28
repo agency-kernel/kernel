@@ -1,0 +1,752 @@
+# Every configuration key, declared once (ADR 024). `consumers` are crates that read the key with ConfigKey("..."):
+# a fitness test fails on an undeclared read and on a key that no consumer reads.
+format: config-registry/1
+keys:
+  - key: occurrence.late_alert_minutes
+    owner: mod-occurrences
+    type: int
+    default: 5
+    min: 0
+    max: 120
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.late_alert_minutes
+  # Derived instants (blueprint `instants`): the join window before the start, the overrun grace after the end.
+  - key: occurrence.join_window_minutes
+    owner: mod-occurrences
+    type: int
+    default: 10
+    min: 0
+    max: 120
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.join_window_minutes
+  - key: occurrence.overrun_grace_minutes
+    owner: mod-occurrences
+    type: int
+    default: 15
+    min: 0
+    max: 240
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.occurrence.overrun_grace_minutes
+  # H11: the read cap of `related` in derived rules (each relation read for one recomputation).
+  - key: occurrence.related_read_max
+    owner: mod-occurrences
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.occurrence.related_read_max
+  - key: series.max_occurrences
+    owner: mod-occurrences
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.series.max_occurrences
+  - key: series.monthly_short_month
+    owner: mod-occurrences
+    type: text
+    default: skip
+    allowed: [skip, last_day]
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.series.monthly_short_month
+  # Closed days (holidays) of an org unit's calendar, local dates. Inherited down the org tree: a site's closed
+  # days are its own plus every ancestor's, the tenant's and the pack's (planning step 7, domain model "Calendar").
+  - key: calendar.closed_days
+    owner: mod-occurrences
+    type: date_list
+    default: []
+    max: 400
+    inherit: union
+    scopes: [pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.calendar.closed_days
+  # What a series does on a closed day when it does not say: skip the day, or allow an occurrence on it.
+  - key: series.closed_day_policy
+    owner: mod-occurrences
+    type: text
+    default: skip
+    allowed: [skip, allow]
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.series.closed_day_policy
+  # How many site-local calendar days back an occurrence that has started may still be edited on its own ("this"):
+  # from the start of the local day that many days before today (0: today only). Never before its period's start.
+  # A ceiling: a pack, tenant or site value can lower the platform's, never raise it (the host raises the platform
+  # value to allow longer windows).
+  - key: series.retro_edit_days
+    owner: mod-occurrences
+    type: int
+    default: 7
+    min: 0
+    max: 366
+    ceiling: true
+    scopes: [platform, pack, tenant, org_unit]
+    consumers: [mod-occurrences]
+    label: config.series.retro_edit_days
+  - key: tenant.time_zone
+    owner: kernel
+    type: time_zone
+    default: UTC
+    scopes: [platform, tenant]
+    consumers: [mod-occurrences, kernel]
+    label: config.tenant.time_zone
+  # The modules switched on (gap 4). A tenant value replaces the pack's; publishing one resolves the dependency
+  # graph first (module.unknown, module.missing_dependency, module.version_conflict, module.cycle).
+  - key: modules.enabled
+    owner: kernel
+    type: module_set
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.modules.enabled
+  - key: admin.roles
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.admin.roles
+  - key: test_api.roles
+    owner: server
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [server]
+    label: config.test_api.roles
+  - key: api.page_size_max
+    owner: server
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.api.page_size_max
+  # Edge limits (ADR 026): token buckets per actor (rate and burst) and per tenant (rate, one minute at once) for
+  # each request class: reads, writes (records and commands), previews (`?dry_run=true`). A tenant value can lower
+  # the platform value, never raise it (`ceiling`). Refusals are `edge.rate_limited` (429) with Retry-After.
+  - key: edge.read_per_minute
+    owner: server
+    type: int
+    default: 600
+    min: 1
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.read_per_minute
+  - key: edge.read_burst
+    owner: server
+    type: int
+    default: 120
+    min: 1
+    max: 10000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.read_burst
+  - key: edge.write_per_minute
+    owner: server
+    type: int
+    default: 120
+    min: 1
+    max: 10000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.write_per_minute
+  - key: edge.write_burst
+    owner: server
+    type: int
+    default: 20
+    min: 1
+    max: 1000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.write_burst
+  # Previews are live form validation: debounced drafts, so more than writes, still the write's row locks.
+  - key: edge.preview_per_minute
+    owner: server
+    type: int
+    default: 300
+    min: 1
+    max: 10000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.preview_per_minute
+  - key: edge.preview_burst
+    owner: server
+    type: int
+    default: 20
+    min: 1
+    max: 1000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.preview_burst
+  - key: edge.tenant_read_per_minute
+    owner: server
+    type: int
+    default: 60000
+    min: 1
+    max: 1000000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.tenant_read_per_minute
+  - key: edge.tenant_write_per_minute
+    owner: server
+    type: int
+    default: 6000
+    min: 1
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.tenant_write_per_minute
+  - key: edge.tenant_preview_per_minute
+    owner: server
+    type: int
+    default: 15000
+    min: 1
+    max: 100000
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.tenant_preview_per_minute
+  # Largest request body; a request without a valid token is held to the platform value (`edge.body_too_large`, 413).
+  - key: edge.body_max_bytes
+    owner: server
+    type: int
+    default: 1048576
+    min: 1024
+    max: 16777216
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [server]
+    label: config.edge.body_max_bytes
+  # How long the edge uses a tenant's resolved limits before reading them again (0: every request).
+  - key: edge.limits_refresh_seconds
+    owner: server
+    type: int
+    default: 30
+    min: 0
+    max: 600
+    scopes: [platform]
+    consumers: [server]
+    label: config.edge.limits_refresh_seconds
+  - key: command.related_max
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 500
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.command.related_max
+  # Addresses or party ids a staging tenant may reach through a sandbox adapter; everything else is captured.
+  - key: messaging.test_recipients
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.messaging.test_recipients
+  # Channels addressed to the Party itself (no contact point).
+  - key: messaging.inbox_channels
+    owner: kernel
+    type: text_list
+    default: [in_app]
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.messaging.inbox_channels
+  # Start of quiet hours, HH:MM in the tenant's time zone.
+  - key: messaging.quiet_hours_start
+    owner: kernel
+    type: time_of_day
+    default: "21:00"
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.quiet_hours_start
+  # End of quiet hours, HH:MM in the tenant's time zone.
+  - key: messaging.quiet_hours_end
+    owner: kernel
+    type: time_of_day
+    default: "08:00"
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.quiet_hours_end
+  # Channels held back during quiet hours.
+  - key: messaging.quiet_hours_channels
+    owner: kernel
+    type: text_list
+    default: [sms, email]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.quiet_hours_channels
+  # Messages one person may get per channel in a rolling hour; more wait.
+  - key: messaging.rate_limit_per_hour
+    owner: kernel
+    type: int
+    default: 6
+    min: 0
+    max: 1000
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.rate_limit_per_hour
+  # Send attempts before a delivery is dead.
+  - key: messaging.max_attempts
+    owner: kernel
+    type: int
+    default: 6
+    min: 1
+    max: 20
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.messaging.max_attempts
+  # First retry delay; doubles per attempt.
+  - key: messaging.retry_base_seconds
+    owner: kernel
+    type: int
+    default: 30
+    min: 1
+    max: 3600
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.messaging.retry_base_seconds
+  # Longest retry delay.
+  - key: messaging.retry_max_seconds
+    owner: kernel
+    type: int
+    default: 3600
+    min: 1
+    max: 86400
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.messaging.retry_max_seconds
+  # How long a dispatcher holds a claimed delivery before another may take it.
+  - key: messaging.lease_seconds
+    owner: kernel
+    type: int
+    default: 120
+    min: 1
+    max: 3600
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.messaging.lease_seconds
+  # Deliveries claimed per dispatcher round.
+  - key: messaging.dispatch_batch
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 500
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.messaging.dispatch_batch
+  # Numeric limits (H11): page sizes, read caps and lengths are declared keys, never literals in code.
+  - key: kernel.list_limit_default
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 500
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.kernel.list_limit_default
+  - key: kernel.list_limit_max
+    owner: kernel
+    type: int
+    default: 500
+    min: 1
+    max: 1000
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.kernel.list_limit_max
+  - key: kernel.memberships_read_max
+    owner: kernel
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.kernel.memberships_read_max
+  - key: records.export_max_rows
+    owner: kernel
+    type: int
+    default: 10000
+    min: 1
+    max: 100000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.records.export_max_rows
+  - key: series.read_max_occurrences
+    owner: mod-occurrences
+    type: int
+    default: 500
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.series.read_max_occurrences
+  - key: occurrence.participations_read_max
+    owner: mod-occurrences
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.occurrence.participations_read_max
+  - key: period.list_max
+    owner: mod-occurrences
+    type: int
+    default: 100
+    min: 1
+    max: 500
+    scopes: [platform, pack, tenant]
+    consumers: [mod-occurrences]
+    label: config.period.list_max
+  - key: record.title_max_length
+    owner: mod-occurrences
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.record.title_max_length
+  # Rich filters and saved views (docs/filters.md).
+  - key: records.filter_max_depth
+    owner: kernel
+    type: int
+    default: 3
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 8
+    label: config.records.filter_max_depth
+  - key: records.filter_max_terms
+    owner: kernel
+    type: int
+    default: 20
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 100
+    label: config.records.filter_max_terms
+  - key: records.filter_max_values
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 1000
+    label: config.records.filter_max_values
+  - key: views.name_max_length
+    owner: kernel
+    type: int
+    default: 80
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 200
+    label: config.views.name_max_length
+  - key: views.read_max
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 500
+    label: config.views.read_max
+  - key: tenant.week_starts_on
+    owner: kernel
+    type: text
+    default: monday
+    allowed: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.tenant.week_starts_on
+  - key: records.filter_max_value_length
+    owner: kernel
+    type: int
+    default: 200
+    min: 1
+    max: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.records.filter_max_value_length
+  # Automations and durable jobs (docs/automations.md). Jobs claimed per tenant per pass (one bounded round).
+  - key: automations.batch
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 500
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.automations.batch
+  - key: automations.lease_seconds
+    owner: kernel
+    type: int
+    default: 120
+    min: 1
+    max: 3600
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.automations.lease_seconds
+  # A job claimed more often than this (or failing this often) is dead-lettered.
+  - key: automations.max_attempts
+    owner: kernel
+    type: int
+    default: 5
+    min: 1
+    max: 20
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.automations.max_attempts
+  - key: automations.retry_base_seconds
+    owner: kernel
+    type: int
+    default: 30
+    min: 1
+    max: 3600
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.automations.retry_base_seconds
+  - key: automations.retry_max_seconds
+    owner: kernel
+    type: int
+    default: 3600
+    min: 1
+    max: 86400
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.automations.retry_max_seconds
+  # How many automations may trigger each other in a chain (a job's writes plan jobs one level deeper).
+  - key: automations.max_chain_depth
+    owner: kernel
+    type: int
+    default: 3
+    min: 0
+    max: 10
+    # A tenant or pack value can lower the platform value, never raise it (lesson C47).
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.automations.max_chain_depth
+  # Records a schedule firing reads per page (each page plans one job per record, then the next page).
+  - key: automations.fanout_page
+    owner: kernel
+    type: int
+    default: 100
+    min: 1
+    max: 500
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.automations.fanout_page
+  # Records one schedule firing may plan jobs for; past it the firing's next page is dead with automation.fanout_capped.
+  # How long a command's `Idempotency-Key` answers with the first result (the move's replay, planning T6).
+  - key: command.replay_window_minutes
+    owner: kernel
+    type: int
+    default: 1440
+    min: 1
+    max: 10080
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.command.replay_window_minutes
+  # Longest `Idempotency-Key` a command accepts (characters).
+  - key: command.replay_key_max_length
+    owner: kernel
+    type: int
+    default: 200
+    min: 8
+    max: 500
+    scopes: [platform]
+    consumers: [kernel]
+    label: config.command.replay_key_max_length
+  - key: automations.fanout_max
+    owner: kernel
+    type: int
+    default: 10000
+    min: 1
+    max: 100000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.automations.fanout_max
+  # Bulk commands (planning step 6, crates/kernel/src/bulk): items one request may carry (a ceiling: a tenant can
+  # lower it, never raise it), and items one job run (one transaction) takes.
+  - key: bulk.max_items
+    owner: kernel
+    type: int
+    default: 500
+    min: 1
+    max: 10000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.bulk.max_items
+  - key: bulk.chunk_items
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.bulk.chunk_items
+  # Matching (ADR 022). Candidates read per request (capacity rows, then their windows): at most the filter's value
+  # cap, since the windows query names the candidates' parties in one `in` term.
+  - key: matching.candidates_max
+    owner: mod-matching
+    type: int
+    default: 50
+    min: 1
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.candidates_max
+  - key: matching.proposals_max
+    owner: mod-matching
+    type: int
+    default: 5
+    min: 1
+    max: 20
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.proposals_max
+  - key: matching.proposal_ttl_hours
+    owner: mod-matching
+    type: int
+    default: 72
+    min: 1
+    max: 720
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.proposal_ttl_hours
+  # A group of one is a plain request.
+  - key: matching.group_size_min
+    owner: mod-matching
+    type: int
+    default: 2
+    min: 2
+    max: 30
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.group_size_min
+  - key: matching.group_size_max
+    owner: mod-matching
+    type: int
+    default: 8
+    min: 2
+    max: 30
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.group_size_max
+  # Weights of the tutoring matcher's scoring rules (packs/tutoring/matching.yaml `weight_key`).
+  - key: matching.weight.same_site
+    owner: mod-matching
+    type: int
+    default: 30
+    min: 0
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.weight.same_site
+  - key: matching.weight.room_to_spare
+    owner: mod-matching
+    type: int
+    default: 10
+    min: 0
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.weight.room_to_spare
+  - key: matching.weight.snug_window
+    owner: mod-matching
+    type: int
+    default: 5
+    min: 0
+    max: 100
+    scopes: [platform, pack, tenant]
+    consumers: [mod-matching]
+    label: config.matching.weight.snug_window
+  # Flows (automation ids) whose due runs wait, held, until taken off the list; resuming runs them, late, once
+  # (ADR 008, GC3). Additive: a tenant can pause more flows than the platform, never resume one the platform paused.
+  - key: automations.paused
+    owner: kernel
+    type: flow_set
+    default: []
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.automations.paused
+  # Flows whose runs evaluate and record what they would do (trail and job reason), writing and sending nothing.
+  # A version can also declare `mode: shadow`. Additive like automations.paused.
+  - key: automations.shadow
+    owner: kernel
+    type: flow_set
+    default: []
+    scopes: [platform, tenant]
+    consumers: [kernel]
+    label: config.automations.shadow
+  # Reporting module (planning step 13, crate mod-reports): sections per participant, score rows, deadlines and
+  # the daily site staff report. Role lists are participation roles of the pack (`participants` of a blueprint).
+  - key: report.section_roles
+    owner: mod-reports
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.section_roles
+  - key: report.scored_roles
+    owner: mod-reports
+    type: text_list
+    default: []
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.scored_roles
+  # Local days after the occurrence's end a section is due (in the occurrence's zone, else the tenant's).
+  - key: report.section_due_days
+    owner: mod-reports
+    type: int
+    default: 2
+    min: 0
+    max: 30
+    scopes: [platform, pack, tenant]
+    consumers: [mod-reports]
+    label: config.report.section_due_days
+  # Participations read to open the sections of one report.
+  - key: report.sections_read_max
+    owner: mod-reports
+    type: int
+    default: 100
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-reports]
+    label: config.report.sections_read_max
+  # Sections one daily site staff report reads per list; past it the report says it is truncated.
+  - key: report.digest_read_max
+    owner: mod-reports
+    type: int
+    default: 500
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-reports]
+    label: config.report.digest_read_max

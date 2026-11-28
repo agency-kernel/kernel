@@ -1,0 +1,121 @@
+# Merge queue
+
+Approved branches land on `main` without waiting for a person, on the free GitHub Actions quota. The repository is
+a private org repository on the free plan: there is no native merge queue and no branch protection, so the queue
+is a workflow plus a tag convention.
+
+## Approving a branch
+
+```sh
+tools/merge-queue/approve.sh <branch>      # e.g. tools/merge-queue/approve.sh chore/merge-queue
+```
+
+It reads the branch head **on the remote** (not your local copy), tags that commit as
+`approved/<branch>/<first 12 hex digits>` (annotated) and pushes the tag. The tag means: the independent review
+(or the tier's self-review) passed for exactly this commit. Approve only after the review, and approve again after
+any later push: the queue refuses an approval whose commit is no longer the branch head.
+
+`approve.sh` runs `queue.py` with `python3` 3.9 or newer (the macOS default works): `queue.py` reads `config.toml`
+with `tomllib` (3.11+), `tomli` when installed, or its own small reader for the plain keys the file uses. With no such
+`python3` it stops with exit 69 and names the fix; `approve.sh --which-python` prints its pick. A failing
+`approve.sh` is never a reason to use the merge button: the flow watchdog (`tools/watchdog`) lists every commit that
+reaches `main` without the queue.
+
+## What the queue does
+
+`.github/workflows/merge-queue.yml` runs on every pushed `approved/**` tag and on manual dispatch, plus a fallback run
+every 6 hours for approvals whose own run was dropped (with no tags it is one job that ends in seconds). One run at a time (`concurrency: merge-queue`, never cancelled). For each approval (oldest first)
+`merge-queue-approval.yml` runs up to 3 attempts of:
+
+1. **prepare** (read-only): the tag must still be on the remote, point at the commit its name says, and that commit
+   must be the branch head. The merge of `main` + branch is built as a reproducible commit (fixed identity, message
+   and date, no machine git config), so every runner builds the same hash. It also says which checks the merge needs.
+2. **checks**, each in its own job, reused through `workflow_call` (nothing is copied):
+   - the `always_checks` of `config.toml`, on every merge: `ci.yml` and `leaks.yml` (land refuses a run that did not
+     require them all);
+   - `licences.yml`, `s4-checks.yml`, `s8-metrics.yml` and `infra.yml` when the merge changes a path in their own `on.push.paths` (read from the
+     workflow file, so the trigger and the queue cannot drift apart).
+
+   Each called workflow checks out the queue's merge commit with `.github/actions/merge-queue-merge` and fails if
+   it builds a different hash than prepare did.
+3. **land** (the only job with `contents: write`, and the only one given a secret): land pushes with `MQ_PUSH_TOKEN`
+   (fine-grained, this repository only, Contents + Workflows write); without it, workflow-touching branches must
+   contain current `main`, since `GITHUB_TOKEN` may not push new workflow content. It checks again that the approval is
+   current; if every required check is `success` (skipped or cancelled is not a pass) and `main` has not moved, it
+   pushes the tested merge commit to `main` with a plain push (never forced: git refuses it if `main` moved). If
+   `main` moved, the next attempt starts again from prepare.
+
+| Outcome | Merged | Tag | Meaning |
+|---|---|---|---|
+| `landed` | yes | deleted | main is now the tested merge commit |
+| `red` | no | deleted | a required check failed |
+| `conflict` | no | deleted | the branch does not merge cleanly into main |
+| `stale` | no | deleted | the branch moved after the approval (or during the checks): approve again |
+| `merged` | no | deleted | the approved commit is already in main |
+| `invalid` | no | deleted | the tag name is not `approved/<branch>/<12 hex>` or does not match its commit |
+| `incomplete` | no | kept | a required check was skipped or cancelled; the next run retries |
+| `main-moved` | no | kept | main moved during the attempt; the next attempt retries |
+| `gave-up` | no | kept | main moved in all 3 attempts; the next fallback or dispatched run retries |
+
+Nothing is commented anywhere. Every decision is written to the run summary and as a row of
+`docs/merge-queue.log.md` on the `merge-queue-log` branch (never on main).
+
+## Settings
+
+[`config.toml`](config.toml) holds the target branch, tag prefix, short-sha length, attempts, schedule, log branch
+and file, commit identity, the path checks and `not_queued` (workflows with push or pull-request triggers the queue
+does not run, each with a reason: the self-test fails for such a workflow listed in neither). After changing it, run `python3 tools/merge-queue/gen_workflow.py`:
+both queue workflows are generated (Actions has no loop over jobs, so the attempts are written out), and the
+self-test fails while they are stale.
+
+## CI on main
+
+Pushes made with `GITHUB_TOKEN` do not start other workflows, so the queue's push to `main` does not run `ci.yml`,
+`leaks.yml`, `licences.yml`, `s4-checks.yml`, `s8-metrics.yml` or `infra.yml` on `main` again. That run is not needed: the queue ran the same checks on the very
+commit it pushed (same hash, checked by `--expect`), and the push only happens if `main` still equals that commit's
+first parent. Pushes to `main` by people still run CI as before.
+
+## Minutes (free quota)
+
+Actions bills each job rounded up to the next minute. From the last ci.yml runs on main (2 min 35 s to 2 min 39 s
+warm, 7 min 7 s with a cold cache):
+
+| Part | Billed minutes |
+|---|---|
+| select + prepare + land | 3 |
+| ci.yml | 3 (warm cache) to 8 (cold); 1 when the merge changes documents only (tools/ci/README.md) |
+| leaks.yml | 1 |
+| licences.yml, only when a manifest, lockfile or `deny.toml` changes | +2 to 3 |
+| s4-checks.yml, only when `spikes/s4-ui/**`, `packs/**` or the fitness names change | +2 to 3 |
+| infra.yml, only when `infra/**` changes (fmt, validate, tflint; no plan) | +1 to 2 |
+| **one merge, first attempt** | **about 7 (warm) to 12 (cold)**, up to 18 with both path checks |
+| each retry because main moved | prepare + checks + land again |
+
+The fallback run bills one minute even when there is nothing to do (only the `select` job runs; the approval jobs are
+skipped). Every 6 hours is 4 runs a day, about **120 minutes a month** of the free plan's 2,000. Every 30 minutes would
+be about 1,440. Tag pushes start the queue at once, so the schedule only catches dropped runs (see below).
+
+## Limits, on purpose
+
+- **Which workflow file runs.** A tag push runs the workflow files of the tagged commit (the reviewed branch head),
+  so a branch that changes the queue is tested by its own version: the review covers it. A branch created before
+  the queue existed has no `merge-queue.yml`; its tag is picked up by the next fallback or dispatched run, which uses main's.
+- **Dropped runs.** Actions keeps at most one pending run per concurrency group: a third approval pushed while one
+  runs and one waits replaces the waiting one. Its tag stays, and the next fallback (or dispatched) run selects
+  every remaining tag: start one by hand (`workflow_dispatch`) rather than wait up to 6 hours.
+- **Who can approve.** Anyone who can push a tag can approve, the same people who can push to main today.
+
+## Self-test
+
+```sh
+python3 tools/merge-queue/selftest.py        # seconds, no network; also a step of ci.yml
+```
+
+A bare repository stands in for GitHub; the script runs the workflow's steps (prepare, build + checks in another
+clone, land, with retries) for: a clean branch (lands), a planted failing check (red, not merged), an approval on a
+stale sha and a push during the checks (stale, not merged), main moving once (retried, lands) and every time (gives
+up, tag kept), a conflict, skipped required checks, `!` path patterns, reproducible merge hashes and hostile tag
+names, and `approve.sh`'s choice of Python (fake interpreters on a PATH of their own). It also checks the workflow
+wiring: generated files fresh, every called workflow takes the queue's merge,
+queue-only concurrency groups, write access only in land jobs, no `${{ }}` spliced into scripts. The walls are
+mutation-checked: `scripts/mutate.sh --only mq-stale-approval,...` (ids `mq-*` in `tests/mutations.d/tool-merge-queue.yaml`).

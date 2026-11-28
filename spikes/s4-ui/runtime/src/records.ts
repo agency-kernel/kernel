@@ -1,0 +1,175 @@
+// Adapter from the screen document's query and command ids to the kernel's generic records API
+// (`/v1/records/<entity>`, `/v1/meta/<entity>`). Entity-agnostic: a query id maps to its tenant declaration
+// ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
+// decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
+import type { ReasonCode } from '@s4/schema';
+import { decide, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
+import type { InputMeta } from './preview.ts';
+
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history'; fields: string[]; args?: Record<string, string> };
+export type RecordsTenant = { tenant: string; commands: string[]; cedar: CedarFixture; queries: Record<string, QueryDecl> };
+export type FieldMeta = {
+  name: string;
+  type: string;
+  nullable: boolean;
+  required: boolean;
+  label: string;
+  /** Served for display (an email keyboard, a closed list); never evaluated here: forms validate by previewing the
+   * write (`preview.ts`). */
+  rules: { min_len?: number | null; max_len?: number | null; options?: string[]; format?: string | null };
+  options: { value: string; label: string }[];
+  /** A reference field: the target entity, and the read-model column holding the target's label. */
+  ref?: string | null;
+  label_column?: string | null;
+};
+export type EntityMeta = {
+  entity: string;
+  label: string;
+  fields: FieldMeta[];
+  states: { value: string; label: string }[];
+  status_field?: string | null;
+  commands: Record<string, { label: string; from: string[]; fields: string[]; inputs?: InputMeta[] }>;
+  messages?: Record<string, string>;
+  /** `{field}` template showing a record of this entity where another references it. */
+  display?: string | null;
+  /** The list contract; `operators` (per field) and `spans` when the server serves them. */
+  list?: { search: string[]; filter: string[]; sort: string[]; default_sort?: string | null; operators?: Record<string, string[]>; spans?: string[] };
+};
+
+/** Fills a display template from a row (missing values are empty; spaces collapsed), like the kernel does. */
+export function displayOf(template: string | null | undefined, row: Record<string, unknown>): string {
+  if (!template) return String(row.id ?? '');
+  return template
+    .replace(/\{([a-z0-9_]+)\}/g, (_, f) => (row[f] === null || row[f] === undefined ? '' : String(row[f])))
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** A saved view as the server returns it (validated at read; `degraded` names what was dropped and why). */
+export type SavedView = {
+  id: string;
+  name: string;
+  role?: string | null;
+  mine: boolean;
+  definition: { filter?: unknown; columns?: string[]; sort?: unknown };
+  degraded: ReasonCode[];
+};
+export type ViewInput = { name?: string; role?: string | null; definition?: SavedView['definition'] };
+
+/** Args with these names are list controls (`filter`: the typed filter, JSON); `f.<field>` are equality filters;
+ * everything else is ignored by lists. */
+const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter']);
+
+export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string) {
+  const metas = new Map<string, Promise<EntityMeta>>();
+  const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
+  const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
+  /** Every refusal of a problem document (`errors`, else the document's own code). */
+  const problems = async (r: Response): Promise<ReasonCode[]> => {
+    try {
+      const j = await r.json();
+      const one = { code: j.code ?? 'internal.error', params: Object.fromEntries(Object.entries(j.params ?? {}).map(([k, v]) => [k, String(v)])) };
+      return Array.isArray(j.errors) && j.errors.length ? j.errors.map(reason) : [one];
+    } catch {
+      return [{ code: 'internal.error', params: {} }];
+    }
+  };
+  const reason = (j: any): ReasonCode => ({ code: String(j?.code ?? 'internal.error'), params: Object.fromEntries(Object.entries(j?.params ?? {}).map(([k, v]) => [k, String(v)])) });
+  const listParams = (args: Record<string, string>) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(args)) if (v !== '' && (LIST_KEYS.has(k) || k.startsWith('f.'))) p.set(k, v);
+    return p;
+  };
+  const rowOf = (entity: string, j: any): Row => {
+    const { _can, ...rest } = j;
+    const can: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries((_can ?? {}) as Record<string, boolean>)) can[k === 'edit' ? `${entity}.update` : `${entity}.${k}`] = v;
+    return { ...rest, can } as Row;
+  };
+  return {
+    kind: 'records' as const,
+    queries: t.queries,
+    principal: principalFor(t.cedar, roles),
+    decide: (kind: 'query' | 'command', id: string) => decide(t.cedar, roles, kind, id),
+    meta(entity: string): Promise<EntityMeta> {
+      if (!metas.has(entity)) metas.set(entity, fetch(`${base}/v1/meta/${entity}`, { headers: headers() }).then((r) => r.json()));
+      return metas.get(entity)!;
+    },
+    exportUrl(id: string, args: Record<string, string>, fields?: string[]): { url: string; headers: Record<string, string> } {
+      const q = t.queries[id];
+      const p = listParams(args);
+      p.delete('offset');
+      p.delete('limit');
+      if (fields?.length) p.set('fields', fields.join(','));
+      return { url: `${base}/v1/records/${q.entity}/export.csv?${p}`, headers: { authorization: `Bearer ${token}` } };
+    },
+    async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number }> {
+      const q = t.queries[id];
+      if (!q || !decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };
+      const all = { ...(q.args ?? {}), ...args };
+      const kind = q.kind ?? 'list';
+      const url =
+        kind === 'history'
+          ? `${base}/v1/history/${q.entity}/${encodeURIComponent(all.id ?? '')}`
+          : kind === 'one'
+          ? `${base}/v1/records/${q.entity}/${encodeURIComponent(all.id ?? '')}`
+          : `${base}/v1/records/${q.entity}${kind === 'count' ? '/count' : ''}?${listParams(all)}`;
+      const r = await fetch(url, { headers: headers() });
+      if (!r.ok) return { rows: [], can: {}, error: await problem(r) };
+      const j = await r.json();
+      if (kind === 'one') return { rows: [rowOf(q.entity, j)], can: {} };
+      // History: one row per trail entry, newest first (`truncated`: older entries exist).
+      if (kind === 'history') return { rows: j.items.map((x: any) => ({ ...x, can: {} })), can: {}, total: j.truncated ? j.items.length + 1 : j.items.length };
+      if (kind === 'count') {
+        // Grouped counts (`by`): declared fields `<field>__<value>` read `by[field][value]`, 0 when absent.
+        const row: Record<string, unknown> = { count: j.total, can: {} };
+        for (const f of q.fields) {
+          const [g, v] = f.split('__');
+          if (v !== undefined) row[f] = j.by?.[g]?.[v] ?? 0;
+        }
+        return { rows: [row as Row], can: {}, total: j.total };
+      }
+      return { rows: j.items.map((x: any) => rowOf(q.entity, x)), can: { [`${q.entity}.create`]: !!j.can?.create }, total: j.total };
+    },
+    /** Saved views of an entity the caller may read (own, and shared with one of their roles). */
+    async views(entity: string): Promise<{ items: SavedView[]; error?: ReasonCode }> {
+      const r = await fetch(`${base}/v1/views/${encodeURIComponent(entity)}`, { headers: headers() });
+      if (!r.ok) return { items: [], error: await problem(r) };
+      const j = await r.json();
+      return { items: (j.items ?? []).map((v: any) => ({ ...v, degraded: (v.degraded ?? []).map(reason) })) };
+    },
+    async saveView(entity: string, body: ViewInput, id?: string): Promise<{ ok: true; view: SavedView } | { ok: false; error: ReasonCode }> {
+      const url = `${base}/v1/views/${encodeURIComponent(entity)}${id ? `/${encodeURIComponent(id)}` : ''}`;
+      const r = await fetch(url, { method: id ? 'PATCH' : 'POST', headers: headers(), body: JSON.stringify(body) });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, view: await r.json() };
+    },
+    async deleteView(entity: string, id: string): Promise<{ ok: boolean; error?: ReasonCode }> {
+      const r = await fetch(`${base}/v1/views/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: headers() });
+      return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
+    },
+    /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
+    async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[] }> {
+      if (!decide(t.cedar, roles, 'command', id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };
+      const [entity, name] = id.split('.');
+      const { id: rid, ...rest } = args;
+      const payload = body ?? rest;
+      const [method, url] =
+        name === 'create'
+          ? ['POST', `${base}/v1/records/${entity}`]
+          : name === 'update'
+            ? ['PATCH', `${base}/v1/records/${entity}/${encodeURIComponent(rid ?? '')}`]
+            : ['POST', `${base}/v1/records/${entity}/${encodeURIComponent(rid ?? '')}/${name}`];
+      const r = await fetch(opts.dryRun ? `${url}?dry_run=true` : url, { method, headers: headers(), body: JSON.stringify(payload) });
+      if (!r.ok) {
+        const errors = await problems(r);
+        const error = errors[0];
+        return { ok: false, error, errors, field: error.params.field ?? error.params.input };
+      }
+      const j = await r.json();
+      return { ok: true, record: rowOf(entity, opts.dryRun ? j.record : j) };
+    },
+  };
+}
+export type RecordsApi = ReturnType<typeof createRecordsApi>;

@@ -1,0 +1,25 @@
+{
+  "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density.",
+  "modifiers": {
+    "scheme": {
+      "light": {},
+      "dark": {
+        "color.surface.base": "#0c111d", "color.surface.raised": "#161b26", "color.surface.border": "#333741",
+        "color.text.default": "#f5f5f6", "color.text.muted": "#cecfd2",
+        "color.brand.soft": "#1f2a44", "color.link": "#8fb0ff", "color.focus.ring": "#8fb0ff",
+        "color.status.danger": "#fda29b", "color.status.warning": "#fec84b", "color.status.success": "#75e0a7", "color.status.info": "#84caff"
+      },
+      "high-contrast": { "color.text.muted": "#000000", "color.surface.border": "#000000", "color.surface.raised": "#ffffff" }
+    },
+    "density": {
+      "compact":     { "$scale": { "space": 0.75 }, "control.height.md": "32px" },
+      "comfortable": {},
+      "spacious":    { "$scale": { "space": 1.25 }, "control.height.md": "48px" }
+    }
+  },
+  "constraints": {
+    "min_target_px": { "pointer": 24, "touch": 44 },
+    "min_contrast": { "text": 4.5, "large_text": 3.0, "ui": 3.0 },
+    "min_font_px": { "pointer": 14, "touch": 16 }
+  }
+}

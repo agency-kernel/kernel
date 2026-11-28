@@ -1,0 +1,17 @@
+# Core page presets: named, versioned starting trees that tenants patch by node id (ADR 011).
+list-detail@1:
+  type: split
+  id: root
+  ratio: 7/5
+  at: { compact: { collapse: stack }, medium: { collapse: stack } }
+  labels: { primary: { t: split.list }, secondary: { t: split.detail } }
+  primary:
+    - { type: block, id: list, block: table@2, props: { columns: [display_name], collapse: cards } }
+  secondary:
+    - { type: block, id: detail, block: detail@1, props: { variant: sections, sections: [] } }
+record@1:
+  type: stack
+  id: root
+  children:
+    - { type: block, id: header, block: detail@1, props: { variant: header } }
+    - { type: stack, id: body, children: [] }

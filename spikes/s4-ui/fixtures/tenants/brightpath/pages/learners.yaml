@@ -1,0 +1,19 @@
+# Dense master-detail from the core preset, patched by node id.
+format: ui/1
+id: page.learners
+route: /learners
+title: { t: title.learners }
+preset: list-detail@1
+patch:
+  - set: { node: list, props.query: q.parties.learners, props.density: compact, props.title: { t: title.learners },
+           props.row_action: { route: page.learners, args: { id: row.id } },
+           props.card: { title: display_name, meta: [cohort, balance_hours] },
+           props.columns: [display_name, cohort, guardian, { field: balance_hours, format: hours }, { field: tags, at: { compact: { hidden: true } } }] }
+  - set: { node: detail, props.query: q.party.one, props.args: { id: params.id },
+           props.sections: [ { label: { t: sec.learner }, fields: [display_name, cohort, guardian] },
+                             { label: { t: sec.contact }, fields: [email, phone] },
+                             { label: { t: sec.balance }, fields: [{ field: balance_hours, format: hours }] } ] }
+  - add: { after: detail, node: { type: block, id: progress, block: table@2,
+           props: { query: q.reports.by_beneficiary, args: { party: params.id }, title: { t: title.progress },
+                    columns: [title, { field: signed_at, format: date }, summary], collapse: cards,
+                    card: { title: title, meta: [signed_at, summary] } } } }

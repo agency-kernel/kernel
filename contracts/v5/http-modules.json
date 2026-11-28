@@ -1,0 +1,257 @@
+{
+  "occurrences.create": {
+    "status": 201,
+    "body": {
+      "id": "string",
+      "site_id": "string",
+      "provider_id": "string",
+      "beneficiary_id": "string",
+      "substitute_id": "null",
+      "status": "string",
+      "title": "string",
+      "starts_at": "string",
+      "ends_at": "string",
+      "time_zone": "null",
+      "local_start": "null",
+      "series_id": "null",
+      "original_start": "null",
+      "overridden": "bool",
+      "closed_day_allowed": "bool",
+      "video_join_url": "null"
+    }
+  },
+  "occurrences.detail": {
+    "status": 200,
+    "body": {
+      "id": "string",
+      "site_id": "string",
+      "provider_id": "string",
+      "beneficiary_id": "string",
+      "substitute_id": "null",
+      "status": "string",
+      "title": "string",
+      "starts_at": "string",
+      "ends_at": "string",
+      "time_zone": "null",
+      "local_start": "null",
+      "series_id": "null",
+      "original_start": "null",
+      "overridden": "bool",
+      "closed_day_allowed": "bool",
+      "video_join_url": "null"
+    }
+  },
+  "occurrences.edit": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "string",
+          "site_id": "string",
+          "provider_id": "string",
+          "beneficiary_id": "string",
+          "substitute_id": "null",
+          "status": "string",
+          "title": "string",
+          "starts_at": "string",
+          "ends_at": "string",
+          "time_zone": "string",
+          "local_start": "string",
+          "series_id": "string",
+          "original_start": "string",
+          "overridden": "bool",
+          "closed_day_allowed": "bool",
+          "video_join_url": "null"
+        }
+      ]
+    }
+  },
+  "occurrences.list": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "string",
+          "site_id": "string",
+          "provider_id": "string",
+          "beneficiary_id": "string",
+          "substitute_id": "null",
+          "status": "string",
+          "title": "string",
+          "starts_at": "string",
+          "ends_at": "string",
+          "time_zone": "null|string",
+          "local_start": "null|string",
+          "series_id": "null|string",
+          "original_start": "null|string",
+          "overridden": "bool",
+          "closed_day_allowed": "bool",
+          "video_join_url": "null"
+        }
+      ]
+    }
+  },
+  "occurrences.report": {
+    "status": 200,
+    "body": {
+      "id": "string",
+      "occurrence_id": "string",
+      "author_id": "string",
+      "beneficiary_id": "string",
+      "status": "string",
+      "body": {},
+      "signed_at": "null"
+    }
+  },
+  "periods.create": {
+    "status": 201,
+    "body": {
+      "id": "string",
+      "org_unit_id": "string",
+      "kind": "string",
+      "name": "string",
+      "starts_on": "string",
+      "ends_on": "string",
+      "time_zone": "string",
+      "closed_days": [],
+      "status": "string"
+    }
+  },
+  "periods.list": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "string",
+          "org_unit_id": "string",
+          "kind": "string",
+          "name": "string",
+          "starts_on": "string",
+          "ends_on": "string",
+          "time_zone": "string",
+          "closed_days": [],
+          "status": "string"
+        }
+      ]
+    }
+  },
+  "reports.sign": {
+    "status": 200,
+    "body": {
+      "id": "string",
+      "occurrence_id": "string",
+      "author_id": "string",
+      "beneficiary_id": "string",
+      "status": "string",
+      "body": {},
+      "signed_at": "string"
+    }
+  },
+  "series.create": {
+    "status": 201,
+    "body": {
+      "series": {
+        "id": "string",
+        "site_id": "string",
+        "provider_id": "string",
+        "beneficiary_id": "string",
+        "period_id": "string",
+        "title": "string",
+        "status": "string",
+        "starts_at": "string",
+        "local_start": "string",
+        "time_zone": "string",
+        "rrule": "string",
+        "duration_minutes": "number",
+        "horizon_end": "string",
+        "split_from": "null",
+        "rules": [],
+        "rdates": [],
+        "closed_day_policy": "string",
+        "until_on": "null",
+        "roster": [],
+        "version": "number"
+      },
+      "occurrences": [
+        {
+          "id": "string",
+          "site_id": "string",
+          "provider_id": "string",
+          "beneficiary_id": "string",
+          "substitute_id": "null",
+          "status": "string",
+          "title": "string",
+          "starts_at": "string",
+          "ends_at": "string",
+          "time_zone": "string",
+          "local_start": "string",
+          "series_id": "string",
+          "original_start": "string",
+          "overridden": "bool",
+          "closed_day_allowed": "bool",
+          "video_join_url": "null"
+        }
+      ]
+    }
+  },
+  "series.detail": {
+    "status": 200,
+    "body": {
+      "id": "string",
+      "site_id": "string",
+      "provider_id": "string",
+      "beneficiary_id": "string",
+      "period_id": "string",
+      "title": "string",
+      "status": "string",
+      "starts_at": "string",
+      "local_start": "string",
+      "time_zone": "string",
+      "rrule": "string",
+      "duration_minutes": "number",
+      "horizon_end": "string",
+      "split_from": "null",
+      "rules": [],
+      "rdates": [],
+      "closed_day_policy": "string",
+      "until_on": "null",
+      "roster": [],
+      "version": "number"
+    }
+  },
+  "series.extend": {
+    "status": 200,
+    "body": {
+      "items": []
+    }
+  },
+  "series.list": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "string",
+          "site_id": "string",
+          "provider_id": "string",
+          "beneficiary_id": "string",
+          "period_id": "string",
+          "title": "string",
+          "status": "string",
+          "starts_at": "string",
+          "local_start": "string",
+          "time_zone": "string",
+          "rrule": "string",
+          "duration_minutes": "number",
+          "horizon_end": "string",
+          "split_from": "null",
+          "rules": [],
+          "rdates": [],
+          "closed_day_policy": "string",
+          "until_on": "null",
+          "roster": [],
+          "version": "number"
+        }
+      ]
+    }
+  }
+}

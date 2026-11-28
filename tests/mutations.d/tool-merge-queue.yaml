@@ -1,0 +1,100 @@
+# Mutation checks of area `tool-merge-queue` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Merge queue (tools/merge-queue/README.md): each wall of the queue, with the self-test case that guards it.
+  - id: mq-stale-approval
+    rule: S61
+    file: tools/merge-queue/queue.py
+    search: "    if head != approved:\n"
+    replace: "    if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a push after the approval makes it stale"
+
+  - id: mq-recheck-before-push
+    rule: S61
+    file: tools/merge-queue/queue.py
+    search: '        now = approval_state(a.tag)  # again'
+    replace: '        now = {**approval_state(a.tag), "status": "ready", "base": a.base}  # again'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a push during the checks makes it stale"
+
+  - id: mq-only-success-is-green
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: 'for c in required if results.get(c) != "success"]'
+    replace: 'for c in required if results.get(c) not in ("success", "skipped")]'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a skipped ci is not a pass"
+
+  - id: mq-red-check
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: '    red = [c for c in required if results.get(c) == "failure"]'
+    replace: '    red = []'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a red check is reported as red"
+
+  - id: mq-always-checks-required
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: '        missing = [c for c in always_checks() if c not in required]'
+    replace: '        missing = []'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  land refuses a run where leaks was not required"
+
+  - id: mq-path-check-required
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: '        if matches(push_paths(root / pc["workflow"]), files):'
+    replace: '        if False:'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a change under the path check's paths requires it"
+
+  - id: mq-tested-is-pushed
+    rule: C85
+    file: tools/merge-queue/queue.py
+    search: "    if a.expect and merge != a.expect:"
+    replace: "    if False:"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  build refuses a merge other than the expected one"
+
+  - id: mq-reproducible-merge
+    rule: C85
+    file: tools/merge-queue/queue.py
+    search: '        "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp,'
+    replace: '        "GIT_AUTHOR_NAME_UNUSED": stamp,'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  another runner rebuilds the very same merge commit"
+
+  - id: mq-merge-ignores-machine-config
+    rule: C85
+    file: tools/merge-queue/queue.py
+    search: 'ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}'
+    replace: 'ISOLATED = {}'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  another runner rebuilds the very same merge commit"
+
+  - id: mq-retry-moved-target
+    rule: S62
+    file: tools/merge-queue/queue.py
+    search: '    if outcome == "main-moved" and a.attempt >= attempts:'
+    replace: '    if outcome == "main-moved":'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the target moving once is retried and lands"
+
+  - id: mq-branch-name-charset
+    rule: S63
+    file: tools/merge-queue/queue.py
+    search: '        and re.fullmatch(r"[A-Za-z0-9._/-]+", branch) is not None'
+    replace: '        and True'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  tag 'approved/x;id/"
+
+  # Review round 1 of fix/s8-fingerprint-scope (F1, F2).
+  - id: queue-covers-every-workflow
+    rule: C128
+    file: tools/merge-queue/selftest.py
+    search: "        if wf not in checks and wf not in skipped:\n"
+    replace: "        if wf not in checks and wf not in skipped and False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a new triggered workflow outside the queue is reported"

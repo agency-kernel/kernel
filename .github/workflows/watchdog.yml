@@ -1,0 +1,41 @@
+# Flow watchdog (ADR 028 step 6, tools/watchdog/README.md): hourly and on demand, a plain script reads GitHub's REST
+# API with this run's GITHUB_TOKEN and keeps ONE `flow-watchdog` issue up to date: old, stacked or far-behind pull
+# requests, too many in flight, approvals stuck in the queue, and commits that reached main without the queue.
+# Thresholds: tools/watchdog/config.toml. Never on push or pull request (the merge queue selftest checks this).
+name: watchdog
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+# Read-only except the one issue. pull-requests: read is needed to list them (and the pull requests of a commit).
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+# One run at a time, never cancelled: two runs editing the one issue at once could each open it.
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+
+jobs:
+  # Self-hosted runner only, never hosted: hourly on hosted runners would use about 720 of the 2,000 free Actions
+  # minutes a month. With AP_RUNS_ON unset the job is skipped (tools/ci/selftest.py "routing", SELF_HOSTED_ONLY).
+  watch:
+    if: ${{ vars.AP_RUNS_ON }}
+    runs-on: ${{ fromJSON(vars.AP_RUNS_ON) }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools/watchdog
+            tools/merge-queue/config.toml
+          sparse-checkout-cone-mode: false
+      - name: watchdog (one issue, labelled flow-watchdog)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WATCHDOG_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 tools/watchdog/watchdog.py

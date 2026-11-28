@@ -1,0 +1,987 @@
+<title>Manifest Platform</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (max 1040px), diagrams full column width, before/after always shown as paired rows */
+:root{
+  --bg:#F4F6F8; --surface:#FFFFFF; --ink:#151821; --muted:#5A6170; --line:#D3D8E1; --code:#ECEFF3;
+  --accent:#1D6B58; --accent-soft:#DCEEE7; --before:#A8442A; --before-soft:#F5E2DB; --plugin:#5C45C9; --plugin-soft:#E8E3FA;
+  --f-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1116; --surface:#161A21; --ink:#E6E9EF; --muted:#9BA2B0; --line:#2A303B; --code:#12161C;
+  --accent:#56C6A4; --accent-soft:#14302A; --before:#E5826A; --before-soft:#36211B; --plugin:#A693FF; --plugin-soft:#251F40; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E1116; --surface:#161A21; --ink:#E6E9EF; --muted:#9BA2B0; --line:#2A303B; --code:#12161C;
+  --accent:#56C6A4; --accent-soft:#14302A; --before:#E5826A; --before-soft:#36211B; --plugin:#A693FF; --plugin-soft:#251F40; color-scheme:dark}
+
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.6}
+.wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 4rem}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(2.2rem,5vw,3.6rem);font-weight:700;letter-spacing:-.02em}
+h2{font-size:clamp(1.5rem,3vw,2.1rem);font-weight:700;letter-spacing:-.01em}
+h3{font-size:1.15rem;font-weight:700}
+p{margin:0;max-width:68ch}
+.eyebrow{font-family:var(--f-mono);font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.muted{color:var(--muted)}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header.hero{padding-block:3.5rem 2.5rem;display:grid;gap:1.25rem;border-bottom:1px solid var(--line)}
+.hero .lede{font-size:1.2rem;color:var(--muted);max-width:60ch}
+.hero .lede strong{color:var(--ink);font-weight:600}
+.targets{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-top:.75rem}
+.target{display:grid;gap:.15rem;padding-top:.75rem;border-top:2px solid var(--accent)}
+.target b{font-family:var(--f-display);font-size:1.6rem;font-variant-numeric:tabular-nums}
+.target span{font-size:.9rem;color:var(--muted)}
+.note{font-size:.82rem;color:var(--muted)}
+
+nav.toc{display:flex;flex-wrap:wrap;gap:.4rem 1.1rem;padding-block:1rem;border-bottom:1px solid var(--line);font-size:.9rem}
+nav.toc a{color:var(--muted);text-decoration:none}
+nav.toc a:hover{color:var(--accent)}
+
+section{padding-block:3rem 0;display:grid;gap:1.25rem}
+section > header{display:grid;gap:.5rem}
+
+figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem;display:grid;gap:.75rem}
+.scroll{overflow-x:auto}
+figure svg{display:block;width:100%;min-width:720px;height:auto;color:var(--ink);font-family:var(--f-body)}
+figcaption{font-size:.88rem;color:var(--muted);max-width:80ch}
+
+/* SVG roles */
+.bx{fill:var(--surface);stroke:var(--line);stroke-width:1.2}
+.bx-k{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.2}
+.bx-kc{fill:none;stroke:var(--accent);stroke-width:1.5}
+.bx-p{fill:var(--plugin-soft);stroke:var(--plugin);stroke-width:1.2;stroke-dasharray:5 4}
+.bx-b{fill:var(--before-soft);stroke:var(--before);stroke-width:1.2}
+.bx-a{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.2}
+.t{fill:currentColor;font-size:13px;font-weight:600}
+.s{fill:var(--muted);font-size:11.5px}
+.lbl{fill:var(--accent);font-family:var(--f-mono);font-size:11px;letter-spacing:.08em}
+.lblp{fill:var(--plugin);font-family:var(--f-mono);font-size:11px;letter-spacing:.08em}
+.lblb{fill:var(--before);font-family:var(--f-mono);font-size:11px;letter-spacing:.08em}
+.ar{stroke:var(--muted);stroke-width:1.3;fill:none}
+.arp{stroke:var(--plugin);stroke-width:1.3;fill:none;stroke-dasharray:4 3}
+.arb{stroke:var(--before);stroke-width:1.3;fill:none}
+.ah{fill:var(--muted)} .ahp{fill:var(--plugin)} .ahb{fill:var(--before)}
+.edge{fill:var(--muted);font-size:11px;font-family:var(--f-mono)}
+.sum-b{fill:var(--before);font-size:13px;font-weight:600}
+.sum-a{fill:var(--accent);font-size:13px;font-weight:600}
+
+/* before / after rows */
+.ba{display:grid;gap:.75rem}
+.ba-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.ba-row > div{padding:1rem 1.1rem;display:grid;gap:.35rem;align-content:start;min-width:0}
+.ba-row .q{grid-column:1/-1;padding-bottom:0;font-family:var(--f-display);font-weight:700;font-size:1.05rem}
+.ba-row .b{border-top:3px solid var(--before)}
+.ba-row .a{border-top:3px solid var(--accent);border-left:1px solid var(--line)}
+.tag{font-family:var(--f-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase}
+.b .tag{color:var(--before)} .a .tag{color:var(--accent)}
+.time{font-family:var(--f-mono);font-size:.85rem;font-variant-numeric:tabular-nums}
+.b .time{color:var(--before)} .a .time{color:var(--accent)}
+.ba-row p{font-size:.94rem}
+@media (max-width:640px){.ba-row{grid-template-columns:minmax(0,1fr)}.ba-row .a{border-left:0}}
+
+/* code */
+code{font-family:var(--f-mono);font-size:.85em;background:var(--code);padding:.05em .3em;border-radius:4px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:1rem}
+.codecard{display:grid;gap:.5rem;min-width:0}
+.codecard .cap{font-size:.88rem;color:var(--muted)}
+pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:1rem;overflow-x:auto;font-family:var(--f-mono);font-size:.82rem;line-height:1.55;color:var(--ink)}
+pre .c{color:var(--muted)} pre .k{color:var(--accent)} pre .n{color:var(--plugin)} pre .h{background:var(--accent-soft);display:inline-block;width:100%}
+
+/* lists & grids */
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1rem}
+.cell{display:grid;gap:.4rem;align-content:start;padding:1rem 1.1rem;border:1px solid var(--line);border-radius:10px;background:var(--surface);min-width:0}
+.cell p{font-size:.93rem;color:var(--muted)}
+.cell .tag{color:var(--accent)}
+.cell.p .tag{color:var(--plugin)}
+
+table{border-collapse:collapse;width:100%;min-width:680px;font-size:.92rem}
+th,td{text-align:left;vertical-align:top;padding:.65rem .75rem;border-bottom:1px solid var(--line)}
+th{font-family:var(--f-mono);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td:first-child{font-weight:600;white-space:nowrap}
+table.rules{min-width:860px}
+table.rules td:first-child{white-space:normal;width:22%}
+.pill{display:inline-block;font-family:var(--f-mono);font-size:.72rem;padding:.1rem .5rem;border-radius:99px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;margin:0 .25rem .25rem 0}
+.tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+
+ol.phases{list-style:none;margin:0;padding:0;display:grid;gap:0;border-left:2px solid var(--line)}
+ol.phases li{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:1rem;padding:.9rem 0 .9rem 1.1rem;position:relative}
+ol.phases li::before{content:"";position:absolute;left:-7px;top:1.25rem;width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--accent)}
+ol.phases .wk{font-family:var(--f-mono);font-size:.82rem;color:var(--accent);padding-top:.15rem}
+ol.phases h3{margin-bottom:.25rem}
+ol.phases p{font-size:.94rem;color:var(--muted)}
+@media (max-width:560px){ol.phases li{grid-template-columns:minmax(0,1fr);gap:.2rem}}
+
+ul.plain{margin:0;padding-left:1.1rem;display:grid;gap:.45rem;max-width:72ch}
+.pitch{background:var(--accent-soft);border:1px solid var(--accent);border-radius:12px;padding:1.5rem;display:grid;gap:1rem}
+.pitch h2{color:var(--ink)}
+footer{margin-top:3rem;padding-top:1.25rem;border-top:1px solid var(--line);font-size:.85rem;color:var(--muted)}
+@media (prefers-reduced-motion:no-preference){nav.toc a{transition:color .15s}}
+</style>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Platform proposal · multi-agency SaaS</div>
+  <h1>Change the product by changing data, not by redeploying code.</h1>
+  <p class="lede">Manifest is a platform for service agencies (tutoring, care, training, field services). A Rust core stays the same for every agency. Each agency's fields, screens, workflows and <strong>permission rules are versioned data</strong> that the core reads at runtime. Adding an agency, a form field or an access rule becomes a reviewed config change, not a new release.</p>
+  <div class="targets">
+    <div class="target"><b>&lt; 1 hour</b><span>new field on web + mobile, no app-store release</span></div>
+    <div class="target"><b>Minutes</b><span>change who can see or edit something, tested before it goes live</span></div>
+    <div class="target"><b>&lt; 1 day</b><span>new agency live from a tenant template</span></div>
+  </div>
+  <p class="note">These are design targets for the platform, not measured results.</p>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <a href="#architecture">Architecture</a>
+  <a href="#manifest">The manifest</a>
+  <a href="#before-after">Before and after</a>
+  <a href="#security">Access rules</a>
+  <a href="#data-path">Data path</a>
+  <a href="#topology">Topology</a>
+  <a href="#modules">Modules and plugins</a>
+  <a href="#integrations">Integrations</a>
+  <a href="#automations">Automations</a>
+  <a href="#roles">Dynamic roles</a>
+  <a href="#data">Data playground</a>
+  <a href="#stack">Stack choices</a>
+  <a href="#delivery">Delivery plan</a>
+  <a href="#guardrails">Guardrails</a>
+  <a href="#gaps">Gaps</a>
+  <a href="#pitch">Why it sells</a>
+</nav>
+
+<section id="architecture">
+  <header>
+    <div class="eyebrow">Architecture</div>
+    <h2>A fixed kernel, switchable modules, sandboxed plugins</h2>
+    <p class="muted">Everything an agency can change lives above the kernel or in its data. The kernel itself is the same binary for every agency, so one fix reaches all of them.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 530" role="img" aria-label="Layered architecture: web, mobile, studio and partner clients call a Rust API gateway; requests pass through a shared kernel of tenancy, identity, policy, manifest engine, capabilities and event outbox; business modules, agency WASM plugins and provider adapters such as LiveKit sit on the kernel; data lives in PostgreSQL with row-level security, streams through NATS, and is copied to DuckDB for analytics.">
+      <defs>
+        <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+        <marker id="mp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahp"/></marker>
+      </defs>
+      <!-- clients -->
+      <rect class="bx" x="30" y="16" width="204" height="52" rx="7"/><text class="t" x="132" y="38" text-anchor="middle">Web app</text><text class="s" x="132" y="56" text-anchor="middle">React + TanStack</text>
+      <rect class="bx" x="262" y="16" width="204" height="52" rx="7"/><text class="t" x="364" y="38" text-anchor="middle">Mobile app</text><text class="s" x="364" y="56" text-anchor="middle">Expo, renders the same schemas</text>
+      <rect class="bx" x="494" y="16" width="204" height="52" rx="7"/><text class="t" x="596" y="38" text-anchor="middle">Studio</text><text class="s" x="596" y="56" text-anchor="middle">agency admins edit config</text>
+      <rect class="bx" x="726" y="16" width="204" height="52" rx="7"/><text class="t" x="828" y="38" text-anchor="middle">Partners</text><text class="s" x="828" y="56" text-anchor="middle">public API, webhooks</text>
+      <line class="ar" x1="132" y1="68" x2="132" y2="108" marker-end="url(#m)"/>
+      <line class="ar" x1="364" y1="68" x2="364" y2="108" marker-end="url(#m)"/>
+      <line class="ar" x1="596" y1="68" x2="596" y2="108" marker-end="url(#m)"/>
+      <line class="ar" x1="828" y1="68" x2="828" y2="108" marker-end="url(#m)"/>
+      <text class="edge" x="480" y="93" text-anchor="middle">typed API + UI schemas</text>
+      <!-- gateway -->
+      <rect class="bx" x="30" y="110" width="900" height="44" rx="7"/>
+      <text class="t" x="480" y="137" text-anchor="middle">API gateway (Rust · Axum): finds the tenant · checks the token · rate-limits</text>
+      <line class="ar" x1="480" y1="154" x2="480" y2="178" marker-end="url(#m)"/>
+      <!-- kernel -->
+      <rect class="bx-kc" x="30" y="180" width="900" height="110" rx="9"/>
+      <text class="lbl" x="46" y="200">KERNEL · IDENTICAL FOR EVERY AGENCY</text>
+      <rect class="bx-k" x="46" y="212" width="134" height="64" rx="6"/><text class="t" x="113" y="240" text-anchor="middle">Tenancy</text><text class="s" x="113" y="258" text-anchor="middle">isolation, branding</text>
+      <rect class="bx-k" x="192" y="212" width="134" height="64" rx="6"/><text class="t" x="259" y="240" text-anchor="middle">Identity</text><text class="s" x="259" y="258" text-anchor="middle">Zitadel · SSO · MFA</text>
+      <rect class="bx-k" x="338" y="212" width="134" height="64" rx="6"/><text class="t" x="405" y="240" text-anchor="middle">Policy</text><text class="s" x="405" y="258" text-anchor="middle">Cedar, per tenant</text>
+      <rect class="bx-k" x="484" y="212" width="134" height="64" rx="6"/><text class="t" x="551" y="240" text-anchor="middle">Manifest engine</text><text class="s" x="551" y="258" text-anchor="middle">entities · forms</text>
+      <rect class="bx-k" x="630" y="212" width="134" height="64" rx="6"/><text class="t" x="697" y="240" text-anchor="middle">Capabilities</text><text class="s" x="697" y="258" text-anchor="middle">ports + adapters</text>
+      <rect class="bx-k" x="776" y="212" width="134" height="64" rx="6"/><text class="t" x="843" y="240" text-anchor="middle">Event outbox</text><text class="s" x="843" y="258" text-anchor="middle">change = event</text>
+      <!-- kernel to modules / plugins -->
+      <line class="ar" x1="320" y1="290" x2="320" y2="314" marker-end="url(#m)"/>
+      <line class="arp" x1="700" y1="314" x2="700" y2="292" marker-end="url(#mp)"/>
+      <text class="edge" x="710" y="307">hooks + ports</text>
+      <!-- modules -->
+      <rect class="bx" x="30" y="316" width="580" height="86" rx="8"/>
+      <text class="lbl" x="46" y="338">BUSINESS MODULES · RUST CRATES, ON/OFF PER TENANT</text>
+      <rect class="bx" x="46" y="352" width="100" height="32" rx="16"/><text class="s" x="96" y="372" text-anchor="middle">Sessions</text>
+      <rect class="bx" x="156" y="352" width="100" height="32" rx="16"/><text class="s" x="206" y="372" text-anchor="middle">Scheduling</text>
+      <rect class="bx" x="266" y="352" width="100" height="32" rx="16"/><text class="s" x="316" y="372" text-anchor="middle">Messaging</text>
+      <rect class="bx" x="376" y="352" width="100" height="32" rx="16"/><text class="s" x="426" y="372" text-anchor="middle">Billing</text>
+      <rect class="bx" x="486" y="352" width="100" height="32" rx="16"/><text class="s" x="536" y="372" text-anchor="middle">Reporting</text>
+      <rect class="bx-p" x="630" y="316" width="300" height="86" rx="8"/>
+      <text class="lblp" x="646" y="338">PLUGINS + PROVIDER ADAPTERS</text>
+      <rect class="bx" x="646" y="352" width="130" height="32" rx="16"/><text class="s" x="711" y="372" text-anchor="middle">LiveKit video</text>
+      <rect class="bx" x="786" y="352" width="130" height="32" rx="16"/><text class="s" x="851" y="372" text-anchor="middle">Custom pricing</text>
+      <!-- modules to data -->
+      <line class="ar" x1="160" y1="402" x2="160" y2="442" marker-end="url(#m)"/>
+      <text class="edge" x="170" y="427">reads/writes, scoped to the tenant</text>
+      <!-- data -->
+      <rect class="bx" x="30" y="444" width="260" height="64" rx="7"/><text class="t" x="160" y="471" text-anchor="middle">PostgreSQL</text><text class="s" x="160" y="490" text-anchor="middle">one DB · RLS · JSONB · pgvector</text>
+      <rect class="bx" x="350" y="444" width="260" height="64" rx="7"/><text class="t" x="480" y="471" text-anchor="middle">NATS JetStream</text><text class="s" x="480" y="490" text-anchor="middle">event stream to subscribers</text>
+      <rect class="bx" x="670" y="444" width="260" height="64" rx="7"/><text class="t" x="800" y="471" text-anchor="middle">DuckDB + Restate</text><text class="s" x="800" y="490" text-anchor="middle">analytics copy · durable workflows</text>
+      <line class="ar" x1="290" y1="476" x2="348" y2="476" marker-end="url(#m)"/><text class="edge" x="319" y="466" text-anchor="middle">outbox</text>
+      <line class="ar" x1="610" y1="476" x2="668" y2="476" marker-end="url(#m)"/><text class="edge" x="639" y="466" text-anchor="middle">stream</text>
+    </svg>
+    </div>
+    <figcaption>The kernel (green) is the only part that needs Rust engineers to change. Modules are switched on per agency. Agency-specific logic runs as WASM plugins called through kernel hooks, so it can never reach another agency's data.</figcaption>
+  </figure>
+</section>
+
+<section id="manifest">
+  <header>
+    <div class="eyebrow">The manifest</div>
+    <h2>Two small files describe what an agency gets</h2>
+    <p class="muted">A manifest declares entities, fields, forms and workflow states. A policy file declares who may do what. Both are versioned like code. The engine turns the manifest into tables, API endpoints, TypeScript types and UI schemas.</p>
+  </header>
+  <div class="pair">
+    <div class="codecard">
+      <pre><span class="c"># tenants/agency-b/sessions.manifest.yaml</span>
+<span class="k">entity</span>: session
+<span class="k">fields</span>:
+  - { <span class="k">name</span>: mode,     <span class="k">type</span>: enum, <span class="k">values</span>: [remote, onsite] }
+  - { <span class="k">name</span>: duration, <span class="k">type</span>: minutes, <span class="k">min</span>: 15, <span class="k">max</span>: 180 }
+<span class="h">  - { <span class="k">name</span>: parent_feedback, <span class="k">type</span>: text,       <span class="c"># new</span></span>
+<span class="h">      <span class="k">visible_to</span>: [parent, coordinator] }</span>
+<span class="k">form</span>:
+  <span class="k">layout</span>: [mode, duration, parent_feedback]
+<span class="k">workflow</span>:
+  <span class="k">states</span>: [planned, done, cancelled]
+  <span class="k">transitions</span>:
+    - { <span class="k">from</span>: planned, <span class="k">to</span>: done, <span class="k">by</span>: tutor,
+        <span class="k">emits</span>: session.completed,
+        <span class="k">hook</span>: <span class="n">plugin:custom-pricing</span> }</pre>
+      <p class="cap">Adding the highlighted field produces an additive migration, a new API field, a new TypeScript type and a new form input on web and mobile. No hand-written code.</p>
+    </div>
+    <div class="codecard">
+      <pre><span class="c">// tenants/agency-b/sessions.cedar</span>
+<span class="k">permit</span> (
+  principal <span class="k">in</span> Role::"coordinator",
+  action <span class="k">in</span> [Action::"session.read",
+             Action::"session.update"],
+  resource
+) <span class="k">when</span> {
+  resource.tenant == principal.tenant &amp;&amp;
+  resource.site <span class="k">in</span> principal.sites
+};
+
+<span class="k">forbid</span> (principal, action == Action::"session.delete", resource)
+  <span class="k">unless</span> { principal <span class="k">in</span> Role::"admin" };</pre>
+      <p class="cap">Access rules are Cedar policies: readable, testable, and checked by an analyzer before they go live. The UI asks the same engine which buttons to show, so screen and API can't disagree.</p>
+    </div>
+  </div>
+</section>
+
+<section id="before-after">
+  <header>
+    <div class="eyebrow">Before and after</div>
+    <h2>How a change travels</h2>
+    <p class="muted">In a hard-coded app, one new field touches three codebases and ships three times. In Manifest it is one reviewed config change, and every client picks it up.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 290" role="img" aria-label="Before: a new field goes through ticket, backend, web, mobile, three reviews, three deploys and store review, typically 3 to 10 working days. After: edit in Studio, validate, preview tenant, publish a version, live everywhere, target under one hour.">
+      <defs>
+        <marker id="mb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ahb"/></marker>
+        <marker id="ma" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+      </defs>
+      <text class="lblb" x="20" y="30">BEFORE · HARD-CODED APP</text>
+      <rect class="bx-b" x="20"  y="44" width="118" height="56" rx="6"/><text class="t" x="79"  y="67" text-anchor="middle">Ticket</text><text class="s" x="79"  y="85" text-anchor="middle">spec in prose</text>
+      <rect class="bx-b" x="154" y="44" width="118" height="56" rx="6"/><text class="t" x="213" y="67" text-anchor="middle">Backend</text><text class="s" x="213" y="85" text-anchor="middle">migration + DTO</text>
+      <rect class="bx-b" x="288" y="44" width="118" height="56" rx="6"/><text class="t" x="347" y="67" text-anchor="middle">Web</text><text class="s" x="347" y="85" text-anchor="middle">form + guard</text>
+      <rect class="bx-b" x="422" y="44" width="118" height="56" rx="6"/><text class="t" x="481" y="67" text-anchor="middle">Mobile</text><text class="s" x="481" y="85" text-anchor="middle">screen + guard</text>
+      <rect class="bx-b" x="556" y="44" width="118" height="56" rx="6"/><text class="t" x="615" y="67" text-anchor="middle">3 reviews</text><text class="s" x="615" y="85" text-anchor="middle">3 pull requests</text>
+      <rect class="bx-b" x="690" y="44" width="118" height="56" rx="6"/><text class="t" x="749" y="67" text-anchor="middle">3 deploys</text><text class="s" x="749" y="85" text-anchor="middle">dev → prod each</text>
+      <rect class="bx-b" x="824" y="44" width="118" height="56" rx="6"/><text class="t" x="883" y="67" text-anchor="middle">Store review</text><text class="s" x="883" y="85" text-anchor="middle">1–3 days</text>
+      <line class="arb" x1="138" y1="72" x2="152" y2="72" marker-end="url(#mb)"/>
+      <line class="arb" x1="272" y1="72" x2="286" y2="72" marker-end="url(#mb)"/>
+      <line class="arb" x1="406" y1="72" x2="420" y2="72" marker-end="url(#mb)"/>
+      <line class="arb" x1="540" y1="72" x2="554" y2="72" marker-end="url(#mb)"/>
+      <line class="arb" x1="674" y1="72" x2="688" y2="72" marker-end="url(#mb)"/>
+      <line class="arb" x1="808" y1="72" x2="822" y2="72" marker-end="url(#mb)"/>
+      <text class="sum-b" x="20" y="126">Typical: 3–10 working days for one new field. A missed guard in one client is a bug.</text>
+
+      <text class="lbl" x="20" y="172">AFTER · MANIFEST PLATFORM</text>
+      <rect class="bx-a" x="20"  y="186" width="168" height="56" rx="6"/><text class="t" x="104" y="209" text-anchor="middle">Edit in Studio</text><text class="s" x="104" y="227" text-anchor="middle">manifest + policy</text>
+      <rect class="bx-a" x="210" y="186" width="168" height="56" rx="6"/><text class="t" x="294" y="209" text-anchor="middle">Validate</text><text class="s" x="294" y="227" text-anchor="middle">schema + policy tests</text>
+      <rect class="bx-a" x="400" y="186" width="168" height="56" rx="6"/><text class="t" x="484" y="209" text-anchor="middle">Preview tenant</text><text class="s" x="484" y="227" text-anchor="middle">click through it</text>
+      <rect class="bx-a" x="590" y="186" width="168" height="56" rx="6"/><text class="t" x="674" y="209" text-anchor="middle">Publish v43</text><text class="s" x="674" y="227" text-anchor="middle">versioned, one-click rollback</text>
+      <rect class="bx-a" x="780" y="186" width="168" height="56" rx="6"/><text class="t" x="864" y="209" text-anchor="middle">Live everywhere</text><text class="s" x="864" y="227" text-anchor="middle">web + mobile + API</text>
+      <line class="ar" x1="188" y1="214" x2="208" y2="214" marker-end="url(#ma)"/>
+      <line class="ar" x1="378" y1="214" x2="398" y2="214" marker-end="url(#ma)"/>
+      <line class="ar" x1="568" y1="214" x2="588" y2="214" marker-end="url(#ma)"/>
+      <line class="ar" x1="758" y1="214" x2="778" y2="214" marker-end="url(#ma)"/>
+      <text class="sum-a" x="20" y="270">Target: under 1 hour. No code deploy, no store release: the apps render the new schema.</text>
+    </svg>
+    </div>
+    <figcaption>The mobile app ships a renderer, not hard-coded screens. That is why a form change skips the app store: the app downloads the new schema on its next sync.</figcaption>
+  </figure>
+
+  <div class="ba">
+    <div class="ba-row"><div class="q">Add a field to a form</div>
+      <div class="b"><span class="tag">Before</span><p>Database migration, API model, web form, mobile screen, three pull requests, three deploys, store release.</p><span class="time">3–10 days</span></div>
+      <div class="a"><span class="tag">After</span><p>One line in the manifest. The engine generates an additive migration, the API field, the types and the form input everywhere.</p><span class="time">&lt; 1 hour</span></div>
+    </div>
+    <div class="ba-row"><div class="q">Change who can see or edit something</div>
+      <div class="b"><span class="tag">Before</span><p>If-checks spread across controllers, web guards and mobile guards. Easy to miss one, which becomes a data leak.</p><span class="time">1–3 days, risky</span></div>
+      <div class="a"><span class="tag">After</span><p>Edit one Cedar policy. Policy tests and the analyzer run, then it applies to API and UI at once. Row-level security still blocks other tenants' rows.</p><span class="time">Minutes, tested</span></div>
+    </div>
+    <div class="ba-row"><div class="q">Onboard a new agency</div>
+      <div class="b"><span class="tag">Before</span><p>A branch or a copy of the app, environment-specific code, a separate deployment to run and patch.</p><span class="time">Weeks</span></div>
+      <div class="a"><span class="tag">After</span><p>Clone a tenant template, set branding, roles and modules, import users. Same binary, same database cluster.</p><span class="time">&lt; 1 day</span></div>
+    </div>
+    <div class="ba-row"><div class="q">A rule only one agency wants</div>
+      <div class="b"><span class="tag">Before</span><p><code>if (tenant == "B")</code> in core code. Every agency carries every other agency's exceptions.</p><span class="time">Debt that grows</span></div>
+      <div class="a"><span class="tag">After</span><p>A WASM plugin bound to a hook such as <code>session.before_complete</code>. Isolated, versioned, removable, and invisible to other agencies.</p><span class="time">Hours, contained</span></div>
+    </div>
+    <div class="ba-row"><div class="q">Add or change a notification</div>
+      <div class="b"><span class="tag">Before</span><p>A developer hard-codes the trigger, the timer and the email template in the backend, then deploys. Each new channel is more code.</p><span class="time">Days per message</span></div>
+      <div class="a"><span class="tag">After</span><p>Build it in Studio: When, Wait, Unless, Do. Simulate it on last month's events, preview the templates, publish.</p><span class="time">Minutes, simulated</span></div>
+    </div>
+    <div class="ba-row"><div class="q">Create a role or change what it can see</div>
+      <div class="b"><span class="tag">Before</span><p>Role names in an enum, checks in controllers, guards and menus in each client. A new role touches every layer.</p><span class="time">Days, risky</span></div>
+      <div class="a"><span class="tag">After</span><p>Define the role in Studio from the action catalogue, set its scopes and field rules, check it with "view as" and the impact diff.</p><span class="time">Minutes, no deploy</span></div>
+    </div>
+    <div class="ba-row"><div class="q">A new report or KPI</div>
+      <div class="b"><span class="tag">Before</span><p>A developer writes SQL against production and builds a dashboard.</p><span class="time">Days, in the dev queue</span></div>
+      <div class="a"><span class="tag">After</span><p>The agency asks in plain language in the data playground, or saves a query on its analytics copy.</p><span class="time">Minutes, self-serve</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="security">
+  <header>
+    <div class="eyebrow">Access rules and security</div>
+    <h2>Two independent walls, and every decision is logged</h2>
+    <p class="muted">Flexible permissions are only sellable if they are also safe. Each request passes a policy decision first and the database's own row filter second. A bug in one wall is still stopped by the other.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 240" role="img" aria-label="Request path: request with token carrying tenant, user and roles goes to a Cedar decision using the tenant's policy set; on allow the query runs as that tenant and PostgreSQL row-level security filters rows; on deny the API returns 403 with the rule reason; both outcomes write an audit event.">
+      <defs>
+        <marker id="ms" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+        <marker id="msb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ahb"/></marker>
+      </defs>
+      <rect class="bx" x="20" y="40" width="140" height="60" rx="6"/><text class="t" x="90" y="65" text-anchor="middle">Request</text><text class="s" x="90" y="84" text-anchor="middle">PATCH /sessions/81</text>
+      <rect class="bx" x="190" y="40" width="150" height="60" rx="6"/><text class="t" x="265" y="65" text-anchor="middle">Token</text><text class="s" x="265" y="84" text-anchor="middle">tenant · user · roles</text>
+      <rect class="bx-a" x="370" y="40" width="170" height="60" rx="6"/><text class="t" x="455" y="65" text-anchor="middle">Wall 1 · Cedar</text><text class="s" x="455" y="84" text-anchor="middle">tenant policy set v42</text>
+      <rect class="bx" x="580" y="40" width="160" height="60" rx="6"/><text class="t" x="660" y="65" text-anchor="middle">Query as tenant</text><text class="s" x="660" y="84" text-anchor="middle">SET app.tenant_id</text>
+      <rect class="bx-a" x="770" y="40" width="170" height="60" rx="6"/><text class="t" x="855" y="65" text-anchor="middle">Wall 2 · Postgres RLS</text><text class="s" x="855" y="84" text-anchor="middle">rows of this tenant only</text>
+      <line class="ar" x1="160" y1="70" x2="188" y2="70" marker-end="url(#ms)"/>
+      <line class="ar" x1="340" y1="70" x2="368" y2="70" marker-end="url(#ms)"/>
+      <line class="ar" x1="540" y1="70" x2="578" y2="70" marker-end="url(#ms)"/><text class="edge" x="559" y="60" text-anchor="middle">allow</text>
+      <line class="ar" x1="740" y1="70" x2="768" y2="70" marker-end="url(#ms)"/>
+      <line class="arb" x1="455" y1="100" x2="455" y2="150" marker-end="url(#msb)"/><text class="edge" x="465" y="130">deny</text>
+      <rect class="bx-b" x="370" y="152" width="170" height="60" rx="6"/><text class="t" x="455" y="177" text-anchor="middle">403 + reason</text><text class="s" x="455" y="196" text-anchor="middle">rule id shown to admin</text>
+      <rect class="bx" x="640" y="152" width="300" height="60" rx="6"/><text class="t" x="790" y="177" text-anchor="middle">Audit event</text><text class="s" x="790" y="196" text-anchor="middle">who · what · rule id · result · policy version</text>
+      <line class="ar" x1="540" y1="182" x2="638" y2="182" marker-end="url(#ms)"/><text class="edge" x="589" y="172" text-anchor="middle">logged</text>
+      <line class="ar" x1="855" y1="100" x2="855" y2="150" marker-end="url(#ms)"/><text class="edge" x="865" y="130">logged</text>
+    </svg>
+    </div>
+    <figcaption>Changing a rule changes only the policy set version. The code path stays the same, so a new rule can't skip a check.</figcaption>
+  </figure>
+  <div class="grid3">
+    <div class="cell"><span class="tag">Before it goes live</span><h3>Rules are tested like code</h3><p>Each policy change runs example-based tests ("a coordinator from site A can't edit a site B session") and the Cedar analyzer, which can prove that no rule grants access across tenants.</p></div>
+    <div class="cell"><span class="tag">One source of truth</span><h3>The UI asks the same engine</h3><p>The front end gets "can edit / can delete" flags from the same policy decision, so a hidden button and a blocked API call always agree.</p></div>
+    <div class="cell"><span class="tag">After the fact</span><h3>Every decision is explainable</h3><p>Audit events carry the rule id and policy version. An admin can see exactly why a user was allowed or refused, and the whole history replays from the event log.</p></div>
+  </div>
+</section>
+
+<section id="data-path">
+  <header>
+    <div class="eyebrow">Data path · fixed after spike S1</div>
+    <h2>One door to the database, and a tenant context that fails closed</h2>
+    <p class="muted">Spike S1 ran 1,000 agencies (20 M occurrences, 60 M participations) behind a transaction-mode pooler. It found two design bugs that would have reached production. Both are now fixed by construction: modules never open a database connection themselves, they go through one kernel door that does the same three things every time.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 250" role="img" aria-label="Request path to data: request with token, then Cedar decision, then the kernel tenant transaction which opens a transaction with a transaction-local tenant and stamp, adds an explicit tenant predicate to every query and picks the pool from the tenant's placement, then PgBouncer in transaction mode, then PostgreSQL row-level security with a fail-closed policy.">
+      <defs>
+        <marker id="dp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+      </defs>
+      <rect class="bx" x="16" y="88" width="132" height="60" rx="6"/><text class="t" x="82" y="113" text-anchor="middle">Request</text><text class="s" x="82" y="132" text-anchor="middle">token: agency, user</text>
+      <rect class="bx-a" x="176" y="88" width="150" height="60" rx="6"/><text class="t" x="251" y="113" text-anchor="middle">Wall 1 · Cedar</text><text class="s" x="251" y="132" text-anchor="middle">allow, deny, list filter</text>
+      <rect class="bx-kc" x="356" y="28" width="262" height="184" rx="8"/>
+      <text class="lbl" x="370" y="22">KERNEL · TENANT TRANSACTION</text>
+      <rect class="bx-k" x="372" y="42" width="230" height="46" rx="5"/><text class="t" x="386" y="61">1  Open transaction</text><text class="s" x="386" y="78">SET LOCAL tenant + this txn's stamp</text>
+      <rect class="bx-k" x="372" y="97" width="230" height="46" rx="5"/><text class="t" x="386" y="116">2  Query builder</text><text class="s" x="386" y="133">always adds tenant_id = $t</text>
+      <rect class="bx-k" x="372" y="152" width="230" height="46" rx="5"/><text class="t" x="386" y="171">3  Placement router</text><text class="s" x="386" y="188">shared, own schema or own DB</text>
+      <rect class="bx" x="648" y="88" width="132" height="60" rx="6"/><text class="t" x="714" y="113" text-anchor="middle">PgBouncer</text><text class="s" x="714" y="132" text-anchor="middle">transaction mode</text>
+      <rect class="bx-a" x="808" y="88" width="140" height="60" rx="6"/><text class="t" x="878" y="113" text-anchor="middle">Wall 2 · RLS</text><text class="s" x="878" y="132" text-anchor="middle">fail-closed policy</text>
+      <line class="ar" x1="148" y1="118" x2="174" y2="118" marker-end="url(#dp)"/>
+      <line class="ar" x1="326" y1="118" x2="354" y2="118" marker-end="url(#dp)"/><text class="edge" x="340" y="108" text-anchor="middle">allow</text>
+      <line class="ar" x1="618" y1="118" x2="646" y2="118" marker-end="url(#dp)"/>
+      <line class="ar" x1="780" y1="118" x2="806" y2="118" marker-end="url(#dp)"/>
+      <text class="s" x="487" y="238" text-anchor="middle">Modules get a typed handle from this door. A raw connection or a SET without LOCAL fails the build.</text>
+    </svg>
+    </div>
+    <figcaption>Step 2 makes the query fast and step 1 makes a forgotten context harmless. RLS stays as the second wall, so a query-builder bug still returns nothing from another agency.</figcaption>
+  </figure>
+
+  <div class="ba">
+    <div class="ba-row">
+      <div class="q">A cached plan built for a small agency is reused for a large one</div>
+      <div class="b"><span class="tag">Found in S1</span><p>Queries relied on RLS alone. Postgres estimates the RLS condition from whichever agency planned the statement first on that connection. A small agency's estimate ("about 1 row") was cached and then used for a 1-million-row agency, which read 1,080,000 index entries to find one record.</p><span class="time">detail lookup 114 ms mean, party list 616 ms</span></div>
+      <div class="a"><span class="tag">Fixed</span><p>The kernel adds <code>tenant_id = $t</code> as a bound parameter to every query. The planner then uses the average estimate per agency, picks the primary key, and the RLS check becomes a one-time filter.</p><span class="time">detail 0.31 ms, party list 3.8 ms</span></div>
+    </div>
+    <div class="ba-row">
+      <div class="q">A tenant setting left on a pooled connection</div>
+      <div class="b"><span class="tag">Found in S1</span><p>One forgotten <code>LOCAL</code> keeps the agency id on the server connection. With a transaction-mode pooler, the next client to get that connection, from any agency, sees the first agency's rows.</p><span class="time">naive policy: 1 row of another agency visible</span></div>
+      <div class="a"><span class="tag">Fixed</span><p>The policy only trusts the agency id if it was set in the current transaction: a stamp equal to this transaction's start time must sit next to it. A leftover from an earlier transaction never matches, so it returns nothing.</p><span class="time">fail-closed policy: 0 rows visible</span></div>
+    </div>
+    <div class="ba-row">
+      <div class="q">One very large agency in tables shared by 800 small ones</div>
+      <div class="b"><span class="tag">Risk</span><p>Shared statistics and indexes are shaped by the giant. Its maintenance (vacuum, reindex, bulk imports) slows everyone in the same partition.</p></div>
+      <div class="a"><span class="tag">Design</span><p>Placement is a tenant property. The top 1 % by size move to their own schema, or their own database when they need data residency, with a scripted copy and a short write freeze. The router follows the move on the next transaction.</p></div>
+    </div>
+  </div>
+
+  <div class="grid3">
+    <div class="cell"><span class="tag">Build</span><h3>Only one door compiles</h3><p>The database crate is visible to the kernel only. A lint rejects any SQL on a tenant table without a <code>tenant_id</code> predicate, and any <code>set_config(…, false)</code> or <code>SET</code> without <code>LOCAL</code>.</p></div>
+    <div class="cell"><span class="tag">CI</span><h3>Tests that recreate the S1 bugs</h3><p>A skewed-data fixture (tiny and huge agency in one partition) checks every query's generic plan for the right index. A one-connection pool test checks that a session-level leftover returns 0 rows.</p></div>
+    <div class="cell"><span class="tag">Runtime</span><h3>Slow plans raise an alert</h3><p>Statement stats and plans slower than 200 ms are kept, and p95 is tracked per agency size. A plan regression shows up as one size class getting slower, before customers notice.</p></div>
+  </div>
+</section>
+
+<section id="topology">
+  <header>
+    <div class="eyebrow">Production topology</div>
+    <h2>Two zones, one private network, the pooler next to the app</h2>
+    <p class="muted">The same components at every stage. A pilot runs them on one dedicated server, and growth adds the second zone, the standby and the replica without changing code.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 560" role="img" aria-label="Production topology: users reach an edge with CDN, WAF and TLS, which load-balances to API instances in two zones of one region. Each API instance has a PgBouncer sidecar. Workers and NATS and Restate nodes run in both zones. The data tier has a Postgres primary, a synchronous standby in the other zone, an async read replica for reports, and separate databases for large or regulated agencies. Object storage keeps the WAL archive, backups, files and Parquet copies. Monitoring collects statement stats, slow plans and p95 per agency size. Zitadel issues tokens.">
+      <defs>
+        <marker id="tp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+        <marker id="tpp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ahp"/></marker>
+      </defs>
+      <rect class="bx" x="20" y="16" width="170" height="54" rx="6"/><text class="t" x="105" y="39" text-anchor="middle">Users</text><text class="s" x="105" y="57" text-anchor="middle">web · mobile · API clients</text>
+      <rect class="bx" x="380" y="16" width="200" height="54" rx="6"/><text class="t" x="480" y="39" text-anchor="middle">Edge</text><text class="s" x="480" y="57" text-anchor="middle">CDN · WAF · TLS · load balancer</text>
+      <rect class="bx-p" x="770" y="16" width="170" height="54" rx="6"/><text class="t" x="855" y="39" text-anchor="middle">Zitadel</text><text class="s" x="855" y="57" text-anchor="middle">identity · one org per agency</text>
+      <line class="ar" x1="190" y1="43" x2="378" y2="43" marker-end="url(#tp)"/><text class="edge" x="284" y="35" text-anchor="middle">HTTPS</text>
+
+      <rect x="20" y="96" width="920" height="344" rx="10" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="6 5"/>
+      <text class="lbl" x="34" y="114">REGION · PRIVATE NETWORK · NO PUBLIC DATABASE ENDPOINT</text>
+      <rect x="36" y="126" width="434" height="150" rx="8" fill="none" stroke="var(--line)"/><text class="s" x="50" y="144">Zone A</text>
+      <rect x="490" y="126" width="434" height="150" rx="8" fill="none" stroke="var(--line)"/><text class="s" x="504" y="144">Zone B</text>
+
+      <rect class="bx-k" x="50" y="154" width="200" height="56" rx="6"/><text class="t" x="150" y="177" text-anchor="middle">API (Rust) + PgBouncer</text><text class="s" x="150" y="195" text-anchor="middle">sidecar, transaction mode</text>
+      <rect class="bx" x="262" y="154" width="194" height="56" rx="6"/><text class="t" x="359" y="177" text-anchor="middle">Workers</text><text class="s" x="359" y="195" text-anchor="middle">outbox relay · flows · jobs</text>
+      <rect class="bx" x="262" y="218" width="194" height="48" rx="6"/><text class="t" x="359" y="238" text-anchor="middle">NATS + Restate</text><text class="s" x="359" y="255" text-anchor="middle">event and flow nodes</text>
+      <rect class="bx-k" x="504" y="154" width="200" height="56" rx="6"/><text class="t" x="604" y="177" text-anchor="middle">API (Rust) + PgBouncer</text><text class="s" x="604" y="195" text-anchor="middle">sidecar, transaction mode</text>
+      <rect class="bx" x="716" y="154" width="194" height="56" rx="6"/><text class="t" x="813" y="177" text-anchor="middle">Workers</text><text class="s" x="813" y="195" text-anchor="middle">outbox relay · flows · jobs</text>
+      <rect class="bx" x="716" y="218" width="194" height="48" rx="6"/><text class="t" x="813" y="238" text-anchor="middle">NATS + Restate</text><text class="s" x="813" y="255" text-anchor="middle">event and flow nodes</text>
+
+      <line class="ar" x1="450" y1="70" x2="170" y2="152" marker-end="url(#tp)"/>
+      <line class="ar" x1="510" y1="70" x2="590" y2="152" marker-end="url(#tp)"/>
+      <path class="arp" d="M855 70 V100 H700 V152" marker-end="url(#tpp)"/><text class="edge" x="712" y="92">token keys</text>
+
+      <rect class="bx-a" x="40" y="320" width="204" height="62" rx="6"/><text class="t" x="142" y="344" text-anchor="middle">Postgres primary</text><text class="s" x="142" y="363" text-anchor="middle">shared tables · forced RLS</text>
+      <rect class="bx" x="268" y="320" width="204" height="62" rx="6"/><text class="t" x="370" y="344" text-anchor="middle">Sync standby</text><text class="s" x="370" y="363" text-anchor="middle">other zone · auto failover</text>
+      <rect class="bx" x="496" y="320" width="204" height="62" rx="6"/><text class="t" x="598" y="344" text-anchor="middle">Read replica</text><text class="s" x="598" y="363" text-anchor="middle">reports · exports · analytics feed</text>
+      <rect class="bx-a" x="724" y="320" width="204" height="62" rx="6"/><text class="t" x="826" y="344" text-anchor="middle">Own databases</text><text class="s" x="826" y="363" text-anchor="middle">large or regulated agencies</text>
+      <line class="ar" x1="244" y1="351" x2="266" y2="351" marker-end="url(#tp)"/><text class="edge" x="370" y="312" text-anchor="middle">WAL sync from primary</text>
+      <path class="ar" d="M142 382 V408 H598 V384" marker-end="url(#tp)"/><text class="edge" x="420" y="424" text-anchor="middle">WAL async</text>
+      <line class="ar" x1="120" y1="210" x2="120" y2="318" marker-end="url(#tp)"/><text class="edge" x="128" y="240">pool</text>
+      <path class="ar" d="M580 210 V294 H164 V318" marker-end="url(#tp)"/>
+      <path class="ar" d="M630 210 V294 H826 V318" marker-end="url(#tp)"/><text class="edge" x="728" y="288" text-anchor="middle">router: by placement</text>
+
+      <rect class="bx" x="20" y="460" width="450" height="80" rx="6"/><text class="t" x="245" y="486" text-anchor="middle">Object storage (other region copy)</text><text class="s" x="245" y="506" text-anchor="middle">WAL archive + nightly base backups: restore to any second</text><text class="s" x="245" y="524" text-anchor="middle">uploaded files · Parquet copies for DuckDB analytics</text>
+      <rect class="bx" x="490" y="460" width="450" height="80" rx="6"/><text class="t" x="715" y="486" text-anchor="middle">Monitoring</text><text class="s" x="715" y="506" text-anchor="middle">statement stats · plans slower than 200 ms</text><text class="s" x="715" y="524" text-anchor="middle">p95 per agency size · pool wait time · replica lag</text>
+      <path class="ar" d="M60 382 V452" marker-end="url(#tp)"/><text class="edge" x="70" y="446">archive</text>
+    </svg>
+    </div>
+    <figcaption>The app talks to the pooler on its own host, so there is no extra network hop. Connection-pinning proxies are avoided because they hold a connection when a setting changes, which the per-transaction tenant context does every time.</figcaption>
+  </figure>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Stage</th><th>What runs where</th><th>About per month</th></tr></thead>
+      <tbody>
+        <tr><td>Pilot · 10–50 agencies</td><td>One dedicated server (8 cores, 64 GB, NVMe): API, PgBouncer, Postgres, NATS, Restate. WAL archive and backups to object storage. Restore drill monthly.</td><td>€60–120</td></tr>
+        <tr><td>Growth · up to ~1,000</td><td>Managed Postgres (4–8 vCPU, 32–64 GB) with zone-redundant standby and point-in-time restore; two zones of API and workers; three-node NATS.</td><td>€400–900</td></tr>
+        <tr><td>Scale · large or regulated</td><td>Adds the read replica and own databases per large agency (billed to that agency), and a second region for residency.</td><td>€1,200+</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Costs are estimates for planning, not quotes.</p>
+</section>
+
+<section id="modules">
+  <header>
+    <div class="eyebrow">Modules and plugins</div>
+    <h2>Three levels of change, each with its own blast radius</h2>
+  </header>
+  <div class="grid3">
+    <div class="cell"><span class="tag">Config · minutes</span><h3>Manifest + policies</h3><p>Fields, forms, statuses, transitions, roles, notifications, branding. Edited in Studio by trained agency admins, reviewed, versioned, rolled back in one click.</p></div>
+    <div class="cell p"><span class="tag">Plugin · hours</span><h3>WASM components</h3><p>Agency-specific logic in any language that compiles to WASM. Runs in wasmtime with memory and CPU limits, sees only what its declared capabilities allow, and is called only at named hooks.</p></div>
+    <div class="cell"><span class="tag">Module · days</span><h3>Rust crates</h3><p>A new capability for every agency (billing, visio, scheduling). It plugs into the kernel through a trait contract and can be switched on per tenant.</p></div>
+  </div>
+  <p class="muted">The rule of thumb: start as config. Write a plugin when config can't express it. Write a module when three or more agencies need the same plugin.</p>
+</section>
+
+<section id="integrations">
+  <header>
+    <div class="eyebrow">Integrations</div>
+    <h2>Video, SMS, payments: providers plug in behind one port</h2>
+    <p class="muted">The kernel defines each capability once, as a small versioned interface (a "port"). LiveKit, Daily, Jitsi or a provider nobody has heard of yet is an adapter behind that port. Each agency picks its provider in config, and modules never know which one answered.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 310" role="img" aria-label="The sessions module calls the VideoRooms port; the port resolves the tenant binding from config and routes to the LiveKit adapter for agency A, the Daily adapter for agency B or a custom WASM adapter; provider webhooks come back normalized as platform events in the outbox; the web and mobile VideoRoom slot receives a join token and URL through the same port.">
+      <defs>
+        <marker id="mi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+      </defs>
+      <rect class="bx" x="20" y="44" width="170" height="56" rx="6"/><text class="t" x="105" y="67" text-anchor="middle">Sessions module</text><text class="s" x="105" y="85" text-anchor="middle">start_call(session)</text>
+      <line class="ar" x1="190" y1="72" x2="228" y2="72" marker-end="url(#mi)"/><text class="edge" x="209" y="62" text-anchor="middle">calls</text>
+      <rect class="bx-a" x="230" y="44" width="200" height="56" rx="6"/><text class="t" x="330" y="67" text-anchor="middle">Port · VideoRooms v1</text><text class="s" x="330" y="85" text-anchor="middle">create_room · join_token · end</text>
+      <line class="ar" x1="430" y1="72" x2="468" y2="72" marker-end="url(#mi)"/><text class="edge" x="449" y="62" text-anchor="middle">resolves</text>
+      <rect class="bx" x="470" y="44" width="170" height="56" rx="6"/><text class="t" x="555" y="67" text-anchor="middle">Tenant binding</text><text class="s" x="555" y="85" text-anchor="middle">capabilities.yaml</text>
+      <rect class="bx" x="700" y="20" width="170" height="48" rx="6"/><text class="t" x="785" y="40" text-anchor="middle">LiveKit adapter</text><text class="s" x="785" y="57" text-anchor="middle">agency A</text>
+      <rect class="bx" x="700" y="84" width="170" height="48" rx="6"/><text class="t" x="785" y="104" text-anchor="middle">Daily adapter</text><text class="s" x="785" y="121" text-anchor="middle">agency B</text>
+      <rect class="bx-p" x="700" y="148" width="170" height="48" rx="6"/><text class="t" x="785" y="168" text-anchor="middle">Your adapter</text><text class="s" x="785" y="185" text-anchor="middle">WASM, any provider</text>
+      <line class="ar" x1="640" y1="72" x2="698" y2="44" marker-end="url(#mi)"/>
+      <line class="ar" x1="640" y1="72" x2="698" y2="108" marker-end="url(#mi)"/>
+      <line class="ar" x1="640" y1="72" x2="698" y2="172" marker-end="url(#mi)"/>
+      <polyline class="ar" points="785,196 785,262 642,262" marker-end="url(#mi)"/>
+      <text class="edge" x="795" y="232">webhooks, normalized</text>
+      <rect class="bx-k" x="470" y="234" width="170" height="56" rx="6"/><text class="t" x="555" y="257" text-anchor="middle">Event outbox</text><text class="s" x="555" y="275" text-anchor="middle">video.room_ended</text>
+      <polyline class="ar" points="330,100 330,262 192,262" marker-end="url(#mi)"/>
+      <text class="edge" x="340" y="200">join token + url</text>
+      <rect class="bx" x="20" y="234" width="170" height="56" rx="6"/><text class="t" x="105" y="257" text-anchor="middle">VideoRoom UI slot</text><text class="s" x="105" y="275" text-anchor="middle">one component, web + mobile</text>
+    </svg>
+    </div>
+    <figcaption>Modules only know the port. Which provider answers is a per-agency setting. Provider webhooks come back as the platform's own events, so billing, reporting and audit work the same with any provider.</figcaption>
+  </figure>
+  <div class="pair">
+    <div class="codecard">
+      <pre><span class="c"># tenants/agency-a/capabilities.yaml</span>
+<span class="k">video</span>:
+  <span class="k">provider</span>: livekit            <span class="c"># or daily, jitsi, zoom</span>
+  <span class="k">secret</span>: vault://agency-a/livekit
+  <span class="k">options</span>: { <span class="k">recording</span>: true, <span class="k">max_participants</span>: 12 }
+<span class="k">messaging</span>:
+  <span class="k">sms</span>:   { <span class="k">provider</span>: twilio, <span class="k">secret</span>: vault://agency-a/twilio }
+  <span class="k">email</span>: { <span class="k">provider</span>: postmark }
+<span class="k">payments</span>:
+  <span class="k">provider</span>: stripe</pre>
+      <p class="cap">Switching agency A from LiveKit to Daily is a one-line change, reviewed and previewed like any other config. Secrets are only ever references to a vault.</p>
+    </div>
+    <div class="codecard">
+      <pre><span class="c">// kernel-api/src/capabilities/video.rs</span>
+<span class="k">#[capability(name = "video", version = 1)]</span>
+<span class="k">pub trait</span> VideoRooms {
+    <span class="k">async fn</span> create_room(&amp;self, spec: RoomSpec)
+        -&gt; Result&lt;Room&gt;;
+    <span class="k">async fn</span> join_token(&amp;self, room: &amp;RoomId,
+        who: &amp;Participant) -&gt; Result&lt;JoinToken&gt;;
+    <span class="k">async fn</span> end_room(&amp;self, room: &amp;RoomId)
+        -&gt; Result&lt;()&gt;;
+    <span class="c">// provider webhook → platform event</span>
+    <span class="k">fn</span> map_webhook(&amp;self, raw: Webhook)
+        -&gt; Option&lt;VideoEvent&gt;;
+}</pre>
+      <p class="cap">A new provider means one adapter that implements this trait (in Rust, or in WASM through the same interface) and passes the shared conformance suite. No module changes.</p>
+    </div>
+  </div>
+  <div class="grid3">
+    <div class="cell"><span class="tag">Video</span><h3>Rooms and recordings</h3><p>LiveKit, Daily, Jitsi, Zoom. The UI slot loads the provider's SDK behind one component.</p></div>
+    <div class="cell"><span class="tag">Messaging</span><h3>SMS, email, push, chat</h3><p>Twilio, Vonage, Brevo, Postmark, Expo push. Templates live in the manifest.</p></div>
+    <div class="cell"><span class="tag">Payments</span><h3>Checkout, invoices, payouts</h3><p>Stripe, Mollie, GoCardless. Payment events flow into billing and reporting.</p></div>
+    <div class="cell"><span class="tag">Files</span><h3>Storage and documents</h3><p>S3, Azure Blob, Google Cloud Storage, with per-tenant buckets and retention.</p></div>
+    <div class="cell"><span class="tag">Calendar</span><h3>Availability and sync</h3><p>Google and Microsoft calendars, two-way sync for scheduling.</p></div>
+    <div class="cell"><span class="tag">Trust</span><h3>Signature and SSO</h3><p>Yousign, DocuSign, and the agency's own SAML or OIDC identity provider.</p></div>
+  </div>
+</section>
+
+<section id="automations">
+  <header>
+    <div class="eyebrow">Automations</div>
+    <h2>Every event and every user action can trigger any message</h2>
+    <p class="muted">Every change and every user action is already an event with a typed schema: who did what, on which record, before and after. An automation listens to events, waits if needed, decides who to reach, and sends through any channel. Agencies build automations in Studio with a When / Wait / Unless / Do builder, and the builder writes the same versioned file a developer would.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 340" role="img" aria-label="Seven trigger types (domain event, user action, delay, schedule, threshold, incoming webhook, manual button) feed the automation engine, which matches rules and conditions, waits with durable timers that a later event can cancel, resolves recipients relative to the record, applies consent, quiet hours, deduplication and rate limits, and renders templates per channel and language; it sends through email, SMS, push, in-app, WhatsApp or chat, and webhooks or tasks; delivery results return as new events.">
+      <defs>
+        <marker id="mt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+      </defs>
+      <text class="lbl" x="20" y="12">TRIGGERS</text>
+      <rect class="bx" x="20" y="20" width="170" height="34" rx="6"/><text class="s" x="105" y="41" text-anchor="middle">Domain event</text>
+      <rect class="bx" x="20" y="62" width="170" height="34" rx="6"/><text class="s" x="105" y="83" text-anchor="middle">User action</text>
+      <rect class="bx" x="20" y="104" width="170" height="34" rx="6"/><text class="s" x="105" y="125" text-anchor="middle">Delay after an event</text>
+      <rect class="bx" x="20" y="146" width="170" height="34" rx="6"/><text class="s" x="105" y="167" text-anchor="middle">Schedule (cron)</text>
+      <rect class="bx" x="20" y="188" width="170" height="34" rx="6"/><text class="s" x="105" y="209" text-anchor="middle">Threshold (3 in 30 days)</text>
+      <rect class="bx" x="20" y="230" width="170" height="34" rx="6"/><text class="s" x="105" y="251" text-anchor="middle">Incoming webhook</text>
+      <rect class="bx" x="20" y="272" width="170" height="34" rx="6"/><text class="s" x="105" y="293" text-anchor="middle">Manual button</text>
+      <line class="ar" x1="190" y1="37" x2="205" y2="37"/><line class="ar" x1="190" y1="79" x2="205" y2="79"/><line class="ar" x1="190" y1="121" x2="205" y2="121"/><line class="ar" x1="190" y1="163" x2="205" y2="163"/><line class="ar" x1="190" y1="205" x2="205" y2="205"/><line class="ar" x1="190" y1="247" x2="205" y2="247"/><line class="ar" x1="190" y1="289" x2="205" y2="289"/>
+      <line class="ar" x1="205" y1="37" x2="205" y2="289"/>
+      <line class="ar" x1="205" y1="163" x2="238" y2="163" marker-end="url(#mt)"/>
+      <rect class="bx-kc" x="240" y="20" width="470" height="288" rx="9"/>
+      <text class="lbl" x="256" y="40">AUTOMATION ENGINE · DURABLE (RESTATE)</text>
+      <rect class="bx-k" x="256" y="52" width="438" height="40" rx="6"/><text class="t" x="272" y="69">Match rule and conditions</text><text class="s" x="272" y="85">payload fields, actor role, tenant settings, record state</text>
+      <rect class="bx-k" x="256" y="102" width="438" height="40" rx="6"/><text class="t" x="272" y="119">Wait / unless</text><text class="s" x="272" y="135">durable timer, cancelled if a later event arrives first</text>
+      <rect class="bx-k" x="256" y="152" width="438" height="40" rx="6"/><text class="t" x="272" y="169">Resolve recipients</text><text class="s" x="272" y="185">relative to the record: the other participant, the site's coordinator</text>
+      <rect class="bx-k" x="256" y="202" width="438" height="40" rx="6"/><text class="t" x="272" y="219">Apply delivery rules</text><text class="s" x="272" y="235">consent, quiet hours, dedup, rate limit, digest, budget</text>
+      <rect class="bx-k" x="256" y="252" width="438" height="40" rx="6"/><text class="t" x="272" y="269">Render templates</text><text class="s" x="272" y="285">per channel and language, variables typed from the event</text>
+      <line class="ar" x1="710" y1="163" x2="745" y2="163"/>
+      <line class="ar" x1="745" y1="47" x2="745" y2="267"/>
+      <line class="ar" x1="745" y1="47" x2="758" y2="47" marker-end="url(#mt)"/><line class="ar" x1="745" y1="91" x2="758" y2="91" marker-end="url(#mt)"/><line class="ar" x1="745" y1="135" x2="758" y2="135" marker-end="url(#mt)"/><line class="ar" x1="745" y1="179" x2="758" y2="179" marker-end="url(#mt)"/><line class="ar" x1="745" y1="223" x2="758" y2="223" marker-end="url(#mt)"/><line class="ar" x1="745" y1="267" x2="758" y2="267" marker-end="url(#mt)"/>
+      <text class="lbl" x="760" y="22">CHANNELS (ADAPTERS)</text>
+      <rect class="bx" x="760" y="30" width="180" height="34" rx="6"/><text class="s" x="850" y="51" text-anchor="middle">Email</text>
+      <rect class="bx" x="760" y="74" width="180" height="34" rx="6"/><text class="s" x="850" y="95" text-anchor="middle">SMS</text>
+      <rect class="bx" x="760" y="118" width="180" height="34" rx="6"/><text class="s" x="850" y="139" text-anchor="middle">Push</text>
+      <rect class="bx" x="760" y="162" width="180" height="34" rx="6"/><text class="s" x="850" y="183" text-anchor="middle">In-app inbox</text>
+      <rect class="bx" x="760" y="206" width="180" height="34" rx="6"/><text class="s" x="850" y="227" text-anchor="middle">WhatsApp / chat</text>
+      <rect class="bx" x="760" y="250" width="180" height="34" rx="6"/><text class="s" x="850" y="271" text-anchor="middle">Webhook / task / field update</text>
+      <polyline class="arp" points="850,284 850,328 475,328 475,310" marker-end="url(#mp)"/>
+      <text class="edge" x="662" y="322" text-anchor="middle">delivered · bounced · read → new events</text>
+    </svg>
+    </div>
+    <figcaption>Delivery results come back as events too, so an automation can react to a bounced email or an unread push ("no read after 2 minutes, send SMS"). One event can fire several automations, and one automation can reach several people on several channels.</figcaption>
+  </figure>
+  <div class="pair">
+    <div class="codecard">
+      <pre><span class="c"># tenants/agency-a/automations/partner-late.yaml</span>
+<span class="k">automation</span>: partner-late
+<span class="k">when</span>:   session.participant_joined        <span class="c"># A joins the call</span>
+<span class="k">wait</span>:   5m
+<span class="k">unless</span>: session.participant_joined        <span class="c"># cancelled if B joins</span>
+        <span class="k">where</span>: event.participant != trigger.participant
+<span class="k">do</span>:
+  - <span class="k">notify</span>:
+      <span class="k">to</span>: session.participants - trigger.participant
+      <span class="k">template</span>: partner-waiting
+      <span class="k">channels</span>: [push, sms]              <span class="c"># SMS if push unread</span>
+      <span class="k">fallback_after</span>: 2m
+<span class="k">escalate</span>:
+  <span class="k">after</span>: 10m                             <span class="c"># still nobody?</span>
+  <span class="k">notify</span>: { <span class="k">to</span>: role(coordinator, <span class="k">of</span>: session.site),
+            <span class="k">template</span>: session-no-show }</pre>
+      <p class="cap">The "partner is late" case is one of many shapes the same engine covers: wait for an event, cancel on another, then escalate. Nothing here is specific code.</p>
+    </div>
+    <div class="codecard">
+      <pre><span class="c"># the same engine, other shapes</span>
+<span class="k">when</span>: user.created                       <span class="c"># welcome series</span>
+<span class="k">do</span>: [ notify(welcome), after(2d, notify(tips)) ]
+
+<span class="k">when</span>: session.cancelled                  <span class="c"># threshold</span>
+<span class="k">if</span>: count(by: actor, within: 30d) &gt;= 3
+<span class="k">do</span>: notify(role(coordinator), cancel-pattern)
+
+<span class="k">schedule</span>: "0 18 * * FRI"                <span class="c"># weekly digest</span>
+<span class="k">do</span>: digest(parent, sessions.this_week)
+
+<span class="k">when</span>: invoice.issued                     <span class="c"># absence of an event</span>
+<span class="k">unless</span>: payment.received <span class="k">within</span>: 7d
+<span class="k">do</span>: [ notify(payer, reminder), task(finance, follow-up) ]
+
+<span class="k">when</span>: user.action <span class="k">where</span>: action == "grade.updated"
+<span class="k">do</span>: webhook(agency-crm)                  <span class="c"># any user action</span></pre>
+      <p class="cap">Welcome series, thresholds, digests, reminders when something did not happen, and forwarding any user action to an outside system.</p>
+    </div>
+  </div>
+  <div class="grid3">
+    <div class="cell"><span class="tag">When</span><h3>Every kind of trigger</h3><p>Domain events, any user action from the audit stream, field or status changes ("from X to Y"), delays after an event, the absence of an event, schedules, thresholds over a window, incoming provider webhooks, and manual buttons in the UI.</p></div>
+    <div class="cell"><span class="tag">Who</span><h3>Recipients relative to the record</h3><p>"The other participant", "the student's parents", "the coordinator of this site", "everyone with role X in this scope", the actor themself, or an outside address. Resolved at send time, so role changes are respected.</p></div>
+    <div class="cell"><span class="tag">How</span><h3>Channels with fallback</h3><p>Email, SMS, push, in-app inbox, WhatsApp or chat, webhooks, tasks, field updates, state transitions, or a plugin. Channels can chain: push first, SMS if unread, call task if still nothing.</p></div>
+    <div class="cell"><span class="tag">Respect</span><h3>Delivery rules people expect</h3><p>Consent and opt-outs per channel and topic, quiet hours per time zone, language per recipient, deduplication, rate limits per person, digests instead of floods, and legal messages that ignore opt-out.</p></div>
+    <div class="cell"><span class="tag">Trust</span><h3>Test before it sends</h3><p>Simulate any automation on the last 30 days of real events ("this would have sent 214 SMS to 61 people"), send tests to a sandbox, and preview each template with real data.</p></div>
+    <div class="cell"><span class="tag">Control</span><h3>Visible and stoppable</h3><p>A delivery log per person and per automation, cost budgets for SMS and WhatsApp per tenant, a loop limit so automations can't trigger each other forever, versioning and a pause button.</p></div>
+  </div>
+</section>
+
+<section id="roles">
+  <header>
+    <div class="eyebrow">Dynamic roles</div>
+    <h2>Roles, scopes, fields and screens are all data</h2>
+    <p class="muted">Code defines the vocabulary of actions (generated from routes and manifest entities). Each agency defines its own roles from that vocabulary: names, labels, what they can do, and over what scope. One policy decision then drives the API, the lists, the fields and the screens.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 270" role="img" aria-label="Roles, scopes and grants are data that feed one Cedar policy engine; the same decision is used for route and action checks, for filtering lists through a SQL condition, for masking fields, and for building navigation and buttons per user.">
+      <defs>
+        <marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+      </defs>
+      <rect class="bx" x="20" y="30" width="200" height="50" rx="6"/><text class="t" x="120" y="51" text-anchor="middle">Roles</text><text class="s" x="120" y="68" text-anchor="middle">names, labels, inheritance</text>
+      <rect class="bx" x="20" y="105" width="200" height="50" rx="6"/><text class="t" x="120" y="126" text-anchor="middle">Scopes</text><text class="s" x="120" y="143" text-anchor="middle">org tree · relations · time</text>
+      <rect class="bx" x="20" y="180" width="200" height="50" rx="6"/><text class="t" x="120" y="201" text-anchor="middle">Grants</text><text class="s" x="120" y="218" text-anchor="middle">temporary, delegated, expiring</text>
+      <line class="ar" x1="220" y1="55" x2="298" y2="110" marker-end="url(#mr)"/>
+      <line class="ar" x1="220" y1="130" x2="298" y2="130" marker-end="url(#mr)"/>
+      <line class="ar" x1="220" y1="205" x2="298" y2="150" marker-end="url(#mr)"/>
+      <rect class="bx-a" x="300" y="90" width="260" height="80" rx="8"/><text class="t" x="430" y="122" text-anchor="middle">Policy engine · Cedar</text><text class="s" x="430" y="142" text-anchor="middle">one decision: user × action × record</text>
+      <rect class="bx" x="640" y="14" width="300" height="48" rx="6"/><text class="t" x="656" y="34">Route and action check</text><text class="s" x="656" y="51">API refuses with a reason</text>
+      <rect class="bx" x="640" y="76" width="300" height="48" rx="6"/><text class="t" x="656" y="96">List filter</text><text class="s" x="656" y="113">policy turned into a SQL condition</text>
+      <rect class="bx" x="640" y="138" width="300" height="48" rx="6"/><text class="t" x="656" y="158">Field visibility</text><text class="s" x="656" y="175">shown, masked (06 •• •• 12) or removed</text>
+      <rect class="bx" x="640" y="200" width="300" height="48" rx="6"/><text class="t" x="656" y="220">Navigation and buttons</text><text class="s" x="656" y="237">menus and routes built for each user</text>
+      <line class="ar" x1="560" y1="130" x2="638" y2="38" marker-end="url(#mr)"/>
+      <line class="ar" x1="560" y1="130" x2="638" y2="100" marker-end="url(#mr)"/>
+      <line class="ar" x1="560" y1="130" x2="638" y2="162" marker-end="url(#mr)"/>
+      <line class="ar" x1="560" y1="130" x2="638" y2="224" marker-end="url(#mr)"/>
+    </svg>
+    </div>
+    <figcaption>Because one engine answers all four questions, a user never sees a menu they can't open, a list row they can't read, or a field they shouldn't see. For lists, the policy becomes a WHERE clause so filtering happens in the database. Cedar's partial evaluation for this is still marked experimental, so it gets a spike first and a fallback (see Gaps).</figcaption>
+  </figure>
+  <div class="pair">
+    <div class="codecard">
+      <pre><span class="c"># tenants/agency-a/roles/site-coordinator.yaml</span>
+<span class="k">role</span>: site-coordinator
+<span class="k">label</span>: { <span class="k">fr</span>: Coordinateur de site, <span class="k">en</span>: Site coordinator }
+<span class="k">inherits</span>: [staff]
+<span class="k">grants</span>:
+  - { <span class="k">actions</span>: [session.*],        <span class="k">scope</span>: my_sites }
+  - { <span class="k">actions</span>: [student.read],     <span class="k">scope</span>: my_sites,
+      <span class="k">fields</span>: { <span class="k">phone</span>: masked, <span class="k">medical_notes</span>: hidden } }
+  - { <span class="k">actions</span>: [session.reassign], <span class="k">scope</span>: my_sites,
+      <span class="k">requires</span>: mfa }
+  - { <span class="k">actions</span>: [report.view],      <span class="k">scope</span>: my_sites }
+<span class="k">assignable_by</span>: [agency-admin]
+<span class="k">scopes</span>:
+  <span class="k">my_sites</span>: resource.site <span class="k">in</span> principal.sites</pre>
+      <p class="cap">An agency renames, splits or creates roles in Studio. The file compiles to Cedar policies; nobody writes Cedar by hand unless they want to.</p>
+    </div>
+    <div class="codecard">
+      <pre><span class="c"># navigation the API sends to this user</span>
+{
+  <span class="k">"nav"</span>: [
+    { <span class="k">"route"</span>: "/sessions", <span class="k">"label"</span>: "Séances" },
+    { <span class="k">"route"</span>: "/students", <span class="k">"label"</span>: "Élèves" },
+    { <span class="k">"route"</span>: "/reports",  <span class="k">"label"</span>: "Rapports" }
+  ],
+  <span class="k">"session/81"</span>: {
+    <span class="k">"can"</span>: ["read", "update", "reassign"],
+    <span class="k">"fields"</span>: { <span class="k">"phone"</span>: "masked" }
+  }
+}</pre>
+      <p class="cap">Web and mobile build menus, routes and buttons from this answer. The server still checks every call, so a typed URL or an old app version can't get around it.</p>
+    </div>
+  </div>
+  <div class="grid3">
+    <div class="cell"><span class="tag">Scope</span><h3>Every kind of visibility</h3><p>Whole tenant, a branch of the org tree (region, site, team), relationships (my students, my children, assigned to me), ownership, and status (only open sessions).</p></div>
+    <div class="cell"><span class="tag">Fields</span><h3>Field-level rules</h3><p>Each field can be visible, masked, read-only or hidden per role and scope, in the API answer and in the UI schema, including exports and the data playground.</p></div>
+    <div class="cell"><span class="tag">Time</span><h3>Temporary and contextual access</h3><p>Substitute access for two weeks, access only during a session plus or minus an hour, delegation with an end date, and break-glass access that alerts and is reviewed.</p></div>
+    <div class="cell"><span class="tag">Context</span><h3>Different roles in different places</h3><p>A person can be a tutor in site A and a coordinator in site B. Several roles per person, with inheritance between roles.</p></div>
+    <div class="cell"><span class="tag">Safety</span><h3>No privilege escalation</h3><p>Admins can grant only what they hold, the last admin can't be removed, sensitive permissions need a second approver, and some actions require MFA.</p></div>
+    <div class="cell"><span class="tag">Testing</span><h3>See before you publish</h3><p>"View as" shows exactly what a role sees. An impact diff explains a change before it goes live: "this gives 42 users access to phone numbers".</p></div>
+  </div>
+</section>
+
+<section id="data">
+  <header>
+    <div class="eyebrow">Data playground</div>
+    <h2>Every agency can explore its own data safely</h2>
+    <p class="muted">Because every change is already an event, analytics come almost for free. Each agency gets its own analytics copy, never production.</p>
+  </header>
+  <div class="grid3">
+    <div class="cell"><span class="tag">Feed</span><h3>Events to DuckDB</h3><p>The outbox streams through NATS into per-tenant Parquet files queried by DuckDB. Fast, cheap, and fully separate from the live database.</p></div>
+    <div class="cell"><span class="tag">Ask</span><h3>Questions in plain language</h3><p>"Which tutors cancelled most in October?" Claude writes the SQL against a documented semantic layer, limited to that tenant's tables, and returns a chart and the query.</p></div>
+    <div class="cell"><span class="tag">Keep</span><h3>Save as a dashboard</h3><p>Useful queries become saved KPIs and alerts the agency owns. The same layer feeds a public API for their BI tools.</p></div>
+  </div>
+</section>
+
+<section id="stack">
+  <header>
+    <div class="eyebrow">Stack choices</div>
+    <h2>Each choice, why, and what it beats</h2>
+  </header>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Layer</th><th>Choice</th><th>Why</th><th>Instead of</th></tr></thead>
+    <tbody>
+      <tr><td>Core</td><td>Rust, Axum, Tokio</td><td>The compiler rejects null, data-race and type errors. Low memory means cheap hosting per tenant.</td><td>Node / NestJS: faster start, more runtime bugs</td></tr>
+      <tr><td>Database</td><td>PostgreSQL</td><td>One engine for relational data, JSONB custom fields, row-level security, full-text and vector search.</td><td>Several databases on day one</td></tr>
+      <tr><td>DB access</td><td>SQLx</td><td>Queries are checked against the real schema at compile time.</td><td>ORMs that fail at runtime</td></tr>
+      <tr><td>Permissions</td><td>Cedar</td><td>Rules as data, Rust-native, with formal analysis of what a policy allows.</td><td>Hand-written role checks</td></tr>
+      <tr><td>Identity</td><td>Zitadel</td><td>Multi-tenant organisations, SSO, MFA, passkeys built in.</td><td>Building auth ourselves</td></tr>
+      <tr><td>Events</td><td>Outbox + NATS JetStream</td><td>No lost events, replayable history, simple webhooks for partners.</td><td>Kafka: more ops for the same need</td></tr>
+      <tr><td>Workflows</td><td>Restate</td><td>Long processes and automation timers ("wait 5 minutes unless…") survive restarts and deploys without hand-made queues.</td><td>Cron jobs and retry tables</td></tr>
+      <tr><td>Plugins</td><td>wasmtime, Component Model</td><td>Sandboxed, language-neutral, loaded live, with hard resource limits.</td><td>Scripts with full server access</td></tr>
+      <tr><td>Analytics</td><td>DuckDB on Parquet</td><td>Analytics in seconds at near-zero cost, separate from production.</td><td>Querying the live database</td></tr>
+      <tr><td>Front end</td><td>React, TanStack, shadcn/ui; Expo for mobile</td><td>Largest ecosystem. One schema renderer for web and mobile. Rust types generate the TS client (specta).</td><td>Separate hand-built screens per client</td></tr>
+      <tr><td>Ops</td><td>One container, Terraform, OpenTelemetry</td><td>A single binary to deploy, with traces tagged by tenant.</td><td>Microservices on day one</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="delivery">
+  <header>
+    <div class="eyebrow">Delivery plan</div>
+    <h2>A demoable platform in about ten weeks</h2>
+    <p class="muted">Built with Claude Code: contracts first, one agent session per module, and the Rust compiler, SQLx checks and tests as the gate every change must pass.</p>
+  </header>
+  <ol class="phases">
+    <li><span class="wk">Weeks 1–2</span><div><h3>Kernel skeleton</h3><p>Tenancy with row-level security, Zitadel login, a Cedar check on every route, the event outbox, CI with a preview environment per pull request, and the architecture checks below from the first commit. Three spikes come first: row-level security at 1,000 tenants, Cedar list filtering, and the offline sync choice.</p></div></li>
+    <li><span class="wk">Weeks 3–5</span><div><h3>Manifest engine v1</h3><p>Entities, fields and forms from YAML. Generated migrations (additive only), API, TypeScript types, and server-driven forms on the web.</p></div></li>
+    <li><span class="wk">Weeks 6–8</span><div><h3>First real module + Studio</h3><p>One module end to end (sessions) with the first provider adapter (LiveKit video), the admin Studio with diff, preview and rollback, and the mobile shell rendering the same schemas.</p></div></li>
+    <li><span class="wk">Weeks 9–10</span><div><h3>Playground, plugins, second tenant</h3><p>DuckDB analytics with plain-language questions, one WASM plugin hook, and a second demo agency configured only through Studio. This is the demo.</p></div></li>
+  </ol>
+</section>
+
+<section id="guardrails">
+  <header>
+    <div class="eyebrow">Guardrails</div>
+    <h2>Rules the code can't break, now or in two years</h2>
+    <p class="muted">Architectures decay one reasonable shortcut at a time. Here every rule of the architecture is written as an automated check (a fitness function). A change that breaks a rule fails before anyone reviews it, whether a person or an agent wrote it.</p>
+  </header>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 960 270" role="img" aria-label="Four stages every change must pass: compile time checks crate boundaries, checked SQL, permission actions on routes and typed contracts; the pull request gate runs the architecture check, row-level security check, migration lint, API and event diffs, policy tests, cross-tenant tests and adapter conformance; preview runs three golden tenants, screenshot and accessibility diffs and performance budgets; runtime enforces plugin limits, per-tenant SLOs, audit alerts and kill switches.">
+      <defs>
+        <marker id="mg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+      </defs>
+      <text class="edge" x="20" y="24">every change passes every stage, whoever wrote it</text>
+      <rect class="bx-a" x="20" y="40" width="210" height="210" rx="8"/>
+      <text class="lbl" x="36" y="66">1 · COMPILE TIME</text>
+      <text class="s" x="36" y="96">crate boundaries</text>
+      <text class="s" x="36" y="114">SQL checked against schema</text>
+      <text class="s" x="36" y="132">no route without an action</text>
+      <text class="s" x="36" y="150">typed contracts end to end</text>
+      <rect class="bx-a" x="250" y="40" width="210" height="210" rx="8"/>
+      <text class="lbl" x="266" y="66">2 · PULL REQUEST GATE</text>
+      <text class="s" x="266" y="96">architecture check</text>
+      <text class="s" x="266" y="114">RLS on every table</text>
+      <text class="s" x="266" y="132">migration lint (additive)</text>
+      <text class="s" x="266" y="150">API + event compatibility</text>
+      <text class="s" x="266" y="168">policy tests + analyzer</text>
+      <text class="s" x="266" y="186">cross-tenant tests</text>
+      <text class="s" x="266" y="204">adapter conformance</text>
+      <text class="s" x="266" y="222">secret scan</text>
+      <rect class="bx-a" x="480" y="40" width="210" height="210" rx="8"/>
+      <text class="lbl" x="496" y="66">3 · PREVIEW</text>
+      <text class="s" x="496" y="96">3 golden tenants, full E2E</text>
+      <text class="s" x="496" y="114">screenshot diffs</text>
+      <text class="s" x="496" y="132">accessibility checks</text>
+      <text class="s" x="496" y="150">performance budgets</text>
+      <rect class="bx-a" x="710" y="40" width="230" height="210" rx="8"/>
+      <text class="lbl" x="726" y="66">4 · RUNTIME</text>
+      <text class="s" x="726" y="96">plugin CPU + memory limits</text>
+      <text class="s" x="726" y="114">SLOs and alerts per tenant</text>
+      <text class="s" x="726" y="132">audit anomaly alerts</text>
+      <text class="s" x="726" y="150">kill switch per tenant / plugin</text>
+      <line class="ar" x1="230" y1="145" x2="248" y2="145" marker-end="url(#mg)"/>
+      <line class="ar" x1="460" y1="145" x2="478" y2="145" marker-end="url(#mg)"/>
+      <line class="ar" x1="690" y1="145" x2="708" y2="145" marker-end="url(#mg)"/>
+    </svg>
+    </div>
+    <figcaption>The cheapest stage catches most problems. Compile-time rules can't be skipped at all; gate rules block the merge; runtime rules contain what slips through.</figcaption>
+  </figure>
+
+  <div class="tablewrap">
+  <table class="rules">
+    <thead><tr><th>Rule</th><th>What would break it</th><th>Enforced by</th><th>Stage</th></tr></thead>
+    <tbody>
+      <tr><td>Modules never reach into each other</td><td>Sessions calling Billing internals "just this once"</td><td>Modules may depend only on <code>kernel-api</code>; they talk through events and ports. An <code>arch-check</code> task fails on any other crate edge.</td><td><span class="pill">compile</span><span class="pill">PR</span></td></tr>
+      <tr><td>Every table is tenant-scoped</td><td>A new table without <code>tenant_id</code></td><td>A CI query on the Postgres catalog: every table has <code>tenant_id</code> and forced row-level security, or the build fails.</td><td><span class="pill">PR</span></td></tr>
+      <tr><td>Every route has a permission check</td><td>A new endpoint that forgets the check</td><td>Routes are declared with <code>#[route(action = "…")]</code>. A route without an action doesn't compile, and every action must exist in the policy schema.</td><td><span class="pill">compile</span></td></tr>
+      <tr><td>No access across tenants</td><td>A clever new policy, a missing filter</td><td>The Cedar analyzer, plus generated tests that call every endpoint with agency A's token on agency B's ids and expect a refusal.</td><td><span class="pill">PR</span></td></tr>
+      <tr><td>Migrations never break running code</td><td>Dropping or renaming a column</td><td>Migration lint (squawk). Removals go expand, migrate, contract across two releases.</td><td><span class="pill">PR</span></td></tr>
+      <tr><td>APIs and events stay backward compatible</td><td>A renamed field breaks an old mobile app still in use</td><td>An OpenAPI diff, a compatibility check on every event schema, and a version on the manifest format itself.</td><td><span class="pill">PR</span></td></tr>
+      <tr><td>Every provider adapter behaves the same</td><td>LiveKit's "room ended" mapped differently from Daily's</td><td>A shared conformance suite each adapter must pass, against the provider's sandbox or recorded fixtures.</td><td><span class="pill">PR</span></td></tr>
+      <tr><td>The UI uses only the system</td><td>A one-off screen with its own fetch and hard-coded colours</td><td>Front-end lint: only the generated client, only registered schema components, only design tokens. Screenshot and accessibility diffs on preview.</td><td><span class="pill">PR</span><span class="pill">preview</span></td></tr>
+      <tr><td>Works for every kind of agency</td><td>A feature tested on one config only</td><td>Three golden tenants with very different configs run the full E2E suite on every pull request.</td><td><span class="pill">preview</span></td></tr>
+      <tr><td>Stays fast</td><td>An N+1 query, a heavier bundle</td><td>Budgets for p95 latency per route, queries per request and JavaScript bundle size.</td><td><span class="pill">preview</span><span class="pill">runtime</span></td></tr>
+      <tr><td>Plugins can't hurt the platform</td><td>An infinite loop, a data grab</td><td>WASM fuel and memory limits, declared capabilities, a timeout at each hook, a kill switch per tenant.</td><td><span class="pill">runtime</span></td></tr>
+      <tr><td>Automations can't misfire</td><td>A template using a missing variable, two automations triggering each other, an SMS flood</td><td>Templates are type-checked against the event schema at publish. A loop limit per event chain, per-tenant send budgets, and a simulation run required before publishing.</td><td><span class="pill">PR</span><span class="pill">runtime</span></td></tr>
+      <tr><td>Role changes can't escalate access</td><td>An admin granting themself more, a scope that quietly widens</td><td>Admins grant only what they hold, last-admin protection, an impact diff on every change, and a second approver for sensitive actions.</td><td><span class="pill">PR</span><span class="pill">runtime</span></td></tr>
+      <tr><td>Secrets never sit in config</td><td>An API key pasted into a manifest</td><td>The manifest validator accepts only <code>vault://</code> references; a secret scanner runs on every change.</td><td><span class="pill">PR</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="grid3">
+    <div class="cell"><span class="tag">For the future</span><h3>A written constitution</h3><p>One architecture file and its decision records, read by people and by coding agents alike. An agent reviewer checks each pull request against it, and kernel changes need the architecture owner's approval.</p></div>
+    <div class="cell"><span class="tag">For the future</span><h3>Versioned contracts</h3><p>Kernel API, capability ports, the plugin interface and the manifest format all carry versions. Deprecations get a window, and old manifests are upgraded by automatic codemods.</p></div>
+    <div class="cell"><span class="tag">For the future</span><h3>Every bug class becomes a rule</h3><p>After an incident, the fix includes a new check so the same class of bug can't return. The checks themselves are reviewed every quarter.</p></div>
+    <div class="cell"><span class="tag">For the future</span><h3>Exceptions expire</h3><p>Breaking a rule needs a decision record and an expiry date in an allowlist. The gate lists every open exception, so shortcuts stay visible.</p></div>
+    <div class="cell"><span class="tag">For the future</span><h3>Kernel stays small</h3><p>A size and dependency budget on the kernel. New features go to modules or adapters first, and enter the kernel only when three modules need them.</p></div>
+    <div class="cell"><span class="tag">For the future</span><h3>Upgrades for every agency</h3><p>Agencies share one release train. Feature flags roll changes out tenant by tenant, so no agency gets stuck on an old version.</p></div>
+  </div>
+
+  <h3>Where flexible platforms usually fail</h3>
+  <ul class="plain">
+    <li><strong>Config that becomes a bad programming language.</strong> Only things that differ between real agencies become configurable. Anything with logic is a plugin, not a config option.</li>
+    <li><strong>Config changes that break production.</strong> Config is treated as code: schema-validated, tested, previewed, versioned, and rolled back in one click. Generated migrations are additive only.</li>
+    <li><strong>Plugins that misbehave.</strong> WASM limits on memory and CPU time, capability-based access, a timeout at every hook, and a kill switch per tenant.</li>
+    <li><strong>Data across tenants.</strong> Two walls (policy and row-level security), a policy analyzer, per-tenant encryption keys for sensitive fields, and GDPR export and deletion per tenant.</li>
+    <li><strong>Rust slowing the start.</strong> Only the kernel and modules are in Rust. Plugins and front ends stay in the languages teams already know.</li>
+  </ul>
+</section>
+
+<section id="gaps">
+  <header>
+    <div class="eyebrow">Gaps and enhancements</div>
+    <h2>What mature open-source platforms teach us</h2>
+    <p class="muted">We compared the design with Frappe, Odoo, NocoBase, Twenty, Directus, Novu, n8n, Windmill, Temporal, OpenFGA, SpiceDB, Cerbos, Supabase, Medusa, Backstage, Lago, Unleash, Electric, PowerSync and Extism. Each gap below is ranked by when it has to be solved. Part of this review comes from project docs and part from known designs, so each point should be confirmed against current docs before it becomes a decision record.</p>
+  </header>
+
+  <h3>Decide before writing code</h3>
+  <p class="muted">These change the data model or the kernel. Getting them wrong later means a rewrite.</p>
+  <div class="tablewrap">
+  <table class="rules">
+    <thead><tr><th>Gap</th><th>Why it matters</th><th>Enhancement</th><th>Learned from</th></tr></thead>
+    <tbody>
+      <tr><td>Agency config as copies</td><td>If each agency's manifest is a full copy, every core upgrade needs a manual merge per agency.</td><td>Agency config becomes an overlay: small patches (add field, hide field, change label) on top of the core manifest, resolved at load time. Upgrades report conflicts instead of breaking.</td><td>Frappe property setters, Odoo inheritance</td></tr>
+      <tr><td>Renames lose data</td><td>If a field is identified by its name, renaming it looks like delete plus add.</td><td>Every entity, field and state gets an immutable id, plus a label and API name that can change. Old names stay as aliases. Each config carries a format version with ordered config migrators.</td><td>Odoo external ids, Twenty metadata</td></tr>
+      <tr><td>One database size for all</td><td>A large agency on shared tables slows everyone; some clients will demand their own database or region.</td><td>Database placement and region become agency properties: shared, own schema, or own database. Moving an agency between them is built and tested early.</td><td>Supabase, Twenty schema per workspace</td></tr>
+      <tr><td>Row-level security at scale</td><td>Behind a connection pooler, a tenant setting can leak between requests; complex rules stop using indexes.</td><td>Set the tenant at the start of every transaction, keep rules to a plain <code>tenant_id</code> comparison, put <code>tenant_id</code> first in every index, partition big tables, and benchmark at 1,000 tenants.</td><td>Supabase practice</td></tr>
+      <tr><td>List filtering from policies</td><td>Cedar partial evaluation, which turns a policy into a WHERE clause, is still experimental.</td><td>Spike it on real policies. Fallback: a small query planner for a limited policy subset, as Cerbos does. Row-level security and scope filters always apply anyway.</td><td>Cerbos query plans</td></tr>
+      <tr><td>Where relationships live</td><td>"My team's students" or "my children" are graph questions that Cedar has no store for.</td><td>Start with relationship and org-tree tables in Postgres (closure tables). Move to SpiceDB or OpenFGA only if graphs get deep or cross services.</td><td>Zanzibar, SpiceDB, OpenFGA</td></tr>
+      <tr><td>Offline mobile</td><td>Field staff lose signal; a server-driven app with no sync is useless offline.</td><td>Choose PowerSync or Electric early. Sync rules come from the manifest, writes go through the checked API, and each entity has a conflict rule (attendance and payments: the server decides).</td><td>PowerSync, Electric shapes</td></tr>
+      <tr><td>Editing a running automation</td><td>Changing a rule while 300 runs are waiting changes what those runs mean.</td><td>Published automation versions are immutable and each run is pinned to its version. Studio shows how many runs are still on each version; old engine versions stay until their runs finish.</td><td>Temporal versioning, Restate deployments</td></tr>
+      <tr><td>Duplicate or out-of-order messages</td><td>Events are delivered at least once and can arrive out of order, so people get two SMS or a reminder for a cancelled session.</td><td>An idempotency key per step, recipient and channel; an explicit "sent, result unknown" state reconciled from provider webhooks; events ordered per record; the record is re-read when a rule fires.</td><td>Novu, provider practice</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Needed for the first real agency</h3>
+  <div class="grid3">
+    <div class="cell"><span class="tag">Data model</span><h3>Business basics</h3><p>Line items with totals (child tables), computed fields in a safe expression language, gapless numbering per year (INV-2027-0042), attachments, and history of every change per record.</p></div>
+    <div class="cell"><span class="tag">Documents</span><h3>PDF quotes, invoices, reports</h3><p>Versioned HTML templates edited in Studio, rendered to PDF on the server from the same data model. This was the largest missing piece.</p></div>
+    <div class="cell"><span class="tag">Data in and out</span><h3>Import, export, bulk edit</h3><p>Spreadsheet import with column mapping and a dry-run report, export generated from the manifest, bulk edit through the same permission checks. Agencies arrive with spreadsheets.</p></div>
+    <div class="cell"><span class="tag">Find</span><h3>Search and translations</h3><p>Postgres full-text search on declared fields first, Meilisearch later with permission filters at query time. Every label in config is a translation key with fallbacks.</p></div>
+    <div class="cell"><span class="tag">Messages</span><h3>Preference centre and consent</h3><p>Each person picks channels and topics; critical messages bypass opt-out; one-click unsubscribe; consent history with date and wording; WhatsApp opt-in and approved templates.</p></div>
+    <div class="cell"><span class="tag">Messages</span><h3>Timers people trust</h3><p>Two kinds of timer: "in 5 minutes" and "at 9:00 recipient time", with clear rules for daylight-saving days. Quiet hours defer, never drop. New automations choose "from now on" or a capped backfill.</p></div>
+    <div class="cell"><span class="tag">Messages</span><h3>Approvals and failures</h3><p>An approval step that pauses a run until someone decides. A dead-letter view per agency, replay of a step or a run, and error-handler automations. Permanent failures (bounced) are told apart from temporary ones.</p></div>
+    <div class="cell"><span class="tag">Providers</span><h3>Agency-owned accounts</h3><p>Agencies can bring their own SMTP, Twilio or WhatsApp account, stored in a vault, health-checked and rotated, with a platform default as fallback and a sender domain (SPF, DKIM) per agency.</p></div>
+    <div class="cell"><span class="tag">Trust</span><h3>Deletion, export, support access</h3><p>Deleting an agency runs one workflow across database, events, analytics, files and identity, with a deletion proof and per-agency encryption keys. Per-agency export and restore drills. Support access granted by the agency, time-limited and logged.</p></div>
+    <div class="cell"><span class="tag">Trust</span><h3>Revocation that sticks</h3><p>A removed role must stop working at once, even with caches. Policy and relationship versions travel with requests, caches are invalidated by events, and sensitive checks run inside the same transaction.</p></div>
+    <div class="cell"><span class="tag">Trust</span><h3>Explainable refusals</h3><p>Every allow and deny logs the matching policy and version. An "explain why" tool for admins, policy test suites in CI, and role generation only from structured inputs, never free-text rules.</p></div>
+    <div class="cell"><span class="tag">Trust</span><h3>Files done safely</h3><p>Per-agency storage prefixes, signed links, size and type limits, and a virus scan before a file becomes visible.</p></div>
+  </div>
+
+  <h3>Needed to scale and sell</h3>
+  <div class="tablewrap">
+  <table class="rules">
+    <thead><tr><th>Area</th><th>Enhancement</th><th>Learned from</th></tr></thead>
+    <tbody>
+      <tr><td>Billing</td><td>Idempotent usage events from the outbox into Lago; plans and entitlements decide which modules an agency gets.</td><td>Lago, OpenMeter</td></tr>
+      <tr><td>Gradual rollout</td><td>Feature flags per plan, agency and user, with sticky percentage rollout. Core upgrades go to canary agencies first.</td><td>Unleash, Flagsmith, Twenty upgrades</td></tr>
+      <tr><td>Plugin marketplace</td><td>Each plugin declares hooks, data scopes, allowed hosts and limits; plugins are signed, reviewed and installed per agency with consent; their data access goes through the same policies as a user's.</td><td>Shopify apps, Saleor, Extism, Backstage</td></tr>
+      <tr><td>Public API</td><td>API keys with scopes, dated API versions, OpenAPI generated from the manifest, a sandbox agency, signed webhooks with logs and replay.</td><td>Shopify, Saleor</td></tr>
+      <tr><td>AI agents</td><td>An MCP server generated from the manifest. Every call runs as the user through the same policies; destructive tools ask for confirmation; every call is logged.</td><td>MCP practice</td></tr>
+      <tr><td>Live updates</td><td>Events fanned out from NATS to websockets, filtered per agency and per permission.</td><td>Supabase realtime</td></tr>
+      <tr><td>Operations</td><td>Agency id on every trace, log and metric; SLOs and cost per agency; recovery targets per tier, rehearsed restores and region failover.</td><td>Common SaaS practice</td></tr>
+      <tr><td>White-label</td><td>Custom domains with automatic TLS, branded emails and login, theme tokens in the manifest; one branded app first, per-agency store builds as a paid tier.</td><td>Zitadel branding, Expo EAS</td></tr>
+      <tr><td>Accessibility</td><td>Labels, focus and contrast rules built into the shared components, so server-driven screens are accessible by default; automated checks in CI.</td><td>axe</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="grid3">
+    <div class="cell"><span class="tag">Kernel additions</span><h3>New core services</h3><p>Overlay resolver, sequences, files, record history, preferences, entitlements and flags, metering.</p></div>
+    <div class="cell"><span class="tag">New ports</span><h3>New capabilities</h3><p>Documents (PDF), search, offline sync, each with provider adapters like video and messaging.</p></div>
+    <div class="cell"><span class="tag">Build vs reuse</span><h3>Don't build commodities</h3><p>Reuse Lago, Unleash, PowerSync or Electric, Meilisearch and possibly Novu's delivery layer. Our value is the agency model, the manifest engine and the safety layer.</p></div>
+  </div>
+</section>
+
+<section id="pitch">
+  <div class="pitch">
+    <div class="eyebrow">Why it sells</div>
+    <h2>One codebase that serves every agency</h2>
+    <div class="grid3">
+      <div><h3>For agencies</h3><p class="muted">Launch in days, not months. Adapt forms, workflows and access rules without waiting on a dev team. See and question their own data.</p></div>
+      <div><h3>For the vendor</h3><p class="muted">One binary and one database cluster for many tenants: low cost per agency, and one fix reaches all of them. Revenue per tenant, per module and from a plugin marketplace.</p></div>
+      <div><h3>For security reviews</h3><p class="muted">Explainable access decisions, a full audit trail, and proof that no rule crosses tenants. That is a strong answer in every procurement questionnaire.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>Manifest Platform · architecture proposal, November 2026. Timelines and change times are design targets, to be confirmed by the first prototype.</footer>
+</div>

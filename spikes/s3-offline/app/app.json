@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "S3 Offline",
+    "slug": "ap-s3-offline",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "dev.agencyplatform.s3offline" },
+    "android": { "package": "dev.agencyplatform.s3offline" }
+  }
+}

@@ -1,0 +1,29 @@
+[workspace]
+members = [".", "plugins/score", "plugins/handler", "plugins/hostile", "plugins/rogue", "plugins/clock"]
+resolver = "2"
+
+[package]
+name = "s5-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# Pinned exactly: the WIT world and the host API change between majors.
+wasmtime = "=51.0.0"
+cedar-policy = "=4.15.0"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[features]
+# `Host::score_unbatched` (one call per candidate) exists only for the bench.
+bench = []
+
+[[bin]]
+name = "bench"
+required-features = ["bench"]
+
+[profile.release]
+debug = false

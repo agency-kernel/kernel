@@ -1,0 +1,7 @@
+# Fixture external pack (crates/manifest/src/packs.rs, packs/README.md): loaded through AP_PACKS_PATH in tests,
+# never embedded. Kept minimal: one blueprint, its labels.
+format: pack/1
+id: facilities
+label: pack.facilities
+blueprints: [site_visit]
+modules: []

@@ -1,0 +1,56 @@
+# Frozen contract versions (docs/contract-v1.md, "Versioning"). Each row is a version and the digest of each file
+# under contracts/v<n>/. Never edit a row or a frozen file: a change of shape is a new row, written by
+# CONTRACT_BLESS=1 (crates/fitness/tests/contract.rs, crates/server/tests/contract_http.rs,
+# crates/server/tests/slice1.rs).
+format: contracts/1
+versions:
+  - version: 1
+    files:
+      surface.txt: "fnv64:49bfdcf1aa694f8e"
+      http.json: "fnv64:ac2f4427cd21c7a3"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 2
+    files:
+      surface.txt: "fnv64:64449a7f32a43768"
+      http.json: "fnv64:22e9bf4ef966328d"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 3
+    files:
+      surface.txt: "fnv64:aa655f902b7df892"
+      http.json: "fnv64:22e9bf4ef966328d"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 4
+    files:
+      surface.txt: "fnv64:2f621b161a3f2204"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 5
+    files:
+      surface.txt: "fnv64:72529edca92a5a0a"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 6
+    files:
+      surface.txt: "fnv64:d6619021e74b6d50"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 7
+    files:
+      surface.txt: "fnv64:5d11e75d831fa49b"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 8
+    files:
+      surface.txt: "fnv64:19c673e50ea8d2ec"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 9
+    files:
+      surface.txt: "fnv64:c7e1770321246908"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"
+  - version: 10
+    files:
+      surface.txt: "fnv64:08e66f4e0aeb97b3"
+      http.json: "fnv64:6afc9e9b591538e9"
+      http-modules.json: "fnv64:b17abf9acb2aa6dd"

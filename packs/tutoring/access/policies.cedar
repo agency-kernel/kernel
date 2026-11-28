@@ -1,0 +1,345 @@
+// Tutoring pack: default role policies (the kernel's S2 set, extended to the slice-1 entities). A tenant publishes
+// its own set as tenant data (`access_policies`); this one applies until it does. Roles are tenant data too
+// (`memberships`). Policy ids are stable: tenant sets overlay them.
+
+// Coordinators see, edit and create everything in the sites under the org units they manage.
+@id("coordinator-scope")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Occurrence)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-series")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Series)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-periods")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Period)
+when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+
+@id("coordinator-participations")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Participation)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-reports")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Report)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-memberships")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Membership)
+when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+
+@id("coordinator-delegations")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Delegation)
+when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+
+// Everyone in the agency sees its periods (they label lists and bound series).
+@id("members-see-periods")
+permit (principal, action == Action::"view", resource is Period)
+when { resource.tenant == principal.tenant };
+
+// Tutors see and edit occurrences they deliver, see their series, write and see their own reports.
+@id("tutor-own")
+permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is Occurrence)
+when { resource.tenant == principal.tenant && resource.provider == principal };
+
+@id("tutor-own-series")
+permit (principal in Role::"tutor", action == Action::"view", resource is Series)
+when { resource.tenant == principal.tenant && resource.provider == principal };
+
+@id("tutor-own-reports")
+permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is Report)
+when { resource.tenant == principal.tenant && resource.author == principal };
+
+// A substitute sees the occurrence from 24 h before it starts until it ends.
+@id("substitute-window")
+permit (principal in Role::"tutor", action == Action::"view", resource is Occurrence)
+when {
+  resource.tenant == principal.tenant && resource has substitute && resource.substitute == principal &&
+  context.now >= resource.starts_at - 86400 && context.now <= resource.ends_at
+};
+
+// Parents see occurrences, series and signed reports of the children they have legal authority for.
+@id("parent-children")
+permit (principal in Role::"parent", action == Action::"view", resource is Occurrence)
+when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };
+
+@id("parent-children-series")
+permit (principal in Role::"parent", action == Action::"view", resource is Series)
+when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };
+
+@id("parent-children-reports")
+permit (principal in Role::"parent", action == Action::"view", resource is Report)
+when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) && resource.status == "signed" };
+
+// Everyone sees their own participations.
+@id("own-participations")
+permit (principal, action == Action::"view", resource is Participation)
+when { resource.tenant == principal.tenant && resource.party == principal };
+
+// System principals (ADR 018): the derived-status timer, provider webhooks and flows, each limited to its job.
+@id("system-timer")
+permit (principal in Role::"system_timer", action in [Action::"view", Action::"edit"], resource is Occurrence)
+when { resource.tenant == principal.tenant };
+
+@id("system-timer-read")
+permit (principal in Role::"system_timer", action == Action::"view", resource)
+when { resource.tenant == principal.tenant };
+
+@id("system-timer-reports")
+permit (principal in Role::"system_timer", action == Action::"create", resource is Report)
+when { resource.tenant == principal.tenant };
+
+@id("system-webhook")
+permit (principal in Role::"system_webhook", action in [Action::"view", Action::"edit", Action::"create"], resource is Participation)
+when { resource.tenant == principal.tenant };
+
+@id("system-webhook-occurrences")
+permit (principal in Role::"system_webhook", action == Action::"view", resource is Occurrence)
+when { resource.tenant == principal.tenant };
+
+@id("system-flow")
+permit (principal in Role::"system_flow", action in [Action::"view", Action::"edit"], resource is Occurrence)
+when { resource.tenant == principal.tenant };
+
+// Automation principals (automations.yaml): each declared principal acts as `system_<id>` with these rights only.
+@id("automation-reminders")
+permit (principal in Role::"system_reminders", action == Action::"view", resource is Occurrence)
+when { resource.tenant == principal.tenant };
+
+@id("automation-planning")
+permit (principal in Role::"system_planning", action in [Action::"view", Action::"edit"], resource is Occurrence)
+when { resource.tenant == principal.tenant };
+
+// Archived occurrences are hidden from everyone except coordinators, and nobody edits them.
+@id("hide-archived")
+forbid (principal, action == Action::"view", resource is Occurrence)
+when { resource.status == "archived" }
+unless { principal in Role::"coordinator" };
+
+@id("archived-read-only")
+forbid (principal, action == Action::"edit", resource is Occurrence)
+when { resource.status == "archived" };
+
+// A signed report is frozen.
+@id("signed-reports-frozen")
+forbid (principal, action == Action::"edit", resource is Report)
+when { resource.status == "signed" };
+
+// Learners (back-office test): managers see and change every learner of the agency; coordinators only those of
+// the sites under the org units they manage, and they do not enrol (create is for managers). Archived learners
+// are read-only through the blueprint's lifecycle (`read_only`), so reactivation stays possible.
+@id("manager-learners")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Learner)
+when { resource.tenant == principal.tenant };
+
+@id("coordinator-learners")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Learner)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("manager-cohorts")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Cohort)
+when { resource.tenant == principal.tenant };
+
+@id("coordinator-cohorts")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Cohort)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+// Org reach (`ref: org_unit` is checked against it): managers see every unit of the agency, coordinators the
+// units under the ones they manage. Outside it, a unit does not exist for the caller (404), like any record.
+@id("manager-org-units")
+permit (principal in Role::"manager", action == Action::"view", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant };
+
+@id("coordinator-org-units")
+permit (principal in Role::"coordinator", action == Action::"view", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant && resource.unit in principal.scope };
+
+// Planning (docs/planning-module.md step 1): pairs, rooms, availability and service types, for seven role
+// families: manager, coordinator (site), remote coordinator, referent, tutor, parent, learner. Deny by default:
+// anything not permitted here is refused, and a record outside the caller's view is "not found".
+
+// Service types are agency reference data: everyone in the agency reads them, managers change them.
+@id("members-see-service-types")
+permit (principal, action == Action::"view", resource is ServiceType)
+when { resource.tenant == principal.tenant };
+
+@id("manager-service-types")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is ServiceType)
+when { resource.tenant == principal.tenant };
+
+// Managers plan the whole agency; coordinators the sites under the org units they manage.
+@id("manager-classrooms")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Classroom)
+when { resource.tenant == principal.tenant };
+
+@id("manager-engagements")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
+when { resource.tenant == principal.tenant };
+
+@id("manager-availability")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Availability)
+when { resource.tenant == principal.tenant };
+
+@id("coordinator-classrooms")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Classroom)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-engagements")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-availability")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Availability)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+// Staff who plan pairs see who holds a staff role (eligibility rules of pairs read them); never a family's
+// membership (its children list).
+@id("manager-sees-staff-memberships")
+permit (principal in Role::"manager", action == Action::"view", resource is Membership)
+when {
+  resource.tenant == principal.tenant &&
+  (resource.role == "tutor" || resource.role == "referent" || resource.role == "coordinator" ||
+   resource.role == "remote_coordinator" || resource.role == "manager")
+};
+
+@id("remote-coordinator-sees-staff-memberships")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Membership)
+when {
+  resource.tenant == principal.tenant &&
+  (resource.role == "tutor" || resource.role == "referent" || resource.role == "coordinator" ||
+   resource.role == "remote_coordinator" || resource.role == "manager")
+};
+
+// Remote coordinators plan remote delivery across sites: remote pairs and remote sessions only, never an
+// in-person one (probe P3). They read availability everywhere to pair across sites.
+@id("remote-coordinator-engagements")
+permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
+when { resource.tenant == principal.tenant && resource.mode == "remote" };
+
+@id("remote-coordinator-occurrences")
+permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit"], resource is Occurrence)
+when { resource.tenant == principal.tenant && resource.mode == "remote" };
+
+// Their org reach is the whole agency, or `ref: org_unit` would refuse every site they plan for.
+@id("remote-coordinator-org-units")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant };
+
+@id("remote-coordinator-availability")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Availability)
+when { resource.tenant == principal.tenant };
+
+// A referent follows the pairs they are named on.
+@id("referent-engagements")
+permit (principal in Role::"referent", action == Action::"view", resource is Engagement)
+when { resource.tenant == principal.tenant && resource has referent && resource.referent == principal };
+
+// Tutors see their own pairs and their own availability. Coordinators keep it: a tutor has no org reach (the
+// principal carries no membership unit), so their `site_id` reference would be refused (gap, planning-pack.md).
+@id("tutor-own-engagements")
+permit (principal in Role::"tutor", action == Action::"view", resource is Engagement)
+when { resource.tenant == principal.tenant && resource.provider == principal };
+
+@id("tutor-own-availability")
+permit (principal in Role::"tutor", action == Action::"view", resource is Availability)
+when { resource.tenant == principal.tenant && resource.party == principal };
+
+// Parents see the pairs of the children they have legal authority for.
+@id("parent-children-engagements")
+permit (principal in Role::"parent", action == Action::"view", resource is Engagement)
+when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };
+
+// Learners (a beneficiary's own profile) see their own sessions and pairs, nothing else.
+@id("learner-own-occurrences")
+permit (principal in Role::"learner", action == Action::"view", resource is Occurrence)
+when { resource.tenant == principal.tenant && resource.beneficiary == principal };
+
+@id("learner-own-engagements")
+permit (principal in Role::"learner", action == Action::"view", resource is Engagement)
+when { resource.tenant == principal.tenant && resource.beneficiary == principal };
+
+// Matching (ADR 022, docs/planning-module.md step 12): proposals and the capacity ledger are staff records.
+// Whoever plans a site plans its matching: managers everywhere, coordinators under the org units they manage,
+// remote coordinators remote proposals only. Candidates are read through the caller's own view of availability and
+// capacity, so a proposal never names a provider the caller may not see. Tutors read their own ledger row; families
+// see no proposal (deny by default).
+@id("manager-proposals")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Proposal)
+when { resource.tenant == principal.tenant };
+
+@id("manager-capacity")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Capacity)
+when { resource.tenant == principal.tenant };
+
+@id("coordinator-proposals")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Proposal)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-capacity")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Capacity)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("remote-coordinator-proposals")
+permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Proposal)
+when { resource.tenant == principal.tenant && resource.mode == "remote" };
+
+// They pair across sites, so they read and take any provider's places (as they read availability everywhere).
+@id("remote-coordinator-capacity")
+permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit"], resource is Capacity)
+when { resource.tenant == principal.tenant };
+
+@id("tutor-own-capacity")
+permit (principal in Role::"tutor", action == Action::"view", resource is Capacity)
+when { resource.tenant == principal.tenant && resource.party == principal };
+// Report sections and their score rows (planning step 13, reporting module). Coordinators read and correct the
+// sections of their sites; managers read every section (oversight and the daily report: they have no rights on
+// reports, which a section's rule reads); a tutor reads and writes their own. Nobody validates, returns or reopens their own section (a
+// blueprint guard, four eyes), so staff validate even though an author may edit their section. Families see none
+// of it. Sections and score rows are opened by the module as the flow principal, from the report's participations.
+@id("coordinator-report-sections")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("coordinator-report-scores")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportScore)
+when { resource.tenant == principal.tenant && resource.site in principal.scope };
+
+@id("manager-report-sections")
+permit (principal in Role::"manager", action == Action::"view", resource is ReportSection)
+when { resource.tenant == principal.tenant };
+
+@id("manager-report-scores")
+permit (principal in Role::"manager", action == Action::"view", resource is ReportScore)
+when { resource.tenant == principal.tenant };
+
+@id("tutor-own-report-sections")
+permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is ReportSection)
+when { resource.tenant == principal.tenant && resource.author == principal };
+
+@id("tutor-own-report-scores")
+permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is ReportScore)
+when { resource.tenant == principal.tenant && resource.author == principal };
+
+@id("system-flow-reportsection")
+permit (principal in Role::"system_flow", action in [Action::"view", Action::"create"], resource is ReportSection)
+when { resource.tenant == principal.tenant };
+
+@id("system-flow-reportscore")
+permit (principal in Role::"system_flow", action in [Action::"view", Action::"create"], resource is ReportScore)
+when { resource.tenant == principal.tenant };
+
+@id("system-flow-read-report")
+permit (principal in Role::"system_flow", action == Action::"view", resource is Report)
+when { resource.tenant == principal.tenant };
+
+@id("system-flow-read-participation")
+permit (principal in Role::"system_flow", action == Action::"view", resource is Participation)
+when { resource.tenant == principal.tenant };
+
+// The reminders principal reads the sections it reminds about, and staff memberships for the daily report.
+@id("automation-reminders-reportsection")
+permit (principal in Role::"system_reminders", action == Action::"view", resource is ReportSection)
+when { resource.tenant == principal.tenant };
+
+@id("automation-reminders-membership")
+permit (principal in Role::"system_reminders", action == Action::"view", resource is Membership)
+when { resource.tenant == principal.tenant };

@@ -1,0 +1,76 @@
+# The capacity ledger (ADR 022, docs/planning-module.md step 12): how many more beneficiaries one provider can take
+# at a site. `slots` is the provider's commitment; `remaining` is what is left of it. `remaining` changes only
+# through commands, so the trail is the ledger: `reserve_places` runs inside the accept of a proposal (module-only: the
+# generic edges cannot run it alone), `set_places` changes the commitment and keeps what is taken. Each command locks
+# the row (`FOR UPDATE`) and computes from the locked row, and the rule below holds on the row as written, so two
+# concurrent accepts cannot take the last place twice. Releasing a place when a pair ends is the cascade of step 8.
+format: blueprint/1
+entity: capacity
+table: capacities
+label: entity.capacity
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: party_id, type: uuid, label: field.capacity.party }
+  - { name: slots, type: int, label: field.capacity.slots }
+  - { name: remaining, type: int, label: field.capacity.remaining }
+  - { name: note, type: text, nullable: true, label: field.capacity.note, rules: { max_len: 500 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  # One ledger row per provider: two rows would double what a provider can take.
+  - { name: capacities_party, columns: [tenant_id, party_id], unique: true }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.capacity.active }
+    - { id: archived, label: state.capacity.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  reserve_places:
+    label: command.capacity.reserve_places
+    from: [active]
+    to: active
+    by: [user]
+    module_only: true
+    inputs:
+      - { name: count, type: int, required: true, min: 1, max: 100, label: input.capacity.reserve_places.count }
+      - { name: proposal_id, type: uuid, label: input.capacity.reserve_places.proposal_id }
+    set:
+      remaining: record.remaining - inputs.count
+  set_places:
+    label: command.capacity.set_places
+    from: [active]
+    to: active
+    by: [user]
+    inputs:
+      - { name: slots, type: int, required: true, min: 0, max: 1000, label: input.capacity.set_places.slots }
+    set:
+      slots: inputs.slots
+      remaining: record.remaining + inputs.slots - record.slots
+  archive: { label: command.capacity.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.capacity.reactivate, from: [archived], to: active, by: [user] }
+rules:
+  - { require: "record.remaining >= 0", refused: capacity.exhausted }
+  - { require: "record.slots >= 0 && record.remaining <= record.slots", refused: capacity.invalid }
+# A provider who already follows pairs starts with `remaining` below `slots`.
+create:
+  fields: [site_id, party_id, slots, remaining, note]
+update:
+  fields: [note]
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.capacity.site_label }
+list:
+  filter: [site_id, party_id, status, remaining]
+  sort: [remaining, slots, site_label]
+  default_sort: remaining
+access:
+  entity_type: Capacity
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    party: { field: party_id, ref: User }
+    status: { field: status, kind: string }

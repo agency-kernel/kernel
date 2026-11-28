@@ -1,0 +1,60 @@
+# Merge queue settings (tools/merge-queue/README.md). queue.py, approve.sh and gen_workflow.py read them; nothing
+# in the scripts or workflows repeats these values. After a change, run `python3 tools/merge-queue/gen_workflow.py`
+# (the self-test fails while .github/workflows/merge-queue-approval.yml is stale).
+
+# Branch the queue lands on.
+target = "main"
+# Approval tags: <tag_prefix><branch>/<first short_sha_len hex digits of the approved commit>.
+tag_prefix = "approved/"
+short_sha_len = 12
+# Full runs (prepare, checks, land) per approval when the target moves between the test and the push.
+attempts = 3
+# Fallback run (cron, UTC) for approvals whose own tag-push run was dropped. With no approval tags it is one job that
+# ends in seconds, but Actions still bills one minute per run: every 6 hours is about 120 minutes a month (see
+# "Minutes" in README.md before making it more frequent).
+schedule = "13 */6 * * *"
+
+# Run log: one Markdown row per decision, committed to log_branch (never to the target).
+log_branch = "merge-queue-log"
+log_file = "docs/merge-queue.log.md"
+
+# Identity of the merge commits and log commits the queue writes. Fixed so the merge commit is reproducible: the
+# commit the checks ran on and the commit pushed have the same hash.
+committer_name = "merge-queue"
+committer_email = "41898282+github-actions[bot]@users.noreply.github.com"
+
+# Checks every merge needs. Each workflow takes `workflow_call` and checks out the queue's merge
+# (.github/actions/merge-queue-merge); the self-test fails otherwise. Land refuses a run that did not require them all.
+[[always_checks]]
+name = "ci"
+workflow = ".github/workflows/ci.yml"
+
+[[always_checks]]
+name = "leaks"
+workflow = ".github/workflows/leaks.yml"
+
+# These run only when the merge changes a path in their own `on.push.paths` (read from the workflow file itself,
+# never copied here).
+[[path_checks]]
+name = "licences"
+workflow = ".github/workflows/licences.yml"
+
+[[path_checks]]
+name = "s4"
+workflow = ".github/workflows/s4-checks.yml"
+
+
+[[path_checks]]
+name = "infra"
+workflow = ".github/workflows/infra.yml"
+
+# Workflows with push or pull_request triggers that the queue does not run on the merge commit, each with its reason.
+# The self-test fails for a workflow with such triggers that is neither a check above nor listed here, so a new
+# workflow cannot be skipped by the queue unnoticed (finding C128).
+[[not_queued]]
+workflow = ".github/workflows/merge-queue.yml"
+reason = "the queue itself: started by approval tags, it is what runs the checks"
+
+[[not_queued]]
+workflow = ".github/workflows/pr-closed.yml"
+reason = "housekeeping on a closed pull request: it cancels that pull request's runs and tests no code"

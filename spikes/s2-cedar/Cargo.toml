@@ -1,0 +1,13 @@
+[package]
+name = "s2-cedar"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# Typed partial evaluation is experimental: pin the exact version.
+cedar-policy = { version = "=4.15.0", features = ["tpe"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1"
+rand = "0.8"
+anyhow = "1"

@@ -1,0 +1,62 @@
+{
+  "$comment": "Stand-in for the kernel blueprint: every tenant table, whether it syncs, its columns, the scope kinds compiled from Cedar (S2 residual shapes) and the conflict rule per field. The generator turns this into the sync config, the publication and the client schema.",
+  "tenant_column": "tenant_id",
+  "tenant_claim": "tid",
+  "scope_table": "sync_scopes",
+  "scope_kinds": {
+    "site": "Cedar coordinator-scope: resource.site in principal.scope (org closure flattened by the kernel)",
+    "party": "Cedar tutor-own: resource.provider == principal (plus hide-archived forbid where stated)"
+  },
+  "tables": [
+    {
+      "name": "occurrences",
+      "sync": true,
+      "partitioned": true,
+      "columns": {
+        "id": "text", "tenant_id": "text", "site_id": "text", "provider_id": "text", "starts_at": "text",
+        "ends_at": "text", "status": "text", "title": "text", "notes": "text", "updated_at": "text"
+      },
+      "writable": ["site_id", "provider_id", "starts_at", "ends_at", "status", "title", "notes"],
+      "scopes": [
+        { "kind": "site", "column": "site_id" },
+        { "kind": "party", "column": "provider_id", "where": "status <> 'archived'" }
+      ],
+      "conflict": { "default": "last_write_wins", "status": "server_decides" }
+    },
+    {
+      "name": "participations",
+      "sync": true,
+      "partitioned": true,
+      "columns": {
+        "id": "text", "tenant_id": "text", "occurrence_id": "text", "site_id": "text", "party_id": "text",
+        "role": "text", "attendance": "text", "updated_at": "text"
+      },
+      "writable": ["attendance"],
+      "scopes": [
+        { "kind": "site", "column": "site_id" },
+        { "kind": "party", "column": "party_id" }
+      ],
+      "conflict": { "default": "last_write_wins", "attendance": "server_decides" }
+    },
+    {
+      "name": "parties",
+      "sync": true,
+      "partitioned": false,
+      "columns": {
+        "id": "text", "tenant_id": "text", "site_id": "text", "name": "text", "phone": "text", "email": "text",
+        "updated_at": "text"
+      },
+      "writable": ["name", "phone", "email"],
+      "scopes": [
+        { "kind": "site", "column": "site_id" },
+        { "kind": "party", "column": "id" }
+      ],
+      "conflict": { "default": "field_merge" }
+    },
+    { "name": "sites", "sync": false, "reason": "reference data; not needed offline in this spike" },
+    { "name": "user_roles", "sync": false, "reason": "Cedar input, server only" },
+    { "name": "sync_scopes", "sync": false, "parameter_table": true, "reason": "read grant; replicated as a parameter table, never sent to devices" },
+    { "name": "api_idempotency", "sync": false, "reason": "API write path bookkeeping" },
+    { "name": "api_write_log", "sync": false, "reason": "API write path bookkeeping" }
+  ]
+}

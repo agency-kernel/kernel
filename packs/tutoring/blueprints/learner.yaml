@@ -1,0 +1,76 @@
+# A learner followed by the agency: the record a back office lists, filters, edits, archives and assigns to a
+# group. Sites scope access (a coordinator sees the sites under the org units they manage).
+format: blueprint/1
+entity: learner
+table: learners
+label: entity.learner
+generic_api: true
+# How a learner is shown where another record references it.
+display: "{last_name} {first_name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: first_name, type: text, label: field.learner.first_name, rules: { min_len: 2, max_len: 100 } }
+  - { name: last_name, type: text, label: field.learner.last_name, rules: { min_len: 2, max_len: 100 } }
+  - { name: level, type: text, label: field.learner.level, rules: { options: [primary, middle, high, adult] } }
+  - { name: mode, type: text, default: in_person, label: field.learner.mode, rules: { options: [in_person, remote] } }
+  - { name: email, type: text, nullable: true, label: field.learner.email, rules: { max_len: 200, format: email } }
+  - { name: birth_date, type: date, nullable: true, label: field.learner.birth_date }
+  - { name: group_id, type: uuid, nullable: true, label: field.learner.group, ref: cohort }
+  - { name: notes, type: text, nullable: true, label: field.learner.notes, rules: { max_len: 2000 } }
+  - { name: status, type: text, label: field.common.status }
+  - { name: created_at, type: timestamp, default: now, label: field.learner.created_at }
+indexes:
+  - { name: learners_tenant_name, columns: [tenant_id, last_name, first_name] }
+  - { name: learners_tenant_site, columns: [tenant_id, site_id] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.learner.active }
+    - { id: archived, label: state.learner.archived }
+  transitions: []
+  # An archived learner keeps its data; only reactivation (declared below) leaves the state.
+  read_only: [archived]
+commands:
+  archive:
+    label: command.learner.archive
+    from: [active]
+    to: archived
+    by: [user]
+  assign_group:
+    label: command.learner.assign_group
+    from: [active]
+    to: active
+    by: [user]
+    fields: [group_id]
+  reactivate:
+    label: command.learner.reactivate
+    from: [archived]
+    to: active
+    by: [user]
+# A create sets these (the group only through assign_group, the status through the lifecycle).
+create:
+  fields: [first_name, last_name, site_id, level, mode, email, birth_date, notes]
+# A plain update changes these; the group changes only through assign_group, the status only through commands.
+update:
+  fields: [site_id, first_name, last_name, level, mode, email, birth_date, notes]
+# Read model (H8): the site's and the group's labels, kept by the kernel, and the full name.
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.learner.site_label }
+    - { name: group_label, of: group_id, label: field.learner.group_label }
+  computed:
+    - { name: full_name, expr: "first_name + ' ' + last_name", label: field.learner.full_name }
+# What a list may search, filter and sort on (the edge refuses anything else, so every list stays indexable).
+list:
+  search: [first_name, last_name, email]
+  filter: [site_id, level, status, mode, group_id, birth_date, created_at]
+  sort: [last_name, first_name, created_at, level, site_label, group_label, full_name]
+  default_sort: last_name
+access:
+  entity_type: Learner
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    status: { field: status, kind: string }

@@ -1,0 +1,572 @@
+// Native registry: React Native components for the same primitives and blocks, same prop contracts.
+// Roles and names are set explicitly so the accessibility tree matches the web renderer's.
+import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import type { DocAction, DocNode } from '@s4/schema';
+import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, LAYOUT, type Row } from '@s4/runtime';
+import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+
+export type Theme = Record<string, string>;
+export const ThemeCtx = createContext<Theme>({});
+const px = (v: string | undefined, d: number) => (v ? parseFloat(v) : d);
+/** Touch build: targets never below 44 pt whatever the density (ADR 012 point 5). */
+export function useT() {
+  const t = useContext(ThemeCtx);
+  const touch = px(t['target.min.touch'], 44);
+  return {
+    t,
+    c: (k: string) => t[`color.${k}`],
+    space: (n: number) => px(t[`space.${n}`], n * 4),
+    control: Math.max(px(t['control.height.md'], 40), touch),
+    font: px(t['font.size.body'], 16),
+    small: px(t['font.size.small'], 14),
+    title: px(t['font.size.title'], 22),
+    family: t['font.family.body'],
+    radius: px(t['radius.card'], 8),
+  };
+}
+
+function Txt({ children, style, role, level }: { children: ReactNode; style?: any; role?: 'heading'; level?: number }) {
+  const th = useT();
+  return (
+    <Text role={role} aria-level={level} style={[{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family }, style]}>
+      {children}
+    </Text>
+  );
+}
+const H = ({ level, children }: { level: number; children: ReactNode }) => {
+  const th = useT();
+  return (
+    <Txt role="heading" level={level} style={{ fontSize: level === 2 ? th.font * 1.1 : th.font, fontWeight: '700', marginBottom: 8 }}>
+      {children}
+    </Txt>
+  );
+};
+
+/** react-native-web renders a Text with `href` as an anchor; on iOS/Android these props are absent. */
+export function webLink(href: string, external: boolean): object {
+  return Platform.OS === 'web' ? { href, ...(external ? { hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {}) } : {};
+}
+
+function Link({ to, children, ctx }: { to: { route: string; args: Record<string, string> } | { href: string }; children: ReactNode; ctx: RenderCtx }) {
+  const th = useT();
+  const href = 'href' in to ? to.href : toHash(to.route, to.args);
+  return (
+    <Text
+      role="link"
+      {...webLink(href, 'href' in to)}
+      onPress={(e: any) => {
+        if (Platform.OS === 'web' && !('href' in to)) return; // the anchor navigates (hash)
+        if ('href' in to) Platform.OS !== 'web' && Linking.openURL(to.href);
+        else (e?.preventDefault?.(), ctx.navigate(to.route, to.args));
+      }}
+      style={{ color: th.c('brand.primary'), textDecorationLine: 'underline', fontSize: th.font, fontFamily: th.family }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+function Btn({ label, onPress, disabled, primary, danger, pressed, role }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab' }) {
+  const th = useT();
+  const on = primary || pressed;
+  return (
+    <Pressable
+      role={role ?? 'button'}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
+      aria-pressed={role === undefined || role === 'button' ? pressed : undefined}
+      aria-checked={role === 'radio' ? !!pressed : undefined}
+      aria-selected={role === 'tab' ? !!pressed : undefined}
+      onPress={() => !disabled && onPress?.()}
+      style={{
+        minHeight: th.control,
+        minWidth: 44,
+        paddingHorizontal: 14,
+        borderRadius: th.radius,
+        borderWidth: 1,
+        borderColor: on ? 'transparent' : th.c('surface.border'),
+        backgroundColor: on ? th.c('brand.primary') : th.c('surface.base'),
+        justifyContent: 'center',
+        alignItems: 'center',
+        opacity: disabled ? 0.45 : 1,
+      }}
+    >
+      <Text style={{ color: on ? th.c('brand.onPrimary') : danger ? th.c('status.danger') : th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function scopeArgs(args: Record<string, string> | undefined, ctx: RenderCtx, row?: Row) {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(args ?? {})) out[k] = String((/^"[^"]*"$/.test(v) ? v.slice(1, -1) : getPath({ ...ctx.scope, row }, v)) ?? '');
+  return out;
+}
+function ActionBtn({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
+  if (a.kind === 'link') return <Link ctx={ctx} to={{ href: a.href }}>{a.label}</Link>;
+  if (a.kind === 'route') return <Link ctx={ctx} to={{ route: a.route, args: scopeArgs(a.args, ctx, row) }}>{a.label ?? a.route}</Link>;
+  if (a.kind !== 'command') return null;
+  if (a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;
+  const enabled = row ? row.can?.[a.command] === true : ctx.api.decide('command', a.command);
+  return <Btn label={a.label} disabled={!enabled} danger={a.confirm?.danger} onPress={() => ctx.run(a, row ? { row } : undefined)} />;
+}
+const RowActions = ({ children }: { children: ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
+
+function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const th = useT();
+  return <View style={[{ backgroundColor: th.c('surface.raised'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(4), minWidth: 0 }, style]}>{children}</View>;
+}
+
+// ---------------- primitives
+const Stack = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap, minWidth: 0 }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
+
+/** 12-column grid = flex-wrap row with computed widths; same cell widths as the CSS grid. */
+function Grid({ node, ctx }: NodeProps) {
+  const [w, setW] = useState(0);
+  const g = LAYOUT.gap;
+  const cellW = (span: number) => (w ? ((w - 11 * g) / 12) * span + (span - 1) * g : `${(span / 12) * 100}%`);
+  const cells: ReactNode[] = [];
+  for (const c of node.children) {
+    if (c.type === 'repeat') {
+      (ctx.data[c.source]?.rows ?? []).slice(0, c.max).forEach((row: Row, i: number) =>
+        cells.push(
+          <View key={`${c.id}-${i}`} style={{ width: cellW(c.span ?? 12) as any, minWidth: 0 }}>
+            {ctx.render(c.template, { item: row })}
+          </View>,
+        ),
+      );
+    } else
+      cells.push(
+        <View key={c.id} style={{ width: cellW(c.span ?? 12) as any, minWidth: 0 }}>
+          {ctx.render(c)}
+        </View>,
+      );
+  }
+  return (
+    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: g, rowGap: g }}>
+      {cells}
+    </View>
+  );
+}
+
+function TabsView({ id, tabs, scroll }: { id: string; tabs: { id: string; label: string; content: () => ReactNode }[]; scroll?: boolean }) {
+  const [active, setActive] = useState(0);
+  const th = useT();
+  const cur = Math.min(active, tabs.length - 1);
+  return (
+    <View>
+      <View role="tablist" style={{ flexDirection: 'row', gap: 4, borderBottomWidth: 1, borderColor: th.c('surface.border'), marginBottom: 12, overflow: scroll ? 'scroll' : 'visible' } as any}>
+        {tabs.map((t, i) => (
+          <Pressable
+            key={t.id}
+            role="tab"
+            nativeID={`tab-${id}-${t.id}`}
+            aria-selected={i === cur}
+            aria-controls={`panel-${id}`}
+            onPress={() => setActive(i)}
+            style={{ minHeight: th.control, paddingHorizontal: 16, justifyContent: 'center', borderBottomWidth: 3, borderColor: i === cur ? th.c('brand.primary') : 'transparent' }}
+          >
+            <Text style={{ fontSize: th.font, fontFamily: th.family, color: i === cur ? th.c('text.default') : th.c('text.muted'), fontWeight: i === cur ? '600' : '400' }}>{t.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View role="tabpanel" nativeID={`panel-${id}`} aria-labelledby={`tab-${id}-${tabs[cur].id}`}>
+        {tabs[cur].content()}
+      </View>
+    </View>
+  );
+}
+const Tabs = ({ node, ctx }: NodeProps) => (
+  <TabsView id={node.id} scroll={node.variant === 'scroll'} tabs={node.tabs.map((t: any) => ({ id: t.id, label: t.label, content: () => <View style={{ gap: LAYOUT.gap }}>{t.children.map((c: DocNode) => ctx.render(c))}</View> }))} />
+);
+const Split = ({ node, ctx }: NodeProps) => {
+  const pane = (list: DocNode[], flex?: number) => <View style={{ gap: LAYOUT.gap, flex, flexBasis: flex ? 0 : undefined, minWidth: 0 }}>{list.map((c) => ctx.render(c))}</View>;
+  if (node.collapse === 'tabs')
+    return (
+      <TabsView
+        id={node.id}
+        tabs={[
+          { id: 'primary', label: node.labels.primary, content: () => pane(node.primary) },
+          { id: 'secondary', label: node.labels.secondary, content: () => pane(node.secondary) },
+        ]}
+      />
+    );
+  if (node.collapse === 'stack') return pane([...node.primary, ...node.secondary]);
+  return (
+    <View style={{ flexDirection: 'row', gap: LAYOUT.gap, alignItems: 'flex-start' }}>
+      {pane(node.primary, node.ratio[0])}
+      {pane(node.secondary, node.ratio[1])}
+    </View>
+  );
+};
+function Region({ node, ctx }: NodeProps) {
+  const [open, setOpen] = useState(false);
+  const body = <View style={{ gap: LAYOUT.gap }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
+  return (
+    <View role="region" aria-label={node.label} style={{ minWidth: 0 }}>
+      {node.collapse === 'sheet' ? (
+        <>
+          <Pressable role="button" aria-expanded={open} onPress={() => setOpen(!open)} style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Txt>{interpolate(ctx.s(open ? 'region.close' : 'region.open'), { label: node.label })}</Txt>
+          </Pressable>
+          {open && body}
+        </>
+      ) : (
+        body
+      )}
+    </View>
+  );
+}
+const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <View key={i}>{ctx.render(node.template, { item: row })}</View>)}</View>;
+
+// ---------------- blocks
+function cellText(row: Row, col: any, ctx: RenderCtx) {
+  const v = getPath(row, fieldOf(col));
+  const fmt = typeof col === 'string' ? undefined : col.format;
+  if (fmt === 'check') return v ? '✓' : '○';
+  return formatValue(v, fmt === 'badge' ? undefined : fmt, ctx.locale);
+}
+function Table({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const th = useT();
+  const [w, setW] = useState<number | null>(null);
+  const res = bindingResult(p, ctx);
+  const cols: any[] = p.columns;
+  const acts: DocAction[] = p.row_actions ?? [];
+  const link = (row: Row) => (p.row_action?.kind === 'route' ? { route: p.row_action.route, args: scopeArgs(p.row_action.args, ctx, row) } : null);
+  const label = (c: any) => fieldLabel(ctx.doc.strings, fieldOf(c), typeof c === 'string' ? undefined : c.label);
+  const fmtOf = (f: string) => cols.find((c) => fieldOf(c) === f)?.format;
+  // the block adapts to its own measured width (web uses a container query for the same rule)
+  const cards = p.collapse === 'cards' && w !== null && w < LAYOUT.cardsBelow;
+  const cellPad = { paddingVertical: th.space(2), paddingHorizontal: th.space(2), flex: 1, minWidth: 0 };
+  const inner = w === null ? null : res.rows.length === 0 ? (
+    <Txt>{ctx.s('table.empty')}</Txt>
+  ) : cards ? (
+    <View role="list" style={{ gap: 8 }}>
+      {res.rows.map((row) => {
+        const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
+        const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale);
+        const l = link(row);
+        return (
+          <View role="listitem" key={row.id ?? JSON.stringify(row)} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: 4 }}>
+            {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
+            {card.meta && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale)).join(' · ')}</Txt>}
+            {card.badge && <Txt style={{ fontSize: th.small }}>{formatValue(getPath(row, card.badge), undefined, ctx.locale)}</Txt>}
+            {acts.length > 0 && <RowActions>{acts.map((a, i) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>}
+          </View>
+        );
+      })}
+    </View>
+  ) : (
+    <View role="table">
+      <View role="rowgroup">
+        <View role="row" style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+          {cols.map((c) => (
+            <View role="columnheader" key={fieldOf(c)} style={cellPad}>
+              <Txt style={{ fontWeight: '700' }}>{label(c)}</Txt>
+            </View>
+          ))}
+          {acts.length > 0 && (
+            <View role="columnheader" style={cellPad}>
+              <Txt style={{ fontWeight: '700' }}>{ctx.s('table.actions')}</Txt>
+            </View>
+          )}
+        </View>
+      </View>
+      <View role="rowgroup">
+        {res.rows.map((row) => (
+          <View role="row" key={row.id ?? JSON.stringify(row)} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+            {cols.map((c, i) => (
+              <View role="cell" key={fieldOf(c)} style={cellPad}>
+                {i === 0 && link(row) ? <Link ctx={ctx} to={link(row)!}>{cellText(row, c, ctx)}</Link> : <Txt>{cellText(row, c, ctx)}</Txt>}
+              </View>
+            ))}
+            {acts.length > 0 && (
+              <View role="cell" style={cellPad}>
+                <RowActions>{acts.map((a, i) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>
+              </View>
+            )}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+  return (
+    <Card>
+      <View onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+        {p.title && <H level={2}>{p.title}</H>}
+        {inner}
+      </View>
+    </Card>
+  );
+}
+
+function Detail({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const th = useT();
+  const row = bindingResult(p, ctx).rows[0];
+  if (!row) return null;
+  const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
+  const actions = node.actions.length > 0 && <RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />)}</RowActions>;
+  if (p.variant === 'header')
+    return (
+      <Card style={{ gap: 6 }}>
+        <H level={2}>{v(p.title)}</H>
+        {p.subtitle && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale)).join(' · ')}</Txt>}
+        {(p.badges ?? []).map((b: any) => <Txt key={b.field} style={{ fontSize: th.small }}>{formatValue(getPath(row, b.field), undefined, ctx.locale)}</Txt>)}
+        {actions}
+      </Card>
+    );
+  return (
+    <Card style={{ gap: 8 }}>
+      {(p.sections ?? []).map((s: any) => (
+        <View role="region" aria-label={s.label} key={s.label}>
+          <H level={3}>{s.label}</H>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {s.fields.map((f: any) => (
+              <View key={fieldOf(f)} style={{ minWidth: 160, flexGrow: 1, flexBasis: 160 }}>
+                <Txt style={{ fontSize: th.small, color: th.c('text.muted') }}>{fieldLabel(ctx.doc.strings, fieldOf(f), typeof f === 'string' ? undefined : f.label)}</Txt>
+                <Txt>{v(f)}</Txt>
+              </View>
+            ))}
+          </View>
+        </View>
+      ))}
+      {actions}
+    </Card>
+  );
+}
+
+function FormField({ f, meta, value, set, ctx, id }: { f: any; meta: any; value: any; set: (v: any) => void; ctx: RenderCtx; id: string }) {
+  const th = useT();
+  const name = fieldOf(f);
+  const label = typeof f === 'object' && f.label ? f.label : fieldLabel(ctx.doc.strings, name);
+  const widget = typeof f === 'object' ? f.widget : undefined;
+  const type = widget === 'checkbox' ? 'boolean' : widget === 'signature-pad' ? 'signature' : meta?.type ?? 'string';
+  const lbl = <Txt>{label}</Txt>;
+  if (type === 'enum')
+    return (
+      <View style={{ gap: 4, minWidth: 0 }}>
+        <Text nativeID={`${id}-l`} style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>
+          {label}
+        </Text>
+        <View role="radiogroup" aria-labelledby={`${id}-l`} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {meta.options.map((o: string) => (
+            <Btn key={o} role="radio" label={ctx.s(`option.${o}`, o)} pressed={value === o} onPress={() => set(o)} />
+          ))}
+        </View>
+      </View>
+    );
+  if (type === 'boolean')
+    return (
+      <Pressable role="checkbox" aria-checked={!!value} aria-label={label} onPress={() => set(!value)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
+        <View aria-hidden style={{ width: 24, height: 24, borderWidth: 2, borderColor: th.c('text.muted'), borderRadius: 4, backgroundColor: value ? th.c('brand.primary') : 'transparent' }} />
+        <Text aria-hidden style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>
+          {label}
+        </Text>
+      </Pressable>
+    );
+  if (type === 'signature')
+    return (
+      <View style={{ gap: 4 }}>
+        {lbl}
+        <Btn label={value ? ctx.s('runtime.signed') : ctx.s('runtime.sign')} pressed={!!value} onPress={() => set(!value)} />
+      </View>
+    );
+  return (
+    <View style={{ gap: 4, minWidth: 0 }}>
+      {lbl}
+      <TextInput
+        aria-label={label}
+        multiline={type === 'text'}
+        numberOfLines={type === 'text' ? 3 : 1}
+        value={value ?? ''}
+        onChangeText={set}
+        style={{ minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: 8, fontSize: th.font, color: th.c('text.default') }}
+      />
+    </View>
+  );
+}
+function Form({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const [values, setValues] = useState<Record<string, any>>({});
+  const enabled = p.command ? ctx.api.decide('command', p.command) : true;
+  const title = p.title ?? '';
+  return (
+    <Card style={{ gap: 12 }}>
+      <View role="form" aria-label={title || node.id} style={{ gap: 12 }}>
+        {title ? <H level={2}>{title}</H> : null}
+        {p.layout.map((g: any, gi: number) => {
+          const fields = g.fields.filter((f: any) => typeof f === 'string' || !f.show_if || celBool(f.show_if, { form: values }));
+          const cols = g.columns ?? 1;
+          const inner = (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+              {fields.map((f: any) => (
+                <View key={fieldOf(f)} style={{ flexBasis: cols === 1 ? '100%' : `${100 / cols - 4}%`, flexGrow: 1, minWidth: 0 }}>
+                  <FormField id={`${node.id}-${fieldOf(f)}`} f={f} meta={p.fields_meta?.[fieldOf(f)]} value={values[fieldOf(f)]} set={(v) => setValues({ ...values, [fieldOf(f)]: v })} ctx={ctx} />
+                </View>
+              ))}
+            </View>
+          );
+          return g.group ? (
+            <View key={gi} role="group" aria-label={g.group}>
+              <H level={3}>{g.group}</H>
+              {inner}
+            </View>
+          ) : (
+            <View key={gi}>{inner}</View>
+          );
+        })}
+        {p.mode === 'filter' ? (
+          <Btn label={ctx.s('form.filters')} />
+        ) : (
+          <Btn primary disabled={!enabled} label={p.submit_label ?? ctx.s(`command.${p.command}`, ctx.s('form.submit'))} onPress={() => p.command && ctx.run({ kind: 'command', command: p.command, label: '', args: p.args })} />
+        )}
+      </View>
+    </Card>
+  );
+}
+
+function Tile({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const th = useT();
+  const row = (ctx.scope.item as Row) ?? bindingResult(p, ctx).rows[0];
+  if (!row) return null;
+  const value = getPath(row, p.value);
+  const label = p.label_field ? String(getPath(row, p.label_field)) : p.label;
+  const tone = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  const body = (
+    <>
+      <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale)}</Txt>
+      <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
+      {tone !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
+    </>
+  );
+  return (
+    <View role="region" aria-label={label}>
+      <Card style={tone !== 'neutral' ? { borderLeftWidth: 4, borderLeftColor: th.c(`status.${tone}`) } : undefined}>{body}</Card>
+    </View>
+  );
+}
+
+function Calendar({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const th = useT();
+  const res = bindingResult(p, ctx);
+  const views: string[] = p.views ?? ['agenda'];
+  const [view, setView] = useState(views[0]);
+  const cur = views.includes(view) ? view : views[0];
+  const ev = p.event;
+  const day = (iso: string) => iso.slice(0, 10);
+  const days = [...new Set(res.rows.map((r) => day(getPath(r, ev.start))))].sort();
+  const label = (r: Row) => `${formatValue(getPath(r, ev.start), 'time', ctx.locale)}–${formatValue(getPath(r, ev.end), 'time', ctx.locale)} ${getPath(r, ev.title)}${ev.resource ? ` · ${getPath(r, ev.resource)}` : ''}`;
+  const canCreate = p.create && ctx.api.decide('command', p.create.command);
+  let body: ReactNode;
+  if (cur === 'resources') {
+    const resources = [...new Set(res.rows.map((r) => String(getPath(r, ev.resource))))].sort();
+    const cell = { flex: 1, minWidth: 0, padding: th.space(2) };
+    body = (
+      <View role="table">
+        <View role="rowgroup">
+          <View role="row" style={{ flexDirection: 'row' }}>
+            <View role="columnheader" style={cell}>
+              <Txt style={{ fontWeight: '700' }}>{ctx.s('calendar.resources')}</Txt>
+            </View>
+            {days.map((d) => (
+              <View role="columnheader" key={d} style={cell}>
+                <Txt style={{ fontWeight: '700' }}>{formatValue(d, 'date', ctx.locale)}</Txt>
+              </View>
+            ))}
+          </View>
+        </View>
+        <View role="rowgroup">
+          {resources.map((rs) => (
+            <View role="row" key={rs} style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: th.c('surface.border') }}>
+              <View role="rowheader" style={cell}>
+                <Txt style={{ fontWeight: '700' }}>{rs}</Txt>
+              </View>
+              {days.map((d) => (
+                <View role="cell" key={d} style={cell}>
+                  <Txt>{res.rows.filter((r) => String(getPath(r, ev.resource)) === rs && day(getPath(r, ev.start)) === d).map((r) => `${formatValue(getPath(r, ev.start), 'time', ctx.locale)} ${getPath(r, ev.title)}`).join(', ')}</Txt>
+                </View>
+              ))}
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  } else {
+    body = (
+      <View style={cur === 'week' ? { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } : { gap: 4 }}>
+        {days.map((d) => (
+          <View key={d} style={cur === 'week' ? { flexGrow: 1, flexBasis: 120, minWidth: 0 } : undefined}>
+            <H level={3}>{formatValue(d, 'date', ctx.locale)}</H>
+            <View role="list">
+              {res.rows
+                .filter((r) => day(getPath(r, ev.start)) === d)
+                .map((r) => (
+                  <View role="listitem" key={r.id} style={{ paddingVertical: 6, paddingHorizontal: 8, marginVertical: 4, borderLeftWidth: 3, borderLeftColor: th.c('brand.primary'), backgroundColor: th.c('surface.base') }}>
+                    <Txt>{label(r)}</Txt>
+                  </View>
+                ))}
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+  return (
+    <Card>
+      {p.title && <H level={2}>{p.title}</H>}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', marginBottom: 8 }}>
+        {views.length > 1 && (
+          <View role="group" aria-label={ctx.s('calendar.view')} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+            {views.map((v) => (
+              <Btn key={v} label={ctx.s(`calendar.${v}`)} pressed={v === cur} onPress={() => setView(v)} />
+            ))}
+          </View>
+        )}
+        {canCreate && <Btn primary label={ctx.s('calendar.new')} onPress={() => ctx.run({ kind: 'command', command: p.create.command, label: '' })} />}
+      </View>
+      {body}
+    </Card>
+  );
+}
+
+function Notice({ node }: NodeProps) {
+  const th = useT();
+  return (
+    <View role="status" style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(4) }}>
+      <Txt style={{ color: th.c('text.muted') }}>{node.props.label}</Txt>
+    </View>
+  );
+}
+function Fallback({ ctx }: NodeProps) {
+  const th = useT();
+  return (
+    <View role="status" testID="unknown-block" style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(4) }}>
+      <Txt style={{ color: th.c('text.muted') }}>{ctx.s('notice.unknown_block')}</Txt>
+    </View>
+  );
+}
+
+const ALL_BLOCKS: Registry['blocks'] = {
+  'table@2': Table,
+  'table@1': Table,
+  'detail@1': Detail,
+  'form@2': Form,
+  'form@1': Form,
+  'tile@1': Tile,
+  'calendar@1': Calendar,
+  'notice@1': Notice,
+};
+export function nativeRegistry(blocks: string[]): Registry {
+  return {
+    platform: 'native',
+    blocks: Object.fromEntries(blocks.filter((b) => b in ALL_BLOCKS).map((b) => [b, ALL_BLOCKS[b]])),
+    primitives: { stack: Stack, grid: Grid, split: Split, tabs: Tabs, region: Region, repeat: Repeat },
+    Fallback,
+  };
+}
+export const NATIVE_BLOCKS = Object.keys(ALL_BLOCKS);
+export const styles = StyleSheet.create({});

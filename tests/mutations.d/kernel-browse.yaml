@@ -1,0 +1,41 @@
+# Mutation checks of area `kernel-browse` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Gap 4 review F1: the module check at every kernel entry point (one test calls them all).
+  - id: module-wall-browse
+    rule: C73
+    file: crates/kernel/src/browse.rs
+    search: "            self.module_gate(&s.tx, ctx.tenant, t).await?;\n            let view = self.residual(&s, ctx, t, \"view\")?;"
+    replace: "            let view = self.residual(&s, ctx, t, \"view\")?;"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  - id: module-wall-permits
+    rule: C73
+    file: crates/kernel/src/browse.rs
+    search: "            self.module_gate(&s.tx, ctx.tenant, t).await?;\n            Ok(self\n                .permits_of("
+    replace: "            Ok(self\n                .permits_of("
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  # Rich filters and saved views (docs/filters.md, docs/lessons.d/rich-filters.md).
+  - id: filter-tenant-zone
+    rule: C101
+    file: crates/kernel/src/browse.rs
+    search: "            zone: zone.parse().map_err(|_| {\n"
+    replace: "            zone: zone.replace(&zone, \"UTC\").parse().map_err(|_| {\n"
+    run: cargo test -p server --all-features --test records relative_dates_follow_the_tenant_zone_across_dst
+    fails_with: "thread 'relative_dates_follow_the_tenant_zone_across_dst' .*panicked"
+    needs: [db]
+
+  # ref-labels: org reach on references, create allow-list, counts under the related view, label cascade.
+  - id: count-related-view
+    rule: S65
+    file: crates/kernel/src/browse.rs
+    search: '                    view: self.residual(&s, ctx, rel, "view")?,'
+    replace: '                    view: self.residual(&s, ctx, rel, "view").map(|_| Residual::Always)?,'
+    run: cargo test -p server --all-features --test records reference_labels_and_computed_columns
+    fails_with: "counts a learner they cannot see"
+    needs: [db]

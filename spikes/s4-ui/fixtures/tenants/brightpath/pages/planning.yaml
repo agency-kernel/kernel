@@ -1,0 +1,48 @@
+# Three panes on large screens: filters, calendar, unplanned engagements (drag source).
+format: ui/1
+id: page.planning
+route: /planning
+title: { t: title.planning }
+layout:
+  type: grid
+  id: root
+  children:
+    - type: region
+      id: filters_col
+      label: { t: region.filters }
+      span: { compact: 12, expanded: 3, large: 2 }
+      at: { compact: { collapse: sheet }, medium: { collapse: sheet } }
+      children:
+        - type: block
+          id: filters
+          block: form@2
+          props: { entity: planning_filter, mode: filter, targets: [cal, unplanned], layout: [{ fields: [site, service, tutor] }] }
+        - type: block
+          id: kpis
+          block: tile@1
+          at: { compact: { hidden: true } }
+          props: { query: q.kpi.unfilled_slots, label: { t: tile.unfilled }, value: count, format: integer, threshold: { warn: "value > 0" } }
+    - type: block
+      id: cal
+      block: calendar@1
+      span: { compact: 12, expanded: 9, large: 7 }
+      props:
+        query: q.occurrences.range
+        title: { t: title.week }
+        views: { compact: [agenda], expanded: [week, resources], large: [resources, week, agenda] }
+        event: { title: title, start: start, end: end, resource: room }
+        resources: { query: q.resources.rooms, group_by: site }
+        drag: { command: occurrence.reschedule }
+        create: { command: occurrence.create }
+    - type: block
+      id: unplanned
+      block: table@2
+      span: { large: 3 }
+      at: { compact: { hidden: true }, medium: { hidden: true }, expanded: { hidden: true }, large: { hidden: false } }
+      props:
+        query: q.engagements.needing_slots
+        title: { t: title.unplanned }
+        columns: [beneficiary, service, { field: hours_left, format: hours }]
+        collapse: cards
+        card: { title: beneficiary, meta: [service, hours_left] }
+        drag_source: { drop_on: cal, command: occurrence.create, args: { engagement: row.id } }

@@ -1,0 +1,42 @@
+{
+  "route": "route.learners",
+  "page": "page.learners",
+  "entity": "learner",
+  "root": {
+    "id": "root",
+    "block": "split",
+    "children": [
+      {
+        "id": "filters",
+        "block": "filters",
+        "fields": [
+          "site_id",
+          "mode",
+          "status"
+        ]
+      },
+      {
+        "id": "list",
+        "block": "table",
+        "variant": "table",
+        "fields": [
+          "last_name",
+          "first_name",
+          "mode",
+          "status"
+        ]
+      },
+      {
+        "id": "detail",
+        "block": "detail",
+        "fields": [
+          "first_name",
+          "last_name",
+          "mode",
+          "email",
+          "notes"
+        ]
+      }
+    ]
+  }
+}

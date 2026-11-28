@@ -1,0 +1,58 @@
+# kind: scheduled
+# A dated delivery with a derived status (on main: occurrence). Instants are UTC timestamps; the status moves by
+# timer through declared transitions, from rules over the record and the clock (GD7). A record rule keeps the
+# window valid for every writer.
+format: blueprint/1
+entity: appointment
+table: appointments
+label: entity.appointment
+generic_api: true
+display: "{title}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: title, type: text, label: field.appointment.title, rules: { min_len: 2, max_len: 120 } }
+  - { name: assignment_id, type: uuid, nullable: true, label: field.appointment.assignment, ref: assignment }
+  - { name: starts_at, type: timestamp, label: field.appointment.starts_at }
+  - { name: ends_at, type: timestamp, label: field.appointment.ends_at }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: appointments_tenant_start, columns: [tenant_id, starts_at] }
+lifecycle:
+  field: status
+  initial: planned
+  states:
+    - { id: planned, label: state.appointment.planned }
+    - { id: in_progress, label: state.appointment.in_progress }
+    - { id: done, label: state.appointment.done }
+    - { id: cancelled, label: state.appointment.cancelled }
+  transitions:
+    - { from: planned, to: in_progress, by: [timer] }
+    - { from: planned, to: done, by: [timer] }
+    - { from: in_progress, to: done, by: [timer] }
+  read_only: [done, cancelled]
+commands:
+  cancel: { label: command.appointment.cancel, from: [planned], to: cancelled, by: [user, flow] }
+derived:
+  applies_in: [planned, in_progress]
+  at: [starts_at, ends_at]
+  rules:
+    - { state: done, when: "now >= ends_at" }
+    - { state: in_progress, when: "now >= starts_at" }
+rules:
+  - require: "record.ends_at > record.starts_at"
+    refused: record.constraint
+create:
+  fields: [title, assignment_id, starts_at, ends_at]
+update:
+  fields: [title, starts_at, ends_at]
+list:
+  search: [title]
+  filter: [status, assignment_id, starts_at]
+  sort: [starts_at, title]
+  default_sort: starts_at
+access:
+  entity_type: Appointment
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }
+    starts: { field: starts_at, kind: epoch }

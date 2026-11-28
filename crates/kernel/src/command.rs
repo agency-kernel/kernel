@@ -1,0 +1,610 @@
+//! Command inputs, guards, `set` fields and field locks (ADR 015, 024; planning step 3a). Everything here is
+//! declared in blueprints and checked by the manifest when the pack loads; this module applies it, in the unit of
+//! work, before any write. Nothing here names an entity, a field or a state.
+//!
+//! Evaluation fails closed: a guard holds only when it gives `true`, a lock is open only when it gives `false`,
+//! and an input is optional only when its `required_when` gives `false`. An error (a null read, a JSON field of
+//! an unexpected shape) refuses the write.
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use cel_interpreter::{Context, Program, Value as Cel};
+use chrono::{DateTime, NaiveDate, Utc};
+use kernel_api::{Reason, Record, RequestCtx, Value};
+use manifest::{CommandDecl, FieldType, InputDecl, InputFormat, LockDecl};
+use uuid::Uuid;
+
+use crate::KernelError;
+use crate::catalog::{SqlType, Table};
+
+pub(crate) fn cel_of(v: &Value) -> Cel {
+    match v {
+        Value::Null => Cel::Null,
+        Value::Uuid(u) => Cel::String(Arc::new(u.to_string())),
+        Value::Text(s) => Cel::String(Arc::new(s.clone())),
+        Value::Int(i) => Cel::Int(*i),
+        Value::Bool(b) => Cel::Bool(*b),
+        Value::Time(t) => Cel::Timestamp(t.fixed_offset()),
+        Value::Date(d) => Cel::String(Arc::new(d.to_string())),
+        Value::Json(j) => json_cel(j),
+    }
+}
+
+fn json_cel(j: &serde_json::Value) -> Cel {
+    match j {
+        serde_json::Value::Null => Cel::Null,
+        serde_json::Value::Bool(b) => Cel::Bool(*b),
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .map(Cel::Int)
+            .unwrap_or_else(|| Cel::Float(n.as_f64().unwrap_or(0.0))),
+        serde_json::Value::String(s) => Cel::String(Arc::new(s.clone())),
+        serde_json::Value::Array(a) => Cel::List(Arc::new(a.iter().map(json_cel).collect())),
+        serde_json::Value::Object(o) => {
+            let m: HashMap<String, Cel> = o.iter().map(|(k, v)| (k.clone(), json_cel(v))).collect();
+            m.into()
+        }
+    }
+}
+
+fn cel_json(c: &Cel) -> serde_json::Value {
+    match c {
+        Cel::Null => serde_json::Value::Null,
+        Cel::Bool(b) => (*b).into(),
+        Cel::Int(i) => (*i).into(),
+        Cel::UInt(u) => (*u).into(),
+        Cel::Float(f) => {
+            serde_json::Number::from_f64(*f).map_or(serde_json::Value::Null, Into::into)
+        }
+        Cel::String(s) => s.as_str().into(),
+        Cel::List(l) => l.iter().map(cel_json).collect(),
+        Cel::Map(m) => m
+            .map
+            .iter()
+            .map(|(k, v)| (k.to_string(), cel_json(v)))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Cel::Timestamp(t) => t.to_rfc3339().into(),
+        other => format!("{other:?}").into(),
+    }
+}
+
+/// A record as a CEL map: every column of its table (the tenant column aside), null when absent.
+pub(crate) fn record_cel(t: &Table, r: &Record) -> Cel {
+    let m: HashMap<String, Cel> = t
+        .columns
+        .iter()
+        .filter(|c| c.name != t.tenant_column)
+        .map(|c| (c.name.to_string(), r.get(c.name).map_or(Cel::Null, cel_of)))
+        .collect();
+    m.into()
+}
+
+/// A value for the trail's `inputs` column.
+pub(crate) fn value_json(v: &Value) -> serde_json::Value {
+    match v {
+        Value::Null => serde_json::Value::Null,
+        Value::Uuid(u) => u.to_string().into(),
+        Value::Text(s) => s.as_str().into(),
+        Value::Int(i) => (*i).into(),
+        Value::Bool(b) => (*b).into(),
+        Value::Time(t) => t
+            .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+            .into(),
+        Value::Date(d) => d.to_string().into(),
+        Value::Json(j) => j.clone(),
+    }
+}
+
+/// Variables of one evaluation.
+#[derive(Default)]
+pub(crate) struct Env {
+    vars: Vec<(String, Cel)>,
+}
+
+impl Env {
+    /// `record`, `now`, `actor`, `subject`; add `inputs` and `related` with [`Env::with`].
+    pub(crate) fn new(t: &Table, cur: &Record, ctx: &RequestCtx, now: DateTime<Utc>) -> Self {
+        Self::default()
+            .with("record", record_cel(t, cur))
+            .with("now", Cel::Timestamp(now.fixed_offset()))
+            .with("actor", Cel::String(Arc::new(ctx.actor.0.to_string())))
+            .with("subject", Cel::String(Arc::new(ctx.subject.0.to_string())))
+    }
+    pub(crate) fn with(mut self, name: &str, v: Cel) -> Self {
+        self.vars.push((name.to_string(), v));
+        self
+    }
+    fn eval(&self, src: &str) -> Result<Cel, String> {
+        let p = Program::compile(src).map_err(|e| e.to_string())?;
+        let mut c = Context::default();
+        for (k, v) in &self.vars {
+            c.add_variable_from_value(k.clone(), v.clone());
+        }
+        p.execute(&c).map_err(|e| e.to_string())
+    }
+    /// True only when `src` gives `true`.
+    pub(crate) fn holds(&self, src: &str) -> bool {
+        matches!(self.eval(src), Ok(Cel::Bool(true)))
+    }
+    /// False only when `src` gives `false`.
+    pub(crate) fn may_hold(&self, src: &str) -> bool {
+        !matches!(self.eval(src), Ok(Cel::Bool(false)))
+    }
+}
+
+fn wrong_type(field: &str, ty: FieldType) -> KernelError {
+    KernelError::Invalid(
+        Reason::new("field.wrong_type")
+            .with("field", field)
+            .with("expected", format!("{ty:?}").to_lowercase()),
+    )
+}
+
+/// One input as the declared type. JSON from the edge is read by the declared type; native values must match.
+fn coerce(d: &InputDecl, v: &Value) -> Result<Value, KernelError> {
+    use serde_json::Value as J;
+    let bad = || wrong_type(&d.name, d.ty);
+    Ok(match (d.ty, v) {
+        (_, Value::Null) | (_, Value::Json(J::Null)) => Value::Null,
+        (FieldType::Json, Value::Json(j)) => Value::Json(j.clone()),
+        (FieldType::Text, Value::Text(s)) | (FieldType::Text, Value::Json(J::String(s))) => {
+            Value::Text(s.clone())
+        }
+        (FieldType::Uuid, Value::Uuid(u)) => Value::Uuid(*u),
+        (FieldType::Uuid, Value::Json(J::String(s))) => {
+            Value::Uuid(Uuid::parse_str(s).map_err(|_| bad())?)
+        }
+        (FieldType::Int, Value::Int(i)) => Value::Int(*i),
+        (FieldType::Int, Value::Json(J::Number(n))) => Value::Int(n.as_i64().ok_or_else(bad)?),
+        (FieldType::Bool, Value::Bool(b)) | (FieldType::Bool, Value::Json(J::Bool(b))) => {
+            Value::Bool(*b)
+        }
+        (FieldType::Timestamp, Value::Time(t)) => Value::Time(*t),
+        (FieldType::Timestamp, Value::Json(J::String(s))) => Value::Time(
+            DateTime::parse_from_rfc3339(s)
+                .map_err(|_| bad())?
+                .with_timezone(&Utc),
+        ),
+        (FieldType::Date, Value::Date(d)) => Value::Date(*d),
+        (FieldType::Date, Value::Json(J::String(s))) => {
+            Value::Date(NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| bad())?)
+        }
+        _ => return Err(bad()),
+    })
+}
+
+fn blank(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => true,
+        Some(Value::Text(s)) => s.trim().is_empty(),
+        _ => false,
+    }
+}
+
+fn format_ok(f: InputFormat, s: &str) -> bool {
+    match f {
+        InputFormat::Email => {
+            let mut parts = s.split('@');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(local), Some(domain), None) => {
+                    !local.is_empty()
+                        && domain.contains('.')
+                        && !domain.starts_with('.')
+                        && !domain.ends_with('.')
+                        && !s.chars().any(char::is_whitespace)
+                }
+                _ => false,
+            }
+        }
+        InputFormat::Phone => s
+            .strip_prefix('+')
+            .is_some_and(|d| (8..=15).contains(&d.len()) && d.chars().all(|c| c.is_ascii_digit())),
+    }
+}
+
+/// Checks a command's inputs against its declaration: unknown ones, types, required ones (`required` and
+/// `required_when`), then each input's rules. Returns the typed inputs (absent and null ones left out), or every
+/// refusal at once (planning step 5). The kernel's command path gathers these with its field refusals
+/// (`input_refusals`); this is the inputs alone.
+#[cfg(test)]
+pub(crate) fn check_inputs(
+    command: &str,
+    c: &CommandDecl,
+    given: &Record,
+) -> Result<Record, KernelError> {
+    let (typed, refusals) = input_refusals(command, c, given);
+    match Reason::gather(refusals) {
+        Some(r) => Err(KernelError::Invalid(r)),
+        None => Ok(typed),
+    }
+}
+
+/// The typed inputs and every refusal of `given`, in check order. An input of the wrong type is left out of the
+/// typed inputs (so `required_when` reads it as not given) and is not checked further.
+pub(crate) fn input_refusals(
+    command: &str,
+    c: &CommandDecl,
+    given: &Record,
+) -> (Record, Vec<Reason>) {
+    let mut out = vec![];
+    for k in given
+        .keys()
+        .filter(|k| !c.inputs.iter().any(|d| &d.name == *k))
+    {
+        out.push(
+            Reason::new("command.input_unknown")
+                .with("command", command)
+                .with("input", k.as_str()),
+        );
+    }
+    let mut typed = Record::new();
+    let mut mistyped = BTreeSet::new();
+    for d in &c.inputs {
+        if let Some(v) = given.get(&d.name) {
+            match coerce(d, v) {
+                Ok(Value::Null) => {}
+                Ok(v) => {
+                    typed.insert(d.name.clone(), v);
+                }
+                Err(KernelError::Invalid(r)) => {
+                    mistyped.insert(d.name.as_str());
+                    out.push(r);
+                }
+                Err(e) => out.push(Reason::new("field.wrong_type").with("detail", e.to_string())),
+            }
+        }
+    }
+    let env = Env::default().with("inputs", inputs_cel(c, &typed));
+    for d in &c.inputs {
+        let required = d.required || d.required_when.as_deref().is_some_and(|w| env.may_hold(w));
+        if required && blank(typed.get(&d.name)) && !mistyped.contains(d.name.as_str()) {
+            out.push(
+                Reason::new("command.input_required")
+                    .with("command", command)
+                    .with("input", d.name.as_str()),
+            );
+        }
+    }
+    for d in &c.inputs {
+        let Some(v) = typed.get(&d.name) else {
+            continue;
+        };
+        let field = d.name.as_str();
+        match v {
+            Value::Text(s) => {
+                if !d.options.is_empty() && !d.options.contains(s) {
+                    out.push(
+                        Reason::new("field.not_an_option")
+                            .with("field", field)
+                            .with("options", d.options.clone()),
+                    );
+                    continue;
+                }
+                let len = s.chars().count() as i64;
+                if let Some(min) = d.min.filter(|m| len < *m) {
+                    out.push(
+                        Reason::new("field.too_short")
+                            .with("field", field)
+                            .with("min", min),
+                    );
+                } else if let Some(max) = d.max.filter(|m| len > *m) {
+                    out.push(
+                        Reason::new("field.too_long")
+                            .with("field", field)
+                            .with("max", max),
+                    );
+                } else if let Some(f) = d.format.filter(|f| !format_ok(*f, s)) {
+                    out.push(
+                        Reason::new("field.bad_format")
+                            .with("field", field)
+                            .with("format", f.as_str()),
+                    );
+                }
+            }
+            Value::Int(i) => {
+                if let Some(min) = d.min.filter(|m| i < m) {
+                    out.push(
+                        Reason::new("field.below_min")
+                            .with("field", field)
+                            .with("min", min),
+                    );
+                } else if let Some(max) = d.max.filter(|m| i > m) {
+                    out.push(
+                        Reason::new("field.above_max")
+                            .with("field", field)
+                            .with("max", max),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    (typed, out)
+}
+
+/// `inputs`: every declared input, null when not given.
+pub(crate) fn inputs_cel(c: &CommandDecl, typed: &Record) -> Cel {
+    let m: HashMap<String, Cel> = c
+        .inputs
+        .iter()
+        .map(|d| (d.name.clone(), typed.get(&d.name).map_or(Cel::Null, cel_of)))
+        .collect();
+    m.into()
+}
+
+/// Every guard that does not hold refuses the command (409, each with its declared code, all in one answer).
+pub(crate) fn check_guards(command: &str, c: &CommandDecl, env: &Env) -> Result<(), KernelError> {
+    let failed = c
+        .guards
+        .iter()
+        .filter(|g| !env.holds(&g.require))
+        .map(|g| Reason::new(&g.refused).with("command", command));
+    match Reason::gather(failed) {
+        Some(r) => Err(KernelError::Refused(r)),
+        None => Ok(()),
+    }
+}
+
+/// The values of a command's `set` fields, typed by their columns.
+pub(crate) fn set_fields(t: &Table, c: &CommandDecl, env: &Env) -> Result<Record, KernelError> {
+    let mut out = Record::new();
+    for (field, src) in &c.set {
+        let col = t
+            .column(field)
+            .ok_or_else(|| KernelError::Config(format!("set: no column {field}")))?;
+        let v = env
+            .eval(src)
+            .map_err(|e| KernelError::Config(format!("set {field}: {e}")))?;
+        let bad = || KernelError::Config(format!("set {field}: {v:?} does not fit {:?}", col.ty));
+        let value = match (col.ty, &v) {
+            (_, Cel::Null) => Value::Null,
+            (SqlType::Bool, Cel::Bool(b)) => Value::Bool(*b),
+            (SqlType::Int8, Cel::Int(i)) => Value::Int(*i),
+            (SqlType::Text, Cel::String(s)) => Value::Text(s.to_string()),
+            (SqlType::Uuid, Cel::String(s)) => Value::Uuid(Uuid::parse_str(s).map_err(|_| bad())?),
+            (SqlType::Date, Cel::String(s)) => {
+                Value::Date(NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| bad())?)
+            }
+            (SqlType::Timestamptz, Cel::Timestamp(ts)) => Value::Time(ts.with_timezone(&Utc)),
+            (SqlType::Jsonb, other) => Value::Json(cel_json(other)),
+            _ => return Err(bad()),
+        };
+        out.insert(field.clone(), value);
+    }
+    Ok(out)
+}
+
+/// Fields of `fields` whose value differs from `cur`.
+pub(crate) fn changed<'a>(cur: &Record, fields: &'a Record) -> BTreeSet<&'a str> {
+    fields
+        .iter()
+        .filter(|(k, v)| cur.get(k.as_str()) != Some(*v))
+        .map(|(k, _)| k.as_str())
+        .collect()
+}
+
+/// A lock that covers a changed field and may hold refuses the write (409), for every such field.
+pub(crate) fn check_locks(
+    locks: &[LockDecl],
+    changed: &BTreeSet<&str>,
+    env: &Env,
+) -> Result<(), KernelError> {
+    let mut out = vec![];
+    for l in locks {
+        let hit: Vec<&str> = if l.fields.is_empty() {
+            changed.iter().copied().collect()
+        } else {
+            l.fields
+                .iter()
+                .map(String::as_str)
+                .filter(|f| changed.contains(f))
+                .collect()
+        };
+        if !hit.is_empty() && env.may_hold(&l.when) {
+            let code = l.refused.as_deref().unwrap_or(manifest::LOCKED);
+            out.extend(hit.into_iter().map(|f| Reason::new(code).with("field", f)));
+        }
+    }
+    // Every locked field the write changes, each with its lock's code (one answer, planning step 5).
+    match Reason::gather(out) {
+        Some(r) => Err(KernelError::Refused(r)),
+        None => Ok(()),
+    }
+}
+
+/// Relations the given expressions read (`related.<name>`).
+pub(crate) fn relations_read<'a>(srcs: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
+    srcs.flat_map(|s| manifest::cel::selected(s, "related"))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kernel_api::{ActorId, TenantId};
+
+    fn cancel() -> CommandDecl {
+        manifest::tutoring()
+            .blueprint("occurrence")
+            .unwrap()
+            .commands["cancel"]
+            .clone()
+    }
+
+    fn text(s: &str) -> Value {
+        Value::Json(serde_json::Value::String(s.into()))
+    }
+
+    fn code(e: KernelError) -> (String, serde_json::Value) {
+        match e {
+            KernelError::Invalid(r) | KernelError::Refused(r) => {
+                (r.code.clone(), serde_json::json!(r.params))
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn inputs_unknown_missing_conditional_and_invalid() {
+        let c = cancel();
+        let ok = |r: Record| check_inputs("cancel", &c, &r);
+        let typed = ok(Record::from([("reason".into(), text("site_closed"))])).unwrap();
+        assert_eq!(typed["reason"], Value::Text("site_closed".into()));
+        let (k, p) = code(ok(Record::from([("why".into(), text("x"))])).unwrap_err());
+        assert_eq!(
+            (k.as_str(), &p["input"]),
+            ("command.input_unknown", &serde_json::json!("why"))
+        );
+        let (k, p) = code(ok(Record::new()).unwrap_err());
+        assert_eq!(
+            (k.as_str(), &p["input"]),
+            ("command.input_required", &serde_json::json!("reason"))
+        );
+        // The detail is required for "other" only; blank text counts as missing.
+        let (k, p) = code(ok(Record::from([("reason".into(), text("other"))])).unwrap_err());
+        assert_eq!(
+            (k.as_str(), &p["input"]),
+            ("command.input_required", &serde_json::json!("detail"))
+        );
+        let blank = Record::from([
+            ("reason".into(), text("other")),
+            ("detail".into(), text("  ")),
+        ]);
+        assert_eq!(code(ok(blank).unwrap_err()).0, "command.input_required");
+        let full = Record::from([
+            ("reason".into(), text("other")),
+            ("detail".into(), text("flood")),
+        ]);
+        assert!(ok(full).is_ok());
+        let (k, _) = code(ok(Record::from([("reason".into(), text("weather"))])).unwrap_err());
+        assert_eq!(k, "field.not_an_option");
+        let long = Record::from([
+            ("reason".into(), text("other")),
+            ("detail".into(), text(&"x".repeat(501))),
+        ]);
+        let (k, p) = code(ok(long).unwrap_err());
+        assert_eq!(
+            (k.as_str(), &p["max"]),
+            ("field.too_long", &serde_json::json!(500))
+        );
+        let (k, _) = code(
+            ok(Record::from([(
+                "reason".into(),
+                Value::Json(serde_json::json!(3)),
+            )]))
+            .unwrap_err(),
+        );
+        assert_eq!(k, "field.wrong_type");
+    }
+
+    #[test]
+    fn input_types_rules_and_formats() {
+        let c: CommandDecl = serde_yaml_ng::from_str(
+            "label: x\nfrom: [a]\nto: b\nby: [user]\ninputs:\n\
+             - { name: n, type: int, min: 1, max: 3, label: x }\n\
+             - { name: at, type: timestamp, label: x }\n\
+             - { name: mail, type: text, format: email, min: 3, label: x }\n\
+             - { name: tel, type: text, format: phone, label: x }\n",
+        )
+        .unwrap();
+        let one = |k: &str, v: Value| check_inputs("c", &c, &Record::from([(k.to_string(), v)]));
+        let j = |v: serde_json::Value| Value::Json(v);
+        assert_eq!(
+            code(one("n", j(serde_json::json!(0))).unwrap_err()).0,
+            "field.below_min"
+        );
+        assert_eq!(
+            code(one("n", j(serde_json::json!(4))).unwrap_err()).0,
+            "field.above_max"
+        );
+        assert!(one("n", j(serde_json::json!(2))).is_ok());
+        assert!(one("at", text("2026-11-26T10:00:00Z")).is_ok());
+        assert_eq!(
+            code(one("at", text("tomorrow")).unwrap_err()).0,
+            "field.wrong_type"
+        );
+        assert!(one("mail", text("a@b.example")).is_ok());
+        for bad in ["a@b", "ab.example", "a b@c.example", "@b.example"] {
+            assert_eq!(
+                code(one("mail", text(bad)).unwrap_err()).0,
+                "field.bad_format",
+                "{bad}"
+            );
+        }
+        assert!(one("tel", text("+33612345678")).is_ok());
+        assert_eq!(
+            code(one("tel", text("0612345678")).unwrap_err()).0,
+            "field.bad_format"
+        );
+    }
+
+    #[test]
+    fn guards_locks_and_set_fail_closed() {
+        let m = manifest::tutoring();
+        let cat = crate::Catalog::from_manifest(m);
+        let t = cat.table("occurrences").unwrap();
+        let c = cancel();
+        let start = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let cur = Record::from([
+            ("starts_at".into(), Value::Time(start)),
+            (
+                "ends_at".into(),
+                Value::Time(start + chrono::TimeDelta::hours(1)),
+            ),
+            ("status".into(), Value::Text("in_progress".into())),
+        ]);
+        let ctx = RequestCtx::user(TenantId(Uuid::nil()), ActorId(Uuid::nil()));
+        let env = |now| Env::new(t, &cur, &ctx, now).with("inputs", inputs_cel(&c, &Record::new()));
+        assert!(check_guards("cancel", &c, &env(start)).is_ok());
+        let (k, _) = code(
+            check_guards("cancel", &c, &env(start + chrono::TimeDelta::hours(1))).unwrap_err(),
+        );
+        assert_eq!(k, "occurrence.already_ended");
+        assert_eq!(
+            set_fields(t, &c, &env(start)).unwrap(),
+            Record::from([("overridden".into(), Value::Bool(true))])
+        );
+        // A guard that errors (a null read) does not hold; a lock that errors is locked.
+        let e = env(start);
+        assert!(!e.holds("record.substitute_id.size() > 0"));
+        assert!(e.may_hold("record.substitute_id.size() > 0"));
+        let lock: LockDecl = serde_yaml_ng::from_str(
+            "{ fields: [title], when: \"record.status == 'in_progress'\" }",
+        )
+        .unwrap();
+        let title = BTreeSet::from(["title"]);
+        let (k, p) = code(check_locks(std::slice::from_ref(&lock), &title, &e).unwrap_err());
+        assert_eq!(
+            (k.as_str(), &p["field"]),
+            ("field.locked", &serde_json::json!("title"))
+        );
+        assert!(check_locks(&[lock], &BTreeSet::from(["data"]), &e).is_ok());
+    }
+
+    #[test]
+    fn related_read_limit_stays_below_the_query_cap() {
+        let cap = crate::Limits::declared().list.max;
+        assert_eq!(crate::related_max(50, cap), Ok(50));
+        assert_eq!(crate::related_max(cap - 1, cap), Ok(cap - 1));
+        for bad in [cap, cap + 1, 0] {
+            assert!(crate::related_max(bad, cap).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn relations_read_by_expressions() {
+        let r = relations_read(
+            [
+                "related.report.status == 'x'",
+                "related.parts.exists(p, p.x == related.y.z)",
+                "now > record.a",
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            r,
+            BTreeSet::from(["parts".into(), "report".into(), "y".into()])
+        );
+    }
+}

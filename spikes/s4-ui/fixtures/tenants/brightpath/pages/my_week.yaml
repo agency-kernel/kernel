@@ -1,0 +1,37 @@
+# Tutor's week on the phone: agenda plus sessions with attendance. Old apps without the calendar get a list.
+format: ui/1
+id: page.my_week
+route: /my-week
+title: { t: title.my_week }
+data: { sessions: { query: q.occurrences.mine_week } }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: week_cal
+      block: calendar@1
+      props: { source: sessions, title: { t: title.my_week }, views: { compact: [agenda], expanded: [week, agenda] },
+               event: { title: title, start: start, end: end, resource: room } }
+      fallback:
+        block: table@1
+        props: { source: sessions, columns: [{ field: start, format: datetime-short }, title, room] }
+    - type: block
+      id: sessions_table
+      block: table@2
+      props:
+        source: sessions
+        title: { t: title.sessions }
+        columns: [{ field: start, format: datetime-short }, title, room, service]
+        collapse: cards
+        card: { title: title, meta: [start, room] }
+        row_actions: [{ command: attendance.mark, args: { id: row.id } }]
+    - type: block
+      id: session_report
+      block: form@2
+      props:
+        entity: session_report
+        mode: create
+        title: { t: title.session_report }
+        command: report.submit
+        layout: [{ columns: { compact: 1, expanded: 3 }, fields: [attended, progress, notes] }]

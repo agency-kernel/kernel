@@ -1,0 +1,21 @@
+# Mutation checks of area `kernel-command` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Planning pack (docs/planning-module.md step 1): the scope probes of crates/server/tests/planning.rs.
+  - id: guard-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/command.rs
+    search: "        .filter(|g| !env.holds(&g.require))\n"
+    replace: "        .filter(|g| !env.holds(&g.require))\n        .take(1)\n"
+    run: cargo test -p kernel --all-features --lib tests::refusals::every_guard_lock_and_rule_refusal_is_answered_at_once
+    fails_with: "a command answered fewer than its two guard refusals"
+    needs: [db]
+
+  - id: lock-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/command.rs
+    search: "            out.extend(hit.into_iter().map(|f| Reason::new(code).with(\"field\", f)));"
+    replace: "            out.extend(hit.into_iter().take(1).map(|f| Reason::new(code).with(\"field\", f)));"
+    run: cargo test -p kernel --all-features --lib tests::refusals::every_guard_lock_and_rule_refusal_is_answered_at_once
+    fails_with: "an update answered fewer than its two lock refusals"
+    needs: [db]

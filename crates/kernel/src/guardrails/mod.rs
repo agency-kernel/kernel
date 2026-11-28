@@ -1,0 +1,16 @@
+//! Architecture guardrails that run as tests in CI (ADR 003 and 014). The lint is public so tools and other test
+//! suites can run it on any SQL they see.
+pub mod lint;
+
+/// Every fixed SQL text the kernel sends (everything else comes from the builder), for the lint test.
+pub fn kernel_static_sql() -> Vec<&'static str> {
+    let mut v = vec![
+        crate::db::tx::SET_CONTEXT,
+        crate::placement::LOAD_PLACEMENTS,
+        crate::app_role::APP_ROLE_PROPERTIES,
+    ];
+    v.extend(crate::messaging::static_sql());
+    v.extend(crate::automations::static_sql());
+    v.extend(crate::org_scope::static_sql());
+    v
+}

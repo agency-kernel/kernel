@@ -1,0 +1,59 @@
+# 022. Matching produces proposals, people decide
+
+- **Status:** accepted (ranking cost checked by spike S5, 26 Nov 2026)
+- **Date:** 2026-11-26
+
+## Context
+
+Pairing providers with beneficiaries (and drafting group sessions) is central in the audited product: constraints
+(level, subject, slot, programme, zone, qualification, gender preference), ranking, remaining capacity, accept/refuse.
+
+## Decision
+
+A core **Matching** module: candidate query from CEL constraints compiled to SQL (the same path as Cedar residuals,
+so access filtering applies), scoring rules declared in the pack, **Proposals** with reasons, expiry and an
+accept/refuse workflow (Restate), and a capacity ledger. Group drafts use the same engine and are not saved until
+confirmed. A plugin may supply a scoring function (WASM, ADR 009), never the candidate set.
+
+**S5 result:** a plugin scoring function over 10,000 candidates costs about 0.7 ms in one batched call (10× native,
+negligible against the candidate query). Rules: the scoring hook is batched, receives only the features the core
+selects, has no imports; built-in pack scoring stays native. The cost to watch is the candidate query (CEL → SQL plus
+the Cedar filter), measured in slice work.
+
+**As built (27 Nov 2026, branch `feat/matching`, crate `mod-matching`):**
+- A pack declares matchers in `packs/<pack>/matching.yaml` (format `matching/1`): typed request fields, candidate
+  windows and a capacity ledger (each an entity with a party field), scoring rules with weights, the proposal's and the
+  outcome's field mappings, the module-only commands that accept and take, and an optional group gate. The module
+  names nothing of the pack; limits and each rule's weight are registry keys (`matching.*`, `weight_key`), so a
+  pack or tenant tunes them. Proposals are created by the module only (`create.module_only`): a client cannot forge
+  one on the generic edge.
+- Constraints are a **closed CEL subset** with an exact typed-filter form (comparisons of `candidate.<field>` with a
+  literal or a required request field, `&&`, `||`, `== null`, `in [literals]`), compiled at load. The candidate query
+  is two lists through the record port, each a typed `ListFilter` (records 1.1) the kernel compiles inside the
+  caller's view residual: the ledger rows with room for what is asked, then their windows (`party in [...]`). Nothing
+  is filtered in memory; the candidate cap is reported (`truncated`).
+- The accept/refuse workflow is the kernel's unit of work, not Restate: an accept is one batch (the outcome, the
+  ledger's module-only take, the proposal's module-only accept with its version). Expiry is a guard on the accept;
+  moving stale proposals to an expired state waits for module timer kinds. The take locks the ledger row and the
+  blueprint rule `remaining >= 0` holds on the row as written, so concurrent accepts cannot overbook.
+- Group drafts run the same candidate query with the group's size as the need and write nothing; a confirm checks
+  the chosen party again under the caller's view and writes one accepted proposal and one outcome per member.
+- Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
+  an `exists` term over a relation), releasing places when a pair ends (step 8 cascade).
+
+## Alternatives considered
+
+- Matching as an optimisation service (solver): later, behind a port, for scheduling-heavy packs.
+
+## Consequences
+
+- Every proposal is explainable (which rules, which scores): needed for fairness questions.
+
+## How it is enforced or revisited
+
+`crates/server/tests/matching.rs`: no proposal names a candidate the requesting user may not see
+(`proposals_name_only_candidates_the_caller_may_see`), capacity never goes negative under concurrent accepts
+(`concurrent_agreements_cannot_overbook`, five rounds behind a barrier), a group confirm re-checks its choice, and
+the module-only commands are refused on the generic edges; each protection has a mutation (`matching-*` in
+`tests/mutations.d/`). Constraint compilation is checked at load (`manifest::matching`). A generated property test
+over random requests and policies is still to do.

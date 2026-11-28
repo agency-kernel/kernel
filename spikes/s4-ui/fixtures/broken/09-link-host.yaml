@@ -1,0 +1,4 @@
+# An external link to a host outside the tenant allow-list.
+base: northwind-care
+expect: ui.link.not_allowed
+nav_items: [ { id: promo, label: { t: nav.help }, icon: help, kind: link, href: "https://tracker.example.net/x" } ]

@@ -1,0 +1,32 @@
+# Mutation checks of area `kernel-config` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # --- Review round 1 of feat/automations-timers ---
+  - id: config-ceiling
+    rule: C47
+    file: crates/kernel/src/config.rs
+    search: "        {\n            v = d.capped(tv, &self.ceiling_of(key)?);"
+    replace: "        {\n            v = tv;"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_cycle_of_automations_stops_at_the_platform_depth
+    fails_with: "right: 14"
+    needs: [db]
+
+  # Gap 4 (module-wiring): modules switched on per tenant through config.
+  - id: module-set-resolution
+    rule: C74
+    file: crates/kernel/src/config.rs
+    search: "        if d.ty == manifest::KeyType::ModuleSet {"
+    replace: "        if d.ty == manifest::KeyType::ModuleSet && false {"
+    run: cargo test -p server --all-features --test modules publishing_a_module_set_refuses_every_broken_graph
+    fails_with: "module\\.unknown"
+    needs: [db]
+
+  # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
+  - id: flow-set-ids
+    rule: auto-jobs-5
+    file: crates/kernel/src/config.rs
+    search: "            if !ids.is_some_and(|ids| ids.contains(id)) {"
+    replace: "            if ids.is_none() && id.is_empty() {"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_paused_flow_holds_its_runs_and_resume_continues_them
+    fails_with: "an undeclared flow is refused"
+    needs: [db]

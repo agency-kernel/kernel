@@ -1,0 +1,445 @@
+{
+ "tenants": [
+  {
+   "key": "oakridge-tutoring",
+   "org": [
+    [
+     "net",
+     null,
+     "Network"
+    ],
+    [
+     "north",
+     "net",
+     "North site"
+    ],
+    [
+     "south",
+     "net",
+     "South site"
+    ]
+   ],
+   "members": [
+    {
+     "key": "manager",
+     "role": "manager",
+     "unit": "net",
+     "scope": []
+    },
+    {
+     "key": "coordinator",
+     "role": "coordinator",
+     "unit": "north",
+     "scope": [
+      "north"
+     ]
+    },
+    {
+     "key": "planner",
+     "role": "coordinator",
+     "unit": "net",
+     "scope": [
+      "net"
+     ]
+    },
+    {
+     "key": "tutor",
+     "role": "tutor",
+     "unit": "north",
+     "scope": []
+    }
+   ],
+   "records": {
+    "cohort": [
+     {
+      "key": "g_north",
+      "site_id": "@north",
+      "name": "North evening"
+     },
+     {
+      "key": "g_south",
+      "site_id": "@south",
+      "name": "South weekend"
+     }
+    ],
+    "learner": [
+     {
+      "key": "l0",
+      "site_id": "@south",
+      "first_name": "Ada",
+      "last_name": "Brook",
+      "level": "primary",
+      "mode": "in_person",
+      "email": "ada@example.org"
+     },
+     {
+      "key": "l1",
+      "site_id": "@north",
+      "first_name": "Ben",
+      "last_name": "Ortiz",
+      "level": "middle",
+      "mode": "remote"
+     },
+     {
+      "key": "l2",
+      "site_id": "@north",
+      "first_name": "Chen",
+      "last_name": "Wei",
+      "level": "high",
+      "mode": "in_person"
+     },
+     {
+      "key": "l3",
+      "site_id": "@south",
+      "first_name": "Dina",
+      "last_name": "Ali",
+      "level": "adult",
+      "mode": "in_person"
+     },
+     {
+      "key": "l4",
+      "site_id": "@north",
+      "first_name": "Emil",
+      "last_name": "Novak",
+      "level": "primary",
+      "mode": "in_person"
+     },
+     {
+      "key": "l5",
+      "site_id": "@north",
+      "first_name": "Fay",
+      "last_name": "Kim",
+      "level": "middle",
+      "mode": "remote",
+      "email": "fay@example.org"
+     },
+     {
+      "key": "l6",
+      "site_id": "@south",
+      "first_name": "Gus",
+      "last_name": "Haddad",
+      "level": "high",
+      "mode": "in_person"
+     },
+     {
+      "key": "l7",
+      "site_id": "@north",
+      "first_name": "Hana",
+      "last_name": "Patel",
+      "level": "adult",
+      "mode": "in_person"
+     },
+     {
+      "key": "l8",
+      "site_id": "@north",
+      "first_name": "Ivo",
+      "last_name": "Rossi",
+      "level": "primary",
+      "mode": "in_person"
+     },
+     {
+      "key": "l9",
+      "site_id": "@south",
+      "first_name": "Jun",
+      "last_name": "Sato",
+      "level": "middle",
+      "mode": "remote"
+     },
+     {
+      "key": "l10",
+      "site_id": "@north",
+      "first_name": "Kai",
+      "last_name": "Berg",
+      "level": "high",
+      "mode": "in_person",
+      "email": "kai@example.org"
+     },
+     {
+      "key": "l11",
+      "site_id": "@north",
+      "first_name": "Lea",
+      "last_name": "Costa",
+      "level": "adult",
+      "mode": "in_person"
+     },
+     {
+      "key": "l12",
+      "site_id": "@south",
+      "first_name": "Moe",
+      "last_name": "Diaz",
+      "level": "primary",
+      "mode": "in_person"
+     },
+     {
+      "key": "l13",
+      "site_id": "@north",
+      "first_name": "Nia",
+      "last_name": "Egan",
+      "level": "middle",
+      "mode": "remote"
+     }
+    ]
+   },
+   "steps": [
+    {
+     "key": "s_n1",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "title": "Maths",
+      "starts_at": "2027-01-11T16:00:00Z",
+      "ends_at": "2027-01-11T17:00:00Z"
+     }
+    },
+    {
+     "key": "s_n2",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "title": "Maths",
+      "starts_at": "2027-01-18T16:00:00Z",
+      "ends_at": "2027-01-18T17:00:00Z"
+     }
+    },
+    {
+     "key": "s_n3",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "title": "Reading",
+      "starts_at": "2027-01-12T17:00:00Z",
+      "ends_at": "2027-01-12T18:00:00Z"
+     }
+    },
+    {
+     "key": "s_n4",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@planner",
+      "beneficiary_id": "@l1",
+      "title": "Science",
+      "starts_at": "2027-01-13T15:00:00Z",
+      "ends_at": "2027-01-13T16:00:00Z"
+     }
+    },
+    {
+     "key": "s_n5",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "title": "Maths",
+      "starts_at": "2027-01-25T16:00:00Z",
+      "ends_at": "2027-01-25T17:00:00Z"
+     }
+    },
+    {
+     "key": "s_s1",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@south",
+      "provider_id": "@planner",
+      "beneficiary_id": "@l0",
+      "title": "Maths",
+      "starts_at": "2027-01-11T10:00:00Z",
+      "ends_at": "2027-01-11T11:00:00Z"
+     }
+    },
+    {
+     "key": "s_s2",
+     "as": "planner",
+     "path": "/v1/occurrences",
+     "body": {
+      "site_id": "@south",
+      "provider_id": "@planner",
+      "beneficiary_id": "@l0",
+      "title": "Reading",
+      "starts_at": "2027-01-14T11:00:00Z",
+      "ends_at": "2027-01-14T12:00:00Z"
+     }
+    }
+   ]
+  },
+  {
+   "key": "lumen-learning",
+   "org": [
+    [
+     "net",
+     null,
+     "Network"
+    ],
+    [
+     "north",
+     "net",
+     "North site"
+    ],
+    [
+     "south",
+     "net",
+     "South site"
+    ]
+   ],
+   "members": [
+    {
+     "key": "manager",
+     "role": "manager",
+     "unit": "net",
+     "scope": []
+    },
+    {
+     "key": "coordinator",
+     "role": "coordinator",
+     "unit": "north",
+     "scope": [
+      "north"
+     ]
+    }
+   ],
+   "records": {
+    "cohort": [
+     {
+      "key": "g_north",
+      "site_id": "@north",
+      "name": "North evening"
+     },
+     {
+      "key": "g_south",
+      "site_id": "@south",
+      "name": "South weekend"
+     }
+    ],
+    "learner": [
+     {
+      "key": "l0",
+      "site_id": "@south",
+      "first_name": "Ada",
+      "last_name": "Brook",
+      "level": "primary",
+      "mode": "in_person",
+      "email": "ada@example.org"
+     },
+     {
+      "key": "l1",
+      "site_id": "@north",
+      "first_name": "Ben",
+      "last_name": "Ortiz",
+      "level": "middle",
+      "mode": "remote"
+     },
+     {
+      "key": "l2",
+      "site_id": "@north",
+      "first_name": "Chen",
+      "last_name": "Wei",
+      "level": "high",
+      "mode": "in_person"
+     },
+     {
+      "key": "l3",
+      "site_id": "@south",
+      "first_name": "Dina",
+      "last_name": "Ali",
+      "level": "adult",
+      "mode": "in_person"
+     },
+     {
+      "key": "l4",
+      "site_id": "@north",
+      "first_name": "Emil",
+      "last_name": "Novak",
+      "level": "primary",
+      "mode": "in_person"
+     },
+     {
+      "key": "l5",
+      "site_id": "@north",
+      "first_name": "Fay",
+      "last_name": "Kim",
+      "level": "middle",
+      "mode": "remote",
+      "email": "fay@example.org"
+     },
+     {
+      "key": "l6",
+      "site_id": "@south",
+      "first_name": "Gus",
+      "last_name": "Haddad",
+      "level": "high",
+      "mode": "in_person"
+     },
+     {
+      "key": "l7",
+      "site_id": "@north",
+      "first_name": "Hana",
+      "last_name": "Patel",
+      "level": "adult",
+      "mode": "in_person"
+     },
+     {
+      "key": "l8",
+      "site_id": "@north",
+      "first_name": "Ivo",
+      "last_name": "Rossi",
+      "level": "primary",
+      "mode": "in_person"
+     },
+     {
+      "key": "l9",
+      "site_id": "@south",
+      "first_name": "Jun",
+      "last_name": "Sato",
+      "level": "middle",
+      "mode": "remote"
+     },
+     {
+      "key": "l10",
+      "site_id": "@north",
+      "first_name": "Kai",
+      "last_name": "Berg",
+      "level": "high",
+      "mode": "in_person",
+      "email": "kai@example.org"
+     },
+     {
+      "key": "l11",
+      "site_id": "@north",
+      "first_name": "Lea",
+      "last_name": "Costa",
+      "level": "adult",
+      "mode": "in_person"
+     },
+     {
+      "key": "l12",
+      "site_id": "@south",
+      "first_name": "Moe",
+      "last_name": "Diaz",
+      "level": "primary",
+      "mode": "in_person"
+     },
+     {
+      "key": "l13",
+      "site_id": "@north",
+      "first_name": "Nia",
+      "last_name": "Egan",
+      "level": "middle",
+      "mode": "remote"
+     }
+    ]
+   }
+  }
+ ]
+}

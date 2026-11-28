@@ -1,0 +1,27 @@
+  tbl   |                  index                   |  size  |   bytes   
+--------+------------------------------------------+--------+-----------
+ occ_a  | occ_a_pkey                               | 228 MB | 238804992
+ occ_a  | occ_a_tenant_id_room_id_tstzrange_excl   | 496 MB | 520437760
+ occ_a  | occ_a_tenant_id_starts_at_idx            | 26 MB  |  27525120
+ occ_b  | occ_b_pkey                               | 201 MB | 210419712
+ occ_b  | occ_b_tenant_id_room_id_starts_at_idx    | 116 MB | 121806848
+ occ_b  | occ_b_tenant_id_starts_at_idx            | 26 MB  |  27525120
+ occ_c  | occ_c_pkey                               | 195 MB | 204783616
+ occ_c  | occ_c_tenant_id_starts_at_idx            | 26 MB  |  27525120
+ prov_a | prov_a_pkey                              | 200 MB | 210141184
+ prov_a | prov_a_tenant_id_party_id_tstzrange_excl | 562 MB | 589258752
+ prov_b | prov_b_pkey                              | 196 MB | 205307904
+ prov_b | prov_b_tenant_id_party_id_starts_at_idx  | 161 MB | 168321024
+ prov_c | prov_c_pkey                              | 196 MB | 205578240
+(13 rows)
+
+  tbl   |  heap  |  rows   
+--------+--------+---------
+ occ_a  | 423 MB | 3161493
+ occ_b  | 423 MB | 3161922
+ occ_c  | 423 MB | 3161509
+ prov_a | 308 MB | 3161201
+ prov_b | 308 MB | 3161180
+ prov_c | 308 MB | 3160972
+(6 rows)
+

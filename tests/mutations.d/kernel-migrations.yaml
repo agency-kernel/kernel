@@ -1,0 +1,21 @@
+# Mutation checks of area `kernel-migrations` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: rls-policy
+    rule: S2
+    file: crates/kernel/migrations/0001_kernel.sql
+    search: "USING (tenant_id = current_tenant()) WITH CHECK (tenant_id = current_tenant())"
+    replace: "USING (true) WITH CHECK (true)"
+    run: cargo test -p kernel --all-features --lib tests::isolation
+    fails_with: "RLS-only count sees"
+    needs: [db]
+
+  # --- Automations and durable jobs (docs/automations.md, docs/lessons.d/automations-timers.md) ---
+  - id: job-key-unique
+    rule: C35
+    file: crates/kernel/migrations/0002_tenant_tables.sql
+    search: "CREATE UNIQUE INDEX IF NOT EXISTS jobs_once ON jobs (tenant_id, job_key);"
+    replace: "CREATE INDEX IF NOT EXISTS jobs_once ON jobs (tenant_id, job_key);"
+    run: cargo test -p kernel --all-features --lib tests::automations::schedule_firings_fan_out_in_pages_once
+    fails_with: "pages of 2, 2 and 1"
+    needs: [db]

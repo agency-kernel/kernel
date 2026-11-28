@@ -1,0 +1,22 @@
+# Mutation checks of the planning cut's scope probes P1 and P4 (docs/planning-module.md §6.2; format and rules:
+# tests/mutations.d/README.md). Each removes the policy condition its probe guards. P2 and P8 come with the
+# conflict rules they probe (their own lane).
+format: mutations/1
+mutations:
+  - id: cut-p1-parent-children
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };"
+    replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test cut_acceptance p1_families_reach_only_their_childrens_occurrences
+    fails_with: "parent_1: both children"
+    needs: [db]
+
+  - id: cut-p4-tutor-own
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.provider == principal };"
+    replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test cut_acceptance p4_providers_act_on_their_own_sessions_only
+    fails_with: "tutor_b move series_a.3"
+    needs: [db]

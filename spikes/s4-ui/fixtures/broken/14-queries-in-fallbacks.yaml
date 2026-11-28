@@ -1,0 +1,4 @@
+# Two page queries plus five blocks reading their own query in the block and in its fallback: 12 > 6.
+base: northwind-care
+expect: ui.limit.queries
+generate: { kind: fallback_queries, page: page.busy, data: 2, blocks: 5 }

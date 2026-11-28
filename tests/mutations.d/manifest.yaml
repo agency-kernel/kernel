@@ -1,0 +1,245 @@
+# Mutation checks of area `manifest` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # --- Automations and durable jobs (docs/automations.md, docs/lessons.d/automations-timers.md) ---
+  - id: automation-lock
+    rule: C36
+    file: crates/manifest/src/lib.rs
+    search: "            Some(want) if *want == fp => {}"
+    replace: "            Some(want) if *want == fp || !want.is_empty() => {}"
+    run: cargo test -p manifest --lib tests::changed_definition_needs_a_new_version
+    fails_with: "unwrap_err"
+
+  # --- Review round 1 of feat/automations-timers ---
+  - id: config-int-bounds
+    rule: C47
+    file: crates/manifest/src/model/config.rs
+    search: "                self.min.is_none_or(|lo| x >= lo) && self.max.is_none_or(|hi| x <= hi)"
+    replace: "                self.min.is_none_or(|lo| x >= lo) || self.max.is_none_or(|hi| x <= hi)"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_cycle_of_automations_stops_at_the_platform_depth
+    fails_with: "an out-of-bounds depth was accepted"
+    needs: [db]
+
+  # Command inputs, guards and locks (planning step 3a, findings cmd-1 to cmd-4).
+  # H10, the closed `applies_when` vocabulary (branch applies-when). Each removes one wall of the targeting
+  # resolver or its publish checks.
+  - id: target-ambiguity
+    rule: H10
+    file: crates/manifest/src/targets.rs
+    search: "            if !settled {\n"
+    replace: "            if false && !settled {\n"
+    run: cargo test -p manifest --lib tests::ambiguous_targets_are_refused_at_publish
+    fails_with: "should be refused"
+
+  - id: target-unknown-value
+    rule: H10
+    file: crates/manifest/src/targets.rs
+    search: "    pub fn check(&self, w: &AppliesWhen, kind: Audiences) -> Result<(), String> {\n        for (d, v) in w.conditions() {\n"
+    replace: "    pub fn check(&self, w: &AppliesWhen, kind: Audiences) -> Result<(), String> {\n        for (d, v) in w.conditions().filter(|_| false) {\n"
+    run: cargo test -p manifest --lib tests::target_vocabulary_comes_from_the_manifests
+    fails_with: "should be refused"
+
+  - id: target-in-name
+    rule: H10
+    file: crates/manifest/src/validate.rs
+    search: "        if let Some((d, v)) = m.targets.named_in(&name.replace('#', \".\")) {\n"
+    replace: "        if let Some((d, v)) = m.targets.named_in(&name.replace('#', \".\")).filter(|_| false) {\n"
+    run: cargo test -p manifest --lib tests::h10_keys_and_ids_that_name_a_target_are_refused
+    fails_with: "api\\.page_size_max_mobile names the platform value mobile: Manifest"
+
+  - id: target-not-allowed
+    rule: H10
+    file: crates/manifest/src/validate.rs
+    search: "            if !d.targets.iter().any(|x| x == dim.as_str()) {\n"
+    replace: "            if false {\n"
+    run: cargo test -p manifest --lib tests::targeted_values_need_a_key_that_allows_the_dimension
+    fails_with: "called `Result::unwrap_err\\(\\)` on an `Ok` value"
+
+  - id: target-most-specific
+    rule: H10
+    file: crates/manifest/src/targets.rs
+    search: "    let Some(top) = matching.iter().map(|e| e.when.specificity()).max() else {\n"
+    replace: "    let Some(top) = matching.iter().map(|e| e.when.specificity()).min() else {\n"
+    run: cargo test -p manifest --lib tests::golden_one_module_two_programmes_two_platforms
+    # Least specific first: mentoring on mobile gets two one-dimension overlays for the list's fields.
+    fails_with: "resolves: \"overlay page\\.learners list fields|config\\.ambiguous_target"
+
+  - id: overlay-never-widens
+    rule: H10
+    file: crates/manifest/src/validate.rs
+    search: "                .find(|x| !n.fields.contains(x) || !seen.insert(*x))\n"
+    replace: "                .find(|x| false && (!n.fields.contains(x) || !seen.insert(*x)))\n"
+    run: cargo test -p manifest --lib tests::overlays_never_widen_a_page
+    fails_with: "should be refused"
+
+  - id: caller-audience-refused
+    rule: H10
+    file: crates/manifest/src/targets.rs
+    search: "            if d == Dimension::Audience || !self.allows(d, v) {\n"
+    replace: "            if !self.allows(d, v) {\n"
+    run: cargo test -p kernel --all-features --lib tests::targets::settings_resolve_by_target_with_the_principals_audience
+    fails_with: "a caller-supplied audience was accepted"
+    needs: [db]
+
+  - id: delivery-audiences-exclusive
+    rule: H10
+    file: crates/manifest/src/targets.rs
+    search: "        if kind == Audiences::Delivery && t.audience.len() > 1 {\n"
+    replace: "        if false && kind == Audiences::Delivery && t.audience.len() > 1 {\n"
+    run: cargo test -p manifest --lib tests::template_targets_are_variants_not_keys
+    fails_with: "recipient and guardian never hold together"
+
+  # Command inputs, guards and locks (planning step 3a, findings S22, C12, S12, C9).
+  - id: set-any-subject
+    rule: S12
+    file: crates/manifest/src/validate.rs
+    search: "            || b.commands\n                .values()\n                .any(|o| o.subject_field.as_deref() == Some(field.as_str()))"
+    replace: "            || c.subject_field.as_deref() == Some(field.as_str())"
+    run: cargo test -p manifest set_cannot_target_a_subject_or_a_kernel_column
+    fails_with: "should be refused"
+
+  - id: set-kernel-columns
+    rule: S12
+    file: crates/manifest/src/validate.rs
+    search: "            || KERNEL_COLUMNS.contains(&field.as_str())\n"
+    replace: "            || false\n"
+    run: cargo test -p manifest set_cannot_target_a_subject_or_a_kernel_column
+    fails_with: "the kernel owns this field"
+
+  - id: retryable-status
+    rule: R2
+    file: crates/manifest/src/validate.rs
+    search: "if r.retryable && ![409, 503].contains(&r.status)"
+    replace: "if false"
+    run: cargo test -p manifest retryable_reason_needs_a_conflict_or_unavailable_status
+    fails_with: "should be refused"
+
+  - id: update-fields-subject
+    rule: S12
+    file: crates/manifest/src/validate.rs
+    search: "                        && !fd.kernel_owned()\n                        && (what == \"create\" || !subject(name)) => {}"
+    replace: "                        && !fd.kernel_owned() => {}"
+    run: cargo test -p manifest subjects_and_set_fields_stay_out_of_update_and_command_fields
+    fails_with: "should be refused"
+
+  - id: command-fields-set-overlap
+    rule: S12
+    file: crates/manifest/src/validate.rs
+    search: "                || c.set.contains_key(x)\n"
+    replace: "                || false\n"
+    run: cargo test -p manifest subjects_and_set_fields_stay_out_of_update_and_command_fields
+    fails_with: "should be refused"
+
+  # Gap 4 (module-wiring): modules switched on per tenant through config.
+  - id: module-set-at-load
+    rule: C74
+    file: crates/manifest/src/validate.rs
+    search: "            if let Err(r) = m.resolve_modules(&ids, &kernel_api::CAPABILITIES) {"
+    replace: "            if let Err(r) = m.resolve_modules(&[], &kernel_api::CAPABILITIES) {"
+    run: cargo test -p manifest module_manifest_refusals_at_load
+    fails_with: "module ghost is not declared"
+
+  - id: module-reach-platform
+    rule: C118
+    file: crates/manifest/src/validate.rs
+    search: "                None => {\n                    return Err(err(\n                        e,"
+    replace: "                None => {}\n                #[allow(unreachable_patterns)]\n                None => {\n                    return Err(err(\n                        e,"
+    run: cargo test -p manifest a_platform_entity_reaching_a_module_entity_is_refused_at_load
+    fails_with: "org_unit\\.head_id refers to module roster: Manifest"
+
+  - id: module-reach-needs
+    rule: C118
+    file: crates/manifest/src/validate.rs
+    search: "Some(md) if md.id == other.id || md.needs.modules.contains_key(&other.id) => {}"
+    replace: "Some(_) => {}"
+    run: cargo test -p manifest an_entity_referring_to_another_module_needs_it
+    fails_with: "ref: Manifest"
+
+  - id: module-reach-relations
+    rule: C118
+    file: crates/manifest/src/validate.rs
+    search: "    refs.chain(relations).chain(counts).collect()"
+    replace: "    refs.chain(counts).collect()"
+    run: cargo test -p manifest a_platform_entity_reaching_a_module_entity_is_refused_at_load
+    fails_with: "org_unit\\.sessions refers to module scheduling: Manifest"
+
+  - id: module-reach-counts
+    rule: C118
+    file: crates/manifest/src/validate.rs
+    search: "    refs.chain(relations).chain(counts).collect()"
+    replace: "    refs.chain(relations).collect()"
+    run: cargo test -p manifest a_platform_entity_reaching_a_module_entity_is_refused_at_load
+    fails_with: "org_unit\\.learners refers to module roster: Manifest"
+
+  # Record rules and optimistic concurrency (planning steps 3b, 3c; lessons gc-*).
+  - id: record-rules-typed-at-load
+    rule: gc-1
+    file: crates/manifest/src/validate.rs
+    search: "        crate::cel::check_bool(&r.require, &crate::cel::rule_env(m, b))"
+    replace: "        crate::cel::check_bool(\"true\", &crate::cel::rule_env(m, b))"
+    run: cargo test -p manifest record_rules_are_type_checked_and_their_codes_declared
+    fails_with: "should be refused"
+
+  - id: record-rules-status-at-load
+    rule: gc-1
+    file: crates/manifest/src/validate.rs
+    search: "            Some(d) if d.status == 409 || d.status == 422 => {}"
+    replace: "            Some(_) => {}"
+    run: cargo test -p manifest record_rules_are_type_checked_and_their_codes_declared
+    fails_with: "should be refused"
+
+  - id: derived-rules-typed-at-load
+    rule: gc-3
+    file: crates/manifest/src/variants.rs
+    search: "            crate::cel::check_bool(&r.when, &env)"
+    replace: "            crate::validate::cel_parses(&r.when)"
+    run: cargo test -p manifest derived_rules_and_timers_are_type_checked
+    fails_with: "should be refused"
+
+  - id: timers-typed-at-load
+    rule: gc-3
+    file: crates/manifest/src/validate.rs
+    search: "        crate::cel::check_bool(&t.when, &crate::cel::derived_env(m, b, true))"
+    replace: "        cel_parses(&t.when)"
+    run: cargo test -p manifest derived_rules_and_timers_are_type_checked
+    fails_with: "should be refused"
+
+  # Lifecycle variants (ADR 018, planning step 9): the fields that chose a record's variant are fixed at creation,
+  # and every write runs the record's own variant.
+  - id: variant-field-command-load
+    rule: lv-1
+    file: crates/manifest/src/variants.rs
+    search: ".find(|(_, c)| c.fields.contains(field) || c.set.contains_key(field))"
+    replace: ".find(|(_, c)| false && c.fields.contains(field))"
+    run: cargo test -p manifest --all-features --lib tests::variant_fields_are_fixed_typed_and_known_to_the_vocabulary
+    fails_with: "should be refused"
+
+  # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
+  - id: flow-set-additive
+    rule: auto-jobs-5
+    file: crates/manifest/src/model/config.rs
+    search: "            let mut out: Vec<Json> = top.as_array().cloned().unwrap_or_default();"
+    replace: "            let mut out: Vec<Json> = top.as_array().map(|_| vec![]).unwrap_or_default();"
+    run: cargo test -p kernel --all-features --lib tests::automations::a_paused_flow_holds_its_runs_and_resume_continues_them
+    fails_with: "a tenant cannot lift a platform pause"
+    needs: [db]
+
+  # feat/reports (planning step 13): a relation read with the kernel's rights is a core access protection (AGENTS:
+  # tier-1 entries stay); the module's feature checks are left to the nightly run.
+  - id: rv-kernel-read-is-a-fixed-link
+    rule: rv-2
+    file: crates/manifest/src/validate.rs
+    search: "            kernel_read_is_a_fixed_parent_link(b, name, r).map_err(|e| err(f, e))?;"
+    replace: "            let _ = kernel_read_is_a_fixed_parent_link;"
+    run: cargo test -p manifest --all-features --lib tests::kernel_read_relations_are_fixed_parent_links
+    fails_with: "should be refused"
+
+  # Review F3 of #86: a `create`/`update` declaration gives `fields` or `module_only: true`; without the load
+  # check, one that closes nothing loads and opens every writable field to the generic edge.
+  - id: write-decl-closes-or-module-only
+    rule: hist-2
+    file: crates/manifest/src/validate.rs
+    search: ".is_some_and(|u| u.fields.is_none() && !u.module_only)"
+    replace: ".is_some_and(|_| false)"
+    run: cargo test -p manifest a_write_declaration_closes_fields_or_is_module_only
+    fails_with: "should be refused"

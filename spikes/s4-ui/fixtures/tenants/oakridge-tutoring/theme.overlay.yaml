@@ -1,0 +1,5 @@
+format: ui/1
+extends: core/tokens.core
+# The tutoring pack's theme as is (packs/tutoring/ui/theme.yaml); the scheme follows the device.
+set: {}
+defaults: { scheme: auto, density: compact }

@@ -1,0 +1,14 @@
+# Which page serves a route (ADR 012). One page per module: differences per programme, mode, platform or audience
+# are overlays (`overlays.yaml`) or route variants chosen by `applies_when` (the most specific match wins; exactly one
+# variant has no condition), never a page copied per target (H5, H10).
+format: screens/1
+routes:
+  route.learners:
+    variants:
+      - { page: page.learners }
+  route.sessions:
+    variants:
+      - { page: page.sessions }
+  route.reports:
+    variants:
+      - { page: page.reports }

@@ -1,0 +1,11 @@
+# Mutation checks of area `kernel-api` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
+  - id: contract-capability-version
+    rule: contract-v1-1
+    file: crates/kernel-api/src/lib.rs
+    search: '("channels", "1.0.0"),'
+    replace: '("channels", "1.1.0"),'
+    run: cargo test -p fitness --test contract contract_v1_surface_is_unchanged_or_bumped
+    fails_with: "contract v[0-9]+ changed without a version bump"

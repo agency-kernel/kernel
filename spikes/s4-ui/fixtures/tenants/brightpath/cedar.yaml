@@ -1,0 +1,14 @@
+roles:
+  planner:
+    queries: [q.occurrences.range, q.resources.rooms, q.kpi.unfilled_slots, q.engagements.needing_slots, q.parties.learners, q.party.one, q.reports.by_beneficiary, q.cohorts.list]
+    commands: [occurrence.reschedule, occurrence.create, party.update]
+    attributes: { capabilities: [planning.edit], org_units: [north, south, online] }
+  tutor:
+    queries: [q.occurrences.mine_week, q.party.one, q.reports.by_beneficiary]
+    commands: [attendance.mark, report.submit]
+    attributes: { capabilities: [], org_units: [north] }
+  finance:
+    queries: [q.invoices.list, q.kpi.finance, q.parties.learners]
+    commands: [invoice.send, invoice.void]
+    plugins: [esign.request]
+    attributes: { capabilities: [billing.view], org_units: [north, south, online] }

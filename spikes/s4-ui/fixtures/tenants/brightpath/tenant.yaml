@@ -1,0 +1,29 @@
+# Brightpath Learning (fictional): office-first, desktop, dense, calendar-centred. docs/ui-config.md §3.2
+format: ui/1
+tenant: brightpath
+name: Brightpath Learning
+locales: [en, fr]
+roles: [planner, tutor, finance]
+role_sets: [[planner], [tutor], [finance], [planner, finance]]
+link_hosts: []
+# Modules switched on (the kernel's `modules.enabled` value for the tenant): what an off module provides is pruned.
+modules: [scheduling, roster]
+clients: { min_version: { ios: 1.0.0, android: 1.0.0, web: 1.0.0 } }
+queries:
+  q.occurrences.range:        { entity: occurrence, fields: [id, title, start, end, room, tutor, service] }
+  q.occurrences.mine_week:    { entity: occurrence, fields: [id, title, start, end, room, service] }
+  q.resources.rooms:          { entity: resource, fields: [id, name, site] }
+  q.kpi.unfilled_slots:       { entity: kpi, fields: [count] }
+  q.engagements.needing_slots: { entity: engagement, fields: [id, beneficiary, service, hours_left] }
+  q.parties.learners:         { entity: party, fields: [id, display_name, cohort, guardian, balance_hours, tags] }
+  q.party.one:                { entity: party, fields: [id, display_name, cohort, guardian, balance_hours, tags, email, phone], params: { id: string } }
+  q.reports.by_beneficiary:   { entity: report, fields: [id, party, title, signed_at, summary], params: { party: string } }
+  q.cohorts.list:             { entity: cohort, fields: [id, name, learners, service] }
+  q.invoices.list:            { entity: invoice, fields: [id, number, payer, amount, status] }
+  q.kpi.finance:              { entity: kpi, fields: [id, label, value] }
+commands: [occurrence.reschedule, occurrence.create, invoice.send, invoice.void, report.submit, party.update, attendance.mark]
+# Plugin actions the tenant installs, and plugin blocks with their declared props (typed refs are checked
+# against Cedar like core ones; an undeclared prop or plugin block is rejected).
+plugins: [esign.request, esign.cancel]
+plugin_blocks:
+  "plugin:esign-status@1": { props: { query: query, title: label, plugin: plugin } }

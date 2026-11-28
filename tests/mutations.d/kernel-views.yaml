@@ -1,0 +1,23 @@
+# Mutation checks of area `kernel-views` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Rich filters and saved views (docs/filters.md, docs/lessons.d/rich-filters.md).
+  - id: view-share-admin
+    rule: S69
+    file: crates/kernel/src/views.rs
+    search: "        if shared && !self.holds_listed_role(&s.principal, ADMIN_ROLES.0)? {\n"
+    replace: "        if false && !self.holds_listed_role(&s.principal, ADMIN_ROLES.0)? {\n"
+    run: cargo test -p server --all-features --test records saved_views_are_personal_or_shared_and_degrade
+    fails_with: "shared without an admin role"
+    needs: [db]
+
+  # Review of rich filters (F4, F5): text values have a declared cap; a view needs read access to its list; int
+  # config keys respect their declared bounds.
+  - id: view-needs-list-access
+    rule: S69
+    file: crates/kernel/src/views.rs
+    search: "        if self.residual(s, ctx, t, \"view\")? == Residual::Never {\n            return Err(KernelError::Forbidden);\n"
+    replace: "        if false && self.residual(s, ctx, t, \"view\")? == Residual::Never {\n            return Err(KernelError::Forbidden);\n"
+    run: cargo test -p server --all-features --test records saved_views_are_personal_or_shared_and_degrade
+    fails_with: "a view saved on a list its owner cannot read"
+    needs: [db]

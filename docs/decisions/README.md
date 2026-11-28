@@ -1,0 +1,34 @@
+# Decision records
+
+Format: context, decision, alternatives, consequences, enforcement. Decided by the lead architect (26 Nov 2026); **proposed** means a spike must confirm it.
+
+| # | Decision | Status |
+|---|---|---|
+| [001](001-rust-modular-monolith.md) | Rust modular monolith for the core | accepted |
+| [002](002-postgres-only.md) | PostgreSQL as the only operational database at first | accepted |
+| [003](003-tenancy-rls-placement.md) | Shared tables with row-level security, one kernel door, fail-closed tenant context; placement per tenant | accepted (revised after S1) |
+| [004](004-cedar-access.md) | Cedar policy language for permissions; roles as tenant data; list filtering by typed partial evaluation | accepted (confirmed by S2) |
+| [005](005-relationships-in-postgres.md) | Relationship and org-tree facts in Postgres first | accepted |
+| [006](006-zitadel-identity.md) | Zitadel for identity; personal accounts in one platform organisation; API only, never patched | accepted, revised 26 Nov, amended 27 Nov |
+| [007](007-outbox-nats.md) | Transactional outbox to NATS JetStream for events | accepted |
+| [008](008-restate-durable.md) | Restate for durable workflows and automation timers | accepted |
+| [009](009-wasm-plugins.md) | WASM plugins with declared scopes and limits | accepted (confirmed by S5) |
+| [010](010-capability-ports.md) | Capabilities as versioned ports with provider adapters | accepted |
+| [011](011-config-overlays.md) | Agency config as overlays on immutable ids | accepted |
+| [012](012-server-driven-ui.md) | Server-driven UI: block tree of layout primitives, compiled per tenant | accepted, revised 26 Nov |
+| [013](013-duckdb-analytics.md) | DuckDB on Parquet as the per-tenant analytics copy | accepted |
+| [014](014-fitness-functions.md) | Architecture rules as automated fitness functions | accepted |
+| [015](015-cel-rules-language.md) | CEL as the single rules expression language | accepted |
+| [016](016-offline-sync.md) | Offline sync: PowerSync by default, decided by spike | proposed |
+| [017](017-reuse-commodities.md) | Reuse commodity components | accepted |
+| [018](018-domain-model.md) | Universal service-agency domain model | accepted |
+| [019](019-industry-packs.md) | Industry packs as bundles on the core model | accepted |
+| [020](020-no-hard-coding.md) | The core never knows an agency | accepted |
+| [021](021-periods-campaigns.md) | Periods and campaigns are core concepts | accepted |
+| [022](022-matching-proposals.md) | Matching produces proposals, people decide | accepted (cost checked by S5) |
+| [023](023-testability.md) | Testability is an architecture rule (clock, capture, seeding, scope tests) | accepted |
+| [024](024-declared-config-and-reasons.md) | Every config key and every refusal is declared | accepted |
+| [025](025-metrics-catalogue.md) | Metrics catalogue: one definition per KPI, compiled to app tiles and analytics views, parity-tested | accepted (confirmed by S8) |
+| [026](026-edge-limits.md) | Rate and body limits at the edge, per actor and per tenant, by request class | accepted |
+| [027](027-hosting-topology.md) | Hosting: packed containers on a managed PaaS, Cloudflare at the edge, Zitadel Cloud then self-hosted | accepted |
+| [028](028-flow-v2.md) | Flow v2: every change lands through our own queue; two-speed CI; reviewer App; only the queue pushes to main | accepted |

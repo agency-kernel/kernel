@@ -1,0 +1,59 @@
+# Mutation checks of area `kernel-replay` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Commands as config (docs/planning-module.md step 10): the move's replay key, the command trigger, timers after a
+  # generic command, the move's guards and the cancelled session's report lock (lessons cmd-1 to cmd-6).
+  - id: replay-key-fingerprint
+    rule: cmd-1
+    file: crates/kernel/src/replay.rs
+    search: 'if held.get("fingerprint") != Some(&Value::Text(print.clone())) {'
+    replace: 'if false {'
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers_the_first_result_once
+    fails_with: 'right: \(422, String\("command\.replay_mismatch"\)\)'
+    needs: [db]
+
+  - id: replay-key-per-actor
+    rule: cmd-1
+    file: crates/kernel/src/replay.rs
+    search: '            let owner = Value::Uuid(ctx.actor.0);'
+    replace: '            let owner = Value::Uuid(Uuid::nil());'
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers_the_first_result_once
+    fails_with: "keys are per caller"
+    needs: [db]
+
+  - id: replay-key-window
+    rule: cmd-1
+    file: crates/kernel/src/replay.rs
+    search: 'Some(Value::Time(at)) if *at + chrono::TimeDelta::minutes(window) > now);'
+    replace: 'Some(Value::Time(_)));'
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers_the_first_result_once
+    fails_with: "after the window the key runs again"
+    needs: [db]
+
+  - id: replay-key-held
+    rule: cmd-1
+    file: crates/kernel/src/replay.rs
+    search: '            let slot = if inserted {'
+    replace: '            let slot = if true {'
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers_the_first_result_once
+    fails_with: "a replay answers the first result"
+    needs: [db]
+
+  # Review round 1 of feat/commands-as-config (lessons cmd-9 to cmd-11).
+  - id: replay-key-length
+    rule: cmd-1
+    file: crates/kernel/src/replay.rs
+    search: 'if key.is_empty() || len > max || key.chars().any(char::is_control) {'
+    replace: 'if key.is_empty() || key.chars().any(char::is_control) {'
+    run: cargo test -p server --all-features --test commands t6_move_replay_key_answers_the_first_result_once
+    fails_with: 'command\.replay_key_invalid'
+    needs: [db]
+
+  - id: replay-under-view
+    rule: cmd-10
+    file: crates/kernel/src/replay.rs
+    search: '        let current = kernel_api::Records::get(self, ctx, entity, id).await?;'
+    replace: '        let current = kernel_api::Records::get(self, &RequestCtx::system(ctx.tenant, kernel_api::Cause::Timer), entity, id).await?;'
+    run: cargo test -p server --all-features --test commands t6_a_replay_is_answered_only_under_the_callers_view
+    fails_with: "a replay of a record out of view"
+    needs: [db]

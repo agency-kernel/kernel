@@ -1,0 +1,62 @@
+# kind: link
+# A dated link between records with an end (on main: engagement, membership, delegation). References are `ref`
+# fields checked on every write; the end is a command with declared inputs, a conditional rule and `set`.
+format: blueprint/1
+entity: assignment
+table: assignments
+label: entity.assignment
+generic_api: true
+display: "{title}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: title, type: text, label: field.assignment.title, rules: { min_len: 2, max_len: 120 } }
+  - { name: contact_id, type: uuid, label: field.assignment.contact, ref: contact }
+  - { name: item_id, type: uuid, label: field.assignment.item, ref: catalogue_item }
+  - { name: starts_on, type: date, label: field.assignment.starts_on }
+  - { name: ends_on, type: date, nullable: true, label: field.assignment.ends_on }
+  - { name: end_kind, type: text, nullable: true, label: field.assignment.end_kind, rules: { options: [completed, other] } }
+  - { name: ended_at, type: timestamp, nullable: true, label: field.assignment.ended_at }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: assignments_tenant_contact, columns: [tenant_id, contact_id] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.assignment.active }
+    - { id: ended, label: state.assignment.ended }
+  transitions: []
+  read_only: [ended]
+commands:
+  end:
+    label: command.assignment.end
+    from: [active]
+    to: ended
+    by: [user, flow]
+    inputs:
+      - { name: end_kind, type: text, required: true, options: [completed, other], label: input.assignment.end.end_kind }
+      - { name: detail, type: text, max: 500, required_when: "inputs.end_kind == 'other'", label: input.assignment.end.detail }
+    set:
+      end_kind: inputs.end_kind
+      ended_at: now
+rules:
+  - require: "record.ends_on == null || record.ends_on >= record.starts_on"
+    refused: record.constraint
+create:
+  fields: [title, contact_id, item_id, starts_on, ends_on]
+update:
+  fields: [title, ends_on]
+read_model:
+  labels:
+    - { name: contact_label, of: contact_id, label: field.assignment.contact_label }
+    - { name: item_label, of: item_id, label: field.assignment.item_label }
+list:
+  search: [title]
+  filter: [status, contact_id, item_id, starts_on, ends_on, end_kind]
+  sort: [title, starts_on, contact_label, item_label]
+  default_sort: title
+access:
+  entity_type: Assignment
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

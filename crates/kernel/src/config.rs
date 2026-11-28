@@ -1,0 +1,256 @@
+//! Declared config (ADR 024): settings, tenant overlay values, admin roles (the `Settings` port).
+use std::collections::BTreeMap;
+
+use kernel_api::targets::Targets;
+use kernel_api::{
+    ConfigKey, ListQuery, Op, PortResult, Reason, Record, RequestCtx, Settings, TenantId, Value,
+};
+use manifest::{KeyDecl, Scope};
+use uuid::Uuid;
+
+use crate::access::{PrincipalInfo, Residual};
+use crate::db::tx::TenantTx;
+use crate::error::refused;
+use crate::{Kernel, KernelError, Session, automations, db, messaging, modules, query};
+
+/// Declared config (ADR 024) with the pack overlay (ADR 011). The tenant overlay is read from `config_values`.
+/// Also the pack's messaging declarations: sending steps, templates and target vocabulary.
+pub(crate) struct ConfigSource {
+    pub(crate) registry: Vec<KeyDecl>,
+    /// Host (platform level) values, from the deployment's configuration.
+    pub(crate) platform: BTreeMap<String, serde_json::Value>,
+    pub(crate) pack: BTreeMap<String, serde_json::Value>,
+    /// Pack values under a condition (`config.yaml` `targeted:`), checked at load (no ambiguity, allowed dims).
+    pub(crate) targeted: Vec<manifest::TargetedValue>,
+    /// The closed targeting vocabulary's values (`targets.yaml`).
+    pub(crate) targets: manifest::targets::Vocabulary,
+    pub(crate) messaging: messaging::Declarations,
+    /// The pack's modules (gap 4): which are on is the `modules.enabled` value.
+    pub(crate) modules: modules::Modules,
+    pub(crate) automations: automations::Declarations,
+}
+
+/// Admin roles may publish policies and set tenant config.
+pub(crate) const ADMIN_ROLES: ConfigKey = ConfigKey("admin.roles");
+
+impl Kernel {
+    pub(crate) fn decl(&self, key: &str) -> Result<(&ConfigSource, &KeyDecl), KernelError> {
+        let cfg = self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
+        let d = cfg.registry.iter().find(|k| k.key == key).ok_or_else(|| {
+            KernelError::Invalid(Reason::new("config.undeclared_key").with("key", key))
+        })?;
+        Ok((cfg, d))
+    }
+
+    /// Declared default, then the platform value, then the pack overlay without targets.
+    pub(crate) fn base_setting(&self, key: &str) -> Result<serde_json::Value, KernelError> {
+        self.base_setting_for(key, &Targets::default())
+    }
+
+    /// The platform value of a key, or its default: what a `ceiling` key's pack and tenant values cannot exceed.
+    pub(crate) fn ceiling_of(&self, key: &str) -> Result<serde_json::Value, KernelError> {
+        let (cfg, d) = self.decl(key)?;
+        Ok(cfg
+            .platform
+            .get(key)
+            .cloned()
+            .unwrap_or_else(|| d.default.clone()))
+    }
+
+    /// The platform value of a declared key, or its default, without pack or tenant values: what the HTTP edge
+    /// applies before it knows the caller's tenant (the body limit of an unauthenticated request).
+    pub fn platform_setting(&self, key: ConfigKey) -> PortResult<serde_json::Value> {
+        Ok(self.ceiling_of(key.0)?)
+    }
+
+    pub(crate) async fn tenant_value(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: &str,
+    ) -> Result<Option<(Uuid, serde_json::Value)>, KernelError> {
+        let t = self.internal("config_values")?;
+        let q = ListQuery::default()
+            .filter("key", Op::Eq, Value::Text(key.to_string()))
+            .limit(1);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        let r = db::decode(t, row)?;
+        match (r.get("id"), r.get("value")) {
+            (Some(Value::Uuid(id)), Some(Value::Json(v))) => Ok(Some((*id, v.clone()))),
+            _ => Err(KernelError::Db("config value".into())),
+        }
+    }
+
+    /// A setting read inside a caller's transaction (the tenant overlay as that transaction sees it).
+    pub(crate) async fn setting_in(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: ConfigKey,
+    ) -> Result<serde_json::Value, KernelError> {
+        self.setting_in_str(tx, tenant, key.0).await
+    }
+
+    /// [`Kernel::setting_in`] for a key named by the manifest (a blueprint timer's `offset_key`).
+    pub(crate) async fn setting_in_str(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        key: &str,
+    ) -> Result<serde_json::Value, KernelError> {
+        let (_, d) = self.decl(key)?;
+        let mut v = self.base_setting(key)?;
+        if d.scopes.contains(&Scope::Tenant)
+            && let Some((_, tv)) = self.tenant_value(tx, tenant, key).await?
+        {
+            v = d.capped(tv, &self.ceiling_of(key)?);
+        }
+        Ok(v)
+    }
+
+    /// Does the principal hold one of the roles listed by the declared `text_list` key `roles`?
+    pub(crate) fn holds_listed_role(
+        &self,
+        p: &PrincipalInfo,
+        roles: &str,
+    ) -> Result<bool, KernelError> {
+        let listed = self.base_setting(roles)?;
+        Ok(listed.as_array().is_some_and(|a| {
+            a.iter()
+                .any(|r| r.as_str().is_some_and(|r| p.roles.iter().any(|x| x == r)))
+        }))
+    }
+
+    /// Does the caller hold one of the roles a declared `text_list` key lists (for example the roles allowed to
+    /// use a host feature)? The principal is resolved as for any request.
+    pub async fn holds_role(&self, ctx: &RequestCtx, roles: ConfigKey) -> PortResult<bool> {
+        let s = self.open(ctx, false).await?;
+        let r = self.holds_listed_role(&s.principal, roles.0);
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// Every id of a `flow_set` value is a declared automation (any version).
+    pub(crate) fn check_flow_set(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<(), KernelError> {
+        let ids = self.config.as_ref().map(|c| &c.automations.ids);
+        for x in value.as_array().into_iter().flatten() {
+            let id = x.as_str().unwrap_or_default();
+            if !ids.is_some_and(|ids| ids.contains(id)) {
+                return Err(KernelError::Invalid(
+                    Reason::new("config.unknown_flow")
+                        .with("key", key)
+                        .with("value", id),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_admin(&self, s: &Session) -> Result<(), KernelError> {
+        if self.holds_listed_role(&s.principal, ADMIN_ROLES.0)? {
+            Ok(())
+        } else {
+            Err(KernelError::Refused(refused("access.not_admin")))
+        }
+    }
+
+    /// Sets a tenant overlay value of a declared key (admin roles only; the key must allow the tenant scope).
+    pub async fn set_tenant_setting(
+        &self,
+        ctx: &RequestCtx,
+        key: &str,
+        value: serde_json::Value,
+    ) -> PortResult<()> {
+        Ok(self.k_set_tenant_setting(ctx, key, value).await?)
+    }
+
+    pub(crate) async fn k_set_tenant_setting(
+        &self,
+        ctx: &RequestCtx,
+        key: &str,
+        value: serde_json::Value,
+    ) -> Result<(), KernelError> {
+        let (_, d) = self.decl(key)?;
+        if !d.scopes.contains(&Scope::Tenant) {
+            return Err(KernelError::Refused(
+                refused("config.scope_not_allowed")
+                    .with("key", key)
+                    .with("scope", "tenant"),
+            ));
+        }
+        if !d.accepts(&value) {
+            // A zone name that is text but no IANA zone gets its own code: silently using UTC would shift every
+            // local time of the tenant.
+            let code = match (d.ty, value.as_str()) {
+                (manifest::KeyType::TimeZone, Some(_)) => "config.unknown_time_zone",
+                _ => "config.bad_value",
+            };
+            return Err(KernelError::Invalid(Reason::new(code).with("key", key)));
+        }
+        if d.ty == manifest::KeyType::ModuleSet {
+            self.check_module_set(&value)?;
+        }
+        if d.ty == manifest::KeyType::FlowSet {
+            self.check_flow_set(key, &value)?;
+        }
+        let s = self.open(ctx, true).await?;
+        let r = async {
+            self.require_admin(&s)?;
+            let t = self.internal("config_values")?;
+            let set = Record::from([("value".to_string(), Value::Json(value.clone()))]);
+            match self.tenant_value(&s.tx, ctx.tenant, key).await? {
+                Some((id, _)) => {
+                    s.tx.query(&query::update(t, ctx.tenant, id, &set, &Residual::Always)?)
+                        .await?;
+                }
+                None => {
+                    let mut rec = set.clone();
+                    rec.insert("key".into(), Value::Text(key.to_string()));
+                    s.tx.query(&query::insert(t, ctx.tenant, &rec)?.0).await?;
+                }
+            }
+            // What depends on the value is brought up to it in the same transaction (automations: zone).
+            self.on_tenant_setting(&s, ctx, key).await?;
+            Ok(())
+        }
+        .await;
+        self.finish(s, r).await
+    }
+}
+
+impl Settings for Kernel {
+    async fn setting_for(
+        &self,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        targets: &Targets,
+    ) -> PortResult<serde_json::Value> {
+        Ok(self.k_setting_for(ctx, key, targets).await?)
+    }
+
+    async fn setting_at(
+        &self,
+        ctx: &RequestCtx,
+        key: ConfigKey,
+        org_unit: Uuid,
+    ) -> PortResult<serde_json::Value> {
+        Ok(self.k_setting_at(ctx, key, org_unit).await?)
+    }
+}

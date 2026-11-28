@@ -1,0 +1,29 @@
+# Mutation checks of area `fitness` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # S13 itself: a mutation cited in the rule tables must exist (review finding on branch applies-when).
+  - id: cited-mutations-exist
+    rule: S13
+    file: crates/fitness/src/lib.rs
+    search: "            None => !ids.contains(c),\n"
+    replace: "            None => false,\n"
+    run: cargo test -p fitness --test mutations_cited
+    fails_with: "missing cited mutations must be reported"
+
+  # Review round 1 of feat/conflict-rules-every-writer (F2-F4).
+  - id: write-path-sql-any-case
+    rule: cw-1
+    file: crates/fitness/src/lib.rs
+    search: 'r#"(?i)\b(insert\s+into|update'
+    replace: 'r#"\b(insert\s+into|update'
+    run: cargo test -p fitness --test write_paths cw1_a_write_path_that_skips_the_checks_is_reported
+    fails_with: "UPDATE occurrences not reported"
+
+  # Review round 2 of feat/conflict-rules-every-writer (F5).
+  - id: refusal-list-scan
+    rule: cw-2
+    file: crates/fitness/src/lib.rs
+    search: "    re.captures_iter(&code)\n        .map(|c| {\n            let m = c.get(0).unwrap();\n            Finding {\n                rule: \"cw-2\".into(),"
+    replace: "    re.captures_iter(\"\")\n        .map(|c| {\n            let m = c.get(0).unwrap();\n            Finding {\n                rule: \"cw-2\".into(),"
+    run: cargo test -p fitness --test write_paths cw2_refusal_lists_are_fed_whole
+    fails_with: "keep: variants_fixed"

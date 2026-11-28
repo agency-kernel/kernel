@@ -1,0 +1,107 @@
+# Mutation checks of area `spike-s8-metrics` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Branch feat/residual-renderer: the public residual renderer (`Residual::to_sql`) and its one consumer outside
+  # the kernel, the S8 metrics compiler.
+  - id: s8-bi-placement-gap
+    rule: C126
+    file: spikes/s8-metrics/src/db.rs
+    search: "    if placement_gaps(owner).await?.contains(&tenant) {\n"
+    replace: "    if placement_gaps(owner).await?.contains(&tenant) && false {\n"
+    dir: spikes/s8-metrics
+    run: S8_DB="$KERNEL_TEST_DB" S8_REQUIRE_DB=1 cargo test --test review bi_follows_placement
+    fails_with: "a BI role was mapped onto a tenant the views do not cover"
+    needs: [db]
+
+  # Branch fix/s8-fingerprint-scope: a metric's fingerprint covers what it reads, and only that.
+  - id: s8-fingerprint-unread-columns
+    rule: fp-1
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "e.columns.iter().filter(|(c, _)| cols.contains(c.as_str()))"
+    replace: "e.columns.iter().filter(|_| true)"
+    dir: spikes/s8-metrics
+    run: cargo test --test review unrelated_columns_change_no_fingerprint
+    fails_with: "an unrelated column changed a fingerprint"
+
+  - id: s8-fingerprint-read-column-metadata
+    rule: fp-2
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: 'h.update(format!("column {c} {col:?}\n").as_bytes());'
+    replace: 'h.update(format!("column {c} {:?}\n", col.ty == col.ty).as_bytes());'
+    dir: spikes/s8-metrics
+    run: cargo test --test review read_inputs_change_the_fingerprint
+    fails_with: "a read input changed without a new version"
+
+  - id: s8-fingerprint-unread-access-attrs
+    rule: fp-1
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "                roles: m.def.access.roles.clone(),\n"
+    replace: "                roles: std::iter::once(\"manager\".to_string()).chain(m.def.access.roles.clone()).collect(),\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review unrelated_columns_change_no_fingerprint
+    fails_with: "an unrelated column changed a fingerprint \\(an access attribute only managers"
+
+  - id: s8-fingerprint-read-set-party-fields
+    rule: fp-3
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "        for f in &cat.entity(entity).party_fields {\n"
+    replace: "        for f in cat.entity(entity).party_fields.iter().take(0) {\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review read_set_covers_every_column_the_sql_names
+    fails_with: "outside the read set"
+
+  - id: s8-lock-scheme-check
+    rule: fp-4
+    file: spikes/s8-metrics/src/catalogue.rs
+    search: "        crate::fingerprint::check_scheme(&lock)?;\n"
+    replace: "        let _ = crate::fingerprint::check_scheme(&lock);\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review old_scheme_locks_are_refused_and_relocked_deliberately
+    fails_with: "an old-scheme lock was compared with new-scheme fingerprints"
+
+  - id: s8-relock-checks-old-scheme
+    rule: fp-4
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "        if old.entries[&(m.def.id.clone(), m.def.version)] != fingerprint(cat, m, scheme)? {\n"
+    replace: "        if old.entries[&(m.def.id.clone(), m.def.version)] != fingerprint(cat, m, scheme)? && false {\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review old_scheme_locks_are_refused_and_relocked_deliberately
+    fails_with: "a relock carried a definition change"
+
+  # Review round 1 of fix/s8-fingerprint-scope (F1, F2).
+  - id: s8-access-probe-children
+    rule: fp-6
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "    let children_sets = [vec![], vec![id(4)]];\n"
+    replace: "    let children_sets = [vec![], vec![]];\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review access_rules_are_fingerprinted_whatever_the_caller
+    # Either wall: the parent metric is refused (its probes see nothing) or its rule change goes unseen.
+    fails_with: "metric\\.roles_see_nothing|a children-based rule changed without a fingerprint change"
+
+  - id: s8-access-residual-hashed
+    rule: fp-6
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: '                h.update(format!("residual {c}\n").as_bytes());'
+    replace: '                let _ = c;'
+    dir: spikes/s8-metrics
+    run: cargo test --test review flipped_access_conditions_change_the_fingerprint
+    fails_with: "a flipped access condition kept its fingerprint"
+
+  - id: s8-access-roles-see-nothing
+    rule: fp-6
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "    if !sees_rows {\n"
+    replace: "    if !sees_rows && false {\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review access_rules_are_fingerprinted_whatever_the_caller
+    fails_with: "a metric its roles can never see was fingerprinted"
+
+  - id: s8-canonical-residual-order
+    rule: fp-5
+    file: spikes/s8-metrics/src/fingerprint.rs
+    search: "                let mut s: Vec<String> = parts.into_iter().map(canon).collect();\n                s.sort();\n"
+    replace: "                let s: Vec<String> = parts.into_iter().map(canon).collect();\n"
+    dir: spikes/s8-metrics
+    run: cargo test --test review canonical_residuals_ignore_order_only
+    fails_with: "the same residual in another order canonicalised differently"

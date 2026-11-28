@@ -1,0 +1,4 @@
+# A filter bar offers a field the blueprint's list contract does not filter on (the server would refuse it).
+base: oakridge-tutoring
+expect: ui.filter.not_filterable
+page_patch: { page: page.learners, ops: [ { set: { node: filters, props.fields: [ level, notes ] } } ] }

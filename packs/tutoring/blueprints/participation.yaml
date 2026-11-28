@@ -1,0 +1,28 @@
+# One participant in one occurrence. Presence comes from provider webhooks (video joins) through the kernel.
+format: blueprint/1
+entity: participation
+table: participations
+label: entity.participation
+partitioned: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.participation.occurrence }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: party_id, type: uuid, label: field.participation.party }
+  - { name: role, type: text, label: field.participation.role }
+  - { name: joined_at, type: timestamp, nullable: true, label: field.participation.joined_at }
+  - { name: left_at, type: timestamp, nullable: true, label: field.participation.left_at }
+  # Attendance as recorded by the provider or staff (presence above comes from join webhooks only, GA6). The
+  # reason applies to an absence; requiring it for an absence and locking attendance once the report is
+  # validated are record rules and cross-record guards (step 3b).
+  - { name: attendance, type: text, nullable: true, label: field.participation.attendance, rules: { options: [present, late, absent_excused, absent_unexcused] } }
+  - { name: absence_reason, type: text, nullable: true, label: field.participation.absence_reason, rules: { options: [illness, family, transport, school, other] } }
+  - { name: attendance_note, type: text, nullable: true, label: field.participation.attendance_note, rules: { max_len: 500 } }
+indexes:
+  - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
+access:
+  entity_type: Participation
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    party: { field: party_id, ref: User }

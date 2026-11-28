@@ -1,0 +1,32 @@
+# Mutation checks of area `mod-occurrences` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Review round 1 of feat/guards-concurrency (F1-F3).
+  - id: derive-recompute
+    rule: gc-9
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            match self.derive_once(ctx, id).await {\n                Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,"
+    replace: "            match self.derive_once(ctx, id).await {\n                Err(e) if e.is_recomputable() && attempt < 1 => attempt += 1,"
+    run: cargo test -p kernel --all-features --lib tests::messaging::an_overtaken_derivation_recomputes
+    fails_with: "an overtaken derivation was dropped instead of recomputed"
+    needs: [db]
+
+  - id: joined-recompute
+    rule: gc-9
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            match self.joined_once(ctx, occurrence, party, at).await {\n                Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,"
+    replace: "            match self.joined_once(ctx, occurrence, party, at).await {\n                Err(e) if e.is_recomputable() && attempt < 1 => attempt += 1,"
+    run: cargo test -p kernel --all-features --lib tests::messaging::an_overtaken_derivation_recomputes
+    fails_with: "an overtaken join was dropped instead of read again"
+    needs: [db]
+
+  # Lifecycle variants (ADR 018, planning step 9): the fields that chose a record's variant are fixed at creation,
+  # and every write runs the record's own variant.
+  - id: derived-follow-up
+    rule: lv-8
+    file: crates/mod-occurrences/src/derived.rs
+    search: "            self.follow_up(ctx, &r, d, now).await?;\n            return Ok(None);"
+    replace: "            return Ok(None);"
+    run: cargo test -p kernel --all-features --lib tests::variants::derived::a_raised_grace_after_scheduling_still_settles_the_record
+    fails_with: "stranded: no derivation planned"
+    needs: [db]

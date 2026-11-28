@@ -1,0 +1,420 @@
+//! Generic browsing of any exposed entity (back-office lists): free-text search, filters, sort and offset paging
+//! restricted to the blueprint's `list` contract, a total under the same access filter, and per-row action flags
+//! (`edit` and each command) computed from the caller's policies and the record's lifecycle state. Nothing here
+//! knows an entity: names come from the catalog.
+use std::collections::BTreeMap;
+
+use kernel_api::{
+    ConfigKey, Dir, ListQuery, PortError, PortResult, Reason, Record, RequestCtx, TenantId, Uuid,
+    Value,
+};
+
+use crate::TenantTx;
+use crate::access::Residual;
+use crate::catalog::{SqlType, Table};
+use crate::filter::{self, Filter, Term, TermOp};
+use crate::{Kernel, KernelError, db, query, text_of};
+
+/// A list request from a generic edge. Field names are checked against the blueprint's `list` contract.
+#[derive(Debug, Clone, Default)]
+pub struct Browse {
+    pub search: Option<String>,
+    pub filters: Vec<(String, Value)>,
+    /// A typed filter (docs/filters.md), ANDed with `search` and `filters`.
+    pub filter: Option<crate::filter::Filter>,
+    pub sort: Option<(String, Dir)>,
+    pub offset: u32,
+    /// Page size; `None`: the declared default. Clamped to the declared maximum (H11).
+    pub limit: Option<u32>,
+    /// Totals and grouped counts only, no rows.
+    pub count_only: bool,
+    /// Every matching row up to the declared export cap (`records.export_max_rows`), in the same snapshot as
+    /// the total, without per-row flags. `Page.total` above the row count means the export was cut.
+    pub export: bool,
+    /// Text fields to count by (each must be filterable): one grouped count per field, same filters and access.
+    pub group_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Page {
+    pub rows: Vec<Record>,
+    /// Rows matching search and filters that the caller may see.
+    pub total: i64,
+    /// Per row, in `rows` order: `edit` and every command of the entity → may the caller run it on this row now.
+    pub permits: Vec<BTreeMap<String, bool>>,
+    /// May the caller create a record of this entity at all (policy reachable for some resource).
+    pub can_create: bool,
+    /// Per `group_by` field: value → visible rows with that value (KPI cards in one request).
+    pub groups: BTreeMap<String, BTreeMap<String, i64>>,
+}
+
+impl Kernel {
+    /// Declared page sizes of lists (default, max), for edges that clamp a client's page size further.
+    pub fn list_limits(&self) -> (u32, u32) {
+        (self.limits.list.default, self.limits.list.max)
+    }
+
+    pub fn table_of(&self, entity: &str) -> PortResult<&Table> {
+        Ok(self.exposed(entity)?)
+    }
+
+    /// Turns a JSON value into a field value using the column type (generic edges).
+    pub fn value_of(&self, entity: &str, field: &str, j: &serde_json::Value) -> PortResult<Value> {
+        let t = self.exposed(entity)?;
+        // A count (read model) is an int, though not a column.
+        let ty = match t.column(field) {
+            Some(c) => c.ty,
+            None if t.counts.iter().any(|c| c.name == field) => SqlType::Int8,
+            None => {
+                return Err(PortError::Invalid(
+                    Reason::new("field.unknown").with("field", field),
+                ));
+            }
+        };
+        if j.is_null() {
+            return Ok(Value::Null);
+        }
+        crate::filter::typed_value(ty, j)
+            .ok_or_else(|| PortError::Invalid(Reason::new("field.wrong_type").with("field", field)))
+    }
+
+    /// Operators each filterable or searchable field accepts (served to clients with the list contract).
+    pub fn filter_operators(
+        &self,
+        entity: &str,
+    ) -> PortResult<BTreeMap<String, Vec<&'static str>>> {
+        let t = self.exposed(entity)?;
+        Ok(t.columns
+            .iter()
+            .map(|c| (c.name.to_string(), crate::filter::operators(t, c.name)))
+            .filter(|(_, ops)| !ops.is_empty())
+            .collect())
+    }
+
+    /// Checks a filter against an entity's contract and the declared limits without running it.
+    pub fn check_filter(&self, entity: &str, f: &crate::filter::Filter) -> PortResult<()> {
+        let t = self.exposed(entity)?;
+        crate::filter::check(t, f, &self.limits.filter)?;
+        Ok(())
+    }
+
+    pub async fn browse(&self, ctx: &RequestCtx, entity: &str, b: Browse) -> PortResult<Page> {
+        Ok(self.k_browse(ctx, entity, b).await?)
+    }
+
+    async fn k_browse(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        b: Browse,
+    ) -> Result<Page, KernelError> {
+        let t = self.exposed(entity)?;
+        let l = &t.list;
+        let mut q = ListQuery::default();
+        // Plain `field=value` filters are `eq` terms of the same typed filter: one compiler, one contract, and
+        // reference values bounded by the target's view like any reference term.
+        let mut parts: Vec<Filter> = b
+            .filters
+            .iter()
+            .map(|(f, v)| {
+                Filter::Term(Term {
+                    field: f.clone(),
+                    op: TermOp::Eq(value_json(v)),
+                })
+            })
+            .collect();
+        parts.extend(b.filter.clone());
+        if let Some(s) = b.search.filter(|s| !s.trim().is_empty()) {
+            if l.search.is_empty() {
+                return Err(KernelError::Invalid(
+                    Reason::new("list.no_search").with("entity", entity),
+                ));
+            }
+            q.search = Some((l.search.clone(), s));
+        }
+        let sort = b
+            .sort
+            .or_else(|| l.default_sort.clone().map(|f| (f, Dir::Asc)));
+        if let Some((f, d)) = sort {
+            if !l.sort.contains(&f) {
+                return Err(KernelError::Invalid(
+                    Reason::new("list.not_sortable").with("field", f),
+                ));
+            }
+            q = q.order(&f, d);
+        }
+        for g in &b.group_by {
+            let text = t.column(g).is_some_and(|c| c.ty == SqlType::Text);
+            if !l.filter.contains(g) || !text {
+                return Err(KernelError::Invalid(
+                    Reason::new("list.not_filterable").with("field", g.as_str()),
+                ));
+            }
+        }
+        q.offset = Some(b.offset);
+        // Checked before any read: a refused filter costs no transaction.
+        let plan = filter::check_all(t, &parts, &self.limits.filter)?;
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            let view = self.residual(&s, ctx, t, "view")?;
+            // Counts of related records, each under the caller's own view of the related table.
+            let mut counts = vec![];
+            for c in &t.counts {
+                let rel = self.exposed(c.table)?;
+                counts.push(query::Count {
+                    name: c.name,
+                    table: rel,
+                    by: c.by,
+                    view: self.residual(&s, ctx, rel, "view")?,
+                });
+            }
+            let masks = self.label_masks(&s, ctx, t)?;
+            let can_create = self.residual(&s, ctx, t, "create")? != Residual::Never;
+            if view == Residual::Never {
+                return Ok(Page {
+                    can_create,
+                    ..Page::default()
+                });
+            }
+            let compiled = match plan {
+                Some(p) => Some(self.compile_filter(&s, ctx, p).await?),
+                None => None,
+            };
+            let f = compiled.as_ref();
+            let total: i64 =
+                s.tx.query(&query::count_list(
+                    t, ctx.tenant, &q, f, &view, &counts, &masks,
+                )?)
+                .await?[0]
+                    .get(0);
+            let mut page = Page {
+                total,
+                can_create,
+                ..Page::default()
+            };
+            for g in &b.group_by {
+                let built = query::count_grouped(t, ctx.tenant, &q, f, &view, g, &counts, &masks)?;
+                let counts =
+                    s.tx.query(&built)
+                        .await?
+                        .iter()
+                        .map(|row| {
+                            (
+                                row.get::<_, Option<String>>(0).unwrap_or_default(),
+                                row.get::<_, i64>(1),
+                            )
+                        })
+                        .collect();
+                page.groups.insert(g.clone(), counts);
+            }
+            if b.count_only {
+                return Ok(page);
+            }
+            let limits = if b.export {
+                let cap = self.limits.export_rows;
+                q.limit = Some(cap);
+                query::ListLimits {
+                    default: cap,
+                    max: cap,
+                }
+            } else {
+                q.limit = b.limit;
+                self.limits.list
+            };
+            let rows =
+                s.tx.query(&query::select_list_with(
+                    t, ctx.tenant, &q, f, &view, limits, &counts, &masks,
+                )?)
+                .await?;
+            let base = t.columns.len();
+            page.rows = rows
+                .iter()
+                .map(|row| {
+                    let mut r = db::decode(t, row)?;
+                    for (i, c) in counts.iter().enumerate() {
+                        r.insert(c.name.to_string(), Value::Int(row.get::<_, i64>(base + i)));
+                    }
+                    Ok(r)
+                })
+                .collect::<Result<_, KernelError>>()?;
+            if !b.export {
+                page.permits = self.permits_of(&s, ctx, t, &page.rows).await?;
+            }
+            Ok(page)
+        }
+        .await;
+        self.finish(s, r).await
+    }
+}
+
+/// The tenant's calendar for relative filter spans.
+const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
+const WEEK_STARTS_ON: ConfigKey = ConfigKey("tenant.week_starts_on");
+
+impl Kernel {
+    /// The tenant's calendar now (zone and week start, both validated when set).
+    async fn calendar(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+    ) -> Result<filter::Calendar, KernelError> {
+        let text = |v: serde_json::Value, key: ConfigKey| {
+            v.as_str().map(str::to_string).ok_or_else(|| {
+                KernelError::Invalid(Reason::new("config.bad_value").with("key", key.0))
+            })
+        };
+        let zone = text(self.setting_in(tx, tenant, TIME_ZONE).await?, TIME_ZONE)?;
+        let week = text(
+            self.setting_in(tx, tenant, WEEK_STARTS_ON).await?,
+            WEEK_STARTS_ON,
+        )?;
+        Ok(filter::Calendar {
+            now: self.clock.now(tenant),
+            zone: zone.parse().map_err(|_| {
+                KernelError::Invalid(
+                    Reason::new("config.unknown_time_zone").with("key", TIME_ZONE.0),
+                )
+            })?,
+            week_start: week.parse().map_err(|_| {
+                KernelError::Invalid(Reason::new("config.bad_value").with("key", WEEK_STARTS_ON.0))
+            })?,
+        })
+    }
+
+    /// A checked filter with the caller's view residual of every reference target (as `ref:` writes check them)
+    /// and, for relative periods, the tenant's calendar, all read in the request's transaction.
+    pub(crate) async fn compile_filter<'a>(
+        &'a self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        plan: crate::filter::Plan,
+    ) -> Result<crate::filter::Compiled<'a>, KernelError> {
+        let mut names = vec![];
+        plan.targets(&mut names);
+        let mut targets = BTreeMap::new();
+        for n in names {
+            let tt = self.internal(&n)?;
+            let view = if tt.exposed {
+                self.residual(s, ctx, tt, "view")?
+            } else {
+                Residual::Always
+            };
+            targets.insert(n, (tt, view));
+        }
+        let calendar = if plan.has_relative() {
+            Some(self.calendar(&s.tx, ctx.tenant).await?)
+        } else {
+            None
+        };
+        Ok(crate::filter::Compiled {
+            plan,
+            targets,
+            calendar,
+        })
+    }
+
+    /// Action flags of one visible record (detail views), computed exactly like a list row's.
+    pub async fn record_permits(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        row: &Record,
+    ) -> PortResult<BTreeMap<String, bool>> {
+        let t = self.exposed(entity)?;
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            Ok(self
+                .permits_of(&s, ctx, t, std::slice::from_ref(row))
+                .await?
+                .pop()
+                .unwrap_or_default())
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// Per row: `edit` and each command → may the caller run it now. Mirrors the write path's checks: edit
+    /// access (one query for all rows), a read-only state (no `edit`), the command's states and causes, and a
+    /// subject-only command only for the subject acting as themself on their own record.
+    async fn permits_of(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        rows: &[Record],
+    ) -> Result<Vec<BTreeMap<String, bool>>, KernelError> {
+        let edit = self.residual(s, ctx, t, "edit")?;
+        let ids: Vec<Uuid> = rows
+            .iter()
+            .filter_map(|r| match r.get(t.id_column) {
+                Some(Value::Uuid(u)) => Some(*u),
+                _ => None,
+            })
+            .collect();
+        let editable: std::collections::BTreeSet<Uuid> = match &edit {
+            Residual::Never => Default::default(),
+            Residual::Always => ids.iter().copied().collect(),
+            Residual::Conditional(_) => {
+                s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &edit)?)
+                    .await?
+                    .iter()
+                    .map(|row| row.get::<_, Uuid>(0))
+                    .collect()
+            }
+        };
+        let cause = crate::cause_name(ctx.cause);
+        let mut out = Vec::with_capacity(rows.len());
+        for (row, id) in rows.iter().zip(&ids) {
+            let can_edit = editable.contains(id);
+            // GA5: the flags follow the record's own variant (its read-only states).
+            let run = t.lifecycle_of(row)?;
+            let state = run.and_then(|(lc, _)| text_of(row, &lc.field));
+            let read_only = run
+                .zip(state.as_ref())
+                .is_some_and(|((lc, _), st)| lc.read_only.contains(st));
+            let mut p = BTreeMap::from([("edit".to_string(), can_edit && !read_only)]);
+            for (name, c) in &t.commands {
+                let in_state = state.as_ref().is_some_and(|st| c.from.contains(st));
+                let subject_ok = !c.subject_only
+                    || (ctx.actor == ctx.subject
+                        && c.subject_field
+                            .as_ref()
+                            .is_none_or(|sf| row.get(sf) == Some(&Value::Uuid(ctx.subject.0))));
+                p.insert(
+                    name.clone(),
+                    can_edit && in_state && c.by.contains(&cause) && subject_ok,
+                );
+            }
+            out.push(p);
+        }
+        Ok(out)
+    }
+}
+
+/// A record as JSON (generic edges): dates as ISO strings, timestamps RFC 3339 in UTC.
+pub fn record_json(r: &Record) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    for (k, v) in r {
+        if k == "tenant_id" {
+            continue;
+        }
+        m.insert(k.clone(), value_json(v));
+    }
+    serde_json::Value::Object(m)
+}
+
+/// One value as JSON, as `record_json` writes it.
+fn value_json(v: &Value) -> serde_json::Value {
+    match v {
+        Value::Null => serde_json::Value::Null,
+        Value::Uuid(u) => u.to_string().into(),
+        Value::Text(s) => s.clone().into(),
+        Value::Int(i) => (*i).into(),
+        Value::Bool(b) => (*b).into(),
+        Value::Time(t) => t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true).into(),
+        Value::Date(d) => d.to_string().into(),
+        Value::Json(j) => j.clone(),
+    }
+}

@@ -1,0 +1,191 @@
+# Messaging
+
+How the platform sends messages: once per flow step and recipient, to a contact point the person gave for that purpose,
+and never to a real person from a non-production tenant. Guards: GM2, GM3 (send half), GM4, GM6, GM8, GQ6 in
+[guards.md](guards.md); lesson S17 in [lessons.md](lessons.md) and this branch's findings in
+[lessons.d/feat-messaging-delivery.md](lessons.d/feat-messaging-delivery.md). ADRs 003, 006, 008, 010, 023, 024.
+
+## Path of a message
+
+```
+command / timer / flow step ──(same transaction)──▶ deliveries row (pending)
+                                                        │ Dispatcher: claim with lease (SKIP LOCKED)
+                                                        ▼
+                     resolve recipient ─▶ route (environment) ─▶ quiet hours ─▶ variant
+                                                        │ reserve: rate limit (locked) + guarded lease touch
+                                                        │ send(idempotency key)
+                                                        ▼
+                      sent │ pending (retry, backoff) │ unknown ─▶ checking (lookup) │ dead │ refused
+```
+
+1. **Enqueue.** A module returns `Write::Deliver(DeliveryIntent)` in its `Records::batch`. The kernel checks that the
+   step is declared (`messaging.unknown_step`), that the params are exactly the step's payload with their declared
+   types (`messaging.payload_invalid`), and that targets use the pack's vocabulary (`targets.yaml`, `config.unknown_target`; the audience is the dispatcher's), then
+   inserts one `deliveries` row **in the command's transaction**. Only system principals (timers, flows, webhooks)
+   enqueue: a user command notifies through a flow step, so no request can message whoever it likes.
+2. **Exactly once.** The unique index `deliveries_once` is
+   `(tenant, flow, step, recipient, channel, record, occurrence key)`; the insert is `ON CONFLICT DO NOTHING`.
+   A replayed command, event or timer writes nothing. No code checks for duplicates: the index refuses them, and
+   `exactly_once_depends_on_the_unique_key` shows the replay test failing when the index is dropped.
+3. **Claim.** `Dispatcher::dispatch_once(tenant)` claims up to `messaging.dispatch_batch` due rows (`pending` with
+   `next_at <= now`, or `sending` whose lease expired) with `FOR UPDATE SKIP LOCKED` in a materialised CTE (an
+   `IN (SELECT ... LIMIT)` subquery runs once per partition of the partitioned table and claimed more than the
+   batch), sets its lease (`messaging.lease_seconds`) and `attempts + 1`. Two dispatchers never hold the same row.
+   A row claimed more than `messaging.max_attempts` times (a poison row that kills its worker) is dead-lettered at
+   claim with `messaging.attempts_exhausted`.
+4. **Prepare.** Recipient resolution, environment routing, quiet hours, template variant (below). A quiet-hours
+   hold moves `next_at` and gives the attempt back; a refusal ends the row with a reason code; a template without
+   a matching variant is dead with `messaging.no_variant`.
+5. **Reserve**, in one transaction right before the send: under a per-recipient advisory lock, the hourly limit
+   counts rows sent in the last hour **and rows other dispatchers are sending** (deferred with
+   `messaging.rate_limited` when full); then the lease is touched, only if it is still ours and not expired
+   (`lease_until > now()`), and the reached party, route, mode and variant are stamped. No row back from the touch:
+   the dispatcher skips the row (`LostLease`) and never sends it.
+6. **Send** with `idempotency_key = "<tenant>/<delivery id>"`. The key is stable across retries and dispatchers.
+7. **Mark.** Every mark is guarded by `lease_owner = me AND state = <leased>`; a dispatcher whose lease is gone gets
+   `LostLease` and changes nothing. Outage (`Unavailable`, `Internal`) → `pending` after
+   `retry_base * 2^(attempt-1)` capped at `messaging.retry_max_seconds`, or `dead` with
+   `messaging.attempts_exhausted` after `messaging.max_attempts`; `Unavailable` with `messaging.result_unknown` →
+   `unknown` (below); any other error → `dead` with the adapter's reason. DB checks keep `sending`/`checking` ⇔
+   lease set and `sent` ⇔ `sent_at` set.
+
+**One row's failure is that row's.** An error while handling a row (a database error, a bug) releases it for a
+retry with `messaging.dispatch_failed`, dead after the cap, and the round goes on with the other rows.
+
+**Fair rounds.** `dispatch_all` gives every tenant one bounded round per pass; the host loop calls it again.
+`drain(tenant)` (test API) loops one tenant until nothing is due.
+
+**Crash between send and mark.** The lease expires, the next claim sends again with the same key, and the adapter
+keeps one effect per key (conformance requirement). The guarantee is "at least once to the adapter, once in effect";
+`crash_between_send_and_mark_is_one_message` checks it, and that the crashed dispatcher, back with its stale claim,
+makes no call.
+
+**Unknown results.** A send that may have arrived (for example a timeout after the request was written) is not
+retried blindly. The row goes to `unknown`; the next rounds claim it as `checking` (a second queue on the same
+table) and ask the adapter that sent it (`Channels::lookup`, by idempotency key): found → `sent` with its receipt;
+not found → `pending` and sent again with the same key; still unknown → `unknown` after the backoff, dead after the
+cap. Adapters without a status API answer "still unknown" by default.
+
+## Recipients (`kernel/src/messaging/recipients.rs`)
+
+Resolved at dispatch time from the kernel table `contact_points` (party, channel, value, verified, purposes,
+preferred, opted_out). No address is stored in the outbox, and login identifiers are never read
+(`messaging_reads_no_login_identifiers`).
+
+- Inbox channels (`messaging.inbox_channels`, default `in_app`) reach the party itself, no contact point needed.
+- Otherwise the party's verified point for the channel that carries the step's purpose, preferred first.
+- None, and the step says `fallback: guardian`: a guardian's point (guardians are memberships whose `children`
+  contain the party). The message uses the `audience: guardian` variant. An opted-out party is never reached through
+  the guardian.
+- Else the row is `refused` with `messaging.opted_out` or `messaging.no_contact_point` (`party`, `channel`,
+  `purpose`).
+
+## Environment rule (`kernel_api::messaging::route`)
+
+Each adapter declares `mode()`: `capture`, `sandbox` or `live`. The tenant's environment comes from the control plane
+(`test`, `staging`, `production`).
+
+| Environment | Adapter reached | Otherwise |
+|---|---|---|
+| production | any mode | |
+| staging | sandbox adapter, recipient in `messaging.test_recipients` | capture |
+| test | never (capture adapter only) | capture |
+| no adapter for the channel | | capture |
+
+Capture is the default and the fallback. Live adapters refuse a message whose environment is not production
+(`messaging.live_outside_production`): a second wall if the rule is ever bypassed.
+
+## Templates (`packs/<pack>/messaging.yaml`)
+
+```yaml
+format: messaging/1
+channels: [in_app, sms, email]
+purposes: [session_updates, billing, emergency]
+templates:
+  - key: message.occurrence.provider_late
+    variables: { title: text, starts_at: time }
+    variants:
+      - id: for_guardian
+        applies_when: { audience: guardian }
+        text: message.occurrence.provider_late_guardian_text
+      - id: default
+        text: message.occurrence.provider_late
+```
+
+A blueprint timer's `notify` step names `channel`, `template`, `purpose`, optional `fallback: guardian`, and a
+`payload` mapping each template variable to a record field. Publish-time validation refuses: undeclared channels,
+purposes or templates; a placeholder that is not a variable; a payload missing or adding a variable, naming an unknown
+or nullable field, or of the wrong type; a template key that spells a target value (`..._remote`, `config.target_in_name`); not exactly one default variant;
+`applies_when` dimensions or values outside the closed vocabulary (`targets.yaml`, `config.unknown_target`, the same
+vocabulary as config and UI, ADR 011); two equally specific variants one message could match
+(`config.ambiguous_target`). The most specific matching variant wins, whatever the order. The audience is how the
+message reached its Party (`recipient` or `guardian`, which exclude each other), set by the dispatcher; an intent
+that carries one is refused, and a role in a message variant is refused at load (it would never match).
+
+Provider template bindings per environment (GM5) are not built: messages carry the template key, the variant and typed
+parameters.
+
+## Quiet hours and rate limits
+
+Per tenant config: `messaging.quiet_hours_start` / `_end` (`HH:MM` in `tenant.time_zone`, may span midnight, equal
+values = none; type `time_of_day`, checked at write), `messaging.quiet_hours_channels` (default `sms`, `email`, so in-app is not held), and
+`messaging.rate_limit_per_hour` per reached recipient and channel (0 = no limit), counting sent rows and rows being sent by any dispatcher.
+`tenant.time_zone` has type `time_zone`: an unknown zone is refused at write with `config.unknown_time_zone`, and a
+zone that still does not parse stops the tenant's round instead of turning into UTC. Quiet-hour ends in a DST gap
+move to the first valid instant; in a repeated hour, to the first of the two. A held row keeps its key and is sent
+when the window ends, with reason `messaging.quiet_hours` or `messaging.rate_limited` recorded meanwhile.
+
+## The generic lease core (`kernel/src/lease.rs`)
+
+Claim, touch, release, retry backoff, the attempt cap and the lease guard are not messaging code.
+`LeasedTable::new(table, ready_state, leased_state)` builds the claim, touch and release statements for any kernel
+tenant table with `id, state, attempts, next_at, lease_owner, lease_until, reason`; one table can carry several
+queues. `Kernel::lease_claim` (with the attempt cap), `lease_touch` / `lease_touch_in` (guarded extension before
+each effect, and the heartbeat of a long job), `lease_release` (retry, deferral that gives the attempt back, dead
+letter, refusal, any other state) and `lease_write` (a guarded completion statement) run them. Lease times are the
+database's `now()`; `next_at` is business time (the tenant clock), so time travel in tests still moves due dates.
+The outbox is `LeasedTable::new("deliveries", "pending", "sending")` plus `("deliveries", "unknown", "checking")`
+for reconciliation; its own statements are the `sent` mark, the route stamp and the rate check.
+
+**Durable jobs** (ADR 008, [automations.md](automations.md)) are a second user of the core:
+`LeasedTable::new("jobs", "pending", "running")`. `lease_release_in` (a release in the caller's transaction) serves
+both: the dispatcher's rate-limit deferral under the recipient's lock (C29) and a job's completion with its
+effects. Automations send through the same outbox: their message steps are flow `automation.<id>`, step
+`v<version>.<notify id>`, keyed by the job key.
+
+## Adding a channel adapter
+
+1. Implement `kernel_api::Channels` in an adapter crate: return a fixed `mode()` and `format()` (`Plain` for SMS
+   and push, `Html` for HTML email); refuse an empty idempotency key (`messaging.idempotency_key_missing`); pass the
+   key to the provider so a repeated key has one effect and returns the same receipt; in `live` mode refuse any
+   `Message` whose `environment` is not production; map outages before the request to `PortError::Unavailable`
+   (retried), a timeout or broken connection after the request to `Unavailable` with
+   `kernel_api::messaging::RESULT_UNKNOWN` (reconciled, not retried), and permanent refusals to
+   `PortError::Refused` (dead letter). Implement `lookup` if the provider can tell whether it has a key. Fill
+   template text only with `Channels::render` (the default escapes user values for the format; an override must
+   do at least as much).
+2. Add it to `CHECKED` in `crates/adapter-channels/src/tests.rs` and run `adapter_channels::conformance::check` on
+   it. `every_adapter_runs_the_conformance_suite` fails when an `impl Channels for` anywhere is missing from that list.
+3. Declare the channel in the pack's `messaging.yaml`, wire the adapter with `Dispatcher::with_adapter(channel, ..)`
+   in `server`, and add any provider settings as declared config keys (ADR 024).
+4. Do not read identity fields; resolution is the kernel's job.
+
+## Placements
+
+Kernel tables (the outbox and contact points among them) live in every placement. `kernel_create_tenant_schema` is
+idempotent and also upgrades an existing own schema: missing tables, missing named indexes, and CHECK constraints
+made equal to public. `migrations/9999_placement_schemas.sql` runs it for every placement schema after the other
+migrations, on every deploy, so a tenant moved before a migration gets what it adds
+(`migrations_upgrade_own_schema_placements`). New migrations take numbers below 9999 and are added to the one list
+`kernel::testkit::MIGRATIONS` (`migration_list_is_the_folder` checks it against the folder). A runner that tracks
+applied versions must treat 9999 as repeatable and run it after every deploy. Own schemas created before
+this change keep their old unnamed indexes next to the new named ones (redundant, harmless).
+
+## Open points
+
+- Staging has no test API; a staging tenant reaches a sandbox adapter only for allow-listed recipients.
+- Contact points have no command yet (tests seed them through `testkit`); a quiet-hours hold has no expiry; the
+  synthetic flag (GM9) is not built; provider delivery events (GM3 second half) are not built.
+- Rows in `unknown`/`checking` do not count towards the hourly limit (they may or may not have arrived).
+- Messages carry template keys, variants and params; no adapter renders text yet, so `render` is enforced by the
+  conformance suite and the contract, not by a dispatcher call.

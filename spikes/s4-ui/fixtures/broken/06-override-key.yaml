@@ -1,0 +1,4 @@
+# An `at:` override with a key outside the whitelist (no free styles).
+base: brightpath
+expect: ui.override.unknown_key
+page_patch: { page: page.planning, ops: [ { set: { node: cal, at: { compact: { colour: red } } } } ] }

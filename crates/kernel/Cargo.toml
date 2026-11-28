@@ -1,0 +1,46 @@
+[package]
+name = "kernel"
+description = "The one door to the database: tenant transactions, tenant-bound query builder, placement router, Cedar access filters."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Test support for other crates' database tests (throwaway databases, bootstrap rows). Never in production builds.
+testkit = []
+
+[dependencies]
+kernel-api.workspace = true
+manifest.workspace = true
+serde_yaml_ng.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+cel-interpreter.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+# Database layer: private to this crate. Other crates must not depend on these (architecture test).
+tokio-postgres = { version = "0.7", features = ["with-uuid-1", "with-chrono-0_4", "with-serde_json-1"] }
+deadpool-postgres = "0.14"
+bytes = "1"
+# Declared value formats (patterns from the manifest).
+regex = "1"
+# Migration checksums (`migrate`).
+sha2 = "0.10"
+# Typed partial evaluation is experimental: pinned exactly (ADR 004). Upgrades must pass the Cedar property test.
+cedar-policy = { version = "=4.15.0", features = ["tpe"] }
+# SQL lint (guardrails).
+sqlparser = { version = "0.64", features = ["visitor"] }
+
+[dev-dependencies]
+mod-occurrences.workspace = true
+adapter-video.workspace = true
+adapter-channels.workspace = true
+proptest = { version = "1", default-features = false, features = ["std"] }
+rand = "0.8"
+
+[lints]
+workspace = true

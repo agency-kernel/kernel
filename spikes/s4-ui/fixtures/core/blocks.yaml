@@ -1,0 +1,15 @@
+# Block catalog: registered block versions, how to down-convert, and responsive class.
+table@2:    { downgrade: table@1, two_dimensional: true }
+table@1:    { two_dimensional: true }
+detail@1:   {}
+form@2:     { downgrade: form@1 }
+form@1:     {}
+tile@1:     {}
+calendar@1: { two_dimensional: true }
+notice@1:   {}
+map@1:      { two_dimensional: true }
+# Controls bound to tables of the page (`targets`): sent only with at least one target that reads data.
+filter-bar@1:  { bound_to_targets: true }
+saved-views@1: { bound_to_targets: true }
+# The history of one record (trail entries), labelled from the entity metadata.
+history@1:     {}

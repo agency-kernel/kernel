@@ -1,0 +1,170 @@
+//! Who the caller is: system and automation principals, the host directory or `memberships`, acting for.
+use kernel_api::{Cause, ListQuery, Op, RequestCtx, SYSTEM_ACTOR, Value};
+use manifest::SYSTEM_ROLE_PREFIX;
+use uuid::Uuid;
+
+use crate::access::{PrincipalInfo, Residual};
+use crate::db::tx::TenantTx;
+use crate::error::refused;
+use crate::{Kernel, KernelError, db, query, text_of};
+
+/// Columns of the `memberships` blueprint the kernel reads to know a principal (a core contract).
+pub(crate) const MEMBERSHIP_COLUMNS: [&str; 4] = ["actor_id", "role", "scope", "children"];
+/// Delegations (acting for someone without being their guardian), a core contract like `memberships`:
+/// `actor_id`, `subject_id` and a nullable `until`. A pack without the table allows guardians only.
+pub(crate) const DELEGATIONS: &str = "delegations";
+pub(crate) const MEMBERSHIPS: &str = "memberships";
+pub(crate) const DELEGATION_COLUMNS: [&str; 3] = ["actor_id", "subject_id", "until"];
+
+pub(crate) fn uuids(v: Option<&Value>) -> Vec<Uuid> {
+    match v {
+        Some(Value::Json(serde_json::Value::Array(a))) => a
+            .iter()
+            .filter_map(|x| x.as_str().and_then(|s| Uuid::parse_str(s).ok()))
+            .collect(),
+        _ => vec![],
+    }
+}
+
+impl Kernel {
+    /// Roles as tenant data (ADR 004): principals from `memberships`, policies from the tenant's latest published
+    /// set (the pack's default until it publishes one). Replaces the host directory.
+    pub fn roles_from_tenant_data(mut self) -> Result<Self, KernelError> {
+        let t = self
+            .catalog
+            .table(MEMBERSHIPS)
+            .ok_or_else(|| KernelError::Config("no memberships table".into()))?;
+        for c in MEMBERSHIP_COLUMNS {
+            t.column(c)
+                .ok_or_else(|| KernelError::Config(format!("memberships.{c} is required")))?;
+        }
+        if let Some(t) = self.catalog.table(DELEGATIONS) {
+            for c in DELEGATION_COLUMNS {
+                t.column(c)
+                    .ok_or_else(|| KernelError::Config(format!("{DELEGATIONS}.{c} is required")))?;
+            }
+        }
+        self.directory = None;
+        Ok(self)
+    }
+
+    /// Who the caller is. A system principal (timer, webhook, flow) gets the role `system_<cause>`; a user
+    /// comes from the host directory or from the tenant's memberships. Nobody else is anyone.
+    pub(crate) async fn principal(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+    ) -> Result<PrincipalInfo, KernelError> {
+        if ctx.actor == SYSTEM_ACTOR {
+            if ctx.cause == Cause::User {
+                return Err(KernelError::Forbidden);
+            }
+            return Ok(PrincipalInfo {
+                roles: vec![format!("{SYSTEM_ROLE_PREFIX}{}", ctx.cause.as_str())],
+                ..Default::default()
+            });
+        }
+        // A declared automation principal (automations.yaml): only as a flow, with its own role and nothing else.
+        if let Some(role) = self.automation_role(ctx.actor) {
+            if ctx.cause != Cause::Flow || ctx.subject != ctx.actor {
+                return Err(KernelError::Forbidden);
+            }
+            return Ok(PrincipalInfo {
+                roles: vec![role],
+                ..Default::default()
+            });
+        }
+        if ctx.cause != Cause::User {
+            return Err(KernelError::Forbidden);
+        }
+        // System roles belong to system principals only: a user holding one (a membership row or a host
+        // directory entry naming `system_...`) does not get it.
+        if let Some(d) = &self.directory {
+            let mut p = d
+                .principal(ctx.tenant, ctx.actor)
+                .ok_or(KernelError::Forbidden)?;
+            p.roles.retain(|r| !r.starts_with(SYSTEM_ROLE_PREFIX));
+            return Ok(p);
+        }
+        let t = self.internal(MEMBERSHIPS)?;
+        let q = ListQuery::default()
+            .filter("actor_id", Op::Eq, Value::Uuid(ctx.actor.0))
+            .limit(self.limits.memberships);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                ctx.tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        if rows.is_empty() {
+            return Err(KernelError::Forbidden);
+        }
+        let mut p = PrincipalInfo::default();
+        for row in &rows {
+            let r = db::decode(t, row)?;
+            if let Some(role) = text_of(&r, "role")
+                && !role.starts_with(SYSTEM_ROLE_PREFIX)
+                && !p.roles.contains(&role)
+            {
+                p.roles.push(role);
+            }
+            for s in uuids(r.get("scope")) {
+                if !p.scope.contains(&s) {
+                    p.scope.push(s);
+                }
+            }
+            for c in uuids(r.get("children")) {
+                if !p.children.contains(&c) {
+                    p.children.push(c);
+                }
+            }
+        }
+        Ok(p)
+    }
+
+    /// A user acting for someone else (ADR 004, 006) must be their guardian (a membership's `children`) or hold an
+    /// active delegation (`delegations`: actor, subject, optional end). Anyone else is refused, whatever the header
+    /// says: the check is here, in the one door, so no route can skip it.
+    pub(crate) async fn check_acting_for(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        p: &PrincipalInfo,
+    ) -> Result<(), KernelError> {
+        if ctx.actor == ctx.subject
+            || ctx.actor == SYSTEM_ACTOR
+            || p.children.contains(&ctx.subject.0)
+        {
+            return Ok(());
+        }
+        let not_allowed = || KernelError::Refused(refused("auth.acting_for_not_allowed"));
+        let Some(t) = self.catalog.table(DELEGATIONS) else {
+            return Err(not_allowed());
+        };
+        let q = ListQuery::default()
+            .filter("actor_id", Op::Eq, Value::Uuid(ctx.actor.0))
+            .filter("subject_id", Op::Eq, Value::Uuid(ctx.subject.0))
+            .limit(self.limits.memberships);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                ctx.tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        let now = self.clock.now(ctx.tenant);
+        for row in &rows {
+            match db::decode(t, row)?.get("until") {
+                None | Some(Value::Null) => return Ok(()),
+                Some(Value::Time(u)) if *u > now => return Ok(()),
+                _ => {}
+            }
+        }
+        Err(not_allowed())
+    }
+}

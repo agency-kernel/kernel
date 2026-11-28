@@ -1,0 +1,279 @@
+name: ci
+
+# Branches are checked through their pull request (one run per push, on the merge with main) and by the merge queue;
+# a push to a branch with no pull request yet can be checked with workflow_dispatch. Pushes to main by people run it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call: # the merge queue tests its merge commit with this workflow (tools/merge-queue/README.md)
+    inputs:
+      base: { type: string, default: "" }
+      head: { type: string, default: "" }
+      branch: { type: string, default: "" }
+      merge_sha: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Main pushes share one group and are never cancelled: the running
+# main check finishes and only the newest pending one waits (GitHub replaces older pending runs in the group).
+# Merge-queue runs are never cancelled or replaced (one group per merge commit; the queue calls this workflow with its
+# github.ref). Other runs (dispatch): one group per commit. Checked by tools/ci/selftest.py ("concurrency").
+concurrency:
+  group: ci-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  # Picks where `check` runs: the self-hosted runner (docs/runner.md) while it is online, else GitHub-hosted, so CI
+  # never waits on it. Online means repository variable AP_RUNNER_UNTIL (epoch seconds, refreshed every few minutes
+  # while an `ap` runner is registered and online) is still in the future. Never for a pull request from a fork.
+  select:
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    outputs:
+      self: ${{ steps.pick.outputs.self }}
+    steps:
+      - id: pick
+        env:
+          UNTIL: ${{ vars.AP_RUNNER_UNTIL }}
+          FORCED: ${{ vars.AP_RUNS_ON }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$FORK" != true ] && { [ -n "$FORCED" ] || [ "${UNTIL:-0}" -gt "$(date +%s)" ] 2>/dev/null; }; then
+            echo self=true >> "$GITHUB_OUTPUT"
+          else
+            echo self=false >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  check:
+    needs: select
+    if: needs.select.outputs.self != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # Throwaway database for the guardrail tests; every test creates and drops its own database in it.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      # PgBouncer in transaction mode with one server connection per database, as in production (ADR 027): the
+      # pooled-connection test runs two tenants' requests over it. Pinned by digest; tools/cloud-test uses the same.
+      pgbouncer:
+        image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+        env:
+          DB_HOST: postgres
+          DB_PORT: "5432"
+          DB_USER: kernel_app
+          DB_PASSWORD: kernel_app # the test harness's throwaway app role
+          AUTH_TYPE: scram-sha-256
+          POOL_MODE: transaction
+          DEFAULT_POOL_SIZE: "1"
+          MAX_PREPARED_STATEMENTS: "200"
+          LISTEN_PORT: "6432"
+        ports: ["6432:6432"]
+    env:
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+      KERNEL_TEST_PGBOUNCER: localhost:6432
+      KERNEL_REQUIRE_PGBOUNCER: "1"
+    # One job, always run, so the check always reports: a docs-only change (tools/ci/changes.py) skips the toolchain,
+    # build and tests step by step and the job still ends green; anything else, and every push, runs it all.
+    steps: &check_steps
+      - uses: actions/checkout@v4
+        with:
+          # The merge queue rebuilds its merge from history; a pull request needs the merge ref's parents to diff.
+          fetch-depth: ${{ inputs.merge_sha && '0' || '2' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      # Self-hosted runner only: mold when the image has it, else nothing changes (docs/runner.md#speed).
+      - name: runner speed (mold when installed, sccache reported; self-hosted only)
+        if: runner.environment == 'self-hosted'
+        # From the repository root whatever the job's working directory (s8-metrics runs in its spike).
+        run: '"$GITHUB_WORKSPACE/tools/ci/runner-speed.sh"'
+      - run: python3 -c "import yaml" || pip install pyyaml
+      - name: changes gate self-test (planted diffs, seconds; tools/ci/README.md)
+        run: python3 tools/ci/selftest.py
+      - name: changes (docs only skips the Rust build and tests)
+        id: changes
+        env:
+          BASE: ${{ inputs.base }}
+        run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
+      - if: steps.changes.outputs.rust == 'true'
+        id: toolchain
+        uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
+      - if: steps.changes.outputs.rust == 'true'
+        id: cache
+        uses: ./.github/actions/rust-cache
+        with:
+          name: ci
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - name: fmt
+        if: steps.changes.outputs.rust == 'true'
+        run: cargo fmt --all --check
+      # Runs on every change, not only on manifest changes like the full licence gate: a vendored or patched copy
+      # can arrive without touching a manifest. Reads tracked files only, a few seconds.
+      - name: AGPL services API only (ADR 006; planted cases, then the tree)
+        run: |
+          python3 tools/licences/selftest.py --api-only
+          python3 tools/licences/gate.py --api-only
+      - name: mutation runner self-test (planted mutations, seconds; S13)
+        # Planted MUTATE_* values: the self-test is hermetic, so a caller's (or the runner's) scratch, target and list
+        # must not change its result.
+        run: >-
+          MUTATE_SCRATCH="$RUNNER_TEMP/planted-scratch" MUTATE_TARGET_DIR="$RUNNER_TEMP/planted-target"
+          MUTATE_LIST=/nonexistent tests/mutate-selftest/run.sh
+      - name: contract bump self-test (digests against frozen.yaml, a planted bump; seconds)
+        run: python3 tools/contract/selftest.py
+      - name: regen self-test (planted generators, the generated-file inventory; seconds)
+        run: python3 tools/regen/selftest.py
+      - name: mutation registry applies (every search text once in its file, seconds; S13)
+        run: scripts/mutate.sh --check
+      # About a minute: on a pull request only when the queue or a workflow changes; every other run always.
+      - name: merge queue self-test (local bare repository; tools/merge-queue/README.md)
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -Eq '^(tools/merge-queue/|\.github/)'; then
+            python3 tools/merge-queue/selftest.py
+          else
+            echo "no change to tools/merge-queue or .github: skipped"
+          fi
+      - name: flow watchdog unit tests (fake GitHub, under a second; tools/watchdog/README.md)
+        run: python3 tools/watchdog/test_watchdog.py
+      - name: clippy
+        if: steps.changes.outputs.rust == 'true'
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+      # Smoke gate (ADR 028): a pull request runs the tests that need no database; those skip themselves without
+      # KERNEL_TEST_DB. The queue's merge run (inputs.merge_sha) keeps the database, and nightly.yml runs the full
+      # suite on main every night.
+      - name: pack checks action on the fixture external pack (what a private pack repo runs, packs/README.md)
+        if: steps.changes.outputs.rust == 'true'
+        uses: ./.github/actions/pack-checks
+        with:
+          packs: tests/packs/facilities
+          cache: "false"
+      - if: steps.changes.outputs.rust == 'true'
+        uses: ./.github/actions/rust-cache
+        with:
+          mode: save
+          name: ci
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          hit: ${{ steps.cache.outputs.hit }}
+      - name: sccache stats (self-hosted with sccache only; for the timings in docs/runner.md#speed)
+        if: always() && runner.environment == 'self-hosted'
+        # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
+        run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
+
+  # The same steps on the self-hosted runner (docs/runner.md). A separate job because a job that declares `services:`
+  # needs a container engine, which the runner does not have: each job gets a fresh database sidecar reachable as
+  # `postgres` instead. Same check name, so exactly one `check` runs and the other is skipped.
+  check-ap:
+    name: check
+    needs: select
+    if: needs.select.outputs.self == 'true'
+    runs-on: [self-hosted, ap]
+    timeout-minutes: 15
+    env:
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+    steps: *check_steps
+
+  # The tests, in parallel with `check` (ADR 028: every pull-request job under 3 minutes warm, timeout 6).
+  test:
+    needs: select
+    if: needs.select.outputs.self != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # Throwaway database for the guardrail tests; every test creates and drops its own database in it.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+    steps: &test_steps
+      - uses: actions/checkout@v4
+        with:
+          # The merge queue rebuilds its merge from history; a pull request needs the merge ref's parents to diff.
+          fetch-depth: ${{ inputs.merge_sha && '0' || '2' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      # Self-hosted runner only: mold when the image has it, else nothing changes (docs/runner.md#speed).
+      - name: runner speed (mold when installed, sccache reported; self-hosted only)
+        if: runner.environment == 'self-hosted'
+        # From the repository root whatever the job's working directory (s8-metrics runs in its spike).
+        run: '"$GITHUB_WORKSPACE/tools/ci/runner-speed.sh"'
+      - run: python3 -c "import yaml" || pip install pyyaml
+      - name: changes (docs only skips the Rust build and tests)
+        id: changes
+        env:
+          BASE: ${{ inputs.base }}
+        run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
+      - if: steps.changes.outputs.rust == 'true'
+        id: toolchain
+        uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
+      - if: steps.changes.outputs.rust == 'true'
+        id: cache
+        uses: ./.github/actions/rust-cache
+        with:
+          name: ci-test
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - name: tests (unit, Cedar property, architecture; database tests on the queue's merge run and nightly)
+        if: steps.changes.outputs.rust == 'true'
+        env:
+          WITH_DB: ${{ inputs.merge_sha && 'true' || 'false' }}
+        # Pull request: default features, no database (the nightly and the queue's merge run use --all-features).
+        run: |
+          if [ "$WITH_DB" != true ]; then unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace
+          else cargo test --workspace --all-features; fi
+      # After the tests, so the generators (cargo tests with a write switch) reuse their build: seconds when warm.
+      - name: generated files are fresh (tools/regen.sh --check; never hand-edit or hand-merge one)
+        if: steps.changes.outputs.rust == 'true'
+        run: tools/regen.sh --check
+      - if: steps.changes.outputs.rust == 'true'
+        uses: ./.github/actions/rust-cache
+        with:
+          mode: save
+          name: ci-test
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          hit: ${{ steps.cache.outputs.hit }}
+      - name: sccache stats (self-hosted with sccache only; for the timings in docs/runner.md#speed)
+        if: always() && runner.environment == 'self-hosted'
+        # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
+        run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
+
+
+  test-ap:
+    name: test
+    needs: select
+    if: needs.select.outputs.self == 'true'
+    runs-on: [self-hosted, ap]
+    timeout-minutes: 15
+    env:
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+    steps: *test_steps

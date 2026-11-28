@@ -1,0 +1,2711 @@
+use super::*;
+use std::collections::BTreeMap;
+
+use crate::targets::{AppliesWhen, Dimension, Entry, Targets, resolve};
+
+fn tutoring_with(path: &str, from: &str, to: &str) -> Result<Manifest, ManifestError> {
+    let src = tutoring_sources();
+    let mut owned: Vec<(String, String)> = src
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    let f = owned
+        .iter_mut()
+        .find(|(p, _)| p == path)
+        .unwrap_or_else(|| panic!("no file {path}"));
+    assert!(f.1.contains(from), "{path} does not contain {from:?}");
+    f.1 = f.1.replacen(from, to, 1);
+    Manifest::from_sources(&Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+}
+
+fn refused(path: &str, from: &str, to: &str, needle: &str) {
+    let e = tutoring_with(path, from, to).expect_err("should be refused");
+    assert!(
+        e.to_string().contains(needle),
+        "{e} does not mention {needle}"
+    );
+}
+
+const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
+
+#[test]
+fn tutoring_pack_loads() {
+    let m = tutoring();
+    assert_eq!(m.pack, "tutoring");
+    let occ = m.blueprint("occurrence").expect("occurrence");
+    assert_eq!(occ.table, "occurrences");
+    // The default kind and mode (tutorial, remote) choose the variant a record created without them runs.
+    let t = occ.variant_targets(|f| match f {
+        "kind" => Some("tutorial"),
+        "delivery_mode" => Some("remote"),
+        _ => None,
+    });
+    let lc = occ
+        .variant_for(&t)
+        .expect("one variant")
+        .expect("lifecycle")
+        .lifecycle;
+    assert!(lc.allows("planned", "in_progress", CauseName::Timer));
+    assert!(!lc.allows("planned", "done", CauseName::User));
+    assert!(m.key("occurrence.late_alert_minutes").is_some());
+    assert_eq!(
+        m.reason("series.after_period_end").map(|r| r.status),
+        Some(422)
+    );
+    assert!(m.blueprint_for_table("reports").is_some());
+}
+
+#[test]
+fn every_label_is_translated_and_used_labels_exist() {
+    let m = tutoring();
+    for b in &m.blueprints {
+        assert!(m.labels.contains_key(&b.label), "{}", b.label);
+        for f in &b.fields {
+            assert!(m.labels.contains_key(&f.label), "{}", f.label);
+        }
+    }
+    for r in &m.reasons {
+        assert!(m.labels.contains_key(&r.label()), "{}", r.code);
+    }
+}
+
+#[test]
+fn unknown_cause_is_refused() {
+    let e = tutoring_with(OCC, "by: [timer]", "by: [robot]").expect_err("robot");
+    assert!(e.file.contains("occurrence"), "{e}");
+}
+
+#[test]
+fn missing_label_is_refused() {
+    refused(
+        OCC,
+        "label: entity.occurrence",
+        "label: entity.nope",
+        "entity.nope",
+    );
+}
+
+#[test]
+fn bad_cel_is_refused() {
+    refused(
+        OCC,
+        "status in ['planned', 'in_progress']",
+        "status in ((",
+        "timer provider_late",
+    );
+}
+
+#[test]
+fn undeclared_pack_key_is_refused() {
+    refused(
+        "packs/tutoring/config.yaml",
+        "occurrence.late_alert_minutes: 5",
+        "occurrence.late_alert_minutez: 5",
+        "not a declared key",
+    );
+}
+
+#[test]
+fn pack_value_of_wrong_type_is_refused() {
+    refused(
+        "packs/tutoring/config.yaml",
+        "occurrence.late_alert_minutes: 5",
+        "occurrence.late_alert_minutes: five",
+        "does not fit",
+    );
+}
+
+#[test]
+fn kernel_owned_field_is_refused() {
+    refused(
+        OCC,
+        "  - { name: title, type: text, label: field.common.title }",
+        "  - { name: title, type: text, label: field.common.title }\n  - { name: tenant_id, type: uuid, label: field.common.id }",
+        "tenant_id",
+    );
+}
+
+#[test]
+fn reason_without_label_is_refused() {
+    refused(
+        "packs/core/reasons.yaml",
+        "  - { code: record.duplicate, status: 409 }",
+        "  - { code: record.duplicate, status: 409 }\n  - { code: record.brand_new, status: 409 }",
+        "reason.record.brand_new",
+    );
+}
+
+#[test]
+fn unlisted_blueprint_is_refused() {
+    refused("packs/tutoring/pack.yaml", ", report,", ",", "report");
+}
+
+const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
+
+#[test]
+fn ref_to_unknown_entity_or_non_uuid_is_refused() {
+    refused(
+        LEARNER,
+        "ref: cohort",
+        "ref: no_such_entity",
+        "ref no_such_entity",
+    );
+    refused(
+        LEARNER,
+        "label: field.learner.notes, rules",
+        "label: field.learner.notes, ref: cohort, rules",
+        "ref cohort must be a uuid field",
+    );
+}
+
+#[test]
+fn update_allow_list_refuses_lifecycle_kernel_owned_and_unknown_fields() {
+    for bad in ["status", "created_at", "id", "nope"] {
+        refused(
+            LEARNER,
+            "  fields: [site_id, first_name,",
+            &format!("  fields: [{bad}, site_id, first_name,"),
+            &format!("update: {bad} is unknown"),
+        );
+    }
+}
+
+#[test]
+fn read_only_state_must_be_declared() {
+    refused(
+        LEARNER,
+        "read_only: [archived]",
+        "read_only: [gone]",
+        "read_only state gone",
+    );
+}
+
+// Command inputs, guards, locks, relations and `set` (planning step 3a): every expression is type-checked against
+// the blueprint, its inputs and its relations when the pack loads, and every reason is a declared 409.
+
+const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+const SCHEDULING: &str = "packs/tutoring/modules/scheduling.yaml";
+const GUARD: &str = "{ require: \"now < record.ends_at\", refused: occurrence.already_ended }";
+
+#[test]
+fn tutoring_commands_declare_inputs_guards_and_set() {
+    let occ = tutoring().blueprint("occurrence").unwrap();
+    let c = &occ.commands["cancel"];
+    assert_eq!(c.inputs.len(), 2);
+    assert!(c.inputs[0].required && c.inputs[0].options.contains(&"other".into()));
+    assert_eq!(
+        c.inputs[1].required_when.as_deref(),
+        Some("inputs.reason == 'other'")
+    );
+    assert_eq!(c.guards[0].refused, "occurrence.already_ended");
+    assert_eq!(c.set["overridden"], "true");
+    let rep = tutoring().blueprint("report").unwrap();
+    assert_eq!(rep.commands["sign"].set["signed_at"], "now");
+    assert_eq!(rep.locks.len(), 2);
+    assert_eq!(
+        rep.locks[1].refused.as_deref(),
+        Some("occurrence.cancelled")
+    );
+    let mv = &occ_move();
+    assert_eq!(
+        (mv.from.as_slice(), mv.to.as_str()),
+        (&["planned".to_string()][..], "planned")
+    );
+    assert_eq!(mv.guards.len(), 3);
+    assert_eq!(mv.set["starts_at"], "inputs.starts_at");
+}
+
+fn occ_move() -> crate::CommandDecl {
+    tutoring().blueprint("occurrence").unwrap().commands["move"].clone()
+}
+
+#[test]
+fn guard_on_an_unknown_field_is_refused() {
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"now < record.ends_att\", refused: occurrence.already_ended }",
+        "record has no field `ends_att`",
+    );
+}
+
+#[test]
+fn guard_on_an_unknown_relation_is_refused() {
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"related.report.status == 'signed'\", refused: occurrence.already_ended }",
+        "related has no field `report`",
+    );
+}
+
+#[test]
+fn guard_with_wrong_types_is_refused() {
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"now < 5\", refused: occurrence.already_ended }",
+        "orders values",
+    );
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"record.title\", refused: occurrence.already_ended }",
+        "not a boolean",
+    );
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"inputs.reason == 3\", refused: occurrence.already_ended }",
+        "different types",
+    );
+    refused(
+        OCC,
+        GUARD,
+        "{ require: \"nosuch(record.title)\", refused: occurrence.already_ended }",
+        "unknown function",
+    );
+}
+
+#[test]
+fn guard_reason_must_be_a_declared_conflict() {
+    refused(
+        OCC,
+        "refused: occurrence.already_ended }",
+        "refused: occurrence.already_endedd }",
+        "is not declared",
+    );
+    refused(
+        OCC,
+        "refused: occurrence.already_ended }",
+        "refused: field.unknown }",
+        "not 409",
+    );
+}
+
+#[test]
+fn required_when_sees_only_declared_inputs() {
+    refused(
+        OCC,
+        "required_when: \"inputs.reason == 'other'\"",
+        "required_when: \"inputs.raison == 'other'\"",
+        "inputs has no field `raison`",
+    );
+    refused(
+        OCC,
+        "required_when: \"inputs.reason == 'other'\"",
+        "required_when: \"record.title == 'other'\"",
+        "unknown variable `record`",
+    );
+}
+
+#[test]
+fn input_rules_are_checked() {
+    refused(
+        "packs/tutoring/i18n/en.yaml",
+        "input.occurrence.cancel.reason.site_closed: \"The site is closed\"\n",
+        "",
+        "input.occurrence.cancel.reason.site_closed",
+    );
+    refused(
+        OCC,
+        "        max: 500\n",
+        "        max: 500\n        min: 501\n",
+        "min is above max",
+    );
+    refused(
+        OCC,
+        "        type: text\n        max: 500",
+        "        type: bool\n        max: 500",
+        "min and max need type text or int",
+    );
+    refused(
+        OCC,
+        "        type: text\n        required: true",
+        "        type: int\n        required: true",
+        "options and format need type text",
+    );
+    refused(
+        OCC,
+        "      - name: detail",
+        "      - name: reason",
+        "declared twice",
+    );
+}
+
+#[test]
+fn set_must_fit_the_field() {
+    refused(
+        OCC,
+        "overridden: \"true\"",
+        "overridden: \"now\"",
+        "the field needs Bool",
+    );
+    refused(
+        OCC,
+        "overridden: \"true\"",
+        "status: \"'x'\"",
+        "the kernel owns this field",
+    );
+    refused(
+        OCC,
+        "overridden: \"true\"",
+        "overriden: \"true\"",
+        "unknown field",
+    );
+}
+
+/// `set` is refused at load on every field the kernel refuses at runtime: its own columns and the subject of any
+/// command of the blueprint, not only the command's own (C9).
+#[test]
+fn set_cannot_target_a_subject_or_a_kernel_column() {
+    let other = "commands:\n  close:\n    label: command.report.sign\n    from: [draft]\n    to: signed\n    by: [user]\n    set:\n      author_id: \"record.beneficiary_id\"\n  sign:";
+    // The extra command is listed by its module, so the only thing wrong with the pack is the `set`: without the
+    // protection the load succeeds (a fixture refused for another reason would pass the mutation for the wrong one).
+    let e = tutoring_with_all(&[
+        (REPORT, "commands:\n  sign:", other),
+        (SCHEDULING, "report.sign]", "report.sign, report.close]"),
+    ])
+    .expect_err("should be refused");
+    assert!(
+        e.to_string()
+            .contains("set author_id: the kernel owns this field"),
+        "{e} does not mention set author_id"
+    );
+    for col in ["tenant_id", "updated_at"] {
+        refused(
+            REPORT,
+            "      signed_at: now",
+            &format!("      signed_at: now\n      {col}: now"),
+            &format!("set {col}: the kernel owns this field"),
+        );
+    }
+}
+
+/// A command's subject and a field a command `set`s stay out of the update allow-list and of command `fields`:
+/// the load-time mirror of the kernel's `subjects_fixed` and `field.kernel_owned` (C14).
+#[test]
+fn subjects_and_set_fields_stay_out_of_update_and_command_fields() {
+    refused(
+        REPORT,
+        "locks:\n",
+        "update:\n  fields: [body, author_id]\nlocks:\n",
+        "update: author_id is unknown, the id, the lifecycle field, kernel-owned or a command's subject",
+    );
+    tutoring_with(REPORT, "locks:\n", "update:\n  fields: [body]\nlocks:\n")
+        .expect("an update list without the subject loads");
+    for f in ["author_id", "signed_at"] {
+        refused(
+            REPORT,
+            "    set:\n      signed_at: now",
+            &format!("    fields: [{f}]\n    set:\n      signed_at: now"),
+            &format!("command sign: field {f} cannot be set"),
+        );
+    }
+    tutoring_with(
+        REPORT,
+        "    set:\n      signed_at: now",
+        "    fields: [body]\n    set:\n      signed_at: now",
+    )
+    .expect("command fields without the subject or a set field load");
+}
+
+/// Only a 409 or 503 may be declared retryable or `rerun_cures`: sending a malformed or forbidden request again,
+/// or running a job that was refused for one again, cannot help.
+#[test]
+fn retryable_reason_needs_a_conflict_or_unavailable_status() {
+    refused(
+        "packs/core/reasons.yaml",
+        "  - { code: write.contended, status: 409, retryable: true, rerun_cures: true }",
+        "  - { code: write.contended, status: 422, retryable: true }",
+        "retryable needs status 409 or 503",
+    );
+    refused(
+        "packs/core/reasons.yaml",
+        "  - { code: write.contended, status: 409, retryable: true, rerun_cures: true }",
+        "  - { code: write.contended, status: 422, rerun_cures: true }",
+        "rerun_cures needs status 409 or 503",
+    );
+}
+
+#[test]
+fn locks_and_relations_are_checked() {
+    refused(
+        REPORT,
+        "  - { when: \"record.status == 'signed'\" }",
+        "  - { fields: [bodyy], when: \"record.status == 'signed'\" }",
+        "unknown field bodyy",
+    );
+    refused(
+        REPORT,
+        "  - { when: \"record.status == 'signed'\" }",
+        "  - { when: \"inputs.x == 'signed'\" }",
+        "unknown variable `inputs`",
+    );
+    let rel = |r: &str, lock: &str| {
+        // The report already relates to its occurrence; the cases add a relation of their own next to it.
+        let m = crate::tutoring_sources();
+        let src = m.files.iter().find(|(p, _)| *p == REPORT).unwrap().1;
+        let rels = "relations:\n  occurrence: { entity: occurrence, on: occurrence_id }\n";
+        assert!(src.contains(rels));
+        let text = src.replacen(rels, &format!("{rels}  {r}\n"), 1).replacen(
+            "locks:\n",
+            &format!("locks:\n  - {{ when: \"{lock}\", refused: occurrence.already_ended }}\n"),
+            1,
+        );
+        tutoring_with(REPORT, src, &text)
+    };
+    let ok = "related.occ.status == 'cancelled'";
+    rel("occ: { entity: occurrence, on: occurrence_id }", ok).expect("a typed relation loads");
+    let parts = "related.parts.exists(p, p.joined_at != null && p.role == 'provider')";
+    rel(
+        "parts: { entity: participation, on: occurrence_id, to: occurrence_id, many: true }",
+        parts,
+    )
+    .expect("a many relation is a list of records");
+    for (r, lock, needle) in [
+        (
+            "occ: { entity: occurrence, on: occurrence_id }",
+            "related.occ.statuz == 'x'",
+            "related.occ has no field `statuz`",
+        ),
+        (
+            "occ: { entity: nope, on: occurrence_id }",
+            ok,
+            "unknown entity nope",
+        ),
+        (
+            "occ: { entity: occurrence, on: status }",
+            ok,
+            "status is not a Uuid field",
+        ),
+        (
+            "occ: { entity: occurrence, on: occurrence_id, to: title }",
+            ok,
+            "occurrence.title is not a uuid field",
+        ),
+        (
+            "parts: { entity: participation, on: occurrence_id, to: occurrence_id, many: true }",
+            "related.parts.exists(p, p.joined == true)",
+            "has no field `joined`",
+        ),
+    ] {
+        let e = rel(r, lock).expect_err(needle);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
+#[test]
+fn cel_checker_types_macros_and_operators() {
+    use crate::cel::{Env, Ty, check};
+    let rec = Ty::Object(
+        "record".into(),
+        [
+            ("n".to_string(), Ty::Int),
+            ("at".to_string(), Ty::Timestamp),
+        ]
+        .into(),
+    );
+    let env = Env::from([
+        ("record".to_string(), rec.clone()),
+        ("now".to_string(), Ty::Timestamp),
+        ("rows".to_string(), Ty::List(Box::new(rec))),
+    ]);
+    for (src, want) in [
+        ("record.at - now > duration('1h')", Ty::Bool),
+        ("rows.exists(r, r.n > 2)", Ty::Bool),
+        ("rows.all(r, r.at < now)", Ty::Bool),
+        ("rows.exists_one(r, r.n == 1)", Ty::Bool),
+        ("size(rows.filter(r, r.n > 1)) > 0", Ty::Bool),
+        ("record.n > 1 ? 'a' : 'b'", Ty::String),
+        ("record.n in [1, 2]", Ty::Bool),
+        ("now + duration('5m')", Ty::Timestamp),
+        ("has(record.n)", Ty::Bool),
+    ] {
+        assert_eq!(check(src, &env), Ok(want), "{src}");
+    }
+    for src in [
+        "rows.exists(r, r.x > 2)",
+        "record.n + 'a'",
+        "record.at > 3",
+        "rows.exists(r, r.n)",
+        "record.n.m",
+        "'a' in [1, 2]",
+    ] {
+        assert!(check(src, &env).is_err(), "{src} should not type-check");
+    }
+}
+
+// H9: no untyped JSON for business data.
+#[test]
+fn h9_json_field_without_schema_is_refused() {
+    refused(
+        OCC,
+        "type: json, schema: delivery_data,",
+        "type: json,",
+        "needs a declared schema (H9)",
+    );
+}
+
+#[test]
+fn h9_unknown_schema_and_schema_on_a_scalar_are_refused() {
+    refused(
+        OCC,
+        "schema: delivery_data,",
+        "schema: nope,",
+        "unknown schema nope",
+    );
+    refused(
+        OCC,
+        "{ name: title, type: text,",
+        "{ name: title, type: text, schema: uuid_list,",
+        "only json fields take a schema",
+    );
+}
+
+#[test]
+fn h9_default_must_fit_its_schema() {
+    refused(
+        OCC,
+        r#"schema: delivery_data, default: "{}""#,
+        r#"schema: delivery_data, default: "{\"x\": 1}""#,
+        "default does not fit delivery_data at $.x",
+    );
+}
+
+#[test]
+fn h9_schema_file_refuses_unknown_shapes() {
+    refused(
+        "packs/tutoring/schemas.yaml",
+        "items: uuid }",
+        "items: person }",
+        "unknown shape person",
+    );
+}
+
+#[test]
+fn h9_values_are_checked_against_the_schema() {
+    let m = tutoring();
+    let ok = serde_json::json!({"video": {"room_id": "r", "join_url": "https://x.invalid"}});
+    assert_eq!(m.check_json("delivery_data", &ok), Ok(()));
+    assert_eq!(
+        m.check_json("delivery_data", &serde_json::json!({})),
+        Ok(())
+    );
+    assert_eq!(
+        m.check_json(
+            "delivery_data",
+            &serde_json::json!({"video": {"room_id": 1, "join_url": "u"}})
+        ),
+        Err("$.video.room_id".into())
+    );
+    assert_eq!(
+        m.check_json("uuid_list", &serde_json::json!(["nope"])),
+        Err("$[0]".into())
+    );
+    assert_eq!(
+        m.check_json("report_body", &serde_json::json!({"q1": "fine", "q2": 3})),
+        Err("$.q2".into())
+    );
+}
+
+const MSG: &str = "packs/tutoring/messaging.yaml";
+const EN: &str = "packs/tutoring/i18n/en.yaml";
+
+#[test]
+fn flow_steps_and_template_variants() {
+    let m = tutoring();
+    let steps: Vec<String> = m
+        .flow_steps()
+        .iter()
+        .map(|s| format!("{}/{}", s.flow(), s.step()))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "occurrence/provider_late.tell_beneficiary",
+            "occurrence/provider_late.tell_family",
+            "occurrence/provider_late.tell_provider",
+            "automation.session_reminder/v1.tell_beneficiary",
+            "automation.report_nudge/v1.tell_provider",
+            "automation.evening_reminder/v1.tell_provider",
+            "automation.evening_reminder/v2.tell_provider",
+            "automation.session_cancelled/v1.tell_beneficiary",
+            "automation.session_cancelled/v1.tell_family",
+            "automation.session_cancelled/v1.tell_provider",
+            "automation.session_cancelled/v2.tell_beneficiary",
+            "automation.session_cancelled/v2.tell_provider",
+            "automation.session_cancelled_family/v1.tell_family",
+            "automation.session_moved/v1.tell_beneficiary",
+            "automation.session_moved/v1.tell_family",
+            "automation.session_moved/v1.tell_provider",
+            "automation.report_section_overdue/v1.tell_author",
+            "automation.staff_report_digest/v1.tell_staff",
+        ]
+    );
+    let t = m.template("message.occurrence.provider_late").unwrap();
+    let to = |audience: &str, mode: Option<&str>| {
+        let mut x = Targets::default();
+        x.audience.insert(audience.to_string());
+        x.mode = mode.map(str::to_string);
+        t.variant(&x).unwrap().unwrap().id.clone()
+    };
+    assert_eq!(to("guardian", None), "for_guardian");
+    assert_eq!(to("recipient", Some("remote")), "default");
+    let all = m.flow_steps();
+    let s = &all[0];
+    assert_eq!(
+        s.payload_types().get("starts_at"),
+        Some(&FieldType::Timestamp)
+    );
+}
+
+/// GM6: template variables are typed and checked against each step's payload and each text's placeholders.
+#[test]
+fn untyped_or_mismatched_template_variables_are_refused() {
+    refused(
+        EN,
+        "Your session started at {starts_at}",
+        "Your session in {room} started at {starts_at}",
+        "placeholder {room} is not a declared variable",
+    );
+    refused(
+        OCC,
+        "payload: { starts_at: starts_at }",
+        "payload: { starts_at: title }",
+        "variable starts_at is Time in template message.occurrence.you_are_late but field title is Text",
+    );
+    refused(
+        OCC,
+        "payload: { starts_at: starts_at }",
+        "payload: {}",
+        "needs variable starts_at",
+    );
+    refused(
+        OCC,
+        "payload: { starts_at: starts_at }",
+        "payload: { starts_at: starts_at, who: provider_id }",
+        "payload who is not a variable",
+    );
+    refused(
+        OCC,
+        "payload: { starts_at: starts_at }",
+        "payload: { starts_at: original_start }",
+        "nullable field original_start",
+    );
+    refused(
+        MSG,
+        "variables: { starts_at: time }",
+        "variables: { starts_at: string }",
+        "unknown variant `string`",
+    );
+}
+
+/// GM5 (partly): a step names a declared template, channel and purpose.
+#[test]
+fn steps_name_declared_templates_channels_and_purposes() {
+    refused(
+        OCC,
+        "template: message.occurrence.you_are_late",
+        "template: message.occurrence.typo",
+        "template message.occurrence.typo is not declared",
+    );
+    refused(
+        OCC,
+        "channel: in_app",
+        "channel: pigeon",
+        "channel pigeon is not declared",
+    );
+    refused(
+        OCC,
+        "purpose: session_updates\n        payload: { starts_at",
+        "purpose: marketing\n        payload: { starts_at",
+        "purpose marketing is not declared",
+    );
+}
+
+/// H10: one key per message with variants by the closed `applies_when`, never a key per mode.
+#[test]
+fn template_targets_are_variants_not_keys() {
+    refused(
+        MSG,
+        "key: message.occurrence.you_are_late",
+        "key: message.occurrence.you_are_late.remote",
+        "config.target_in_name: template message.occurrence.you_are_late.remote names the mode value remote",
+    );
+    refused(
+        MSG,
+        "applies_when: { audience: guardian }",
+        "applies_when: { role: parent }",
+        "config.unknown_target: dimension role is not in the vocabulary",
+    );
+    refused(
+        MSG,
+        "applies_when: { audience: guardian }",
+        "applies_when: { mode: hybrid }",
+        "config.unknown_target: mode hybrid is not declared",
+    );
+    refused(
+        MSG,
+        "applies_when: { audience: guardian }",
+        "applies_when: { audience: teacher }",
+        "config.unknown_target: audience teacher is not a delivery audience",
+    );
+    refused(
+        MSG,
+        "applies_when: { audience: guardian }, text",
+        "text",
+        "exactly one variant without applies_when",
+    );
+    // Two variants as specific as each other that one message could match: refused, never decided by order.
+    refused(
+        MSG,
+        "      - { id: default, text: message.occurrence.provider_late }",
+        "      - { id: by_mode, applies_when: { mode: remote }, text: message.occurrence.provider_late }\n      - { id: default, text: message.occurrence.provider_late }",
+        "template message.occurrence.provider_late: config.ambiguous_target: { audience: guardian } and { mode: remote } both apply to { mode: remote, audience: guardian }",
+    );
+    // The kernel's audiences exclude each other: a variant per audience is not ambiguous.
+    let m = tutoring_with(
+        MSG,
+        "      - { id: default, text: message.occurrence.provider_late }",
+        "      - { id: own, applies_when: { audience: recipient }, text: message.occurrence.provider_late }\n      - { id: default, text: message.occurrence.provider_late }",
+    )
+    .expect("recipient and guardian never hold together");
+    let t = m.template("message.occurrence.provider_late").unwrap();
+    let mut x = Targets::default();
+    x.audience.insert("recipient".into());
+    assert_eq!(t.variant(&x).unwrap().unwrap().id, "own");
+}
+
+const TARGETS: &str = "packs/tutoring/targets.yaml";
+const OVERLAYS: &str = "packs/tutoring/ui/overlays.yaml";
+const SCREENS: &str = "packs/tutoring/ui/screens.yaml";
+const PAGE: &str = "packs/tutoring/ui/pages/learners.yaml";
+const CONFIG: &str = "packs/tutoring/config.yaml";
+const REGISTRY: &str = "packs/core/config-registry.yaml";
+
+/// H10's check: a key or id that spells a target value is refused wherever slots are named (planted cases, one
+/// per kind of name), as whole words only.
+#[test]
+fn h10_keys_and_ids_that_name_a_target_are_refused() {
+    let cases = [
+        (
+            REGISTRY,
+            "key: api.page_size_max",
+            "key: api.page_size_max_mobile",
+            "config key api.page_size_max_mobile names the platform value mobile",
+        ),
+        (
+            MSG,
+            "key: message.occurrence.you_are_late",
+            "key: message.occurrence.you_are_late_in_person",
+            "template message.occurrence.you_are_late_in_person names the mode value in_person",
+        ),
+        (
+            SCREENS,
+            "route.learners:",
+            "route.learners_mentoring:",
+            "route route.learners_mentoring names the programme value mentoring",
+        ),
+        (
+            PAGE,
+            "id: page.learners",
+            "id: page.learners.tutor",
+            "page page.learners.tutor names the audience value tutor",
+        ),
+        (
+            PAGE,
+            "{ id: detail,",
+            "{ id: detail_web,",
+            "node page.learners#detail_web names the platform value web",
+        ),
+    ];
+    for (file, from, to, needle) in cases {
+        // Routes and pages are renamed where they are referenced too, so only the name check can refuse.
+        let e = tutoring_with_all(&[
+            (file, from, to),
+            (
+                SCREENS,
+                "page: page.learners }",
+                if to.starts_with("id: page.") {
+                    "page: page.learners.tutor }"
+                } else {
+                    "page: page.learners }"
+                },
+            ),
+            (
+                OVERLAYS,
+                "node: detail,",
+                if to.contains("detail_web") {
+                    "node: detail_web,"
+                } else {
+                    "node: detail,"
+                },
+            ),
+        ])
+        .expect_err(needle);
+        let msg = e.to_string();
+        assert!(msg.contains("config.target_in_name"), "{msg}");
+        assert!(msg.contains(needle), "{msg} does not mention {needle}");
+    }
+    // Whole words only: a word that merely contains a value is not a target.
+    let v = &tutoring().targets;
+    assert_eq!(v.named_in("route.webinars"), None);
+    assert_eq!(v.named_in("route.remotely"), None);
+    assert!(v.named_in("route.in_person.list").is_some());
+}
+
+/// Several replacements in one load (`tutoring_with` makes one). A replacement whose `from` equals its `to` is a
+/// no-op; an empty `from` adds the file.
+fn tutoring_with_all(edits: &[(&str, &str, &str)]) -> Result<Manifest, ManifestError> {
+    let src = tutoring_sources();
+    let mut owned: Vec<(String, String)> = src
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    for (path, from, to) in edits {
+        if from == to {
+            continue;
+        }
+        if from.is_empty() {
+            // A new file.
+            owned.push((path.to_string(), to.to_string()));
+            continue;
+        }
+        let f = owned
+            .iter_mut()
+            .find(|(p, _)| p == path)
+            .unwrap_or_else(|| panic!("no file {path}"));
+        assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        f.1 = f.1.replace(from, to);
+    }
+    Manifest::from_sources(&Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+}
+
+/// Values come from the manifests only: listed and labelled, a blueprint field's options, or roles the policies
+/// name; an unknown dimension is refused.
+#[test]
+fn target_vocabulary_comes_from_the_manifests() {
+    let v = &tutoring().targets;
+    let vals = |d: Dimension| v.values[&d].iter().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        vals(Dimension::Mode),
+        ["in_person", "remote"],
+        "learner.mode's options"
+    );
+    assert_eq!(vals(Dimension::Programme), ["homework_help", "mentoring"]);
+    assert!(v.allows(Dimension::Audience, "tutor"), "roles");
+    assert!(
+        !v.allows(Dimension::Audience, "guardian"),
+        "delivery audiences are kept apart"
+    );
+    assert!(
+        !v.values.contains_key(&Dimension::OrgUnit),
+        "not declared: no values"
+    );
+    refused(
+        TARGETS,
+        "  platform:",
+        "  channel:",
+        "config.unknown_target: dimension channel",
+    );
+    refused(
+        TARGETS,
+        "field: learner.mode",
+        "field: learner.colour",
+        "field learner.colour is not declared",
+    );
+    refused(
+        TARGETS,
+        "field: learner.mode",
+        "field: learner.last_name",
+        "has no options",
+    );
+    refused(
+        TARGETS,
+        "values: [web, mobile]",
+        "values: [web, mobile, watch]",
+        "label target.platform.watch has no translation",
+    );
+    refused(
+        TARGETS,
+        "values: [coordinator,",
+        "values: [janitor,",
+        "audience janitor is not a role the pack's policies name",
+    );
+    refused(
+        TARGETS,
+        "values: [coordinator,",
+        "values: [guardian,",
+        "audience guardian is the kernel's",
+    );
+    refused(
+        OVERLAYS,
+        "applies_when: { platform: mobile }, set: { hidden: true }",
+        "applies_when: { org_unit: north }, set: { hidden: true }",
+        "config.unknown_target: org_unit north is not declared",
+    );
+}
+
+/// Ties between equally specific overlays, route variants or targeted values are refused at publish unless a more
+/// specific entry covers the context where both hold; equal values never tie.
+#[test]
+fn ambiguous_targets_are_refused_at_publish() {
+    // Without the combined overlay, mentoring on mobile has two equally specific field lists.
+    refused(
+        OVERLAYS,
+        "  - { page: page.learners, node: list, applies_when: { programme: mentoring, platform: mobile }, set: { fields: [last_name, first_name, mode] } }\n",
+        "",
+        "overlay page.learners list fields: config.ambiguous_target: { platform: mobile } and { programme: mentoring } both apply to { programme: mentoring, platform: mobile }",
+    );
+    // A role set holds several roles at once: two audience overlays tie.
+    refused(
+        OVERLAYS,
+        "applies_when: { platform: mobile }, set: { hidden: true }",
+        "applies_when: { audience: tutor }, set: { hidden: true } }\n  - { page: page.learners, node: detail, applies_when: { audience: coordinator }, set: { variant: wide } }\n  - { page: page.learners, node: detail, applies_when: { audience: manager }, set: { variant: narrow }",
+        "overlay page.learners detail variant: config.ambiguous_target: { audience: coordinator } and { audience: manager } both apply to { audience: coordinator, audience: manager }",
+    );
+    // Equal values do not tie.
+    tutoring_with(
+        OVERLAYS,
+        "applies_when: { programme: mentoring }, set: { fields: [first_name, last_name, mode, email, notes] }",
+        "applies_when: { programme: mentoring }, set: { fields: [first_name, last_name, mode, email, notes] } }\n  - { page: page.learners, node: detail, applies_when: { mode: remote }, set: { fields: [first_name, last_name, mode, email, notes] }",
+    )
+    .expect("same value: not ambiguous");
+    let other_page = (
+        "packs/tutoring/ui/pages/roster.yaml",
+        "",
+        "format: page/1\nid: page.roster\nentity: learner\nroot: { id: root, block: stack }\n",
+    );
+    let e = tutoring_with_all(&[
+        other_page,
+        (
+            SCREENS,
+            "      - { page: page.learners }",
+            "      - { page: page.learners }\n      - { applies_when: { mode: remote }, page: page.learners }\n      - { applies_when: { platform: web }, page: page.roster }",
+        ),
+    ])
+    .unwrap_err();
+    assert!(
+        e.to_string().contains(
+            "route route.learners: config.ambiguous_target: { mode: remote } and { platform: web } both apply to { mode: remote, platform: web }"
+        ),
+        "{e}"
+    );
+    tutoring_with_all(&[
+        other_page,
+        (
+            SCREENS,
+            "      - { page: page.learners }",
+            "      - { page: page.learners }\n      - { applies_when: { mode: remote }, page: page.learners }\n      - { applies_when: { platform: web }, page: page.roster }\n      - { applies_when: { mode: remote, platform: web }, page: page.roster }",
+        ),
+    ])
+    .expect("the combined variant settles the tie");
+    let e = tutoring_with_all(&[
+        late_alert_targetable(),
+        (
+            CONFIG,
+            "  test_api.roles: [test_admin]\n",
+            "  test_api.roles: [test_admin]\ntargeted:\n  - { key: occurrence.late_alert_minutes, applies_when: { mode: remote }, value: 3 }\n  - { key: occurrence.late_alert_minutes, applies_when: { programme: mentoring }, value: 9 }\n",
+        ),
+    ])
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("config occurrence.late_alert_minutes: config.ambiguous_target"),
+        "{e}"
+    );
+}
+
+fn late_alert_targetable() -> (&'static str, &'static str, &'static str) {
+    (
+        REGISTRY,
+        "    label: config.occurrence.late_alert_minutes",
+        "    label: config.occurrence.late_alert_minutes\n    targets: [mode, programme]",
+    )
+}
+
+/// A value may vary only by the dimensions its key declares: role lists read by access code declare none, so a
+/// pack cannot give one role list to mobile and another to the web.
+#[test]
+fn targeted_values_need_a_key_that_allows_the_dimension() {
+    let targeted = |extra: &str| {
+        (
+            CONFIG,
+            "  test_api.roles: [test_admin]\n",
+            Box::leak(
+                format!("  test_api.roles: [test_admin]\ntargeted:\n{extra}").into_boxed_str(),
+            ) as &str,
+        )
+    };
+    let e = tutoring_with_all(&[targeted(
+        "  - { key: admin.roles, applies_when: { platform: mobile }, value: [coordinator, tutor] }\n",
+    )])
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("config.target_not_allowed: admin.roles may not vary by platform"),
+        "{e}"
+    );
+    let e = tutoring_with_all(&[
+        late_alert_targetable(),
+        targeted("  - { key: occurrence.late_alert_minutes, applies_when: { platform: mobile }, value: 3 }\n"),
+    ])
+    .unwrap_err();
+    assert!(e.to_string().contains("config.target_not_allowed"), "{e}");
+    let e = tutoring_with_all(&[
+        late_alert_targetable(),
+        targeted("  - { key: occurrence.late_alert_minutes, applies_when: { mode: remote }, value: \"3\" }\n"),
+    ])
+    .unwrap_err();
+    assert!(e.to_string().contains("does not fit the type"), "{e}");
+    let m = tutoring_with_all(&[
+        late_alert_targetable(),
+        targeted(
+            "  - { key: occurrence.late_alert_minutes, applies_when: { mode: remote }, value: 3 }\n  - { key: occurrence.late_alert_minutes, applies_when: { mode: remote, programme: mentoring }, value: 9 }\n",
+        ),
+    ])
+    .expect("declared dimensions");
+    assert_eq!(m.targeted_config.len(), 2);
+}
+
+/// Overlays narrow and reorder a page; they never add a field or a node.
+#[test]
+fn overlays_never_widen_a_page() {
+    refused(
+        OVERLAYS,
+        "set: { variant: cards, fields: [last_name, first_name, status] }",
+        "set: { variant: cards, fields: [last_name, first_name, status, notes] }",
+        "field notes is not one of the node's own",
+    );
+    refused(
+        OVERLAYS,
+        "set: { order: [list, filters, detail] }",
+        "set: { order: [list, filters] }",
+        "order must list every child once",
+    );
+    refused(
+        OVERLAYS,
+        "node: detail, applies_when: { platform: mobile }",
+        "node: map, applies_when: { platform: mobile }",
+        "node map is not declared",
+    );
+    refused(
+        PAGE,
+        "fields: [site_id, level,",
+        "fields: [site_id, colour,",
+        "field colour is not a field of learner",
+    );
+}
+
+/// Precedence: the most specific matching entry wins whatever the order; nothing matching falls to the default.
+#[test]
+fn the_most_specific_match_wins_in_any_order() {
+    let w = |pairs: &[(Dimension, &str)]| {
+        AppliesWhen::new(pairs.iter().map(|(d, v)| (*d, v.to_string())))
+    };
+    let (none, mobile, both) = (
+        w(&[]),
+        w(&[(Dimension::Platform, "mobile")]),
+        w(&[
+            (Dimension::Platform, "mobile"),
+            (Dimension::Programme, "mentoring"),
+        ]),
+    );
+    let (a, b, c) = (
+        "default".to_string(),
+        "mobile".to_string(),
+        "both".to_string(),
+    );
+    let e = |when, value| Entry { when, value };
+    let mut entries = vec![e(&none, &a), e(&mobile, &b), e(&both, &c)];
+    let mut t = Targets::default();
+    for _ in 0..3 {
+        t.platform = Some("mobile".into());
+        t.programme = Some("mentoring".into());
+        assert_eq!(resolve(&entries, &t).unwrap(), Some(&c));
+        t.programme = None;
+        assert_eq!(resolve(&entries, &t).unwrap(), Some(&b));
+        t.platform = Some("web".into());
+        assert_eq!(resolve(&entries, &t).unwrap(), Some(&a));
+        entries.rotate_left(1);
+    }
+    let other = "other".to_string();
+    let tie = [e(&mobile, &b), e(&mobile, &other)];
+    t.platform = Some("mobile".into());
+    assert!(
+        resolve(&tie, &t)
+            .unwrap_err()
+            .contains("config.ambiguous_target")
+    );
+}
+
+/// Review round 1: a role set can be named in one condition, so ties between roles can be settled; repeated keys
+/// are refused (YAML would keep the last one silently); a role audience never stands in a message slot and a
+/// delivery audience never in a config or UI slot; overlays that change nothing are refused.
+#[test]
+fn audiences_by_slot_role_sets_and_repeated_keys() {
+    let tie = "applies_when: { audience: coordinator }, set: { variant: wide } }\n  - { page: page.learners, node: detail, applies_when: { audience: tutor }, set: { variant: narrow }";
+    let from = "applies_when: { platform: mobile }, set: { hidden: true }";
+    refused(
+        OVERLAYS,
+        from,
+        tie,
+        "both apply to { audience: coordinator, audience: tutor }; add an entry naming all of it",
+    );
+    let settled = format!(
+        "{tie} }}\n  - {{ page: page.learners, node: detail, applies_when: {{ audience: [coordinator, tutor] }}, set: {{ variant: wide }}"
+    );
+    let m = tutoring_with(OVERLAYS, from, &settled).expect("the role set settles the tie");
+    let roles = |r: &[&str]| {
+        r.iter()
+            .map(|x| x.to_string())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let variant = |r: &[&str]| {
+        let p = m
+            .screen("route.learners", &Targets::default(), &roles(r))
+            .unwrap();
+        p.root
+            .children
+            .iter()
+            .find(|n| n.id == "detail")
+            .and_then(|n| n.variant.clone())
+    };
+    assert_eq!(variant(&["tutor"]), Some("narrow".into()));
+    assert_eq!(variant(&["coordinator", "tutor"]), Some("wide".into()));
+    assert_eq!(variant(&["parent"]), None, "no overlay: the page itself");
+
+    refused(
+        OVERLAYS,
+        from,
+        "applies_when: { platform: mobile, platform: web }, set: { hidden: true }",
+        "duplicate entry with key",
+    );
+    refused(
+        OVERLAYS,
+        from,
+        "applies_when: { platform: [mobile, web] }, set: { hidden: true }",
+        "platform takes one value",
+    );
+    // Delivery audiences only in message slots, roles only in config and UI slots.
+    refused(
+        MSG,
+        "applies_when: { audience: guardian }",
+        "applies_when: { audience: parent }",
+        "audience parent is not a delivery audience",
+    );
+    refused(
+        MSG,
+        "applies_when: { audience: guardian }",
+        "applies_when: { audience: [guardian, recipient] }",
+        "delivery audiences exclude each other",
+    );
+    refused(
+        OVERLAYS,
+        from,
+        "applies_when: { audience: guardian }, set: { hidden: true }",
+        "audience guardian is not a role declared in targets.yaml",
+    );
+    // Overlays that change nothing.
+    refused(
+        OVERLAYS,
+        "set: { hidden: true }",
+        "set: { hidden: false }",
+        "hidden: false is the page itself",
+    );
+    refused(
+        OVERLAYS,
+        "set: { hidden: true }",
+        "set: {}",
+        "the overlay sets nothing",
+    );
+    refused(
+        OVERLAYS,
+        "applies_when: { platform: mobile }, set: { hidden: true }",
+        "set: { hidden: true }",
+        "an overlay needs applies_when",
+    );
+    // A role named only in a policy comment is not a role.
+    let e = tutoring_with_all(&[(
+        "packs/tutoring/access/policies.cedar",
+        "permit (principal in Role::\"manager\"",
+        "// Role::\"manager\" was here\npermit (principal in Role::\"coordinator\"",
+    )])
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("audience manager is not a role the pack's policies name"),
+        "{e}"
+    );
+}
+
+/// UI resolution refuses what config resolution refuses: undeclared values and a caller-supplied audience (an
+/// ignored target would serve the widest page, since overlays only narrow).
+#[test]
+fn screens_refuse_unknown_targets_and_caller_audiences() {
+    let m = tutoring();
+    let none = std::collections::BTreeSet::new();
+    let watch = Targets {
+        platform: Some("watch".into()),
+        ..Default::default()
+    };
+    assert!(
+        m.screen("route.learners", &watch, &none)
+            .unwrap_err()
+            .contains("config.unknown_target: platform watch")
+    );
+    let mut claim = Targets::default();
+    claim.audience.insert("coordinator".into());
+    assert!(
+        m.screen("route.learners", &claim, &none)
+            .unwrap_err()
+            .contains("config.unknown_target: audience coordinator")
+    );
+}
+
+/// The golden test (H5, H10): one module, the learners back office, rendered for two programmes and two platforms
+/// from the pack's YAML alone. The four documents are the golden files under `crates/manifest/golden/`
+/// (`KERNEL_WRITE_GENERATED=1` rewrites them); they differ pairwise, and no code names a programme or platform (the
+/// H1 scan reads target values from `targets.yaml`).
+#[test]
+fn golden_one_module_two_programmes_two_platforms() {
+    let m = tutoring();
+    let roles = std::collections::BTreeSet::new();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("golden");
+    let mut docs = BTreeMap::new();
+    for programme in &m.targets.values[&Dimension::Programme] {
+        for platform in &m.targets.values[&Dimension::Platform] {
+            let t = Targets {
+                programme: Some(programme.clone()),
+                platform: Some(platform.clone()),
+                ..Default::default()
+            };
+            let page = m.screen("route.learners", &t, &roles).expect("resolves");
+            let json = serde_json::to_string_pretty(&page).unwrap() + "\n";
+            let file = dir.join(format!("learners.{programme}.{platform}.json"));
+            if std::env::var_os("KERNEL_WRITE_GENERATED").is_some() {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&file, &json).unwrap();
+            }
+            let want = std::fs::read_to_string(&file).unwrap_or_else(|e| {
+                panic!(
+                    "{}: {e} (KERNEL_WRITE_GENERATED=1 writes it)",
+                    file.display()
+                )
+            });
+            assert_eq!(json, want, "{} is stale", file.display());
+            docs.insert((programme.clone(), platform.clone()), json);
+        }
+    }
+    assert_eq!(docs.len(), 4, "two programmes x two platforms");
+    let all: Vec<&String> = docs.values().collect();
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert_ne!(a, b, "two targets render the same document");
+        }
+    }
+    // What each target sees, independently of the files.
+    let at = |programme: &str, platform: &str| {
+        let t = Targets {
+            programme: Some(programme.into()),
+            platform: Some(platform.into()),
+            ..Default::default()
+        };
+        m.screen("route.learners", &t, &roles).unwrap()
+    };
+    let list = |p: &ui::ResolvedPage| {
+        p.root
+            .children
+            .iter()
+            .find(|n| n.id == "list")
+            .unwrap()
+            .clone()
+    };
+    let web = at("homework_help", "web");
+    assert_eq!(list(&web).variant.as_deref(), Some("table"));
+    assert_eq!(
+        web.root
+            .children
+            .iter()
+            .map(|n| n.id.as_str())
+            .collect::<Vec<_>>(),
+        ["filters", "list", "detail"]
+    );
+    let phone = at("mentoring", "mobile");
+    assert_eq!(list(&phone).variant.as_deref(), Some("cards"));
+    assert_eq!(
+        list(&phone).fields,
+        ["last_name", "first_name", "mode"],
+        "the combined overlay wins"
+    );
+    assert_eq!(
+        phone
+            .root
+            .children
+            .iter()
+            .map(|n| n.id.as_str())
+            .collect::<Vec<_>>(),
+        ["list", "filters"]
+    );
+    assert_eq!(
+        list(&at("mentoring", "web")).fields,
+        ["last_name", "first_name", "mode", "status"]
+    );
+    // Nothing known: the page itself.
+    assert_eq!(
+        m.screen("route.learners", &Targets::default(), &roles)
+            .unwrap()
+            .root
+            .children
+            .len(),
+        3
+    );
+}
+
+const COHORT: &str = "packs/tutoring/blueprints/cohort.yaml";
+
+#[test]
+fn create_allow_list_follows_the_update_rule() {
+    for bad in ["status", "created_at", "id", "nope"] {
+        refused(
+            LEARNER,
+            "  fields: [first_name, last_name, site_id,",
+            &format!("  fields: [{bad}, first_name, last_name, site_id,"),
+            &format!("create: {bad} is unknown"),
+        );
+    }
+}
+
+#[test]
+fn ref_target_needs_an_access_map() {
+    refused(
+        "packs/tutoring/blueprints/org_unit.yaml",
+        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n",
+        "",
+        "ref org_unit must be a uuid field to a known entity with access",
+    );
+}
+
+// H8: every copy is a declared read-model column with a known source.
+#[test]
+fn read_model_declarations_are_checked() {
+    let cases = [
+        (
+            LEARNER,
+            "display: \"{last_name} {first_name}\"",
+            "display: \"{last_name} {nope}\"",
+            "display: nope is not a field",
+        ),
+        (
+            LEARNER,
+            "display: \"{last_name} {first_name}\"",
+            "display: \"none\"",
+            "names no field",
+        ),
+        (
+            LEARNER,
+            "{ name: site_label, of: site_id,",
+            "{ name: site_label, of: notes,",
+            "notes is not a ref field",
+        ),
+        (
+            LEARNER,
+            "{ name: site_label, of: site_id,",
+            "{ name: first_name, of: site_id,",
+            "declared twice",
+        ),
+        (
+            LEARNER,
+            "{ name: site_label, of: site_id,",
+            "{ name: updated_at, of: site_id,",
+            "a kernel column",
+        ),
+        (
+            COHORT,
+            "display: \"{name}\"\n",
+            "",
+            "cohort declares no display",
+        ),
+        (
+            LEARNER,
+            "expr: \"first_name + ' ' + last_name\"",
+            "expr: \"first_name + 1\"",
+            "computed full_name",
+        ),
+        (
+            LEARNER,
+            "expr: \"first_name + ' ' + last_name\"",
+            "expr: \"first_name.startsWith('a')\"",
+            "outside the expression subset",
+        ),
+        (
+            LEARNER,
+            "expr: \"first_name + ' ' + last_name\"",
+            "expr: \"nope\"",
+            "unknown column nope",
+        ),
+        // A label is masked per reader; a stored generated copy of it could not be (S66).
+        (
+            LEARNER,
+            "expr: \"first_name + ' ' + last_name\"",
+            "expr: \"first_name + group_label\"",
+            "unknown column group_label",
+        ),
+        (
+            COHORT,
+            "entity: learner, by: group_id",
+            "entity: learner, by: site_id",
+            "must be a ref to cohort",
+        ),
+        (
+            COHORT,
+            "entity: learner, by: group_id",
+            "entity: nope, by: group_id",
+            "must be a ref to cohort",
+        ),
+        (
+            COHORT,
+            "sort: [name, site_label, learner_count]",
+            "sort: [name, nope]",
+            "list.sort: nope",
+        ),
+        (
+            COHORT,
+            "search: [name]",
+            "search: [learner_count]",
+            "list.search: learner_count",
+        ),
+        // A label is masked per reader and a count is no column: both sort, neither filters nor searches.
+        (
+            COHORT,
+            "filter: [site_id]",
+            "filter: [site_id, site_label]",
+            "list.filter: site_label",
+        ),
+        (
+            COHORT,
+            "search: [name]",
+            "search: [name, site_label]",
+            "list.search: site_label",
+        ),
+        (
+            COHORT,
+            "filter: [site_id]",
+            "filter: [site_id, learner_count]",
+            "list.filter: learner_count",
+        ),
+    ];
+    for (path, from, to, needle) in cases {
+        refused(path, from, to, needle);
+    }
+}
+
+#[test]
+fn a_json_field_cannot_be_a_list_filter() {
+    // No filter operator applies to json (docs/filters.md): the contract would offer a filter nothing can run.
+    let path = "packs/tutoring/blueprints/learner.yaml";
+    let src = tutoring_sources();
+    let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
+    let json_notes = text.replacen(
+        "{ name: notes, type: text, nullable: true, label: field.learner.notes, rules: { max_len: 2000 } }",
+        "{ name: notes, type: json, schema: uuid_list, default: \"[]\", label: field.learner.notes }",
+        1,
+    );
+    assert_ne!(json_notes, text, "the notes field moved");
+    let load = |t: &str| {
+        Manifest::from_sources(&Sources {
+            files: src
+                .files
+                .iter()
+                .map(|(p, x)| (*p, if *p == path { t } else { *x }))
+                .collect(),
+        })
+    };
+    load(&json_notes).expect("a json field outside the list contract loads");
+    let filtered = json_notes.replacen("filter: [site_id,", "filter: [notes, site_id,", 1);
+    let e = load(&filtered).expect_err("a json filter field is refused");
+    assert!(
+        e.to_string()
+            .contains("list.filter: notes is not a usable field"),
+        "{e}"
+    );
+}
+
+const AUTO: &str = "packs/tutoring/automations.yaml";
+
+/// Automations name only what the pack declares: entities, fields, states, commands a flow may run, principals,
+/// templates; conditions parse; offsets are exactly one kind.
+#[test]
+fn automations_resolve_in_the_pack() {
+    let m = tutoring();
+    assert_eq!(m.live_automations().len(), 9);
+    assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
+    refused(
+        AUTO,
+        "entity: occurrence, field: starts_at",
+        "entity: lesson, field: starts_at",
+        "unknown entity lesson",
+    );
+    refused(
+        AUTO,
+        "field: starts_at, offset",
+        "field: title, offset",
+        "field title",
+    );
+    refused(
+        AUTO,
+        "offset: { days: -1 }",
+        "offset: { days: -1, minutes: 5 }",
+        "exactly one of minutes or days",
+    );
+    refused(
+        AUTO,
+        "states: [done, beneficiary_absent]",
+        "states: [done, finished]",
+        "states",
+    );
+    refused(
+        AUTO,
+        "{ name: cancel,",
+        "{ name: sign,",
+        "has no command sign",
+    );
+    // A `command_run` trigger names declared commands of its entity, each once.
+    refused(
+        AUTO,
+        "commands: [move]",
+        "commands: [shift]",
+        "commands [\"shift\"] of occurrence",
+    );
+    refused(
+        AUTO,
+        "commands: [move]",
+        "commands: []",
+        "commands [] of occurrence",
+    );
+    refused(
+        AUTO,
+        "commands: [move]",
+        "commands: [move, move]",
+        "commands [\"move\", \"move\"] of occurrence",
+    );
+    refused(
+        AUTO,
+        "run_as: planning",
+        "run_as: root",
+        "not a declared principal",
+    );
+    refused(AUTO, "- { id: planning,", "- { id: flow,", "a cause name");
+    refused(
+        AUTO,
+        "when: \"record.status == 'planned'\"",
+        "when: \"record.status ==\"",
+        "when:",
+    );
+    refused(AUTO, "at: \"18:00\"", "at: \"6pm\"", "is not HH:MM");
+    refused(
+        AUTO,
+        "template: message.report.write_now",
+        "template: message.report.nope",
+        "is not declared",
+    );
+    refused(
+        AUTO,
+        "trigger: { record_changed:",
+        "trigger: { record_moved:",
+        "unknown variant",
+    );
+    refused(
+        AUTO,
+        "    actions:\n      - command: { name: cancel, inputs: { reason: beneficiary_unavailable } }",
+        "    actions:\n      - delete: occurrence",
+        "unknown variant",
+    );
+}
+
+/// A schedule's fan-out filter is type-checked at load (ADR 015) against the entity's fields, must fit the subset
+/// that compiles to a list filter (so it runs in SQL), and may only use fields the entity's `list.filter` declares.
+#[test]
+fn fanout_filters_are_checked_at_load() {
+    let f = "filter: \"record.status == 'planned' && record.starts_at >= now";
+    for (to, why) in [
+        (
+            "filter: \"record.statuz == 'planned' && record.starts_at >= now",
+            "filter:",
+        ),
+        (
+            "filter: \"record.status == 1 && record.starts_at >= now",
+            "filter:",
+        ),
+        (
+            "filter: \"record.status == 'planned' && record.starts_at >= 3",
+            "filter:",
+        ),
+        (
+            "filter: \"record.title == 'planned' && record.starts_at >= now",
+            "not in the list.filter",
+        ),
+        (
+            "filter: \"record.status == 'planned' && record.starts_at > now",
+            "use >=",
+        ),
+        (
+            "filter: \"record.status.startsWith('p') && record.starts_at >= now",
+            "not allowed",
+        ),
+        (
+            "filter: \"record.status == record.title && record.starts_at >= now",
+            "a value must be",
+        ),
+        (
+            "filter: \"record.status == 'planned' && record.starts_at >= now || ",
+            "filter:",
+        ),
+    ] {
+        refused(AUTO, f, to, why);
+    }
+}
+
+/// `mode` is `live` (default) or `shadow`, part of the version (its fingerprint): going live is a new version.
+#[test]
+fn run_mode_is_closed_and_part_of_the_version() {
+    let m = tutoring();
+    let live = m.automation("report_nudge", 1).unwrap();
+    assert_eq!(live.mode, RunMode::Live);
+    let shadow = AutomationDecl {
+        mode: RunMode::Shadow,
+        ..live.clone()
+    };
+    assert_ne!(live.fingerprint(), shadow.fingerprint());
+    refused(
+        AUTO,
+        "    run_as: planning\n",
+        "    run_as: planning\n    mode: dry\n",
+        "unknown variant",
+    );
+    let m = tutoring_with(
+        AUTO,
+        "    run_as: planning\n",
+        "    run_as: planning\n    mode: shadow\n",
+    )
+    .expect("shadow loads");
+    let e = check_automation_lock(&m, &lock_text()).expect_err("same version, other mode");
+    assert!(e.to_string().contains("without a new version"), "{e}");
+}
+
+/// The command must allow the flow cause (ADR 018): an automation cannot run a user-only command.
+#[test]
+fn automation_commands_need_the_flow_cause() {
+    refused(
+        OCC,
+        "    to: cancelled\n    by: [user, flow]",
+        "    to: cancelled\n    by: [user]",
+        "cannot be run by a flow",
+    );
+}
+
+/// The highest listed version is live; older ones stay for pinned jobs.
+#[test]
+fn the_highest_version_is_live() {
+    let m = tutoring_with(
+        AUTO,
+        "  - id: report_nudge\n    version: 1",
+        "  - id: report_nudge\n    version: 2\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { record_created: { entity: occurrence } }\n    actions: [ { command: { name: cancel, inputs: { reason: site_closed } } } ]\n  - id: report_nudge\n    version: 1",
+    )
+    .unwrap();
+    let live: Vec<(String, i64)> = m
+        .live_automations()
+        .iter()
+        .map(|a| (a.id.clone(), a.version))
+        .collect();
+    assert!(live.contains(&("report_nudge".into(), 2)), "{live:?}");
+    assert!(m.automation("report_nudge", 1).is_some());
+}
+
+fn lock_text() -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packs/tutoring/automations.lock");
+    std::fs::read_to_string(p).unwrap_or_default()
+}
+
+/// ADR 008: a published version is immutable. The lock pins each version's fingerprint;
+/// `MANIFEST_WRITE_LOCK=1 cargo test -p manifest lock` adds new versions (it never rewrites a locked one).
+#[test]
+fn automation_versions_match_the_lock() {
+    let lock = lock_text();
+    let missing = check_automation_lock(tutoring(), &lock).unwrap_or_else(|e| panic!("{e}"));
+    if std::env::var("MANIFEST_WRITE_LOCK").as_deref() == Ok("1") && !missing.is_empty() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packs/tutoring/automations.lock");
+        let mut text = lock.clone();
+        if text.is_empty() {
+            text.push_str("# <automation> <version> <fingerprint>: written once per version, never edited (ADR 008).\n");
+        }
+        for l in &missing {
+            text.push_str(l);
+            text.push('\n');
+        }
+        std::fs::write(p, text).unwrap();
+        return;
+    }
+    assert!(
+        missing.is_empty(),
+        "versions not locked: {missing:?} (MANIFEST_WRITE_LOCK=1 cargo test -p manifest lock)"
+    );
+}
+
+/// The lock check can fail: the same version with another condition is refused.
+#[test]
+fn changed_definition_needs_a_new_version() {
+    let m = tutoring_with(
+        AUTO,
+        "when: \"record.status == 'planned'\"",
+        "when: \"true\"",
+    )
+    .unwrap();
+    let e = check_automation_lock(&m, &lock_text()).unwrap_err();
+    assert!(
+        e.contains("session_reminder version 1 changed without a new version"),
+        "{e}"
+    );
+}
+
+/// Lesson C47: every int key declares bounds; values outside them are refused (default, pack value, write).
+#[test]
+fn int_keys_declare_bounds() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    refused(
+        REG,
+        "    default: 3\n    min: 0\n    max: 10\n",
+        "    default: 3\n",
+        "an int key declares min <= max",
+    );
+    refused(
+        REG,
+        "    default: 3\n    min: 0\n    max: 10\n",
+        "    default: 30\n    min: 0\n    max: 10\n",
+        "default does not fit",
+    );
+    let k = tutoring().key("automations.max_chain_depth").unwrap();
+    assert!(k.accepts(&serde_json::json!(10)) && !k.accepts(&serde_json::json!(11)));
+    assert_eq!(
+        k.capped(serde_json::json!(5), &serde_json::json!(3)),
+        serde_json::json!(3)
+    );
+    assert_eq!(
+        k.capped(serde_json::json!(2), &serde_json::json!(3)),
+        serde_json::json!(2)
+    );
+}
+
+/// Lesson series-cal-2: a date list key bounds its length; `union` is for list keys at org-unit scope only.
+#[test]
+fn date_list_keys_are_bounded_and_union_needs_a_unit_list() {
+    const REG: &str = "packs/core/config-registry.yaml";
+    let cal = "    default: []\n    max: 400\n    inherit: union\n";
+    refused(
+        REG,
+        cal,
+        "    default: []\n    inherit: union\n",
+        "a date_list key declares max >= 1",
+    );
+    refused(
+        REG,
+        "    inherit: union\n    scopes: [pack, tenant, org_unit]\n",
+        "    inherit: union\n    scopes: [pack, tenant]\n",
+        "inherit union is for list keys a unit of the tree may set",
+    );
+    refused(
+        REG,
+        "    allowed: [skip, allow]\n",
+        "    allowed: [skip, allow]\n    inherit: union\n",
+        "inherit union is for list keys",
+    );
+    let k = tutoring().key("calendar.closed_days").unwrap();
+    assert!(k.accepts(&serde_json::json!(["2026-12-25"])));
+    assert!(!k.accepts(&serde_json::json!(["25/12/2026"])));
+    let many: Vec<String> = (0..401).map(|_| "2026-12-25".to_string()).collect();
+    assert!(!k.accepts(&serde_json::json!(many)), "more than max dates");
+}
+
+/// Lesson C54: a command action gives the command's declared inputs; required ones must be there, each value
+/// reads as its type and is one of its options.
+#[test]
+fn command_actions_give_declared_inputs() {
+    let from = "inputs: { reason: beneficiary_unavailable }";
+    refused(AUTO, from, "inputs: {}", "input reason is required");
+    refused(
+        AUTO,
+        from,
+        "inputs: { reason: beneficiary_unavailable, colour: red }",
+        "input colour is not declared",
+    );
+    refused(
+        AUTO,
+        from,
+        "inputs: { reason: bored }",
+        "is not one of its options",
+    );
+}
+
+/// Lesson C41 for command guards: a truncated guard is refused, it does not crash the loader.
+#[test]
+fn truncated_guards_are_refused_not_a_crash() {
+    refused(
+        OCC,
+        "require: \"now < record.ends_at\"",
+        "require: \"now <\"",
+        "guard",
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Module manifests (gap 4).
+
+const SCHED: &str = "packs/tutoring/modules/scheduling.yaml";
+const ROSTER: &str = "packs/tutoring/modules/roster.yaml";
+
+/// One edit of a pack file: (path, from, to).
+type Edit<'a> = (&'a str, &'a str, &'a str);
+
+/// The tutoring pack with several edits (path, from, to) and extra files.
+fn tutoring_edited(
+    edits: &[(&str, &str, &str)],
+    extra: &[(&str, &str)],
+) -> Result<Manifest, ManifestError> {
+    let mut owned: Vec<(String, String)> = tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    for (path, from, to) in edits {
+        let f = owned
+            .iter_mut()
+            .find(|(p, _)| p == path)
+            .unwrap_or_else(|| panic!("no file {path}"));
+        assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        f.1 = f.1.replacen(from, to, 1);
+    }
+    for (p, t) in extra {
+        owned.push((p.to_string(), t.to_string()));
+    }
+    Manifest::from_sources(&Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+}
+
+#[test]
+fn modules_declare_what_they_provide_and_bind_commands() {
+    let m = tutoring();
+    let s = m.module("scheduling").expect("scheduling module");
+    assert_eq!(
+        m.module_of_entity("report").map(|x| x.id.as_str()),
+        Some("scheduling")
+    );
+    assert_eq!(
+        m.module_of_entity("learner").map(|x| x.id.as_str()),
+        Some("roster")
+    );
+    // Platform contracts belong to no module: they are always on.
+    assert!(m.module_of_entity("membership").is_none());
+    assert_eq!(
+        m.module_of_route("POST", "/v1/reports/{id}/sign")
+            .map(|x| x.id.as_str()),
+        Some("scheduling")
+    );
+    let seal = s.binding("seal").expect("seal binding");
+    assert_eq!(
+        (seal.entity.as_str(), seal.command.as_str()),
+        ("report", "sign")
+    );
+    // The pack default set resolves, dependencies first.
+    let on: Vec<String> = m.pack_config["modules.enabled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        m.resolve_modules(&on, &kernel_api::CAPABILITIES)
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn module_manifest_refusals_at_load() {
+    let cases: &[(&[Edit], &str)] = &[
+        (
+            &[(SCHED, "entities: [period,", "entities: [ghost, period,")],
+            "entity ghost is not a blueprint",
+        ),
+        (
+            &[(
+                ROSTER,
+                "entities: [learner, cohort]",
+                "entities: [learner, cohort, period]",
+            )],
+            "entity period is also provided by module scheduling",
+        ),
+        (
+            &[(ROSTER, "commands: [learner.archive, ", "commands: [")],
+            "command learner.archive is not listed",
+        ),
+        (
+            &[(
+                ROSTER,
+                "learner.reactivate]",
+                "learner.reactivate, report.sign]",
+            )],
+            "command report.sign is not a command of a provided entity",
+        ),
+        (
+            &[(
+                SCHED,
+                "    - period.list_max\n",
+                "    - period.list_max\n    - no.such_key\n",
+            )],
+            "config key no.such_key is not declared",
+        ),
+        (
+            &[(
+                ROSTER,
+                "needs:\n",
+                "  config_keys: [period.list_max]\nneeds:\n",
+            )],
+            "config key period.list_max is also provided by module scheduling",
+        ),
+        (
+            &[(
+                SCHED,
+                "    - report.already_signed\n",
+                "    - report.already_signed\n    - no.such_reason\n",
+            )],
+            "reason no.such_reason is not declared",
+        ),
+        (
+            &[(SCHED, "version: 1.0.0", "version: one")],
+            "version one is not semver",
+        ),
+        (
+            &[(ROSTER, "records: \"^1.0\"", "records: \"about one\"")],
+            "capability records about one is malformed",
+        ),
+        (
+            &[(ROSTER, "needs:\n", "needs:\n  modules: { ghost: \"^1\" }\n")],
+            "needs module ghost, which is not declared",
+        ),
+        (
+            &[(
+                ROSTER,
+                "needs:\n",
+                "needs:\n  modules: { roster: \"^1\" }\n",
+            )],
+            "a module cannot need itself",
+        ),
+        (
+            &[(
+                ROSTER,
+                "needs:\n",
+                "needs:\n  modules: { scheduling: \"one\" }\n",
+            )],
+            "range one does not parse",
+        ),
+        (
+            &[(
+                SCHED,
+                "seal: { entity: report, command: sign }",
+                "seal: { entity: report, command: burn }",
+            )],
+            "binding seal: report.burn is not a command the module provides",
+        ),
+        (
+            &[(
+                SCHED,
+                "{ method: GET, path: \"/v1/periods\" }",
+                "{ method: FETCH, path: \"/v1/periods\" }",
+            )],
+            "route FETCH /v1/periods is malformed",
+        ),
+        (
+            &[(
+                ROSTER,
+                "needs:\n",
+                "  routes: [{ method: GET, path: \"/v1/periods\" }]\nneeds:\n",
+            )],
+            "route GET /v1/periods is also provided by module scheduling",
+        ),
+        (
+            &[(ROSTER, "label: module.roster", "label: module.nobody")],
+            "label module.nobody has no translation",
+        ),
+        (
+            &[(ROSTER, "format: module/1", "format: module/9")],
+            "format module/9",
+        ),
+        (
+            &[(
+                "packs/tutoring/pack.yaml",
+                "modules: [scheduling, roster, matching, reporting]",
+                "modules: [scheduling, matching, reporting]",
+            )],
+            "module roster is not listed",
+        ),
+        (
+            &[(
+                "packs/tutoring/pack.yaml",
+                "modules: [scheduling, roster, matching, reporting]",
+                "modules: [scheduling, roster, matching, reporting, ghost]",
+            )],
+            "module ghost not found",
+        ),
+        // The pack's default set must resolve, like a tenant's.
+        (
+            &[(
+                "packs/tutoring/config.yaml",
+                "modules.enabled: [scheduling, roster, matching, reporting]",
+                "modules.enabled: [scheduling, roster, matching, reporting, ghost]",
+            )],
+            "module ghost is not declared",
+        ),
+        (
+            &[(ROSTER, "records: \"^1.0\"", "records: \">=2.0\"")],
+            "module roster needs records >=2.0, found 1.1.0",
+        ),
+        (
+            &[(ROSTER, "records: \"^1.0\"", "teleport: \"^1.0\"")],
+            "module roster needs teleport, which is not on",
+        ),
+        (
+            &[(
+                ROSTER,
+                "needs:\n",
+                "needs:\n  modules: { scheduling: \"^2\" }\n",
+            )],
+            "module roster needs scheduling ^2, found 1.0.0",
+        ),
+        (
+            &[
+                (
+                    "packs/tutoring/config.yaml",
+                    "modules.enabled: [scheduling, roster, matching, reporting]",
+                    "modules.enabled: [roster]",
+                ),
+                (
+                    ROSTER,
+                    "needs:\n",
+                    "needs:\n  modules: { scheduling: \"^1\" }\n",
+                ),
+            ],
+            "module roster needs scheduling, which is not on",
+        ),
+        (
+            &[
+                (
+                    ROSTER,
+                    "needs:\n",
+                    "needs:\n  modules: { scheduling: \"^1\" }\n",
+                ),
+                (SCHED, "needs:\n", "needs:\n  modules: { roster: \"^1\" }\n"),
+            ],
+            // The cycle is reported from wherever the walk enters it (reporting needs scheduling, so from there).
+            "modules need each other: scheduling > roster > scheduling",
+        ),
+        (
+            &[(
+                "packs/tutoring/config.yaml",
+                "modules.enabled: [scheduling, roster, matching, reporting]",
+                "modules.enabled: [roster, roster]",
+            )],
+            "does not fit the type",
+        ),
+    ];
+    for (edits, needle) in cases {
+        let e = tutoring_edited(edits, &[]).expect_err(needle);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
+#[test]
+fn an_entity_referring_to_another_module_needs_it() {
+    // Groups move to their own module: learners (roster) refer to them through `group_id`.
+    let groups = "format: module/1\nid: groups\nversion: 1.0.0\nlabel: module.roster\nprovides:\n  entities: [cohort]\n";
+    let edits = [
+        (ROSTER, "entities: [learner, cohort]", "entities: [learner]"),
+        (
+            "packs/tutoring/pack.yaml",
+            "modules: [scheduling, roster, matching, reporting]",
+            "modules: [scheduling, roster, matching, reporting, groups]",
+        ),
+    ];
+    let e = tutoring_edited(&edits, &[("packs/tutoring/modules/groups.yaml", groups)])
+        .expect_err("ref");
+    assert!(
+        e.to_string()
+            .contains("learner.group_id refers to module groups"),
+        "{e}"
+    );
+    // A relation (read by command guards) counts like a reference field.
+    let e = tutoring_edited(
+        &[(
+            "packs/tutoring/blueprints/learner.yaml",
+            "generic_api: true",
+            "generic_api: true\nrelations:\n  lessons: { entity: occurrence, on: id, to: beneficiary_id, many: true }",
+        )],
+        &[],
+    )
+    .expect_err("relation");
+    assert!(
+        e.to_string()
+            .contains("learner.lessons refers to module scheduling"),
+        "{e}"
+    );
+    let mut fixed = edits.to_vec();
+    fixed.push((
+        ROSTER,
+        "needs:\n",
+        "needs:\n  modules: { groups: \"^1\" }\n",
+    ));
+    fixed.push((
+        "packs/tutoring/config.yaml",
+        "modules.enabled: [scheduling, roster, matching, reporting]",
+        "modules.enabled: [scheduling, roster, matching, reporting, groups]",
+    ));
+    // A count reaches the counted entity's records: cohorts (groups) counting learners (roster) need roster too,
+    // which here would be a cycle, so the count has to go.
+    let e = tutoring_edited(&fixed, &[("packs/tutoring/modules/groups.yaml", groups)])
+        .expect_err("count");
+    assert!(
+        e.to_string().contains(
+            "cohort.learner_count refers to module roster, which is not in needs.modules"
+        ),
+        "{e}"
+    );
+    fixed.push((
+        "packs/tutoring/blueprints/cohort.yaml",
+        "  counts:\n    - { name: learner_count, entity: learner, by: group_id, label: field.cohort.learner_count }\n",
+        "",
+    ));
+    fixed.push((
+        "packs/tutoring/blueprints/cohort.yaml",
+        "sort: [name, site_label, learner_count]",
+        "sort: [name, site_label]",
+    ));
+    let m =
+        tutoring_edited(&fixed, &[("packs/tutoring/modules/groups.yaml", groups)]).expect("loads");
+    let order: Vec<&str> = m
+        .resolve_modules(
+            &["roster".into(), "groups".into()],
+            &kernel_api::CAPABILITIES,
+        )
+        .unwrap()
+        .iter()
+        .map(|x| x.id.as_str())
+        .collect();
+    assert_eq!(order, ["groups", "roster"], "dependencies first");
+}
+
+#[test]
+fn a_platform_entity_reaching_a_module_entity_is_refused_at_load() {
+    // Org units are a platform contract (no module provides them), so they are on for every tenant; learners
+    // (roster) and sessions (scheduling) can be off. Each declaration that reaches their records is refused.
+    const ORG: &str = "packs/tutoring/blueprints/org_unit.yaml";
+    const AT: &str = "display: \"{name}\"\n";
+    let ref_field = (
+        "fields:\n",
+        "fields:\n  - { name: head_id, type: uuid, nullable: true, label: field.org_unit.parent, ref: learner }\n",
+    );
+    let cases = [
+        // A reference field (checked on each write against the target's records), with or without its label.
+        (
+            ORG,
+            ref_field.0,
+            ref_field.1,
+            "org_unit.head_id refers to module roster",
+        ),
+        // A relation read by guards and locks.
+        (
+            ORG,
+            AT,
+            "display: \"{name}\"\nrelations:\n  sessions: { entity: occurrence, on: id, to: site_id, many: true }\n",
+            "org_unit.sessions refers to module scheduling",
+        ),
+        // A count of records of a module's entity.
+        (
+            ORG,
+            AT,
+            "display: \"{name}\"\nread_model:\n  counts:\n    - { name: learners, entity: learner, by: site_id, label: field.cohort.learner_count }\n",
+            "org_unit.learners refers to module roster",
+        ),
+    ];
+    for (file, from, to, needle) in cases {
+        let e = tutoring_edited(&[(file, from, to)], &[]).expect_err(needle);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+        assert!(e.to_string().contains("org_unit is always on"), "{e}");
+    }
+    // The reference label rides on its field: the field is what is refused.
+    let e = tutoring_edited(
+        &[
+            (ORG, ref_field.0, ref_field.1),
+            (
+                ORG,
+                AT,
+                "display: \"{name}\"\nread_model:\n  labels:\n    - { name: head_label, of: head_id, label: field.org_unit.name }\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("label");
+    assert!(
+        e.to_string()
+            .contains("org_unit.head_id refers to module roster"),
+        "{e}"
+    );
+    // Inside one module the same declarations load: learners refer to cohorts and cohorts count learners, both
+    // in roster (across modules, `an_entity_referring_to_another_module_needs_it`).
+    tutoring_edited(&[], &[]).expect("the pack loads");
+}
+
+/// Record rules (step 3b): typed like guards over the record as written and its relations; the reason is declared
+/// with status 409 or 422.
+#[test]
+fn record_rules_are_type_checked_and_their_codes_declared() {
+    const RULE: &str = "  - { require: \"record.ends_at > record.starts_at\", refused: occurrence.ends_before_start }";
+    tutoring_with(OCC, RULE, RULE).expect("the pack's rule loads");
+    for (to, needle) in [
+        (
+            "  - { require: \"record.ends_att > record.starts_at\", refused: occurrence.ends_before_start }",
+            "record has no field `ends_att`",
+        ),
+        (
+            "  - { require: \"record.ends_at > record.title\", refused: occurrence.ends_before_start }",
+            "timestamp",
+        ),
+        (
+            "  - { require: \"record.title\", refused: occurrence.ends_before_start }",
+            "not a boolean",
+        ),
+        (
+            "  - { require: \"inputs.reason == 'x'\", refused: occurrence.ends_before_start }",
+            "unknown variable `inputs`",
+        ),
+        (
+            "  - { require: \"related.nope.id == record.id\", refused: occurrence.ends_before_start }",
+            "related has no field `nope`",
+        ),
+        (
+            "  - { require: \"record.ends_at > record.starts_at\", refused: occurrence.nope }",
+            "occurrence.nope is not declared",
+        ),
+        (
+            "  - { require: \"record.ends_at > record.starts_at\", refused: record.not_found }",
+            "status 404, not 409 or 422",
+        ),
+    ] {
+        refused(OCC, RULE, to, needle);
+    }
+    // The kernel's version is a field rules may read.
+    tutoring_with(
+        OCC,
+        RULE,
+        "  - { require: \"record.version > 0\", refused: occurrence.ends_before_start }",
+    )
+    .expect("version is an int");
+}
+
+/// Derived rules and timer conditions are type-checked against the variables the derivation runner hands over
+/// (the record's fields, `now`, `participations`, and `deadline` for timers), not only parsed.
+#[test]
+fn derived_rules_and_timers_are_type_checked() {
+    const DERIVED: &str = "      when: \"now >= starts_at\"";
+    for (to, needle) in [
+        (
+            "      when: \"now >= startz_at\"",
+            "unknown variable `startz_at`",
+        ),
+        ("      when: \"now >= title\"", "timestamp"),
+        ("      when: \"title\"", "not a boolean"),
+        (
+            "      when: \"participations.exists(p, p.joind)\"",
+            "has no field `joind`",
+        ),
+        (
+            "      when: \"deadline > now\"",
+            "unknown variable `deadline`",
+        ),
+    ] {
+        refused(OCC, DERIVED, to, needle);
+    }
+    const TIMER: &str = "p.joined_at <= deadline)\"";
+    for (to, needle) in [
+        ("p.joined_at <= deadlin)\"", "unknown variable `deadlin`"),
+        ("p.joined_at <= title)\"", "timestamp"),
+    ] {
+        refused(OCC, TIMER, to, needle);
+    }
+}
+
+/// `version` is the kernel's column: no blueprint field, command field or update field may take the name.
+#[test]
+fn version_is_a_kernel_column() {
+    refused(
+        OCC,
+        "  - { name: overridden, type: bool, default: false, label: field.occurrence.overridden }",
+        "  - { name: overridden, type: bool, default: false, label: field.occurrence.overridden }\n  - { name: version, type: int, label: field.common.id }",
+        "version",
+    );
+}
+
+/// A matcher is refused at load when its proposals could be created on the generic edge, a weight has no declared
+/// int key, or its accept or take could run alone (review of feat/matching, F1 and F3).
+#[test]
+fn matcher_refusals_at_load() {
+    const P: &str = "packs/tutoring/blueprints/proposal.yaml";
+    const C: &str = "packs/tutoring/blueprints/capacity.yaml";
+    const M: &str = "packs/tutoring/matching.yaml";
+    let cases: &[(Edit, &str)] = &[
+        (
+            (
+                P,
+                "  module_only: true\n  fields: [site_id, title",
+                "  fields: [site_id, title",
+            ),
+            "create must be module_only",
+        ),
+        (
+            (
+                M,
+                "weight_key: matching.weight.same_site",
+                "weight_key: matching.weight.nope",
+            ),
+            "is not a declared int key",
+        ),
+        (
+            (
+                M,
+                "weight_key: matching.weight.same_site",
+                "weight_key: tenant.time_zone",
+            ),
+            "is not a declared int key",
+        ),
+        (
+            (
+                P,
+                "    module_only: true\n    fields: [engagement_id]",
+                "    fields: [engagement_id]",
+            ),
+            "must be module_only",
+        ),
+        (
+            (
+                C,
+                "    module_only: true\n    inputs:\n      - { name: count",
+                "    inputs:\n      - { name: count",
+            ),
+            "must be module_only",
+        ),
+    ];
+    tutoring_edited(&[], &[]).expect("the unedited pack loads");
+    for (edit, want) in cases {
+        let e = tutoring_edited(&[*edit], &[]).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+}
+
+// Lifecycle variants (ADR 018, planning step 9): fields fixed at creation choose one lifecycle per record.
+
+fn occ_lifecycle(kind: &str, mode: &str) -> Lifecycle {
+    let m = tutoring();
+    let occ = m.blueprint("occurrence").expect("occurrence");
+    let t = occ.variant_targets(|f| match f {
+        "kind" => Some(kind),
+        "delivery_mode" => Some(mode),
+        _ => None,
+    });
+    occ.variant_for(&t)
+        .expect("one variant")
+        .expect("lifecycle")
+        .lifecycle
+}
+
+#[test]
+fn variants_choose_a_lifecycle_per_kind_and_mode() {
+    // One state list across variants (lists and metrics span them), different transitions.
+    for (kind, mode) in [
+        ("tutorial", "remote"),
+        ("tutorial", "in_person"),
+        ("meeting", "remote"),
+        ("meeting", "in_person"),
+        ("field_event", "remote"),
+        ("field_event", "in_person"),
+    ] {
+        let lc = occ_lifecycle(kind, mode);
+        assert!(lc.has_state("beneficiary_absent"), "{kind} {mode}");
+        assert!(
+            lc.allows("done", "archived", CauseName::User),
+            "{kind} {mode}: shared transition"
+        );
+        let tutorial = kind == "tutorial";
+        assert_eq!(
+            lc.allows("planned", "beneficiary_absent", CauseName::Timer),
+            tutorial,
+            "{kind} {mode}: only a tutorial has an absent beneficiary"
+        );
+    }
+    let m = tutoring();
+    let occ = m.blueprint("occurrence").unwrap();
+    let chosen = |k: &'static str, md: &'static str| {
+        let t = occ.variant_targets(move |f| match f {
+            "kind" => Some(k),
+            "delivery_mode" => Some(md),
+            _ => None,
+        });
+        occ.derived_of(occ.variant_for(&t).unwrap().as_ref())
+            .unwrap()
+            .at
+            .clone()
+    };
+    assert_eq!(
+        chosen("tutorial", "in_person"),
+        ["starts_at", "closes_at"],
+        "settled after the overrun grace"
+    );
+    assert_eq!(
+        chosen("tutorial", "remote"),
+        ["opens_at", "ends_at"],
+        "opens with the room"
+    );
+    assert_eq!(
+        chosen("field_event", "remote"),
+        ["starts_at", "closes_at"],
+        "settled after the grace"
+    );
+    assert_eq!(
+        chosen("meeting", "in_person"),
+        ["opens_at", "ends_at"],
+        "opens before the start"
+    );
+    assert!(
+        occ.fixes_variant("kind")
+            && occ.fixes_variant("delivery_mode")
+            && !occ.fixes_variant("title")
+    );
+    // A value outside the options finds no variant (the kernel answers `lifecycle.no_variant`).
+    let t = occ.variant_targets(|f| (f == "kind").then_some("webinar"));
+    assert!(occ.variant_for(&t).is_err());
+}
+
+#[test]
+fn variant_fields_are_fixed_typed_and_known_to_the_vocabulary() {
+    // Fixed at creation: no update allow-list and no command may write one.
+    refused(
+        OCC,
+        "update: { module_only: true }",
+        "update: { module_only: true, fields: [title, kind] }",
+        "fixed at creation; remove it from update.fields",
+    );
+    refused(
+        OCC,
+        "      overridden: \"true\"",
+        "      overridden: \"true\"\n      delivery_mode: \"'remote'\"",
+        "command cancel sets it",
+    );
+    refused(
+        OCC,
+        "{ name: kind, type: text, default: tutorial,",
+        "{ name: kind, type: text, nullable: true, default: tutorial,",
+        "not a non-null text field with options",
+    );
+    // Every option of a `by` field is a value of its dimension: `mode` takes the learner's modes.
+    let e = tutoring_with_all(&[
+        (
+            OCC,
+            "rules: { options: [in_person, remote] } }",
+            "rules: { options: [in_person, remote, hybrid] } }",
+        ),
+        (
+            "packs/tutoring/i18n/en.yaml",
+            "option.occurrence.delivery_mode.remote: \"Remote\"\n",
+            "option.occurrence.delivery_mode.remote: \"Remote\"\noption.occurrence.delivery_mode.hybrid: \"Hybrid\"\n",
+        ),
+    ])
+    .expect_err("an option outside the vocabulary");
+    assert!(
+        e.to_string().contains(
+            "allows hybrid, which is not a mode value of targets.yaml (config.unknown_target)"
+        ),
+        "{e}"
+    );
+    // Only record dimensions: the audience and the platform describe a request, never a record.
+    refused(
+        OCC,
+        "by: { kind: kind, mode: delivery_mode }",
+        "by: { kind: kind, audience: delivery_mode }",
+        "audience is not a record dimension",
+    );
+    refused(
+        OCC,
+        "- applies_when: { kind: meeting }",
+        "- applies_when: { kind: meeting, programme: mentoring }",
+        "programme is not one of variants.by",
+    );
+}
+
+#[test]
+fn every_value_combination_finds_exactly_one_variant() {
+    // A gap: a meeting in person would have no lifecycle.
+    refused(
+        OCC,
+        "- applies_when: { kind: meeting }",
+        "- applies_when: { kind: meeting, mode: remote }",
+        "{ mode: in_person, kind: meeting } -> occurrence: no lifecycle variant",
+    );
+    // A tie: a meeting in person matches two entries naming one dimension each; order never decides.
+    refused(
+        OCC,
+        "    # Meeting, in either mode",
+        "    - applies_when: { mode: in_person }\n    # Meeting, in either mode",
+        "config.ambiguous_target",
+    );
+}
+
+#[test]
+fn variant_declarations_are_checked() {
+    refused(
+        OCC,
+        "    - applies_when: { kind: meeting }\n      transitions:\n",
+        "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: planned, to: postponed, by: [timer] }\n",
+        "unknown state postponed",
+    );
+    // No dead declarations: a meeting never reaches beneficiary_absent, so no transition may leave it.
+    refused(
+        OCC,
+        "    - applies_when: { kind: meeting }\n      transitions:\n",
+        "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
+        "leaves a state the variant never reaches",
+    );
+    refused(
+        OCC,
+        "            when: \"now >= opens_at\"",
+        "            when: \"now >= opens_at\"\n          - state: postponed\n            when: \"true\"",
+        "derived: unknown state postponed",
+    );
+    // Variant rules are typed like the blueprint's: `related` names declared relations only.
+    refused(
+        OCC,
+        "related.attendance.exists(",
+        "related.helpers.exists(",
+        "derived rule done",
+    );
+}
+
+#[test]
+fn instants_are_a_timestamp_plus_a_declared_offset() {
+    refused(
+        OCC,
+        "{ name: closes_at, field: ends_at,",
+        "{ name: title, field: ends_at,",
+        "the name of a field or variable",
+    );
+    refused(
+        OCC,
+        "{ name: closes_at, field: ends_at,",
+        "{ name: closes_at, field: title,",
+        "title is not a timestamp field",
+    );
+    refused(
+        OCC,
+        "offset_key: occurrence.overrun_grace_minutes }",
+        "offset_key: occurrence.no_such_key }",
+        "is not a declared int key",
+    );
+    refused(
+        OCC,
+        "at: [starts_at, closes_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at && related",
+        "at: [starts_at, later_at]\n        rules:\n          - state: done\n            when: \"now >= closes_at && related",
+        "later_at is neither a timestamp field nor a declared instant",
+    );
+}
+
+/// A relation read with the kernel's rights (`read: kernel`) must be a fixed link to one parent; anything a caller
+/// can point elsewhere is refused at load, so no rule reads a record its writer chose (lesson rv-2).
+#[test]
+fn kernel_read_relations_are_fixed_parent_links() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const LINK: &str = "report: { entity: report, on: report_id, read: kernel }";
+    assert!(
+        tutoring().blueprint("report_section").unwrap().relations["report"].read
+            == RelationRead::Kernel
+    );
+    // The link written by a plain update.
+    refused(
+        SECTION,
+        "  fields: [summary, progress, homework, next_steps]\nlist:",
+        "  fields: [summary, progress, homework, next_steps, report_id]\nlist:",
+        "relation report: read: kernel needs an update list without report_id",
+    );
+    // Not a ref to the target.
+    refused(
+        SECTION,
+        "label: field.report_section.report, ref: report }",
+        "label: field.report_section.report }",
+        "relation report: read: kernel needs report_id to be a ref to report",
+    );
+    // Several records.
+    refused(
+        SECTION,
+        LINK,
+        "report: { entity: report, on: report_id, read: kernel, many: true }",
+        "relation report: read: kernel needs one record by its id",
+    );
+    // Set by a command.
+    refused(
+        SECTION,
+        "      returned_reason: inputs.reason\n",
+        "      returned_reason: inputs.reason\n      report_id: record.report_id\n",
+        "relation report: read: kernel needs report_id not written by command send_back",
+    );
+}
+
+#[test]
+fn a_write_declaration_closes_fields_or_is_module_only() {
+    // Occurrences: creates and plain updates are the module's, with the field list left open (its routes write
+    // the status and fields no client list names).
+    let occ = crate::tutoring().blueprint("occurrence").unwrap();
+    for d in [&occ.create, &occ.update] {
+        let d = d.as_ref().unwrap();
+        assert!(d.module_only && d.fields.is_none(), "{d:?}");
+    }
+    refused(
+        OCC,
+        "update: { module_only: true }",
+        "update: {}",
+        "update: give `fields`, or `module_only: true`",
+    );
+}

@@ -1,0 +1,95 @@
+//! The kernel: the one door to tenant data (ADR 003) and the access decision point (ADR 004).
+//!
+//! Modules see only `kernel_api` ports; `Kernel` implements them. For every call it routes the tenant to its
+//! placement, opens a [`db::tx::TenantTx`] (tenant and stamp set transaction-locally), resolves the principal (from
+//! a host directory or from the tenant's `memberships`), asks Cedar (the tenant's published policies or the pack's)
+//! for a residual condition, and runs a statement from the tenant-bound builder. Lifecycle transitions, commands and
+//! their causes come from the blueprints and are checked here, in the same transaction, and every write leaves a
+//! trail row with actor, subject and cause. The database layer (`db`) is private to this crate and no database type
+//! appears in its public API.
+pub mod access;
+mod app_role;
+pub mod automations;
+mod browse;
+mod bulk;
+pub mod catalog;
+mod command;
+mod config;
+mod conflicts;
+mod db;
+mod error;
+pub mod filter;
+pub mod guardrails;
+mod history;
+mod host;
+mod integrity;
+mod lease;
+mod lifecycle;
+mod limits;
+pub mod messaging;
+pub mod migrate;
+mod modules;
+mod org_scope;
+pub mod placement;
+mod policies;
+mod principal;
+mod query;
+mod records;
+mod refs;
+mod replay;
+pub mod schema;
+mod session;
+mod targets;
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit;
+mod views;
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use kernel_api::TenantId;
+
+pub use access::{AccessEngine, PrincipalInfo, Residual};
+pub use automations::{Automations, JobOutcome, JobUnit, RunReport};
+pub use browse::{Browse, Page, record_json};
+pub use catalog::Catalog;
+pub use error::KernelError;
+pub use history::{History, HistoryEntry};
+pub use host::{Directory, FixedClock, KernelConfig, StaticDirectory, SystemClock};
+pub use kernel_api::Clock;
+pub use lease::Stop;
+pub use messaging::{DispatchReport, Dispatcher};
+pub use migrate::MigrateReport;
+pub use replay::Once;
+pub use views::{SavedView, ViewChange};
+
+// Crate-internal names other modules reach as `crate::...` (the split keeps their paths).
+pub(crate) use config::{ADMIN_ROLES, ConfigSource};
+pub(crate) use error::DbResult;
+pub(crate) use lifecycle::cause_name;
+pub(crate) use limits::Limits;
+#[cfg(test)]
+pub(crate) use limits::related_max;
+pub(crate) use principal::MEMBERSHIPS;
+pub(crate) use records::text_of;
+pub(crate) use session::Session;
+
+use crate::db::tx::TenantTx;
+
+pub struct Kernel {
+    router: placement::Router,
+    catalog: Catalog,
+    access: Arc<AccessEngine>,
+    /// `None`: principals come from the tenant's `memberships` and policies from `access_policies`.
+    directory: Option<Arc<dyn Directory>>,
+    clock: Arc<dyn Clock>,
+    /// The process wall clock. `clock - wall` is the tenant's test-clock shift (zero in production), added to the
+    /// database clock for job due times ([`Kernel::due_now`]).
+    wall: Arc<dyn Clock>,
+    config: Option<ConfigSource>,
+    limits: Limits,
+    tenant_policies: RwLock<HashMap<TenantId, (i64, Arc<AccessEngine>)>>,
+}
+
+#[cfg(test)]
+mod tests;

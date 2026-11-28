@@ -1,0 +1,124 @@
+// Live form validation through the server's preview (`?dry_run=true` on every write): the form sends what the
+// user typed, the kernel runs the write's unit of work with every check and rolls it back, and the form shows the
+// refusal at the field it names. No field rule is evaluated here: the reason code, its params and the labels all
+// come from the server, so the screen can never disagree with the write. Generic for every records form.
+import type { ReasonCode } from '@s4/schema';
+import type { EntityMeta, FieldMeta } from './records.ts';
+
+/** Wait after the last change before previewing (a UI timing, not a rule: the server decides validity). */
+export const PREVIEW_DEBOUNCE_MS = 350;
+
+/** A write's answer as the records API gives it: accepted, or refused with the field the first refusal names;
+ *  `errors` holds every refusal of the answer (the server answers them all at once), `error` is the first. */
+export type WriteOutcome = { ok: true } | { ok: false; error: ReasonCode; errors?: ReasonCode[]; field?: string };
+
+/** A command's declared input as the meta endpoint serves it. */
+export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[] };
+
+/** The blueprint command a form runs (`<entity>.<name>`), or null for a plain create or update. */
+export function commandOf(meta: EntityMeta | null, command: string | undefined): (EntityMeta['commands'][string] & { inputs?: InputMeta[] }) | null {
+  const name = command?.split('.')[1];
+  if (!meta || !name || name === 'create' || name === 'update') return null;
+  return (meta.commands[name] as any) ?? null;
+}
+
+/** What a form field is: a blueprint field, or one of the command's declared inputs (shown with the same widgets). */
+export function formFieldMeta(meta: EntityMeta | null, command: string | undefined, name: string): FieldMeta | undefined {
+  const input = commandOf(meta, command)?.inputs?.find((i) => i.name === name);
+  if (input) return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: input.options };
+  return meta?.fields.find((f) => f.name === name);
+}
+
+/** The write body of a form: the command's declared inputs under `inputs`, every other shown field as a field.
+ *  A create leaves out empty values (an absent field is the server's to refuse or default). An edit or a command
+ *  carries the `version` of the record it was computed from, so a change made meanwhile is refused (`record.stale`)
+ *  instead of overwritten. */
+export function writeBody(meta: EntityMeta | null, command: string | undefined, mode: string, shown: string[], values: Record<string, unknown>): Record<string, unknown> {
+  const declared = new Set((commandOf(meta, command)?.inputs ?? []).map((i) => i.name));
+  const body: Record<string, unknown> = {};
+  const inputs: Record<string, unknown> = {};
+  for (const n of shown) {
+    const v = values[n];
+    if (v === undefined) continue;
+    if (declared.has(n)) {
+      if (v !== '') inputs[n] = v;
+    } else if (!(mode === 'create' && v === '')) body[n] = v;
+  }
+  if (Object.keys(inputs).length) body.inputs = inputs;
+  if (mode !== 'create' && values.version !== undefined && values.version !== null) body.version = values.version;
+  return body;
+}
+
+/** The shown form field a refusal names: `field` for field rules, `input` for a command's declared inputs. */
+export function refusalField(r: ReasonCode, shown: string[]): string | undefined {
+  const f = r.params.field ?? r.params.input;
+  return f !== undefined && shown.includes(f) ? f : undefined;
+}
+
+/** The refusals a form shows for the latest answer, every one of them: a refusal at the field it names once the user
+ *  has touched that field (or tried to submit), anything else at form level once the user has changed something. An
+ *  untouched field's refusal (a create's still-empty required field) waits for the submit. */
+export function visibleRefusals(out: WriteOutcome | null, shown: string[], touched: ReadonlySet<string>, submitted: boolean): { field?: string; error: ReasonCode }[] {
+  if (!out || out.ok) return [];
+  const all = out.errors?.length ? out.errors : [out.error];
+  const res: { field?: string; error: ReasonCode }[] = [];
+  for (const error of all) {
+    const f = refusalField(error, shown);
+    if (f) {
+      if (submitted || touched.has(f)) res.push({ field: f, error });
+    } else if (submitted || touched.size > 0) res.push({ error });
+  }
+  return res;
+}
+
+/** The first refusal `visibleRefusals` would show, or null. */
+export function visibleErrors(out: WriteOutcome | null, shown: string[], touched: ReadonlySet<string>, submitted: boolean): { field?: string; error: ReasonCode } | null {
+  return visibleRefusals(out, shown, touched, submitted)[0] ?? null;
+}
+
+/** Text of a refusal: the screen's strings, else the pack's refusal texts; `{field}`, `{input}` and `{command}`
+ *  shown by their labels. */
+export function refusalParams(meta: EntityMeta | null, command: string | undefined, params: Record<string, string>): Record<string, string> {
+  const out = { ...params };
+  for (const k of ['field', 'input'])
+    if (params[k] !== undefined) out[k] = formFieldMeta(meta, command, params[k])?.label ?? params[k];
+  if (params.command !== undefined) out.command = meta?.commands[params.command]?.label ?? params.command;
+  return out;
+}
+
+export type PreviewState = 'idle' | 'pending' | 'ok' | 'refused';
+
+/** Debounced, latest-wins previews: `schedule` restarts the wait; only the answer to the most recent request is
+ *  reported, so a slow early answer never overwrites a later one. `supersede` drops whatever is in flight (a submit
+ *  is about to answer instead). */
+export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>; onState: (s: PreviewState, out: WriteOutcome | null) => void; delay?: number }) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let seq = 0;
+  let disposed = false;
+  const fire = async (body: B) => {
+    const mine = ++seq;
+    opts.onState('pending', null);
+    let out: WriteOutcome;
+    try {
+      out = await opts.run(body);
+    } catch {
+      out = { ok: false, error: { code: 'internal.error', params: {} } };
+    }
+    if (mine === seq && !disposed) opts.onState(out.ok ? 'ok' : 'refused', out);
+  };
+  return {
+    schedule(body: B) {
+      if (disposed) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void fire(body), opts.delay ?? PREVIEW_DEBOUNCE_MS);
+    },
+    supersede() {
+      clearTimeout(timer);
+      seq++;
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+    },
+  };
+}

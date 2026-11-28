@@ -1,0 +1,49 @@
+nav.learners: Apprenants
+title.learners: Apprenants
+title.learner: Apprenant
+title.edit: Modifier l'apprenant
+title.new: Nouvel apprenant
+kpi.active: Apprenants actifs
+kpi.remote: Apprenants à distance
+kpi.archived: Archivés
+search.learners: Rechercher par nom ou e-mail
+action.new: Nouvel apprenant
+action.archive: Archiver
+action.reactivate: Réactiver
+action.assign: Affecter à un groupe
+action.edit: Modifier
+confirm.archive: Archiver cet apprenant ?
+prompt.group: Groupe
+sec.identity: Identité
+sec.schooling: Scolarité
+sec.notes: Notes
+nav.cohorts: Groupes
+title.cohorts: Groupes
+nav.sessions: Séances
+title.sessions: Séances
+title.session: Séance
+title.cancel: Annuler la séance
+title.move: Déplacer la séance
+search.sessions: Rechercher par titre
+tab.details: Détails
+tab.history: Historique
+sec.when: Quand
+sec.what: Quoi
+nav.reports: "Comptes rendus"
+title.reports: "Comptes rendus de séance"
+title.report: "Partie du compte rendu"
+title.write: "Rédiger le compte rendu"
+title.score: "Évaluer un élève"
+title.send_back: "Renvoyer à l'auteur"
+title.reopen: "Rouvrir pour correction"
+tab.scores: "Évaluations"
+sec.report: "Compte rendu"
+sec.review: "Relecture"
+action.write: "Rédiger"
+action.hand_in: "Remettre"
+action.approve: "Valider"
+action.send_back: "Renvoyer"
+action.reopen: "Rouvrir"
+action.score: "Évaluer"
+confirm.hand_in: "Remettre cette partie ? Elle ne pourra plus être modifiée sauf si elle est renvoyée."
+confirm.approve: "Valider cette partie ?"

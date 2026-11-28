@@ -1,0 +1,32 @@
+# Oakridge Tutoring (fictional): learner back office as a dense table with KPI cards and a drawer for the
+# record and its form. Data from the kernel's generic records API.
+format: ui/1
+tenant: oakridge-tutoring
+name: Oakridge Tutoring
+locales: [en, fr]
+roles: [manager, coordinator, tutor]
+role_sets: [[manager], [coordinator], [tutor]]
+pack: tutoring
+link_hosts: []
+# Modules switched on (the kernel's `modules.enabled` value for the tenant): what an off module provides is pruned.
+modules: [scheduling, roster, reporting]
+clients: { min_version: { ios: 1.0.0, android: 1.0.0, web: 1.0.0 } }
+api: records
+queries:
+  q.learners.list:     { entity: learner, kind: list, fields: [id, first_name, last_name, level, mode, status, group_id, email, created_at] }
+  q.learner.one:       { entity: learner, kind: one, fields: [id, site_id, first_name, last_name, level, mode, status, group_id, email, birth_date, notes, created_at], params: { id: string } }
+  q.learners.kpis:     { entity: learner, kind: count, fields: [count, status__active, status__archived, mode__remote], args: { by: "status,mode" } }
+  q.cohorts.list:      { entity: cohort, kind: list, fields: [id, name], args: { limit: "100" } }
+  # The ref-picker of org units: searched under the caller\'s org reach (the server\'s org-unit view).
+  q.org_units.list:    { entity: org_unit, kind: list, fields: [id, name], args: { limit: "20" } }
+  # Planning (sessions): the list, one session, and its history (the kernel's trail of the record).
+  q.sessions.list:     { entity: occurrence, kind: list, fields: [id, title, starts_at, ends_at, status, delivery_mode, kind, site_id] }
+  q.session.one:       { entity: occurrence, kind: one, fields: [id, title, starts_at, ends_at, status, delivery_mode, kind, site_id, time_zone], params: { id: string } }
+  q.session.history:   { entity: occurrence, kind: history, fields: [id, at, action, by_me, cause, from_state, to_state, inputs], params: { id: string } }
+  # Reporting: a session's report sections (one per author), their score rows (one per pupil) and a section's trail.
+  q.report_sections.list: { entity: report_section, kind: list, fields: [id, occurrence_id, role, status, progress, due_at, submitted_at, validated_at, returned_reason] }
+  q.report_section.one:   { entity: report_section, kind: one, fields: [id, occurrence_id, role, status, summary, progress, homework, next_steps, due_at, submitted_at, validated_at, returned_reason, returned_at], params: { id: string } }
+  q.report_section.history: { entity: report_section, kind: history, fields: [id, at, action, by_me, cause, from_state, to_state, inputs], params: { id: string } }
+  q.report_scores.list:   { entity: report_score, kind: list, fields: [id, section_id, score, attitude, comment] }
+  q.report_score.one:     { entity: report_score, kind: one, fields: [id, section_id, score, attitude, comment], params: { id: string } }
+commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move, learner.create, learner.update, learner.archive, learner.reactivate, learner.assign_group]

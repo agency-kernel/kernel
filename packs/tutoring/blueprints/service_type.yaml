@@ -1,0 +1,51 @@
+# A kind of service the agency delivers (homework help, a mentoring meeting, a group class). Reference data the
+# agency edits. Its behaviour is named flags on the row (GD8), never a code list of type names: flows, KPIs and
+# rules read the flag, so a new type needs no code. Consumers arrive with the steps that read them
+# (docs/planning-module.md §5.1: report drafting step 13, reminders and KPIs step 2/flows, groups step 8, rooms
+# step 4); until then the flags are data only.
+format: blueprint/1
+entity: service_type
+table: service_types
+label: entity.service_type
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: name, type: text, label: field.service_type.name, rules: { min_len: 2, max_len: 80 } }
+  # Delivery mode this type is planned in (the `mode` targeting dimension takes its values from learner.mode).
+  - { name: delivery_mode, type: text, default: in_person, label: field.service_type.delivery_mode, rules: { options: [in_person, remote] } }
+  - { name: default_duration_minutes, type: int, nullable: true, label: field.service_type.default_duration }
+  # Behaviour flags (GD8).
+  - { name: needs_report, type: bool, default: true, label: field.service_type.needs_report }
+  - { name: counts_in_kpis, type: bool, default: true, label: field.service_type.counts_in_kpis }
+  - { name: sends_reminders, type: bool, default: true, label: field.service_type.sends_reminders }
+  - { name: allows_group, type: bool, default: false, label: field.service_type.allows_group }
+  - { name: needs_classroom, type: bool, default: false, label: field.service_type.needs_classroom }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: service_types_tenant_name, columns: [tenant_id, name] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.service_type.active }
+    - { id: archived, label: state.service_type.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.service_type.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.service_type.reactivate, from: [archived], to: active, by: [user] }
+create:
+  fields: [name, delivery_mode, default_duration_minutes, needs_report, counts_in_kpis, sends_reminders, allows_group, needs_classroom]
+update:
+  fields: [name, default_duration_minutes, needs_report, counts_in_kpis, sends_reminders, allows_group, needs_classroom]
+list:
+  search: [name]
+  filter: [delivery_mode, status, needs_report, allows_group]
+  sort: [name, delivery_mode]
+  default_sort: name
+access:
+  entity_type: ServiceType
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

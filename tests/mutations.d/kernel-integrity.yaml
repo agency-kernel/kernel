@@ -1,0 +1,116 @@
+# Mutation checks of area `kernel-integrity` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # ref-labels: org reach on references, create allow-list, counts under the related view, label cascade.
+  - id: label-cascade
+    rule: C91
+    file: crates/kernel/src/integrity.rs
+    search: "        self.cascade_labels(s, ctx, t, id, &rec, fields).await?;"
+    replace: "        let _ = fields;"
+    run: cargo test -p server --all-features --test records reference_labels_and_computed_columns
+    fails_with: "label copies follow the target"
+    needs: [db]
+
+  # Record rules and optimistic concurrency (planning steps 3b, 3c; lessons gc-*).
+  - id: record-rules-eval
+    rule: gc-1
+    file: crates/kernel/src/integrity.rs
+    search: "            failed.extend(own.iter().filter(|r| !env.holds(&r.require)));"
+    replace: "            failed.extend(own.iter().filter(|_| false));"
+    run: cargo test -p kernel --all-features --lib tests::integrity::record_rules_hold_for_every_writer
+    fails_with: 'right: "occurrence\.ends_before_start"'
+    needs: [db]
+
+  - id: record-rules-on-create
+    rule: gc-1
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        Ok((rec, id))"
+    replace: "        Ok((rec, id))"
+    run: cargo test -p kernel --all-features --lib tests::integrity::record_rules_hold_for_every_writer
+    fails_with: 'right: "occurrence\.ends_before_start"'
+    needs: [db]
+
+  - id: record-rules-on-apply
+    rule: gc-1
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&written))\n            .await?;\n"
+    replace: "        let _ = (cur, written);\n"
+    run: cargo test -p kernel --all-features --lib -- tests::integrity tests::automations::a_flow_write_is_held_to_the_record_rules
+    fails_with: 'right: "(occurrence\.ends_before_start|report\.occurrence_mismatch)"|a 409 rule is a conflict|the flow.s cancel was not held to the record rule'
+    needs: [db]
+
+  - id: version-stale-check
+    rule: gc-4
+    file: crates/kernel/src/integrity.rs
+    search: "    if current == expected {"
+    replace: "    if current == expected || current != expected {"
+    run: cargo test -p kernel --all-features --lib tests::integrity::stale_and_blind_writes_are_refused
+    fails_with: "a stale update was not refused"
+    needs: [db]
+
+  # Review round 1 of feat/guards-concurrency (F1-F3).
+  - id: record-rules-dependents
+    rule: gc-8
+    file: crates/kernel/src/integrity.rs
+    search: "        failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);"
+    replace: "        let _ = before;"
+    run: cargo test -p kernel --all-features --lib tests::integrity::cross_record_rules_read_the_related_record
+    fails_with: "the occurrence moved away from its report"
+    needs: [db]
+
+  - id: version-check-current
+    rule: gc-4
+    file: crates/kernel/src/integrity.rs
+    search: "        check_version(t, &cur, expected)?;\n        Ok(Current(cur))"
+    replace: "        let _ = expected;\n        Ok(Current(cur))"
+    run: cargo test -p kernel --all-features --lib tests::integrity::stale_and_blind_writes_are_refused
+    fails_with: "a stale update was not refused"
+    needs: [db]
+
+  # Branch feat/conflict-rules-every-writer (planning steps 4 and 5): every writer through the record paths, and
+  # every refusal of a write at once.
+  - id: write-path-rules-scan
+    rule: cw-1
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_record_rules(s, ctx, t, None, &rec, None).await?;\n        Ok((rec, id))"
+    replace: "        let _ = &rec;\n        Ok((rec, id))"
+    run: cargo test -p fitness --test write_paths cw1_every_blueprint_write_goes_through_the_record_paths
+    fails_with: "cw-1: a write that skips the record rules or the version: 1 finding"
+
+  # Planning pack (docs/planning-module.md step 1): the scope probes of crates/server/tests/planning.rs.
+  - id: rule-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/integrity.rs
+    search: "        .map(|r| Reason::new(&r.refused));"
+    replace: "        .map(|r| Reason::new(&r.refused))\n        .take(1);"
+    run: cargo test -p kernel --all-features --lib tests::refusals::every_guard_lock_and_rule_refusal_is_answered_at_once
+    fails_with: "an update answered fewer than its two rule refusals"
+    needs: [db]
+
+  - id: rule-refusals-invalid-first
+    rule: cw-2
+    file: crates/kernel/src/integrity.rs
+    search: "    let all = invalid\n        .iter()\n        .chain(conflict.iter())"
+    replace: "    let all = conflict\n        .iter()\n        .chain(invalid.iter())"
+    run: cargo test -p kernel --all-features --lib tests::refusals::every_guard_lock_and_rule_refusal_is_answered_at_once
+    fails_with: "an update answered fewer than its two rule refusals"
+    needs: [db]
+
+  # Review round 1 of feat/conflict-rules-every-writer (F2-F4).
+  - id: record-rules-dependents-old-key
+    rule: cw-4
+    file: crates/kernel/src/integrity.rs
+    search: "            if let Some(b) = before.and_then(|b| b.get(d.to))"
+    replace: "            if let Some(b) = None::<&Record>.and_then(|b| b.get(d.to))"
+    run: cargo test -p kernel --all-features --lib tests::integrity::a_dependent_is_found_by_the_old_key_too
+    fails_with: "the occurrence moved away from the report that reads it by the old key"
+    needs: [db]
+
+  - id: dependent-refusals-with-own
+    rule: cw-2
+    file: crates/kernel/src/integrity.rs
+    search: "        failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);"
+    replace: "        if failed.is_empty() {\n            failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);\n        }"
+    run: cargo test -p kernel --all-features --lib tests::refusals::subjects_batches_and_dependents_answer_every_refusal
+    fails_with: "fewer than its own and its dependent's rule refusals"
+    needs: [db]

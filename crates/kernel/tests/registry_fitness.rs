@@ -1,0 +1,185 @@
+//! Fitness checks for the config registry and the reason codes (ADR 014, 024), over every crate's sources:
+//! - every `ConfigKey("...")` is declared, and every declared key is read by each crate listed as its consumer
+//!   (literally, or through a blueprint timer's `offset_key` or a matcher rule's `weight_key` that the consumer
+//!   interprets);
+//! - every reason code built in code is declared, every declared code is used, and every code has a label.
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn crates_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            rs_files(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// Source text of one crate's `src`, test modules included (they run the same code paths), without comment lines.
+fn crate_src(name: &str) -> String {
+    let mut v = vec![];
+    rs_files(&crates_dir().join(name).join("src"), &mut v);
+    v.iter()
+        .flat_map(|f| {
+            fs::read_to_string(f)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn all_crates() -> Vec<String> {
+    fs::read_dir(crates_dir())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().join("Cargo.toml").exists())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect()
+}
+
+/// String literals that follow one of `calls`, allowing whitespace and newlines (rustfmt wraps long calls).
+fn literal_args(text: &str, calls: &[&str]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for c in calls {
+        let mut rest = text;
+        while let Some(i) = rest.find(c) {
+            let after = rest[i + c.len()..].trim_start();
+            if let Some(body) = after.strip_prefix('"')
+                && let Some(end) = body.find('"')
+            {
+                out.insert(body[..end].to_string());
+            }
+            rest = &rest[i + c.len()..];
+        }
+    }
+    out
+}
+
+#[test]
+fn config_keys_are_declared_and_consumed() {
+    let m = manifest::tutoring();
+    for c in all_crates() {
+        if c == "manifest" {
+            continue; // its tests use undeclared keys on purpose
+        }
+        for k in literal_args(&crate_src(&c), &["ConfigKey("]) {
+            assert!(m.key(&k).is_some(), "{c} reads undeclared config key {k}");
+        }
+    }
+    let offset_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| {
+            b.timers
+                .iter()
+                .filter_map(|t| t.offset_key.as_deref())
+                .chain(b.instants.iter().map(|i| i.offset_key.as_str()))
+        })
+        .collect();
+    let weight_keys: BTreeSet<&str> = m
+        .matching
+        .matchers
+        .iter()
+        .flat_map(|mt| mt.scoring.iter().map(|s| s.weight_key.as_str()))
+        .collect();
+    for k in &m.registry {
+        for consumer in &k.consumers {
+            let src = crate_src(consumer);
+            assert!(
+                !src.is_empty(),
+                "{}: consumer {consumer} is not a crate",
+                k.key
+            );
+            let literal = src.contains(&format!("ConfigKey(\"{}\")", k.key));
+            // Named by a blueprint timer or instant, read by the consumer through `offset_key`.
+            let via_timer = offset_keys.contains(k.key.as_str()) && src.contains("offset_key");
+            let via_weight = weight_keys.contains(k.key.as_str()) && src.contains("weight_key");
+            assert!(
+                literal || via_timer || via_weight,
+                "{} is declared with consumer {consumer}, which never reads it",
+                k.key
+            );
+        }
+    }
+}
+
+#[test]
+fn reason_codes_are_declared_used_and_labelled() {
+    let m = manifest::tutoring();
+    let calls = [
+        "Reason::new(",
+        "PortError::refused(",
+        "PortError::invalid(",
+        "refused(",
+        "invalid(",
+    ];
+    let mut used = BTreeSet::new();
+    let mut all_src = String::new();
+    for c in all_crates() {
+        if c == "manifest" {
+            continue;
+        }
+        let src = crate_src(&c);
+        used.extend(literal_args(&src, &calls));
+        all_src.push_str(&src);
+    }
+    // Constants for the commonest codes (kernel-api).
+    used.extend(
+        literal_args(&crate_src("kernel-api"), &[": &str = "])
+            .into_iter()
+            .filter(|s| s.contains('.')),
+    );
+    for code in &used {
+        assert!(
+            m.reason(code).is_some(),
+            "reason code {code} is used but not declared in reasons.yaml"
+        );
+    }
+    // Codes a blueprint gives its commands (`refused`), its guards, its record rules and its locks are returned by the kernel for
+    // them; a lock without its own code returns the default lock code.
+    let mut from_blueprints: BTreeSet<&str> = BTreeSet::new();
+    for b in &m.blueprints {
+        for c in b.commands.values() {
+            from_blueprints.extend(c.refused.as_deref());
+            from_blueprints.extend(c.guards.iter().map(|g| g.refused.as_str()));
+        }
+        for l in &b.locks {
+            from_blueprints.insert(l.refused.as_deref().unwrap_or(manifest::LOCKED));
+        }
+        from_blueprints.extend(b.rules.iter().map(|r| r.refused.as_str()));
+        from_blueprints.extend(b.conflicts.iter().map(|c| c.refused.as_str()));
+    }
+    for r in &m.reasons {
+        assert!(
+            all_src.contains(&format!("\"{}\"", r.code))
+                || from_blueprints.contains(r.code.as_str()),
+            "reason {} is declared but no code returns it",
+            r.code
+        );
+        assert!(
+            m.labels.contains_key(&r.label()),
+            "reason {} has no label",
+            r.code
+        );
+    }
+    assert!(
+        used.len() >= 40,
+        "the scan found too few codes: {}",
+        used.len()
+    );
+}

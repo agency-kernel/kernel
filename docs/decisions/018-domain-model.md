@@ -1,0 +1,58 @@
+# 018. Universal service-agency domain model
+
+- **Status:** accepted
+- **Date:** 2026-11-26
+
+## Context
+
+The core must serve tutoring, home care, training and other agencies without hard-coding one of them.
+
+## Decision
+
+Adopt the model in `docs/domain-model.md`: Account separate from Party; payer, beneficiary and requester as separate agreement roles; effective-dated rates, roles and relationships; ledgers for credits and balances; frozen copies on invoices and signed records; optional Engagement; one Charge per participant; Payout as a module off by default; Evidence and Claims as capability ports.
+
+**Added 26 Nov 2026:** Period and Campaign (ADR 021), derived status, Proposal (ADR 022), actor and subject,
+profile session and guest principals, occurrence parent/child with cascade rules, anonymous participation, capacity
+per household or agreement, regeneration key, inbox item. See `docs/domain-model.md` §8.
+
+**Added 26 Nov 2026 (configuration audit):**
+- **Transitions declare their cause:** each transition lists what may trigger it (user command, timer, webhook
+  event, flow, reconciliation). Timers and webhooks act as **system principals** with their own Cedar policies; the
+  trail stores the cause.
+- **Lifecycle variants:** one entity may have several lifecycles chosen by a CEL expression over fields fixed at
+  creation (type, format, delivery mode), with shared state ids so lists and metrics span variants.
+- **Synthetic flag** on Party and Account (ADR 023).
+
+## Alternatives considered
+
+- Model the first industry directly: fastest start, rewrite at the second industry.
+
+## Consequences
+
+- More concepts to learn; industry packs relabel them for users.
+
+## How it is enforced or revisited
+
+Each new pack maps onto the model in a table before it is built; anything that does not map is a model change reviewed here.
+
+**Added 27 Nov 2026 (planning step 9, branch lifecycle-variants, lessons lv-1 to lv-4):** variants are chosen
+through the closed `applies_when` vocabulary (ADR 011), not by a free CEL expression, so they follow the same
+precedence and the same load checks as targeted config.
+- A blueprint declares `variants: { by: { <dimension>: <field> }, list: [...] }`. The `by` fields are non-null text
+  fields with options, each option a value of its dimension in `targets.yaml`; a new kernel dimension `kind` (the
+  type of a record) joins `mode` and the others. Audience and platform describe a request, never a record, and are
+  refused in `by`.
+- Each entry has an `applies_when` over the `by` dimensions; the most specific match wins. At load, every
+  combination of the fields' options finds exactly one entry (no gap, no tie).
+- States and commands are the blueprint's (one state list, so lists and metrics span variants); base transitions
+  and read-only states hold in every variant; an entry adds its own transitions and read-only states, may change
+  the initial state, and may declare its own `derived` status. Every state is reachable in some variant, and no
+  entry declares a transition out of a state it never reaches.
+- The `by` fields are fixed at creation: an update or a command naming one is refused (`field.immutable`). A
+  record's variant is chosen from them (or their defaults) on every write; a value no variant fits is 422
+  `lifecycle.no_variant`.
+- Derived instants (`instants`: a timestamp field plus or minus a declared int config key) are read by derived
+  rules and listed in `derived.at`; derived rules also read `related` (the blueprint's relations).
+- Not yet: per-variant command lists (no pack needs one; a mode difference in a command is a guard over the fixed
+  field), a dead-end check per variant (GD6), variants in `/v1/meta` for the renderer.
+

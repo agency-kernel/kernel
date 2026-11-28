@@ -1,0 +1,3 @@
+self-hosted-runner:
+  # The self-hosted runner label (docs/runner.md "CI jobs on the runner").
+  labels: [ap]

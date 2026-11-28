@@ -1,0 +1,26 @@
+{
+  "name": "ap-s3-offline",
+  "private": true,
+  "type": "module",
+  "description": "Spike S3: PowerSync offline sync. Tools, stub API and Node tests (TypeScript run by Node >= 24 type stripping).",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "gen": "node tools/gen-sync-config.ts",
+    "check": "node tools/check-sync-config.ts",
+    "test:unit": "node --test test/check.test.ts test/api-unit.test.ts",
+    "test:stack": "node --test --test-concurrency=1 test/isolation.test.ts test/forged.test.ts test/revocation.test.ts test/offline-writes.test.ts test/conflicts.test.ts test/write-authz.test.ts test/idempotency.test.ts test/slot.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@powersync/node": "1.3.1",
+    "better-sqlite3": "13.2.0",
+    "pg": "8.23.1",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "typescript": "6.0.3"
+  }
+}

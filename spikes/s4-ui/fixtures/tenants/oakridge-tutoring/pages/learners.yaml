@@ -1,0 +1,115 @@
+# KPI row, then the list; the record (id) and the form (edit / new) open in drawers over the list.
+format: ui/1
+id: page.learners
+route: /learners
+title: { t: title.learners }
+# One request for the three KPI cards (grouped counts).
+data:
+  kpis: { query: q.learners.kpis }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: grid
+      id: kpis
+      children:
+        - { type: block, id: kpi_active, block: tile@1, span: { compact: 12, medium: 4 }, props: { source: kpis, label: { t: kpi.active }, value: status__active } }
+        - { type: block, id: kpi_remote, block: tile@1, span: { compact: 12, medium: 4 }, props: { source: kpis, label: { t: kpi.remote }, value: mode__remote } }
+        - { type: block, id: kpi_archived, block: tile@1, span: { compact: 12, medium: 4 }, props: { source: kpis, label: { t: kpi.archived }, value: status__archived } }
+    # Typed filters (AND of fields, OR alternatives) and saved views over the list: config only.
+    - type: block
+      id: views
+      block: saved-views@1
+      props: { targets: [list] }
+    - type: block
+      id: filters
+      block: filter-bar@1
+      props:
+        targets: [list]
+        groups: true
+        fields:
+          - { field: level, ops: [in, not_in] }
+          - status
+          - mode
+          - { field: group_id, query: q.cohorts.list, value: id, option_label: name }
+          - { field: last_name, ops: [contains] }
+    - type: block
+      id: list
+      block: table@2
+      props:
+        query: q.learners.list
+        title: { t: title.learners }
+        density: compact
+        page_size: 10
+        search: { label: { t: search.learners } }
+        export: { fields: [last_name, first_name, level, mode, status, email] }
+        create: { route: page.learners, args: { new: '"1"' }, command: learner.create, label: { t: action.new } }
+        columns:
+          - { field: last_name, sort: true }
+          - { field: first_name, sort: true }
+          - { field: level, sort: true }
+          - { field: mode, at: { compact: { hidden: true } } }
+          - { field: status }
+          - { field: created_at, format: date, sort: true, at: { compact: { hidden: true } } }
+        row_action: { route: page.learners, args: { id: row.id } }
+        row_actions:
+          - { command: learner.archive, args: { id: row.id }, label: { t: action.archive }, confirm: { t: confirm.archive, danger: true } }
+          - { command: learner.reactivate, args: { id: row.id }, label: { t: action.reactivate } }
+          - { command: learner.assign_group, args: { id: row.id }, label: { t: action.assign }, input: { field: group_id, query: q.cohorts.list, value: id, label: name, prompt: { t: prompt.group } } }
+        collapse: cards
+    - type: region
+      id: record
+      label: { t: title.learner }
+      drawer: { open_on: id, close: { route: page.learners } }
+      children:
+        - type: block
+          id: detail
+          block: detail@1
+          props:
+            query: q.learner.one
+            args: { id: params.id }
+            title: last_name
+            sections:
+              - { label: { t: sec.identity }, fields: [first_name, last_name, birth_date, email] }
+              - { label: { t: sec.schooling }, fields: [level, mode, status, created_at] }
+              - { label: { t: sec.notes }, fields: [notes] }
+          actions:
+            - { route: page.learners, args: { edit: params.id }, label: { t: action.edit } }
+    - type: region
+      id: editor
+      label: { t: title.edit }
+      drawer: { open_on: edit, close: { route: page.learners } }
+      children:
+        - type: block
+          id: edit_form
+          block: form@2
+          props:
+            entity: learner
+            mode: edit
+            title: { t: title.edit }
+            command: learner.update
+            args: { id: params.edit }
+            record: { query: q.learner.one, args: { id: params.edit } }
+            on_success: { route: page.learners, args: { id: params.edit } }
+            layout:
+              - { group: { t: sec.identity }, columns: { compact: 1, medium: 2 }, fields: [first_name, last_name, birth_date, email] }
+              - { group: { t: sec.schooling }, columns: { compact: 1, medium: 2 }, fields: [level, mode] }
+              - { group: { t: sec.notes }, fields: [{ field: notes, widget: textarea }] }
+    - type: region
+      id: creator
+      label: { t: title.new }
+      drawer: { open_on: new, close: { route: page.learners } }
+      children:
+        - type: block
+          id: new_form
+          block: form@2
+          props:
+            entity: learner
+            mode: create
+            title: { t: title.new }
+            command: learner.create
+            on_success: { route: page.learners, args: { id: record.id } }
+            layout:
+              - { group: { t: sec.identity }, columns: { compact: 1, medium: 2 }, fields: [first_name, last_name, birth_date, email] }
+              - { group: { t: sec.schooling }, columns: { compact: 1, medium: 2 }, fields: [{ field: site_id, picker: { query: q.org_units.list } }, level, mode] }
+              - { group: { t: sec.notes }, fields: [{ field: notes, widget: textarea }] }

@@ -1,0 +1,41 @@
+name: leaks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # the merge queue tests its merge commit with this workflow (tools/merge-queue/README.md)
+    inputs:
+      base: { type: string, default: "" }
+      head: { type: string, default: "" }
+      branch: { type: string, default: "" }
+      merge_sha: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Main pushes share one group, never cancelled: only the newest
+# pending one waits. The merge queue's runs: one group per merge commit, never cancelled or replaced
+# (tools/ci/selftest.py "concurrency").
+concurrency:
+  group: leaks-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
+
+jobs:
+  check:
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - name: self-test (the check fails on planted text)
+        run: python3 tools/leak-check/check.py --selftest
+      - name: scan every tracked file
+        run: python3 tools/leak-check/check.py --tree

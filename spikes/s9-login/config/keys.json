@@ -1,0 +1,97 @@
+{
+  "$comment": "Declared config keys of the login UI (ADR 024): key, default, scope, and for every number its min and max. Values are clamped to the bounds; a tenant value can only lower the platform's (min(platform, tenant)). Fitness tests check every key is declared, read, bounded, and that no tenant value exceeds the platform's.",
+  "login.flow.max_seconds": {
+    "default": 600,
+    "scope": "platform",
+    "min": 60,
+    "max": 1800
+  },
+  "login.rate.account.max_attempts": {
+    "default": 6,
+    "scope": "platform",
+    "min": 1,
+    "max": 1000
+  },
+  "login.rate.account.window_seconds": {
+    "default": 300,
+    "scope": "platform",
+    "min": 10,
+    "max": 86400
+  },
+  "login.rate.tenant.max_attempts": {
+    "default": 300,
+    "scope": "tenant",
+    "min": 1,
+    "max": 10000
+  },
+  "login.rate.tenant.window_seconds": {
+    "default": 60,
+    "scope": "tenant",
+    "min": 10,
+    "max": 3600
+  },
+  "login.reset.response_floor_ms": {
+    "default": 250,
+    "scope": "platform",
+    "min": 0,
+    "max": 2000
+  },
+  "login.passkey.response_floor_ms": {
+    "default": 150,
+    "scope": "platform",
+    "min": 0,
+    "max": 2000
+  },
+  "identity.lockout.max_password_attempts": {
+    "default": 3,
+    "scope": "platform",
+    "min": 1,
+    "max": 20
+  },
+  "identity.lockout.max_otp_attempts": {
+    "default": 5,
+    "scope": "platform",
+    "min": 1,
+    "max": 20
+  },
+  "identity.reset.code_expiry_seconds": {
+    "default": 900,
+    "scope": "platform",
+    "min": 1,
+    "max": 3600
+  },
+  "login.mimic.password_initial_ms": {
+    "default": 900,
+    "scope": "platform",
+    "min": 0,
+    "max": 5000
+  },
+  "login.mimic.reset_initial_ms": {
+    "default": 25,
+    "scope": "platform",
+    "min": 0,
+    "max": 1000
+  },
+  "login.rate.ip.max_attempts": {
+    "default": 600,
+    "scope": "platform",
+    "min": 1,
+    "max": 100000
+  },
+  "login.rate.ip.window_seconds": {
+    "default": 60,
+    "scope": "platform",
+    "min": 10,
+    "max": 3600
+  },
+  "login.rate.tenant.delay_ms": {
+    "default": 1500,
+    "scope": "tenant",
+    "min": 100,
+    "max": 10000
+  },
+  "login.client_ip.trusted_proxies": {
+    "default": [],
+    "scope": "platform"
+  }
+}

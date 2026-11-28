@@ -1,0 +1,24 @@
+// Spike S2 schema: the core's Occurrence with the attributes access rules use.
+entity Tenant;
+entity OrgUnit in [OrgUnit];
+entity Role;
+entity User in [Role] {
+  tenant: Tenant,
+  scope: Set<OrgUnit>,     // org units a coordinator manages
+  children: Set<User>,     // parties this user has legal authority for
+};
+entity Occurrence {
+  tenant: Tenant,
+  site: OrgUnit,
+  provider: User,
+  beneficiary: User,
+  substitute?: User,
+  status: String,
+  starts_at: Long,
+  ends_at: Long,
+};
+action "view" appliesTo {
+  principal: [User],
+  resource: [Occurrence],
+  context: { now: Long },
+};

@@ -1,0 +1,648 @@
+//! Generic records edge for blueprints with `generic_api: true`: list (search, filters, sort, offset paging,
+//! total, per-row action flags), count, CSV export, detail, create, update, commands, and the entity's metadata
+//! (fields, rules, options, list contract, commands, labels) that clients use to lay out forms. Every write takes
+//! `?dry_run=true` for a preview (live form validation).
+//! No entity, field or role name appears here: everything comes from the manifest and the catalog.
+use std::collections::BTreeMap;
+
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use kernel::{Browse, record_json};
+use kernel_api::{
+    ConfigKey, Dir, PortError, Reason, Record, RecordId, Records, Uuid, Value, Write, settings,
+};
+use manifest::Blueprint;
+use serde_json::{Value as J, json};
+
+use crate::{Problem, Shared, ctx};
+
+type Res = Result<Json<J>, Problem>;
+
+/// The tenant's largest page (config); the kernel's declared list limits (H11) bound it again.
+const PAGE_SIZE_MAX: ConfigKey = ConfigKey("api.page_size_max");
+/// Set on an export cut at the declared cap (`records.export_max_rows`): the value is the number of matching rows.
+pub const EXPORT_TRUNCATED: &str = "x-export-truncated";
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/v1/meta/{entity}", get(meta))
+        .route("/v1/records/{entity}", get(list).post(create))
+        .route("/v1/records/{entity}/count", get(count))
+        .route("/v1/records/{entity}/export.csv", get(export))
+        .route("/v1/records/{entity}/{id}", get(detail).patch(update))
+        .route("/v1/records/{entity}/{id}/{command}", post(command))
+        .route("/v1/views/{entity}", get(views).post(save_view))
+        .route(
+            "/v1/views/{entity}/{id}",
+            axum::routing::patch(change_view).delete(delete_view),
+        )
+}
+
+/// The blueprint, if the generic edge serves it (unknown and not-served answer the same).
+pub(crate) fn bp(s: &Shared, entity: &str) -> Result<&'static Blueprint, Problem> {
+    s.manifest
+        .blueprint(entity)
+        .filter(|b| b.generic_api)
+        .ok_or_else(|| {
+            Problem(PortError::Invalid(
+                Reason::new("entity.unknown").with("entity", entity),
+            ))
+        })
+}
+
+/// A create or update its blueprint leaves to a module (`module_only`): the module's route writes it with its own
+/// checks, never this edge.
+fn module_only(b: &Blueprint, decl: Option<&manifest::UpdateDecl>) -> Result<(), Problem> {
+    if decl.is_some_and(|d| d.module_only) {
+        return Err(Problem(PortError::Invalid(
+            Reason::new("record.module_only").with("entity", b.entity.as_str()),
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn bad_id(s: &str) -> Result<RecordId, Problem> {
+    Uuid::parse_str(s).map(RecordId).map_err(|_| {
+        Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", "id"),
+        ))
+    })
+}
+
+/// `/count?by=a,b`: the fields to group the count by.
+const COUNT_BY: &str = "by";
+/// `/export.csv?fields=a,b`: the columns of the export.
+const EXPORT_FIELDS: &str = "fields";
+/// The query parameters every list route reads (besides `f.<field>`).
+const BROWSE_PARAMS: [&str; 5] = ["q", "filter", "sort", "offset", "limit"];
+
+/// `q`, `f.<field>`, `filter` (typed filter JSON, docs/filters.md), `sort` (`field` or `-field`), `offset`, `limit`
+/// → a browse request. The client's `limit` (default: the kernel's declared default) is clamped to `1..=max`.
+/// Any other parameter, except the route's own `extra` ones, is refused (`field.unknown`), and a `limit` or `offset`
+/// that is not a number is `field.wrong_type`: a mistyped filter (`report_id=` for `f.report_id=`) would otherwise
+/// be dropped and answer with every row the caller sees (GK5).
+fn browse_of(
+    s: &Shared,
+    b: &Blueprint,
+    p: &BTreeMap<String, String>,
+    max: u32,
+    extra: &[&str],
+) -> Result<Browse, Problem> {
+    if let Some(k) = p.keys().find(|k| {
+        !k.starts_with("f.") && !BROWSE_PARAMS.contains(&k.as_str()) && !extra.contains(&k.as_str())
+    }) {
+        return Err(Problem(PortError::Invalid(
+            Reason::new("field.unknown").with("field", k.as_str()),
+        )));
+    }
+    let mut out = Browse {
+        search: p.get("q").cloned(),
+        ..Browse::default()
+    };
+    for (k, v) in p {
+        if let Some(f) = k.strip_prefix("f.")
+            && !v.is_empty()
+        {
+            out.filters.push((
+                f.to_string(),
+                s.kernel.value_of(&b.table, f, &J::String(v.clone()))?,
+            ));
+        }
+    }
+    if let Some(f) = p.get("filter").filter(|f| !f.is_empty()) {
+        let j: J = serde_json::from_str(f).map_err(|_| {
+            Problem(PortError::Invalid(
+                Reason::new("filter.malformed").with("at", "filter"),
+            ))
+        })?;
+        out.filter = Some(kernel::filter::parse(&j).map_err(PortError::from)?);
+    }
+    if let Some(x) = p.get("sort").filter(|x| !x.is_empty()) {
+        out.sort = Some(match x.strip_prefix('-') {
+            Some(f) => (f.to_string(), Dir::Desc),
+            None => (x.clone(), Dir::Asc),
+        });
+    }
+    let num = |k: &str| -> Result<Option<u32>, Problem> {
+        p.get(k)
+            .map(|v| {
+                v.parse::<u32>().map_err(|_| {
+                    Problem(PortError::Invalid(
+                        Reason::new("field.wrong_type").with("field", k),
+                    ))
+                })
+            })
+            .transpose()
+    };
+    out.offset = num("offset")?.unwrap_or(0);
+    let (default, kernel_max) = s.kernel.list_limits();
+    let max = max.clamp(1, kernel_max.max(1));
+    out.limit = Some(num("limit")?.unwrap_or(default).clamp(1, max));
+    Ok(out)
+}
+
+async fn list(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let max = settings::int(s.kernel.as_ref(), &c, PAGE_SIZE_MAX).await?;
+    let max = u32::try_from(max).unwrap_or(u32::MAX);
+    let page = s
+        .kernel
+        .browse(&c, &b.table, browse_of(&s, b, &p, max, &[])?)
+        .await?;
+    let items: Vec<J> = page
+        .rows
+        .iter()
+        .zip(&page.permits)
+        .map(|(r, can)| {
+            let mut j = record_json(r);
+            j["_can"] = json!(can);
+            j
+        })
+        .collect();
+    Ok(Json(
+        json!({ "items": items, "total": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } }),
+    ))
+}
+
+async fn count(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let mut q = browse_of(&s, b, &p, u32::MAX, &[COUNT_BY])?;
+    q.count_only = true;
+    // `by=a,b`: grouped counts in the same request (several KPI cards, one query).
+    q.group_by = p
+        .get(COUNT_BY)
+        .map(|v| {
+            v.split(',')
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let page = s.kernel.browse(&c, &b.table, q).await?;
+    Ok(Json(json!({ "total": page.total, "by": page.groups })))
+}
+
+/// One CSV cell, always quoted. A cell a spreadsheet would read as a formula (`= + - @`, or a leading tab or
+/// carriage return that some spreadsheets strip before parsing) gets a leading apostrophe (CSV injection).
+fn csv_cell(v: &J) -> String {
+    let t = match v {
+        J::Null => String::new(),
+        J::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let t = if t.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{t}")
+    } else {
+        t
+    };
+    format!("\"{}\"", t.replace('"', "\"\""))
+}
+
+/// The current search and filters as CSV, read in one transaction (rows and total from one snapshot), at most
+/// the declared `records.export_max_rows` rows (H11); a longer result is cut and says so in `x-export-truncated`.
+/// Columns: `fields` (comma list, default all), headed by the field labels; option values written as labels.
+async fn export(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Result<Response, Problem> {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let fields: Vec<&manifest::Field> = match p.get(EXPORT_FIELDS).filter(|f| !f.is_empty()) {
+        Some(list) => list
+            .split(',')
+            .map(|f| {
+                b.field(f).ok_or_else(|| {
+                    Problem(PortError::Invalid(
+                        Reason::new("field.unknown").with("field", f),
+                    ))
+                })
+            })
+            .collect::<Result<_, _>>()?,
+        None => b.fields.iter().collect(),
+    };
+    let label = |k: &str| {
+        s.manifest
+            .labels
+            .get(k)
+            .cloned()
+            .unwrap_or_else(|| k.to_string())
+    };
+    let mut out = fields
+        .iter()
+        .map(|f| csv_cell(&J::String(label(&f.label))))
+        .collect::<Vec<_>>()
+        .join(",");
+    out.push_str("\r\n");
+    let mut q = browse_of(&s, b, &p, u32::MAX, &[EXPORT_FIELDS])?;
+    (q.offset, q.export) = (0, true);
+    let page = s.kernel.browse(&c, &b.table, q).await?;
+    for r in &page.rows {
+        let j = record_json(r);
+        let cells: Vec<String> = fields
+            .iter()
+            .map(|f| {
+                let v = &j[&f.name];
+                match v.as_str() {
+                    Some(x) if f.rules.options.iter().any(|o| o == x) => csv_cell(&J::String(
+                        label(&format!("option.{}.{}.{x}", b.entity, f.name)),
+                    )),
+                    _ => csv_cell(v),
+                }
+            })
+            .collect();
+        out.push_str(&cells.join(","));
+        out.push_str("\r\n");
+    }
+    let mut headers = HeaderMap::new();
+    if page.total > page.rows.len() as i64 {
+        headers.insert(EXPORT_TRUNCATED, page.total.into());
+    }
+    Ok((
+        headers,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}.csv\"", b.table),
+            ),
+        ],
+        out,
+    )
+        .into_response())
+}
+
+async fn detail(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path((e, i)): Path<(String, String)>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let r = s.kernel.get(&c, &b.table, bad_id(&i)?).await?;
+    // Same action flags as a list row, so a detail screen gates its form and buttons on the server's answer.
+    let can = s.kernel.record_permits(&c, &b.table, &r).await?;
+    let mut j = record_json(&r);
+    j["_can"] = json!(can);
+    Ok(Json(j))
+}
+
+fn body_record(s: &Shared, b: &Blueprint, body: &J) -> Result<Record, Problem> {
+    let obj = body.as_object().ok_or_else(|| {
+        Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", "body"),
+        ))
+    })?;
+    let mut r = Record::new();
+    for (k, v) in obj {
+        let v = s.kernel.value_of(&b.table, k, v)?;
+        // An empty optional text from a form means "no value".
+        let v = match v {
+            Value::Text(t) if t.is_empty() && b.field(k).is_some_and(|f| f.nullable) => Value::Null,
+            other => other,
+        };
+        r.insert(k.clone(), v);
+    }
+    Ok(r)
+}
+
+/// `?dry_run=true` on a write (create, update, command): a preview. The write runs as the kernel's unit of work
+/// with every check on the real rows (field rules, guards, locks, lifecycle, access, RLS) and is rolled back
+/// (`Records::dry_run`, lesson C11), so the answer is the record the write would return, or exactly the refusal
+/// the real write would give (same status, code and params). Live form validation calls it as the user types.
+pub(crate) fn dry_run_of(p: &BTreeMap<String, String>) -> Result<bool, Problem> {
+    match p.get(DRY_RUN).map(String::as_str) {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", DRY_RUN),
+        ))),
+    }
+}
+/// Query parameter that turns a write into its preview.
+pub(crate) const DRY_RUN: &str = "dry_run";
+
+/// The preview answer: the would-be record, marked as not written.
+async fn preview(s: &Shared, c: &kernel_api::RequestCtx, w: Write) -> Res {
+    let out = s.kernel.dry_run(c, vec![w]).await?;
+    let rec = out.first().map(record_json).unwrap_or_else(|| json!({}));
+    Ok(Json(json!({ "dry_run": true, "record": rec })))
+}
+
+async fn create(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(body): Json<J>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    module_only(b, b.create.as_ref())?;
+    let fields = body_record(&s, b, &body)?;
+    // The client's create, write and preview alike: the kernel refuses a client-chosen id on every entity.
+    let dry = dry_run_of(&p)?;
+    let r = s.kernel.client_create(&c, &b.table, fields, dry).await?;
+    if dry {
+        return Ok((
+            StatusCode::OK,
+            Json(json!({ "dry_run": true, "record": record_json(&r) })),
+        ));
+    }
+    Ok((StatusCode::CREATED, Json(record_json(&r))))
+}
+
+async fn update(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path((e, i)): Path<(String, String)>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(body): Json<J>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    module_only(b, b.update.as_ref())?;
+    let (id, fields) = (bad_id(&i)?, body_record(&s, b, &body)?);
+    if dry_run_of(&p)? {
+        let w = Write::Update {
+            entity: b.table.clone(),
+            id,
+            fields,
+        };
+        return preview(&s, &c, w).await;
+    }
+    let r = s.kernel.update(&c, &b.table, id, fields).await?;
+    Ok(Json(record_json(&r)))
+}
+
+/// Body key of a command's declared inputs on the generic records edge.
+const INPUTS: &str = "inputs";
+
+async fn command(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path((e, i, cmd)): Path<(String, String, String)>,
+    Query(p): Query<BTreeMap<String, String>>,
+    body: Option<Json<J>>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    s.edge_command(&b.entity, &cmd)?;
+    // The body is the fields the command sets, plus its declared `inputs` (a reason, a detail) under that key.
+    let (inputs, fields) = match body {
+        Some(Json(J::Object(mut j))) => {
+            let inputs = match j.remove(INPUTS) {
+                None | Some(J::Null) => Record::new(),
+                Some(J::Object(m)) => m.into_iter().map(|(k, v)| (k, Value::Json(v))).collect(),
+                Some(_) => {
+                    return Err(PortError::Invalid(
+                        Reason::new("field.wrong_type").with("field", INPUTS),
+                    )
+                    .into());
+                }
+            };
+            (inputs, body_record(&s, b, &J::Object(j))?)
+        }
+        Some(Json(j)) if !j.is_null() => (Record::new(), body_record(&s, b, &j)?),
+        _ => (Record::new(), Record::new()),
+    };
+    let id = bad_id(&i)?;
+    if dry_run_of(&p)? {
+        let w = Write::Command {
+            entity: b.table.clone(),
+            id,
+            command: cmd,
+            inputs,
+            fields,
+        };
+        return preview(&s, &c, w).await;
+    }
+    if let Some(key) = replay_key(&h)? {
+        let once = s
+            .kernel
+            .command_once(&c, &key, &b.table, id, &cmd, inputs, fields)
+            .await?;
+        return Ok(Json(once.record));
+    }
+    let r = s
+        .kernel
+        .command(&c, &b.table, id, &cmd, inputs, fields)
+        .await?;
+    Ok(Json(record_json(&r)))
+}
+
+/// Header of a command's replay key (planning T6). Absent: the command runs every time.
+pub(crate) const REPLAY_KEY: &str = "idempotency-key";
+
+/// The replay key a command carries, if any. The kernel checks its length and characters; a header that is not
+/// text reaches it with its bytes replaced, so it is refused there with the declared bound.
+pub(crate) fn replay_key(h: &HeaderMap) -> Result<Option<String>, Problem> {
+    Ok(h.get(REPLAY_KEY)
+        .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned()))
+}
+
+/// Field types, rules, options and labels, the list contract and the commands: what a client needs to lay out a
+/// form. Clients validate by previewing the write (`?dry_run=true`), never by re-implementing these rules.
+async fn meta(State(s): State<Shared>, h: HeaderMap, Path(e): Path<String>) -> Res {
+    ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let label = |k: &str| {
+        s.manifest
+            .labels
+            .get(k)
+            .cloned()
+            .unwrap_or_else(|| k.to_string())
+    };
+    let fields: Vec<J> = b
+        .fields
+        .iter()
+        .map(|f| {
+            json!({
+                "name": f.name, "type": format!("{:?}", f.ty).to_lowercase(), "nullable": f.nullable,
+                "required": !f.nullable && f.default.is_none() && f.name != "id"
+                    && b.lifecycle.as_ref().is_none_or(|l| l.field != f.name),
+                "label": label(&f.label), "rules": f.rules,
+                // The kernel's own pattern for a named format, so clients pre-check with the same rule.
+                "format_pattern": f.rules.format.as_deref().and_then(manifest::format_pattern),
+                "options": f.rules.options.iter().map(|o| json!({ "value": o,
+                    "label": label(&format!("option.{}.{}.{o}", b.entity, f.name)) })).collect::<Vec<_>>(),
+                // A reference: its target entity and the read-model column holding the target's label.
+                "ref": f.ref_to,
+                "label_column": b.read_model.labels.iter().find(|l| l.of == f.name).map(|l| l.name.clone()),
+            })
+        })
+        .collect();
+    let states: Vec<J> = b
+        .lifecycle
+        .iter()
+        .flat_map(|l| {
+            l.states
+                .iter()
+                .map(|st| json!({ "value": st.id, "label": label(&st.label) }))
+        })
+        .collect();
+    let commands: BTreeMap<&str, J> = b
+        .commands
+        .iter()
+        .map(|(n, c)| {
+            (
+                n.as_str(),
+                json!({
+                    "label": label(&c.label), "from": c.from, "fields": c.fields,
+                    "inputs": c.inputs.iter().map(|i| json!({
+                        "name": i.name, "type": format!("{:?}", i.ty).to_lowercase(), "label": label(&i.label), "required": i.required,
+                        "required_when": i.required_when, "min": i.min, "max": i.max,
+                        "options": i.options.iter().map(|o| json!({ "value": o, "label": label(&format!("{}.{o}", i.label)) })).collect::<Vec<_>>(),
+                        "format": i.format.map(|f| f.as_str()),
+                    })).collect::<Vec<_>>(),
+                }),
+            )
+        })
+        .collect();
+    Ok(Json(json!({
+        "entity": b.entity, "label": label(&b.label), "fields": fields, "states": states,
+        "status_field": b.lifecycle.as_ref().map(|l| l.field.clone()),
+        "list": {
+            "search": b.list.search, "filter": b.list.filter, "sort": b.list.sort, "default_sort": b.list.default_sort,
+            // The kernel's own operator table (docs/filters.md), so clients never re-derive it.
+            "operators": s.kernel.filter_operators(&b.table)?, "spans": kernel::filter::SPANS,
+        },
+        "commands": commands,
+        "update_fields": b.update.as_ref().and_then(|u| u.fields.clone()),
+        "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
+        "display": b.display,
+        // Read-model columns (H8): returned with each row, never accepted in a write.
+        "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": "text", "of": l.of, "label": label(&l.label) }))
+            .chain(b.read_model.computed.iter().map(|c| json!({ "name": c.name, "kind": "computed",
+                "type": manifest::column_type(b, &c.name).map(|t| format!("{t:?}").to_lowercase()), "label": label(&c.label) })))
+            .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": c.entity, "label": label(&c.label) })))
+            .collect::<Vec<_>>(),
+        // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
+        "messages": s.manifest.labels.iter().filter(|(k, _)| k.starts_with("reason.")).collect::<BTreeMap<_, _>>(),
+    })))
+}
+
+/// Saved views of a list the caller may use (own, and shared with one of their roles), read against today's
+/// contract: parts that no longer fit are left out and listed in `degraded`.
+async fn views(State(s): State<Shared>, h: HeaderMap, Path(e): Path<String>) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let items: Vec<J> = s
+        .kernel
+        .views(&c, &b.table)
+        .await?
+        .iter()
+        .map(|v| v.json())
+        .collect();
+    Ok(Json(json!({ "items": items })))
+}
+
+fn view_body(body: &J) -> Result<&serde_json::Map<String, J>, Problem> {
+    let o = body.as_object().ok_or_else(|| {
+        Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", "body"),
+        ))
+    })?;
+    if let Some(k) = o
+        .keys()
+        .find(|k| !["name", "role", "definition"].contains(&k.as_str()))
+    {
+        return Err(Problem(PortError::Invalid(
+            Reason::new("field.unknown").with("field", k.as_str()),
+        )));
+    }
+    Ok(o)
+}
+
+fn opt_text(o: &serde_json::Map<String, J>, k: &str) -> Result<Option<Option<String>>, Problem> {
+    match o.get(k) {
+        None => Ok(None),
+        Some(J::Null) => Ok(Some(None)),
+        Some(J::String(v)) => Ok(Some(Some(v.clone()))),
+        Some(_) => Err(Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", k),
+        ))),
+    }
+}
+
+async fn save_view(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(e): Path<String>,
+    Json(body): Json<J>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let o = view_body(&body)?;
+    let name = opt_text(o, "name")?.flatten().unwrap_or_default();
+    let role = opt_text(o, "role")?.flatten();
+    let def = o.get("definition").cloned().unwrap_or_else(|| json!({}));
+    let v = s.kernel.save_view(&c, &b.table, &name, role, &def).await?;
+    Ok((StatusCode::CREATED, Json(v.json())))
+}
+
+async fn change_view(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path((e, i)): Path<(String, String)>,
+    Json(body): Json<J>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    let o = view_body(&body)?;
+    let ch = kernel::ViewChange {
+        name: opt_text(o, "name")?.flatten(),
+        role: opt_text(o, "role")?,
+        definition: o.get("definition").cloned(),
+    };
+    let v = s
+        .kernel
+        .change_view(&c, &b.table, bad_id(&i)?.0, ch)
+        .await?;
+    Ok(Json(v.json()))
+}
+
+async fn delete_view(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path((e, i)): Path<(String, String)>,
+) -> Result<StatusCode, Problem> {
+    let c = ctx(&s, &h)?;
+    let b = bp(&s, &e)?;
+    s.kernel.delete_view(&c, &b.table, bad_id(&i)?.0).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_cell_neutralises_every_formula_lead() {
+        for lead in ['=', '+', '-', '@', '\t', '\r'] {
+            let cell = csv_cell(&J::String(format!("{lead}SUM(A1)")));
+            assert_eq!(cell, format!("\"'{lead}SUM(A1)\""), "lead {lead:?}");
+        }
+        assert_eq!(
+            csv_cell(&J::String("plain \"x\"".into())),
+            "\"plain \"\"x\"\"\""
+        );
+        assert_eq!(csv_cell(&J::Null), "\"\"");
+    }
+}

@@ -1,0 +1,13 @@
+id: attendance_rate
+version: 1
+owner: pack.tutoring
+label: metric.attendance_rate
+description: Learner participations present over learner participations expected, in sessions the provider delivered.
+population:
+  entity: participation
+  filter: "role == 'beneficiary' && occurrence.status in ['done', 'beneficiary_absent']"
+measure: { kind: ratio, numerator: "joined_at != null" }
+time: { field: occurrence.starts_at, zone: tenant }
+grains: [day, week, month]
+dimensions: [site_id]
+access: { roles: [coordinator], policy_entity: Participation }

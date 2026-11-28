@@ -1,0 +1,139 @@
+runtime.more: Plus
+runtime.main_nav: Principal
+runtime.attention: À surveiller
+runtime.signed: Signé
+runtime.sign: Signer ici
+runtime.quick_actions: Actions rapides
+toast.done: Fait
+reason.access.command_denied: "Vous ne pouvez pas faire ceci ({command})."
+reason.access.query_denied: "Vous ne pouvez pas voir cette liste ({query})."
+reason.client.version_below_min: "Cette version ({current}) n'est plus prise en charge. Mettez à jour vers {min} ou plus."
+reason.ui.block.unsupported: "Cette partie de l'écran demande une version plus récente de l'application."
+notice.update_app: "Cette partie de l'écran demande une version plus récente de l'application."
+notice.unknown_block: "Cette partie de l'écran ne peut pas s'afficher dans cette version."
+split.list: Liste
+split.detail: Détails
+split.map: Carte
+form.submit: Enregistrer
+form.filters: Appliquer les filtres
+table.empty: Rien pour l'instant
+table.actions: Actions
+calendar.view: Vue
+calendar.agenda: Agenda
+calendar.day: Jour
+calendar.week: Semaine
+calendar.month: Mois
+calendar.resources: Salles
+calendar.new: Nouvelle séance
+region.open: "Afficher {label}"
+region.close: "Masquer {label}"
+command.occurrence.check_in: Arrivée
+command.occurrence.complete: Terminer la visite
+command.care_task.mark_done: Fait
+command.report.submit: Envoyer le compte rendu
+command.incident.report: Signaler un incident
+command.occurrence.reschedule: Déplacer
+command.occurrence.create: Nouvelle séance
+command.report.remind: Relancer
+command.invoice.send: Envoyer la facture
+command.invoice.void: Annuler la facture
+command.attendance.mark: Pointer la présence
+command.party.update: Modifier
+field.start: Heure
+field.end: Fin
+field.title: Visite
+field.beneficiary: Client
+field.place: Adresse
+field.state: Statut
+field.label: Tâche
+field.done: Fait
+field.carer: Aidant
+field.due: Échéance
+field.display_name: Nom
+field.phone: Téléphone
+field.team: Équipe
+field.hours_week: Heures cette semaine
+field.number: Facture
+field.payer: Payeur
+field.amount: Montant
+field.status: Statut
+field.mood: Humeur
+field.meals: Repas
+field.medication_given: Médicaments donnés
+field.notes: Notes
+field.family_message: Message pour la famille
+field.signature: Signature
+field.site: Site
+field.service: Service
+field.tutor: Tuteur
+field.room: Salle
+field.cohort: Groupe
+field.guardian: Responsable
+field.balance_hours: Heures restantes
+field.tags: Étiquettes
+field.hours_left: Heures restantes
+field.learners: Apprenants
+field.email: E-mail
+field.summary: Résumé
+field.signed_at: Signé
+field.attended: Présent
+field.progress: Progression
+option.good: Bien
+option.ok: Correct
+option.low: Bas
+option.all: Tout
+option.some: Une partie
+option.none: Rien
+option.north: Nord
+option.south: Sud
+option.online: En ligne
+option.maths: Maths
+option.english: Anglais
+option.coding: Code
+option.ahead: En avance
+option.on_track: Dans les temps
+option.behind: En retard
+sig.confirm_text: Je confirme que le client a vu ce compte rendu
+filter.title: Filtres
+filter.apply: Appliquer
+filter.clear: Effacer
+filter.or: "+ ou"
+filter.remove: Retirer
+filter.any: Tous
+filter.from: Du
+filter.to: Au
+filter.days: Jours
+filter.custom: "Un filtre que cette barre ne sait pas afficher est actif."
+filter.op.eq: est
+filter.op.in: est parmi
+filter.op.not_in: n'est pas parmi
+filter.op.range: entre
+filter.op.relative: sur la période
+filter.op.is_empty: est vide
+filter.op.is_not_empty: n'est pas vide
+filter.op.contains: contient
+filter.span.today: Aujourd'hui
+filter.span.this_week: Cette semaine
+filter.span.this_month: Ce mois-ci
+filter.span.last_days: Derniers jours
+filter.span.next_days: Prochains jours
+view.title: Vues enregistrées
+view.none: Aucune vue
+view.shared: partagée
+view.name: Nom de la vue
+view.save: Enregistrer la vue
+view.delete: Supprimer la vue
+view.degraded: "Cette vue a été adaptée :"
+action.unavailable: Indisponible
+action.unavailable_in: "Impossible tant que : {state}"
+history.title: Historique
+history.empty: Aucune modification
+history.by_me: Vous
+history.state: "{before} → {after}"
+history.truncated: Les modifications plus anciennes ne sont pas affichées.
+history.action.create: Créé
+history.action.update: Modifié
+history.cause.user: Un membre de l'équipe
+history.cause.flow: Automatisation
+history.cause.timer: Planification
+history.cause.webhook: Service externe

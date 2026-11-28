@@ -1,0 +1,189 @@
+//! The one binary of the platform image, in one of three roles (ADR 027, `server::role`): `--role api|worker|migrate`
+//! or `AP_ROLE`.
+//! - Every role loads and validates every pack first: the built-in ones and the external pack directories listed in
+//!   `AP_PACKS_PATH` (colon-separated, packs/README.md); any refusal stops start-up with the reason and exit code 2.
+//! - `migrate` connects with the owner's URL (`MIGRATE_DATABASE_URL`, read by this role only), applies the
+//!   migrations this build carries (`kernel::migrate`), and exits: 0 when the database is at this build's version,
+//!   1 when a migration failed or was refused.
+//! - `api` reads the app role's URL from `DATABASE_URL` and serves HTTP on `LISTEN`, with `/livez` and `/readyz`. It
+//!   never runs migrations and runs no background work. It refuses every request without the edge's origin secret
+//!   (`AP_ORIGIN_HEADER`, `AP_ORIGIN_SECRET`, `server::origin`) except the health probes, and does not start without
+//!   them.
+//! - `worker` reads `DATABASE_URL` and runs the background rounds every few seconds: durable jobs (module timers and
+//!   automations) and the outbox. It serves nothing. On SIGTERM it drains (`server::worker`): claims nothing more,
+//!   finishes or gives back what it holds within `AP_WORKER_GRACE_SECONDS`, and exits 0.
+//!
+//! - `api` and `worker` check at start-up that `DATABASE_URL`'s role is the restricted app role (not superuser, no
+//!   `BYPASSRLS`, owns nothing) and stop with exit code 2 otherwise. A database that does not answer yet is checked
+//!   again until it does; meanwhile the worker runs no round and the api serves only its health probes
+//!   (`server::role_check`).
+//!
+//! Dev auth only: the JWT key is generated at start-up.
+use std::sync::Arc;
+use std::time::Duration;
+
+use adapter_channels::CaptureChannels;
+use kernel::{AccessEngine, Catalog, Kernel, KernelConfig, StaticDirectory, SystemClock};
+use kernel_api::Clock;
+use server::origin::OriginCheck;
+use server::role::Role;
+use server::role_check::{self, RoleCheck};
+use server::{AppState, DevAuth, served};
+
+/// Pause between two background rounds.
+const ROUND: Duration = Duration::from_secs(5);
+
+fn exit(msg: impl std::fmt::Display) -> ! {
+    eprintln!("{msg}");
+    std::process::exit(2)
+}
+
+#[tokio::main]
+async fn main() {
+    let packs = manifest::load_packs(std::env::var_os("AP_PACKS_PATH").as_deref())
+        .unwrap_or_else(|e| exit(format!("packs: {e}")));
+    for p in &packs {
+        eprintln!("pack {} ({})", p.manifest.pack, p.origin);
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let role = Role::select(&args, std::env::var("AP_ROLE").ok().as_deref())
+        .unwrap_or_else(|e| exit(format!("role: {e}")));
+    eprintln!("role {role}");
+    match role {
+        Role::Migrate => migrate().await,
+        Role::Api => api().await,
+        Role::Worker => worker().await,
+    }
+}
+
+async fn migrate() {
+    let url = std::env::var("MIGRATE_DATABASE_URL")
+        .unwrap_or_else(|_| exit("set MIGRATE_DATABASE_URL to the owner role's connection URL"));
+    match kernel::migrate::migrate(&url).await {
+        Ok(r) => {
+            for m in &r.applied {
+                eprintln!("applied {m}");
+            }
+            for m in &r.repeated {
+                eprintln!("repeated {m}");
+            }
+            eprintln!("migrations: at this build's version");
+        }
+        Err(e) => {
+            eprintln!("migrations: {e}");
+            std::process::exit(1)
+        }
+    }
+}
+
+fn state() -> Arc<AppState> {
+    let url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| exit("set DATABASE_URL to the app role's connection URL"));
+    // The kernel serves the tutoring pack. External packs are validated above, so a broken one stops start-up;
+    // running a tenant on an external pack needs one catalog per pack (packs/README.md, "Not yet").
+    let m = manifest::tutoring();
+    let wall: Arc<dyn Clock> = Arc::new(SystemClock);
+    #[cfg(feature = "testkit")]
+    let test_clock = Arc::new(testkit::ControlledClock::new(wall.clone()));
+    #[cfg(feature = "testkit")]
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    #[cfg(not(feature = "testkit"))]
+    let clock = wall;
+    let kernel = Kernel::new(
+        KernelConfig {
+            shared_url: url,
+            databases: Default::default(),
+            pool_size: 8,
+            placement_ttl: Duration::from_secs(30),
+        },
+        Catalog::from_manifest(m),
+        AccessEngine::from_manifest(m).unwrap_or_else(|e| panic!("policies: {e}")),
+        Arc::new(StaticDirectory::default()),
+        clock.clone(),
+    )
+    .unwrap_or_else(|e| panic!("kernel: {e}"))
+    .with_manifest(m)
+    .roles_from_tenant_data()
+    .unwrap_or_else(|e| panic!("kernel: {e}"));
+    // A schedule's fan-out filter that does not check against its table stops start-up, not a firing.
+    kernel
+        .check_fanout_filters()
+        .unwrap_or_else(|e| panic!("kernel: {e}"));
+    Arc::new(AppState {
+        kernel: Arc::new(kernel),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(
+            m.blueprint(mod_occurrences::BLUEPRINT)
+                .cloned()
+                .unwrap_or_else(|| panic!("pack")),
+        ),
+        auth: DevAuth::generate(),
+        edge: Default::default(),
+        #[cfg(feature = "testkit")]
+        test_clock,
+    })
+}
+
+/// Stops start-up (exit code 2) when the database role is one RLS does not hold: a superuser, an owner, a
+/// `BYPASSRLS` role or one that can `SET ROLE` to any of these (`server::role_check`).
+fn refuse(e: kernel::KernelError) -> ! {
+    exit(format!("database role: {e}"))
+}
+
+async fn api() {
+    // Without the edge's origin secret configured, the api would serve requests that bypassed the edge.
+    let origin = OriginCheck::from_env().unwrap_or_else(|e| exit(format!("origin: {e}")));
+    let state = state();
+    // Listen at once (`/livez`); every other route waits for the role check, retried until the database answers.
+    let role = RoleCheck::new();
+    let (check, kernel) = (role.clone(), state.kernel.clone());
+    tokio::spawn(async move {
+        if let Err(e) = check.until_checked(&kernel, role_check::RETRY).await {
+            refuse(e)
+        }
+    });
+    let addr = std::env::var("LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+    eprintln!("listening on {addr}");
+    if let Err(e) = axum::serve(listener, served(state, origin, role)).await {
+        eprintln!("server: {e}");
+    }
+}
+
+async fn worker() {
+    let grace = server::worker::grace_from_env().unwrap_or_else(|e| exit(e));
+    let state = state();
+    // No round runs before the role check has passed; it is retried until the database answers. A stop meanwhile
+    // has nothing to drain.
+    let role = RoleCheck::new();
+    tokio::select! {
+        r = role.until_checked(&state.kernel, role_check::RETRY) => r.unwrap_or_else(|e| refuse(e)),
+        _ = shutdown_signal() => {
+            eprintln!("worker stopped before the role check passed");
+            return;
+        }
+    }
+    let jobs = server::worker::Jobs::new(&state)
+        .unwrap_or_else(|e| exit(format!("worker: {}", e.reason())));
+    let (how, released) = server::worker::run(&jobs, ROUND, grace, shutdown_signal()).await;
+    match released {
+        Some(n) => eprintln!("worker drained ({how:?}): {n} held row(s) given back"),
+        None => eprintln!(
+            "worker drained ({how:?}): the release ran out of time; held rows wait for their leases"
+        ),
+    }
+}
+
+/// SIGTERM (the platform stopping the component) or Ctrl-C.
+async fn shutdown_signal() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .unwrap_or_else(|e| exit(format!("signal: {e}")));
+    tokio::select! {
+        _ = term.recv() => {}
+        _ = tokio::signal::ctrl_c() => {}
+    }
+}

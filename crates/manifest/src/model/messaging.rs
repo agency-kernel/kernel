@@ -1,0 +1,126 @@
+//! Messaging declarations: notify steps, templates and variants (`messaging.yaml`), blueprint timers.
+use super::*;
+
+/// One flow step that sends a message. Its key in the outbox is `(flow, step, recipient, channel, record,
+/// occurrence)`, so a replay sends nothing new (GM2).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Notify {
+    /// Step id, unique within the timer (the outbox step is `<timer>.<id>`).
+    pub id: String,
+    /// Uuid field holding the recipient Party.
+    pub to: String,
+    pub channel: String,
+    /// A template declared in `messaging.yaml` (one key, variants by `applies_when`).
+    pub template: String,
+    /// Contact purpose a contact point must carry (declared in `messaging.yaml`).
+    pub purpose: String,
+    #[serde(default)]
+    pub fallback: Fallback,
+    /// Template variables and the record fields they come from. Types are the fields' types; they must equal the
+    /// template's declared variables (publish check, GM6).
+    #[serde(default)]
+    pub payload: BTreeMap<String, String>,
+}
+
+/// Type of a template variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VarType {
+    Text,
+    Int,
+    Bool,
+    Time,
+    Date,
+    Uuid,
+}
+
+impl VarType {
+    /// The field type a variable of this type is read from.
+    pub fn field_type(self) -> FieldType {
+        match self {
+            VarType::Text => FieldType::Text,
+            VarType::Int => FieldType::Int,
+            VarType::Bool => FieldType::Bool,
+            VarType::Time => FieldType::Timestamp,
+            VarType::Date => FieldType::Date,
+            VarType::Uuid => FieldType::Uuid,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Variant {
+    pub id: String,
+    #[serde(default)]
+    pub applies_when: AppliesWhen,
+    /// Label key of the text; its `{placeholders}` must be declared variables.
+    pub text: String,
+}
+
+/// One template: one key, typed variables, variants chosen by `applies_when` (never one key per mode).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateDecl {
+    pub key: String,
+    #[serde(default)]
+    pub variables: BTreeMap<String, VarType>,
+    /// The most specific variant whose `applies_when` holds wins (`crate::targets`); exactly one has no condition
+    /// (the default); equally specific variants that could both hold are refused at load.
+    pub variants: Vec<Variant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessagingFile {
+    #[serde(default)]
+    pub format: String,
+    /// Channels flow steps and contact points may name.
+    #[serde(default)]
+    pub channels: Vec<String>,
+    /// Contact purposes (a contact point carries some; a step names one).
+    #[serde(default)]
+    pub purposes: Vec<String>,
+    #[serde(default)]
+    pub templates: Vec<TemplateDecl>,
+}
+
+/// A step that sends, with where it is declared: a blueprint timer (`flow` = the entity, `step` =
+/// `<timer>.<notify>`) or an automation version (`flow` = `automation.<id>`, `step` = `v<version>.<notify>`).
+#[derive(Debug, Clone)]
+pub struct FlowStep<'a> {
+    /// The blueprint whose fields the payload reads.
+    pub blueprint: &'a Blueprint,
+    pub flow: String,
+    pub step: String,
+    pub notify: &'a Notify,
+}
+
+impl FlowStep<'_> {
+    pub fn flow(&self) -> &str {
+        &self.flow
+    }
+    pub fn step(&self) -> String {
+        self.step.clone()
+    }
+    /// Payload variables with their types (from the blueprint's fields).
+    pub fn payload_types(&self) -> BTreeMap<String, FieldType> {
+        self.notify
+            .payload
+            .iter()
+            .filter_map(|(v, f)| self.blueprint.field(f).map(|fd| (v.clone(), fd.ty)))
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimerDecl {
+    pub id: String,
+    pub field: String,
+    /// Declared config key giving minutes after `field`.
+    pub offset_key: Option<String>,
+    pub when: String,
+    pub notify: Vec<Notify>,
+}

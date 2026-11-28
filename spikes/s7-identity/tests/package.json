@@ -1,0 +1,8 @@
+{
+  "name": "ap-s7-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.65.1"
+  }
+}

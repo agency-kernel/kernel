@@ -1,0 +1,51 @@
+# A room of a site: the bookable resource of the planning module (domain model "Resource"). Conflict rules over it
+# (one booking at a time, or up to `capacity`) are step 4 of docs/planning-module.md; `conflict_severity` is what
+# that rule reads (a clash blocks the write or only warns). Named `classroom`: `resource` is a Cedar keyword and `room`
+# is the video adapter's word; pack names must not collide with words the platform's code uses (fitness H1).
+format: blueprint/1
+entity: classroom
+table: classrooms
+label: entity.classroom
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: name, type: text, label: field.classroom.name, rules: { min_len: 1, max_len: 80 } }
+  # People it holds at once.
+  - { name: capacity, type: int, default: 1, label: field.classroom.capacity }
+  - { name: conflict_severity, type: text, default: block, label: field.classroom.conflict_severity, rules: { options: [block, warn] } }
+  - { name: notes, type: text, nullable: true, label: field.classroom.notes, rules: { max_len: 2000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: classrooms_tenant_site, columns: [tenant_id, site_id, name] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.classroom.active }
+    - { id: archived, label: state.classroom.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.classroom.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.classroom.reactivate, from: [archived], to: active, by: [user] }
+create:
+  fields: [site_id, name, capacity, conflict_severity, notes]
+# The site is fixed once created: moving a room to another site is archiving it and creating one there.
+update:
+  fields: [name, capacity, conflict_severity, notes]
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.classroom.site_label }
+list:
+  search: [name]
+  filter: [site_id, status, conflict_severity]
+  sort: [name, site_label, capacity]
+  default_sort: name
+access:
+  entity_type: Classroom
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    status: { field: status, kind: string }

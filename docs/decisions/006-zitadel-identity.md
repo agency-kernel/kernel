@@ -1,0 +1,124 @@
+# 006. Zitadel for identity
+
+- **Status:** accepted, confirmed by spike S7 (26 Nov 2026, 18/18 tests; [results](../../spikes/s7-identity/RESULTS.md))
+- **Date:** 2026-11-26
+
+## Context
+
+Agencies need SSO, MFA, passkeys, branded logins and their own organisations. Building auth is a security risk.
+
+## Decision
+
+Zitadel as the identity provider, one organisation per tenant, per-org branding and login policy. A global Account links to one Party per tenant (see 018).
+
+**Revised 26 Nov 2026 (configuration audit):** "one organisation per tenant" conflicted with one Account in several
+agencies. Now:
+- **Personal accounts** (families, freelancers, people in several agencies) live in **one platform organisation**.
+  Agency membership is a Party + Membership in our database, never an identity-provider organisation.
+- **Agency-owned organisations** only for agencies that bring their own SSO or login policy for their staff
+  (federation); their staff accounts still link to Parties the same way.
+- **Tenant discovery before login:** invitation link, custom domain, agency code or remembered choice decides the
+  branding and the tenant; a signed-in person with several agencies gets a switcher. Push tokens, inbox and
+  sessions are per (account, tenant).
+- **Login identifiers are not contact points.** Messaging uses only verified ContactPoints; a Party with none (a
+  child) is reached through a guardian Relationship or not at all. A fitness function forbids messaging code from
+  reading login fields (synthetic login emails for phone-only or child accounts must never receive mail).
+
+## Alternatives considered
+
+- Keycloak: mature, heavier to operate and brand.
+- Own auth: never.
+
+## Consequences
+
+- Zitadel state is part of backup and disaster recovery plans.
+
+## Amendments from spike S7 (26 Nov 2026)
+
+1. **Login branding:** the pre-login shell carries the tenant's branding. Zitadel pages show the platform's branding
+   for personal-account tenants, and the agency's own for agency-owned organisations. Per-tenant branding of the
+   credential step needs our own login UI on Zitadel's session API: decide before UI work.
+2. **Email per user:** Zitadel requires one. Phone-only and child accounts get a synthetic `.invalid` login email,
+   never a contact point. Zitadel's own notifications for them go by SMS or are off.
+3. **Session tokens and revocation:** session tokens are kernel-signed, stateless, short (target 5 min) and carry
+   `(kind, ten, acc, pty, act_for, rec, org, uexp)`. The exchange is the revocation point; refresh and the tenant
+   switcher repeat it in full. No session or derived token (profile, guest) outlives its parent or the upstream
+   token. Profile and guest principals are scoped by database policy, not only by routes. Refusals use reason codes.
+4. **Agency SSO onboarding:** keep Zitadel's deny list for private networks; add a narrow exception only for an
+   agency whose identity provider is private. Onboarding tests the connection through the v2 intent API.
+5. **Login V2 or our own login UI** before production; v1 was used only to keep the spike small.
+
+## Amendment: API only, never patched, forked or linked (27 Nov 2026)
+
+**Decision.** The identity server (Zitadel, AGPL-3.0-only) is used through its API only. It is never patched, forked,
+vendored or linked into our code. We run the official upstream image, unchanged, as a separate service.
+
+**Allowed:**
+- Calls to its public APIs: OIDC and OAuth endpoints, the v2 HTTP/gRPC APIs (users, sessions, organisations,
+  intents, settings), with our own clients or the separately licensed SDKs and API definitions (`proto/` Apache-2.0,
+  the client packages MIT).
+- Configuration: environment variables, mounted config files, and everything set through the API or the console
+  (branding, login and password policy, identity providers, actions as configured, SMS and email providers).
+- Our own login screens on our side, built on its session API (amendment 5 above), and the separately published
+  login app, which is MIT: we may run it as published or build our own.
+- Pinning and upgrading the official image tag, or running the official release binary unchanged, downloaded from
+  the upstream release page and checked against its published checksum (spike S9 does this).
+
+**Forbidden:**
+- Patching or forking the server, or building an image from modified sources.
+- Deriving an image from the official one (a Dockerfile `FROM` it): configure it, do not rebuild it.
+- Vendoring its source, adding it as a git submodule, or depending on the server repository as a source dependency
+  (Go module, Cargo git dependency, npm `github:` dependency).
+- Linking its code into ours, including importing the server's Go packages.
+
+**Why.** AGPL section 13: a *modified* version that users reach over the network must be offered to every such user as
+complete corresponding source. Our users reach the identity server on every login. Running it unmodified, behind its
+API, leaves us nothing to offer. One patch, a derived image or linked code would make the hosted platform carry that
+obligation, and with linked code it could reach our own code too. The same rule holds for every AGPL service we might
+run (Lago and Unleash are planned, [licences.md](../licences.md) rule 3). **Counsel** confirms the position before
+the first sale ([counsel checklist](../licences.md#counsel-checklist), item 1).
+
+**Check.** Check 5 of the licence gate (`tools/licences/gate.py --api-only`, configured by `[[api_only]]` in
+`tools/licences/gate.toml`) reads every tracked file and fails on:
+- a repository or registry path, under any owner and on any host, whose name contains the service name (`zitadel`):
+  a source dependency, Go module, submodule, git remote, fork under another owner, source archive or self-built
+  image. Also npm-style `github:owner/name` dependencies. Allowed: an official image (any tag or digest) and, for the
+  service's own source repository, exactly `releases/download/<tag>/<asset>` with no `..` and nothing after the
+  asset.
+- an image named by key (`image`, `repository` and similar, in compose, Helm values, Kubernetes or JSON) that names
+  the service and is not official;
+- a `docker`, `podman`, `buildah` or `nerdctl` command that builds, tags, commits, imports or pushes an image naming
+  the service;
+- a Dockerfile `FROM`, `COPY --from` or `--mount=from` of such an image, official or not (a derived image), with
+  `ARG` defaults resolved. A base image that cannot be resolved from the file fails when the file names the service;
+- AGPL licence text or an AGPL SPDX header in any tracked file that is not exempt;
+- a binary file containing the service name or AGPL licence text; a tar, zip or gzip archive whose member names or
+  contents do; and any archive format the gate cannot read.
+
+Exempt are only `docs/**/*.md` and files named one by one in `api_only_exempt` (today only `gate.toml`, which names
+the repository to configure the check). A glob must start with `docs/` and end with `.md`, and `*` stays inside one
+directory, so a `LICENSE.md` next to vendored code is still scanned. An empty `[[api_only]]` list fails.
+
+`tools/licences/selftest.py --api-only` has 33 planted broken cases and two clean cases, all built in throw-away
+repositories with the real `gate.toml`. The gate must fail on each planted case, for the expected reason. It must pass
+on the clean cases: the official image in compose and Helm, the release binary, an API URL, an npm client package
+from the registry, an unrelated multi-stage Dockerfile and a document naming the upstream repository; and an SDK
+repository listed under `allowed_repos` (the same import fails while it is not listed). Removing the `[[api_only]]`
+entry makes 27 of the 35 cases fail. CI (`ci.yml`) runs both on every change, because a vendored copy
+can arrive without touching a manifest. The full licence gate runs the check too. Another AGPL service is covered by
+adding an `[[api_only]]` entry for it.
+
+**Limits of the check.** It is a heuristic over the tracked tree. It does not prove that no vendored copy exists:
+- a copy renamed so that no path, member name or content contains the service name or AGPL text passes;
+- an image name assembled at run time (`$REGISTRY/$NAME`) or given only through a variable outside a Dockerfile, and
+  a build argument set outside the repository, are not resolved;
+- an image built elsewhere and pushed under an official-looking name, or a patched build behind the official tag in a
+  private registry, is outside the repository;
+- a separate upstream repository whose name contains the service name (an SDK) fails until it is listed under
+  `allowed_repos` with its licence in the register.
+
+The review of each branch and the deployment configuration remain the controls for these.
+
+## How it is enforced or revisited
+
+Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).

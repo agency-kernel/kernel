@@ -1,0 +1,17 @@
+# Entity fields as the manifest declares them (subset). Forms lay out these fields; the API sends only the
+# fields the principal may see.
+visit_report:
+  mood: { type: enum, options: [good, ok, low] }
+  meals: { type: enum, options: [all, some, none] }
+  medication_given: { type: boolean }
+  notes: { type: text }
+  family_message: { type: text }
+  signature: { type: signature }
+planning_filter:
+  site: { type: enum, options: [north, south, online] }
+  service: { type: enum, options: [maths, english, coding] }
+  tutor: { type: string }
+session_report:
+  attended: { type: boolean }
+  progress: { type: enum, options: [ahead, on_track, behind] }
+  notes: { type: text }

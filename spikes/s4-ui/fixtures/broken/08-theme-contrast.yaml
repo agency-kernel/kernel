@@ -1,0 +1,4 @@
+# A brand colour with white text below 4.5:1, plus a token name the core does not define.
+base: northwind-care
+expect: [ui.theme.contrast_low, ui.theme.unknown_token]
+theme_set: { color.brand.primary: "#7dd3c0", color.brand.sparkle: "#ff00ff" }

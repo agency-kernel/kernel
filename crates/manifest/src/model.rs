@@ -1,0 +1,26 @@
+//! Manifest file formats. Unknown keys are errors everywhere (`deny_unknown_fields`): a typo never passes silently.
+// Imports shared by the submodules (`use super::*`); this file is wiring only.
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::modules::Module;
+pub use crate::read_model::*;
+use crate::targets::{AppliesWhen, TargetedValue, Vocabulary};
+use crate::ui::Ui;
+
+mod automations;
+mod blueprint;
+mod config;
+mod files;
+mod matching;
+mod messaging;
+mod variants;
+
+pub use automations::*;
+pub use blueprint::*;
+pub use config::*;
+pub use files::*;
+pub use matching::*;
+pub use messaging::*;
+pub use variants::*;

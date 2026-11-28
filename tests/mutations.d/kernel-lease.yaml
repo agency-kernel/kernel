@@ -1,0 +1,21 @@
+# Mutation checks of area `kernel-lease` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # --- Automations and durable jobs (docs/automations.md, docs/lessons.d/automations-timers.md) ---
+  - id: lease-touch-expiry
+    rule: msg-13
+    file: crates/kernel/src/lease.rs
+    search: '                 AND lease_until > now() RETURNING id",'
+    replace: '                 RETURNING id",'
+    run: cargo test -p kernel --all-features --lib -- tests::automations::expired_lease_holder_changes_nothing tests::messaging::stale_lease_holder_never_sends
+    fails_with: "right: LostLease"
+    needs: [db]
+
+  - id: lease-touch-owner
+    rule: msg-13
+    file: crates/kernel/src/lease.rs
+    search: '                 WHERE tenant_id = $1 AND id = $2 AND lease_owner = $3 AND state = ''{l}'' \'
+    replace: '                 WHERE tenant_id = $1 AND id = $2 AND lease_owner IS NOT NULL AND state = ''{l}'' \'
+    run: cargo test -p kernel --all-features --lib -- tests::automations::expired_lease_holder_changes_nothing tests::messaging::stale_lease_holder_never_sends
+    fails_with: "LostLease"
+    needs: [db]

@@ -1,0 +1,26 @@
+nav.my_round: My round
+nav.current: Current visit
+nav.planning: Planning
+nav.team: Team
+nav.me: Me
+nav.help: Help
+action.report_incident: Report an incident
+title.round: My round
+title.visits: Today's visits
+title.visit: Visit
+title.care_tasks: Care tasks
+title.report: Visit report
+title.planning: Planning
+title.week: This week
+title.late_reports: Late reports
+title.team: Team today
+title.me: My profile
+split.today: Today
+tile.visits_left: Visits left today
+notice.map_unavailable: The map is not available in this version of the app.
+grp.visit: How it went
+grp.notes: Notes and sign-off
+tab.late: Late reports
+tab.billing: Billing
+sec.contact: Contact
+sec.work: Work

@@ -1,0 +1,16 @@
+/* Shared layout of the login UI. Colours come only from the tenant stylesheet (/brand/<tenant>.css). */
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+.card{width:min(420px,100% - 32px);padding:28px;background:#fff;border-top:6px solid var(--brand);border-radius:10px;box-shadow:0 2px 16px rgb(0 0 0/.08)}
+header{display:flex;align-items:center;gap:12px}header p{margin:0;font-weight:600;color:var(--brand)}
+h1{font-size:1.35rem;margin:18px 0 12px}
+label{display:block;margin:12px 0 4px;font-weight:500}
+input{width:100%;padding:10px;border:1px solid #bbb;border-radius:6px;font:inherit}
+button{display:block;width:100%;margin-top:14px;padding:11px;border:0;border-radius:6px;background:var(--brand);color:#fff;font:inherit;cursor:pointer}
+button.secondary{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+button.link{background:none;color:var(--fg);text-decoration:underline}
+.refusal{margin:10px 0;padding:10px;border-left:4px solid #b3261e;background:#fdecea;color:#5c1410}
+.info{margin:10px 0;padding:10px;border-left:4px solid var(--brand);background:var(--bg)}
+.cause code,.key code,.uri code{word-break:break-all}
+.links,.hint,.or{font-size:.9rem}.links a{color:var(--brand)}
+.who{font-weight:600}

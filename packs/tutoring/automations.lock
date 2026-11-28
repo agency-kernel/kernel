@@ -1,0 +1,12 @@
+# <automation> <version> <fingerprint>: written once per version, never edited (ADR 008).
+session_reminder 1 fd04e61f31429ce2
+report_nudge 1 6b4490367f17843b
+evening_reminder 1 4f5aec3c36ed0320
+requested_cancellation 2 322ee7c2827f18b6
+evening_reminder 2 4864765a4cee5817
+session_cancelled 1 3e5f8a737dce042b
+session_moved 1 9751bbcece7472d7
+report_section_overdue 1 266b4eb9e7650d04
+staff_report_digest 1 a26ca368a9b8c888
+session_cancelled 2 e49e2194ccf7ecab
+session_cancelled_family 1 159b72a4bfd1a9b4

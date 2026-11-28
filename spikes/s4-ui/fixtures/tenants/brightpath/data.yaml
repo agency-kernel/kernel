@@ -1,0 +1,48 @@
+q.occurrences.range: &sessions
+  - { id: s1, title: GCSE Maths A, start: "2026-11-23T09:00:00Z", end: "2026-11-23T10:30:00Z", room: Room 1, tutor: Ada Brooks, service: maths }
+  - { id: s2, title: English Year 9, start: "2026-11-23T14:00:00Z", end: "2026-11-23T15:00:00Z", room: Room 2, tutor: Ben Ortiz, service: english }
+  - { id: s3, title: Python beginners, start: "2026-11-24T16:00:00Z", end: "2026-11-24T17:30:00Z", room: Lab, tutor: Chen Wei, service: coding }
+  - { id: s4, title: GCSE Maths B, start: "2026-11-25T09:00:00Z", end: "2026-11-25T10:30:00Z", room: Room 1, tutor: Ada Brooks, service: maths }
+  - { id: s5, title: Reading club, start: "2026-11-25T15:00:00Z", end: "2026-11-25T16:00:00Z", room: Room 2, tutor: Ben Ortiz, service: english }
+  - { id: s6, title: A-level Maths, start: "2026-11-26T10:00:00Z", end: "2026-11-26T12:00:00Z", room: Room 1, tutor: Ada Brooks, service: maths }
+  - { id: s7, title: Web basics, start: "2026-11-27T16:00:00Z", end: "2026-11-27T17:30:00Z", room: Lab, tutor: Chen Wei, service: coding }
+q.occurrences.mine_week:
+  - { id: s1, title: GCSE Maths A, start: "2026-11-23T09:00:00Z", end: "2026-11-23T10:30:00Z", room: Room 1, service: maths }
+  - { id: s4, title: GCSE Maths B, start: "2026-11-25T09:00:00Z", end: "2026-11-25T10:30:00Z", room: Room 1, service: maths }
+  - { id: s6, title: A-level Maths, start: "2026-11-26T10:00:00Z", end: "2026-11-26T12:00:00Z", room: Room 1, service: maths, _deny: [attendance.mark] }
+q.resources.rooms:
+  - { id: room1, name: Room 1, site: north }
+  - { id: room2, name: Room 2, site: north }
+  - { id: lab, name: Lab, site: south }
+q.kpi.unfilled_slots:
+  - { count: 5 }
+q.engagements.needing_slots:
+  - { id: e1, beneficiary: Maya Patel, service: maths, hours_left: 6 }
+  - { id: e2, beneficiary: Leo Martins, service: coding, hours_left: 10 }
+  - { id: e3, beneficiary: Zoe Kim, service: english, hours_left: 3.5 }
+q.parties.learners: &learners
+  - { id: p1, display_name: Maya Patel, cohort: GCSE Maths A, guardian: Ravi Patel, balance_hours: 6, tags: [exam-year], email: maya.patel@example.org, phone: "+44 20 7946 0101" }
+  - { id: p2, display_name: Leo Martins, cohort: Python beginners, guardian: Ana Martins, balance_hours: 10, tags: [], email: leo.martins@example.org, phone: "+44 20 7946 0102" }
+  - { id: p3, display_name: Zoe Kim, cohort: English Year 9, guardian: Min Kim, balance_hours: 3.5, tags: [scholarship], email: zoe.kim@example.org, phone: "+44 20 7946 0103" }
+  - { id: p4, display_name: Omar Haddad, cohort: GCSE Maths B, guardian: Lina Haddad, balance_hours: 0, tags: [renewal], email: omar.haddad@example.org, phone: "+44 20 7946 0104" }
+  - { id: p5, display_name: Ella Novak, cohort: A-level Maths, guardian: Petr Novak, balance_hours: 12, tags: [], email: ella.novak@example.org, phone: "+44 20 7946 0105" }
+q.party.one: *learners
+q.reports.by_beneficiary:
+  - { id: rp1, party: p1, title: GCSE Maths A, signed_at: "2026-11-16T10:30:00Z", summary: Algebra solid; revise geometry }
+  - { id: rp2, party: p1, title: GCSE Maths A, signed_at: "2026-11-23T10:30:00Z", summary: Mock paper 71% }
+  - { id: rp3, party: p2, title: Python beginners, signed_at: "2026-11-24T17:30:00Z", summary: Finished loops unit }
+  - { id: rp4, party: p3, title: English Year 9, signed_at: "2026-11-23T15:00:00Z", summary: Essay structure improving }
+q.cohorts.list:
+  - { id: c1, name: GCSE Maths A, learners: 8, service: maths }
+  - { id: c2, name: GCSE Maths B, learners: 7, service: maths }
+  - { id: c3, name: English Year 9, learners: 11, service: english }
+  - { id: c4, name: Python beginners, learners: 9, service: coding }
+q.invoices.list:
+  - { id: b1, number: BP-1042, payer: Ravi Patel, amount: 360, status: draft }
+  - { id: b2, number: BP-1043, payer: Ana Martins, amount: 540, status: sent, _deny: [invoice.send] }
+  - { id: b3, number: BP-1044, payer: City Academy Trust, amount: 2150, status: draft }
+  - { id: b4, number: BP-1045, payer: Min Kim, amount: 180, status: paid, _deny: [invoice.send, invoice.void] }
+q.kpi.finance:
+  - { id: f1, label: Invoiced this month, value: 3230 }
+  - { id: f2, label: Outstanding, value: 2510 }
+  - { id: f3, label: Paid, value: 720 }

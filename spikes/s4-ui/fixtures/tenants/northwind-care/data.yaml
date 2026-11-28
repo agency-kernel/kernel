@@ -1,0 +1,39 @@
+# Mock rows per query (what the API would return after Cedar residual filtering and field stripping).
+q.occurrences.mine_today: &visits
+  - { id: v1, title: Morning care, start: "2026-11-26T07:30:00Z", end: "2026-11-26T08:15:00Z", beneficiary: Mrs Amara Okafor, place: 12 Elm Road, state: done, geo: "51.51,-0.12", _deny: [occurrence.check_in] }
+  - { id: v2, title: Medication and breakfast, start: "2026-11-26T08:45:00Z", end: "2026-11-26T09:30:00Z", beneficiary: Mr Tomasz Nowak, place: 4 Mill Lane, state: in_progress, geo: "51.52,-0.11", _deny: [occurrence.check_in] }
+  - { id: v3, title: Personal care, start: "2026-11-26T10:00:00Z", end: "2026-11-26T11:00:00Z", beneficiary: Mrs Lin Chen, place: 88 Harbour Street, state: planned, geo: "51.50,-0.10" }
+  - { id: v4, title: Lunch visit, start: "2026-11-26T12:30:00Z", end: "2026-11-26T13:00:00Z", beneficiary: Mr George Adeyemi, place: 3 Orchard Close, state: planned, geo: "51.53,-0.13" }
+  - { id: v5, title: Shopping and walk, start: "2026-11-26T14:00:00Z", end: "2026-11-26T15:30:00Z", beneficiary: Mrs Rosa Alvarez, place: 21 Station Road, state: planned, geo: "51.49,-0.12" }
+  - { id: v6, title: Evening care, start: "2026-11-26T18:00:00Z", end: "2026-11-26T18:45:00Z", beneficiary: Mrs Amara Okafor, place: 12 Elm Road, state: planned, geo: "51.51,-0.12" }
+q.occurrence.one: *visits
+q.care_tasks.by_occurrence:
+  - { id: t1, occurrence: v2, label: Give morning medication, done: true, _deny: [care_task.mark_done] }
+  - { id: t2, occurrence: v2, label: Prepare breakfast, done: false }
+  - { id: t3, occurrence: v2, label: Check fluid intake, done: false }
+  - { id: t4, occurrence: v2, label: Note skin condition, done: false }
+  - { id: t5, occurrence: v3, label: Shower assistance, done: false }
+q.occurrences.range:
+  - { id: o1, title: Morning care, start: "2026-11-23T07:30:00Z", end: "2026-11-23T08:15:00Z", carer: Sam Rivera, state: done }
+  - { id: o2, title: Lunch visit, start: "2026-11-24T12:30:00Z", end: "2026-11-24T13:00:00Z", carer: Priya Shah, state: done }
+  - { id: o3, title: Personal care, start: "2026-11-25T10:00:00Z", end: "2026-11-25T11:00:00Z", carer: Sam Rivera, state: done }
+  - { id: o4, title: Medication round, start: "2026-11-26T08:45:00Z", end: "2026-11-26T09:30:00Z", carer: Sam Rivera, state: in_progress }
+  - { id: o5, title: Shopping and walk, start: "2026-11-26T14:00:00Z", end: "2026-11-26T15:30:00Z", carer: Priya Shah, state: planned }
+  - { id: o6, title: Evening care, start: "2026-11-27T18:00:00Z", end: "2026-11-27T18:45:00Z", carer: Jo Martin, state: planned }
+  - { id: o7, title: Night check, start: "2026-11-28T21:00:00Z", end: "2026-11-28T21:30:00Z", carer: Jo Martin, state: planned }
+q.kpi.mine:
+  - { visits_left: 4 }
+q.kpi.today:
+  - { id: k1, label: Visits today, value: 42 }
+  - { id: k2, label: Late reports, value: 3 }
+  - { id: k3, label: Carers on shift, value: 12 }
+  - { id: k4, label: Unassigned visits, value: 2 }
+q.reports.late:
+  - { id: r1, beneficiary: Mr Tomasz Nowak, carer: Sam Rivera, due: "2026-11-25T18:00:00Z" }
+  - { id: r2, beneficiary: Mrs Rosa Alvarez, carer: Priya Shah, due: "2026-11-25T20:00:00Z" }
+  - { id: r3, beneficiary: Mrs Lin Chen, carer: Jo Martin, due: "2026-11-26T07:00:00Z" }
+q.me.profile:
+  - { display_name: Sam Rivera, phone: "+44 20 7946 0000", team: North, hours_week: 31.5 }
+q.invoices.month:
+  - { id: i1, number: NW-2026-0311, payer: City Council, amount: 4280.5, status: draft }
+  - { id: i2, number: NW-2026-0312, payer: Okafor family, amount: 612, status: sent, _deny: [invoice.send] }

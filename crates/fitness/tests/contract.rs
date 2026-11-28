@@ -1,0 +1,303 @@
+//! Contract v1 (`docs/contract-v1.md`): the Rust shapes modules and packs build against, the wire names of their
+//! enums and the manifest formats are frozen in `contracts/v<n>/surface.txt`; a change fails here until the
+//! contract version is bumped (`contract-v1-1`). Planted changes show the check fails on a change of shape and
+//! stays quiet on docs and bodies; an edited frozen file is reported too.
+use std::collections::BTreeMap;
+
+use fitness::contract::{self, RUST_FILES};
+use fitness::*;
+use kernel_api::Cause;
+use kernel_api::messaging::{Audience, ChannelMode, Environment};
+use kernel_api::targets::Dimension;
+use manifest::{CauseName, InputFormat};
+
+const SURFACE: &str = "surface.txt";
+/// The registries frozen with the Rust surface.
+const ROUTES: &str = "crates/server/routes.yaml";
+const REASONS: &str = "packs/core/reasons.yaml";
+
+/// Every frozen source by path: the Rust files and the two registries.
+fn sources() -> BTreeMap<String, String> {
+    RUST_FILES
+        .iter()
+        .chain(&[ROUTES, REASONS])
+        .map(|f| (f.to_string(), read(&root().join(f))))
+        .collect()
+}
+
+fn registries(src: &BTreeMap<String, String>) -> contract::Registries<'_> {
+    contract::Registries {
+        routes_yaml: &src[ROUTES],
+        reasons_yaml: &src[REASONS],
+    }
+}
+
+fn manifest_sources() -> Vec<String> {
+    files(&root().join("crates/manifest/src"), &["rs"])
+        .iter()
+        .map(|p| read(p))
+        .collect()
+}
+
+/// The names the enums of the contract have on the wire and in pack files (their bodies are not in the token
+/// snapshot, so the mapping is frozen from its output).
+fn wire() -> Vec<String> {
+    let mut v = vec![];
+    for c in [Cause::User, Cause::Timer, Cause::Webhook, Cause::Flow] {
+        assert_eq!(Cause::parse(c.as_str()), Some(c), "cause {c:?} round trip");
+        v.push(format!("cause {:?} = {}", c, c.as_str()));
+    }
+    for c in CauseName::ALL {
+        v.push(format!("manifest cause {:?} = {}", c, c.as_str()));
+    }
+    for d in Dimension::ALL {
+        v.push(format!("target dimension {:?} = {}", d, d.as_str()));
+    }
+    for m in [
+        ChannelMode::Capture,
+        ChannelMode::Sandbox,
+        ChannelMode::Live,
+    ] {
+        v.push(format!("channel mode {:?} = {}", m, m.as_str()));
+    }
+    for e in [
+        Environment::Test,
+        Environment::Staging,
+        Environment::Production,
+    ] {
+        v.push(format!("environment {:?} = {}", e, e.as_str()));
+    }
+    for a in Audience::ALL {
+        v.push(format!("audience {:?} = {}", a, a.as_str()));
+    }
+    for f in [InputFormat::Email, InputFormat::Phone] {
+        v.push(format!("input format {:?} = {}", f, f.as_str()));
+    }
+    v
+}
+
+fn bless() -> bool {
+    std::env::var("CONTRACT_BLESS").as_deref() == Ok("1")
+}
+
+fn current(src: &BTreeMap<String, String>) -> String {
+    let ms = manifest_sources();
+    let ms: Vec<&str> = ms.iter().map(String::as_str).collect();
+    contract::surface(src, &ms, &wire(), &registries(src)).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn contract_v1_surface_is_unchanged_or_bumped() {
+    let text = current(&sources());
+    if let Ok(p) = std::env::var("CONTRACT_DUMP") {
+        std::fs::write(p, &text).unwrap();
+    }
+    if let Err(e) = contract::check(&root(), SURFACE, &text, bless()) {
+        panic!("{e}");
+    }
+}
+
+/// One planted edit of one contract file; the surface must change (`true`) or stay the same (`false`).
+fn planted(file: &str, from: &str, to: &str) -> Vec<String> {
+    let base = sources();
+    let mut changed = base.clone();
+    let t = changed.get_mut(file).unwrap();
+    assert!(t.contains(from), "{file} does not contain {from:?}");
+    *t = t.replacen(from, to, 1);
+    contract::diff(&current(&base), &current(&changed))
+}
+
+#[test]
+fn contract_check_reports_a_change_of_shape() {
+    let api = "crates/kernel-api/src/lib.rs";
+    let bp = "crates/manifest/src/model/blueprint.rs";
+    let md = "crates/manifest/src/modules.rs";
+    let run = "crates/kernel/src/automations/run.rs";
+    let changes = [
+        // A route renamed (review finding 1), a route's kind, a write that stops honouring previews.
+        (
+            ROUTES,
+            r#"path: "/v1/series/{id}/extend""#,
+            r#"path: "/v1/series/{id}/prolong""#,
+        ),
+        (
+            ROUTES,
+            r#"entity: series, kind: list"#,
+            r#"entity: series, kind: detail"#,
+        ),
+        (
+            ROUTES,
+            r#"path: "/v1/records/{entity}", action: create, entity: "{entity}", preview: true"#,
+            r#"path: "/v1/records/{entity}", action: create, entity: "{entity}""#,
+        ),
+        // A reason code renamed (review finding 2), its status, its parameters.
+        (
+            REASONS,
+            "{ code: field.too_short,",
+            "{ code: field.min_length,",
+        ),
+        (
+            REASONS,
+            "{ code: record.not_found, status: 404 }",
+            "{ code: record.not_found, status: 410 }",
+        ),
+        (
+            REASONS,
+            "params: [entity, expected, current]",
+            "params: [entity, expected]",
+        ),
+        // A field of the request context.
+        (
+            api,
+            "    pub cause: Cause,\n}",
+            "    pub cause: Cause,\n    pub trace: u64,\n}",
+        ),
+        // A port method (records).
+        (
+            api,
+            "    fn dry_run(\n",
+            "    fn peek(&self) -> u8;\n    fn dry_run(\n",
+        ),
+        // A capability version.
+        (api, r#"("channels", "1.0.0")"#, r#"("channels", "1.1.0")"#),
+        // A reason code's value.
+        (
+            api,
+            r#"pub const STALE: &str = "record.stale";"#,
+            r#"pub const STALE: &str = "record.old";"#,
+        ),
+        // A key of the blueprint format, and a serde attribute on one.
+        (
+            bp,
+            "    pub generic_api: bool,\n",
+            "    pub generic_api: bool,\n    pub archived: bool,\n",
+        ),
+        (
+            bp,
+            "#[serde(rename = \"ref\")]\n    pub ref_to",
+            "#[serde(rename = \"reference\")]\n    pub ref_to",
+        ),
+        // A key of the module manifest.
+        (
+            md,
+            "    pub jobs: Vec<String>,",
+            "    pub jobs: Vec<String>,\n    pub hooks: Vec<String>,",
+        ),
+        // The outcome of a job.
+        (run, "    Deferred,\n}", "    Deferred,\n    Paused,\n}"),
+    ];
+    for (f, from, to) in changes {
+        let d = planted(f, from, to);
+        assert!(
+            !d.is_empty(),
+            "{f}: {to:?} changed the contract and was not reported"
+        );
+    }
+    // Docs, bodies, private fields of plain structs, comments and probe bodies of the registries are not the
+    // contract.
+    let quiet = [
+        (
+            ROUTES,
+            "# Route registry (guard GA4",
+            "# The route registry (guard GA4",
+        ),
+        (
+            ROUTES,
+            "probe_body: { until_on: \"2027-06-30\" }",
+            "probe_body: { until_on: \"2027-07-01\" }",
+        ),
+        (
+            REASONS,
+            "# Reason codes (ADR 024).",
+            "# The reason codes (ADR 024).",
+        ),
+        (api, "/// Tenant (agency) id.", "/// The agency."),
+        (
+            run,
+            "    pub attempts: i64,\n    table: String,",
+            "    pub attempts: i64,\n    table: String,\n    extra: u8,",
+        ),
+        (
+            api,
+            "        self.params.insert(name.to_string(), value.into());",
+            "        let v = value.into();\n        self.params.insert(name.to_string(), v);",
+        ),
+    ];
+    for (f, from, to) in quiet {
+        let d = planted(f, from, to);
+        assert!(
+            d.is_empty(),
+            "{f}: {to:?} is not a change of shape, reported {d:?}"
+        );
+    }
+}
+
+#[test]
+fn contract_check_reports_wire_names_and_formats() {
+    // A wire name is frozen from its output: the planted surface differs when a name does.
+    let base = sources();
+    let ms = manifest_sources();
+    let ms: Vec<&str> = ms.iter().map(String::as_str).collect();
+    let mut w = wire();
+    let a = contract::surface(&base, &ms, &w, &registries(&base)).unwrap();
+    w[1] = w[1].replace("= timer", "= timers");
+    let b = contract::surface(&base, &ms, &w, &registries(&base)).unwrap();
+    assert!(!contract::diff(&a, &b).is_empty());
+    // A format the loader accepts.
+    let f = contract::formats(&[
+        r#"if b.format != "blueprint/1" {"#,
+        r#"x.format != "blueprint/2""#,
+    ]);
+    assert_eq!(f, ["blueprint/1", "blueprint/2"]);
+}
+
+#[test]
+fn an_edited_frozen_file_is_reported() {
+    let dir = std::env::temp_dir().join(format!("contract-frozen-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("contracts/v1")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/contract-v1.md"), "v1").unwrap();
+    std::fs::write(dir.join("contracts/v1/surface.txt"), "a\n").unwrap();
+    let row = |d: &str| {
+        format!(
+            "format: contracts/1\nversions:\n  - {{ version: 1, files: {{ surface.txt: \"{d}\" }} }}\n"
+        )
+    };
+    std::fs::write(
+        dir.join("contracts/frozen.yaml"),
+        row(&contract::digest("a\n")),
+    )
+    .unwrap();
+    assert_eq!(contract::check(&dir, SURFACE, "a\n", false), Ok(()));
+    let e = contract::check(&dir, SURFACE, "b\n", false).unwrap_err();
+    assert!(
+        e.contains("contract v1 changed without a version bump"),
+        "{e}"
+    );
+    assert!(!dir.join("contracts/v2").exists(), "written without bless");
+    // Bless writes the next version, and never over a file that is there.
+    let e = contract::check(&dir, SURFACE, "b\n", true).unwrap_err();
+    assert!(e.contains("Wrote contracts/v2/surface.txt"), "{e}");
+    assert!(e.contains(&contract::digest("b\n")), "{e}");
+    assert_eq!(read(&dir.join("contracts/v2/surface.txt")), "b\n");
+    let e = contract::check(&dir, SURFACE, "c\n", true).unwrap_err();
+    assert!(e.contains("exists already: not overwritten"), "{e}");
+    assert_eq!(read(&dir.join("contracts/v2/surface.txt")), "b\n");
+    // Editing the frozen file to match is caught by its digest.
+    std::fs::write(dir.join("contracts/v1/surface.txt"), "b\n").unwrap();
+    let e = contract::check(&dir, SURFACE, "b\n", false).unwrap_err();
+    assert!(e.contains("was edited after it was frozen"), "{e}");
+    // Versions are numbered 1, 2, ... in order.
+    std::fs::write(
+        dir.join("contracts/frozen.yaml"),
+        row(&contract::digest("b\n")).replace("version: 1", "version: 2"),
+    )
+    .unwrap();
+    assert!(
+        contract::check(&dir, SURFACE, "b\n", false)
+            .unwrap_err()
+            .contains("version 2 at position 1")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

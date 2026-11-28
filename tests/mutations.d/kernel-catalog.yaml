@@ -1,0 +1,21 @@
+# Mutation checks of area `kernel-catalog` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Review round 1 of feat/commands-as-config (lessons cmd-9 to cmd-11).
+  - id: rule-on-set-applies
+    rule: cmd-9
+    file: crates/kernel/src/catalog.rs
+    search: '            Some(w) => self.on_set.iter().any(|f| w.contains(f)),'
+    replace: '            Some(_) => true,'
+    run: cargo test -p server --all-features --test planning a_pair_outlives_its_tutors_role
+    fails_with: "notes after the tutor left"
+    needs: [db]
+
+  - id: rule-on-set-not-dependent
+    rule: cmd-9
+    file: crates/kernel/src/catalog.rs
+    search: "        self.on_set.is_empty()\n    }\n    /// Whether this write"
+    replace: "        true\n    }\n    /// Whether this write"
+    run: cargo test -p server --all-features --test planning a_pair_outlives_its_tutors_role
+    fails_with: "membership changes role"
+    needs: [db]

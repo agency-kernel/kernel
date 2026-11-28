@@ -1,0 +1,14 @@
+\set pick random(1,100)
+\if :pick <= 40
+\set tno random(1,100)
+\set R 4
+\set cnt 2000
+\elif :pick <= 70
+\set tno random(801,820)
+\set R 16
+\set cnt 40000
+\else
+\set tno 992 + 3 * random(0,1)
+\set R 120
+\set cnt 1080000
+\endif

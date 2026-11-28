@@ -1,0 +1,19 @@
+[package]
+name = "mod-matching"
+description = "Matching module (ADR 022): candidates selected in SQL inside the caller's view, scoring from the pack, proposals a person accepts, the capacity ledger and group drafts, through kernel-api ports only."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Only the ports. Depending on `kernel` or any database crate here is an architecture violation (checked in CI).
+[dependencies]
+kernel-api.workspace = true
+manifest.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+cel-interpreter.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

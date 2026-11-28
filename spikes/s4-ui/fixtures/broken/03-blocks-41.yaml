@@ -1,0 +1,4 @@
+# 41 blocks on one page: over the limit of 40.
+base: brightpath
+expect: ui.limit.blocks
+generate: { kind: tiles, page: page.wall, count: 41 }

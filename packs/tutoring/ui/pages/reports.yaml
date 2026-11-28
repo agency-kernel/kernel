@@ -1,0 +1,20 @@
+# Reporting: report sections to write, hand in, validate, return or reopen, and a section with its score rows. The
+# full screens are rendered from `spikes/s4-ui/fixtures/tenants/*/pages/report*.yaml`; this is their targeting skeleton.
+format: page/1
+id: page.reports
+entity: report_section
+root:
+  id: root
+  block: stack
+  children:
+    - { id: filters, block: filters, fields: [status, due_at] }
+    - { id: list, block: table, variant: table, fields: [due_at, status, progress, submitted_at, validated_at] }
+    - id: record
+      block: tabs
+      children:
+        - { id: detail, block: detail, fields: [summary, progress, homework, next_steps, status, due_at, submitted_at, validated_at, returned_reason, returned_at] }
+        - { id: scores, block: table }
+        - { id: trail, block: history }
+    - { id: write_form, block: form, fields: [summary, progress, homework, next_steps] }
+    - { id: send_back_form, block: form, fields: [] }
+    - { id: reopen_form, block: form, fields: [] }

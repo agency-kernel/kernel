@@ -1,0 +1,17 @@
+# Overlays by target (ADR 011, 012, H10). Each sets properties of one node when its `applies_when` holds; per
+# property the most specific matching overlay wins. Two equally specific overlays that could both hold and set a
+# property differently are refused (`config.ambiguous_target`): the combined case gets its own overlay.
+# Overlays hide, choose a variant, narrow or reorder fields and reorder children; they never add a node or a field.
+format: ui-overlays/1
+overlays:
+  # Phones: cards first, filters in a sheet, no side detail (opened as its own screen).
+  - { page: page.learners, node: root, applies_when: { platform: mobile }, set: { order: [list, filters, detail] } }
+  - { page: page.learners, node: filters, applies_when: { platform: mobile }, set: { variant: sheet } }
+  - { page: page.learners, node: list, applies_when: { platform: mobile }, set: { variant: cards, fields: [last_name, first_name, status] } }
+  - { page: page.learners, node: detail, applies_when: { platform: mobile }, set: { hidden: true } }
+  # Mentoring has no levels or groups: mentees are matched one to one, and the mode matters.
+  - { page: page.learners, node: filters, applies_when: { programme: mentoring }, set: { fields: [site_id, mode, status] } }
+  - { page: page.learners, node: list, applies_when: { programme: mentoring }, set: { fields: [last_name, first_name, mode, status] } }
+  - { page: page.learners, node: detail, applies_when: { programme: mentoring }, set: { fields: [first_name, last_name, mode, email, notes] } }
+  # Both at once: the list's fields are set by both overlays above, so the combined case is declared.
+  - { page: page.learners, node: list, applies_when: { programme: mentoring, platform: mobile }, set: { fields: [last_name, first_name, mode] } }

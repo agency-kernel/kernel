@@ -1,0 +1,31 @@
+# Coordinator planning: calendar plus late reports. Pruned for carers by policy (no q.occurrences.range).
+format: ui/1
+id: page.planning
+route: /planning
+title: { t: title.planning }
+layout:
+  type: grid
+  id: root
+  children:
+    - type: block
+      id: cal
+      block: calendar@1
+      span: { compact: 12, large: 8 }
+      props:
+        query: q.occurrences.range
+        title: { t: title.week }
+        views: { compact: [agenda], expanded: [week, agenda], large: [week, resources, agenda] }
+        event: { title: title, start: start, end: end, resource: carer }
+        drag: { command: occurrence.reschedule }
+        create: { command: occurrence.create }
+    - type: block
+      id: late
+      block: table@2
+      span: { compact: 12, large: 4 }
+      props:
+        query: q.reports.late
+        title: { t: title.late_reports }
+        columns: [beneficiary, carer, { field: due, format: datetime-short }]
+        collapse: cards
+        card: { title: beneficiary, meta: [carer, due] }
+        row_actions: [{ command: report.remind, args: { id: row.id } }]

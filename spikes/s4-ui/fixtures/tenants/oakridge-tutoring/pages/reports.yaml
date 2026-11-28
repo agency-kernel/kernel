@@ -1,0 +1,78 @@
+# Session reports: a tutor writes their section of a past session's report (text and one score row per pupil) and
+# hands it in; a coordinator validates it, returns it to its author with a reason, or reopens a validated section for
+# a correction. The list and the return and reopen dialogs are here; one section opens on its own page
+# (`report.yaml`), which keeps each page within the query budget. One page for every role: which rows a principal sees, and which commands are enabled on each row,
+# come from the API (Cedar, the lifecycle, guards and the four-eyes rule), never from this file.
+format: ui/1
+id: page.reports
+route: /reports
+title: { t: title.reports }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: filters
+      block: filter-bar@1
+      props:
+        targets: [list]
+        fields:
+          - { field: status, ops: [in, not_in] }
+          - { field: due_at, ops: [range, relative] }
+    - type: block
+      id: list
+      block: table@2
+      props:
+        query: q.report_sections.list
+        title: { t: title.reports }
+        density: compact
+        page_size: 20
+        columns:
+          - { field: due_at, format: datetime, sort: true }
+          - { field: status }
+          - { field: progress, at: { compact: { hidden: true } } }
+          - { field: submitted_at, format: datetime, sort: true, at: { compact: { hidden: true } } }
+          - { field: validated_at, format: datetime, sort: true, at: { compact: { hidden: true } } }
+        row_action: { route: page.report, args: { id: row.id } }
+        row_actions:
+          - { command: report_section.update, form: { route: page.report, args: { id: row.id, write: row.id } }, label: { t: action.write } }
+          - { command: report_section.hand_in, args: { id: row.id }, label: { t: action.hand_in }, confirm: { t: confirm.hand_in } }
+          - { command: report_section.approve, args: { id: row.id }, label: { t: action.approve }, confirm: { t: confirm.approve } }
+          - { command: report_section.send_back, form: { route: page.reports, args: { send_back: row.id } }, label: { t: action.send_back } }
+        collapse: cards
+    - type: region
+      id: returner
+      label: { t: title.send_back }
+      drawer: { open_on: send_back, close: { route: page.reports } }
+      children:
+        - type: block
+          id: send_back_form
+          block: form@2
+          props:
+            entity: report_section
+            mode: edit
+            title: { t: title.send_back }
+            command: report_section.send_back
+            args: { id: params.send_back }
+            record: { query: q.report_section.one, args: { id: params.send_back } }
+            on_success: { route: page.report, args: { id: params.send_back } }
+            layout:
+              - { fields: [reason, { field: detail, widget: textarea }] }
+    - type: region
+      id: reopener
+      label: { t: title.reopen }
+      drawer: { open_on: reopen, close: { route: page.reports } }
+      children:
+        - type: block
+          id: reopen_form
+          block: form@2
+          props:
+            entity: report_section
+            mode: edit
+            title: { t: title.reopen }
+            command: report_section.reopen
+            args: { id: params.reopen }
+            record: { query: q.report_section.one, args: { id: params.reopen } }
+            on_success: { route: page.report, args: { id: params.reopen } }
+            layout:
+              - { fields: [{ field: detail, widget: textarea }] }

@@ -1,0 +1,97 @@
+//! Numeric limits of the kernel (H11), read from declared config keys.
+use std::collections::BTreeMap;
+
+use kernel_api::ConfigKey;
+use manifest::KeyDecl;
+
+use crate::{filter, query};
+
+/// Numeric limits of the kernel (H11): declared, platform-scoped keys.
+pub(crate) const LIST_LIMIT_DEFAULT: ConfigKey = ConfigKey("kernel.list_limit_default");
+pub(crate) const LIST_LIMIT_MAX: ConfigKey = ConfigKey("kernel.list_limit_max");
+/// Upper bound of memberships (or delegations) per person read per request.
+pub(crate) const MEMBERSHIPS_READ_MAX: ConfigKey = ConfigKey("kernel.memberships_read_max");
+/// Most rows one generic export reads (a longer result is cut and reported as such).
+pub(crate) const EXPORT_ROWS_MAX: ConfigKey = ConfigKey("records.export_max_rows");
+/// Limits of one list filter: group nesting, terms, values of one `in` (docs/filters.md).
+pub(crate) const FILTER_MAX_DEPTH: ConfigKey = ConfigKey("records.filter_max_depth");
+pub(crate) const FILTER_MAX_TERMS: ConfigKey = ConfigKey("records.filter_max_terms");
+pub(crate) const FILTER_MAX_VALUES: ConfigKey = ConfigKey("records.filter_max_values");
+pub(crate) const FILTER_MAX_VALUE_LENGTH: ConfigKey = ConfigKey("records.filter_max_value_length");
+/// Saved views: longest name, most views read for one list.
+pub(crate) const VIEW_NAME_MAX: ConfigKey = ConfigKey("views.name_max_length");
+pub(crate) const VIEWS_READ_MAX: ConfigKey = ConfigKey("views.read_max");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Limits {
+    pub list: query::ListLimits,
+    pub memberships: u32,
+    /// Most rows a guard or lock reads through one `many` relation.
+    pub related: u32,
+    pub export_rows: u32,
+    pub filter: filter::FilterLimits,
+    pub view_name: u32,
+    pub views_read: u32,
+}
+
+impl Limits {
+    /// From the registry defaults and the pack overlay.
+    pub(crate) fn from_config(
+        registry: &[KeyDecl],
+        pack: &BTreeMap<String, serde_json::Value>,
+    ) -> Self {
+        let get = |k: ConfigKey| -> u32 {
+            let d = registry
+                .iter()
+                .find(|d| d.key == k.0)
+                .unwrap_or_else(|| panic!("{} is not declared", k.0));
+            pack.get(k.0)
+                .unwrap_or(&d.default)
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or_else(|| panic!("{} is not a positive integer", k.0))
+        };
+        let list = query::ListLimits {
+            default: get(LIST_LIMIT_DEFAULT),
+            max: get(LIST_LIMIT_MAX),
+        };
+        Self {
+            related: related_max(get(RELATED_MAX), list.max).unwrap_or_else(|e| panic!("{e}")),
+            list,
+            memberships: get(MEMBERSHIPS_READ_MAX),
+            export_rows: get(EXPORT_ROWS_MAX),
+            filter: filter::FilterLimits {
+                depth: get(FILTER_MAX_DEPTH),
+                terms: get(FILTER_MAX_TERMS),
+                values: get(FILTER_MAX_VALUES),
+                value_len: get(FILTER_MAX_VALUE_LENGTH),
+            },
+            view_name: get(VIEW_NAME_MAX),
+            views_read: get(VIEWS_READ_MAX),
+        }
+    }
+
+    /// The platform defaults (a kernel without a pack).
+    pub(crate) fn declared() -> Self {
+        Self::from_config(manifest::core_registry(), &BTreeMap::new())
+    }
+}
+
+/// Most rows a guard or lock reads through one relation.
+pub(crate) const RELATED_MAX: ConfigKey = ConfigKey("command.related_max");
+
+/// The declared read limit of a `many` relation. One row more than the limit is read to detect an overflow, and
+/// the query builder caps every read at `cap` (`kernel.list_limit_max`), so a limit at or above that cap would
+/// judge a rule on a silent part.
+pub(crate) fn related_max(n: u32, cap: u32) -> Result<u32, String> {
+    if n > 0 && n < cap {
+        Ok(n)
+    } else {
+        Err(format!(
+            "{}: {n} is not between 1 and {} (below {})",
+            RELATED_MAX.0,
+            cap.saturating_sub(1),
+            LIST_LIMIT_MAX.0
+        ))
+    }
+}

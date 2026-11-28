@@ -1,0 +1,2 @@
+{ "name": "@s4/test", "private": true, "type": "module",
+  "devDependencies": { "@playwright/test": "1.64.0", "@s4/compiler": "*", "@s4/runtime": "*", "@s4/schema": "*" } }

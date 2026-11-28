@@ -1,0 +1,7 @@
+format: ui/1
+home: page.home
+routes:
+  page.home:
+    variants:
+      - { when: "principal.roles.exists(r, r == 'coordinator')", page: page.team }
+      - { page: page.round }

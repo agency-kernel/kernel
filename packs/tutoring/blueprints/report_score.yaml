@@ -1,0 +1,48 @@
+# A child table of a report section (planning step 13, G19): one row per beneficiary of the occurrence (a party in
+# one of `report.scored_roles`), scored by the section's author. Rows are opened with their section and follow
+# it: same report, site and author (record rule), frozen once the section is handed in (a lock that reads the
+# parent row, so every writer is held to it).
+format: blueprint/1
+entity: report_score
+table: report_scores
+label: entity.report_score
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: section_id, type: uuid, label: field.report_score.section, ref: report_section }
+  - { name: report_id, type: uuid, label: field.report_section.report, ref: report }
+  - { name: participation_id, type: uuid, label: field.report_score.participation, ref: participation }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: author_id, type: uuid, label: field.report.author }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  - { name: score, type: text, nullable: true, label: field.report_score.score, rules: { options: [needs_support, progressing, secure, excelling] } }
+  - { name: attitude, type: text, nullable: true, label: field.report_score.attitude, rules: { options: [disengaged, engaged, very_engaged] } }
+  - { name: comment, type: text, nullable: true, label: field.report_score.comment, rules: { max_len: 1000 } }
+indexes:
+  - { name: report_scores_once, columns: [tenant_id, section_id, participation_id], unique: true }
+# Rules read the section and the report, both fixed parent links read with the kernel's rights, never the pupils'
+# participations, which the author cannot see (a hidden related record refuses the write, lesson S22). The
+# participation is a `ref` checked when the flow principal creates the row; it and the beneficiary are fixed after.
+relations:
+  section: { entity: report_section, on: section_id, read: kernel }
+  report: { entity: report, on: report_id, read: kernel }
+rules:
+  - require: "related.section.site_id == record.site_id && related.section.author_id == record.author_id && related.section.report_id == record.report_id"
+    refused: report.occurrence_mismatch
+# Frozen with its section once handed in, and with the report once it is signed.
+locks:
+  - { when: "related.section.status != 'draft'", refused: report_section.locked }
+  - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
+create:
+  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]
+update:
+  fields: [score, attitude, comment]
+list:
+  filter: [section_id, beneficiary_id, site_id, author_id]
+access:
+  entity_type: ReportScore
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    author: { field: author_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }

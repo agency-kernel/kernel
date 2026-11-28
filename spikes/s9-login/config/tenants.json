@@ -1,0 +1,63 @@
+{
+  "$comment": "Tenant config for spike S9 (stands in for tenant overlays, ADR 024). Two agencies share the platform organisation for personal accounts; each also has an agency-owned organisation for staff who sign in with the agency's own SSO (ADR 006).",
+  "neutral": {
+    "name": "Agency Platform",
+    "branding": {
+      "primary": "#3d3d3d",
+      "background": "#ffffff",
+      "text": "#1a1a1a",
+      "logo": "neutral.svg"
+    },
+    "locale": "en"
+  },
+  "tenants": {
+    "alpha": {
+      "name": "Atelier Alpha",
+      "agency_code": "ALPHA",
+      "custom_domain": "learn.alpha.localhost",
+      "branding": {
+        "primary": "#1b7f3b",
+        "background": "#f2fbf4",
+        "text": "#0f2d18",
+        "logo": "alpha.svg"
+      },
+      "locale": "en",
+      "sso": {
+        "realm": "alpha-staff",
+        "org": "alpha-staff",
+        "label": {
+          "en": "Staff sign-in (Atelier Alpha SSO)",
+          "fr": "Connexion du personnel (SSO Atelier Alpha)"
+        },
+        "issuer": "http://127.0.0.77:18081/alpha-staff"
+      },
+      "enrolment": "offer",
+      "config": {}
+    },
+    "cadence": {
+      "name": "Cadence Tutoring",
+      "agency_code": "CADENCE",
+      "custom_domain": null,
+      "branding": {
+        "primary": "#b4530a",
+        "background": "#fff6ee",
+        "text": "#3b1d05",
+        "logo": "cadence.svg"
+      },
+      "locale": "fr",
+      "sso": {
+        "realm": "cadence-staff",
+        "org": "cadence-staff",
+        "label": {
+          "en": "Staff sign-in (Cadence SSO)",
+          "fr": "Connexion du personnel (SSO Cadence)"
+        },
+        "issuer": "http://127.0.0.77:18081/cadence-staff"
+      },
+      "enrolment": "offer",
+      "config": {
+        "login.rate.tenant.max_attempts": 250
+      }
+    }
+  }
+}

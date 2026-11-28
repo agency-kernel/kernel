@@ -1,0 +1,186 @@
+//! Recipient resolution (ADR 006 amendment 2, GM8, S17): addresses come only from verified contact points with the
+//! step's purpose, the preferred one first. An opt-out on any point of the channel and purpose (verified or not)
+//! wins: the Party is not reached, not even through a guardian. A Party without one is reached through a guardian with
+//! legal authority when the step says so, or not at all, with a reason code. Login identifiers are never read here
+//! (fitness test `messaging_reads_no_login_identifiers`).
+use kernel_api::messaging::Audience;
+use kernel_api::{ListQuery, Op, Reason, TenantId, Value};
+use manifest::Fallback;
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::db::tx::TenantTx;
+use crate::db::{self, Param};
+use crate::query::{self, Binder};
+use crate::{Kernel, KernelError};
+
+use super::CONTACT_POINTS;
+
+/// Guardians of a Party: members whose `children` (legal authority, the core `memberships` contract) list it.
+pub(crate) const GUARDIANS: &str = "SELECT actor_id FROM memberships WHERE tenant_id = $1 AND children @> $2 \
+     GROUP BY actor_id ORDER BY actor_id LIMIT $3";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Resolved {
+    /// The Party reached: the recipient, or their guardian.
+    pub reached: Uuid,
+    /// Contact point value; `None` on inbox channels.
+    pub address: Option<String>,
+    pub audience: Audience,
+}
+
+/// What one Party offers on a channel for a purpose.
+enum Own {
+    Usable(String),
+    OptedOut,
+    Nothing,
+}
+
+pub(crate) struct Request<'a> {
+    pub party: Uuid,
+    pub channel: &'a str,
+    pub purpose: &'a str,
+    pub fallback: Fallback,
+    /// Channels addressed to the Party itself (config `messaging.inbox_channels`).
+    pub inbox: &'a [String],
+}
+
+impl Kernel {
+    async fn own_contact(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        party: Uuid,
+        channel: &str,
+        purpose: &str,
+    ) -> Result<Own, KernelError> {
+        let t = self.internal(CONTACT_POINTS)?;
+        let q = ListQuery::default()
+            .filter("party_id", Op::Eq, Value::Uuid(party))
+            .filter("channel", Op::Eq, Value::Text(channel.to_string()))
+            .limit(self.limits.list.max);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        let mut usable = vec![];
+        let mut opted_out = false;
+        for row in &rows {
+            let r = db::decode(t, row)?;
+            let for_purpose = matches!(r.get("purposes"),
+                Some(Value::Json(serde_json::Value::Array(a))) if a.iter().any(|p| p.as_str() == Some(purpose)));
+            if !for_purpose {
+                continue;
+            }
+            // An opt-out wins over every point of the channel and purpose, verified or not.
+            if r.get("opted_out") == Some(&Value::Bool(true)) {
+                opted_out = true;
+                continue;
+            }
+            if r.get("verified") != Some(&Value::Bool(true)) {
+                continue;
+            }
+            let preferred = r.get("preferred") == Some(&Value::Bool(true));
+            if let Some(Value::Text(v)) = r.get("value") {
+                usable.push((!preferred, v.clone()));
+            }
+        }
+        // Rows come in id order; a stable sort keeps it among equally preferred points.
+        usable.sort_by_key(|(not_preferred, _)| *not_preferred);
+        Ok(match usable.into_iter().next() {
+            _ if opted_out => Own::OptedOut,
+            Some((_, v)) => Own::Usable(v),
+            None => Own::Nothing,
+        })
+    }
+
+    async fn guardians(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        party: Uuid,
+    ) -> Result<Vec<Uuid>, KernelError> {
+        // A pack without memberships has no guardians.
+        if self.catalog.table(crate::MEMBERSHIPS).is_none() {
+            return Ok(vec![]);
+        }
+        let mut b = Binder::new(tenant);
+        b.bind(Param::Json(serde_json::json!([party.to_string()])));
+        b.bind(Param::Int8(i64::from(self.limits.list.max)));
+        let rows = tx.query(&b.finish(GUARDIANS.to_string())).await?;
+        rows.iter()
+            .map(|r| {
+                r.try_get::<_, Uuid>(0)
+                    .map_err(|e| KernelError::Db(e.to_string()))
+            })
+            .collect()
+    }
+
+    /// Resolves who receives a message and where. `Ok(Err(reason))` is a refusal (the delivery is refused with the
+    /// reason); `Err` is a failure to decide (retried).
+    pub(crate) async fn resolve_recipient(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        req: &Request<'_>,
+    ) -> Result<Result<Resolved, Reason>, KernelError> {
+        if req.inbox.iter().any(|c| c == req.channel) {
+            return Ok(Ok(Resolved {
+                reached: req.party,
+                address: None,
+                audience: Audience::Recipient,
+            }));
+        }
+        let mut opted_out = false;
+        match self
+            .own_contact(tx, tenant, req.party, req.channel, req.purpose)
+            .await?
+        {
+            Own::Usable(v) => {
+                return Ok(Ok(Resolved {
+                    reached: req.party,
+                    address: Some(v),
+                    audience: Audience::Recipient,
+                }));
+            }
+            Own::OptedOut => opted_out = true,
+            Own::Nothing => {}
+        }
+        // Someone who opted out is not messaged through their guardian instead.
+        if !opted_out && req.fallback == Fallback::Guardian {
+            for g in self.guardians(tx, tenant, req.party).await? {
+                if let Own::Usable(v) = self
+                    .own_contact(tx, tenant, g, req.channel, req.purpose)
+                    .await?
+                {
+                    return Ok(Ok(Resolved {
+                        reached: g,
+                        address: Some(v),
+                        audience: Audience::Guardian,
+                    }));
+                }
+            }
+        }
+        let party = req.party.to_string();
+        Ok(Err(if opted_out {
+            Reason::new("messaging.opted_out")
+                .with("party", party)
+                .with("channel", req.channel)
+        } else {
+            Reason::new("messaging.no_contact_point")
+                .with("party", party)
+                .with("channel", req.channel)
+                .with("purpose", req.purpose)
+        }))
+    }
+}
+
+/// For the lint test: the statement text as the kernel sends it.
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    vec![GUARDIANS]
+}

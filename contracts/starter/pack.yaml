@@ -1,0 +1,8 @@
+# Starter templates for contract v1 (docs/contract-v1.md §4): one blueprint per record kind found on main, as a
+# pack that loads through the same validation as any external pack (crates/manifest/tests/starter_templates.rs).
+# Copy a blueprint into your pack, rename the entity, table, labels and access type, then add your fields.
+format: pack/1
+id: starter
+label: pack.starter
+blueprints: [catalogue_item, contact, assignment, appointment, attendee, visit_note]
+modules: []

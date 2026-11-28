@@ -1,0 +1,22 @@
+# Mutation checks of area `mod-matching` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Matching (ADR 022, branch feat/matching, lessons match-*): candidates through the caller's view, the capacity
+  # ledger under concurrency, module-only commands.
+  - id: matching-room-for-need
+    rule: match-2
+    file: crates/mod-matching/src/lib.rs
+    search: "            Some(Value::Int(need)),"
+    replace: "            Some(Value::Int(i64::MIN)),"
+    run: cargo test -p server --all-features --test matching proposals_name_only_candidates_the_caller_may_see
+    fails_with: "a full provider or an uncovered slot proposed"
+    needs: [db]
+
+  - id: matching-confirm-rechecks-choice
+    rule: match-5
+    file: crates/mod-matching/src/lib.rs
+    search: "self.candidates(ctx, m, &req, n, Some(party))"
+    replace: "self.candidates(ctx, m, &req, n, None)"
+    run: cargo test -p server --all-features --test matching group_drafts_are_not_saved_until_confirmed
+    fails_with: "a confirm went through for a provider the caller may not choose"
+    needs: [db]

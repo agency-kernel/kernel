@@ -1,0 +1,4 @@
+# A navigation item shown on a client-time rule (row): navigation is compiled, not evaluated on the client.
+base: northwind-care
+expect: ui.cel.client_root_not_allowed
+nav_items: [ { id: extra, label: { t: nav.help }, icon: help, route: page.me, show_if: "row.status == 'late'" } ]

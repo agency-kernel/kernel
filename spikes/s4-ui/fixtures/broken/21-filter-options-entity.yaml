@@ -1,0 +1,4 @@
+# Options of a reference read from another entity's list (learner ids offered for a cohort reference).
+base: oakridge-tutoring
+expect: ui.filter.options_entity_mismatch
+page_patch: { page: page.learners, ops: [ { set: { node: filters, props.fields: [ { field: group_id, query: q.learners.list, value: id, option_label: last_name } ] } } ] }

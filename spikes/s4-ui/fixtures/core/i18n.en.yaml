@@ -1,0 +1,140 @@
+# Core strings (keys, ICU-style {params}). Tenants may override values, not add runtime keys.
+runtime.more: More
+runtime.main_nav: Main
+runtime.attention: Needs attention
+runtime.signed: Signed
+runtime.sign: Sign here
+runtime.quick_actions: Quick actions
+toast.done: Done
+reason.access.command_denied: "You cannot do this ({command})."
+reason.access.query_denied: "You cannot see this list ({query})."
+reason.client.version_below_min: "This app version ({current}) is no longer supported. Please update to {min} or later."
+reason.ui.block.unsupported: "This part of the screen needs a newer version of the app."
+notice.update_app: "This part of the screen needs a newer version of the app."
+notice.unknown_block: "This part of the screen cannot be shown in this version of the app."
+split.list: List
+split.detail: Details
+split.map: Map
+form.submit: Save
+form.filters: Apply filters
+table.empty: Nothing here yet
+table.actions: Actions
+calendar.view: View
+calendar.agenda: Agenda
+calendar.day: Day
+calendar.week: Week
+calendar.month: Month
+calendar.resources: Rooms
+calendar.new: New session
+region.open: "Show {label}"
+region.close: "Hide {label}"
+command.occurrence.check_in: Check in
+command.occurrence.complete: Complete visit
+command.care_task.mark_done: Mark done
+command.report.submit: Send report
+command.incident.report: Report an incident
+command.occurrence.reschedule: Reschedule
+command.occurrence.create: New session
+command.report.remind: Send reminder
+command.invoice.send: Send invoice
+command.invoice.void: Void invoice
+command.attendance.mark: Mark attendance
+command.party.update: Edit
+field.start: Time
+field.end: Ends
+field.title: Visit
+field.beneficiary: Client
+field.place: Address
+field.state: Status
+field.label: Task
+field.done: Done
+field.carer: Carer
+field.due: Due
+field.display_name: Name
+field.phone: Phone
+field.team: Team
+field.hours_week: Hours this week
+field.number: Invoice
+field.payer: Payer
+field.amount: Amount
+field.status: Status
+field.mood: Mood
+field.meals: Meals
+field.medication_given: Medication given
+field.notes: Notes
+field.family_message: Message for the family
+field.signature: Signature
+field.site: Site
+field.service: Service
+field.tutor: Tutor
+field.room: Room
+field.cohort: Group
+field.guardian: Guardian
+field.balance_hours: Hours left
+field.tags: Tags
+field.hours_left: Hours left
+field.learners: Learners
+field.email: Email
+field.summary: Summary
+field.signed_at: Signed
+field.attended: Attended
+field.progress: Progress
+option.good: Good
+option.ok: OK
+option.low: Low
+option.all: All
+option.some: Some
+option.none: None
+option.north: North
+option.south: South
+option.online: Online
+option.maths: Maths
+option.english: English
+option.coding: Coding
+option.ahead: Ahead
+option.on_track: On track
+option.behind: Behind
+sig.confirm_text: I confirm the client saw this report
+filter.title: Filters
+filter.apply: Apply
+filter.clear: Clear
+filter.or: "+ or"
+filter.remove: Remove
+filter.any: Any
+filter.from: From
+filter.to: To
+filter.days: Days
+filter.custom: "A filter this bar cannot show is active."
+filter.op.eq: is
+filter.op.in: is one of
+filter.op.not_in: is not one of
+filter.op.range: between
+filter.op.relative: in span
+filter.op.is_empty: is empty
+filter.op.is_not_empty: is not empty
+filter.op.contains: contains
+filter.span.today: Today
+filter.span.this_week: This week
+filter.span.this_month: This month
+filter.span.last_days: Last days
+filter.span.next_days: Next days
+view.title: Saved views
+view.none: No view
+view.shared: shared
+view.name: View name
+view.save: Save view
+view.delete: Delete view
+view.degraded: "This view was adapted:"
+action.unavailable: Not available
+action.unavailable_in: "Not possible while {state}"
+history.title: History
+history.empty: No changes yet
+history.by_me: You
+history.state: "{before} → {after}"
+history.truncated: Older changes are not shown.
+history.action.create: Created
+history.action.update: Changed
+history.cause.user: A staff member
+history.cause.flow: Automation
+history.cause.timer: Schedule
+history.cause.webhook: Outside service

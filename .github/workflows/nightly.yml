@@ -1,0 +1,243 @@
+# Nightly on main (ADR 028): what the pull-request smoke gate leaves out.
+# - tests: the full workspace suite with Postgres (`cargo test --workspace --all-features`);
+# - mutate: every CI entry of tests/mutations.d/*.yaml (rule S13; file-name order, so the shards are stable; `ci: false` entries run on the shared runner only);
+# - s8: spike S8's suite (s8-metrics.yml);
+# - report: one summary file (artifact `nightly-summary`); any red opens or updates the one `nightly-red` issue.
+# Also on demand (workflow_dispatch, optionally a few mutation ids). Never on a pull request.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated mutation ids (empty = all CI entries)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One group per run: a scheduled or dispatched run is never cancelled.
+concurrency:
+  group: nightly-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # Four shards in parallel (the runner's 4 slots are idle at night): shard k runs the CI entries whose position in
+  # `mutate.sh --ci --list` is k mod 4. One serial run of every entry took over 60 min.
+  mutate:
+    if: ${{ !vars.AP_RUNS_ON }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy: &mutate_shards
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env: &mutate_env
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+    steps: &mutate_steps
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request's merge ref and its parents, to diff
+      # Self-hosted runner only: mold when the image has it, else nothing changes (docs/runner.md#speed).
+      - name: runner speed (mold when installed, sccache reported; self-hosted only)
+        if: runner.environment == 'self-hosted'
+        # From the repository root whatever the job's working directory (s8-metrics runs in its spike).
+        run: '"$GITHUB_WORKSPACE/tools/ci/runner-speed.sh"'
+      - run: python3 -c "import yaml" || pip install pyyaml
+      - name: entries to run (this shard)
+        id: pick
+        env:
+          ONLY: ${{ inputs.only }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # Every CI entry, or the dispatched ids; this shard takes positions SHARD, SHARD+4, ...
+          if [ -n "$ONLY" ]; then all=$(echo "$ONLY" | tr ',' '\n'); else all=$(scripts/mutate.sh --ci --list | awk '{print $1}'); fi
+          ids=$(echo "$all" | awk -v k="$SHARD" 'NF && (NR - 1) % 4 == k' | paste -sd, -)
+          echo "shard $SHARD: ${ids:-none}"
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+          echo "args=${ids:+--only $ids}" >> "$GITHUB_OUTPUT"
+          echo "dirs=spikes/s4-ui spikes/s9-login" >> "$GITHUB_OUTPUT"
+      - if: steps.pick.outputs.ids != ''
+        id: toolchain
+        uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
+      - if: steps.pick.outputs.ids != ''
+        id: cache
+        uses: ./.github/actions/rust-cache
+        with:
+          name: mutations
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - if: steps.pick.outputs.dirs != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            spikes/s4-ui/package-lock.json
+            spikes/s9-login/package-lock.json
+      # npm ci in every entry directory with a lockfile (spikes/s4-ui, spikes/s9-login); a pull request installs only
+      # the directories of its entries (none for a Rust-only change).
+      - name: npm ci
+        if: steps.pick.outputs.dirs != ''
+        env:
+          DIRS: ${{ steps.pick.outputs.dirs }}
+        run: for d in $DIRS; do (cd "$d" && npm ci --no-audit --no-fund); done
+      - name: mutations
+        if: steps.pick.outputs.ids != ''
+        env:
+          ARGS: ${{ steps.pick.outputs.args }}
+        # --jobs 1: a worker of --jobs N > 1 builds in its own target/jN, outside the restored cache (2-core runner).
+        # The self-hosted runner's image sets MUTATE_SCRATCH and MUTATE_TARGET_DIR (per slot, kept: warm builds); a
+        # step `env:` would override them, so the GitHub-hosted default (the restored target) is set here only if unset.
+        run: |
+          export MUTATE_TARGET_DIR="${MUTATE_TARGET_DIR:-$GITHUB_WORKSPACE/target}"
+          set -o pipefail
+          scripts/mutate.sh --ci --jobs 1 $ARGS 2>&1 | tee "$RUNNER_TEMP/mutate.log"
+      - name: summary part
+        if: always() && steps.pick.outputs.ids != ''
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          { echo "## mutate (shard $SHARD)"; sed -n '/^\[mutate\] results/,$p' "$RUNNER_TEMP/mutate.log" | grep -Ev ' caught$' || true; } \
+            > "$RUNNER_TEMP/part-mutate-$SHARD.md"
+      - if: always() && steps.pick.outputs.ids != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-mutate-${{ matrix.shard }}
+          path: ${{ runner.temp }}/part-mutate-${{ matrix.shard }}.md
+      - if: steps.pick.outputs.ids != ''
+        uses: ./.github/actions/rust-cache
+        with:
+          mode: save
+          name: mutations
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          hit: ${{ steps.cache.outputs.hit }}
+
+  # The same job on the self-hosted runner while repository variable AP_RUNS_ON names it (docs/runner.md). A twin
+  # because a job that declares `services:` needs a container engine, which the runner does not have; the runner's
+  # per-job database answers on localhost:5432 like the service does.
+  mutate-ap:
+    name: mutate
+    if: ${{ vars.AP_RUNS_ON }}
+    runs-on: ${{ fromJSON(vars.AP_RUNS_ON) }}
+    timeout-minutes: 60
+    strategy: *mutate_shards
+    env: *mutate_env
+    steps: *mutate_steps
+
+  # The full workspace suite with Postgres: the database-backed tests the pull-request smoke gate skips.
+  tests:
+    if: ${{ !vars.AP_RUNS_ON }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env: *mutate_env
+    steps: &tests_steps
+      - uses: actions/checkout@v4
+      - name: runner speed (mold when installed, sccache reported; self-hosted only)
+        if: runner.environment == 'self-hosted'
+        run: '"$GITHUB_WORKSPACE/tools/ci/runner-speed.sh"'
+      - id: toolchain
+        uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
+      - uses: ./.github/actions/rust-cache
+        with:
+          name: ci
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - name: tests (full suite, database tests included)
+        run: |
+          set -o pipefail
+          cargo test --workspace --all-features 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - name: summary part
+        if: always()
+        run: |
+          { echo "## tests"; grep -E '^test .* FAILED$|^error(\[|:)|panicked at' "$RUNNER_TEMP/tests.log" | head -50 || true; } \
+            > "$RUNNER_TEMP/part-tests.md"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-tests
+          path: ${{ runner.temp }}/part-tests.md
+
+  # The same job on the self-hosted runner while AP_RUNS_ON names it (docs/runner.md, "Every job on the runner").
+  tests-ap:
+    name: tests
+    if: ${{ vars.AP_RUNS_ON }}
+    runs-on: ${{ fromJSON(vars.AP_RUNS_ON) }}
+    timeout-minutes: 45
+    env: *mutate_env
+    steps: *tests_steps
+
+  # Spike S8's own workspace and suite (about 6 min): moved off pull requests (ADR 028).
+  s8:
+    uses: ./.github/workflows/s8-metrics.yml
+
+  # One summary file for the night, and one `nightly-red` issue (opened, or commented on while open) when anything is red.
+  report:
+    needs: [mutate, mutate-ap, tests, tests-ap, s8]
+    if: ${{ always() }}
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+          merge-multiple: true
+      - name: summary and nightly-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          { echo "# Nightly on main ${SHA:0:12}"; echo; echo "Run: $RUN_URL"; echo "Jobs: $RESULTS"; echo
+            cat parts/*.md 2>/dev/null || echo "(no job wrote a summary)"; } > nightly-summary.md
+          cat nightly-summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RED" = true ]; then
+            # REST API with the job's token (the runner image has no GitHub CLI); one open `nightly-red` issue at a time.
+            api="$GITHUB_API_URL/repos/$REPO"
+            auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+            body=$(python3 -c 'import json,sys; print(json.dumps({"body": open("nightly-summary.md").read()}))')
+            n=$(curl -fsS "${auth[@]}" "$api/issues?labels=nightly-red&state=open&per_page=1" | python3 -c \
+              'import json,sys; d=json.load(sys.stdin); print(d[0]["number"] if d else "")')
+            if [ -n "$n" ]; then
+              curl -fsS "${auth[@]}" -X POST "$api/issues/$n/comments" -d "$body" > /dev/null
+              echo "commented on nightly-red issue #$n"
+            else
+              new=$(echo "$body" | python3 -c 'import json,sys; b=json.load(sys.stdin); b.update(title="nightly red on main", labels=["nightly-red"]); print(json.dumps(b))')
+              curl -fsS "${auth[@]}" -X POST "$api/issues" -d "$new" | python3 -c 'import json,sys; print("opened nightly-red issue #%d" % json.load(sys.stdin)["number"])'
+            fi
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-summary
+          path: nightly-summary.md

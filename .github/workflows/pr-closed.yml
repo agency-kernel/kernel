@@ -1,0 +1,40 @@
+name: pr-closed
+
+# When a pull request is merged or closed, cancel its queued and running workflow runs. Their concurrency groups
+# (refs/pull/N/merge) only cancel on a new push, so without this they keep taking runner slots (docs/runner.md).
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write
+  contents: none
+
+jobs:
+  cancel:
+    # A pull request from a fork gets a read-only token, which cannot cancel runs, so skip it instead of failing.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: cancel the closed pull request's runs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OWN_RUN: ${{ github.run_id }}
+          API: ${{ github.api_url }}
+        run: |
+          set -euo pipefail
+          for status in queued waiting in_progress; do
+            curl -fsS --get -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              --data-urlencode "branch=$HEAD_REF" --data-urlencode "status=$status" --data-urlencode "per_page=100" \
+              "$API/repos/$REPO/actions/runs" |
+              jq -r --arg sha "$HEAD_SHA" --argjson own "$OWN_RUN" \
+                '.workflow_runs[] | select(.head_sha == $sha and .id != $own) | .id'
+          done | sort -u | while read -r id; do
+            echo "cancelling run $id"
+            curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" "$API/repos/$REPO/actions/runs/$id/cancel" || true
+          done

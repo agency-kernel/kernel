@@ -1,0 +1,178 @@
+//! Declared config keys (`registry.yaml`) and reason codes (`reasons.yaml`).
+use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyType {
+    Int,
+    Bool,
+    Text,
+    TextList,
+    /// An IANA zone name (`Europe/Paris`).
+    TimeZone,
+    /// A wall-clock time `HH:MM`.
+    TimeOfDay,
+    /// A set of module ids: the modules switched on. Besides its shape, a value must resolve (every module
+    /// declared, its dependencies on, versions in range, no cycle) when it is loaded or published.
+    ModuleSet,
+    /// A set of automation ids (`automations.yaml`, any version). Additive: the effective value is the platform
+    /// value together with the tenant's, so a tenant can add a flow, never remove one the platform listed (a
+    /// platform pause holds every tenant's work). Every id must be declared when the value is set.
+    FlowSet,
+    /// A list of local dates (`YYYY-MM-DD`), at most `max` of them (a calendar's closed days).
+    DateList,
+}
+
+/// How a value set at several org units of one branch of the tree is combined (ADR 011, org-unit level).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Inherit {
+    /// The value set nearest to the unit asked for (itself, then its parent, ...) answers; none set: the
+    /// tenant level and below.
+    #[default]
+    Nearest,
+    /// A list key: every level's list is combined (default, platform, pack, tenant, and each unit from the root
+    /// down to the unit asked for). A unit adds to what it inherits and never removes from it.
+    Union,
+}
+
+/// Levels a value may be set at (ADR 011). The user level comes later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    Platform,
+    Pack,
+    Tenant,
+    /// A unit of the tenant's org tree (network, site): read for a unit with `Settings::setting_at`, inherited
+    /// down the tree (`inherit`).
+    OrgUnit,
+}
+
+impl Scope {
+    /// The level's name as the registry spells it (`scopes:`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::Platform => "platform",
+            Scope::Pack => "pack",
+            Scope::Tenant => "tenant",
+            Scope::OrgUnit => "org_unit",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyDecl {
+    pub key: String,
+    pub owner: String,
+    #[serde(rename = "type")]
+    pub ty: KeyType,
+    pub default: Json,
+    #[serde(default)]
+    pub allowed: Vec<String>,
+    pub scopes: Vec<Scope>,
+    pub consumers: Vec<String>,
+    pub label: String,
+    #[serde(default)]
+    pub secret: bool,
+    /// Bounds of an `int` key (H11, lesson C47): every int key declares both; a value outside them is refused
+    /// at load (default, pack value) and at write (platform, tenant value). A `date_list` key declares `max`,
+    /// the most dates a value may hold.
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    /// The platform value (or the default) is a ceiling: a pack or tenant value can lower it, never raise it.
+    #[serde(default)]
+    pub ceiling: bool,
+    /// Dimensions a value of this key may be targeted by (none by default: a key read by access code, such as
+    /// a role list, never varies by target unless it says so).
+    #[serde(default)]
+    pub targets: Vec<String>,
+    /// How values set at org units combine (`nearest` by default; `union` for list keys).
+    #[serde(default)]
+    pub inherit: Inherit,
+}
+
+impl KeyDecl {
+    /// `v` held to the ceiling `top` when the key declares one (both ints); a `flow_set` value joined with `top`
+    /// (additive); otherwise `v`.
+    pub fn capped(&self, v: Json, top: &Json) -> Json {
+        if self.ty == KeyType::FlowSet {
+            let mut out: Vec<Json> = top.as_array().cloned().unwrap_or_default();
+            for x in v.as_array().into_iter().flatten() {
+                if !out.contains(x) {
+                    out.push(x.clone());
+                }
+            }
+            return Json::Array(out);
+        }
+        match (self.ceiling, v.as_i64(), top.as_i64()) {
+            (true, Some(x), Some(t)) if x > t => Json::from(t),
+            _ => v,
+        }
+    }
+
+    /// Is `v` a valid value for this key?
+    pub fn accepts(&self, v: &Json) -> bool {
+        let typed = match self.ty {
+            KeyType::Int => v.as_i64().is_some_and(|x| {
+                self.min.is_none_or(|lo| x >= lo) && self.max.is_none_or(|hi| x <= hi)
+            }),
+            KeyType::Bool => v.is_boolean(),
+            KeyType::Text => v.is_string(),
+            KeyType::TextList => v
+                .as_array()
+                .is_some_and(|a| a.iter().all(|x| x.is_string())),
+            KeyType::TimeZone => v
+                .as_str()
+                .is_some_and(|s| s.parse::<chrono_tz::Tz>().is_ok()),
+            KeyType::TimeOfDay => v
+                .as_str()
+                .is_some_and(|s| chrono::NaiveTime::parse_from_str(s, "%H:%M").is_ok()),
+            KeyType::DateList => v.as_array().is_some_and(|a| {
+                self.max
+                    .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
+                    && a.iter().all(|x| {
+                        x.as_str()
+                            .is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok())
+                    })
+            }),
+            KeyType::ModuleSet | KeyType::FlowSet => v.as_array().is_some_and(|a| {
+                a.iter().all(|x| x.is_string())
+                    && a.iter()
+                        .filter_map(|x| x.as_str())
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len()
+                        == a.len()
+            }),
+        };
+        typed
+            && (self.allowed.is_empty()
+                || v.as_str()
+                    .is_some_and(|s| self.allowed.iter().any(|a| a == s)))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReasonDecl {
+    pub code: String,
+    #[serde(default)]
+    pub params: Vec<String>,
+    /// HTTP status the edge answers with.
+    pub status: u16,
+    /// The same request may succeed when sent again unchanged (the edge says so in the problem body).
+    #[serde(default)]
+    pub retryable: bool,
+    /// A durable job refused with this code may succeed when it runs again: it re-reads the records and recomputes
+    /// (a concurrent write overtook it). The runner retries it with backoff instead of dead-lettering it. Distinct
+    /// from `retryable`, which tells an HTTP client that resending the *same* request can help (lesson
+    /// auto-jobs-11).
+    #[serde(default)]
+    pub rerun_cures: bool,
+}
+
+impl ReasonDecl {
+    pub fn label(&self) -> String {
+        format!("reason.{}", self.code)
+    }
+}

@@ -1,0 +1,55 @@
+# When a party can (or cannot) be planned: a weekly window between two dates, in a zone. An exception is a row
+# of kind `unavailable` (a whole date range when `weekday` is empty). Interval operations in CEL (`covers`,
+# `overlaps`) and the "taken versus free" query are step 12 of docs/planning-module.md; until then this is data
+# a coordinator keeps and reads.
+format: blueprint/1
+entity: availability
+table: availabilities
+label: entity.availability
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: party_id, type: uuid, label: field.availability.party }
+  - { name: kind, type: text, default: available, label: field.availability.kind, rules: { options: [available, unavailable] } }
+  # Empty: every day of the date range (an exception such as a holiday).
+  - { name: weekday, type: text, nullable: true, label: field.availability.weekday, rules: { options: [mon, tue, wed, thu, fri, sat, sun] } }
+  # Wall-clock minutes after local midnight in `time_zone` (DST-safe: the wall time is kept, as for series).
+  - { name: start_minute, type: int, label: field.availability.start_minute }
+  - { name: end_minute, type: int, label: field.availability.end_minute }
+  - { name: valid_from, type: date, label: field.availability.valid_from }
+  - { name: valid_until, type: date, nullable: true, label: field.availability.valid_until }
+  # IANA zone (null: the tenant's zone).
+  - { name: time_zone, type: text, nullable: true, label: field.common.time_zone }
+  - { name: note, type: text, nullable: true, label: field.availability.note, rules: { max_len: 500 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: availabilities_party, columns: [tenant_id, party_id, valid_from] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.availability.active }
+    - { id: archived, label: state.availability.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.availability.archive, from: [active], to: archived, by: [user] }
+create:
+  fields: [site_id, party_id, kind, weekday, start_minute, end_minute, valid_from, valid_until, time_zone, note]
+update:
+  fields: [kind, weekday, start_minute, end_minute, valid_from, valid_until, time_zone, note]
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.availability.site_label }
+list:
+  filter: [site_id, party_id, kind, weekday, status, valid_from, valid_until, start_minute, end_minute]
+  sort: [valid_from, weekday, start_minute, site_label]
+  default_sort: valid_from
+access:
+  entity_type: Availability
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    party: { field: party_id, ref: User }
+    status: { field: status, kind: string }

@@ -1,0 +1,66 @@
+# Mutation checks of area `kernel-filter` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Rich filters and saved views (docs/filters.md, docs/lessons.d/rich-filters.md).
+  - id: filter-contract
+    rule: C99
+    file: crates/kernel/src/filter.rs
+    search: "    if t.list.filter.iter().any(|f| f == field) {\n"
+    replace: "    if true {\n"
+    run: cargo test -p kernel --all-features --lib tests::filters::the_contract_refuses_what_it_does_not_declare
+    fails_with: 'right: Some\("list\.not_filterable"\)'
+
+  - id: filter-ref-visibility
+    rule: S67
+    file: crates/kernel/src/filter.rs
+    search: "        let Some(target) = &l.target else {\n"
+    replace: "        let Some(target) = l.target.as_ref().filter(|_| false) else {\n"
+    run: cargo test -p server --all-features --test records filters_on_hidden_references_reveal_nothing
+    fails_with: "a hidden cohort answers unlike a missing one"
+    needs: [db]
+
+  - id: filter-bound-values
+    rule: S68
+    file: crates/kernel/src/filter.rs
+    search: 'Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),'
+    replace: 'Test::Contains(s) => format!("({col} ILIKE ''%{s}%'')"),'
+    run: cargo test -p kernel --all-features --lib tests::filters::injection_attempts_get_the_same_sql_shape
+    fails_with: "changed the SQL"
+
+  - id: filter-term-limit
+    rule: C100
+    file: crates/kernel/src/filter.rs
+    search: "            if *terms > lim.terms {\n"
+    replace: "            if *terms > lim.terms.saturating_mul(2) {\n"
+    run: cargo test -p kernel --all-features --lib tests::filters::depth_terms_and_values_are_capped_by_declared_limits
+    fails_with: 'right: Some\("filter\.too_many_terms"\)'
+
+  # Review of rich filters (F1): OR groups keep their parentheses, and the WHERE builder wraps every condition.
+  - id: filter-group-parentheses
+    rule: C111
+    file: crates/kernel/src/filter.rs
+    search: 'Ok(format!("({})", parts.join(join)))'
+    replace: "Ok(parts.join(join))"
+    run: cargo test -p server --all-features --test records or_groups_stay_inside_the_access_residual
+    fails_with: "a nested OR group lost its parentheses"
+    needs: [db]
+
+  # Review of rich filters (F4, F5): text values have a declared cap; a view needs read access to its list; int
+  # config keys respect their declared bounds.
+  - id: filter-value-length
+    rule: C112
+    file: crates/kernel/src/filter.rs
+    search: "        if s.chars().count() > lim.value_len as usize {\n"
+    replace: "        if false && s.chars().count() > lim.value_len as usize {\n"
+    run: cargo test -p kernel --all-features --lib tests::filters::depth_terms_and_values_are_capped_by_declared_limits
+    fails_with: 'right: Some\("filter\.value_too_long"\)'
+
+  # Review of rich filters (F2): a shared view loses the reference values its reader cannot see.
+  - id: view-hides-refs
+    rule: S70
+    file: crates/kernel/src/filter.rs
+    search: "                    .is_some_and(|u| visible.contains(&u))\n"
+    replace: "                    .is_some()\n"
+    run: cargo test -p server --all-features --test records filters_on_hidden_references_reveal_nothing
+    fails_with: "a shared view gave its reader a hidden id"
+    needs: [db]

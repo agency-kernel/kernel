@@ -1,0 +1,7 @@
+# Declared schemas of `json` fields (H9).
+format: schemas/1
+schemas:
+  visit_note_body:
+    type: object
+    properties: { observations: text }
+    optional: [observations]

@@ -1,0 +1,12 @@
+# Mutation checks of area `kernel-error` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Command inputs, guards and locks (planning step 3a, findings S22, C12, S12, C9).
+  - id: contended-mapping
+    rule: R2
+    file: crates/kernel/src/error.rs
+    search: "                if *c == SqlState::T_R_DEADLOCK_DETECTED\n                    || *c == SqlState::T_R_SERIALIZATION_FAILURE =>"
+    replace: "                if false =>"
+    run: cargo test -p kernel --all-features --lib tests::commands::cross_entity_guards_that_deadlock_are_retried
+    fails_with: "Internal\\(\"db error"
+    needs: [db]

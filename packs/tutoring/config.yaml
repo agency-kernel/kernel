@@ -1,0 +1,13 @@
+# Tutoring pack overlay on the platform defaults (ADR 011). Only keys whose scopes include `pack`.
+format: config-overlay/1
+level: pack
+values:
+  occurrence.late_alert_minutes: 5
+  series.max_occurrences: 120
+  series.monthly_short_month: last_day
+  admin.roles: [coordinator]
+  modules.enabled: [scheduling, roster, matching, reporting]
+  # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
+  report.section_roles: [provider]
+  report.scored_roles: [beneficiary]
+  test_api.roles: [test_admin]

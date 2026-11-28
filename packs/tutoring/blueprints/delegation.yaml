@@ -1,0 +1,20 @@
+# An explicit delegation: `actor_id` may act for `subject_id` (X-Acting-For) until `until`, for example staff
+# completing steps for a tutor. Guardians (a membership's `children`) need none. Subject-only commands stay refused
+# whatever the delegation says (ADR 004).
+format: blueprint/1
+entity: delegation
+table: delegations
+label: entity.delegation
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: actor_id, type: uuid, label: field.delegation.actor }
+  - { name: subject_id, type: uuid, label: field.delegation.subject }
+  - { name: org_unit_id, type: uuid, label: field.delegation.org_unit }
+  - { name: until, type: timestamp, nullable: true, label: field.delegation.until }
+indexes:
+  - { name: delegations_pair, columns: [tenant_id, actor_id, subject_id] }
+access:
+  entity_type: Delegation
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }

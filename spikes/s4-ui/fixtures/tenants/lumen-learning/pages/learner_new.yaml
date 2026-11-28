@@ -1,0 +1,21 @@
+# Enrolment on its own page (a page per mode: visibility on params is not a node rule).
+format: ui/1
+id: page.learner_new
+route: /learners/new
+title: { t: title.enrol }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: enrol
+      block: form@2
+      props:
+        entity: learner
+        mode: create
+        title: { t: title.enrol }
+        command: learner.create
+        on_success: { route: page.learners, args: { id: record.id } }
+        layout:
+          - { group: { t: sec.about }, fields: [first_name, last_name, level, mode, { field: site_id, picker: { query: q.org_units.list } }] }
+          - { group: { t: sec.contact }, fields: [email, birth_date] }

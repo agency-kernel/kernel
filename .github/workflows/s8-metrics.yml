@@ -1,0 +1,98 @@
+# Spike S8 (ADR 025), nightly only (nightly.yml calls it; ADR 028: its suite takes about 6 min, over the 3-min
+# pull-request budget): the metrics compiler renders the caller's Cedar residual through the kernel's public
+# renderer (`Residual::to_sql`), so a kernel change can break it. Its own workspace: build, generated-file check,
+# clippy and the whole suite against a throwaway Postgres. Also on demand.
+name: s8-metrics
+
+on:
+  workflow_call: # the merge queue tests its merge commit with this workflow (tools/merge-queue/README.md)
+    inputs:
+      base: { type: string, default: "" }
+      head: { type: string, default: "" }
+      branch: { type: string, default: "" }
+      merge_sha: { type: string, default: "" }
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Main pushes share one group, never cancelled: only the newest
+# pending one waits. Merge-queue runs: one group per merge commit, never cancelled or replaced; other runs one group per
+# commit (tools/ci/selftest.py "concurrency").
+concurrency:
+  group: s8-metrics-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    working-directory: spikes/s8-metrics
+
+jobs:
+  test:
+    if: ${{ !vars.AP_RUNS_ON }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env: &test_env
+      S8_DB: postgres://postgres:postgres@localhost:5432/postgres
+      S8_REQUIRE_DB: "1"
+    steps: &test_steps
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      # Self-hosted runner only: mold when the image has it, else nothing changes (docs/runner.md#speed).
+      - name: runner speed (mold when installed, sccache reported; self-hosted only)
+        if: runner.environment == 'self-hosted'
+        # From the repository root whatever the job's working directory (s8-metrics runs in its spike).
+        run: '"$GITHUB_WORKSPACE/tools/ci/runner-speed.sh"'
+      - uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
+        id: toolchain
+        with:
+          components: clippy
+      - uses: ./.github/actions/rust-cache
+        id: cache
+        with:
+          name: s8
+          workspace: spikes/s8-metrics
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      - name: generated views and lock are fresh
+        run: cargo run -q --locked --bin emit -- --check
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: tests (validation, parity, scope, placement, residual differential, mutations)
+        run: cargo test --locked -- --test-threads=2
+      - uses: ./.github/actions/rust-cache
+        with:
+          mode: save
+          name: s8
+          workspace: spikes/s8-metrics
+          toolchain: ${{ steps.toolchain.outputs.cachekey }}
+          hit: ${{ steps.cache.outputs.hit }}
+
+  # The same job on the self-hosted runner while repository variable AP_RUNS_ON names it (docs/runner.md). A twin
+  # because a job that declares `services:` needs a container engine, which the runner does not have; the runner's
+  # per-job database answers on localhost:5432 like the service does.
+  test-ap:
+    name: test
+    if: ${{ vars.AP_RUNS_ON }}
+    runs-on: ${{ fromJSON(vars.AP_RUNS_ON) }}
+    timeout-minutes: 30
+    env: *test_env
+    steps: *test_steps

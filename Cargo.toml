@@ -1,0 +1,64 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/kernel-api",
+  "crates/manifest",
+  "crates/kernel",
+  "crates/mod-occurrences",
+  "crates/mod-matching",
+  "crates/mod-reports",
+  "crates/adapter-video",
+  "crates/adapter-channels",
+  "crates/testkit",
+  "crates/server",
+  "crates/fitness",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "UNLICENSED"
+
+[workspace.dependencies]
+kernel-api = { path = "crates/kernel-api" }
+kernel = { path = "crates/kernel" }
+mod-occurrences = { path = "crates/mod-occurrences" }
+mod-matching = { path = "crates/mod-matching" }
+mod-reports = { path = "crates/mod-reports" }
+adapter-video = { path = "crates/adapter-video" }
+adapter-channels = { path = "crates/adapter-channels" }
+manifest = { path = "crates/manifest" }
+testkit = { path = "crates/testkit" }
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+rrule = "0.14"
+chrono-tz = "0.10"
+cel-interpreter = { version = "0.10", default-features = false, features = ["chrono"] }
+# The AST, for type checking expressions at load time (same version as the interpreter's parser).
+cel-parser = "=0.10.1"
+axum = "0.8"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
+rand = "0.8"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+thiserror = "2"
+semver = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+# The Cedar property test runs thousands of decisions; optimise the policy engine even in test builds.
+[profile.dev.package.cedar-policy-core]
+opt-level = 2
+
+[profile.dev.package.cedar-policy]
+opt-level = 2

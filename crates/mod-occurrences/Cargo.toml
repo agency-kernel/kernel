@@ -1,0 +1,24 @@
+[package]
+name = "mod-occurrences"
+description = "Occurrences module (sessions, visits, shifts): occurrences, periods, series with recurrence, derived status, presence and reports, through kernel-api ports only."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Only the ports. Depending on `kernel` or any database crate here is an architecture violation (checked in CI).
+[dependencies]
+kernel-api.workspace = true
+manifest.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+rrule.workspace = true
+cel-interpreter.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+adapter-video.workspace = true
+
+[lints]
+workspace = true

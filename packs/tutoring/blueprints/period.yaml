@@ -1,0 +1,39 @@
+# School year or term (ADR 021). Dates are local to the period's zone; `ends_on` is the last day included.
+format: blueprint/1
+entity: period
+table: periods
+label: entity.period
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: org_unit_id, type: uuid, label: field.period.org_unit }
+  - { name: kind, type: text, label: field.period.kind }
+  - { name: name, type: text, label: field.common.title }
+  - { name: starts_on, type: date, label: field.period.starts_on }
+  - { name: ends_on, type: date, label: field.period.ends_on }
+  - { name: time_zone, type: text, label: field.common.time_zone }
+  # Local dates on which nothing is generated (holidays). A calendar entity replaces this later.
+  - { name: closed_days, type: json, schema: date_list, default: "[]", label: field.period.closed_days }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: periods_tenant_ends, columns: [tenant_id, ends_on] }
+lifecycle:
+  field: status
+  initial: planned
+  states:
+    - { id: planned, label: state.period.planned }
+    - { id: open, label: state.period.open }
+    - { id: closing, label: state.period.closing }
+    - { id: closed, label: state.period.closed }
+  transitions:
+    - { from: planned, to: open, by: [user, timer] }
+    - { from: open, to: closing, by: [user, timer] }
+    - { from: closing, to: closed, by: [user, flow] }
+# `ends_on` is the last day included: a one-day period ends on its start (dates compare as ISO text).
+rules:
+  - { require: "record.ends_on >= record.starts_on", refused: period.ends_before_start }
+access:
+  entity_type: Period
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
+    status: { field: status, kind: string }

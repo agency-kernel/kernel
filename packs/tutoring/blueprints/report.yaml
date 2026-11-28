@@ -1,0 +1,60 @@
+# What happened in one occurrence. Frozen once signed; signing is the author's own act (subject_only).
+format: blueprint/1
+entity: report
+table: reports
+label: entity.report
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.report.occurrence }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: author_id, type: uuid, label: field.report.author }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  - { name: status, type: text, label: field.common.status }
+  - { name: body, type: json, schema: report_body, default: "{}", label: field.report.body }
+  - { name: signed_at, type: timestamp, nullable: true, label: field.report.signed_at }
+  # Typed report fields (the free answers stay in `body`). Sections per participant are step 13.
+  - { name: summary, type: text, nullable: true, label: field.report.summary, rules: { max_len: 4000 } }
+  - { name: progress, type: text, nullable: true, label: field.report.progress, rules: { options: [behind, on_track, ahead] } }
+  - { name: homework, type: text, nullable: true, label: field.report.homework, rules: { max_len: 2000 } }
+  - { name: next_steps, type: text, nullable: true, label: field.report.next_steps, rules: { max_len: 2000 } }
+indexes:
+  - { name: reports_occurrence, columns: [tenant_id, occurrence_id], unique: true }
+lifecycle:
+  field: status
+  initial: draft
+  states:
+    - { id: draft, label: state.report.draft }
+    - { id: signed, label: state.report.signed }
+  transitions: []
+commands:
+  sign:
+    label: command.report.sign
+    from: [draft]
+    to: signed
+    by: [user]
+    subject_only: true
+    subject_field: author_id
+    refused: report.already_signed
+    set:
+      signed_at: now
+# A report is about its occurrence: same beneficiary and site, whoever writes it (cross-record rule, step 3b).
+relations:
+  occurrence: { entity: occurrence, on: occurrence_id }
+rules:
+  - require: "related.occurrence.beneficiary_id == record.beneficiary_id && related.occurrence.site_id == record.site_id"
+    refused: report.occurrence_mismatch
+# A signed report is frozen: no field changes, whoever writes (409; the Cedar forbid stays as a second wall).
+locks:
+  - { when: "record.status == 'signed'" }
+  # Nothing more is reported on a cancelled session (planning T5a): every update and command of its report is
+  # refused, whoever writes. A lock, not a record rule: a rule would be checked again when the session is written,
+  # so a session with a draft report could not be cancelled (the cascade dropping that draft is step 8).
+  - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
+access:
+  entity_type: Report
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    author: { field: author_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
+    status: { field: status, kind: string }

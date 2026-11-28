@@ -1,0 +1,39 @@
+# Reporting module (crate `mod-reports`, planning step 13): a section per participant of an occurrence's report,
+# score rows per beneficiary (a child table), validation and correction, section reminders (automations) and the
+# daily site staff report. Needs scheduling: its rows hang off scheduling's reports, occurrences and participations.
+format: module/1
+id: reporting
+version: 1.0.0
+label: module.reporting
+provides:
+  entities: [report_section, report_score]
+  commands: [report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen]
+  routes:
+    - { method: POST, path: "/v1/reports/{id}/sections" }
+    - { method: GET, path: "/v1/report-digest" }
+  config_keys:
+    - report.section_roles
+    - report.scored_roles
+    - report.section_due_days
+    - report.sections_read_max
+    - report.digest_read_max
+  reasons:
+    - report_section.incomplete
+    - report_section.own_section
+    - report_section.locked
+    - report_section.not_open
+    - report_section.no_participant
+    - report_section.too_many
+    - report_section.report_signed
+    - report_digest.bad_day
+needs:
+  modules:
+    scheduling: "^1.0"
+  capabilities:
+    records: "^1.0"
+    settings: "^1.0"
+    clock: "^1.0"
+# The blueprint commands the module's code reads (the daily report counts the states they lead to).
+bindings:
+  handover: { entity: report_section, command: hand_in }
+  clearance: { entity: report_section, command: approve }

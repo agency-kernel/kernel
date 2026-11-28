@@ -1,0 +1,58 @@
+# Cargo build cache on actions/cache (MIT), replacing Swatinem/rust-cache (LGPL-3.0, outside the deny.toml allow-list;
+# docs/lessons.d/ci-minutes.md). Restore at the start of the job, save at the end:
+#
+#   - uses: dtolnay/rust-toolchain@stable
+#     id: toolchain
+#   - uses: ./.github/actions/rust-cache
+#     id: cache
+#     with: { name: ci, toolchain: "${{ steps.toolchain.outputs.cachekey }}" }
+#   ... build and test ...
+#   - uses: ./.github/actions/rust-cache
+#     with: { mode: save, name: ci, toolchain: "${{ steps.toolchain.outputs.cachekey }}", hit: "${{ steps.cache.outputs.hit }}" }
+#
+# A self-hosted runner keeps its own build directory between jobs (docs/runner.md), so every step here is skipped
+# there: restoring would overwrite a warmer target, and saving would spend cache storage for nothing.
+#
+# Key: job name + rustc version + hash of the workspace's Cargo.lock. Saved only on a miss of that exact key, after the
+# workspace's own crates are pruned from target (only dependencies are worth keeping: our crates rebuild on every
+# change anyway, and leaving them in would grow every entry by gigabytes).
+name: rust cache
+description: Restore or save the cargo registry, git checkouts and dependency builds
+inputs:
+  mode: { description: "restore or save", required: false, default: "restore" }
+  name: { description: "cache name (one per job kind)", required: true }
+  toolchain: { description: "rustc version key (dtolnay/rust-toolchain outputs.cachekey)", required: true }
+  workspace: { description: "directory holding Cargo.lock and target, relative to the checkout", required: false, default: "." }
+  hit: { description: "save mode: the restore step's outputs.hit (no save on an exact hit)", required: false, default: "" }
+outputs:
+  hit:
+    description: "'true' when the exact key was restored"
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - if: inputs.mode == 'restore' && runner.environment == 'github-hosted'
+      id: restore
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          ${{ inputs.workspace }}/target/
+        key: rust-v1-${{ runner.os }}-${{ inputs.name }}-${{ inputs.toolchain }}-${{ hashFiles(format('{0}/Cargo.lock', inputs.workspace)) }}
+        restore-keys: rust-v1-${{ runner.os }}-${{ inputs.name }}-${{ inputs.toolchain }}-
+    - if: inputs.mode == 'save' && inputs.hit != 'true' && runner.environment == 'github-hosted'
+      shell: bash
+      env:
+        WS: ${{ inputs.workspace }}
+      run: python3 "$GITHUB_ACTION_PATH/prune.py" "$WS"
+    - if: inputs.mode == 'save' && inputs.hit != 'true' && runner.environment == 'github-hosted'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          ${{ inputs.workspace }}/target/
+        key: rust-v1-${{ runner.os }}-${{ inputs.name }}-${{ inputs.toolchain }}-${{ hashFiles(format('{0}/Cargo.lock', inputs.workspace)) }}

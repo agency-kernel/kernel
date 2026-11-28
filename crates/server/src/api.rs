@@ -1,0 +1,512 @@
+//! `/v1`: occurrences, series, periods, reports. Lists return only what the caller may see (Cedar residual in
+//! SQL); details of invisible records are 404, like missing ones.
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use kernel::Kernel;
+use kernel_api::{
+    Clock, ConfigKey, PortError, Reason, Record, RecordId, Records, Uuid, Value, Write, settings,
+};
+use mod_occurrences::periods::{NewPeriod, Period};
+use mod_occurrences::recurrence;
+use mod_occurrences::reports::Report;
+use mod_occurrences::series::{
+    ClosedDays, EditScope, ExtraRule, NewSeries, RosterEntry, Series, SeriesChange, SeriesOptions,
+};
+use mod_occurrences::{NewOccurrence, Occurrence, Occurrences};
+use serde::Deserialize;
+use serde_json::{Value as J, json};
+
+use crate::{Problem, Shared, ctx};
+
+const PAGE_SIZE_MAX: ConfigKey = ConfigKey("api.page_size_max");
+
+type Res = Result<Json<J>, Problem>;
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route(
+            "/v1/occurrences",
+            get(list_occurrences).post(create_occurrence),
+        )
+        .route("/v1/occurrences/{id}", get(occurrence))
+        .route("/v1/occurrences/{id}/edit", post(edit_occurrence))
+        .route("/v1/occurrences/{id}/report", get(occurrence_report))
+        .route("/v1/series", get(list_series).post(create_series))
+        .route("/v1/series/{id}", get(series))
+        .route("/v1/series/{id}/extend", post(extend_series))
+        .route("/v1/periods", get(list_periods).post(create_period))
+        .route("/v1/reports/{id}/sign", post(sign_report))
+        .route("/v1/commands/{entity}/{id}/{command}", post(run_command))
+}
+
+fn bad(code: &str, field: &str) -> Problem {
+    Problem(PortError::Invalid(Reason::new(code).with("field", field)))
+}
+
+fn id(s: &str) -> Result<RecordId, Problem> {
+    Uuid::parse_str(s)
+        .map(RecordId)
+        .map_err(|_| bad("field.wrong_type", "id"))
+}
+
+fn rfc(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Wall time in the record's own zone, labelled with it: clients show it as is ("17:00 Europe/Paris") or
+/// convert `starts_at` to the viewer's zone, never re-interpret it in the device zone.
+fn local(t: DateTime<Utc>, zone: Option<&str>) -> J {
+    match zone.and_then(|z| recurrence::zone(z).ok()) {
+        Some(tz) => json!(
+            recurrence::local(t, tz)
+                .format("%Y-%m-%dT%H:%M:%S")
+                .to_string()
+        ),
+        None => J::Null,
+    }
+}
+
+pub(crate) fn occ_json(o: &Occurrence) -> J {
+    json!({
+        "id": o.id.0, "site_id": o.site_id, "provider_id": o.provider_id, "beneficiary_id": o.beneficiary_id,
+        "substitute_id": o.substitute_id, "status": o.status, "title": o.title,
+        "starts_at": rfc(o.starts_at), "ends_at": rfc(o.ends_at), "time_zone": o.time_zone,
+        "local_start": local(o.starts_at, o.time_zone.as_deref()),
+        "series_id": o.series_id, "original_start": o.original_start.map(rfc), "overridden": o.overridden,
+        "closed_day_allowed": o.closed_day_allowed, "video_join_url": o.video_join_url,
+    })
+}
+
+pub(crate) fn series_json(s: &Series) -> J {
+    json!({
+        "id": s.id.0, "site_id": s.site_id, "provider_id": s.provider_id, "beneficiary_id": s.beneficiary_id,
+        "period_id": s.period_id, "title": s.title, "status": s.status, "starts_at": rfc(s.starts_at),
+        "local_start": local(s.starts_at, Some(&s.time_zone)), "time_zone": s.time_zone, "rrule": s.rrule,
+        "duration_minutes": s.duration_minutes, "horizon_end": rfc(s.horizon_end), "split_from": s.split_from,
+        "rules": s.rules.iter().map(|r| json!({"rrule": r.rrule, "starts_on": r.starts_on.to_string()})).collect::<Vec<_>>(),
+        "rdates": s.rdates.iter().map(|d| d.to_string()).collect::<Vec<_>>(),
+        "closed_day_policy": s.closed_days.as_str(), "until_on": s.until_on.map(|d| d.to_string()),
+        "roster": s.roster.iter().map(|r| json!({"party_id": r.party_id, "role": r.role})).collect::<Vec<_>>(),
+        "version": s.version,
+    })
+}
+
+pub(crate) fn period_json(p: &Period) -> J {
+    json!({
+        "id": p.id.0, "org_unit_id": p.org_unit_id, "kind": p.kind, "name": p.name,
+        "starts_on": p.starts_on.to_string(), "ends_on": p.ends_on.to_string(), "time_zone": p.time_zone,
+        "closed_days": p.closed_days.iter().map(|d| d.to_string()).collect::<Vec<_>>(), "status": p.status,
+    })
+}
+
+fn report_json(r: &Report) -> J {
+    json!({
+        "id": r.id.0, "occurrence_id": r.occurrence_id, "author_id": r.author_id,
+        "beneficiary_id": r.beneficiary_id, "status": r.status, "body": r.body, "signed_at": r.signed_at.map(rfc),
+    })
+}
+
+fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, adapter_video_none::NoVideo, Arc<Kernel>> {
+    Occurrences::new(
+        s.kernel.clone(),
+        adapter_video_none::NoVideo,
+        s.kernel.clone(),
+        s.occurrence_blueprint.clone(),
+    )
+}
+
+/// No video provider is wired at the edge in slice 1.
+mod adapter_video_none {
+    use kernel_api::{PortError, PortResult, Reason, RequestCtx, Room, RoomRequest, VideoRooms};
+    pub struct NoVideo;
+    impl VideoRooms for NoVideo {
+        async fn open_room(&self, _: &RequestCtx, _: RoomRequest) -> PortResult<Room> {
+            Err(PortError::Unavailable(Reason::new("video.not_enabled")))
+        }
+        async fn close_room(&self, _: &RequestCtx, _: &str) -> PortResult<()> {
+            Err(PortError::Unavailable(Reason::new("video.not_enabled")))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ListParams {
+    before: Option<DateTime<Utc>>,
+    limit: Option<u32>,
+}
+
+async fn page(s: &Shared, c: &kernel_api::RequestCtx, asked: Option<u32>) -> Result<u32, Problem> {
+    let max = settings::int(s.kernel.as_ref(), c, PAGE_SIZE_MAX).await?;
+    Ok(asked
+        .unwrap_or(50)
+        .clamp(1, u32::try_from(max).unwrap_or(50)))
+}
+
+async fn list_occurrences(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Query(p): Query<ListParams>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let limit = page(&s, &c, p.limit).await?;
+    let before = p
+        .before
+        .unwrap_or_else(|| s.clock.now(c.tenant) + chrono::TimeDelta::days(3650));
+    let v = occurrences(&s).list(&c, before, limit).await?;
+    Ok(Json(
+        json!({ "items": v.iter().map(occ_json).collect::<Vec<_>>() }),
+    ))
+}
+
+async fn occurrence(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
+    let c = ctx(&s, &h)?;
+    Ok(Json(occ_json(&occurrences(&s).detail(&c, id(&i)?).await?)))
+}
+
+#[derive(Deserialize)]
+pub struct CreateOccurrence {
+    site_id: Uuid,
+    provider_id: Uuid,
+    beneficiary_id: Uuid,
+    title: String,
+    starts_at: DateTime<Utc>,
+    ends_at: DateTime<Utc>,
+    /// Take place even on a closed day of the site's calendar.
+    #[serde(default)]
+    allow_closed_day: bool,
+    /// The room (a classroom) it takes.
+    classroom_id: Option<Uuid>,
+}
+
+async fn create_occurrence(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(b): Json<CreateOccurrence>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h)?;
+    let o = occurrences(&s)
+        .create(
+            &c,
+            NewOccurrence {
+                site_id: b.site_id,
+                provider_id: b.provider_id,
+                beneficiary_id: b.beneficiary_id,
+                substitute_id: None,
+                classroom_id: b.classroom_id,
+                title: b.title,
+                starts_at: b.starts_at,
+                ends_at: b.ends_at,
+                online: false,
+                allow_closed_day: b.allow_closed_day,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(occ_json(&o))))
+}
+
+#[derive(Deserialize)]
+pub struct EditBody {
+    scope: String,
+    local_time: Option<NaiveTime>,
+    date: Option<NaiveDate>,
+    duration_minutes: Option<i64>,
+    title: Option<String>,
+    /// Cancel this occurrence, with the cancel command's inputs (`{"reason": ..., "detail": ...}`).
+    cancel: Option<serde_json::Map<String, J>>,
+}
+
+async fn edit_occurrence(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(i): Path<String>,
+    Json(b): Json<EditBody>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let scope = EditScope::parse(&b.scope).ok_or_else(|| bad("series.edit_scope", "scope"))?;
+    let changed = s
+        .planner()?
+        .edit(
+            &c,
+            id(&i)?,
+            scope,
+            SeriesChange {
+                local_time: b.local_time,
+                date: b.date,
+                duration_minutes: b.duration_minutes,
+                title: b.title,
+                cancel: b.cancel.map(inputs),
+            },
+        )
+        .await?;
+    Ok(Json(
+        json!({ "items": changed.iter().map(occ_json).collect::<Vec<_>>() }),
+    ))
+}
+
+async fn occurrence_report(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
+    let c = ctx(&s, &h)?;
+    match s.reports()?.of_occurrence(&c, id(&i)?).await? {
+        Some(r) => Ok(Json(report_json(&r))),
+        None => Err(Problem(PortError::NotFound)),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SeriesParams {
+    limit: Option<u32>,
+}
+
+async fn list_series(State(s): State<Shared>, h: HeaderMap, Query(p): Query<SeriesParams>) -> Res {
+    let c = ctx(&s, &h)?;
+    let limit = page(&s, &c, p.limit).await?;
+    let v = s.planner()?.list(&c, limit).await?;
+    Ok(Json(
+        json!({ "items": v.iter().map(series_json).collect::<Vec<_>>() }),
+    ))
+}
+
+async fn series(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
+    let c = ctx(&s, &h)?;
+    Ok(Json(series_json(&s.planner()?.get(&c, id(&i)?).await?)))
+}
+
+#[derive(Deserialize)]
+pub struct CreateSeries {
+    site_id: Uuid,
+    provider_id: Uuid,
+    beneficiary_id: Uuid,
+    period_id: Uuid,
+    title: String,
+    starts_at: DateTime<Utc>,
+    time_zone: Option<String>,
+    rrule: String,
+    duration_minutes: i64,
+    /// The room (a classroom) every occurrence takes.
+    classroom_id: Option<Uuid>,
+    /// More rules of the set, each from its own first local day.
+    #[serde(default)]
+    rules: Vec<RuleBody>,
+    /// Explicit local dates added to the set.
+    #[serde(default)]
+    rdates: Vec<NaiveDate>,
+    /// `skip` or `allow`; the site's `series.closed_day_policy` when absent.
+    closed_day_policy: Option<String>,
+    until_on: Option<NaiveDate>,
+    #[serde(default)]
+    roster: Vec<RosterBody>,
+}
+
+#[derive(Deserialize)]
+pub struct RuleBody {
+    rrule: String,
+    starts_on: NaiveDate,
+}
+
+#[derive(Deserialize)]
+pub struct RosterBody {
+    party_id: Uuid,
+    role: String,
+}
+
+#[derive(Deserialize)]
+pub struct ExtendBody {
+    until_on: NaiveDate,
+}
+
+/// Moves a series' last day (a provider commitment's new end) and adds the occurrences now missing; replaying it
+/// adds nothing.
+async fn extend_series(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path(i): Path<String>,
+    Json(b): Json<ExtendBody>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let added = s.planner()?.extend(&c, id(&i)?, b.until_on).await?;
+    Ok(Json(
+        json!({ "items": added.iter().map(occ_json).collect::<Vec<_>>() }),
+    ))
+}
+
+async fn create_series(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(b): Json<CreateSeries>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h)?;
+    let (se, occ) = s
+        .planner()?
+        .create(
+            &c,
+            NewSeries {
+                site_id: b.site_id,
+                provider_id: b.provider_id,
+                beneficiary_id: b.beneficiary_id,
+                period_id: b.period_id,
+                title: b.title,
+                starts_at: b.starts_at,
+                time_zone: b.time_zone,
+                rrule: b.rrule,
+                duration_minutes: b.duration_minutes,
+                options: SeriesOptions {
+                    classroom_id: b.classroom_id,
+                    rules: b
+                        .rules
+                        .into_iter()
+                        .map(|r| ExtraRule {
+                            rrule: r.rrule,
+                            starts_on: r.starts_on,
+                        })
+                        .collect(),
+                    rdates: b.rdates.into_iter().collect(),
+                    closed_days: b
+                        .closed_day_policy
+                        .as_deref()
+                        .map(ClosedDays::parse)
+                        .transpose()?,
+                    until_on: b.until_on,
+                    roster: b
+                        .roster
+                        .into_iter()
+                        .map(|r| RosterEntry {
+                            party_id: r.party_id,
+                            role: r.role,
+                        })
+                        .collect(),
+                },
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(
+            json!({ "series": series_json(&se), "occurrences": occ.iter().map(occ_json).collect::<Vec<_>>() }),
+        ),
+    ))
+}
+
+async fn list_periods(State(s): State<Shared>, h: HeaderMap) -> Res {
+    let c = ctx(&s, &h)?;
+    let v = s.periods().list(&c).await?;
+    Ok(Json(
+        json!({ "items": v.iter().map(period_json).collect::<Vec<_>>() }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct CreatePeriod {
+    org_unit_id: Uuid,
+    kind: String,
+    name: String,
+    starts_on: NaiveDate,
+    ends_on: NaiveDate,
+    time_zone: String,
+    #[serde(default)]
+    closed_days: Vec<NaiveDate>,
+}
+
+async fn create_period(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(b): Json<CreatePeriod>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h)?;
+    let p = s
+        .periods()
+        .create(
+            &c,
+            NewPeriod {
+                org_unit_id: b.org_unit_id,
+                kind: b.kind,
+                name: b.name,
+                starts_on: b.starts_on,
+                ends_on: b.ends_on,
+                time_zone: b.time_zone,
+                closed_days: b.closed_days,
+            },
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(period_json(&p))))
+}
+
+async fn sign_report(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
+    let c = ctx(&s, &h)?;
+    Ok(Json(report_json(&s.reports()?.sign(&c, id(&i)?).await?)))
+}
+
+/// Command inputs as given: the kernel reads each one by the type the command declares and refuses unknown ones.
+fn inputs(m: serde_json::Map<String, J>) -> Record {
+    m.into_iter().map(|(k, v)| (k, Value::Json(v))).collect()
+}
+
+fn value_json(v: &Value) -> J {
+    match v {
+        Value::Null => J::Null,
+        Value::Uuid(u) => json!(u),
+        Value::Text(t) => json!(t),
+        Value::Int(i) => json!(i),
+        Value::Bool(b) => json!(b),
+        Value::Time(t) => json!(rfc(*t)),
+        Value::Date(d) => json!(d.to_string()),
+        Value::Json(j) => j.clone(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandBody {
+    #[serde(default)]
+    inputs: serde_json::Map<String, J>,
+}
+
+/// Any command a blueprint declares, with its declared inputs. `?dry_run=true` runs every check (inputs, guards,
+/// locks, lifecycle, access) in a transaction that is rolled back: the answer is the would-be record or the
+/// refusal, and nothing is written.
+async fn run_command(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Path((entity, i, command)): Path<(String, String, String)>,
+    Query(p): Query<std::collections::BTreeMap<String, String>>,
+    Json(b): Json<CommandBody>,
+) -> Res {
+    let c = ctx(&s, &h)?;
+    let dry_run = crate::records::dry_run_of(&p)?;
+    s.edge_command(&entity, &command)?;
+    let rid = id(&i)?;
+    let inputs = inputs(b.inputs);
+    // A replay key (`Idempotency-Key`): a repeat within the window answers the first result and does nothing.
+    if !dry_run && let Some(key) = crate::records::replay_key(&h)? {
+        let once = s
+            .kernel
+            .command_once(&c, &key, &entity, rid, &command, inputs, Record::new())
+            .await?;
+        let replayed = once.replayed();
+        return Ok(Json(
+            json!({ "dry_run": false, "record": once.record, "replayed": replayed }),
+        ));
+    }
+    let w = Write::Command {
+        entity: entity.clone(),
+        id: rid,
+        command,
+        inputs,
+        fields: Record::new(),
+    };
+    let out = if dry_run {
+        s.kernel.dry_run(&c, vec![w]).await?
+    } else {
+        s.kernel.batch(&c, vec![w]).await?
+    };
+    let rec: serde_json::Map<String, J> = out
+        .first()
+        .map(|r| r.iter().map(|(k, v)| (k.clone(), value_json(v))).collect())
+        .unwrap_or_default();
+    Ok(Json(
+        json!({ "dry_run": dry_run, "record": rec, "replayed": false }),
+    ))
+}

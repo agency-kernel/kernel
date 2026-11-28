@@ -1,0 +1,27 @@
+nav.planning: Planning
+nav.my_week: My week
+nav.learners: Learners
+nav.groups: Groups
+nav.invoices: Invoices
+nav.analytics: Analytics
+nav.group.setup: Setup
+nav.group.finance: Finance
+title.planning: Planning
+title.week: Week of 23 November
+title.unplanned: Needs a slot
+title.learners: Learners
+title.progress: Progress reports
+title.my_week: My week
+title.sessions: Sessions
+title.session_report: Session report
+title.cohorts: Groups
+title.invoices: Invoices
+title.analytics: Analytics
+region.filters: Filters
+tile.unfilled: Unfilled slots
+sec.learner: Learner
+sec.contact: Contact
+sec.balance: Balance
+confirm.void: Void this invoice?
+tab.revenue: Revenue
+tab.hours: Hours

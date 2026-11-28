@@ -1,0 +1,105 @@
+// Build every screen document of both example tenants into out/public (served to the renderers as the
+// "server" answer), plus theme files, mock data and stats.
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { BLOCK_PROPS, SIZE_CLASSES } from '@s4/schema';
+import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
+import { FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
+import { compileTheme } from './tokens.ts';
+import { validateBundle } from './validate.ts';
+
+const OUT = join(FIXTURES, '..', 'out', 'public');
+const write = (p: string, v: unknown) => {
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, JSON.stringify(v));
+};
+
+rmSync(OUT, { recursive: true, force: true });
+const core = loadCore();
+const stats: any = { tenants: {}, docs: 0, compile_ms_total: 0, max_gz: { bytes: 0, doc: '' }, max_blocks: 0 };
+const rows: any[] = [];
+let failed = false;
+
+for (const name of listTenants()) {
+  const files = loadTenant(name);
+  const t0 = performance.now();
+  const { bundle, errors } = buildBundle(core, files);
+  const errs = [...errors, ...validateBundle(bundle)];
+  const validateMs = performance.now() - t0;
+  if (errs.length) {
+    failed = true;
+    console.error(`${name}: ${errs.length} validation errors`, errs.slice(0, 10));
+    continue;
+  }
+  const routes = [...new Set([...Object.keys(bundle.pages), ...Object.keys(files.screens.routes ?? {})])];
+  const ts: any = { validate_ms: +validateMs.toFixed(1), docs: 0, compile_ms: 0, gz: [] as number[], bytes: [] as number[], fallbacks: 0 };
+  for (const roles of files.tenant.role_sets) {
+    for (const client of core.clients) {
+      for (const locale of files.tenant.locales) {
+        for (const route of routes) {
+          for (const size of SIZE_CLASSES) {
+            const s = performance.now();
+            const { doc } = compileScreen(bundle, { roles, size, client, locale, route });
+            const ms = performance.now() - s;
+            const key = [...roles].sort().join('+');
+            write(join(OUT, 'docs', name, client.id, locale, key, route, `${size}.json`), doc);
+            ts.docs++;
+            ts.compile_ms += ms;
+            if (doc.kind === 'screen') {
+              const sz = docSize(doc);
+              ts.gz.push(sz.gz);
+              ts.bytes.push(sz.bytes);
+              ts.fallbacks += doc.fallbacks.length;
+              const blocks = countBlocks(doc.root);
+              stats.max_blocks = Math.max(stats.max_blocks, blocks);
+              if (sz.gz > stats.max_gz.bytes) stats.max_gz = { bytes: sz.gz, raw: sz.bytes, doc: `${name}/${client.id}/${locale}/${key}/${route}/${size}` };
+              rows.push({ tenant: name, client: client.id, locale, roles: key, route, size, gz: sz.gz, bytes: sz.bytes, blocks, ms: +ms.toFixed(3) });
+              // renderer safety-net fixture: a server newer than the client sends a block this build never heard of
+              if (client.id === 'web-1') {
+                const tampered = structuredClone(doc);
+                let done = false;
+                walkDoc(tampered.root, (n) => {
+                  if (!done && n.type === 'block') {
+                    n.block = 'gizmo@9';
+                    done = true;
+                  }
+                });
+                tampered.key.client = 'web-1-unknown-block';
+                write(join(OUT, 'docs', name, 'web-1-unknown-block', locale, key, route, `${size}.json`), tampered);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const scheme of Object.keys(core.resolver.modifiers.scheme))
+    for (const density of Object.keys(core.resolver.modifiers.density))
+      write(join(OUT, 'theme', name, `${scheme}-${density}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme));
+  write(join(OUT, 'data', `${name}.json`), { tenant: name, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries });
+  const sorted = (a: number[]) => [...a].sort((x, y) => x - y);
+  const pct = (a: number[], p: number) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * p))];
+  stats.tenants[name] = {
+    validate_ms: ts.validate_ms,
+    docs: ts.docs,
+    compile_ms_total: +ts.compile_ms.toFixed(1),
+    compile_ms_avg: +(ts.compile_ms / ts.docs).toFixed(3),
+    gz_p50: pct(ts.gz, 0.5),
+    gz_max: Math.max(...ts.gz),
+    raw_p50: pct(ts.bytes, 0.5),
+    raw_max: Math.max(...ts.bytes),
+    fallbacks: ts.fallbacks,
+  };
+  stats.docs += ts.docs;
+  stats.compile_ms_total += ts.compile_ms;
+}
+stats.compile_ms_total = +stats.compile_ms_total.toFixed(1);
+write(join(OUT, 'clients.json'), core.clients);
+// prop names each core block accepts (the fallback e2e test checks that a sent block carries only its own)
+write(join(OUT, 'blocks.json'), Object.fromEntries(Object.entries(BLOCK_PROPS).map(([k, v]) => [k, Object.keys((v as any).shape)])));
+write(join(OUT, 'index.json'), { tenants: listTenants(), clients: core.clients.map((c) => c.id) });
+writeFileSync(join(OUT, '..', 'stats.json'), JSON.stringify(stats, null, 2));
+writeFileSync(join(OUT, '..', 'docs.tsv'), ['tenant\tclient\tlocale\troles\troute\tsize\tgz\tbytes\tblocks\tms', ...rows.map((r) => Object.values(r).join('\t'))].join('\n'));
+console.log(JSON.stringify(stats, null, 2));
+if (failed) process.exit(1);

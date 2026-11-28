@@ -1,0 +1,100 @@
+# Rich filters and saved views (branch `feat/rich-filters`)
+
+Closes platform gap 2 of the learner back-office test (`spikes/bo-learners/FINDINGS.md`, RESULTS rows 5–6): lists
+get a typed filter vocabulary compiled by the kernel, and saved views per user and per role. Everything is declared
+by config: which fields filter comes from the blueprint `list` contract, which operators apply comes from the field's
+type, limits come from declared keys (H11).
+
+## Filter vocabulary (wire form)
+
+A filter is JSON, sent as the `filter` query parameter of `GET /v1/records/<entity>`, `/count` and `/export.csv`
+(URL-encoded). It is ANDed with `q` (free-text search) and the older `f.<field>=<value>` equality filters, which the
+kernel turns into `eq` terms of the same filter (one compiler, so the same contract and reference rules apply).
+
+```json
+{ "and": [
+  { "field": "level", "op": "in", "values": ["primary", "middle"] },
+  { "or": [ { "field": "group_id", "op": "eq", "value": "<uuid>" }, { "field": "group_id", "op": "is_empty" } ] },
+  { "field": "created_at", "op": "relative", "span": "this_week" },
+  { "field": "birth_date", "op": "range", "from": "2010-01-01", "to": "2012-01-01" },
+  { "field": "last_name", "op": "contains", "value": "dup" }
+] }
+```
+
+A node is a group (`{"and": [...]}` or `{"or": [...]}`, groups nest) or a term (`field`, `op`, operands). Unknown
+keys are refused. A term's field must be in the blueprint's `list.filter` (or, for `contains`, in `list.search`).
+
+| Field kind (from the blueprint) | Operators |
+|---|---|
+| closed list (`rules.options`) or the lifecycle field (values must be declared options or states) | `eq`, `in`, `not_in` |
+| reference (`ref:`), uuid | `eq`, `in`, `not_in` |
+| other text | `eq`, `in`, `not_in`; `contains` when the field is in `list.search` |
+| int | `eq`, `range` |
+| date, timestamp | `range`, `relative` |
+| bool | `eq` |
+| any nullable field | `is_empty`, `is_not_empty` |
+
+- `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.
+- `relative`: `span` is `today`, `this_week`, `this_month`, `last_days` or `next_days` (the last two with `n` ≥ 1).
+  Bounds are local midnights in the tenant's zone (`tenant.time_zone`), so a week across a daylight-saving change is
+  167 or 169 hours. Weeks start on `tenant.week_starts_on`. `last_days n` is the n days ending today (today
+  included), `next_days n` the n days starting today.
+- `not_in` keeps rows whose field is empty.
+- Limits (declared keys with `min`/`max`, platform and pack scope): `records.filter_max_depth` (group nesting),
+  `records.filter_max_terms` (terms in one filter, plain `f.<field>` terms included, which add no nesting level),
+  `records.filter_max_values` (values in one `in` / `not_in`), `records.filter_max_value_length` (characters of a
+  text value).
+
+**References never reveal hidden records.** A value of a reference term only matches target records the caller can
+see (the target's view residual, as for `ref:` writes); an id the caller cannot see behaves exactly like an id that
+does not exist: same status, same rows, same total.
+
+The kernel compiles the filter to SQL inside the caller's view residual: column names come from the catalog, every
+value is a bound parameter, and the output goes through the SQL lint (S1).
+
+Refusals (422): `list.not_filterable`, `filter.malformed`, `filter.bad_operator`, `filter.bad_value`,
+`filter.not_an_option`, `filter.not_searchable`, `filter.too_deep`, `filter.too_many_terms`, `filter.too_many_values`,
+`filter.value_too_long`.
+
+`GET /v1/meta/<entity>` serves the operators per filterable field (`list.operators: { field: [op] }`) and the
+relative spans (`list.spans`), so clients never re-derive the type → operator table.
+
+### Hook for computed columns
+
+Filter terms resolve their field through `filter::operand` (kernel). Today it returns a catalog column. Declared
+computed columns (branch `feat/ref-labels`) plug in there as a second operand kind; nothing else changes.
+
+## Saved views
+
+A view is config data: `{ name, role?, definition: { filter?, columns?, sort? } }`, per entity.
+
+- Personal (no `role`): readable and writable by its owner only.
+- Shared (`role` set): readable by every holder of that role; created, changed and deleted by the tenant's admin
+  roles (`admin.roles`) only (`view.share_not_allowed`, 403).
+- Validated against the entity's contract when saved (strict: any refusal above, plus `view.bad_column`,
+  `list.not_sortable`, `view.name_invalid`) and again when read. On read a view whose fields were removed or are no
+  longer filterable or sortable **degrades**: the broken term, column or sort is dropped and the view carries
+  `degraded: [{ code, params }]` (`view.filter_dropped` with `field` and `cause`, `view.column_dropped`,
+  `view.sort_dropped`). It never fails.
+- Served per reader: reference values the reader cannot see are removed (an `eq` on one is dropped), with
+  `view.value_hidden` (`field`, `count`), so a shared view never hands out the id of a hidden record.
+
+```
+GET    /v1/views/<entity>            → { items: [ { id, name, role, mine, definition, degraded } ] }
+POST   /v1/views/<entity>            ← { name, role?, definition }   → 201 view
+PATCH  /v1/views/<entity>/<id>       ← { name?, role?, definition? } → view
+DELETE /v1/views/<entity>/<id>       → 204
+```
+
+A view the caller cannot read answers 404 (`record.not_found`), whether it exists or not.
+
+## UI blocks (S4)
+
+- `filter-bar@1`: renders the declared filterable fields of a records query with the operators of their kind; its
+  state is the `filter` argument of a target table (`targets`). Options come from the entity meta, ref options from
+  a typed `QueryRef`.
+- `saved-views@1`: lists the views of the target's entity, applies one (filter, columns, sort), shows the degraded
+  reasons, saves the current state.
+
+Both are declared in the block schema with typed refs (S5 walk and oracle), and the validator checks their fields
+against the pack blueprint list contract (bo-7).

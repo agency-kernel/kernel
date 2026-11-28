@@ -1,0 +1,7 @@
+.git
+target
+spikes
+docs
+**/node_modules
+.env*
+.github

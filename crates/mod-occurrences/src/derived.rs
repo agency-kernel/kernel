@@ -1,0 +1,572 @@
+//! Derived status (domain model §8, ADR 008 and 015): an occurrence's state computed by CEL rules over its fields,
+//! its participations and the clock, materialised by timers at the instants the blueprint declares, so lists stay
+//! indexable. Also the blueprint's alert timers and presence from provider webhooks. Timers run as the system
+//! timer principal and webhooks as the system webhook principal; the kernel checks each transition's cause.
+//!
+//! The timer jobs are durable (docs/automations.md): the kernel plans one per declared instant in the transaction
+//! of the write that sets it, and its job runner calls [`OccurrenceTimers`] inside the job's own transaction, so a
+//! restart loses none and a completed one never runs twice.
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use cel_interpreter::{Context, Program, Value as Cel};
+use chrono::{DateTime, TimeDelta, Utc};
+use kernel_api::messaging::{DeliveryIntent, Targets};
+use kernel_api::{
+    Cause, Clock, ConfigKey, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId,
+    Records, RequestCtx, Settings, TimerHandler, TimerJob, Uuid, Value, Write, read, settings,
+};
+use manifest::{Blueprint, Derived, Manifest, TimerDecl};
+
+use crate::ENTITY;
+
+pub const PARTICIPATIONS: &str = "participations";
+/// H11: the read cap is a declared key.
+const PARTICIPATIONS_READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
+/// H11: the read cap of each relation a derived rule reads.
+const RELATED_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
+/// Effect id (blueprint `on_enter`): create the draft report.
+pub const REPORT_DRAFT: &str = "report.draft";
+
+/// A field value as a template parameter (times RFC 3339, uuids and dates as strings).
+fn json_of(v: &Value) -> serde_json::Value {
+    match v {
+        Value::Null => serde_json::Value::Null,
+        Value::Uuid(u) => serde_json::Value::String(u.to_string()),
+        Value::Text(s) => serde_json::Value::String(s.clone()),
+        Value::Int(i) => serde_json::json!(i),
+        Value::Bool(b) => serde_json::Value::Bool(*b),
+        Value::Time(t) => serde_json::Value::String(t.to_rfc3339()),
+        Value::Date(d) => serde_json::Value::String(d.to_string()),
+        Value::Json(j) => j.clone(),
+    }
+}
+
+fn time_field(r: &Record, f: &str) -> PortResult<DateTime<Utc>> {
+    read::time(r, f)
+}
+
+/// Instant of a blueprint timer for one occurrence. The offset key must be a declared int key, read through
+/// settings like every other one.
+async fn timer_at<S: Settings>(
+    m: &'static Manifest,
+    s: &S,
+    ctx: &RequestCtx,
+    t: &TimerDecl,
+    r: &Record,
+) -> PortResult<DateTime<Utc>> {
+    let base = time_field(r, &t.field)?;
+    let minutes = match &t.offset_key {
+        Some(k) => settings::int(s, ctx, declared(m, k)?).await?,
+        None => 0,
+    };
+    Ok(base + TimeDelta::minutes(minutes))
+}
+
+/// An instant a derived status is computed at, or a rule reads: a timestamp field, or a declared instant (its
+/// field plus or minus its configured offset, read through settings like every other key).
+async fn instant_at<S: Settings>(
+    m: &'static Manifest,
+    s: &S,
+    ctx: &RequestCtx,
+    bp: &Blueprint,
+    name: &str,
+    r: &Record,
+) -> PortResult<DateTime<Utc>> {
+    match bp.instants.iter().find(|i| i.name == name) {
+        Some(i) => {
+            let v = settings::int(s, ctx, declared(m, &i.offset_key)?).await?;
+            Ok(time_field(r, &i.field)? + TimeDelta::minutes(i.minutes(v)))
+        }
+        None => time_field(r, name),
+    }
+}
+
+/// The derived status the record's lifecycle variant runs (chosen by its fields fixed at creation, ADR 018).
+fn derived_for<'a>(bp: &'a Blueprint, r: &Record) -> PortResult<Option<&'a Derived>> {
+    let t = bp.variant_targets(|f| match r.get(f) {
+        Some(Value::Text(s)) => Some(s.as_str()),
+        _ => None,
+    });
+    let chosen = bp.variant_for(&t).map_err(PortError::Internal)?;
+    Ok(bp.derived_of(chosen.as_ref()))
+}
+
+/// Timers may only read declared keys; the registry is static, so its key names are `'static` too.
+fn declared(m: &'static Manifest, key: &str) -> PortResult<ConfigKey> {
+    m.key(key)
+        .map(|k| ConfigKey(k.key.as_str()))
+        .ok_or_else(|| PortError::Invalid(Reason::new("config.undeclared_key").with("key", key)))
+}
+
+fn cel_of(v: &Value) -> Cel {
+    match v {
+        Value::Null => Cel::Null,
+        Value::Uuid(u) => Cel::String(Arc::new(u.to_string())),
+        Value::Text(s) => Cel::String(Arc::new(s.clone())),
+        Value::Int(i) => Cel::Int(*i),
+        Value::Bool(b) => Cel::Bool(*b),
+        Value::Time(t) => Cel::Timestamp(t.fixed_offset()),
+        Value::Date(d) => Cel::String(Arc::new(d.to_string())),
+        Value::Json(j) => json_cel(j),
+    }
+}
+
+fn json_cel(j: &serde_json::Value) -> Cel {
+    match j {
+        serde_json::Value::Null => Cel::Null,
+        serde_json::Value::Bool(b) => Cel::Bool(*b),
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .map(Cel::Int)
+            .unwrap_or_else(|| Cel::Float(n.as_f64().unwrap_or(0.0))),
+        serde_json::Value::String(s) => Cel::String(Arc::new(s.clone())),
+        serde_json::Value::Array(a) => Cel::List(Arc::new(a.iter().map(json_cel).collect())),
+        serde_json::Value::Object(o) => {
+            let m: HashMap<String, Cel> = o.iter().map(|(k, v)| (k.clone(), json_cel(v))).collect();
+            m.into()
+        }
+    }
+}
+
+/// Evaluates one rule. A rule that does not give a boolean is an error, never a silent false.
+pub fn eval(src: &str, vars: &[(String, Cel)]) -> PortResult<bool> {
+    let p = Program::compile(src).map_err(|e| PortError::Internal(format!("cel {src}: {e}")))?;
+    let mut c = Context::default();
+    for (k, v) in vars {
+        c.add_variable_from_value(k.clone(), v.clone());
+    }
+    match p.execute(&c) {
+        Ok(Cel::Bool(b)) => Ok(b),
+        Ok(other) => Err(PortError::Internal(format!(
+            "cel {src}: not a boolean: {other:?}"
+        ))),
+        Err(e) => Err(PortError::Internal(format!("cel {src}: {e}"))),
+    }
+}
+
+/// Reads and recomputations of one derivation when concurrent writes keep overtaking it.
+pub const RECOMPUTE_ATTEMPTS: u32 = 3;
+
+pub struct Derivation<R, S> {
+    records: R,
+    settings: S,
+    clock: Arc<dyn Clock>,
+    manifest: &'static Manifest,
+    blueprint: Arc<Blueprint>,
+}
+
+impl<R: Records, S: Settings> Derivation<R, S> {
+    pub fn new(
+        records: R,
+        settings: S,
+        clock: Arc<dyn Clock>,
+        manifest: &'static Manifest,
+    ) -> PortResult<Self> {
+        let blueprint = manifest
+            .blueprint(crate::BLUEPRINT)
+            .ok_or_else(|| PortError::Internal("pack has no occurrence blueprint".into()))?;
+        Ok(Self {
+            records,
+            settings,
+            clock,
+            manifest,
+            blueprint: Arc::new(blueprint.clone()),
+        })
+    }
+
+    async fn participations(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+    ) -> PortResult<Vec<Record>> {
+        let max = settings::int(&self.settings, ctx, PARTICIPATIONS_READ_MAX).await?;
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+            .limit(u32::try_from(max).unwrap_or(u32::MAX));
+        self.records.list(ctx, PARTICIPATIONS, q).await
+    }
+
+    /// `related`: the relations `names` of `r` (the blueprint's `relations`), each read under `ctx` and capped by
+    /// a declared key; more rows than the cap is an error, never a rule judged on part of them.
+    async fn related(
+        &self,
+        ctx: &RequestCtx,
+        r: &Record,
+        names: &std::collections::BTreeSet<String>,
+    ) -> PortResult<Cel> {
+        let max = settings::int(&self.settings, ctx, RELATED_READ_MAX).await?;
+        let max = u32::try_from(max).unwrap_or(u32::MAX);
+        let mut out = HashMap::new();
+        for name in names {
+            let rel = self.blueprint.relations.get(name).ok_or_else(|| {
+                PortError::Internal(format!("{}: no relation {name}", self.blueprint.entity))
+            })?;
+            let target = self.manifest.blueprint(&rel.entity).ok_or_else(|| {
+                PortError::Internal(format!("relation {name}: no blueprint {}", rel.entity))
+            })?;
+            let key = r.get(&rel.on).cloned().unwrap_or(Value::Null);
+            let rows = if key == Value::Null {
+                vec![]
+            } else {
+                let q = ListQuery::default()
+                    .filter(&rel.to, Op::Eq, key)
+                    .limit(max.saturating_add(1));
+                self.records.list(ctx, &target.table, q).await?
+            };
+            if rows.len() > max as usize {
+                return Err(PortError::Internal(format!(
+                    "relation {name}: more than {max} records (the declared read cap)"
+                )));
+            }
+            let mut cels: Vec<Cel> = rows
+                .iter()
+                .map(|x| {
+                    let m: HashMap<String, Cel> =
+                        x.iter().map(|(k, v)| (k.clone(), cel_of(v))).collect();
+                    m.into()
+                })
+                .collect();
+            let v = if rel.many {
+                Cel::List(Arc::new(cels))
+            } else {
+                cels.pop().unwrap_or(Cel::Null)
+            };
+            out.insert(name.clone(), v);
+        }
+        Ok(out.into())
+    }
+
+    /// Variables the rules `srcs` see: the record's fields, its declared instants, `now`, `participations`
+    /// [{role, party, joined, joined_at}], and `related` (only the relations the rules name are read).
+    async fn vars(
+        &self,
+        ctx: &RequestCtx,
+        r: &Record,
+        now: DateTime<Utc>,
+        srcs: &[&str],
+    ) -> PortResult<Vec<(String, Cel)>> {
+        let mut v: Vec<(String, Cel)> = r.iter().map(|(k, x)| (k.clone(), cel_of(x))).collect();
+        for i in &self.blueprint.instants {
+            let at = instant_at(
+                self.manifest,
+                &self.settings,
+                ctx,
+                &self.blueprint,
+                &i.name,
+                r,
+            )
+            .await?;
+            v.push((i.name.clone(), Cel::Timestamp(at.fixed_offset())));
+        }
+        let names = srcs
+            .iter()
+            .flat_map(|s| manifest::cel::selected(s, "related"))
+            .collect();
+        v.push(("related".into(), self.related(ctx, r, &names).await?));
+        v.push(("now".into(), Cel::Timestamp(now.fixed_offset())));
+        let id = RecordId(read::uuid(r, "id")?);
+        let mut parts = vec![];
+        for p in self.participations(ctx, id).await? {
+            let joined = read::opt_time(&p, "joined_at")?;
+            let m: HashMap<String, Cel> = HashMap::from([
+                (
+                    "role".to_string(),
+                    cel_of(p.get("role").unwrap_or(&Value::Null)),
+                ),
+                (
+                    "party".to_string(),
+                    cel_of(p.get("party_id").unwrap_or(&Value::Null)),
+                ),
+                ("joined".to_string(), Cel::Bool(joined.is_some())),
+                (
+                    "joined_at".to_string(),
+                    joined.map_or(Cel::Null, |t| Cel::Timestamp(t.fixed_offset())),
+                ),
+            ]);
+            parts.push(m.into());
+        }
+        v.push((PARTICIPATIONS.into(), Cel::List(Arc::new(parts))));
+        Ok(v)
+    }
+
+    /// Recomputes one occurrence's status. Returns the new state when it changed. A write that came in between the
+    /// read and the status write (`record.stale`, `write.contended`) makes the runner read and recompute, up to
+    /// `RECOMPUTE_ATTEMPTS` times (review F2): a timer is never dropped for a concurrent edit, whichever runner
+    /// (in-process or the durable job table) calls this.
+    pub async fn derive(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Option<String>> {
+        let mut attempt = 1;
+        loop {
+            match self.derive_once(ctx, id).await {
+                Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,
+                other => return other,
+            }
+        }
+    }
+
+    async fn derive_once(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Option<String>> {
+        let Some(lc) = &self.blueprint.lifecycle else {
+            return Ok(None);
+        };
+        let r = self.records.get(ctx, ENTITY, id).await?;
+        let Some(d) = derived_for(&self.blueprint, &r)? else {
+            return Ok(None);
+        };
+        let status = read::text(&r, &lc.field)?;
+        if !d.applies_in.contains(&status) {
+            return Ok(None);
+        }
+        let now = self.clock.now(ctx.tenant);
+        let srcs: Vec<&str> = d.rules.iter().map(|x| x.when.as_str()).collect();
+        let vars = self.vars(ctx, &r, now, &srcs).await?;
+        let mut target = None;
+        for rule in &d.rules {
+            if eval(&rule.when, &vars)? {
+                target = Some(rule.state.clone());
+                break;
+            }
+        }
+        let Some(target) = target.filter(|t| *t != status) else {
+            // Still open: make sure a later recomputation exists at the instants as configured now (an offset
+            // raised since scheduling would otherwise leave the record with no job, review F1).
+            self.follow_up(ctx, &r, d, now).await?;
+            return Ok(None);
+        };
+        // Computed from `r`: a write that came in since makes this one stale, and `derive` reads and recomputes.
+        let set = Record::from([
+            (lc.field.clone(), Value::Text(target.clone())),
+            (
+                manifest::VERSION.to_string(),
+                Value::Int(read::int(&r, manifest::VERSION)?),
+            ),
+        ]);
+        let r = self.records.update(ctx, ENTITY, id, set).await?;
+        for e in d.on_enter.iter().filter(|e| e.states.contains(&target)) {
+            match e.effect.as_str() {
+                REPORT_DRAFT => {
+                    crate::reports::draft(&self.records, ctx, &r).await?;
+                }
+                other => return Err(PortError::Internal(format!("unknown effect {other}"))),
+            }
+        }
+        if d.applies_in.contains(&target) {
+            self.follow_up(ctx, &r, d, now).await?;
+        }
+        Ok(Some(target))
+    }
+
+    /// Schedules the next derivation of an open record: the earliest of its derivation instants after `now`,
+    /// each computed with the offsets as configured now. Instants are recomputed at every run, so a changed
+    /// offset is followed at the next run (a lowered one makes that run late, never missing). A duplicate of an
+    /// already planned job is harmless: a derivation with nothing to change writes nothing.
+    async fn follow_up(
+        &self,
+        ctx: &RequestCtx,
+        r: &Record,
+        d: &Derived,
+        now: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let mut next: Option<DateTime<Utc>> = None;
+        for f in &d.at {
+            let at = instant_at(self.manifest, &self.settings, ctx, &self.blueprint, f, r).await?;
+            if at > now && next.is_none_or(|n| at < n) {
+                next = Some(at);
+            }
+        }
+        // Planned as a write of this unit of work: inside a durable timer job it commits with the job.
+        if let Some(at) = next {
+            let job = TimerJob {
+                tenant: ctx.tenant,
+                at,
+                kind: self.blueprint.derive_job(),
+                record: RecordId(read::uuid(r, "id")?),
+            };
+            self.records.batch(ctx, vec![Write::Timer(job)]).await?;
+        }
+        Ok(())
+    }
+
+    /// Runs one due timer job as the tenant's system timer principal.
+    pub async fn run(&self, job: &TimerJob) -> PortResult<()> {
+        let ctx = RequestCtx::system(job.tenant, Cause::Timer);
+        if job.kind == self.blueprint.derive_job() {
+            return self.derive(&ctx, job.record).await.map(|_| ());
+        }
+        let Some(t) = self
+            .blueprint
+            .timers
+            .iter()
+            .find(|t| self.blueprint.timer_job(&t.id) == job.kind)
+        else {
+            // A timer the pack no longer declares: nothing to do (its job completes).
+            return Ok(());
+        };
+        let r = match self.records.get(&ctx, ENTITY, job.record).await {
+            Ok(r) => r,
+            Err(PortError::NotFound) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        // A job planned for an older start (the occurrence moved) is stale.
+        if timer_at(self.manifest, &self.settings, &ctx, t, &r).await? != job.at {
+            return Ok(());
+        }
+        let mut vars = self
+            .vars(&ctx, &r, self.clock.now(job.tenant), &[t.when.as_str()])
+            .await?;
+        vars.push(("deadline".into(), Cel::Timestamp(job.at.fixed_offset())));
+        if !eval(&t.when, &vars)? {
+            return Ok(());
+        }
+        // Each recipient is one outbox row keyed by (step, recipient, channel, occurrence, instant): replaying the
+        // job (a retry, a second scheduler) writes nothing new and sends nothing new (GM2).
+        let mut writes = vec![];
+        for n in &t.notify {
+            let Some(to) = read::opt_uuid(&r, &n.to)? else {
+                continue;
+            };
+            let mut params = serde_json::Map::new();
+            for (var, field) in &n.payload {
+                params.insert(var.clone(), json_of(r.get(field).unwrap_or(&Value::Null)));
+            }
+            writes.push(Write::Deliver(Box::new(DeliveryIntent {
+                flow: self.blueprint.entity.clone(),
+                step: format!("{}.{}", t.id, n.id),
+                recipient: to,
+                record: job.record,
+                occurrence: job.at.timestamp().to_string(),
+                params: serde_json::Value::Object(params),
+                targets: Targets::default(),
+            })));
+        }
+        if !writes.is_empty() {
+            self.records.batch(&ctx, writes).await?;
+        }
+        Ok(())
+    }
+
+    /// A participant joined (provider webhook, normalised). The role comes from the blueprint's `participants`.
+    /// The first join counts; later ones keep it. A concurrent write to the participation is read again
+    /// (`RECOMPUTE_ATTEMPTS`), like `derive`.
+    pub async fn joined(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        party: Uuid,
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let mut attempt = 1;
+        loop {
+            match self.joined_once(ctx, occurrence, party, at).await {
+                Err(e) if e.is_recomputable() && attempt < RECOMPUTE_ATTEMPTS => attempt += 1,
+                other => return other,
+            }
+        }
+    }
+
+    async fn joined_once(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        party: Uuid,
+        at: DateTime<Utc>,
+    ) -> PortResult<()> {
+        let o = self.records.get(ctx, ENTITY, occurrence).await?;
+        let role = self
+            .blueprint
+            .participants
+            .iter()
+            .find(|(_, fields)| fields.iter().any(|f| o.get(f) == Some(&Value::Uuid(party))))
+            .map(|(role, _)| role.clone())
+            .ok_or_else(|| PortError::refused("presence.not_a_participant"))?;
+        let q = ListQuery::default()
+            .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+            .filter("party_id", Op::Eq, Value::Uuid(party))
+            .limit(1);
+        match self.records.list(ctx, PARTICIPATIONS, q).await?.first() {
+            Some(p) if read::opt_time(p, "joined_at")?.is_some() => Ok(()),
+            Some(p) => {
+                let set = Record::from([
+                    ("joined_at".to_string(), Value::Time(at)),
+                    (
+                        manifest::VERSION.to_string(),
+                        Value::Int(read::int(p, manifest::VERSION)?),
+                    ),
+                ]);
+                self.records
+                    .update(ctx, PARTICIPATIONS, RecordId(read::uuid(p, "id")?), set)
+                    .await
+                    .map(|_| ())
+            }
+            None => {
+                let r = Record::from([
+                    ("occurrence_id".to_string(), Value::Uuid(occurrence.0)),
+                    (
+                        "site_id".to_string(),
+                        Value::Uuid(read::uuid(&o, "site_id")?),
+                    ),
+                    ("party_id".to_string(), Value::Uuid(party)),
+                    ("role".to_string(), Value::Text(role)),
+                    ("joined_at".to_string(), Value::Time(at)),
+                ]);
+                self.records
+                    .create(ctx, PARTICIPATIONS, r)
+                    .await
+                    .map(|_| ())
+            }
+        }
+    }
+}
+
+/// The module's runner of its durable timer jobs: a [`Derivation`] over the job's unit of work, so the status
+/// change, the draft report and the alert messages of one job commit with its completion.
+pub struct OccurrenceTimers<S> {
+    settings: S,
+    clock: Arc<dyn Clock>,
+    manifest: &'static Manifest,
+    /// The derive job kind, and the prefix of the timer job kinds (a timer the pack dropped is still taken, and
+    /// completes doing nothing).
+    derive: String,
+    timer_prefix: String,
+}
+
+impl<S: Settings + Clone> OccurrenceTimers<S> {
+    pub fn new(
+        settings: S,
+        clock: Arc<dyn Clock>,
+        manifest: &'static Manifest,
+    ) -> PortResult<Self> {
+        let bp = manifest
+            .blueprint(crate::BLUEPRINT)
+            .ok_or_else(|| PortError::Internal("pack has no occurrence blueprint".into()))?;
+        Ok(Self {
+            settings,
+            clock,
+            manifest,
+            derive: bp.derive_job(),
+            timer_prefix: bp.timer_job(""),
+        })
+    }
+}
+
+impl<S: Settings + Clone> TimerHandler for OccurrenceTimers<S> {
+    fn handles(&self, kind: &str) -> bool {
+        kind == self.derive || kind.starts_with(&self.timer_prefix)
+    }
+
+    async fn run<U: Records>(&self, unit: &U, ctx: &RequestCtx, job: &TimerJob) -> PortResult<()> {
+        // The kernel opens the job as the tenant's timer principal; anything else is a wiring error.
+        if *ctx != RequestCtx::system(job.tenant, Cause::Timer) {
+            return Err(PortError::Internal(
+                "timer job outside the timer principal".into(),
+            ));
+        }
+        Derivation::new(
+            unit,
+            self.settings.clone(),
+            self.clock.clone(),
+            self.manifest,
+        )?
+        .run(job)
+        .await
+    }
+}

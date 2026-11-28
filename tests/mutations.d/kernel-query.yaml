@@ -1,0 +1,80 @@
+# Mutation checks of area `kernel-query` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: tenant-predicate
+    rule: S1
+    file: crates/kernel/src/query.rs
+    search: 'let mut parts = vec![format!("{} = {}", t.tenant_column, Binder::TENANT)];'
+    replace: 'let mut parts = vec!["true".to_string()];'
+    run: cargo test -p kernel --all-features --lib tests::lint_kernel_sql
+    fails_with: "MissingTenantPredicate"
+
+  # Command inputs, guards and locks (planning step 3a, findings S22, C12, S12, C9).
+  - id: related-for-share
+    rule: S22
+    file: crates/kernel/src/query.rs
+    search: '    b.sql.push_str(" FOR SHARE");'
+    replace: '    b.sql.push_str("");'
+    run: cargo test -p kernel --all-features --lib tests::commands::related_rows_stay_share_locked_until_commit
+    fails_with: "sign did not wait for the cancel's share lock"
+    needs: [db]
+
+  # Rich filters and saved views (docs/filters.md, docs/lessons.d/rich-filters.md).
+  - id: view-visibility
+    rule: S69
+    file: crates/kernel/src/query.rs
+    search: 'extra.push(format!("(owner_id = {own} OR role = ANY({shared}))"));'
+    replace: 'extra.push(format!("(owner_id = {own} OR role = ANY({shared}) OR true)"));'
+    run: cargo test -p server --all-features --test records saved_views_are_personal_or_shared_and_degrade
+    fails_with: "a personal view is visible to another user"
+    needs: [db]
+
+  # Review of rich filters (F1): OR groups keep their parentheses, and the WHERE builder wraps every condition.
+  - id: where-wraps-conditions
+    rule: C111
+    file: crates/kernel/src/query.rs
+    search: 'parts.extend(extra.into_iter().map(|e| format!("({e})")));'
+    replace: "parts.extend(extra);"
+    run: cargo test -p kernel --all-features --lib query::where_tests
+    fails_with: "where_clause_parenthesises_every_condition.*panicked|left: \"WHERE tenant_id = \\$1 AND a = 1 OR b = 2"
+
+  # ref-labels: org reach on references, create allow-list, counts under the related view, label cascade.
+  - id: label-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "{access}) THEN {o}.{col} END)"
+    replace: "{access}) OR true THEN {o}.{col} END)"
+    run: cargo test -p server --all-features --test records labels_follow_the_readers_view
+    fails_with: "hidden label in the detail"
+    needs: [db]
+
+  # Record rules and optimistic concurrency (planning steps 3b, 3c; lessons gc-*).
+  - id: version-bump
+    rule: gc-5
+    file: crates/kernel/src/query.rs
+    search: '        sets.push(format!("{0} = {0} + 1", v.name));'
+    replace: '        sets.push(format!("{0} = {0}", v.name));'
+    run: cargo test -p kernel --all-features --lib tests::integrity::stale_and_blind_writes_are_refused
+    fails_with: "right: Int\\(2\\)"
+    needs: [db]
+
+  # Branch feat/conflict-rules-every-writer (planning steps 4 and 5): every writer through the record paths, and
+  # every refusal of a write at once.
+  - id: plain-builder-kernel-table
+    rule: cw-1
+    file: crates/kernel/src/query.rs
+    search: "    if t.exposed {\n        return Err(KernelError::Config(format!(\n            \"{}: a blueprint record is written through the record paths"
+    replace: "    if t.exposed && false {\n        return Err(KernelError::Config(format!(\n            \"{}: a blueprint record is written through the record paths"
+    run: cargo test -p kernel --all-features --lib tests::lint_kernel_sql::builder_refuses_what_modules_may_not_do
+    fails_with: "a plain update wrote a blueprint record"
+
+  # Matching (ADR 022, branch feat/matching, lessons match-*): candidates through the caller's view, the capacity
+  # ledger under concurrency, module-only commands.
+  - id: matching-ledger-row-lock
+    rule: match-3
+    file: crates/kernel/src/query.rs
+    search: '    b.sql.push_str(" FOR UPDATE");'
+    replace: '    b.sql.push_str("");'
+    run: cargo test -p server --all-features --test matching concurrent_agreements_cannot_overbook
+    fails_with: "overbooked in round"
+    needs: [db]

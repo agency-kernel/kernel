@@ -1,0 +1,194 @@
+# Reason codes (ADR 024). Every refusal the platform returns is {code, params}; the edge maps the code to an
+# HTTP status and the client to the label `reason.<code>`. A fitness test fails on a code used in the source and
+# not declared here, and on a declared code that no source uses.
+format: reasons/1
+reasons:
+  - { code: record.not_found, status: 404 }
+  - { code: access.forbidden, status: 403 }
+  - { code: internal.error, status: 500 }
+  - { code: field.unknown, status: 422, params: [field] }
+  - { code: field.missing, status: 422, params: [field] }
+  - { code: field.tenant_implicit, status: 422 }
+  - { code: field.kernel_owned, status: 422, params: [field] }
+  - { code: field.wrong_type, status: 422, params: [field] }
+  - { code: field.null_not_allowed, status: 422, params: [field] }
+  - { code: field.schema_mismatch, status: 422, params: [field, path] }
+  - { code: filter.null_value, status: 422, params: [field] }
+  - { code: field.too_short, status: 422, params: [field, min] }
+  - { code: field.too_long, status: 422, params: [field, max] }
+  - { code: field.not_an_option, status: 422, params: [field, options] }
+  - { code: field.bad_format, status: 422, params: [field, format] }
+  - { code: list.not_filterable, status: 422, params: [field] }
+  - { code: list.not_sortable, status: 422, params: [field] }
+  - { code: list.no_search, status: 422, params: [entity] }
+  - { code: command.field_not_allowed, status: 422, params: [command, field] }
+  - { code: field.not_updatable, status: 422, params: [field] }
+  - { code: field.not_creatable, status: 422, params: [field] }
+  - { code: field.ref_not_found, status: 404, params: [field] }
+  - { code: lifecycle.read_only, status: 409, params: [entity, state] }
+  - { code: record.nothing_to_change, status: 422 }
+  - { code: record.id_immutable, status: 422 }
+  - { code: record.constraint, status: 409 }
+  - { code: record.duplicate, status: 409 }
+  # Optimistic concurrency (GT13): the write was computed from another version than the stored one.
+  # rerun_cures: a durable job refused with the code is retried (it re-reads and recomputes), never dead-lettered.
+  - { code: record.stale, status: 409, params: [entity, expected, current], rerun_cures: true }
+  - { code: record.version_required, status: 422, params: [entity] }
+  - { code: field.immutable, status: 422, params: [field] }
+  - { code: report.already_signed, status: 409, params: [from] }
+  - { code: report.occurrence_mismatch, status: 422 }
+  - { code: auth.acting_for_not_allowed, status: 403 }
+  - { code: record.title_length, status: 422, params: [max] }
+  - { code: tenant.read_only, status: 409 }
+  - { code: tenant.moving, status: 503 }
+  - { code: entity.unknown, status: 422, params: [entity] }
+  - { code: lifecycle.initial_state, status: 422, params: [entity, state] }
+  - { code: lifecycle.transition_not_allowed, status: 409, params: [entity, from, to, cause] }
+  # Lifecycle variants (ADR 018): no variant for the values given.
+  - { code: lifecycle.no_variant, status: 422, params: [entity] }
+  - { code: command.unknown, status: 422, params: [command] }
+  - { code: command.cause_not_allowed, status: 409, params: [command, cause] }
+  - { code: command.subject_only, status: 403, params: [command] }
+  - { code: command.not_subject, status: 403, params: [command] }
+  - { code: command.input_unknown, status: 422, params: [command, input] }
+  - { code: command.input_required, status: 422, params: [command, input] }
+  - { code: command.replay_mismatch, status: 422 }
+  - { code: command.replay_key_invalid, status: 422, params: [max] }
+  - { code: command.related_too_many, status: 409, params: [relation, max] }
+  - { code: write.contended, status: 409, retryable: true, rerun_cures: true }
+  - { code: field.below_min, status: 422, params: [field, min] }
+  - { code: field.above_max, status: 422, params: [field, max] }
+  - { code: field.locked, status: 409, params: [field] }
+  - { code: config.undeclared_key, status: 500, params: [key] }
+  - { code: config.scope_not_allowed, status: 422, params: [key, scope] }
+  - { code: config.bad_value, status: 422, params: [key] }
+  - { code: config.unknown_time_zone, status: 422, params: [key] }
+  - { code: config.unknown_flow, status: 422, params: [key, value] }
+  - { code: config.unknown_org_unit, status: 404, params: [unit] }
+  # The closed targeting vocabulary (ADR 011, H10): unknown dimension or value, two equally specific values for one
+  # context, a key that spells a target, a value targeting a dimension its key does not declare.
+  - { code: config.unknown_target, status: 422, params: [dimension, value] }
+  - { code: config.ambiguous_target, status: 500, params: [key] }
+  - { code: config.target_in_name, status: 422, params: [name] }
+  - { code: config.target_not_allowed, status: 422, params: [key, dimension] }
+  - { code: module.unknown, status: 422, params: [module] }
+  - { code: module.missing_dependency, status: 422, params: [module, needs] }
+  - { code: module.version_conflict, status: 422, params: [module, needs, range, found] }
+  - { code: module.cycle, status: 422, params: [cycle] }
+  - { code: module.set_invalid, status: 409, params: [refusal] }
+  - { code: route.not_found, status: 404 }
+  # Edge limits (ADR 026): the client waits `retry_after` seconds (also the Retry-After header) and sends again.
+  - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }
+  - { code: edge.body_too_large, status: 413, params: [max] }
+  - { code: edge.origin_refused, status: 403 }
+  - { code: ready.database_unreachable, status: 503, params: [database] }
+  - { code: ready.migrations_behind, status: 503, params: [migration] }
+  - { code: ready.app_role_refused, status: 503, params: [database] }
+  - { code: access.not_admin, status: 403 }
+  - { code: access.policy_invalid, status: 422, params: [detail] }
+  - { code: access.policy_untranslatable, status: 422, params: [detail] }
+  - { code: video.window, status: 409 }
+  - { code: video.not_enabled, status: 409 }
+  - { code: channels.not_enabled, status: 409 }
+  - { code: occurrence.unknown_status, status: 422, params: [status] }
+  - { code: occurrence.ends_before_start, status: 422 }
+  - { code: occurrence.already_ended, status: 409, params: [command] }
+  - { code: occurrence.already_started, status: 409, params: [command] }
+  - { code: occurrence.move_to_past, status: 409, params: [command] }
+  - { code: occurrence.same_slot, status: 409, params: [command] }
+  - { code: occurrence.cancelled, status: 409 }
+  - { code: engagement.provider_not_eligible, status: 422 }
+  - { code: engagement.referent_not_eligible, status: 422 }
+  - { code: engagement.same_referent, status: 409, params: [command] }
+  - { code: period.ends_before_start, status: 422 }
+  - { code: period.closed, status: 409 }
+  - { code: series.time_zone_invalid, status: 422, params: [time_zone] }
+  - { code: series.start_nonexistent, status: 422 }
+  - { code: series.rrule_invalid, status: 422, params: [detail] }
+  - { code: series.duration_range, status: 422, params: [min, max] }
+  - { code: series.after_period_end, status: 422, params: [period_end] }
+  - { code: series.before_period_start, status: 422, params: [period_start] }
+  - { code: series.not_in_series, status: 409 }
+  - { code: series.scope_this_only, status: 409 }
+  - { code: series.edit_past, status: 409, params: [earliest] }
+  - { code: series.no_occurrence, status: 422 }
+  - { code: series.frequency_unsupported, status: 422, params: [freq] }
+  - { code: series.closed_day_policy_unknown, status: 422, params: [policy] }
+  - { code: occurrence.closed_day, status: 409, params: [day] }
+  - { code: occurrence.conflict, status: 409, params: [conflicts, hidden] }
+  - { code: series.edit_scope, status: 422, params: [scope] }
+  - { code: presence.not_a_participant, status: 409 }
+  - { code: auth.missing_token, status: 401 }
+  - { code: auth.invalid_token, status: 401 }
+  - { code: auth.bad_subject, status: 403 }
+  - { code: test_api.production_tenant, status: 403 }
+  - { code: test_api.not_test_admin, status: 403 }
+  - { code: test_api.unknown_scenario, status: 422, params: [name] }
+  - { code: messaging.no_contact_point, status: 409, params: [party, channel, purpose] }
+  - { code: messaging.opted_out, status: 409, params: [party, channel] }
+  - { code: messaging.unknown_step, status: 422, params: [flow, step] }
+  - { code: messaging.payload_invalid, status: 422, params: [variable] }
+  - { code: messaging.idempotency_key_missing, status: 422 }
+  - { code: messaging.live_outside_production, status: 409 }
+  - { code: messaging.attempts_exhausted, status: 503, params: [attempts, last] }
+  - { code: messaging.quiet_hours, status: 409, params: [until] }
+  - { code: messaging.rate_limited, status: 429, params: [until] }
+  - { code: messaging.provider_unavailable, status: 503 }
+  - { code: messaging.provider_refused, status: 409 }
+  - { code: messaging.result_unknown, status: 503 }
+  - { code: messaging.dispatch_failed, status: 503 }
+  - { code: messaging.no_variant, status: 422, params: [template] }
+  # Rich filters and saved views (docs/filters.md).
+  - { code: filter.malformed, status: 422, params: [at] }
+  - { code: filter.bad_operator, status: 422, params: [field, op] }
+  - { code: filter.bad_value, status: 422, params: [field] }
+  - { code: filter.not_an_option, status: 422, params: [field, value] }
+  - { code: filter.not_searchable, status: 422, params: [field] }
+  - { code: filter.too_deep, status: 422, params: [max] }
+  - { code: filter.too_many_terms, status: 422, params: [max] }
+  - { code: filter.too_many_values, status: 422, params: [field, max] }
+  - { code: filter.value_too_long, status: 422, params: [field, max] }
+  - { code: view.share_not_allowed, status: 403 }
+  - { code: view.bad_column, status: 422, params: [field] }
+  - { code: view.name_invalid, status: 422, params: [max] }
+  # Notices on a saved view read against a changed contract: served in `degraded`, never as a refusal (the view
+  # still opens); the status is the one saving that part again would get.
+  - { code: view.filter_dropped, status: 422, params: [field, cause] }
+  - { code: view.filter_over_limit, status: 422, params: [cause] }
+  - { code: view.column_dropped, status: 422, params: [field] }
+  - { code: view.sort_dropped, status: 422, params: [field] }
+  - { code: view.value_hidden, status: 404, params: [field, count] }
+  - { code: automation.attempts_exhausted, status: 503, params: [attempts, last] }
+  - { code: automation.run_failed, status: 503 }
+  - { code: automation.condition_false, status: 409 }
+  - { code: automation.condition_error, status: 422, params: [detail] }
+  - { code: automation.stale, status: 409 }
+  - { code: automation.module_off, status: 404 }
+  - { code: automation.record_gone, status: 404 }
+  - { code: automation.chain_too_deep, status: 409, params: [depth] }
+  - { code: automation.spec_invalid, status: 422 }
+  - { code: automation.fanout_capped, status: 409, params: [max] }
+  # Bulk commands (planning step 6).
+  - { code: bulk.item_count, status: 422, params: [max] }
+  # Matching (ADR 022, crate mod-matching).
+  - { code: capacity.exhausted, status: 409 }
+  - { code: capacity.invalid, status: 422 }
+  - { code: proposal.expired, status: 409 }
+  - { code: matching.unknown_matcher, status: 404, params: [matcher] }
+  - { code: matching.request_invalid, status: 422, params: [field, detail] }
+  - { code: matching.not_a_candidate, status: 409 }
+  - { code: matching.group_not_allowed, status: 409 }
+  - { code: matching.group_size, status: 422, params: [min, max] }
+  - { code: record.module_only, status: 422, params: [entity] }
+  - { code: automation.paused, status: 409 }
+  - { code: automation.shadow, status: 409, params: [would] }
+  - { code: automation.no_handler, status: 503 }
+  # Reporting module (planning step 13).
+  - { code: report_section.incomplete, status: 409 }
+  - { code: report_section.own_section, status: 409 }
+  - { code: report_section.locked, status: 409 }
+  - { code: report_section.not_open, status: 409, params: [status] }
+  - { code: report_section.no_participant, status: 409 }
+  - { code: report_section.too_many, status: 409, params: [max] }
+  - { code: report_section.report_signed, status: 409 }
+  - { code: report_digest.bad_day, status: 422, params: [day] }

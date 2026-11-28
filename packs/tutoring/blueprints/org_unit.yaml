@@ -1,0 +1,29 @@
+# A unit of the agency's org tree (network, site): the record behind `ref: org_unit`. Who sees a unit is the
+# caller's org reach, declared in the policies like any other view, so a reference to a unit outside it is
+# "not found" whether or not the unit exists. The hierarchy itself is the kernel's org closure.
+format: blueprint/1
+entity: org_unit
+table: org_units
+label: entity.org_unit
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: parent_id, type: uuid, nullable: true, label: field.org_unit.parent }
+  - { name: kind, type: text, label: field.org_unit.kind, rules: { max_len: 40 } }
+  - { name: name, type: text, label: field.org_unit.name, rules: { min_len: 1, max_len: 120 } }
+indexes:
+  - { name: org_units_tenant_name, columns: [tenant_id, name] }
+# The tree is written with its closure (not through the generic edge); only the name may change here.
+create: { fields: [] }
+update: { fields: [name] }
+list:
+  search: [name]
+  filter: [kind, parent_id]
+  sort: [name]
+  default_sort: name
+access:
+  entity_type: OrgUnitRecord
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    unit: { field: id, ref: OrgUnit, closure: org_closure }

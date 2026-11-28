@@ -1,0 +1,19 @@
+format: ui/1
+id: page.me
+route: /me
+title: { t: title.me }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: profile
+      block: detail@1
+      props:
+        query: q.me.profile
+        variant: sections
+        sections:
+          - { label: { t: sec.contact }, fields: [display_name, phone] }
+          - { label: { t: sec.work }, fields: [team, { field: hours_week, format: hours }] }
+      actions:
+        - { link: "https://help.northwind.example/carers", label: { t: nav.help } }

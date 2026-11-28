@@ -1,0 +1,44 @@
+# Analytics view of the pack's entities: what a metric may follow and which fields hold parties.
+# Columns, types and lifecycle states come from the blueprints through the kernel catalog (validated at load).
+# `local` declares a table the slice-1 schema does not have yet (Party): its columns and states are spike-local.
+entities:
+  occurrence:
+    table: occurrences
+    party_fields: [provider_id, beneficiary_id, substitute_id]
+    relations:
+      reports: { entity: report, fk: occurrence_id }
+      participations: { entity: participation, fk: occurrence_id }
+  participation:
+    table: participations
+    party_fields: [party_id]
+    # `role` holds a participation role: its closed list is the occurrence blueprint's `participants` keys.
+    closed: { role: { participants_of: occurrence } }
+    refs:
+      occurrence: { entity: occurrence, field: occurrence_id }
+  report:
+    table: reports
+    party_fields: [author_id, beneficiary_id]
+    refs:
+      occurrence: { entity: occurrence, field: occurrence_id }
+  series:
+    table: series
+    party_fields: [provider_id, beneficiary_id]
+  party:
+    table: parties
+    party_fields: [id]
+    relations:
+      series_as_beneficiary: { entity: series, fk: beneficiary_id }
+    local:
+      lifecycle: { field: status, states: [active, inactive] }
+      columns:
+        - { name: tenant_id, type: uuid }
+        - { name: id, type: uuid }
+        - { name: site_id, type: uuid }
+        - { name: party_type, type: text, allowed: [learner, tutor, guardian] }
+        - { name: status, type: text }
+        - { name: synthetic, type: bool }
+# Exclusions every metric gets unless it says otherwise with a reason (ADR 025 §3). A row is dropped when it, a row
+# it references, or (inside `exists`) a related row names a party whose kernel-owned `synthetic` flag is set.
+synthetic:
+  table: parties
+  flag: synthetic

@@ -1,0 +1,67 @@
+# Mutation checks of the declared conflict rules (planning step 4; format and rules: tests/mutations.d/README.md).
+# One entry per protection: the check on create, the check on update and commands, adjacency, ignored states,
+# hidden records only counted, the lock between concurrent writers, and the series created as one unit of work.
+format: mutations/1
+mutations:
+  - id: conflict-on-create
+    rule: GD15
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_conflicts(s, ctx, t, &rec, None).await?;\n"
+    replace: "        // no conflict check on create\n"
+    run: cargo test -p server --all-features --test conflicts t3a_one_off_adjacent_accepted_overlap_refused
+    fails_with: "one minute into the booked slot is refused"
+    needs: [db]
+
+  - id: conflict-on-update
+    rule: GD15
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_conflicts(s, ctx, t, &rec, Some(&written))\n            .await?;\n"
+    replace: "        // no conflict check on update\n"
+    run: cargo test -p server --all-features --test conflicts t6_move_onto_a_taken_slot_is_refused_and_silent
+    fails_with: "thread 't6_move_onto_a_taken_slot_is_refused_and_silent' .*panicked"
+    needs: [db]
+
+  - id: conflict-adjacent-allowed
+    rule: GD15
+    file: crates/kernel/src/conflicts.rs
+    search: ".filter(c.starts, Op::Lt, ends.clone())"
+    replace: ".filter(c.starts, Op::Le, ends.clone())"
+    run: cargo test -p server --all-features --test conflicts t3a_one_off_adjacent_accepted_overlap_refused
+    fails_with: "the adjacent slot is accepted|adjacent after"
+    needs: [db]
+
+  - id: conflict-ignored-states
+    rule: GD15
+    file: crates/kernel/src/conflicts.rs
+    search: "                if st.is_some_and(|st| c.ignore_states.contains(&st)) {\n                    continue;"
+    replace: "                if st.is_some_and(|st| c.ignore_states.contains(&st) && false) {\n                    continue;"
+    run: cargo test -p server --all-features --test conflicts t3a_one_off_adjacent_accepted_overlap_refused
+    fails_with: "a cancelled session takes no slot"
+    needs: [db]
+
+  - id: conflict-hidden-only-counted
+    rule: GA17
+    file: crates/kernel/src/conflicts.rs
+    search: "        let view = self.residual(s, ctx, t, \"view\")?;\n"
+    replace: "        let view = self.residual(s, ctx, t, \"view\").map(|_| Residual::Always)?;\n"
+    run: cargo test -p server --all-features --test conflicts p2_room_clash_with_another_site_names_nothing
+    fails_with: "thread 'p2_room_clash_with_another_site_names_nothing' .*panicked"
+    needs: [db]
+
+  - id: conflict-lock
+    rule: GD15
+    file: crates/kernel/src/conflicts.rs
+    search: "        s.tx.query(&lock_keys(t, ctx.tenant, &keys)).await?;\n"
+    replace: "        // no lock before the lookup\n"
+    run: cargo test -p server --all-features --test conflicts concurrent_bookings_of_one_slot_keep_one
+    fails_with: "concurrent writers both booked"
+    needs: [db]
+
+  - id: conflict-series-one-unit
+    rule: GD15
+    file: crates/mod-occurrences/src/series.rs
+    search: "        let occ = self.commit(ctx, writes).await?;\n        let s = self.get(ctx, draft.id).await?;\n"
+    replace: "        let first = writes.remove(0);\n        self.records.batch(ctx, vec![first]).await?;\n        let occ = self.commit(ctx, writes).await?;\n        let s = self.get(ctx, draft.id).await?;\n"
+    run: cargo test -p server --all-features --test conflicts t3a_series_and_edits
+    fails_with: "nothing kept"
+    needs: [db]

@@ -1,0 +1,53 @@
+# The tutoring pack's look (ADR 012 point 5): values for the core design-token names, never new names. Applied after
+# the core defaults and before the agency's own overlay; a scheme listed here replaces the core scheme values for
+# that scheme (a scheme not listed, such as high-contrast, keeps the core values on top of this base).
+# Original palette made for this pack: warm paper surfaces, a terracotta primary, a sage secondary, honey focus ring.
+# Every text/background pair is checked at publish (WCAG AA 4.5:1, `ui.theme.contrast_low`).
+format: theme/1
+set:
+  color.brand.primary: "#b4441f"
+  color.brand.onPrimary: "#ffffff"
+  color.brand.secondary: "#2d6a5a"
+  color.brand.onSecondary: "#ffffff"
+  color.brand.soft: "#fbe6da"
+  color.link: "#a33d1a"
+  color.focus.ring: "#d99a1e"
+  color.surface.base: "#fffaf3"
+  color.surface.raised: "#fdf2e4"
+  color.surface.border: "#ead9c4"
+  color.text.default: "#2b211b"
+  color.text.muted: "#6a5647"
+  color.status.danger: "#b3261e"
+  color.status.warning: "#8a4b00"
+  color.status.success: "#2e6b30"
+  color.status.info: "#2f5d8a"
+  color.overlay.scrim: "rgb(43 33 27 / 0.45)"
+  font.family.body: ["ui-rounded", "Nunito", "system-ui", "sans-serif"]
+  font.size.title: 24px
+  font.size.display: 32px
+  radius.sm: 6px
+  radius.md: 10px
+  radius.lg: 16px
+  shadow.raised: "0 1px 3px rgb(43 33 27 / 0.08)"
+  shadow.overlay: "0 10px 30px rgb(43 33 27 / 0.20)"
+schemes:
+  dark:
+    color.brand.primary: "#f2906d"
+    color.brand.onPrimary: "#2a1208"
+    color.brand.secondary: "#7cc4ac"
+    color.brand.onSecondary: "#0f2a22"
+    color.brand.soft: "#3a2a20"
+    color.link: "#f6a888"
+    color.focus.ring: "#f0c060"
+    color.surface.base: "#1d1814"
+    color.surface.raised: "#28211b"
+    color.surface.border: "#43382f"
+    color.text.default: "#f7efe6"
+    color.text.muted: "#cdbdad"
+    color.status.danger: "#ff8a80"
+    color.status.warning: "#f0b35a"
+    color.status.success: "#8ccf8f"
+    color.status.info: "#8fbcea"
+    color.overlay.scrim: "rgb(0 0 0 / 0.6)"
+    shadow.raised: "0 1px 3px rgb(0 0 0 / 0.4)"
+    shadow.overlay: "0 10px 30px rgb(0 0 0 / 0.5)"

@@ -1,0 +1,14 @@
+id: sessions_held
+version: 1
+owner: pack.tutoring
+label: metric.sessions_held
+description: Sessions held (the provider delivered) over sessions planned (not cancelled).
+population:
+  entity: occurrence
+  filter: "true"
+measure: { kind: ratio, numerator: "status in ['done', 'beneficiary_absent']" }
+time: { field: starts_at, zone: tenant }
+grains: [day, week, month]
+dimensions: [site_id]
+exclusions: { states: [cancelled] }
+access: { roles: [coordinator], policy_entity: Occurrence }

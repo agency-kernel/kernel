@@ -1,0 +1,16 @@
+[package]
+name = "adapter-channels"
+description = "Channels port adapters: capture (default, ADR 023), none, and an in-memory provider stub (sandbox or live). Conformance suite for every adapter."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+kernel-api.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+
+[lints]
+workspace = true

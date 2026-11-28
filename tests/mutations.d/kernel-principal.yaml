@@ -1,0 +1,30 @@
+# Mutation checks of area `kernel-principal` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: acting-for-check
+    rule: S11
+    file: crates/kernel/src/principal.rs
+    search: "        if ctx.actor == ctx.subject\n"
+    replace: "        if ctx.actor == ctx.subject || ctx.actor != ctx.subject\n"
+    run: cargo test -p server --all-features --test slice1 acting_for_needs_a_relationship_or_delegation
+    fails_with: "auth\\.acting_for_not_allowed"
+    needs: [db]
+
+  # --- Automations and durable jobs (docs/automations.md, docs/lessons.d/automations-timers.md) ---
+  - id: principal-rights-only
+    rule: S24
+    file: crates/kernel/src/principal.rs
+    search: "                roles: vec![role],"
+    replace: "                roles: vec![role, format!(\"{SYSTEM_ROLE_PREFIX}flow\")],"
+    run: cargo test -p kernel --all-features --lib tests::automations::automations_act_with_their_principals_rights_only
+    fails_with: "automations_act_with_their_principals_rights_only.*panicked"
+    needs: [db]
+
+  - id: users-hold-no-system-role
+    rule: S24
+    file: crates/kernel/src/principal.rs
+    search: "                && !role.starts_with(SYSTEM_ROLE_PREFIX)\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::automations::users_never_hold_system_roles
+    fails_with: "a user got a system role's rights"
+    needs: [db]

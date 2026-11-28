@@ -1,0 +1,44 @@
+# Messaging vocabulary and templates (docs/messaging.md). Checked at load: every step's channel, purpose and
+# template are declared here; every template has typed variables that equal its steps' payloads and covers every
+# placeholder of its texts (GM6); variants are chosen by the closed `applies_when` (targets.yaml: the most specific
+# matching variant wins), never by one key per target (H10).
+format: messaging/1
+channels: [in_app, sms, email]
+purposes: [session_updates, billing, emergency]
+templates:
+  - key: message.occurrence.provider_late
+    variables: { title: text, starts_at: time }
+    variants:
+      # Sent to a guardian when the beneficiary (a child) has no contact point of their own.
+      - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.provider_late_guardian_text }
+      - { id: default, text: message.occurrence.provider_late }
+  - key: message.occurrence.you_are_late
+    variables: { starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.you_are_late }
+  - key: message.occurrence.reminder
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: default, text: message.occurrence.reminder }
+  - key: message.report.write_now
+    variables: { title: text }
+    variants:
+      - { id: default, text: message.report.write_now }
+  - key: message.occurrence.cancelled
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.cancelled_guardian_text }
+      - { id: default, text: message.occurrence.cancelled }
+  - key: message.occurrence.moved
+    variables: { title: text, starts_at: time }
+    variants:
+      - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.moved_guardian_text }
+      - { id: default, text: message.occurrence.moved }
+  - key: message.report.section_overdue
+    variables: { due_at: time }
+    variants:
+      - { id: default, text: message.report.section_overdue }
+  - key: message.report.daily_digest
+    variables: {}
+    variants:
+      - { id: default, text: message.report.daily_digest }

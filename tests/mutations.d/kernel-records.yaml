@@ -1,0 +1,178 @@
+# Mutation checks of area `kernel-records` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: subject-field-immutable
+    rule: S12
+    file: crates/kernel/src/records.rs
+    search: "        .filter(|f| fields.contains_key(*f))\n        .collect();"
+    replace: "        .filter(|f| fields.contains_key(*f) && false)\n        .collect();"
+    run: cargo test -p server --all-features --test slice1 sign_report_is_subject_only
+    fails_with: "thread 'sign_report_is_subject_only' .*panicked"
+    needs: [db]
+
+  - id: list-scope
+    rule: GA3
+    file: crates/kernel/src/records.rs
+    # The list path only (the detail path has the same first line but returns NotFound).
+    search: "        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Ok(vec![]);"
+    replace: "        let r = self.residual(s, ctx, t, \"view\").map(|_| Residual::Always)?;\n        if r == Residual::Never {\n            return Ok(vec![]);"
+    run: cargo test -p server --all-features --test slice1 same_tenant_scope_probes
+    needs: [db]
+    fails_with: "sees a record that is not theirs"
+
+  - id: json-schema-check
+    rule: H9
+    file: crates/kernel/src/records.rs
+    search: "            if let (Some(c), Value::Json(j)) = (t.column(name), v)\n"
+    replace: "            if let (Some(c), Value::Json(j)) = (t.column(name).filter(|_| false), v)\n"
+    run: cargo test -p kernel --all-features --lib tests::catalogue::h9
+    fails_with: "expected field\\.schema_mismatch"
+    needs: [db]
+
+  # Gap 4 review F1: the module check at every kernel entry point (one test calls them all).
+  - id: module-wall-list
+    rule: C73
+    file: crates/kernel/src/records.rs
+    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Ok(vec![]);"
+    replace: "        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Ok(vec![]);"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  - id: module-wall-get
+    rule: C73
+    file: crates/kernel/src/records.rs
+    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Err(KernelError::NotFound);"
+    replace: "        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Err(KernelError::NotFound);"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  - id: module-wall-create
+    rule: C73
+    file: crates/kernel/src/records.rs
+    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        // Every field refusal of the create at once"
+    replace: "        // Every field refusal of the create at once"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  - id: module-wall-update
+    rule: C73
+    file: crates/kernel/src/records.rs
+    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        // Every field refusal of the update at once"
+    replace: "        // Every field refusal of the update at once"
+    run: cargo test -p kernel --all-features --lib tests::module_wall
+    fails_with: "with the module off"
+    needs: [db]
+
+  # ref-labels: org reach on references, create allow-list, counts under the related view, label cascade.
+  - id: create-allow-list
+    rule: C90
+    file: crates/kernel/src/records.rs
+    search: "                        !allowed.contains(f)\n                            && **f != t.id_column"
+    replace: "                        false && !allowed.contains(f)\n                            && **f != t.id_column"
+    run: cargo test -p server --all-features --test records create_allow_list
+    fails_with: "field\\.not_creatable"
+    needs: [db]
+
+  # Record rules and optimistic concurrency (planning steps 3b, 3c; lessons gc-*).
+  - id: version-required-on-update
+    rule: gc-4
+    file: crates/kernel/src/records.rs
+    search: "        if typed {\n            keep(&mut bad, integrity::version_required(t, expected))?;\n        }\n        invalid_all(bad)?;\n        let cur = self.current(s, ctx, t, id.0, expected).await?;"
+    replace: "        invalid_all(bad)?;\n        let cur = self.current(s, ctx, t, id.0, expected).await?;"
+    run: cargo test -p kernel --all-features --lib tests::integrity::stale_and_blind_writes_are_refused
+    fails_with: 'right: "record\.version_required"'
+    needs: [db]
+
+  # Branch feat/conflict-rules-every-writer (planning steps 4 and 5): every writer through the record paths, and
+  # every refusal of a write at once.
+  - id: refusals-gathered
+    rule: cw-2
+    file: crates/kernel/src/records.rs
+    search: "    match Reason::gather(refusals) {"
+    replace: "    match Reason::gather(refusals.into_iter().take(1)) {"
+    run: cargo test -p kernel --all-features --lib tests::refusals::every_field_and_input_refusal_is_answered_at_once
+    fails_with: "a create answered fewer than its three field refusals"
+
+  # Review round 1 of feat/conflict-rules-every-writer (F2-F4).
+  - id: batch-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/records.rs
+    search: "                Err(e @ (KernelError::Invalid(_) | KernelError::Refused(_))) => {"
+    replace: "                Err(e @ (KernelError::Invalid(_) | KernelError::Refused(_))) if false => {"
+    run: cargo test -p kernel --all-features --lib tests::refusals::subjects_batches_and_dependents_answer_every_refusal
+    fails_with: "a batch answered fewer refusals than its refused writes"
+    needs: [db]
+
+  - id: subject-refusals-all
+    rule: cw-2
+    file: crates/kernel/src/records.rs
+    search: "    hit.into_iter()\n        .map(|f| Reason::new(\"field.immutable\")"
+    replace: "    hit.into_iter()\n        .take(1)\n        .map(|f| Reason::new(\"field.immutable\")"
+    run: cargo test -p kernel --all-features --lib tests::refusals::subjects_batches_and_dependents_answer_every_refusal
+    fails_with: "an update answered fewer than its two subject refusals"
+    needs: [db]
+
+  # Lifecycle variants (ADR 018, planning step 9): the fields that chose a record's variant are fixed at creation,
+  # and every write runs the record's own variant.
+  - id: variant-field-fixed-update
+    rule: lv-1
+    file: crates/kernel/src/records.rs
+    search: "        bad.extend(crate::lifecycle::variants_fixed(t, &fields));"
+    replace: "        // variant fields not checked"
+    run: cargo test -p kernel --all-features --lib tests::variants::variant_fields_are_fixed_at_creation
+    fails_with: "field\\.immutable"
+    needs: [db]
+
+  # Matching (ADR 022, branch feat/matching, lessons match-*): candidates through the caller's view, the capacity
+  # ledger under concurrency, module-only commands.
+  - id: matching-filter-in-view
+    rule: match-1
+    file: crates/kernel/src/records.rs
+    search: "                compiled.as_ref(),\n                &r,"
+    replace: "                compiled.as_ref(),\n                &Residual::Always,"
+    run: cargo test -p server --all-features --test matching proposals_name_only_candidates_the_caller_may_see
+    fails_with: "the site coordinator was proposed a provider outside their view"
+    needs: [db]
+
+  - id: matching-filter-compiled
+    rule: match-1
+    file: crates/kernel/src/records.rs
+    search: "                compiled.as_ref(),"
+    replace: "                None,"
+    run: cargo test -p server --all-features --test matching proposals_name_only_candidates_the_caller_may_see
+    fails_with: "a full provider or an uncovered slot proposed"
+    needs: [db]
+
+  # The edge's id check became the kernel's `client_create` (fix/client-id-every-create); matching lets modules name
+  # ids on create-listed entities, so this proves the matching test also catches its removal.
+  - id: edge-refuses-client-id
+    rule: match-11
+    file: crates/kernel/src/records.rs
+    search: "        if fields.contains_key(t.id_column) {"
+    replace: "        if false && fields.contains_key(t.id_column) {"
+    run: cargo test -p server --all-features --test matching the_generic_edge_forges_no_proposal_and_takes_no_client_id
+    fails_with: "a client-chosen id reached the kernel"
+    needs: [db]
+
+  # A client-chosen id on every generic create (branch fix/client-id-every-create).
+  - id: client-id-refused-every-create
+    rule: fix-client-id-every-create-1
+    file: crates/kernel/src/records.rs
+    search: "        if fields.contains_key(t.id_column) {"
+    replace: "        if false && fields.contains_key(t.id_column) {"
+    run: cargo test -p server --all-features --test records a_client_chosen_id_is_refused_on_every_create
+    fails_with: "a client-chosen id reached the kernel's create"
+    needs: [db]
+
+  # Merge of #50 into feat/conflict-rules-every-writer: a chosen id is answered with the other field refusals.
+  - id: client-id-refusals-gathered
+    rule: cw-2
+    file: crates/kernel/src/records.rs
+    search: "            bad.extend(self.create_field_refusals(t, &rest)?);"
+    replace: "            let _ = &rest;"
+    run: cargo test -p server --all-features --test records a_chosen_id_is_answered_with_the_other_field_refusals
+    fails_with: "a chosen id hid the create's other field refusals"
+    needs: [db]

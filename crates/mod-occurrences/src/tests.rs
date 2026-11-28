@@ -1,0 +1,291 @@
+//! Module tests against an in-memory `Records` fake. The real kernel path is tested in the kernel crate.
+use std::sync::Mutex;
+
+use adapter_video::{NoVideo, StubVideoRooms};
+use kernel_api::{ActorId, TenantId, TimeDelta, Write};
+
+use super::*;
+
+/// Fake store: one tenant's records, no access rules. Enough to test the module's own logic.
+#[derive(Default)]
+struct Fake {
+    rows: Mutex<Vec<Record>>,
+    refuse_create: bool,
+}
+
+/// Declared defaults and the pack overlay, as the kernel would resolve them for a tenant without its own values.
+struct Defaults;
+
+impl Settings for Defaults {
+    async fn setting_for(
+        &self,
+        _: &RequestCtx,
+        key: kernel_api::ConfigKey,
+        _: &kernel_api::targets::Targets,
+    ) -> PortResult<serde_json::Value> {
+        let m = manifest::tutoring();
+        m.pack_config
+            .get(key.0)
+            .or_else(|| m.key(key.0).map(|d| &d.default))
+            .cloned()
+            .ok_or_else(|| PortError::Internal(format!("{} is not declared", key.0)))
+    }
+
+    async fn setting_at(
+        &self,
+        ctx: &RequestCtx,
+        key: kernel_api::ConfigKey,
+        _: Uuid,
+    ) -> PortResult<serde_json::Value> {
+        self.setting(ctx, key).await
+    }
+}
+
+impl Records for Fake {
+    async fn list(&self, _: &RequestCtx, _: &str, q: ListQuery) -> PortResult<Vec<Record>> {
+        let rows = self.rows.lock().unwrap();
+        let before = match &q.filters[0].value {
+            Value::Time(t) => *t,
+            _ => panic!("module filters on time"),
+        };
+        let mut v: Vec<Record> = rows
+            .iter()
+            .filter(|r| read::time(r, "starts_at").unwrap() < before)
+            .cloned()
+            .collect();
+        v.sort_by_key(|r| std::cmp::Reverse(read::time(r, "starts_at").unwrap()));
+        v.truncate(q.limit.unwrap_or(50) as usize);
+        Ok(v)
+    }
+    async fn get(&self, _: &RequestCtx, _: &str, id: RecordId) -> PortResult<Record> {
+        let rows = self.rows.lock().unwrap();
+        rows.iter()
+            .find(|r| read::uuid(r, "id").unwrap() == id.0)
+            .cloned()
+            .ok_or(PortError::NotFound)
+    }
+    async fn create(&self, _: &RequestCtx, _: &str, fields: Record) -> PortResult<Record> {
+        if self.refuse_create {
+            return Err(PortError::Forbidden);
+        }
+        assert!(
+            !fields.contains_key("tenant_id"),
+            "modules never stamp the tenant"
+        );
+        // Like the kernel: a record created without its lifecycle field starts in the initial state.
+        let mut fields = fields;
+        let lc = bp().lifecycle.clone().expect("lifecycle");
+        fields.entry(lc.field).or_insert(Value::Text(lc.initial));
+        fields.insert(manifest::VERSION.into(), Value::Int(1));
+        self.rows.lock().unwrap().push(fields.clone());
+        Ok(fields)
+    }
+    async fn update(
+        &self,
+        _: &RequestCtx,
+        _: &str,
+        id: RecordId,
+        fields: Record,
+    ) -> PortResult<Record> {
+        let mut rows = self.rows.lock().unwrap();
+        let r = rows
+            .iter_mut()
+            .find(|r| read::uuid(r, "id").unwrap() == id.0)
+            .ok_or(PortError::NotFound)?;
+        // Like the kernel: the version the update was computed from must be the stored one.
+        let mut fields = fields;
+        let cur = read::int(r, manifest::VERSION)?;
+        match fields.remove(manifest::VERSION) {
+            Some(Value::Int(v)) if v == cur => {}
+            Some(_) => return Err(PortError::refused("record.stale")),
+            None => return Err(PortError::invalid("record.version_required")),
+        }
+        r.extend(fields);
+        r.insert(manifest::VERSION.into(), Value::Int(cur + 1));
+        Ok(r.clone())
+    }
+    async fn command(
+        &self,
+        _: &RequestCtx,
+        _: &str,
+        _: RecordId,
+        _: &str,
+        _: Record,
+        _: Record,
+    ) -> PortResult<Record> {
+        Err(PortError::Forbidden)
+    }
+    async fn dry_run(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Record>> {
+        let before = self.rows.lock().unwrap().clone();
+        let r = self.batch(ctx, writes).await;
+        *self.rows.lock().unwrap() = before;
+        r
+    }
+    async fn batch(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Record>> {
+        let before = self.rows.lock().unwrap().clone();
+        let mut out = vec![];
+        for w in writes {
+            let r = match w {
+                Write::Create { entity, fields } => self.create(ctx, &entity, fields).await,
+                Write::Update { entity, id, fields } => self.update(ctx, &entity, id, fields).await,
+                Write::Command {
+                    entity,
+                    id,
+                    command,
+                    inputs,
+                    fields,
+                } => {
+                    self.command(ctx, &entity, id, &command, inputs, fields)
+                        .await
+                }
+                Write::Deliver(_) | Write::Timer(_) => Ok(Record::new()),
+            };
+            match r {
+                Ok(r) => out.push(r),
+                Err(e) => {
+                    *self.rows.lock().unwrap() = before;
+                    return Err(e);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn bp() -> std::sync::Arc<manifest::Blueprint> {
+    std::sync::Arc::new(
+        manifest::tutoring()
+            .blueprint("occurrence")
+            .unwrap()
+            .clone(),
+    )
+}
+
+fn ctx() -> RequestCtx {
+    RequestCtx::user(TenantId(Uuid::new_v4()), ActorId(Uuid::new_v4()))
+}
+
+fn new_occ(online: bool, start: DateTime<Utc>) -> NewOccurrence {
+    NewOccurrence {
+        site_id: Uuid::new_v4(),
+        provider_id: Uuid::new_v4(),
+        beneficiary_id: Uuid::new_v4(),
+        substitute_id: None,
+        classroom_id: None,
+        title: "Maths".into(),
+        starts_at: start,
+        ends_at: start + TimeDelta::hours(1),
+        online,
+        allow_closed_day: false,
+    }
+}
+
+#[tokio::test]
+async fn create_list_detail_update() {
+    let m = Occurrences::new(Fake::default(), StubVideoRooms::new(), Defaults, bp());
+    let c = ctx();
+    let t0 = Utc::now();
+    let a = m
+        .create(&c, new_occ(false, t0 - TimeDelta::days(2)))
+        .await
+        .unwrap();
+    let b = m
+        .create(&c, new_occ(true, t0 - TimeDelta::days(1)))
+        .await
+        .unwrap();
+    assert!(
+        b.video_join_url
+            .as_deref()
+            .unwrap()
+            .starts_with("https://video.invalid/")
+    );
+    assert_eq!(a.status, "planned");
+
+    let list = m.list(&c, t0, 10).await.unwrap();
+    assert_eq!(
+        list.iter().map(|o| o.id).collect::<Vec<_>>(),
+        vec![b.id, a.id]
+    );
+    assert_eq!(m.detail(&c, a.id).await.unwrap(), a);
+
+    let patch = OccurrencePatch {
+        status: Some("done".into()),
+        version: Some(a.version),
+        ..Default::default()
+    };
+    let done = m.update(&c, a.id, patch).await.unwrap();
+    assert_eq!(
+        (done.status.as_str(), done.version),
+        ("done", a.version + 1)
+    );
+    let patch = OccurrencePatch {
+        ends_at: Some(t0 + TimeDelta::days(1)),
+        version: Some(done.version),
+        ..Default::default()
+    };
+    assert!(m.update(&c, a.id, patch).await.unwrap().ends_at > a.ends_at);
+    // The patch passes the version it was given: an older one is the kernel's `record.stale`.
+    let stale = OccurrencePatch {
+        title: Some("again".into()),
+        version: Some(a.version),
+        ..Default::default()
+    };
+    assert!(
+        matches!(m.update(&c, a.id, stale).await, Err(PortError::Refused(r)) if r.code == "record.stale")
+    );
+}
+
+#[tokio::test]
+async fn validation() {
+    let m = Occurrences::new(Fake::default(), NoVideo, Defaults, bp());
+    let c = ctx();
+    let mut bad = new_occ(false, Utc::now());
+    bad.ends_at = bad.starts_at;
+    assert!(matches!(
+        m.create(&c, bad).await,
+        Err(PortError::Invalid(_))
+    ));
+    let mut bad = new_occ(false, Utc::now());
+    bad.title = "  ".into();
+    assert!(matches!(
+        m.create(&c, bad).await,
+        Err(PortError::Invalid(_))
+    ));
+    // Online without a video capability is refused by the adapter, not by the module.
+    assert!(matches!(
+        m.create(&c, new_occ(true, Utc::now())).await,
+        Err(PortError::Unavailable(_))
+    ));
+
+    let ok = m.create(&c, new_occ(false, Utc::now())).await.unwrap();
+    let p = OccurrencePatch {
+        status: Some("lost".into()),
+        ..Default::default()
+    };
+    assert!(matches!(
+        m.update(&c, ok.id, p).await,
+        Err(PortError::Invalid(_))
+    ));
+    assert!(matches!(
+        m.update(&c, ok.id, OccurrencePatch::default()).await,
+        Err(PortError::Invalid(_))
+    ));
+    // An end before the start on update is the blueprint's record rule, refused by the kernel for every writer
+    // (kernel test `record_rules_hold_for_every_writer`), not by this module.
+}
+
+#[tokio::test]
+async fn refused_create_closes_the_room() {
+    let video = StubVideoRooms::new();
+    let fake = Fake {
+        refuse_create: true,
+        ..Default::default()
+    };
+    let c = ctx();
+    let m = Occurrences::new(fake, &video, Defaults, bp());
+    assert_eq!(
+        m.create(&c, new_occ(true, Utc::now())).await,
+        Err(PortError::Forbidden)
+    );
+    assert_eq!(video.open_count(&c), 0);
+}

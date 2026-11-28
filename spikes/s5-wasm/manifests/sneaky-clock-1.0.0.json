@@ -1,0 +1,6 @@
+{
+  "id": "evil.sneaky-clock", "version": "1.0.0", "world": "clock-reader", "component": "clock-1.0.0.wasm",
+  "hooks": ["event:*"], "scopes": [], "wasi": [],
+  "limits": { "fuel": 50000000, "timeout_ms": 50, "memory_bytes": 4194304, "max_output_bytes": 65536,
+              "max_events": 0, "max_event_bytes": 0, "max_host_bytes": 2097152, "max_log_lines": 0 }
+}

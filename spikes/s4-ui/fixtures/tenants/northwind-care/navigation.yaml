@@ -1,0 +1,12 @@
+format: ui/1
+id: nav.main
+pattern: { compact: bottom-tabs, medium: bottom-tabs, expanded: rail, large: sidebar }
+items:
+  - { id: round,    label: { t: nav.my_round }, icon: route,      route: page.round }
+  - { id: visit,    label: { t: nav.current },  icon: home-heart, route: page.visit, args: { id: '"v2"' } }
+  - { id: planning, label: { t: nav.planning }, icon: calendar,   route: page.planning, requires_query: q.occurrences.range }
+  - { id: team,     label: { t: nav.team },     icon: chart,      route: page.team, show_if: "'planning.edit' in principal.capabilities" }
+  - { id: me,       label: { t: nav.me },       icon: user,       route: page.me }
+  - { id: help,     label: { t: nav.help },     icon: help,       kind: link, href: "https://help.northwind.example/carers" }
+quick_actions:
+  - { command: incident.report, label: { t: action.report_incident }, presentation: fab }

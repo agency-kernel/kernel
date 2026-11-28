@@ -1,0 +1,927 @@
+//! Typed list filters (docs/filters.md): a closed vocabulary of terms (`eq`, `in`, `not_in`, `range`, `is_empty`,
+//! `is_not_empty`, `contains`, `relative`) combined with AND and OR groups, checked against a table's `list` contract
+//! and compiled to SQL inside the caller's view residual.
+//!
+//! Three steps, each with one job:
+//! - [`parse`]: wire JSON to a [`Filter`] (shape only; values stay JSON until a table types them).
+//! - [`check`]: a [`Filter`] against a table: fields in the contract, operators of the field's kind, values of the
+//!   column's type and closed list, and the declared limits (H11). The result is a typed [`Plan`].
+//! - [`Compiled::render`]: SQL text from catalog names only, every value a bound parameter. Reference terms only
+//!   match targets the caller can see, so a hidden record and a missing one give the same answer.
+//!
+//! Saved views reuse [`check`] when saving and [`degrade`] when reading (dropping what the contract no longer has).
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc, Weekday};
+use chrono_tz::Tz;
+use kernel_api::{Reason, Value};
+use serde_json::{Map, Value as J, json};
+
+use crate::KernelError;
+use crate::access::Residual;
+use crate::catalog::{SqlType, Table};
+use crate::db::Param;
+use crate::query::{Binder, like_pattern, visible_ids};
+
+/// A filter as a client sends it or a saved view stores it. Values stay JSON until [`check`] types them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Filter {
+    All(Vec<Filter>),
+    Any(Vec<Filter>),
+    Term(Term),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Term {
+    pub field: String,
+    pub op: TermOp,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TermOp {
+    Eq(J),
+    In(Vec<J>),
+    NotIn(Vec<J>),
+    /// `from` inclusive, `to` exclusive; at least one is set.
+    Range {
+        from: Option<J>,
+        to: Option<J>,
+    },
+    IsEmpty,
+    IsNotEmpty,
+    Contains(String),
+    Relative(Period),
+}
+
+/// Calendar periods in the tenant's zone. Days are local days: bounds are local midnights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Period {
+    Today,
+    ThisWeek,
+    ThisMonth,
+    /// The `n` days ending today (today included).
+    LastDays(u32),
+    /// The `n` days starting today (today included).
+    NextDays(u32),
+}
+
+/// Relative span names, the `span` of a `relative` term (served by the meta endpoint).
+pub const SPANS: [&str; 5] = ["today", "this_week", "this_month", "last_days", "next_days"];
+
+impl TermOp {
+    pub fn name(&self) -> &'static str {
+        match self {
+            TermOp::Eq(_) => "eq",
+            TermOp::In(_) => "in",
+            TermOp::NotIn(_) => "not_in",
+            TermOp::Range { .. } => "range",
+            TermOp::IsEmpty => "is_empty",
+            TermOp::IsNotEmpty => "is_not_empty",
+            TermOp::Contains(_) => "contains",
+            TermOp::Relative(_) => "relative",
+        }
+    }
+}
+
+fn malformed(at: &str) -> KernelError {
+    KernelError::Invalid(Reason::new("filter.malformed").with("at", at))
+}
+
+fn bad_value(field: &str) -> KernelError {
+    KernelError::Invalid(Reason::new("filter.bad_value").with("field", field))
+}
+
+/// Wire JSON to a filter. Unknown keys, empty groups and unknown operators are refused.
+pub fn parse(j: &J) -> Result<Filter, KernelError> {
+    node(j, "filter")
+}
+
+fn node(j: &J, at: &str) -> Result<Filter, KernelError> {
+    let o = j.as_object().ok_or_else(|| malformed(at))?;
+    for key in ["and", "or"] {
+        let Some(g) = o.get(key) else { continue };
+        if o.len() != 1 {
+            return Err(malformed(at));
+        }
+        let kids = g
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| malformed(at))?
+            .iter()
+            .enumerate()
+            .map(|(i, x)| node(x, &format!("{at}.{key}[{i}]")))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(if key == "and" {
+            Filter::All(kids)
+        } else {
+            Filter::Any(kids)
+        });
+    }
+    term(o, at).map(Filter::Term)
+}
+
+fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
+    let text = |k: &str| o.get(k).and_then(J::as_str);
+    let field = text("field").ok_or_else(|| malformed(at))?.to_string();
+    let op = text("op").ok_or_else(|| malformed(at))?;
+    let keys: &[&str] = match op {
+        "eq" | "contains" => &["value"],
+        "in" | "not_in" => &["values"],
+        "range" => &["from", "to"],
+        "is_empty" | "is_not_empty" => &[],
+        "relative" => &["span", "n"],
+        _ => {
+            return Err(KernelError::Invalid(
+                Reason::new("filter.bad_operator")
+                    .with("field", field)
+                    .with("op", op),
+            ));
+        }
+    };
+    if o.keys()
+        .any(|k| k != "field" && k != "op" && !keys.contains(&k.as_str()))
+    {
+        return Err(malformed(at));
+    }
+    let need = |k: &str| o.get(k).filter(|v| !v.is_null()).cloned();
+    let list = || {
+        need("values")
+            .and_then(|v| v.as_array().cloned())
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| malformed(at))
+    };
+    let op = match op {
+        "eq" => TermOp::Eq(need("value").ok_or_else(|| malformed(at))?),
+        "in" => TermOp::In(list()?),
+        "not_in" => TermOp::NotIn(list()?),
+        "range" => {
+            let (from, to) = (need("from"), need("to"));
+            if from.is_none() && to.is_none() {
+                return Err(malformed(at));
+            }
+            TermOp::Range { from, to }
+        }
+        "is_empty" => TermOp::IsEmpty,
+        "is_not_empty" => TermOp::IsNotEmpty,
+        "contains" => TermOp::Contains(
+            text("value")
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| bad_value(&field))?
+                .to_string(),
+        ),
+        _ => {
+            let n = o.get("n");
+            let days = || {
+                n.and_then(J::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n >= 1)
+                    .ok_or_else(|| bad_value(&field))
+            };
+            let p = match text("span") {
+                Some("today") => Period::Today,
+                Some("this_week") => Period::ThisWeek,
+                Some("this_month") => Period::ThisMonth,
+                Some("last_days") => Period::LastDays(days()?),
+                Some("next_days") => Period::NextDays(days()?),
+                _ => return Err(bad_value(&field)),
+            };
+            if n.is_some() && !matches!(p, Period::LastDays(_) | Period::NextDays(_)) {
+                return Err(malformed(at));
+            }
+            TermOp::Relative(p)
+        }
+    };
+    Ok(Term { field, op })
+}
+
+/// A module's typed filter (`kernel_api::ListFilter`) as the kernel's filter: the same terms, checked and compiled
+/// like a back-office filter.
+pub(crate) fn from_port(f: &kernel_api::ListFilter) -> Filter {
+    use kernel_api::ListFilter as L;
+    let v = crate::command::value_json;
+    let term = |field: &str, op: TermOp| {
+        Filter::Term(Term {
+            field: field.to_string(),
+            op,
+        })
+    };
+    match f {
+        L::All(xs) => Filter::All(xs.iter().map(from_port).collect()),
+        L::Any(xs) => Filter::Any(xs.iter().map(from_port).collect()),
+        L::Eq(n, x) => term(n, TermOp::Eq(v(x))),
+        L::In(n, xs) => term(n, TermOp::In(xs.iter().map(v).collect())),
+        L::NotIn(n, xs) => term(n, TermOp::NotIn(xs.iter().map(v).collect())),
+        L::Range(n, a, b) => term(
+            n,
+            TermOp::Range {
+                from: a.as_ref().map(v),
+                to: b.as_ref().map(v),
+            },
+        ),
+        L::IsEmpty(n) => term(n, TermOp::IsEmpty),
+        L::IsNotEmpty(n) => term(n, TermOp::IsNotEmpty),
+    }
+}
+
+/// The wire form of a filter (what a saved view stores and serves).
+pub fn to_json(f: &Filter) -> J {
+    match f {
+        Filter::All(xs) => json!({ "and": xs.iter().map(to_json).collect::<Vec<_>>() }),
+        Filter::Any(xs) => json!({ "or": xs.iter().map(to_json).collect::<Vec<_>>() }),
+        Filter::Term(t) => {
+            let mut o = json!({ "field": t.field, "op": t.op.name() });
+            match &t.op {
+                TermOp::Eq(v) => o["value"] = v.clone(),
+                TermOp::Contains(s) => o["value"] = s.clone().into(),
+                TermOp::In(vs) | TermOp::NotIn(vs) => o["values"] = vs.clone().into(),
+                TermOp::Range { from, to } => {
+                    for (k, v) in [("from", from), ("to", to)] {
+                        if let Some(v) = v {
+                            o[k] = v.clone();
+                        }
+                    }
+                }
+                TermOp::IsEmpty | TermOp::IsNotEmpty => {}
+                TermOp::Relative(p) => {
+                    let (name, n) = match p {
+                        Period::Today => ("today", None),
+                        Period::ThisWeek => ("this_week", None),
+                        Period::ThisMonth => ("this_month", None),
+                        Period::LastDays(n) => ("last_days", Some(*n)),
+                        Period::NextDays(n) => ("next_days", Some(*n)),
+                    };
+                    o["span"] = name.into();
+                    if let Some(n) = n {
+                        o["n"] = n.into();
+                    }
+                }
+            }
+            o
+        }
+    }
+}
+
+/// Declared limits of one filter (H11): `records.filter_max_depth`, `_terms`, `_values`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FilterLimits {
+    pub depth: u32,
+    pub terms: u32,
+    pub values: u32,
+    /// Longest text value (characters) of one term.
+    pub value_len: u32,
+}
+
+/// What a term reads.
+///
+/// Hook for computed columns (branch `feat/ref-labels`): a declared computed column becomes a second variant here,
+/// rendered from its declared expression and typed by its declared type; [`operand`], [`check`] and the renderer
+/// need no other change. Until then every operand is a catalog column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Operand {
+    Column {
+        name: &'static str,
+        ty: SqlType,
+        nullable: bool,
+    },
+}
+
+impl Operand {
+    fn sql(&self) -> &'static str {
+        match self {
+            Operand::Column { name, .. } => name,
+        }
+    }
+    fn ty(&self) -> SqlType {
+        match self {
+            Operand::Column { ty, .. } => *ty,
+        }
+    }
+    fn nullable(&self) -> bool {
+        match self {
+            Operand::Column { nullable, .. } => *nullable,
+        }
+    }
+}
+
+/// The operand a field name resolves to on `t` (never the tenant column, never a stored reference label: a label
+/// is masked per reader, so filtering on its stored value would reveal a hidden target's name, S66).
+pub(crate) fn operand(t: &Table, field: &str) -> Option<Operand> {
+    let c = t
+        .column(field)
+        .filter(|c| c.name != t.tenant_column && !t.labels.iter().any(|l| l.column == c.name))?;
+    Some(Operand::Column {
+        name: c.name,
+        ty: c.ty,
+        nullable: c.nullable,
+    })
+}
+
+/// How a field filters, from the blueprint: a closed list (options or lifecycle states), a reference, or its type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Kind {
+    Closed(Vec<String>),
+    Ref(String),
+    Plain(SqlType),
+}
+
+fn kind(t: &Table, field: &str, o: Operand) -> Kind {
+    if let Some(target) = t.refs.get(field) {
+        return Kind::Ref(target.clone());
+    }
+    if let Some(lc) = t.lifecycle.as_ref().filter(|lc| lc.field == field) {
+        return Kind::Closed(lc.states.iter().map(|s| s.id.clone()).collect());
+    }
+    match t.rules.get(field).filter(|r| !r.options.is_empty()) {
+        Some(r) => Kind::Closed(r.options.clone()),
+        None => Kind::Plain(o.ty()),
+    }
+}
+
+/// Operators a field accepts on `t` (empty: not filterable). Served to clients by the meta endpoint.
+pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
+    let Some(o) = operand(t, field) else {
+        return vec![];
+    };
+    let mut ops = vec![];
+    if t.list.filter.iter().any(|f| f == field) {
+        ops.extend(match kind(t, field, o) {
+            Kind::Closed(_) | Kind::Ref(_) => &["eq", "in", "not_in"][..],
+            Kind::Plain(SqlType::Text | SqlType::Uuid) => &["eq", "in", "not_in"][..],
+            Kind::Plain(SqlType::Int8) => &["eq", "range"][..],
+            Kind::Plain(SqlType::Date | SqlType::Timestamptz) => &["range", "relative"][..],
+            Kind::Plain(SqlType::Bool) => &["eq"][..],
+            Kind::Plain(SqlType::Jsonb) => &[][..],
+        });
+        if o.nullable() && !ops.is_empty() {
+            ops.extend(["is_empty", "is_not_empty"]);
+        }
+    }
+    if t.list.search.iter().any(|f| f == field) && o.ty() == SqlType::Text {
+        ops.push("contains");
+    }
+    ops
+}
+
+/// Every entity's operator table (`entity → field → operators`), generated for compile-time clients (the UI
+/// validator) so they read the kernel's rule instead of re-deriving it. Committed as
+/// `packs/<pack>/generated/filter-operators.json`; a staleness test keeps it equal to this function.
+pub fn operator_table(cat: &crate::Catalog, m: &manifest::Manifest) -> J {
+    let mut out = Map::new();
+    for b in &m.blueprints {
+        let Some(t) = cat.table(&b.table) else {
+            continue;
+        };
+        let fields: Map<String, J> = t
+            .columns
+            .iter()
+            .map(|c| (c.name.to_string(), operators(t, c.name)))
+            .filter(|(_, ops)| !ops.is_empty())
+            .map(|(f, ops)| (f, json!(ops)))
+            .collect();
+        if !fields.is_empty() {
+            out.insert(b.entity.clone(), J::Object(fields));
+        }
+    }
+    J::Object(out)
+}
+
+/// A checked filter: every term typed against the table.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Plan {
+    All(Vec<Plan>),
+    Any(Vec<Plan>),
+    Leaf(Leaf),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Leaf {
+    operand: Operand,
+    /// Target table of a reference field: values match only targets the caller can see.
+    target: Option<String>,
+    test: Test,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Test {
+    Eq(Value),
+    In { values: Vec<Value>, negated: bool },
+    Range(Option<Value>, Option<Value>),
+    Empty(bool),
+    Contains(String),
+    Relative(Period),
+}
+
+impl Plan {
+    /// Target tables of the reference terms (each needs the caller's view residual to render).
+    pub(crate) fn targets(&self, out: &mut Vec<String>) {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().for_each(|x| x.targets(out)),
+            Plan::Leaf(l) => {
+                if let Some(t) = &l.target
+                    && !out.contains(t)
+                {
+                    out.push(t.clone());
+                }
+            }
+        }
+    }
+    /// Does a term need the tenant's calendar (zone, week start)?
+    pub(crate) fn has_relative(&self) -> bool {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::has_relative),
+            Plan::Leaf(l) => matches!(l.test, Test::Relative(_)),
+        }
+    }
+}
+
+/// A JSON value as a value of a column type (generic edges and filters share it).
+pub(crate) fn typed_value(ty: SqlType, j: &J) -> Option<Value> {
+    Some(match ty {
+        SqlType::Uuid => Value::Uuid(uuid::Uuid::parse_str(j.as_str()?).ok()?),
+        SqlType::Text => Value::Text(j.as_str()?.to_string()),
+        SqlType::Int8 => Value::Int(match j {
+            J::String(s) => s.parse().ok()?,
+            _ => j.as_i64()?,
+        }),
+        SqlType::Bool => Value::Bool(match j {
+            J::String(s) => s.parse().ok()?,
+            _ => j.as_bool()?,
+        }),
+        SqlType::Timestamptz => Value::Time(
+            DateTime::parse_from_rfc3339(j.as_str()?)
+                .ok()?
+                .with_timezone(&Utc),
+        ),
+        SqlType::Date => Value::Date(NaiveDate::parse_from_str(j.as_str()?, "%Y-%m-%d").ok()?),
+        SqlType::Jsonb => Value::Json(j.clone()),
+    })
+}
+
+/// Checks one term against the contract of `t`.
+fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelError> {
+    let field = x.field.as_str();
+    let refused = |code: &str| KernelError::Invalid(Reason::new(code).with("field", field));
+    if !operators(t, field).contains(&x.op.name()) {
+        return Err(match &x.op {
+            TermOp::Contains(_) => refused("filter.not_searchable"),
+            _ if !t.list.filter.iter().any(|f| f == field) || operand(t, field).is_none() => {
+                refused("list.not_filterable")
+            }
+            op => KernelError::Invalid(
+                Reason::new("filter.bad_operator")
+                    .with("field", field)
+                    .with("op", op.name()),
+            ),
+        });
+    }
+    let o = operand(t, field).ok_or_else(|| refused("list.not_filterable"))?;
+    let k = kind(t, field, o);
+    let too_long = |s: &str| -> Result<(), KernelError> {
+        if s.chars().count() > lim.value_len as usize {
+            return Err(KernelError::Invalid(
+                Reason::new("filter.value_too_long")
+                    .with("field", field)
+                    .with("max", lim.value_len),
+            ));
+        }
+        Ok(())
+    };
+    let one = |j: &J| -> Result<Value, KernelError> {
+        if let Some(s) = j.as_str() {
+            too_long(s)?;
+        }
+        let v = typed_value(o.ty(), j)
+            .filter(|v| !matches!(v, Value::Json(_)))
+            .ok_or_else(|| bad_value(field))?;
+        if let (Kind::Closed(options), Value::Text(s)) = (&k, &v)
+            && !options.contains(s)
+        {
+            return Err(KernelError::Invalid(
+                Reason::new("filter.not_an_option")
+                    .with("field", field)
+                    .with("value", s.as_str()),
+            ));
+        }
+        Ok(v)
+    };
+    let many = |vs: &[J]| -> Result<Vec<Value>, KernelError> {
+        if vs.len() > lim.values as usize {
+            return Err(KernelError::Invalid(
+                Reason::new("filter.too_many_values")
+                    .with("field", field)
+                    .with("max", lim.values),
+            ));
+        }
+        vs.iter().map(one).collect()
+    };
+    let test = match &x.op {
+        TermOp::Eq(v) => Test::Eq(one(v)?),
+        TermOp::In(vs) => Test::In {
+            values: many(vs)?,
+            negated: false,
+        },
+        TermOp::NotIn(vs) => Test::In {
+            values: many(vs)?,
+            negated: true,
+        },
+        TermOp::Range { from, to } => Test::Range(
+            from.as_ref().map(one).transpose()?,
+            to.as_ref().map(one).transpose()?,
+        ),
+        TermOp::IsEmpty => Test::Empty(true),
+        TermOp::IsNotEmpty => Test::Empty(false),
+        TermOp::Contains(s) => {
+            too_long(s)?;
+            Test::Contains(s.clone())
+        }
+        TermOp::Relative(p) => Test::Relative(*p),
+    };
+    Ok(Leaf {
+        operand: o,
+        target: match k {
+            Kind::Ref(target) => Some(target),
+            _ => None,
+        },
+        test,
+    })
+}
+
+/// Checks a filter against the contract of `t` and the declared limits.
+pub(crate) fn check(t: &Table, f: &Filter, lim: &FilterLimits) -> Result<Plan, KernelError> {
+    walk(t, f, lim, 0, &mut 0)
+}
+
+/// Checks filters that are ANDed together (a request's plain `field=value` terms and its typed filter) as one
+/// filter, without counting the AND as a nesting level: the depth limit applies to what the caller nested, and the
+/// term limit to all terms together.
+pub(crate) fn check_all(
+    t: &Table,
+    parts: &[Filter],
+    lim: &FilterLimits,
+) -> Result<Option<Plan>, KernelError> {
+    let mut terms = 0;
+    let mut plans = parts
+        .iter()
+        .map(|f| walk(t, f, lim, 0, &mut terms))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(match plans.len() {
+        0 => None,
+        1 => plans.pop(),
+        _ => Some(Plan::All(plans)),
+    })
+}
+
+fn walk(
+    t: &Table,
+    f: &Filter,
+    lim: &FilterLimits,
+    depth: u32,
+    terms: &mut u32,
+) -> Result<Plan, KernelError> {
+    match f {
+        Filter::All(xs) | Filter::Any(xs) => {
+            if depth >= lim.depth {
+                return Err(KernelError::Invalid(
+                    Reason::new("filter.too_deep").with("max", lim.depth),
+                ));
+            }
+            let kids = xs
+                .iter()
+                .map(|x| walk(t, x, lim, depth + 1, terms))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(match f {
+                Filter::All(_) => Plan::All(kids),
+                _ => Plan::Any(kids),
+            })
+        }
+        Filter::Term(x) => {
+            *terms += 1;
+            // Counted before checking: an oversized filter is refused without typing every term.
+            if *terms > lim.terms {
+                return Err(KernelError::Invalid(
+                    Reason::new("filter.too_many_terms").with("max", lim.terms),
+                ));
+            }
+            check_term(t, x, lim).map(Plan::Leaf)
+        }
+    }
+}
+
+fn code_of(e: &KernelError) -> String {
+    match e {
+        KernelError::Invalid(r) | KernelError::Refused(r) | KernelError::Unavailable(r) => {
+            r.code.clone()
+        }
+        _ => "internal.error".into(),
+    }
+}
+
+/// A stored filter read against today's contract: terms the contract no longer accepts are dropped, each with
+/// `view.filter_dropped` (`field`, `cause`); a group left empty is dropped with them. If what is left breaks a
+/// limit (limits lowered since), the whole filter is dropped with `view.filter_over_limit`. Never fails.
+pub(crate) fn degrade(t: &Table, f: &Filter, lim: &FilterLimits) -> (Option<Filter>, Vec<Reason>) {
+    fn prune(t: &Table, f: &Filter, lim: &FilterLimits, out: &mut Vec<Reason>) -> Option<Filter> {
+        match f {
+            Filter::All(xs) | Filter::Any(xs) => {
+                let kept: Vec<Filter> = xs.iter().filter_map(|x| prune(t, x, lim, out)).collect();
+                if kept.is_empty() {
+                    return None;
+                }
+                Some(match f {
+                    Filter::All(_) => Filter::All(kept),
+                    _ => Filter::Any(kept),
+                })
+            }
+            Filter::Term(x) => match check_term(t, x, lim) {
+                Ok(_) => Some(f.clone()),
+                Err(e) => {
+                    out.push(
+                        Reason::new("view.filter_dropped")
+                            .with("field", x.field.as_str())
+                            .with("cause", code_of(&e)),
+                    );
+                    None
+                }
+            },
+        }
+    }
+    let mut out = vec![];
+    let kept = prune(t, f, lim, &mut out);
+    match kept {
+        Some(k) => match check(t, &k, lim) {
+            Ok(_) => (Some(k), out),
+            Err(e) => {
+                out.push(Reason::new("view.filter_over_limit").with("cause", code_of(&e)));
+                (None, out)
+            }
+        },
+        None => (None, out),
+    }
+}
+
+/// The reference values a filter holds, per target table (to ask which the reader can see).
+pub(crate) fn ref_values(
+    t: &Table,
+    f: &Filter,
+    out: &mut BTreeMap<String, std::collections::BTreeSet<uuid::Uuid>>,
+) {
+    match f {
+        Filter::All(xs) | Filter::Any(xs) => xs.iter().for_each(|x| ref_values(t, x, out)),
+        Filter::Term(x) => {
+            let Some(target) = t.refs.get(x.field.as_str()) else {
+                return;
+            };
+            let vals: Vec<&J> = match &x.op {
+                TermOp::Eq(v) => vec![v],
+                TermOp::In(vs) | TermOp::NotIn(vs) => vs.iter().collect(),
+                _ => vec![],
+            };
+            let ids = vals
+                .into_iter()
+                .filter_map(|v| v.as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()));
+            out.entry(target.clone()).or_default().extend(ids);
+        }
+    }
+}
+
+/// A filter as one reader may see it: reference values outside `visible` are removed (an `eq`, or an `in` /
+/// `not_in` left with no value, goes entirely), each field once with `view.value_hidden`, so a shared view never
+/// hands its reader the id of a record they cannot see. A hidden id matches nothing for this reader anyway, so
+/// removing it from `in` and `not_in` keeps their meaning; a dropped `eq` is reported.
+pub(crate) fn hide_refs(
+    t: &Table,
+    f: &Filter,
+    visible: &std::collections::BTreeSet<uuid::Uuid>,
+    out: &mut Vec<Reason>,
+) -> Option<Filter> {
+    match f {
+        Filter::All(xs) | Filter::Any(xs) => {
+            let kept: Vec<Filter> = xs
+                .iter()
+                .filter_map(|x| hide_refs(t, x, visible, out))
+                .collect();
+            if kept.is_empty() {
+                return None;
+            }
+            Some(match f {
+                Filter::All(_) => Filter::All(kept),
+                _ => Filter::Any(kept),
+            })
+        }
+        Filter::Term(x) if t.refs.contains_key(x.field.as_str()) => {
+            let seen = |v: &J| {
+                v.as_str()
+                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                    .is_some_and(|u| visible.contains(&u))
+            };
+            let hidden = |n: usize| {
+                Reason::new("view.value_hidden")
+                    .with("field", x.field.as_str())
+                    .with("count", n)
+            };
+            match &x.op {
+                TermOp::Eq(v) if !seen(v) => {
+                    out.push(hidden(1));
+                    None
+                }
+                TermOp::In(vs) | TermOp::NotIn(vs) => {
+                    let kept: Vec<J> = vs.iter().filter(|v| seen(v)).cloned().collect();
+                    if kept.len() < vs.len() {
+                        out.push(hidden(vs.len() - kept.len()));
+                    }
+                    if kept.is_empty() {
+                        return None;
+                    }
+                    let op = match &x.op {
+                        TermOp::In(_) => TermOp::In(kept),
+                        _ => TermOp::NotIn(kept),
+                    };
+                    Some(Filter::Term(Term {
+                        field: x.field.clone(),
+                        op,
+                    }))
+                }
+                _ => Some(f.clone()),
+            }
+        }
+        Filter::Term(_) => Some(f.clone()),
+    }
+}
+
+/// The tenant's calendar at the time of the request (relative periods).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Calendar {
+    pub now: DateTime<Utc>,
+    pub zone: Tz,
+    pub week_start: Weekday,
+}
+
+/// `[from, to)` in local days.
+pub(crate) fn period_days(
+    p: Period,
+    today: NaiveDate,
+    week_start: Weekday,
+) -> Option<(NaiveDate, NaiveDate)> {
+    let plus = |d: NaiveDate, n: u32| d.checked_add_days(chrono::Days::new(n.into()));
+    let minus = |d: NaiveDate, n: u32| d.checked_sub_days(chrono::Days::new(n.into()));
+    Some(match p {
+        Period::Today => (today, plus(today, 1)?),
+        Period::ThisWeek => {
+            let start = minus(today, today.weekday().days_since(week_start))?;
+            (start, plus(start, 7)?)
+        }
+        Period::ThisMonth => {
+            let start = today.with_day(1)?;
+            (start, start.checked_add_months(chrono::Months::new(1))?)
+        }
+        Period::LastDays(n) => (minus(today, n - 1)?, plus(today, 1)?),
+        Period::NextDays(n) => (today, plus(today, n)?),
+    })
+}
+
+/// The first instant of a local day: local midnight, or the end of a daylight-saving gap that swallows it.
+pub(crate) fn local_midnight(zone: Tz, d: NaiveDate) -> Option<DateTime<Utc>> {
+    let midnight = d.and_hms_opt(0, 0, 0)?;
+    let step = TimeDelta::minutes(15);
+    let mut local = midnight;
+    // A gap never spans a whole day, so the first valid quarter hour of the day is found within it.
+    while local.date() == d {
+        if let Some(t) = zone.from_local_datetime(&local).earliest() {
+            return Some(t.with_timezone(&Utc));
+        }
+        local += step;
+    }
+    None
+}
+
+/// A checked filter with what rendering needs: each reference target's view residual and the calendar.
+pub(crate) struct Compiled<'a> {
+    pub plan: Plan,
+    pub targets: BTreeMap<String, (&'a Table, Residual)>,
+    pub calendar: Option<Calendar>,
+}
+
+fn param(v: &Value) -> Result<Param, KernelError> {
+    Ok(match v {
+        Value::Uuid(u) => Param::Uuid(*u),
+        Value::Text(s) => Param::Text(s.clone()),
+        Value::Int(i) => Param::Int8(*i),
+        Value::Bool(b) => Param::Bool(*b),
+        Value::Time(t) => Param::Time(*t),
+        Value::Date(d) => Param::Date(*d),
+        Value::Null | Value::Json(_) => {
+            return Err(KernelError::Config(
+                "filter value without a scalar type".into(),
+            ));
+        }
+    })
+}
+
+fn array(vs: &[Value]) -> Result<Param, KernelError> {
+    let uuids: Option<Vec<_>> = vs
+        .iter()
+        .map(|v| match v {
+            Value::Uuid(u) => Some(*u),
+            _ => None,
+        })
+        .collect();
+    if let Some(u) = uuids {
+        return Ok(Param::UuidArray(u));
+    }
+    vs.iter()
+        .map(|v| match v {
+            Value::Text(s) => Ok(s.clone()),
+            _ => Err(KernelError::Config(
+                "list values must be text or uuid".into(),
+            )),
+        })
+        .collect::<Result<_, _>>()
+        .map(Param::TextArray)
+}
+
+impl Compiled<'_> {
+    /// The filter as one SQL condition. Names come from the catalog, values are bound.
+    pub(crate) fn render(&self, b: &mut Binder) -> Result<String, KernelError> {
+        self.node(&self.plan, b)
+    }
+
+    fn node(&self, p: &Plan, b: &mut Binder) -> Result<String, KernelError> {
+        let (xs, join) = match p {
+            Plan::Leaf(l) => return self.leaf(l, b),
+            Plan::All(xs) => (xs, " AND "),
+            Plan::Any(xs) => (xs, " OR "),
+        };
+        let parts = xs
+            .iter()
+            .map(|x| self.node(x, b))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(format!("({})", parts.join(join)))
+    }
+
+    /// `cond` restricted to visible targets for a reference term (a hidden id matches like a missing one).
+    fn visible(&self, l: &Leaf, cond: String, b: &mut Binder) -> Result<String, KernelError> {
+        let Some(target) = &l.target else {
+            return Ok(cond);
+        };
+        // Fail closed: a reference term renders only with its target's residual.
+        let (tt, view) = self.targets.get(target).ok_or(KernelError::Forbidden)?;
+        let sub = visible_ids(tt, b, view)?;
+        Ok(format!("({cond} AND {} IN ({sub}))", l.operand.sql()))
+    }
+
+    fn leaf(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
+        let col = l.operand.sql();
+        Ok(match &l.test {
+            Test::Eq(v) => {
+                let ph = b.bind(param(v)?);
+                self.visible(l, format!("{col} = {ph}"), b)?
+            }
+            Test::In { values, negated } => {
+                let ph = b.bind(array(values)?);
+                let cond = self.visible(l, format!("{col} = ANY({ph})"), b)?;
+                match (negated, l.operand.nullable()) {
+                    (false, _) => cond,
+                    // "Not in" keeps rows that have no value (NULL is never in the list).
+                    (true, true) => format!("({col} IS NULL OR NOT {cond})"),
+                    (true, false) => format!("(NOT {cond})"),
+                }
+            }
+            Test::Range(from, to) => {
+                let mut parts = vec![];
+                if let Some(v) = from {
+                    parts.push(format!("{col} >= {}", b.bind(param(v)?)));
+                }
+                if let Some(v) = to {
+                    parts.push(format!("{col} < {}", b.bind(param(v)?)));
+                }
+                format!("({})", parts.join(" AND "))
+            }
+            Test::Empty(true) => format!("({col} IS NULL)"),
+            Test::Empty(false) => format!("({col} IS NOT NULL)"),
+            Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),
+            Test::Relative(p) => {
+                let cal = self.calendar.ok_or_else(|| {
+                    KernelError::Config("relative span without a calendar".into())
+                })?;
+                let today = cal.now.with_timezone(&cal.zone).date_naive();
+                let (from, to) = period_days(*p, today, cal.week_start).ok_or_else(|| {
+                    KernelError::Invalid(Reason::new("filter.bad_value").with("field", col))
+                })?;
+                let (a, z) = match l.operand.ty() {
+                    SqlType::Date => (Param::Date(from), Param::Date(to)),
+                    _ => {
+                        let at = |d| {
+                            local_midnight(cal.zone, d).ok_or_else(|| {
+                                KernelError::Invalid(
+                                    Reason::new("filter.bad_value").with("field", col),
+                                )
+                            })
+                        };
+                        (Param::Time(at(from)?), Param::Time(at(to)?))
+                    }
+                };
+                format!("({col} >= {} AND {col} < {})", b.bind(a), b.bind(z))
+            }
+        })
+    }
+}

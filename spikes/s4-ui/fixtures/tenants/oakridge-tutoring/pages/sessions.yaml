@@ -1,0 +1,104 @@
+# Planning: the sessions list with typed filters; a session opens in a drawer (details and history tabs); cancel and
+# move ask their inputs in a dialog drawer each. Every label, state, option and refusal comes from the pack.
+format: ui/1
+id: page.sessions
+route: /sessions
+title: { t: title.sessions }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: filters
+      block: filter-bar@1
+      props:
+        targets: [list]
+        fields:
+          - { field: starts_at, ops: [range, relative] }
+          - { field: status, ops: [in, not_in] }
+          - delivery_mode
+    - type: block
+      id: list
+      block: table@2
+      props:
+        query: q.sessions.list
+        title: { t: title.sessions }
+        density: compact
+        page_size: 20
+        search: { label: { t: search.sessions } }
+        columns:
+          - { field: starts_at, format: datetime, sort: true }
+          - { field: title, sort: true }
+          - { field: status, sort: true }
+          - { field: delivery_mode, at: { compact: { hidden: true } } }
+        row_action: { route: page.sessions, args: { id: row.id } }
+        row_actions:
+          - { command: occurrence.move, form: { route: page.sessions, args: { move: row.id } }, label: { t: title.move } }
+          - { command: occurrence.cancel, form: { route: page.sessions, args: { cancel: row.id } }, label: { t: title.cancel } }
+        collapse: cards
+    - type: region
+      id: record
+      label: { t: title.session }
+      drawer: { open_on: id, close: { route: page.sessions } }
+      children:
+        - type: tabs
+          id: record_tabs
+          tabs:
+            - id: details
+              label: { t: tab.details }
+              children:
+                - type: block
+                  id: detail
+                  block: detail@1
+                  props:
+                    query: q.session.one
+                    args: { id: params.id }
+                    title: title
+                    sections:
+                      - { label: { t: sec.when }, fields: [{ field: starts_at, format: datetime }, { field: ends_at, format: datetime }, status] }
+                      - { label: { t: sec.what }, fields: [kind, delivery_mode] }
+                  actions:
+                    - { command: occurrence.move, form: { route: page.sessions, args: { move: params.id } }, label: { t: title.move } }
+                    - { command: occurrence.cancel, form: { route: page.sessions, args: { cancel: params.id } }, label: { t: title.cancel } }
+            - id: history
+              label: { t: tab.history }
+              children:
+                - { type: block, id: trail, block: history@1, props: { query: q.session.history, args: { id: params.id } } }
+    - type: region
+      id: canceller
+      label: { t: title.cancel }
+      drawer: { open_on: cancel, close: { route: page.sessions } }
+      children:
+        - type: block
+          id: cancel_form
+          block: form@2
+          props:
+            entity: occurrence
+            mode: edit
+            title: { t: title.cancel }
+            command: occurrence.cancel
+            args: { id: params.cancel }
+            record: { query: q.session.one, args: { id: params.cancel } }
+            on_success: { route: page.sessions, args: { id: params.cancel } }
+            layout:
+              - { fields: [reason, { field: detail, widget: textarea }] }
+    - type: region
+      id: mover
+      label: { t: title.move }
+      drawer: { open_on: move, close: { route: page.sessions } }
+      children:
+        - type: block
+          id: move_form
+          block: form@2
+          props:
+            entity: occurrence
+            mode: edit
+            title: { t: title.move }
+            command: occurrence.move
+            args: { id: params.move }
+            zone_field: time_zone
+            record: { query: q.session.one, args: { id: params.move } }
+            on_success: { route: page.sessions, args: { id: params.move } }
+            layout:
+              - { columns: { compact: 1, medium: 2 }, fields: [starts_at, ends_at] }
+              - { fields: [reason, { field: detail, widget: textarea }] }

@@ -1,0 +1,146 @@
+import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { ClientManifest, DocNavItem } from '@s4/schema';
+import { ICONS } from '@s4/runtime';
+import { hashLocation, readSelection, toHash, useScreenHost } from '@s4/runtime/host';
+import { webRegistry } from './registry.tsx';
+import './styles.css';
+
+const sel = readSelection(location.search);
+const location_ = hashLocation('page.home');
+
+function NavLink({ it, current }: { it: DocNavItem; current: string }) {
+  const icon = <span aria-hidden="true" className="ico">{ICONS[it.icon] ?? '•'}</span>;
+  if (it.href)
+    return (
+      <a className="nav-link" href={it.href} target="_blank" rel="noopener noreferrer">
+        {icon}
+        <span>{it.label}</span>
+      </a>
+    );
+  const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
+  return (
+    <a className="nav-link" href={toHash(it.route!, args)} aria-current={current === it.route ? 'page' : undefined}>
+      {icon}
+      <span>{it.label}</span>
+    </a>
+  );
+}
+
+function App({ manifest }: { manifest: ClientManifest }) {
+  const [width, setWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const on = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  const registry = useMemo(() => webRegistry(manifest.blocks), [manifest]);
+  const st = useScreenHost({ base: '', sel, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  if (st.status === 'loading') return <div className="app" data-state="loading" aria-busy="true" />;
+  if (st.status === 'error') return <div className="app" data-state="error" role="alert">{st.message}</div>;
+  if (st.status === 'update')
+    return (
+      <div className="app update" data-state="ready" data-reason={st.doc.reason.code}>
+        <main>
+          <p role="alert">{st.doc.text}</p>
+        </main>
+      </div>
+    );
+  const { doc, theme, ctx } = st;
+  const vars = Object.fromEntries(Object.entries(theme).map(([k, v]) => [`--${k.replace(/\./g, '-')}`, v]));
+  const pattern = doc.nav.pattern;
+  const current = doc.route === 'page.home' ? doc.page : doc.route;
+  const groups = doc.nav.groups;
+  const ungrouped = doc.nav.items.filter((i) => !i.group || pattern === 'bottom-tabs');
+  const nav = (
+    <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}`}>
+      <ul>
+        {ungrouped.map((it) => (
+          <li key={it.id}>
+            <NavLink it={it} current={current} />
+          </li>
+        ))}
+        {doc.nav.more.length > 0 && (
+          <li>
+            <button type="button" className="nav-link" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
+              <span aria-hidden="true" className="ico">⋯</span>
+              <span>{doc.strings['runtime.more']}</span>
+            </button>
+          </li>
+        )}
+      </ul>
+      {pattern !== 'bottom-tabs' &&
+        groups
+          .filter((g) => doc.nav.items.some((i) => i.group === g.id))
+          .map((g) => (
+            <div key={g.id} role="group" aria-label={g.label} className="nav-group">
+              <p className="nav-group-label">{g.label}</p>
+              <ul>
+                {doc.nav.items
+                  .filter((i) => i.group === g.id)
+                  .map((it) => (
+                    <li key={it.id}>
+                      <NavLink it={it} current={current} />
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ))}
+      {moreOpen && (
+        <ul className="more">
+          {doc.nav.more.map((it) => (
+            <li key={it.id}>
+              <NavLink it={it} current={current} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </nav>
+  );
+  const qa = doc.nav.quick_actions;
+  return (
+    <div className="app" data-state="ready" data-scheme={theme["mode.scheme"]} data-pattern={pattern} data-size={doc.key.size_class} data-page={doc.page} style={vars as any}>
+      {pattern !== 'bottom-tabs' && nav}
+      <div className="body">
+        <header className="top">
+          <h1>{doc.title}</h1>
+          {pattern !== 'bottom-tabs' && qa.length > 0 && (
+            <div className="row-actions">
+              {qa.map((a, i) => (
+                <button key={i} type="button" className="btn primary" onClick={() => ctx.run(a)}>
+                  {a.kind === 'command' ? a.label : ''}
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+        <main>{ctx.render(doc.root)}</main>
+        {st.toast && (
+          <p role="status" className="toast">
+            {st.toast}
+          </p>
+        )}
+      </div>
+      {pattern === 'bottom-tabs' && qa.length > 0 && (
+        <button type="button" className="fab" aria-label={qa[0].kind === 'command' ? qa[0].label : ''} onClick={() => ctx.run(qa[0])}>
+          <span aria-hidden="true">＋</span>
+        </button>
+      )}
+      {pattern === 'bottom-tabs' && nav}
+    </div>
+  );
+}
+
+fetch('/clients.json')
+  .then((r) => r.json())
+  .then((clients: ClientManifest[]) => {
+    const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;
+    document.documentElement.lang = sel.locale;
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <App manifest={manifest} />
+      </StrictMode>,
+    );
+  });

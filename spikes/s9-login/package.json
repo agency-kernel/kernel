@@ -1,0 +1,9 @@
+{
+  "name": "ap-s9-login",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "jose": "6.2.18"
+  }
+}

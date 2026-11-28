@@ -1,0 +1,897 @@
+//! The tenant-bound query builder. Every statement it builds starts its parameters with the tenant (`$1`) and its
+//! `WHERE` (or `VALUES`) with `<tenant_column> = $1`, taken from table metadata. Field names come from the catalog
+//! only; values are always bound. There is no way to build a tenant-table statement without the predicate.
+use kernel_api::{Dir, ListQuery, Op, Reason, Record, TenantId, Value};
+use uuid::Uuid;
+
+use crate::KernelError;
+use crate::access::{Residual, render};
+use crate::catalog::Table;
+use crate::db::{Param, param_for};
+use crate::filter::Compiled;
+use crate::integrity::RecordWrite;
+
+/// Row limits of list queries, from the declared keys `kernel.list_limit_default` and `kernel.list_limit_max` (H11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ListLimits {
+    pub default: u32,
+    pub max: u32,
+}
+
+/// SQL text plus its parameters, `$1` always the tenant.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Built {
+    pub sql: String,
+    pub params: Vec<Param>,
+}
+
+/// Collects parameters. Created with the tenant already bound as `$1`.
+pub(crate) struct Binder {
+    params: Vec<Param>,
+}
+
+impl Binder {
+    pub(crate) const TENANT: &'static str = "$1";
+
+    pub(crate) fn new(tenant: TenantId) -> Self {
+        Self {
+            params: vec![Param::Uuid(tenant.0)],
+        }
+    }
+    pub(crate) fn bind(&mut self, p: Param) -> String {
+        self.params.push(p);
+        format!("${}", self.params.len())
+    }
+    #[cfg(test)]
+    pub(crate) fn into_params(self) -> Vec<Param> {
+        self.params
+    }
+    pub(crate) fn finish(self, sql: String) -> Built {
+        Built {
+            sql,
+            params: self.params,
+        }
+    }
+}
+
+/// A stored reference label as one reader may see it: the label of a target the reader can view, else null
+/// (lesson S66: a copy never shows more than its source would).
+pub(crate) struct LabelMask<'a> {
+    pub column: &'static str,
+    pub of: &'static str,
+    pub target: &'a Table,
+    /// The reader's view of the target.
+    pub view: Residual,
+}
+
+/// `CASE WHEN EXISTS (target row of `of` under the reader's view) THEN label END`. A label without a mask reads
+/// as null, so a read path that forgets the masks shows no label rather than a hidden one.
+fn label_expr(
+    t: &Table,
+    col: &str,
+    masks: &[LabelMask],
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    let Some(m) = masks.iter().find(|m| m.column == col) else {
+        return Ok("NULL::text".into());
+    };
+    let access = match &m.view {
+        Residual::Never => return Ok("NULL::text".into()),
+        Residual::Always => String::new(),
+        Residual::Conditional(r) => {
+            m.target.access.as_ref().ok_or(KernelError::Forbidden)?;
+            format!(" AND ({})", render(r, b)?)
+        }
+    };
+    Ok(format!(
+        "(CASE WHEN EXISTS (SELECT 1 FROM {tt} AS _lt WHERE _lt.{tc} = {t1} AND _lt.{tid} = {o}.{of}{access}) THEN {o}.{col} END)",
+        tt = m.target.name,
+        tc = m.target.tenant_column,
+        t1 = Binder::TENANT,
+        tid = m.target.id_column,
+        o = t.name,
+        of = m.of,
+    ))
+}
+
+fn is_label(t: &Table, col: &str) -> bool {
+    t.labels.iter().any(|l| l.column == col)
+}
+
+/// The output columns, in catalog order, with every reference label masked for the reader.
+fn projection(t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, KernelError> {
+    let mut out = vec![];
+    for c in &t.columns {
+        if is_label(t, c.name) {
+            out.push(format!(
+                "{} AS {}",
+                label_expr(t, c.name, masks, b)?,
+                c.name
+            ));
+        } else {
+            out.push(c.name.to_string());
+        }
+    }
+    Ok(out.join(", "))
+}
+
+/// A readable column inside a condition: a label is its masked expression.
+fn cond_col(
+    t: &Table,
+    col: &str,
+    masks: &[LabelMask],
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    if is_label(t, col) {
+        label_expr(t, col, masks, b)
+    } else {
+        Ok(col.to_string())
+    }
+}
+
+/// `WHERE tenant = $1 [AND (extra)...] [AND (access)]`.
+fn where_clause(
+    t: &Table,
+    b: &mut Binder,
+    extra: Vec<String>,
+    access: &Residual,
+) -> Result<String, KernelError> {
+    let mut parts = vec![format!("{} = {}", t.tenant_column, Binder::TENANT)];
+    // Each condition in its own parentheses: an `OR` inside one can never reach past the tenant predicate or the
+    // access residual, whatever its renderer does (review of rich filters, F1).
+    parts.extend(extra.into_iter().map(|e| format!("({e})")));
+    match access {
+        Residual::Always => {}
+        // Callers short-circuit before building; keep the statement correct anyway.
+        Residual::Never => parts.push("false".into()),
+        Residual::Conditional(c) => {
+            // A table without an access map is never exposed with a condition (fail closed).
+            t.access.as_ref().ok_or(KernelError::Forbidden)?;
+            parts.push(format!("({})", render(c, b)?));
+        }
+    }
+    Ok(format!("WHERE {}", parts.join(" AND ")))
+}
+
+fn readable_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
+    let c = t
+        .column(f)
+        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", f)))?;
+    if c.name == t.tenant_column {
+        return Err(KernelError::Invalid(Reason::new("field.tenant_implicit")));
+    }
+    Ok(c.name)
+}
+
+fn writable_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
+    let c = t
+        .column(f)
+        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", f)))?;
+    if c.kernel_owned {
+        return Err(KernelError::Invalid(
+            Reason::new("field.kernel_owned").with("field", f),
+        ));
+    }
+    Ok(c.name)
+}
+
+/// A count of related rows selected with a list (read model): rows of `table` whose `by` holds the listed row's
+/// id, under the caller's `view` of `table`.
+pub(crate) struct Count<'a> {
+    pub name: &'static str,
+    pub table: &'a Table,
+    pub by: &'static str,
+    pub view: Residual,
+}
+
+/// `(SELECT count(*) FROM rel AS _rel WHERE _rel.tenant_id = $1 AND _rel.by = outer.id AND (view))`. The view's
+/// columns are unqualified and resolve to `_rel` (they are the related table's own columns).
+fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<String, KernelError> {
+    let access = match &c.view {
+        Residual::Never => return Ok("0::int8".into()),
+        Residual::Always => String::new(),
+        Residual::Conditional(r) => {
+            c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+            format!(" AND ({})", render(r, b)?)
+        }
+    };
+    let by = c
+        .table
+        .column(c.by)
+        .ok_or_else(|| KernelError::Config(format!("count {}: no column {}", c.name, c.by)))?
+        .name;
+    Ok(format!(
+        "(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{oid}{access})",
+        rel = c.table.name,
+        tc = c.table.tenant_column,
+        t1 = Binder::TENANT,
+        o = outer.name,
+        oid = outer.id_column,
+    ))
+}
+
+/// `%text%` for `ILIKE`, with the pattern characters of `text` escaped (they match literally).
+pub(crate) fn like_pattern(text: &str) -> String {
+    let esc = text
+        .trim()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{esc}%")
+}
+
+/// `SELECT <id> FROM <t> WHERE tenant = $1 AND (access)`: the ids of `t` the caller can see (reference filters).
+pub(crate) fn visible_ids(
+    t: &Table,
+    b: &mut Binder,
+    access: &Residual,
+) -> Result<String, KernelError> {
+    let w = where_clause(t, b, vec![], access)?;
+    Ok(format!("SELECT {} FROM {} {w}", t.id_column, t.name))
+}
+
+/// Filter and search conditions of a list (shared by the page query and its count).
+fn list_conditions(
+    t: &Table,
+    b: &mut Binder,
+    q: &ListQuery,
+    counts: &[Count],
+    masks: &[LabelMask],
+    filter: Option<&Compiled>,
+) -> Result<Vec<String>, KernelError> {
+    let mut extra = vec![];
+    if let Some((fields, text)) = &q.search
+        && !text.trim().is_empty()
+    {
+        let ph = b.bind(Param::Text(like_pattern(text)));
+        let mut ors = vec![];
+        for f in fields {
+            let col = readable_field(t, f)?;
+            if t.column(col).map(|c| c.ty) != Some(crate::catalog::SqlType::Text) {
+                return Err(KernelError::Invalid(
+                    Reason::new("list.no_search").with("entity", t.name),
+                ));
+            }
+            ors.push(format!("{} ILIKE {ph}", cond_col(t, col, masks, b)?));
+        }
+        if ors.is_empty() {
+            return Err(KernelError::Invalid(
+                Reason::new("list.no_search").with("entity", t.name),
+            ));
+        }
+        extra.push(format!("({})", ors.join(" OR ")));
+    }
+    for f in &q.filters {
+        if f.value == Value::Null {
+            return Err(KernelError::Invalid(Reason::new("filter.null_value")));
+        }
+        let op = match f.op {
+            Op::Eq => "=",
+            Op::Lt => "<",
+            Op::Le => "<=",
+            Op::Gt => ">",
+            Op::Ge => ">=",
+        };
+        if let Some(c) = counts.iter().find(|c| c.name == f.field) {
+            let Value::Int(n) = f.value else {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.wrong_type").with("field", c.name),
+                ));
+            };
+            let e = count_expr(c, t, b)?;
+            let ph = b.bind(Param::Int8(n));
+            extra.push(format!("{e} {op} {ph}"));
+            continue;
+        }
+        let col = readable_field(t, &f.field)?;
+        let ph = b.bind(param_for(t, col, &f.value)?);
+        extra.push(format!("{} {op} {ph}", cond_col(t, col, masks, b)?));
+    }
+    if let Some(f) = filter {
+        extra.push(f.render(b)?);
+    }
+    Ok(extra)
+}
+
+pub(crate) fn select_list(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    access: &Residual,
+    limits: ListLimits,
+) -> Result<Built, KernelError> {
+    select_list_with(t, tenant, q, None, access, limits, &[], &[])
+}
+
+/// A list page with a typed filter inside the access residual (browse uses `select_list_with`).
+#[cfg(test)]
+pub(crate) fn select_filtered(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    limits: ListLimits,
+) -> Result<Built, KernelError> {
+    select_list_with(t, tenant, q, filter, access, limits, &[], &[])
+}
+
+/// `select_filtered` plus the given counts as extra output columns, after the table's own (in `counts` order);
+/// a count may be sorted by. Labels are masked for the reader; sorting on a label sorts the masked output column
+/// (an output name wins over an input column in `ORDER BY`), so the order leaks nothing.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select_list_with(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    limits: ListLimits,
+    counts: &[Count],
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut cols = projection(t, masks, &mut b)?;
+    for c in counts {
+        cols.push_str(&format!(", {} AS {}", count_expr(c, t, &mut b)?, c.name));
+    }
+    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let w = where_clause(t, &mut b, extra, access)?;
+    let order = match &q.order_by {
+        Some((f, d)) => format!(
+            "{} {}",
+            match counts.iter().find(|c| c.name == f) {
+                Some(c) => c.name,
+                None => readable_field(t, f)?,
+            },
+            if *d == Dir::Desc { "DESC" } else { "ASC" }
+        ),
+        None => t.id_column.to_string(),
+    };
+    let limit = q.limit.unwrap_or(limits.default).clamp(1, limits.max);
+    let lim = b.bind(Param::Int8(limit as i64));
+    let off = match q.offset {
+        Some(o) if o > 0 => format!(" OFFSET {}", b.bind(Param::Int8(o as i64))),
+        _ => String::new(),
+    };
+    // The id breaks ties so offset pages never overlap.
+    let tie = if order == t.id_column {
+        String::new()
+    } else {
+        format!(", {}", t.id_column)
+    };
+    let sql = format!(
+        "SELECT {cols} FROM {} {w} ORDER BY {order}{tie} LIMIT {lim}{off}",
+        t.name
+    );
+    Ok(b.finish(sql))
+}
+
+/// `SELECT count(*)` over the same conditions as `select_list` (paging totals, counters).
+pub(crate) fn count_list(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    counts: &[Count],
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let w = where_clause(t, &mut b, extra, access)?;
+    Ok(b.finish(format!("SELECT count(*) FROM {} {w}", t.name)))
+}
+
+/// Visible rows per value of one text column, under the same conditions as `count_list`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn count_grouped(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    field: &str,
+    counts: &[Count],
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    let col = t
+        .column(field)
+        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", field)))?
+        .name;
+    let mut b = Binder::new(tenant);
+    let g = cond_col(t, col, masks, &mut b)?;
+    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let w = where_clause(t, &mut b, extra, access)?;
+    Ok(b.finish(format!(
+        "SELECT {g}, count(*) FROM {} {w} GROUP BY 1",
+        t.name
+    )))
+}
+
+/// Ids among `ids` that satisfy an access condition (per-row action flags).
+pub(crate) fn ids_matching(
+    t: &Table,
+    tenant: TenantId,
+    ids: &[Uuid],
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let ph = b.bind(Param::UuidArray(ids.to_vec()));
+    let w = where_clause(
+        t,
+        &mut b,
+        vec![format!("{} = ANY({ph})", t.id_column)],
+        access,
+    )?;
+    Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
+}
+
+/// Saved views of `entity` the caller may read: their own, and those shared with one of their roles.
+/// `id` narrows to one view (for a change, locked `FOR UPDATE`).
+pub(crate) fn select_views(
+    t: &Table,
+    tenant: TenantId,
+    entity: &str,
+    owner: Uuid,
+    roles: &[String],
+    id: Option<Uuid>,
+    limit: u32,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut extra = vec![format!("entity = {}", b.bind(Param::Text(entity.into())))];
+    let own = b.bind(Param::Uuid(owner));
+    let shared = b.bind(Param::TextArray(roles.to_vec()));
+    extra.push(format!("(owner_id = {own} OR role = ANY({shared}))"));
+    if let Some(id) = id {
+        extra.push(format!("{} = {}", t.id_column, b.bind(Param::Uuid(id))));
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let lim = b.bind(Param::Int8(limit.into()));
+    let lock = if id.is_some() { " FOR UPDATE" } else { "" };
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!(
+        "SELECT {cols} FROM {} {w} ORDER BY name, {} LIMIT {lim}{lock}",
+        t.name, t.id_column
+    )))
+}
+
+/// Trail rows of one record of `entity`, newest first, at most `limit` (the kernel checked that the caller sees the
+/// record first: `history`).
+pub(crate) fn select_trail(
+    t: &Table,
+    tenant: TenantId,
+    entity: &str,
+    record: Uuid,
+    limit: u32,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let extra = vec![
+        format!("entity = {}", b.bind(Param::Text(entity.into()))),
+        format!("record_id = {}", b.bind(Param::Uuid(record))),
+    ];
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let lim = b.bind(Param::Int8(limit.into()));
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!(
+        "SELECT {cols} FROM {} {w} ORDER BY at DESC, {} DESC LIMIT {lim}",
+        t.name, t.id_column
+    )))
+}
+
+/// Deletes one row by id (kernel-internal tables whose rights the kernel checked first).
+pub(crate) fn delete_by_id(t: &Table, tenant: TenantId, id: Uuid) -> Result<Built, KernelError> {
+    kernel_table(t)?;
+    let mut b = Binder::new(tenant);
+    let ph = b.bind(Param::Uuid(id));
+    let w = where_clause(
+        t,
+        &mut b,
+        vec![format!("{} = {ph}", t.id_column)],
+        &Residual::Always,
+    )?;
+    Ok(b.finish(format!("DELETE FROM {} {w}", t.name)))
+}
+
+/// Every refusal the write builders would give the caller's `fields`, all at once (planning step 5): unknown and
+/// kernel-owned fields, wrong types and nulls, field rules, and on a create the fields that must be given. The
+/// builders still check the same (fail fast); this is what lets a write answer every field refusal together.
+pub(crate) fn field_refusals(t: &Table, fields: &Record, create: bool) -> Vec<Reason> {
+    let mut out = vec![];
+    let mut push = |r: Result<(), KernelError>| {
+        if let Err(KernelError::Invalid(r)) = r {
+            out.push(r);
+        }
+    };
+    for (f, v) in fields {
+        if f == t.id_column {
+            if create && !matches!(v, Value::Uuid(_)) {
+                push(Err(KernelError::Invalid(
+                    Reason::new("field.wrong_type")
+                        .with("field", t.id_column)
+                        .with("expected", "uuid"),
+                )));
+            }
+            continue;
+        }
+        match writable_field(t, f) {
+            Err(e) => push(Err(e)),
+            Ok(col) => match param_for(t, col, v) {
+                Err(e) => push(Err(e)),
+                Ok(_) => push(check_rules(t, col, v)),
+            },
+        }
+    }
+    if create {
+        for c in missing_fields(t, fields) {
+            push(Err(KernelError::Invalid(
+                Reason::new("field.missing").with("field", c),
+            )));
+        }
+    }
+    out
+}
+
+/// Non-null fields without a default that a create must give and `fields` does not.
+fn missing_fields<'a>(t: &'a Table, fields: &'a Record) -> impl Iterator<Item = &'a str> + 'a {
+    t.columns
+        .iter()
+        .filter(move |c| {
+            t.exposed
+                && !c.nullable
+                && c.default.is_none()
+                && !c.kernel_owned
+                && c.name != t.id_column
+                && !fields.contains_key(c.name)
+        })
+        .map(|c| c.name)
+}
+
+/// Checks a value against the field's blueprint rules (length, options, format).
+pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelError> {
+    let (Some(r), Value::Text(s)) = (t.rules.get(col), v) else {
+        return Ok(());
+    };
+    let n = s.chars().count() as u32;
+    if let Some(m) = r.min_len
+        && n < m
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_short")
+                .with("field", col)
+                .with("min", m),
+        ));
+    }
+    if let Some(m) = r.max_len
+        && n > m
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_long")
+                .with("field", col)
+                .with("max", m),
+        ));
+    }
+    if !r.options.is_empty() && !r.options.iter().any(|o| o == s) {
+        return Err(KernelError::Invalid(
+            Reason::new("field.not_an_option")
+                .with("field", col)
+                .with("options", r.options.clone()),
+        ));
+    }
+    if let Some(f) = &r.format
+        && !format_ok(f, s)
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.bad_format")
+                .with("field", col)
+                .with("format", f.as_str()),
+        ));
+    }
+    Ok(())
+}
+
+/// A value matches its declared format (patterns come from the manifest, the same ones clients use).
+fn format_ok(format: &str, s: &str) -> bool {
+    static RES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, regex::Regex>> =
+        std::sync::OnceLock::new();
+    let res = RES.get_or_init(|| {
+        manifest::FORMATS
+            .iter()
+            .filter_map(|(n, p)| regex::Regex::new(p).ok().map(|r| (*n, r)))
+            .collect()
+    });
+    res.get(format).is_some_and(|r| r.is_match(s))
+}
+
+pub(crate) fn select_by_id(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    select_by_id_masked(t, tenant, id, access, &[])
+}
+
+/// `select_by_id` with the reader's label masks (records returned to a caller).
+pub(crate) fn select_by_id_masked(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    access: &Residual,
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let cols = projection(t, masks, &mut b)?;
+    let ph = b.bind(Param::Uuid(id));
+    let w = where_clause(t, &mut b, vec![format!("{} = {ph}", t.id_column)], access)?;
+    Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
+}
+
+/// Current row, locked for this transaction (lifecycle checks before a change).
+pub(crate) fn select_by_id_for_update(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    let mut b = select_by_id(t, tenant, id, access)?;
+    b.sql.push_str(" FOR UPDATE");
+    Ok(b)
+}
+
+/// The same rows, share-locked until the transaction ends (rows a guard or lock reads).
+pub(crate) fn for_share(mut b: Built) -> Built {
+    b.sql.push_str(" FOR SHARE");
+    b
+}
+
+/// `SELECT 1 ...`: does the record satisfy an access condition (create and post-update checks)?
+pub(crate) fn exists_by_id(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let ph = b.bind(Param::Uuid(id));
+    let w = where_clause(t, &mut b, vec![format!("{} = {ph}", t.id_column)], access)?;
+    Ok(b.finish(format!("SELECT 1 FROM {} {w}", t.name)))
+}
+
+/// A blueprint record is written by the kernel's record paths only (`Kernel::s_create` and `Kernel::apply`, which
+/// check the record rules and the version), never by the plain builders, which are for kernel tables (trail,
+/// views, config, outbox, policies). Fitness `write_paths` holds the rest of the wall.
+fn kernel_table(t: &Table) -> Result<(), KernelError> {
+    if t.exposed {
+        return Err(KernelError::Config(format!(
+            "{}: a blueprint record is written through the record paths, not a plain builder",
+            t.name
+        )));
+    }
+    Ok(())
+}
+
+/// Insert into a kernel table, with the tenant column bound to `$1`. The id is generated (UUIDv7) when not given.
+pub(crate) fn insert(
+    t: &Table,
+    tenant: TenantId,
+    fields: &Record,
+) -> Result<(Built, Uuid), KernelError> {
+    kernel_table(t)?;
+    insert_sql(t, tenant, fields, &Record::new(), &[])
+}
+
+/// A value the kernel itself sets (a read-model label): a stored kernel-owned column, never a generated one.
+fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
+    match t.column(f) {
+        Some(c)
+            if c.kernel_owned
+                && c.generated.is_none()
+                && t.labels.iter().any(|l| l.column == c.name) =>
+        {
+            Ok(c.name)
+        }
+        _ => Err(KernelError::Config(format!(
+            "{f} is not a read-model label of {}",
+            t.name
+        ))),
+    }
+}
+
+/// `insert` plus kernel-set read-model values (`derived`), which callers can never name in `fields`; the
+/// returned row's labels are masked for the writer.
+pub(crate) fn insert_with(
+    t: &Table,
+    tenant: TenantId,
+    fields: &Record,
+    derived: &Record,
+    masks: &[LabelMask],
+    _: &RecordWrite,
+) -> Result<(Built, Uuid), KernelError> {
+    insert_sql(t, tenant, fields, derived, masks)
+}
+
+fn insert_sql(
+    t: &Table,
+    tenant: TenantId,
+    fields: &Record,
+    derived: &Record,
+    masks: &[LabelMask],
+) -> Result<(Built, Uuid), KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut cols = vec![t.tenant_column.to_string()];
+    let mut vals = vec![Binder::TENANT.to_string()];
+    let id = match fields.get(t.id_column) {
+        Some(Value::Uuid(u)) => *u,
+        None => Uuid::now_v7(),
+        Some(v) => {
+            let _ = v;
+            return Err(KernelError::Invalid(
+                Reason::new("field.wrong_type")
+                    .with("field", t.id_column)
+                    .with("expected", "uuid"),
+            ));
+        }
+    };
+    cols.push(t.id_column.to_string());
+    vals.push(b.bind(Param::Uuid(id)));
+    for (f, v) in fields {
+        if f == t.id_column {
+            continue;
+        }
+        let col = writable_field(t, f)?;
+        check_rules(t, col, v)?;
+        cols.push(col.to_string());
+        vals.push(b.bind(param_for(t, col, v)?));
+    }
+    for (f, v) in derived {
+        let col = derived_field(t, f)?;
+        cols.push(col.to_string());
+        vals.push(b.bind(param_for(t, col, v)?));
+    }
+    // A non-null field without a default must be given (a named refusal, not a constraint error).
+    if let Some(c) = missing_fields(t, fields).next() {
+        return Err(KernelError::Invalid(
+            Reason::new("field.missing").with("field", c),
+        ));
+    }
+    let ret = projection(t, masks, &mut b)?;
+    let sql = format!(
+        "INSERT INTO {} ({}) VALUES ({}) RETURNING {ret}",
+        t.name,
+        cols.join(", "),
+        vals.join(", "),
+    );
+    Ok((b.finish(sql), id))
+}
+
+/// An insert that adds nothing when a unique index already holds the key (no row is returned then). The database
+/// decides what a duplicate is, never kernel code (outbox, GM2).
+pub(crate) fn ignoring_duplicates(mut b: Built) -> Built {
+    b.sql = b
+        .sql
+        .replacen(" RETURNING ", " ON CONFLICT DO NOTHING RETURNING ", 1);
+    b
+}
+
+/// Update of the given fields of one kernel-table row, only if it satisfies `access` before the change.
+pub(crate) fn update(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    fields: &Record,
+    access: &Residual,
+) -> Result<Built, KernelError> {
+    kernel_table(t)?;
+    update_sql(t, tenant, id, fields, &Record::new(), access, &[])
+}
+
+/// `update` plus kernel-set read-model values (`derived`); the returned row's labels are masked for the writer.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn update_with(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    fields: &Record,
+    derived: &Record,
+    access: &Residual,
+    masks: &[LabelMask],
+    _: &RecordWrite,
+) -> Result<Built, KernelError> {
+    update_sql(t, tenant, id, fields, derived, access, masks)
+}
+
+fn update_sql(
+    t: &Table,
+    tenant: TenantId,
+    id: Uuid,
+    fields: &Record,
+    derived: &Record,
+    access: &Residual,
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    if fields.is_empty() {
+        return Err(KernelError::Invalid(Reason::new(
+            "record.nothing_to_change",
+        )));
+    }
+    let mut b = Binder::new(tenant);
+    let mut sets = vec![];
+    for (f, v) in fields {
+        if f == t.id_column {
+            return Err(KernelError::Invalid(Reason::new("record.id_immutable")));
+        }
+        let col = writable_field(t, f)?;
+        check_rules(t, col, v)?;
+        sets.push(format!("{col} = {}", b.bind(param_for(t, col, v)?)));
+    }
+    for (f, v) in derived {
+        let col = derived_field(t, f)?;
+        sets.push(format!("{col} = {}", b.bind(param_for(t, col, v)?)));
+    }
+    if t.column("updated_at").is_some() {
+        sets.push("updated_at = now()".into());
+    }
+    // Every change of a record is a new version (GT13); a read-model copy (`set_label`) is not.
+    if let Some(v) = t.column(manifest::VERSION).filter(|c| c.kernel_owned) {
+        sets.push(format!("{0} = {0} + 1", v.name));
+    }
+    let ph = b.bind(Param::Uuid(id));
+    let w = where_clause(t, &mut b, vec![format!("{} = {ph}", t.id_column)], access)?;
+    let ret = projection(t, masks, &mut b)?;
+    let sql = format!(
+        "UPDATE {} SET {} {w} RETURNING {ret}",
+        t.name,
+        sets.join(", ")
+    );
+    Ok(b.finish(sql))
+}
+
+/// Rewrites a stored reference label wherever `of` points at `target_id` (the target's display changed). A
+/// read-model copy maintained by the kernel (H8), not a change of the referencing records: `updated_at` stays.
+pub(crate) fn set_label(
+    t: &Table,
+    tenant: TenantId,
+    column: &str,
+    of: &str,
+    target_id: Uuid,
+    label: &Value,
+) -> Result<Built, KernelError> {
+    let col = derived_field(t, column)?;
+    let of = readable_field(t, of)?;
+    let mut b = Binder::new(tenant);
+    let v = b.bind(param_for(t, col, label)?);
+    let id = b.bind(Param::Uuid(target_id));
+    let sql = format!(
+        "UPDATE {} SET {col} = {v} WHERE {} = {} AND {of} = {id} AND {col} IS DISTINCT FROM {v}",
+        t.name,
+        t.tenant_column,
+        Binder::TENANT
+    );
+    Ok(b.finish(sql))
+}
+
+#[cfg(test)]
+mod where_tests {
+    use super::*;
+
+    /// Every extra condition is parenthesised by `where_clause` itself, so a condition with a top-level `OR` stays
+    /// inside the tenant predicate and the access residual.
+    #[test]
+    fn where_clause_parenthesises_every_condition() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("learners").unwrap();
+        let mut b = Binder::new(TenantId(Uuid::nil()));
+        let w = where_clause(
+            t,
+            &mut b,
+            vec!["a = 1 OR b = 2".into(), "c = 3".into()],
+            &Residual::Never,
+        )
+        .unwrap();
+        assert_eq!(
+            w,
+            "WHERE tenant_id = $1 AND (a = 1 OR b = 2) AND (c = 3) AND false"
+        );
+    }
+}

@@ -1,0 +1,5 @@
+# The one Rust toolchain for local builds, CI and the runner image (ADR 028). To move to a new release: bump the
+# channel here, then rebuild the runner image with the same version; until then the CI jobs install it each run.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

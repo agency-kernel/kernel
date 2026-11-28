@@ -1,0 +1,9 @@
+# id version fingerprint. Written by `cargo run --bin emit`; a changed definition needs a new version.
+# The scheme line names the fingerprint scheme (src/fingerprint.rs); a scheme change is `emit --relock`.
+scheme 2
+active_learners 1 0472b833b0c4b93d
+attendance_rate 1 0c79e3f9621ece6f
+hours_per_tutor 1 1ffeb714823b986a
+report_completion 1 26e4c694eddb9dbf
+sessions_held 1 bc2137be37ecd977
+unassigned_learners 1 5ff4a57f3122f393

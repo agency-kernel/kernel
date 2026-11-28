@@ -1,0 +1,14 @@
+# The values of the closed targeting vocabulary (ADR 011, H10; crates/manifest/src/targets.rs). Config values,
+# screens, overlays and message variants target these through `applies_when`, never through keys named per target.
+# Dimensions: programme, mode, platform, audience, org_unit, period, kind. A dimension not declared here has no values, so
+# any condition on it is refused (`config.unknown_target`). Audience values are roles the policies name; the
+# kernel's audiences (recipient, guardian) are always there.
+format: targets/1
+dimensions:
+  programme: { values: [homework_help, mentoring] }
+  # One source with the learner's field: the options of `learner.mode`.
+  mode: { field: learner.mode }
+  platform: { values: [web, mobile] }
+  # The occurrence's kind (fixed at creation): chooses its lifecycle variant, and may target screens and labels.
+  kind: { field: occurrence.kind }
+  audience: { values: [coordinator, remote_coordinator, referent, tutor, parent, learner, manager] }

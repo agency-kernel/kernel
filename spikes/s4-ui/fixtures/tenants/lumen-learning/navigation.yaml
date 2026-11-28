@@ -1,0 +1,6 @@
+format: ui/1
+id: nav.main
+pattern: { compact: bottom-tabs, medium: bottom-tabs, expanded: rail }
+items:
+  - { id: learners, label: { t: nav.learners }, icon: users, route: page.learners }
+  - { id: enrol, label: { t: nav.enrol }, icon: plus, route: page.learner_new }

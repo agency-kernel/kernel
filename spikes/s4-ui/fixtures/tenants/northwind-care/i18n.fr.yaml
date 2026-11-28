@@ -1,0 +1,26 @@
+nav.my_round: Ma tournée
+nav.current: Visite en cours
+nav.planning: Planning
+nav.team: Équipe
+nav.me: Moi
+nav.help: Aide
+action.report_incident: Signaler un incident
+title.round: Ma tournée
+title.visits: Visites du jour
+title.visit: Visite
+title.care_tasks: Soins à faire
+title.report: Compte rendu de visite
+title.planning: Planning
+title.week: Cette semaine
+title.late_reports: Comptes rendus en retard
+title.team: Équipe aujourd'hui
+title.me: Mon profil
+split.today: Aujourd'hui
+tile.visits_left: Visites restantes
+notice.map_unavailable: La carte n'est pas disponible dans cette version.
+grp.visit: Déroulement
+grp.notes: Notes et validation
+tab.late: En retard
+tab.billing: Facturation
+sec.contact: Contact
+sec.work: Travail

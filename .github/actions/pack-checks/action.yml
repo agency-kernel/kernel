@@ -1,0 +1,79 @@
+# Runs the platform's pack validation (the code server start-up runs, `manifest::load_packs`) on pack directories
+# of the calling repository: every built-in pack plus the listed ones, refused on a duplicate pack id, a kernel
+# entity, a missing or unreadable directory, or anything the built-in validation refuses (packs/README.md).
+#
+# Needs no token: the runner downloads this whole repository to run the action, so the platform source is at
+# `github.action_path`/../../.. at the ref the caller names. A private pack repo uses it through
+# `.github/workflows/pack-checks.yml`, or directly to pin a platform ref.
+name: pack checks
+description: Validate external packs with the platform's pack loader
+inputs:
+  packs:
+    description: "pack directories, relative to the caller's workspace, separated by ':' or new lines"
+    required: true
+  cache:
+    description: "cache the platform build (actions/cache, as .github/actions/rust-cache)"
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: platform root
+      id: root
+      shell: bash
+      run: echo "dir=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)" >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@stable
+      id: toolchain
+    # Spelled out rather than `uses: ./.github/actions/rust-cache`: in a pack repository a local path names the
+    # caller's checkout, not this action's. Same key scheme and prune as that action.
+    # hashFiles() reads the caller's workspace only; in a pack repository the platform's Cargo.lock is outside it.
+    - if: inputs.cache == 'true'
+      id: lock
+      shell: bash
+      env:
+        ROOT: ${{ steps.root.outputs.dir }}
+      run: echo "hash=$(sha256sum "$ROOT/Cargo.lock" | cut -c1-64)" >> "$GITHUB_OUTPUT"
+    - if: inputs.cache == 'true'
+      id: cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          ${{ steps.root.outputs.dir }}/target/
+        key: rust-v1-${{ runner.os }}-pack-checks-${{ steps.toolchain.outputs.cachekey }}-${{ steps.lock.outputs.hash }}
+        restore-keys: rust-v1-${{ runner.os }}-pack-checks-${{ steps.toolchain.outputs.cachekey }}-
+    - name: check packs
+      shell: bash
+      env:
+        PACKS: ${{ inputs.packs }}
+        ROOT: ${{ steps.root.outputs.dir }}
+      run: |
+        set -euo pipefail
+        list=""
+        while IFS= read -r p; do
+          [ -z "$p" ] && continue
+          case "$p" in /*) abs="$p" ;; *) abs="$GITHUB_WORKSPACE/$p" ;; esac
+          list="${list:+$list:}$abs"
+        done < <(printf '%s\n' "$PACKS" | tr ':' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        if [ -z "$list" ]; then
+          echo "pack checks: no pack directory given (input packs)" >&2
+          exit 1
+        fi
+        echo "AP_PACKS_PATH=$list"
+        AP_PACKS_PATH="$list" cargo run --quiet --manifest-path "$ROOT/Cargo.toml" -p manifest --bin check-packs
+    - if: inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        ROOT: ${{ steps.root.outputs.dir }}
+      run: python3 "$ROOT/.github/actions/rust-cache/prune.py" "$ROOT"
+    - if: inputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          ${{ steps.root.outputs.dir }}/target/
+        key: ${{ steps.cache.outputs.cache-primary-key }}

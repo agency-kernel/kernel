@@ -1,0 +1,70 @@
+package agency:plugin@0.1.0;
+
+/// Shared value types.
+interface types {
+  /// One field of a projected record. The query port already applied tenant, Cedar and field rules.
+  record field { name: string, value: string }
+  record row { collection: string, id: string, fields: list<field> }
+  /// A platform event delivered to a handler hook. The tenant is implicit: a plugin call serves one tenant.
+  record event { name: string, subject-id: string, payload: list<field> }
+  enum level { debug, info, warn, error }
+}
+
+/// The only door from a plugin into the platform. Every call is checked against the manifest scopes.
+interface host {
+  use types.{row, field, level};
+  /// Read one record by id through the query port (tenant + Cedar filter). Needs scope `read:<collection>`.
+  /// A record the caller may not see and a record that does not exist both return `none`.
+  query-record: func(collection: string, id: string) -> option<row>;
+  /// Emit a platform event (tenant stamped by the host, kept only if the call succeeds). Needs `emit:events`.
+  emit-event: func(name: string, payload: list<field>);
+  /// Bounded log line (truncated, rate-capped). Always allowed.
+  log: func(level: level, message: string);
+  /// The call's result text (or error text). Always allowed. Its length is checked on the guest's memory before
+  /// the host copies anything (`max_output_bytes`), like every other byte that leaves the guest.
+  set-output: func(text: string);
+}
+
+/// Matching scoring hook (ADR 022): pure, sees only the candidate features the core hands it.
+interface matching {
+  record beneficiary { level: u8, subjects: u64, preferred-gender: u8, lat: f32, lon: f32 }
+  record candidate { id: u64, level: u8, subjects: u64, gender: u8, lat: f32, lon: f32, load: f32, rating: f32 }
+  /// One score per candidate, same order. Higher is better.
+  score: func(who: beneficiary, candidates: list<candidate>) -> list<f32>;
+}
+
+/// Event handler hook.
+interface handler {
+  use types.{event};
+  /// Result text goes through `host.set-output`: a returned string would be copied before the host could check it.
+  on-event: func(e: event) -> result;
+}
+
+/// Not provided by any host: used by the rogue plugin to show that undeclared imports are refused at load.
+interface admin {
+  delete-tenant: func(tenant: string);
+}
+
+/// Pure scorer: no imports at all.
+world scorer {
+  export matching;
+}
+
+/// Event handler: may call the host door.
+world event-handler {
+  import host;
+  export handler;
+}
+
+/// Handler that reads the wall clock (WASI), linked only when the manifest declares it.
+world clock-reader {
+  import host;
+  import wasi:clocks/wall-clock@0.2.0;
+  export handler;
+}
+
+/// Imports an interface the platform never offers.
+world rogue {
+  import admin;
+  export handler;
+}

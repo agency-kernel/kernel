@@ -1,0 +1,23 @@
+# kind: child
+# A row that belongs to a parent record (on main: participation). It names its parent through a relation, and a
+# record rule over the related parent holds for every writer; one row per (parent, person).
+format: blueprint/1
+entity: attendee
+table: attendees
+label: entity.attendee
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: appointment_id, type: uuid, label: field.attendee.appointment, ref: appointment }
+  - { name: contact_id, type: uuid, label: field.attendee.contact, ref: contact }
+  - { name: attendance, type: text, nullable: true, label: field.attendee.attendance, rules: { options: [present, absent] } }
+indexes:
+  - { name: attendees_appointment_contact, columns: [tenant_id, appointment_id, contact_id], unique: true }
+relations:
+  appointment: { entity: appointment, on: appointment_id }
+rules:
+  - require: "related.appointment.status != 'cancelled'"
+    refused: record.constraint
+access:
+  entity_type: Attendee
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

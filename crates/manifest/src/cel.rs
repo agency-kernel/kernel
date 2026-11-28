@@ -1,0 +1,519 @@
+//! CEL type checking against the shapes a pack declares (ADR 015: expressions are type-checked at publish).
+//!
+//! The checker walks the parsed expression (macros already expanded into comprehensions) and infers a type for
+//! every node from the variables of its environment: a record's fields, a command's inputs, the blueprint's
+//! relations, the clock. A select of an undeclared field or relation, an unknown variable or function, and an
+//! operator applied to the wrong types are all errors. `Dyn` (JSON fields) is accepted wherever a type is expected
+//! and checked when evaluated.
+use std::collections::{BTreeMap, BTreeSet};
+
+use cel_parser::ast::{EntryExpr, Expr, IdedExpr};
+use cel_parser::reference::Val;
+
+use crate::model::{Blueprint, CommandDecl, FieldType, Manifest};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ty {
+    Bool,
+    Int,
+    Uint,
+    Double,
+    String,
+    Bytes,
+    Timestamp,
+    Duration,
+    Null,
+    List(Box<Ty>),
+    Map(Box<Ty>),
+    /// A declared shape: its name (for messages) and its fields.
+    Object(String, BTreeMap<String, Ty>),
+    Dyn,
+}
+
+impl Ty {
+    fn name(&self) -> String {
+        match self {
+            Ty::List(t) => format!("list({})", t.name()),
+            Ty::Map(t) => format!("map({})", t.name()),
+            Ty::Object(n, _) => n.clone(),
+            other => format!("{other:?}").to_lowercase(),
+        }
+    }
+    fn numeric(&self) -> bool {
+        matches!(self, Ty::Int | Ty::Uint | Ty::Double)
+    }
+}
+
+/// Variables of one expression and their types.
+pub type Env = BTreeMap<String, Ty>;
+
+/// Type of a value of a blueprint field type, as the kernel hands it to CEL (uuids and dates as strings, JSON
+/// as dynamic values).
+pub fn field_ty(t: FieldType) -> Ty {
+    match t {
+        FieldType::Uuid | FieldType::Text | FieldType::Date => Ty::String,
+        FieldType::Int => Ty::Int,
+        FieldType::Bool => Ty::Bool,
+        FieldType::Timestamp => Ty::Timestamp,
+        FieldType::Json => Ty::Dyn,
+    }
+}
+
+/// The record's fields as rules see them: its declared fields plus the kernel's `version` and `updated_at`.
+fn record_fields(b: &Blueprint) -> BTreeMap<String, Ty> {
+    let mut f: BTreeMap<String, Ty> = b
+        .fields
+        .iter()
+        .map(|x| (x.name.clone(), field_ty(x.ty)))
+        .collect();
+    f.insert(crate::VERSION.into(), Ty::Int);
+    f.insert("updated_at".into(), Ty::Timestamp);
+    f
+}
+
+/// The record as guards see it.
+pub fn record_ty(name: &str, b: &Blueprint) -> Ty {
+    Ty::Object(name.to_string(), record_fields(b))
+}
+
+fn related_ty(m: &Manifest, b: &Blueprint) -> Ty {
+    let mut f = BTreeMap::new();
+    for (name, r) in &b.relations {
+        let Some(target) = m.blueprint(&r.entity) else {
+            continue; // refused by validation before any expression is checked
+        };
+        let one = record_ty(&format!("related.{name}"), target);
+        f.insert(
+            name.clone(),
+            if r.many { Ty::List(Box::new(one)) } else { one },
+        );
+    }
+    Ty::Object("related".into(), f)
+}
+
+/// `inputs`: every declared input of a command.
+pub fn inputs_ty(c: &CommandDecl) -> Ty {
+    Ty::Object(
+        "inputs".into(),
+        c.inputs
+            .iter()
+            .map(|i| (i.name.clone(), field_ty(i.ty)))
+            .collect(),
+    )
+}
+
+fn base_env(m: &Manifest, b: &Blueprint) -> Env {
+    Env::from([
+        ("record".to_string(), record_ty("record", b)),
+        ("related".to_string(), related_ty(m, b)),
+        ("now".to_string(), Ty::Timestamp),
+        ("actor".to_string(), Ty::String),
+        ("subject".to_string(), Ty::String),
+    ])
+}
+
+/// Variables of a command's guards and `set` expressions.
+pub fn command_env(m: &Manifest, b: &Blueprint, c: &CommandDecl) -> Env {
+    let mut e = base_env(m, b);
+    e.insert("inputs".into(), inputs_ty(c));
+    e
+}
+
+/// Variables of a lock's `when`.
+pub fn lock_env(m: &Manifest, b: &Blueprint) -> Env {
+    base_env(m, b)
+}
+
+/// Variables of a record rule: the record as written, its relations, the clock and the principals.
+pub fn rule_env(m: &Manifest, b: &Blueprint) -> Env {
+    base_env(m, b)
+}
+
+/// Name of the variable listing a record's participations in derived rules and timers.
+pub const PARTICIPATIONS_VAR: &str = "participations";
+
+/// Variables of derived rules (and, with `deadline`, of timers): the record's fields by name, its declared
+/// instants by name (timestamps), `now`, the record's participations as `[{role, party, joined, joined_at}]` (the
+/// shape the derivation runner hands over), and `related`: the blueprint's relations, as in guards.
+pub fn derived_env(m: &Manifest, b: &Blueprint, deadline: bool) -> Env {
+    let mut e: Env = record_fields(b);
+    for i in &b.instants {
+        e.insert(i.name.clone(), Ty::Timestamp);
+    }
+    e.insert("now".into(), Ty::Timestamp);
+    e.insert("related".into(), related_ty(m, b));
+    let p = Ty::Object(
+        format!("{PARTICIPATIONS_VAR}[]"),
+        BTreeMap::from([
+            ("role".to_string(), Ty::String),
+            ("party".to_string(), Ty::String),
+            ("joined".to_string(), Ty::Bool),
+            ("joined_at".to_string(), Ty::Timestamp),
+        ]),
+    );
+    e.insert(PARTICIPATIONS_VAR.into(), Ty::List(Box::new(p)));
+    if deadline {
+        e.insert("deadline".into(), Ty::Timestamp);
+    }
+    e
+}
+
+/// Variables of an input's `required_when`: the other inputs only.
+pub fn inputs_env(c: &CommandDecl) -> Env {
+    Env::from([("inputs".to_string(), inputs_ty(c))])
+}
+
+/// Parses a CEL expression. The parser can panic on truncated input (`now <`): a panic is a parse error, never a
+/// crash of the loader (lesson C41).
+pub fn parse(src: &str) -> Result<IdedExpr, String> {
+    let src = src.to_string();
+    std::panic::catch_unwind(move || {
+        cel_parser::Parser::default()
+            .parse(&src)
+            .map_err(|e| e.to_string())
+    })
+    .unwrap_or_else(|_| Err("the expression does not parse".into()))
+}
+
+/// Type of `src` in `env`.
+pub fn check(src: &str, env: &Env) -> Result<Ty, String> {
+    ty(&parse(src)?, env)
+}
+
+/// `src` must give a boolean (or a dynamic value, checked when evaluated).
+pub fn check_bool(src: &str, env: &Env) -> Result<(), String> {
+    match check(src, env)? {
+        Ty::Bool | Ty::Dyn => Ok(()),
+        t => Err(format!("gives {}, not a boolean", t.name())),
+    }
+}
+
+/// Fields selected directly on the variable `root` (for example the relations `related.x` names).
+pub fn selected(src: &str, root: &str) -> BTreeSet<String> {
+    fn walk(e: &IdedExpr, root: &str, out: &mut BTreeSet<String>) {
+        match &e.expr {
+            Expr::Select(s) => {
+                if let Expr::Ident(n) = &s.operand.expr
+                    && n == root
+                {
+                    out.insert(s.field.clone());
+                }
+                walk(&s.operand, root, out);
+            }
+            Expr::Call(c) => {
+                if let Some(t) = &c.target {
+                    walk(t, root, out);
+                }
+                for a in &c.args {
+                    walk(a, root, out);
+                }
+            }
+            Expr::Comprehension(c) => {
+                for x in [
+                    &c.iter_range,
+                    &c.accu_init,
+                    &c.loop_cond,
+                    &c.loop_step,
+                    &c.result,
+                ] {
+                    walk(x, root, out);
+                }
+            }
+            Expr::List(l) => l.elements.iter().for_each(|x| walk(x, root, out)),
+            Expr::Map(m) => {
+                for en in &m.entries {
+                    if let EntryExpr::MapEntry(me) = &en.expr {
+                        walk(&me.key, root, out);
+                        walk(&me.value, root, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    if let Ok(e) = parse(src) {
+        walk(&e, root, &mut out);
+    }
+    out
+}
+
+/// Can values of these two types be compared for equality?
+fn comparable(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Dyn, _) | (_, Ty::Dyn) | (Ty::Null, _) | (_, Ty::Null) => true,
+        (x, y) if x.numeric() && y.numeric() => true,
+        (Ty::List(x), Ty::List(y)) | (Ty::Map(x), Ty::Map(y)) => comparable(x, y),
+        (Ty::Object(..), Ty::Object(..) | Ty::Map(_)) | (Ty::Map(_), Ty::Object(..)) => true,
+        (x, y) => x == y,
+    }
+}
+
+fn ordered(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Dyn, _) | (_, Ty::Dyn) => true,
+        (x, y) if x.numeric() && y.numeric() => true,
+        (x, y) => {
+            x == y
+                && matches!(
+                    x,
+                    Ty::String | Ty::Timestamp | Ty::Duration | Ty::Bool | Ty::Bytes
+                )
+        }
+    }
+}
+
+fn unify(a: Ty, b: Ty) -> Ty {
+    match (a, b) {
+        (x, y) if x == y => x,
+        (Ty::Null, y) | (Ty::Dyn, y) if y != Ty::Dyn => y,
+        (x, Ty::Null) => x,
+        _ => Ty::Dyn,
+    }
+}
+
+fn bool_like(t: &Ty) -> bool {
+    matches!(t, Ty::Bool | Ty::Dyn)
+}
+
+fn ty(e: &IdedExpr, env: &Env) -> Result<Ty, String> {
+    match &e.expr {
+        Expr::Literal(v) => Ok(match v {
+            Val::String(_) => Ty::String,
+            Val::Boolean(_) => Ty::Bool,
+            Val::Int(_) => Ty::Int,
+            Val::UInt(_) => Ty::Uint,
+            Val::Double(_) => Ty::Double,
+            Val::Bytes(_) => Ty::Bytes,
+            Val::Null => Ty::Null,
+        }),
+        Expr::Ident(n) => env
+            .get(n)
+            .cloned()
+            .ok_or_else(|| format!("unknown variable `{n}`")),
+        Expr::Select(s) => {
+            let t = ty(&s.operand, env)?;
+            let field = match &t {
+                Ty::Object(name, f) => f
+                    .get(&s.field)
+                    .cloned()
+                    .ok_or_else(|| format!("{name} has no field `{}`", s.field))?,
+                Ty::Map(v) => (**v).clone(),
+                Ty::Dyn => Ty::Dyn,
+                other => {
+                    return Err(format!(
+                        "`.{}` on {}, which has no fields",
+                        s.field,
+                        other.name()
+                    ));
+                }
+            };
+            Ok(if s.test { Ty::Bool } else { field })
+        }
+        Expr::List(l) => {
+            let mut el = None;
+            for x in &l.elements {
+                let t = ty(x, env)?;
+                el = Some(match el {
+                    None => t,
+                    Some(p) => unify(p, t),
+                });
+            }
+            Ok(Ty::List(Box::new(el.unwrap_or(Ty::Dyn))))
+        }
+        Expr::Map(m) => {
+            let mut val = None;
+            for en in &m.entries {
+                let EntryExpr::MapEntry(me) = &en.expr else {
+                    return Err("struct entries are not supported".into());
+                };
+                ty(&me.key, env)?;
+                let t = ty(&me.value, env)?;
+                val = Some(match val {
+                    None => t,
+                    Some(p) => unify(p, t),
+                });
+            }
+            Ok(Ty::Map(Box::new(val.unwrap_or(Ty::Dyn))))
+        }
+        Expr::Struct(_) => Err("message construction is not supported".into()),
+        Expr::Unspecified => Err("empty expression".into()),
+        Expr::Comprehension(c) => {
+            let (k, v) = match ty(&c.iter_range, env)? {
+                Ty::List(t) => (Ty::Int, *t),
+                Ty::Map(t) => (Ty::String, *t),
+                Ty::Object(_, _) => (Ty::String, Ty::Dyn),
+                Ty::Dyn => (Ty::Dyn, Ty::Dyn),
+                other => return Err(format!("cannot iterate over {}", other.name())),
+            };
+            let mut inner = env.clone();
+            match &c.iter_var2 {
+                Some(v2) => {
+                    inner.insert(c.iter_var.clone(), k);
+                    inner.insert(v2.clone(), v);
+                }
+                None => {
+                    // One variable: the element of a list, the key of a map.
+                    let one = if matches!(k, Ty::Int) { v } else { k };
+                    inner.insert(c.iter_var.clone(), one);
+                }
+            }
+            let init = ty(&c.accu_init, &inner)?;
+            inner.insert(c.accu_var.clone(), init.clone());
+            if !bool_like(&ty(&c.loop_cond, &inner)?) {
+                return Err("comprehension condition is not a boolean".into());
+            }
+            let step = ty(&c.loop_step, &inner)?;
+            inner.insert(c.accu_var.clone(), unify(init, step));
+            ty(&c.result, &inner)
+        }
+        Expr::Call(c) => call(c, env),
+    }
+}
+
+fn call(c: &cel_parser::ast::CallExpr, env: &Env) -> Result<Ty, String> {
+    let args = c
+        .args
+        .iter()
+        .map(|a| ty(a, env))
+        .collect::<Result<Vec<_>, _>>()?;
+    let target = c.target.as_ref().map(|t| ty(t, env)).transpose()?;
+    let f = c.func_name.as_str();
+    let bad = |what: &str| -> Result<Ty, String> {
+        Err(format!(
+            "`{f}` {what} ({})",
+            target
+                .iter()
+                .chain(args.iter())
+                .map(Ty::name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    };
+    let two = || -> Option<(&Ty, &Ty)> {
+        match args.as_slice() {
+            [a, b] => Some((a, b)),
+            _ => None,
+        }
+    };
+    match f {
+        "_&&_" | "_||_" => match two() {
+            Some((a, b)) if bool_like(a) && bool_like(b) => Ok(Ty::Bool),
+            _ => bad("needs booleans"),
+        },
+        "!_" | "@not_strictly_false" => match args.as_slice() {
+            [a] if bool_like(a) => Ok(Ty::Bool),
+            _ => bad("needs a boolean"),
+        },
+        "_?_:_" => match args.as_slice() {
+            [cond, a, b] if bool_like(cond) => Ok(unify(a.clone(), b.clone())),
+            _ => bad("needs a boolean condition"),
+        },
+        "_==_" | "_!=_" => match two() {
+            Some((a, b)) if comparable(a, b) => Ok(Ty::Bool),
+            _ => bad("compares values of different types"),
+        },
+        "_<_" | "_<=_" | "_>_" | "_>=_" => match two() {
+            Some((a, b)) if ordered(a, b) => Ok(Ty::Bool),
+            _ => bad("orders values that cannot be ordered together"),
+        },
+        "@in" => match two() {
+            Some((a, Ty::List(t))) if comparable(a, t) => Ok(Ty::Bool),
+            Some((Ty::String | Ty::Dyn, Ty::Map(_) | Ty::Object(..))) | Some((_, Ty::Dyn)) => {
+                Ok(Ty::Bool)
+            }
+            _ => bad("needs a list (or map) of the same type"),
+        },
+        "_+_" => match two() {
+            Some((a, b)) => match (a, b) {
+                (Ty::Dyn, x) | (x, Ty::Dyn) => Ok(if *x == Ty::Dyn { Ty::Dyn } else { x.clone() }),
+                (Ty::Timestamp, Ty::Duration) | (Ty::Duration, Ty::Timestamp) => Ok(Ty::Timestamp),
+                (Ty::List(x), Ty::List(y)) => {
+                    Ok(Ty::List(Box::new(unify((**x).clone(), (**y).clone()))))
+                }
+                (x, y)
+                    if x == y
+                        && (x.numeric() || matches!(x, Ty::String | Ty::Bytes | Ty::Duration)) =>
+                {
+                    Ok(x.clone())
+                }
+                _ => bad("adds values that cannot be added"),
+            },
+            None => bad("needs two values"),
+        },
+        "_-_" => match two() {
+            Some((a, b)) => match (a, b) {
+                (Ty::Dyn, x) | (x, Ty::Dyn) => Ok(if *x == Ty::Dyn { Ty::Dyn } else { x.clone() }),
+                (Ty::Timestamp, Ty::Timestamp) => Ok(Ty::Duration),
+                (Ty::Timestamp, Ty::Duration) => Ok(Ty::Timestamp),
+                (x, y) if x == y && (x.numeric() || *x == Ty::Duration) => Ok(x.clone()),
+                _ => bad("subtracts values that cannot be subtracted"),
+            },
+            None => bad("needs two values"),
+        },
+        "_*_" | "_/_" | "_%_" => match two() {
+            Some((Ty::Dyn, x)) | Some((x, Ty::Dyn)) => Ok(x.clone()),
+            Some((x, y)) if x == y && x.numeric() => Ok(x.clone()),
+            _ => bad("needs two numbers of one type"),
+        },
+        "-_" => match args.as_slice() {
+            [x] if x.numeric() || matches!(x, Ty::Duration | Ty::Dyn) => Ok(x.clone()),
+            _ => bad("needs a number"),
+        },
+        "_[_]" => match two() {
+            Some((Ty::List(t), Ty::Int | Ty::Uint | Ty::Dyn)) => Ok((**t).clone()),
+            Some((Ty::Map(t), _)) => Ok((**t).clone()),
+            Some((Ty::Dyn | Ty::Object(..), _)) => Ok(Ty::Dyn),
+            _ => bad("indexes something that is not a list or a map"),
+        },
+        "size" => match target.as_ref().or(args.first()) {
+            Some(Ty::String | Ty::Bytes | Ty::List(_) | Ty::Map(_) | Ty::Dyn) => Ok(Ty::Int),
+            _ => bad("needs a string, list or map"),
+        },
+        "contains" => match (&target, args.as_slice()) {
+            (Some(Ty::String | Ty::Dyn), [Ty::String | Ty::Dyn]) => Ok(Ty::Bool),
+            (Some(Ty::List(t)), [a]) if comparable(t, a) => Ok(Ty::Bool),
+            _ => bad("needs a string or list"),
+        },
+        "startsWith" | "endsWith" => match (&target, args.as_slice()) {
+            (Some(Ty::String | Ty::Dyn), [Ty::String | Ty::Dyn]) => Ok(Ty::Bool),
+            _ => bad("needs strings"),
+        },
+        "timestamp" => match args.as_slice() {
+            [Ty::String | Ty::Timestamp | Ty::Dyn] => Ok(Ty::Timestamp),
+            _ => bad("needs a string"),
+        },
+        "duration" => match args.as_slice() {
+            [Ty::String | Ty::Duration | Ty::Dyn] => Ok(Ty::Duration),
+            _ => bad("needs a string"),
+        },
+        "string" => match args.as_slice() {
+            [_] => Ok(Ty::String),
+            _ => bad("needs one value"),
+        },
+        "int" => match args.as_slice() {
+            [x] if x.numeric() || matches!(x, Ty::String | Ty::Timestamp | Ty::Dyn) => Ok(Ty::Int),
+            _ => bad("needs a number, a string or a timestamp"),
+        },
+        "double" => match args.as_slice() {
+            [x] if x.numeric() || matches!(x, Ty::String | Ty::Dyn) => Ok(Ty::Double),
+            _ => bad("needs a number or a string"),
+        },
+        "max" | "min" => {
+            let all: Vec<&Ty> = target.iter().chain(args.iter()).collect();
+            match all.first() {
+                Some(first) if all.iter().all(|t| ordered(first, t)) => Ok((*first).clone()),
+                _ => bad("needs values of one ordered type"),
+            }
+        }
+        "getFullYear" | "getMonth" | "getDayOfYear" | "getDayOfMonth" | "getDate"
+        | "getDayOfWeek" | "getHours" | "getMinutes" | "getSeconds" | "getMilliseconds" => {
+            match (&target, args.as_slice()) {
+                (Some(Ty::Timestamp | Ty::Dyn), [] | [Ty::String]) => Ok(Ty::Int),
+                (Some(Ty::Duration), []) => Ok(Ty::Int),
+                _ => bad("needs a timestamp (and an optional zone)"),
+            }
+        }
+        _ => Err(format!("unknown function `{f}`")),
+    }
+}

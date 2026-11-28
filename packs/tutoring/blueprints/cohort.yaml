@@ -1,0 +1,29 @@
+# A cohort of learners at a site (a class or cohort). Pure configuration: no module code.
+format: blueprint/1
+entity: cohort
+table: cohorts
+label: entity.cohort
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: name, type: text, label: field.cohort.name, rules: { min_len: 2, max_len: 80 } }
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.cohort.site_label }
+  # Learners in the group that the caller may see.
+  counts:
+    - { name: learner_count, entity: learner, by: group_id, label: field.cohort.learner_count }
+indexes:
+  - { name: cohorts_tenant_name, columns: [tenant_id, name] }
+list:
+  search: [name]
+  filter: [site_id]
+  sort: [name, site_label, learner_count]
+  default_sort: name
+access:
+  entity_type: Cohort
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }

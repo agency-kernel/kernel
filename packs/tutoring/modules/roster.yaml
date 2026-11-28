@@ -1,0 +1,12 @@
+# Roster module: learners and their groups, served by the generic records edge (no module code). Switched on per
+# tenant by the `modules.enabled` config value.
+format: module/1
+id: roster
+version: 1.0.0
+label: module.roster
+provides:
+  entities: [learner, cohort]
+  commands: [learner.archive, learner.assign_group, learner.reactivate]
+needs:
+  capabilities:
+    records: "^1.0"

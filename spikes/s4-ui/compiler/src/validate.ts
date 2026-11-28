@@ -1,0 +1,401 @@
+// Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
+// parameters (ADR 024); nothing here returns free text for clients to parse.
+import type { z } from 'zod';
+import { HISTORY_FIELDS, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, Screens, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, type ReasonCode } from '@s4/schema';
+import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, fieldOf } from '@s4/runtime';
+import { blockSchema, compileScreen, countBlocks, docSize, type Bundle } from './compile.ts';
+import { walk } from './overlay.ts';
+import { validateTheme } from './tokens.ts';
+
+export const LIMITS = { depth: 8, blocks: 40, queries: 6, lazy_queries: 6, tabs: 12, nav_bottom_items: 7, doc_gz_bytes: 32 * 1024 } as const;
+
+function zodIssues(file: string, schema: z.ZodTypeAny, value: unknown, out: ReasonCode[]) {
+  const r = schema.safeParse(value);
+  if (r.success) return;
+  for (const i of r.error.issues) {
+    const path = i.path.join('.');
+    if (i.code === 'unrecognized_keys' && /(^|\.)at\.[a-z]+$/.test(path)) {
+      for (const key of (i as any).keys) out.push({ code: 'ui.override.unknown_key', params: { file, path, key } });
+    } else if (/(^|\.)at$/.test(path) || /(^|\.)at\.[a-z]+$/.test(path)) {
+      out.push({ code: 'ui.override.invalid', params: { file, path, message: i.message } });
+    } else {
+      out.push({ code: 'ui.schema.invalid', params: { file, path, message: i.message } });
+    }
+  }
+}
+
+export function validateBundle(b: Bundle): ReasonCode[] {
+  const out: ReasonCode[] = [];
+  const f = b.files;
+  const core = b.core;
+  zodIssues('tenant.yaml', Tenant, f.tenant, out);
+  zodIssues('navigation.yaml', Navigation, f.navigation, out);
+  zodIssues('screens.yaml', Screens, f.screens, out);
+  zodIssues('theme.overlay.yaml', ThemeOverlay, f.theme, out);
+  if (f.pack && !f.pack.exists) out.push({ code: 'ui.pack.unknown', params: { pack: f.pack.id } });
+  if (f.packTheme) zodIssues(`packs/${f.pack?.id}/ui/theme.yaml`, PackTheme, f.packTheme, out);
+  out.push(...validateTheme(core.tokens, core.resolver, f.theme, f.packTheme));
+
+  const queries = f.tenant.queries ?? {};
+  const commands = new Set<string>(f.tenant.commands ?? []);
+  const routes = new Set<string>([...Object.keys(b.pages), ...Object.keys(f.screens.routes ?? {})]);
+  const hosts = new Set<string>(f.tenant.link_hosts ?? []);
+  const plugins = new Set<string>(f.tenant.plugins ?? []);
+  for (const m of f.tenant.modules ?? []) if (!(m in (core.modules ?? {}))) out.push({ code: 'ui.module.unknown', params: { module: String(m) } });
+  for (const [block, decl] of Object.entries<any>(f.tenant.plugin_blocks ?? {})) {
+    try {
+      pluginBlockSchema(decl);
+    } catch (e) {
+      out.push({ code: 'ui.plugin.bad_props', params: { block, message: (e as Error).message } });
+    }
+  }
+  // Records API: every query must stay inside its entity's blueprint list contract (fields, filters, sort, grouped
+  // counts), the same contract the server enforces, read from the pack blueprints.
+  const records = f.tenant.api === 'records';
+  if (records) {
+    for (const [id, q] of Object.entries<any>(queries)) {
+      const c = core.records?.[q.entity];
+      if (!c || !c.served) {
+        out.push({ code: 'ui.query.entity_not_served', params: { query: id, entity: String(q.entity) } });
+        continue;
+      }
+      const filterable = (x: string) => c.list.filter.includes(x);
+      if (q.kind === 'history') {
+        for (const fl of q.fields ?? []) if (!(HISTORY_FIELDS as readonly string[]).includes(fl)) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
+        continue;
+      }
+      for (const fl of q.fields ?? []) {
+        if (fl in c.fields || c.read.includes(fl) || (q.kind === 'count' && fl === 'count')) continue;
+        const [g, v] = String(fl).split('__');
+        const values = g === c.status_field ? c.states : (c.fields[g]?.options ?? []);
+        if (q.kind === 'count' && v !== undefined && filterable(g) && values.includes(v)) continue;
+        out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(fl) } });
+      }
+      for (const [k, v] of Object.entries<any>(q.args ?? {})) {
+        if (k.startsWith('f.') && !filterable(k.slice(2))) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k.slice(2) } });
+        if (k === 'by') for (const g of String(v).split(',').filter(Boolean)) if (!filterable(g)) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: g } });
+        if (k === 'sort' && typeof v === 'string' && !c.list.sort.includes(v.replace(/^-/, ''))) out.push({ code: 'ui.query.not_sortable', params: { query: id, field: v.replace(/^-/, '') } });
+        if (k === 'q' && !c.list.search.length) out.push({ code: 'ui.query.no_search', params: { query: id, entity: String(q.entity) } });
+      }
+    }
+  }
+  const FREE = new Set<string>(REF_FREE_KEYS);
+  /** Generic reference check: every string under a ref key, at any depth (props, fallbacks, actions). */
+  const refs = (where: string, v: unknown, pageData?: Record<string, unknown>) => {
+    const visit = (x: any) => {
+      if (Array.isArray(x)) return x.forEach(visit);
+      if (!x || typeof x !== 'object') return;
+      for (const [k, y] of Object.entries(x)) {
+        if (FREE.has(k)) continue;
+        if (typeof y !== 'string' || !(REF_KINDS as readonly string[]).includes(k)) {
+          visit(y);
+          continue;
+        }
+        if (k === 'command' && !commands.has(y)) out.push({ code: 'ui.ref.unknown_command', params: { node: where, command: y } });
+        if (k === 'query' && !(y in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: where, query: y } });
+        if (k === 'route' && !routes.has(y)) out.push({ code: 'ui.ref.unknown_route', params: { node: where, route: y } });
+        if (k === 'plugin' && !plugins.has(y)) out.push({ code: 'ui.ref.unknown_plugin', params: { node: where, plugin: y } });
+        if (k === 'source' && !(pageData && y in pageData)) out.push({ code: 'ui.ref.unknown_source', params: { node: where, source: y } });
+      }
+    };
+    visit(v);
+  };
+  /** Where no renderer evaluates a rule (nodes, tabs, nav, screen variants), it must be compile-time. */
+  const staticCel = (where: string, expr: unknown) => {
+    if (typeof expr !== 'string' || celCheck(expr)) return;
+    const client = [...celRoots(expr)].filter((r) => !COMPILE_TIME_ROOTS.has(r));
+    if (client.length) out.push({ code: 'ui.cel.client_root_not_allowed', params: { where, expr, roots: client.join(',') } });
+  };
+  const label = (where: string, v: any) => {
+    if (v && typeof v === 'object' && typeof v.t === 'string')
+      for (const l of f.tenant.locales) if (!(v.t in (b.strings[l] ?? {}))) out.push({ code: 'ui.ref.unknown_translation', params: { where, key: v.t, locale: l } });
+  };
+  const cel = (where: string, expr: unknown) => {
+    if (typeof expr !== 'string') return;
+    const err = celCheck(expr);
+    if (err) out.push({ code: 'ui.cel.parse_error', params: { where, expr, message: err } });
+  };
+  const link = (where: string, href: string) => {
+    let u: URL | null = null;
+    try {
+      u = new URL(href);
+    } catch {}
+    if (!u || u.protocol !== 'https:' || !hosts.has(u.hostname)) out.push({ code: 'ui.link.not_allowed', params: { where, href } });
+  };
+  const action = (where: string, a: any) => {
+    if (!a) return;
+    refs(where, a);
+    if (a.link) link(where, a.link);
+    cel(where, a.show_if);
+    label(where, a.label);
+  };
+
+  // navigation
+  const nav = f.navigation;
+  if (!nav.pattern?.compact) out.push({ code: 'ui.nav.pattern_missing', params: { size_class: 'compact' } });
+  for (const it of nav.items ?? []) {
+    label(`nav.${it.id}`, it.label);
+    cel(`nav.${it.id}`, it.show_if);
+    staticCel(`nav.${it.id}`, it.show_if);
+    refs(`nav.${it.id}`, { route: it.route });
+    if (it.requires_query && !(it.requires_query in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: `nav.${it.id}`, query: it.requires_query } });
+    if (it.href) link(`nav.${it.id}`, it.href);
+  }
+  if (SIZE_CLASSES.some((sc) => cascade(nav.pattern, sc) === 'bottom-tabs') && (nav.items ?? []).length > LIMITS.nav_bottom_items)
+    out.push({ code: 'ui.limit.nav_items', params: { count: String(nav.items.length), max: String(LIMITS.nav_bottom_items) } });
+  for (const a of nav.quick_actions ?? []) action('nav.quick_actions', a);
+
+  // screens
+  for (const [route, r] of Object.entries<any>(f.screens.routes ?? {})) {
+    const last = r.variants[r.variants.length - 1];
+    if (last?.when) out.push({ code: 'ui.screens.no_default', params: { route } });
+    for (const v of r.variants) {
+      cel(`screens.${route}`, v.when);
+      staticCel(`screens.${route}`, v.when);
+      if (!b.pages[v.page]) out.push({ code: 'ui.ref.unknown_route', params: { node: `screens.${route}`, route: v.page } });
+    }
+  }
+  if (!routes.has(f.screens.home)) out.push({ code: 'ui.ref.unknown_route', params: { node: 'screens.home', route: f.screens.home } });
+
+  // pages
+  for (const [pid, page] of Object.entries<any>(b.pages)) {
+    zodIssues(`pages/${pid}`, Page, page, out);
+    label(pid, page.title);
+    // query budget: page data entries plus every block-level query anywhere in the tree, fallbacks included.
+    // Queries that run only on a user's interaction (a ref-picker's search, a command's input) do not load
+    // with the page: they have their own budget.
+    let queryRefs = Object.keys(page.data ?? {}).length;
+    let lazyRefs = 0;
+    const LAZY = new Set(['picker', 'input']);
+    const countQueries = (x: any, lazy: boolean): void => {
+      if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy));
+      if (!x || typeof x !== 'object') return;
+      for (const [k, y] of Object.entries(x)) {
+        if (FREE.has(k)) continue;
+        if (k === 'query' && typeof y === 'string') lazy ? lazyRefs++ : queryRefs++;
+        else countQueries(y, lazy || LAZY.has(k));
+      }
+    };
+    countQueries(page.layout, false);
+    if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
+    if (lazyRefs > LIMITS.lazy_queries) out.push({ code: 'ui.limit.lazy_queries', params: { page: pid, count: String(lazyRefs), max: String(LIMITS.lazy_queries) } });
+    for (const [k, d] of Object.entries<any>(page.data ?? {})) if (!(d.query in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: `${pid}.data.${k}`, query: d.query } });
+    const blocksById = new Map<string, any>();
+    walk(page.layout, (n) => {
+      if (n.type === 'block') blocksById.set(n.id, n);
+    });
+    /**
+     * Controls bound to tables (`bound_to_targets`): every target is a records list on this page, all of one entity,
+     * and a filter bar offers only fields and operators the blueprint's list contract allows for the field's kind
+     * (the same rule the server applies, docs/filters.md).
+     */
+    const controls = (where: string, blockRef: string, props: any) => {
+      if (!records) {
+        out.push({ code: 'ui.filter.needs_records_api', params: { node: where, block: blockRef } });
+        return;
+      }
+      const entities = new Set<string>();
+      for (const t of props.targets ?? []) {
+        const tn = blocksById.get(t);
+        const q = tn && typeof tn.props?.query === 'string' ? queries[tn.props.query] : undefined;
+        if (!tn || !String(tn.block).startsWith('table@') || !q || (q.kind ?? 'list') !== 'list') {
+          out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
+          continue;
+        }
+        entities.add(String(q.entity));
+      }
+      if (entities.size > 1) out.push({ code: 'ui.filter.target_entity_mismatch', params: { node: where, entities: [...entities].sort().join(',') } });
+      const entity = [...entities][0];
+      const c = entity ? core.records?.[entity] : undefined;
+      if (!c) return;
+      for (const fl of props.fields ?? []) {
+        const name = fieldOf(fl);
+        const fc = c.fields[name];
+        const ops: string[] = fc ? (c.operators[name] ?? []) : [];
+        if (!ops.length) {
+          out.push({ code: 'ui.filter.not_filterable', params: { node: where, field: name } });
+          continue;
+        }
+        if (typeof fl !== 'object') continue;
+        label(where, fl.label);
+        for (const op of fl.ops ?? []) {
+          if (ops.includes(op)) continue;
+          out.push({ code: op === 'contains' ? 'ui.filter.not_searchable' : 'ui.filter.bad_operator', params: { node: where, field: name, op: String(op) } });
+        }
+        // Options of a reference come from a list of the referenced entity (not another entity's ids).
+        if (fl.query && fl.query in queries) {
+          const oq = queries[fl.query];
+          if (!fc?.ref || oq.entity !== fc.ref) out.push({ code: 'ui.filter.options_entity_mismatch', params: { node: where, field: name, query: fl.query } });
+          for (const k of [fl.value ?? 'id', fl.option_label ?? 'name']) if (!(oq.fields ?? []).includes(k)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: k } });
+        }
+      }
+    };
+    const ids = new Set<string>();
+    let maxDepth = 0;
+    let blocks = 0;
+    walk(page.layout, (n, depth) => {
+      maxDepth = Math.max(maxDepth, depth);
+      if (ids.has(n.id)) out.push({ code: 'ui.node.duplicate_id', params: { page: pid, node: n.id } });
+      ids.add(n.id);
+      cel(n.id, n.show_if);
+      staticCel(`node ${n.id}`, n.show_if);
+      if (n.type === 'region') label(n.id, n.label);
+      if (n.type === 'tabs') {
+        if ((n.tabs ?? []).length > LIMITS.tabs) out.push({ code: 'ui.limit.tabs', params: { node: n.id, count: String(n.tabs.length), max: String(LIMITS.tabs) } });
+        for (const t of n.tabs ?? []) {
+          label(t.id, t.label);
+          cel(t.id, t.show_if);
+          staticCel(`tab ${t.id}`, t.show_if);
+          if (ids.has(t.id)) out.push({ code: 'ui.node.duplicate_id', params: { page: pid, node: t.id } });
+          ids.add(t.id);
+        }
+      }
+      if (n.type === 'repeat' && !(n.source in (page.data ?? {}))) out.push({ code: 'ui.ref.unknown_source', params: { node: n.id, source: n.source } });
+      if (n.type !== 'block') return;
+      blocks++;
+      const check = (blockRef: string, props: any, where: string) => {
+        if (blockRef.startsWith('plugin:') && !(blockRef in (f.tenant.plugin_blocks ?? {}))) {
+          out.push({ code: 'ui.plugin.no_schema', params: { node: where, block: blockRef } });
+          return;
+        }
+        const schema = blockSchema(b, blockRef);
+        if (!schema || (!(blockRef in core.blocks) && !blockRef.startsWith('plugin:'))) {
+          out.push({ code: 'ui.ref.unknown_block', params: { node: where, block: blockRef } });
+          return;
+        }
+        zodIssues(`pages/${pid}#${where}`, schema, props, out);
+        refs(where, props, page.data);
+        if (core.blocks[blockRef]?.bound_to_targets) controls(where, blockRef, props);
+        let fields: string[] | null = null;
+        if (props.query && props.query in queries) fields = queries[props.query].fields;
+        if (props.source && page.data?.[props.source]) fields = queries[page.data[props.source].query]?.fields ?? null;
+        const fieldRefs: string[] = [];
+        for (const c of props.columns ?? []) fieldRefs.push(fieldOf(c));
+        for (const s of props.sections ?? []) for (const x of s.fields ?? []) fieldRefs.push(fieldOf(x));
+        if (props.title && typeof props.title === 'string' && blockRef.startsWith('detail')) fieldRefs.push(props.title);
+        for (const x of props.subtitle ?? []) fieldRefs.push(x);
+        if (blockRef.startsWith('tile')) fieldRefs.push(props.value);
+        if (props.label_field) fieldRefs.push(props.label_field);
+        if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));
+        if (props.event) fieldRefs.push(props.event.title, props.event.start, props.event.end);
+        if (fields) for (const fr of fieldRefs) if (!fields.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });
+        // A sortable column on a records list must be sortable in the blueprint (the server refuses the rest).
+        const qc = records && props.query ? core.records?.[queries[props.query]?.entity] : undefined;
+        if (qc) for (const col of props.columns ?? []) if (typeof col === 'object' && col.sort && !qc.list.sort.includes(fieldOf(col))) out.push({ code: 'ui.query.not_sortable', params: { query: props.query, field: fieldOf(col) } });
+        // Every query reference anywhere in the props must exist (same deep walk as the access check).
+        const walkQ = (v: any) => {
+          if (typeof v === 'string') {
+            if (/^q\.[a-z0-9_.]+$/.test(v) && !(v in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: where, query: v } });
+          } else if (Array.isArray(v)) v.forEach(walkQ);
+          else if (v && typeof v === 'object') Object.values(v).forEach(walkQ);
+        };
+        walkQ(props);
+        if (props.entity) {
+          // An entity is known from the core fixture or, on the records API, from its blueprint (never from the
+          // tenant's own query lists, which could drift from what the server accepts).
+          const ent = core.entities[props.entity] ?? (records ? core.records?.[props.entity]?.fields : undefined);
+          const rc = records ? core.records?.[props.entity] : undefined;
+          // A form running a blueprint command (not a plain create or update) lays out what the command takes: the
+          // fields it sets and its declared inputs.
+          const [cmdEntity, cmdName] = String(props.command ?? '').split('.');
+          const cmd = rc && cmdEntity === props.entity ? rc.commands[cmdName] : undefined;
+          const inputs = new Set(cmd?.inputs ?? []);
+          if (!ent) out.push({ code: 'ui.ref.unknown_entity', params: { node: where, entity: props.entity } });
+          else for (const g of props.layout ?? []) for (const fl of g.fields ?? []) if (!(fieldOf(fl) in ent) && !inputs.has(fieldOf(fl))) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fieldOf(fl) } });
+          // Records forms follow the blueprint contract: a create sets only `create.fields`, an edit only
+          // `update.fields`, a command form only the command's fields and inputs; every reference field is chosen
+          // with the generic ref-picker, whose query searches the field's target entity and reads what the target's
+          // display needs.
+          if (rc) {
+            const writable = cmd ? [...cmd.fields, ...cmd.inputs] : props.mode === 'create' ? rc.create : props.mode === 'edit' ? rc.update : null;
+            for (const g of props.layout ?? [])
+              for (const fl of g.fields ?? []) {
+                const name = fieldOf(fl);
+                const fm = rc.fields[name];
+                if (!fm) continue;
+                if (writable && !writable.includes(name)) out.push({ code: 'ui.form.field_not_writable', params: { node: where, field: name, mode: props.mode } });
+                const picker = typeof fl === 'object' ? fl.picker : undefined;
+                if (fm.ref && !picker && props.mode !== 'filter') out.push({ code: 'ui.form.ref_needs_picker', params: { node: where, field: name } });
+                if (!picker) continue;
+                if (!fm.ref) {
+                  out.push({ code: 'ui.form.picker_not_a_ref', params: { node: where, field: name } });
+                  continue;
+                }
+                const pq = queries[picker.query];
+                if (!pq) continue; // reported as an unknown query
+                const tc = core.records?.[fm.ref];
+                if (pq.entity !== fm.ref || (pq.kind ?? 'list') !== 'list') {
+                  out.push({ code: 'ui.form.picker_wrong_query', params: { node: where, field: name, query: picker.query, entity: fm.ref } });
+                  continue;
+                }
+                if (!tc?.list.search.length) out.push({ code: 'ui.query.no_search', params: { query: picker.query, entity: fm.ref } });
+                for (const need of ['id', ...(tc?.display ?? [])])
+                  if (!(pq.fields ?? []).includes(need)) out.push({ code: 'ui.form.picker_missing_field', params: { node: where, query: picker.query, field: need } });
+              }
+          }
+          for (const g of props.layout ?? []) {
+            label(where, g.group);
+            for (const fl of g.fields ?? []) if (typeof fl === 'object') (cel(where, fl.show_if), label(where, fl.label), label(where, fl.fallback?.label), label(where, fl.picker?.placeholder));
+          }
+        }
+        label(where, props.title);
+        label(where, props.label);
+        if (props.threshold) (cel(where, props.threshold.warn), cel(where, props.threshold.danger));
+        // actions inside props: refs were checked above; links, rules and labels here
+        for (const a of [props.row_action, ...(props.row_actions ?? []), props.empty?.action, props.route]) {
+          if (!a) continue;
+          if (a.link) link(where, a.link);
+          cel(where, a.show_if);
+          label(where, a.label);
+        }
+        // responsive: two-dimensional blocks need a compact variant (WCAG 1.4.10 exception must be declared)
+        if (core.blocks[blockRef]?.two_dimensional) {
+          const hiddenCompact = n.at?.compact?.hidden === true;
+          const ok =
+            hiddenCompact ||
+            (blockRef.startsWith('table') && (props.collapse === 'cards' || (props.columns ?? []).length <= 3)) ||
+            (blockRef.startsWith('calendar') && (cascade<string[]>(props.views, 'compact') ?? []).every((v) => v === 'agenda' || v === 'day')) ||
+            (blockRef.startsWith('map') && !!n.fallback);
+          if (!ok) out.push({ code: 'ui.responsive.no_compact_variant', params: { node: where, block: blockRef } });
+        }
+      };
+      check(n.block, n.props, n.id);
+      if (n.fallback) check(n.fallback.block, n.fallback.props, `${n.id}.fallback`);
+      for (const a of n.actions ?? []) action(n.id, a);
+    });
+    if (maxDepth > LIMITS.depth) out.push({ code: 'ui.limit.depth', params: { page: pid, depth: String(maxDepth), max: String(LIMITS.depth) } });
+    if (blocks > LIMITS.blocks) out.push({ code: 'ui.limit.blocks', params: { page: pid, count: String(blocks), max: String(LIMITS.blocks) } });
+  }
+  if (out.some((e) => e.code.startsWith('ui.schema') || e.code.startsWith('ui.ref') || e.code.startsWith('ui.override'))) return out;
+
+  if (out.some((e) => e.code === 'ui.cel.client_root_not_allowed')) return out;
+
+  // compiled checks. Coverage: every size class, union of roles, full client. Document size: the worst
+  // case over every role set (and the union), size class, client build and locale; the union is not an
+  // upper bound on its own, because screen variants select a different page per role set.
+  const allRoles = f.tenant.roles;
+  const fullClient = core.clients[0];
+  for (const pid of Object.keys(b.pages)) {
+    for (const sc of SIZE_CLASSES) {
+      const { doc } = compileScreen(b, { roles: allRoles, size: sc, client: fullClient, locale: f.tenant.locales[0], route: pid });
+      if (doc.kind === 'screen' && countBlocks(doc.root) === 0) out.push({ code: 'ui.responsive.empty_at', params: { page: pid, size_class: sc } });
+    }
+  }
+  const roleSets = [...(f.tenant.role_sets ?? []), allRoles];
+  const routesAll = [...new Set([...Object.keys(b.pages), ...Object.keys(f.screens.routes ?? {})])];
+  for (const route of routesAll) {
+    let worst = { gz: 0, where: '' };
+    for (const roles of roleSets)
+      for (const client of core.clients)
+        for (const locale of f.tenant.locales)
+          for (const sc of SIZE_CLASSES) {
+            const { doc } = compileScreen(b, { roles, size: sc, client, locale, route });
+            if (doc.kind !== 'screen') continue;
+            const gz = docSize(doc).gz;
+            if (gz > worst.gz) worst = { gz, where: `${[...roles].sort().join('+')}/${client.id}/${locale}/${sc}` };
+          }
+    if (worst.gz > LIMITS.doc_gz_bytes)
+      out.push({ code: 'ui.limit.document_size', params: { page: route, gz_bytes: String(worst.gz), max: String(LIMITS.doc_gz_bytes), worst_case: worst.where } });
+  }
+  return out;
+}

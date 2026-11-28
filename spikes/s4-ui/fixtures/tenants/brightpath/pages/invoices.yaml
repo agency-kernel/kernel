@@ -1,0 +1,31 @@
+format: ui/1
+id: page.invoices
+route: /invoices
+title: { t: title.invoices }
+data: { kpis: { query: q.kpi.finance } }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: grid
+      id: fin_tiles
+      children:
+        - type: repeat
+          id: fin_repeat
+          source: kpis
+          span: { compact: 12, medium: 4 }
+          template: { type: block, id: fin_tile, block: tile@1, props: { source: kpis, label: KPI, label_field: label, value: value, format: currency } }
+    - type: block
+      id: invoice_table
+      block: table@2
+      props:
+        query: q.invoices.list
+        title: { t: title.invoices }
+        density: compact
+        columns: [number, payer, { field: amount, format: currency }, status]
+        collapse: cards
+        card: { title: payer, meta: [number, amount], badge: status }
+        row_actions:
+          - { command: invoice.send, args: { id: row.id } }
+          - { command: invoice.void, args: { id: row.id }, confirm: { t: confirm.void, danger: true },
+              show_if: "'billing.void' in principal.capabilities" }

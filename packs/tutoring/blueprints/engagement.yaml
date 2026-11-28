@@ -1,0 +1,122 @@
+# A pair: one provider following one beneficiary for a service type, from a start date to a commitment end. The
+# occurrences of the pair reference it (GD16: they read its fields, never copy them). How it ends is recorded
+# (`end_kind`, GA15); the cascade on end (future sessions, capacity) is step 8 of docs/planning-module.md.
+format: blueprint/1
+entity: engagement
+table: engagements
+label: entity.engagement
+generic_api: true
+display: "{title}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: title, type: text, label: field.common.title, rules: { min_len: 2, max_len: 120 } }
+  - { name: service_type_id, type: uuid, label: field.engagement.service_type, ref: service_type }
+  - { name: delivery_mode, type: text, default: in_person, label: field.engagement.delivery_mode, rules: { options: [in_person, remote] } }
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  # The staff member who follows the pair (a referent); optional. Changed by `change_referent` only.
+  - { name: referent_id, type: uuid, nullable: true, label: field.engagement.referent }
+  - { name: starts_on, type: date, label: field.engagement.starts_on }
+  # The provider's commitment end: the horizon of the pair's series (step 7 extends series up to it).
+  - { name: commitment_ends_on, type: date, nullable: true, label: field.engagement.commitment_ends_on }
+  - { name: end_kind, type: text, nullable: true, label: field.engagement.end_kind, rules: { options: [completed, provider_left, beneficiary_left, reassigned, other] } }
+  - { name: ended_at, type: timestamp, nullable: true, label: field.engagement.ended_at }
+  # Shared notes: everyone who may view the pair reads them, the family (parent, learner) included, because the
+  # platform has no field-level read rules yet. Nothing private goes here; staff-only notes wait for field-level
+  # hiding (gap plan-11, docs/lessons.d/planning-pack.md).
+  - { name: notes, type: text, nullable: true, label: field.engagement.notes, rules: { max_len: 2000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: engagements_tenant_site, columns: [tenant_id, site_id] }
+  - { name: engagements_tenant_provider, columns: [tenant_id, provider_id] }
+  - { name: engagements_tenant_beneficiary, columns: [tenant_id, beneficiary_id] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.engagement.active }
+    - { id: paused, label: state.engagement.paused }
+    - { id: ended, label: state.engagement.ended }
+  transitions: []
+  read_only: [ended]
+commands:
+  pause: { label: command.engagement.pause, from: [active], to: paused, by: [user] }
+  resume: { label: command.engagement.resume, from: [paused], to: active, by: [user] }
+  # Ending says how it ended; "other" needs a detail. The end kind and instant are written by the command only.
+  end_pair:
+    label: command.engagement.end_pair
+    from: [active, paused]
+    to: ended
+    by: [user, flow]
+    inputs:
+      - name: end_kind
+        type: text
+        required: true
+        options: [completed, provider_left, beneficiary_left, reassigned, other]
+        label: input.engagement.end_pair.end_kind
+      - name: detail
+        type: text
+        max: 500
+        required_when: "inputs.end_kind == 'other'"
+        label: input.engagement.end_pair.detail
+    set:
+      end_kind: inputs.end_kind
+      ended_at: now
+  # A new referent for the pair, with why the previous one stopped (kept in the trail). The new referent must hold
+  # a staff role (rule below), and must differ from the current one.
+  change_referent:
+    label: command.engagement.change_referent
+    from: [active]
+    to: active
+    by: [user]
+    inputs:
+      - { name: referent_id, type: uuid, required: true, label: input.engagement.change_referent.referent_id }
+      - name: end_kind
+        type: text
+        required: true
+        options: [left, reassigned, workload, other]
+        label: input.engagement.change_referent.end_kind
+      - name: detail
+        type: text
+        max: 500
+        required_when: "inputs.end_kind == 'other'"
+        label: input.engagement.change_referent.detail
+    guards:
+      - { require: "!has(record.referent_id) || record.referent_id == null || inputs.referent_id != record.referent_id", refused: engagement.same_referent }
+    set:
+      referent_id: inputs.referent_id
+# Who may take part (planning B23, P5): the provider holds the tutor role, the referent a staff role, in this
+# tenant (memberships, read under the writer's view: staff who plan pairs see staff memberships). Checked when the
+# person is set (`on_set`: the create, `change_referent`), not on later writes: a tutor who has left keeps their
+# pair until it is ended (`end_pair`, `provider_left`), and a membership change never re-checks pairs.
+relations:
+  provider_roles: { entity: membership, on: provider_id, to: actor_id, many: true }
+  referent_roles: { entity: membership, on: referent_id, to: actor_id, many: true }
+rules:
+  - { require: "related.provider_roles.exists(m, m.role == 'tutor')", refused: engagement.provider_not_eligible, on_set: [provider_id] }
+  - { require: "record.referent_id == null || related.referent_roles.exists(m, m.role in ['referent', 'coordinator', 'manager'])", refused: engagement.referent_not_eligible, on_set: [referent_id] }
+# The service type and the mode are fixed at creation (they choose the lifecycle variant later, step 9).
+create:
+  fields: [site_id, title, service_type_id, delivery_mode, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, notes]
+update:
+  fields: [title, commitment_ends_on, notes]
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.engagement.site_label }
+    - { name: service_type_label, of: service_type_id, label: field.engagement.service_type_label }
+list:
+  search: [title]
+  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind]
+  sort: [title, starts_on, commitment_ends_on, site_label, service_type_label]
+  default_sort: title
+access:
+  entity_type: Engagement
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
+    referent: { field: referent_id, ref: User }
+    mode: { field: delivery_mode, kind: string }
+    status: { field: status, kind: string }

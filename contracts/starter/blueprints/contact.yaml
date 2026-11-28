@@ -1,0 +1,47 @@
+# kind: person
+# A person the agency keeps a record of (on main: learner). Personal fields carry value rules; a timestamp set at
+# insert is kernel-owned (`default: now`); a computed column is declared in the read model (H8), never copied.
+format: blueprint/1
+entity: contact
+table: contacts
+label: entity.contact
+generic_api: true
+display: "{last_name} {first_name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: first_name, type: text, label: field.contact.first_name, rules: { min_len: 1, max_len: 100 } }
+  - { name: last_name, type: text, label: field.contact.last_name, rules: { min_len: 1, max_len: 100 } }
+  - { name: email, type: text, nullable: true, label: field.contact.email, rules: { max_len: 200, format: email } }
+  - { name: birth_date, type: date, nullable: true, label: field.contact.birth_date }
+  - { name: status, type: text, label: field.common.status }
+  - { name: created_at, type: timestamp, default: now, label: field.contact.created_at }
+indexes:
+  - { name: contacts_tenant_name, columns: [tenant_id, last_name, first_name] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.contact.active }
+    - { id: archived, label: state.contact.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.contact.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.contact.reactivate, from: [archived], to: active, by: [user] }
+create:
+  fields: [first_name, last_name, email, birth_date]
+update:
+  fields: [first_name, last_name, email, birth_date]
+read_model:
+  computed:
+    - { name: full_name, expr: "first_name + ' ' + last_name", label: field.contact.full_name }
+list:
+  search: [first_name, last_name, email]
+  filter: [status, birth_date, created_at]
+  sort: [last_name, first_name, created_at, full_name]
+  default_sort: last_name
+access:
+  entity_type: Contact
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

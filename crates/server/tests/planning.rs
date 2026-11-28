@@ -1,0 +1,906 @@
+//! Planning pack part (docs/planning-module.md step 1) over HTTP on a real database: service types, classrooms,
+//! pairs (engagements) and availability through the generic records edge, the pair's end command, and the scope
+//! of the seven role families (manager, coordinator, remote coordinator, referent, tutor, parent, learner).
+//! Hand-listed scope probes (§6.2); every refusal is asserted after the positive case on the same data (GQ1).
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: std::collections::BTreeMap<&'static str, String>,
+    id: std::collections::BTreeMap<&'static str, Uuid>,
+}
+
+impl W {
+    fn t(&self, who: &str) -> String {
+        self.tok[who].clone()
+    }
+    /// A request; a record PATCH sent without a `version` goes with the version the caller reads first (these
+    /// tests are about scope; `records.rs` tests the version rule). A record the caller cannot read gets version 0,
+    /// which no row has: the kernel answers 404 before comparing it.
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let body = match (method, body) {
+            ("PATCH", Some(J::Object(mut o))) if !o.contains_key("version") => {
+                let (st, cur) = Box::pin(self.exact("GET", path, who, None)).await;
+                let v = if st == StatusCode::OK {
+                    cur["version"].clone()
+                } else {
+                    json!(0)
+                };
+                o.insert("version".into(), v);
+                Some(J::Object(o))
+            }
+            (_, other) => other,
+        };
+        self.exact(method, path, who, body).await
+    }
+    /// A request exactly as given.
+    async fn exact(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.t(who)));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+    async fn create(&self, who: &str, entity: &str, body: J) -> String {
+        let (st, j) = self
+            .call("POST", &format!("/v1/records/{entity}"), who, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{who} creates {entity}: {j}");
+        j["id"].as_str().unwrap().to_string()
+    }
+    /// Ids of the records `who` lists.
+    async fn ids(&self, who: &str, entity: &str) -> Vec<String> {
+        let (st, j) = self
+            .call("GET", &format!("/v1/records/{entity}?limit=200"), who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who} lists {entity}: {j}");
+        let mut v: Vec<String> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect();
+        v.sort();
+        v
+    }
+}
+
+fn sorted(v: &[&String]) -> Vec<String> {
+    let mut v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
+    v.sort();
+    v
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (site_a, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let mut id = std::collections::BTreeMap::new();
+    for k in [
+        "manager", "coord_a", "remote", "referent", "tutor", "tutor_b", "parent", "child",
+        "child_b", "other",
+    ] {
+        id.insert(k, Uuid::new_v4());
+    }
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 8] = [
+        ("manager", net, "manager", vec![]),
+        ("coord_a", site_a, "coordinator", vec![site_a]),
+        ("remote", net, "remote_coordinator", vec![]),
+        ("referent", site_a, "referent", vec![]),
+        ("tutor", site_a, "tutor", vec![]),
+        ("tutor_b", site_b, "tutor", vec![]),
+        ("parent", site_a, "parent", vec![]),
+        ("child", site_a, "learner", vec![]),
+    ];
+    for (who, unit, role, scope) in &members {
+        db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
+            .await;
+    }
+    db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{}'",
+        id["child"], tenant.0, id["parent"]
+    ))
+    .await;
+    // Another tenant's manager: everything of this tenant is "not found" for them.
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = std::collections::BTreeMap::new();
+    for (who, ..) in &members {
+        tok.insert(*who, s.auth.issue(tenant, ActorId(id[who]), 3600).unwrap());
+    }
+    tok.insert(
+        "other",
+        s.auth
+            .issue(other_tenant, ActorId(id["other"]), 3600)
+            .unwrap(),
+    );
+    Some(W {
+        s,
+        db,
+        tenant,
+        site_a,
+        site_b,
+        tok,
+        id,
+    })
+}
+
+/// Pairs, classrooms, availability and service types are scoped per role family; anything outside a caller's
+/// view is 404 on read and on every command, exactly like a record that does not exist.
+#[tokio::test]
+async fn planning_records_follow_the_role_families() {
+    let Some(w) = world().await else { return };
+    let st_in = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Homework help", "delivery_mode": "in_person" }),
+        )
+        .await;
+    let st_remote = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Remote mentoring", "delivery_mode": "remote", "needs_report": false }),
+        )
+        .await;
+    // Behaviour flags are data on the row (GD8): the declared defaults apply, a create can set them.
+    let (_, t) = w
+        .call(
+            "GET",
+            &format!("/v1/records/service_type/{st_remote}"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (t["needs_report"].clone(), t["sends_reminders"].clone()),
+        (json!(false), json!(true)),
+        "{t}"
+    );
+
+    let room_a = w
+        .create(
+            "coord_a",
+            "classroom",
+            json!({ "site_id": w.site_a, "name": "Room 1", "capacity": 6 }),
+        )
+        .await;
+    let room_b = w
+        .create(
+            "manager",
+            "classroom",
+            json!({ "site_id": w.site_b, "name": "Room 9" }),
+        )
+        .await;
+    let pair_a = w
+        .create(
+            "coord_a",
+            "engagement",
+            json!({
+                "site_id": w.site_a, "title": "Maths with Ada", "service_type_id": st_in,
+                "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "referent_id": w.id["referent"],
+                "starts_on": "2026-09-01", "commitment_ends_on": "2027-06-30"
+            }),
+        )
+        .await;
+    let pair_b = w
+        .create(
+            "remote",
+            "engagement",
+            json!({
+                "site_id": w.site_b, "title": "Remote mentoring", "service_type_id": st_remote,
+                "delivery_mode": "remote", "provider_id": w.id["tutor_b"], "beneficiary_id": w.id["child_b"],
+                "starts_on": "2026-09-01"
+            }),
+        )
+        .await;
+    let avail_a = w
+        .create(
+            "coord_a",
+            "availability",
+            json!({
+                "site_id": w.site_a, "party_id": w.id["tutor"], "weekday": "wed",
+                "start_minute": 840, "end_minute": 1080, "valid_from": "2026-09-01"
+            }),
+        )
+        .await;
+    let avail_b = w
+        .create(
+            "manager",
+            "availability",
+            json!({
+                "site_id": w.site_b, "party_id": w.id["tutor_b"], "weekday": "mon",
+                "start_minute": 600, "end_minute": 720, "valid_from": "2026-09-01"
+            }),
+        )
+        .await;
+
+    // Who sees which pair: the positive case of every role first.
+    let expect: [(&str, Vec<&String>); 8] = [
+        ("manager", vec![&pair_a, &pair_b]),
+        ("coord_a", vec![&pair_a]),
+        ("remote", vec![&pair_b]),
+        ("referent", vec![&pair_a]),
+        ("tutor", vec![&pair_a]),
+        ("tutor_b", vec![&pair_b]),
+        ("parent", vec![&pair_a]),
+        ("child", vec![&pair_a]),
+    ];
+    for (who, want) in &expect {
+        assert_eq!(
+            w.ids(who, "engagement").await,
+            sorted(want),
+            "{who} lists pairs"
+        );
+    }
+    assert_eq!(w.ids("coord_a", "classroom").await, sorted(&[&room_a]));
+    assert_eq!(
+        w.ids("manager", "classroom").await,
+        sorted(&[&room_a, &room_b])
+    );
+    assert_eq!(w.ids("tutor", "availability").await, sorted(&[&avail_a]));
+    assert_eq!(w.ids("coord_a", "availability").await, sorted(&[&avail_a]));
+    assert_eq!(
+        w.ids("remote", "availability").await,
+        sorted(&[&avail_a, &avail_b])
+    );
+    // Service types are reference data every member reads.
+    for who in ["tutor", "parent", "child", "referent"] {
+        assert_eq!(
+            w.ids(who, "service_type").await,
+            sorted(&[&st_in, &st_remote]),
+            "{who}"
+        );
+    }
+
+    // Outside the view: 404 on get and on every command, for each role family (pair_b is remote, at site B).
+    let foreign: [(&str, &str, &String); 9] = [
+        ("coord_a", "engagement", &pair_b),
+        ("remote", "engagement", &pair_a),
+        ("referent", "engagement", &pair_b),
+        ("tutor", "engagement", &pair_b),
+        ("parent", "engagement", &pair_b),
+        ("child", "engagement", &pair_b),
+        ("coord_a", "classroom", &room_b),
+        ("coord_a", "availability", &avail_b),
+        ("tutor", "availability", &avail_b),
+    ];
+    for (who, entity, rec) in &foreign {
+        let (st, j) = w
+            .call("GET", &format!("/v1/records/{entity}/{rec}"), who, None)
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "{who} reads a foreign {entity}: {j}"
+        );
+    }
+    for (who, path, body) in [
+        (
+            "coord_a",
+            format!("/v1/records/engagement/{pair_b}/pause"),
+            json!({}),
+        ),
+        (
+            "coord_a",
+            format!("/v1/records/engagement/{pair_b}/end_pair"),
+            json!({ "inputs": { "end_kind": "completed" } }),
+        ),
+        (
+            "remote",
+            format!("/v1/records/engagement/{pair_a}/pause"),
+            json!({}),
+        ),
+        (
+            "coord_a",
+            format!("/v1/records/engagement/{pair_b}/change_referent"),
+            json!({ "inputs": { "referent_id": w.id["coord_a"], "end_kind": "reassigned" } }),
+        ),
+        (
+            "coord_a",
+            format!("/v1/records/classroom/{room_b}/archive"),
+            json!({}),
+        ),
+        (
+            "tutor",
+            format!("/v1/records/availability/{avail_b}/archive"),
+            json!({}),
+        ),
+    ] {
+        let (st, j) = w.call("POST", &path, who, Some(body)).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} POST {path}: {j}");
+    }
+    for (who, path, body) in [
+        (
+            "coord_a",
+            format!("/v1/records/engagement/{pair_b}"),
+            json!({ "notes": "x" }),
+        ),
+        (
+            "coord_a",
+            format!("/v1/records/classroom/{room_b}"),
+            json!({ "name": "x" }),
+        ),
+    ] {
+        let (st, j) = w.call("PATCH", &path, who, Some(body)).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} PATCH {path}: {j}");
+    }
+    // Another tenant sees nothing, even by id.
+    assert!(w.ids("other", "engagement").await.is_empty());
+    let (st, _) = w
+        .call(
+            "GET",
+            &format!("/v1/records/engagement/{pair_a}"),
+            "other",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Visible but not permitted: readers do not write. The same caller's permitted write passes first.
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/availability/{avail_a}"),
+            "coord_a",
+            Some(json!({ "note": "after school" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (who, path, body) in [
+        (
+            "tutor",
+            format!("/v1/records/engagement/{pair_a}"),
+            json!({ "notes": "x" }),
+        ),
+        (
+            "parent",
+            format!("/v1/records/engagement/{pair_a}"),
+            json!({ "notes": "x" }),
+        ),
+        (
+            "referent",
+            format!("/v1/records/engagement/{pair_a}"),
+            json!({ "notes": "x" }),
+        ),
+        (
+            "tutor",
+            format!("/v1/records/service_type/{st_in}"),
+            json!({ "name": "Renamed" }),
+        ),
+    ] {
+        let (st, j) = w.call("PATCH", &path, who, Some(body)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{who} PATCH {path}: {j}");
+    }
+    // Deny by default on create (the creates above on the same data passed): the policy's 403, checked before
+    // any reference.
+    for (who, entity, body, want) in [
+        (
+            "tutor",
+            "engagement",
+            json!({ "site_id": w.site_a, "title": "Self-made", "service_type_id": st_in, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "starts_on": "2026-09-01" }),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "parent",
+            "engagement",
+            json!({ "site_id": w.site_a, "title": "Self-made", "service_type_id": st_in, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "starts_on": "2026-09-01" }),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "coord_a",
+            "service_type",
+            json!({ "name": "Coordinator type" }),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "tutor",
+            "classroom",
+            json!({ "site_id": w.site_a, "name": "Room 2" }),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "tutor",
+            "availability",
+            json!({ "site_id": w.site_a, "party_id": w.id["tutor_b"], "start_minute": 600, "end_minute": 700, "valid_from": "2026-09-01" }),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "remote",
+            "engagement",
+            json!({ "site_id": w.site_a, "title": "In person", "service_type_id": st_in, "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "starts_on": "2026-09-01" }),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let (st, j) = w
+            .call("POST", &format!("/v1/records/{entity}"), who, Some(body))
+            .await;
+        assert_eq!(st, want, "{who} creates {entity}: {j}");
+    }
+    // A reference to a service type that does not exist is "not found", like any record outside the view.
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "coord_a",
+            Some(json!({ "site_id": w.site_a, "title": "Ghost type", "service_type_id": Uuid::new_v4(), "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "starts_on": "2026-09-01" })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::NOT_FOUND, json!("field.ref_not_found")),
+        "{j}"
+    );
+}
+
+/// Ending a pair records how it ended; "other" needs a detail; an ended pair is read-only.
+#[tokio::test]
+async fn ending_a_pair_records_how_it_ended() {
+    let Some(w) = world().await else { return };
+    let st = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Homework help" }),
+        )
+        .await;
+    let pair = w
+        .create(
+            "coord_a",
+            "engagement",
+            json!({
+                "site_id": w.site_a, "title": "Maths", "service_type_id": st,
+                "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "starts_on": "2026-09-01"
+            }),
+        )
+        .await;
+    let end = format!("/v1/records/engagement/{pair}/end_pair");
+    let (s, j) = w.call("POST", &end, "coord_a", Some(json!({}))).await;
+    assert_eq!(
+        (s, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("command.input_required")
+        ),
+        "{j}"
+    );
+    let (s, j) = w
+        .call(
+            "POST",
+            &end,
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "other" } })),
+        )
+        .await;
+    assert_eq!(
+        (s, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("command.input_required")
+        ),
+        "{j}"
+    );
+    let (s, j) = w
+        .call(
+            "POST",
+            &end,
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "fired" } })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+    // Pause and resume, then end with a kind from the list.
+    for c in ["pause", "resume"] {
+        let (s, j) = w
+            .call(
+                "POST",
+                &format!("/v1/records/engagement/{pair}/{c}"),
+                "coord_a",
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{c}: {j}");
+    }
+    let (s, j) = w
+        .call(
+            "POST",
+            &end,
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "provider_left" } })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    let (_, r) = w
+        .call(
+            "GET",
+            &format!("/v1/records/engagement/{pair}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (r["status"].clone(), r["end_kind"].clone()),
+        (json!("ended"), json!("provider_left")),
+        "{r}"
+    );
+    assert!(r["ended_at"].is_string(), "{r}");
+    // The end kind is written by the command only, and an ended pair is read-only.
+    let (s, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/engagement/{pair}"),
+            "coord_a",
+            Some(json!({ "notes": "late note" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{j}");
+    let (s, j) = w
+        .call(
+            "POST",
+            &end,
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "completed" } })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{j}");
+}
+
+/// Remote coordinators act on remote sessions only (probe P3), learners see only their own sessions. The
+/// sessions are written as the database owner: the planning fields are not on the session routes yet.
+#[tokio::test]
+async fn remote_coordinators_and_learners_see_their_sessions_only() {
+    let Some(w) = world().await else { return };
+    let (remote_occ, local_occ) = (Uuid::new_v4(), Uuid::new_v4());
+    let starts = "now() + interval '2 days'";
+    for (id, site, mode, beneficiary) in [
+        (remote_occ, w.site_b, "remote", w.id["child_b"]),
+        (local_occ, w.site_a, "in_person", w.id["child"]),
+    ] {
+        w.db.exec(&format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, \
+             ends_at, delivery_mode) VALUES ('{}', '{id}', '{site}', '{}', '{beneficiary}', 'planned', 'Session', \
+             {starts}, {starts} + interval '1 hour', '{mode}')",
+            w.tenant.0, w.id["tutor"]
+        ))
+        .await;
+    }
+    let get = |id: Uuid| format!("/v1/occurrences/{id}");
+    let cancel = |id: Uuid| format!("/v1/commands/occurrences/{id}/cancel");
+    let reason = json!({ "inputs": { "reason": "site_closed" } });
+    // Positive first: each sees its own session.
+    let (s, j) = w.call("GET", &get(remote_occ), "remote", None).await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    let (s, j) = w.call("GET", &get(local_occ), "child", None).await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    // Then the other one is not found, for reading and for cancelling.
+    let (s, j) = w.call("GET", &get(local_occ), "remote", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{j}");
+    let (s, j) = w
+        .call("POST", &cancel(local_occ), "remote", Some(reason.clone()))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{j}");
+    let (s, j) = w.call("GET", &get(remote_occ), "child", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{j}");
+    // A learner reads but never cancels their own session; the remote coordinator cancels a remote one.
+    let (s, j) = w
+        .call("POST", &cancel(local_occ), "child", Some(reason.clone()))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{j}");
+    let (s, j) = w
+        .call("POST", &cancel(remote_occ), "remote", Some(reason))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+}
+
+/// Planning step 10 (B23, P5): who may take part in a pair. The provider must hold the tutor role and the referent
+/// a staff role (record rules over memberships, for every writer and every role that plans pairs); the referent
+/// changes through `change_referent` only, with why the previous one stops, never to the same person.
+#[tokio::test]
+async fn pair_participants_are_eligible_and_the_referent_changes_by_command() {
+    let Some(w) = world().await else { return };
+    let st = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Homework help" }),
+        )
+        .await;
+    let pair = |provider: Uuid, referent: Option<Uuid>| {
+        json!({
+            "site_id": w.site_a, "title": "Maths", "service_type_id": st, "provider_id": provider,
+            "beneficiary_id": w.id["child"], "referent_id": referent, "starts_on": "2026-09-01"
+        })
+    };
+    // Each role that plans pairs creates one with eligible people (the rule reads staff memberships for them).
+    for who in ["manager", "coord_a"] {
+        w.create(
+            who,
+            "engagement",
+            pair(w.id["tutor"], Some(w.id["referent"])),
+        )
+        .await;
+    }
+    let remote = json!({
+        "site_id": w.site_b, "title": "Remote", "service_type_id": st, "delivery_mode": "remote",
+        "provider_id": w.id["tutor_b"], "beneficiary_id": w.id["child_b"], "referent_id": w.id["coord_a"],
+        "starts_on": "2026-09-01"
+    });
+    w.create("remote", "engagement", remote.clone()).await;
+    // A parent or a stranger as the provider, a tutor or a parent as the referent: refused for every planner. A
+    // membership the planner may not see (a family's, for the manager) refuses with 403, never a code decided by
+    // a hidden row; the coordinator sees the site's memberships and gets the rule's code.
+    let (p422, f403) = (
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "engagement.provider_not_eligible",
+        ),
+        (StatusCode::FORBIDDEN, "access.forbidden"),
+    );
+    let r422 = (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "engagement.referent_not_eligible",
+    );
+    for (who, body, want) in [
+        ("manager", pair(w.id["parent"], None), f403),
+        ("coord_a", pair(w.id["parent"], None), p422),
+        ("manager", pair(Uuid::new_v4(), None), p422),
+        ("coord_a", pair(Uuid::new_v4(), None), p422),
+        ("manager", pair(w.id["tutor"], Some(w.id["tutor_b"])), r422),
+        ("coord_a", pair(w.id["tutor"], Some(w.id["tutor"])), r422),
+        ("manager", pair(w.id["tutor"], Some(w.id["parent"])), f403),
+        ("coord_a", pair(w.id["tutor"], Some(w.id["parent"])), r422),
+    ] {
+        let (s, j) = w
+            .call("POST", "/v1/records/engagement", who, Some(body.clone()))
+            .await;
+        assert_eq!(
+            (s, j["code"].as_str()),
+            (want.0, Some(want.1)),
+            "{who} {body}: {j}"
+        );
+    }
+    let mut bad = remote.clone();
+    bad["provider_id"] = json!(Uuid::new_v4());
+    let (s, j) = w
+        .call("POST", "/v1/records/engagement", "remote", Some(bad))
+        .await;
+    assert_eq!(
+        (s, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("engagement.provider_not_eligible")
+        ),
+        "{j}"
+    );
+
+    // The referent changes by command only, with a reason; to a staff member who is not the current referent.
+    let id = w
+        .create(
+            "coord_a",
+            "engagement",
+            pair(w.id["tutor"], Some(w.id["referent"])),
+        )
+        .await;
+    let path = format!("/v1/records/engagement/{id}");
+    let (s, j) = w
+        .call(
+            "PATCH",
+            &path,
+            "coord_a",
+            Some(json!({ "referent_id": w.id["coord_a"] })),
+        )
+        .await;
+    assert_eq!(
+        (s, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.not_updatable")
+        ),
+        "{j}"
+    );
+    let change = format!("{path}/change_referent");
+    let body = |to: Uuid, kind: &str| json!({ "inputs": { "referent_id": to, "end_kind": kind } });
+    for (b, st, code) in [
+        (
+            json!({ "inputs": { "referent_id": w.id["coord_a"] } }),
+            422,
+            "command.input_required",
+        ),
+        (
+            body(w.id["coord_a"], "other"),
+            422,
+            "command.input_required",
+        ),
+        (
+            body(w.id["referent"], "reassigned"),
+            409,
+            "engagement.same_referent",
+        ),
+        (
+            body(w.id["tutor"], "reassigned"),
+            422,
+            "engagement.referent_not_eligible",
+        ),
+    ] {
+        let (s, j) = w.call("POST", &change, "coord_a", Some(b.clone())).await;
+        assert_eq!(
+            (s.as_u16(), j["code"].as_str()),
+            (st, Some(code)),
+            "{b}: {j}"
+        );
+    }
+    let (s, j) = w
+        .call(
+            "POST",
+            &change,
+            "coord_a",
+            Some(body(w.id["coord_a"], "workload")),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{j}");
+    let (_, now) = w.call("GET", &path, "coord_a", None).await;
+    assert_eq!(
+        (now["referent_id"].clone(), now["status"].clone()),
+        (json!(w.id["coord_a"]), json!("active"))
+    );
+    let trail: Vec<String> =
+        w.db.trail(w.tenant, uuid_of(&id))
+            .await
+            .into_iter()
+            .map(|t| t.0)
+            .collect();
+    assert!(trail.contains(&"change_referent".to_string()), "{trail:?}");
+}
+
+fn uuid_of(s: &str) -> Uuid {
+    Uuid::parse_str(s).unwrap()
+}
+
+/// Review F1: eligibility is checked when the person is set, not on every later write. Once the pair's tutor
+/// has lost the tutor role (their membership changes: allowed, no pair is re-checked), the pair is still paused,
+/// edited and ended with `provider_left`; a new pair with that person is refused.
+#[tokio::test]
+async fn a_pair_outlives_its_tutors_role() {
+    let Some(w) = world().await else { return };
+    let st = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Homework help" }),
+        )
+        .await;
+    let body = json!({
+        "site_id": w.site_a, "title": "Maths", "service_type_id": st, "provider_id": w.id["tutor"],
+        "beneficiary_id": w.id["child"], "referent_id": w.id["referent"], "starts_on": "2026-09-01"
+    });
+    let pair = w.create("coord_a", "engagement", body.clone()).await;
+    // The tutor's and the referent's memberships change role, through the kernel as the coordinator.
+    let coord = kernel_api::RequestCtx::user(w.tenant, kernel_api::ActorId(w.id["coord_a"]));
+    for who in ["tutor", "referent"] {
+        let q = kernel_api::ListQuery::default().filter(
+            "actor_id",
+            kernel_api::Op::Eq,
+            kernel_api::Value::Uuid(w.id[who]),
+        );
+        let rows = kernel_api::Records::list(&*w.s.kernel, &coord, "memberships", q)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "{who}: {rows:?}");
+        let id = match rows[0].get("id") {
+            Some(kernel_api::Value::Uuid(u)) => *u,
+            other => panic!("{other:?}"),
+        };
+        let patch = kernel_api::Record::from([
+            (
+                "role".to_string(),
+                kernel_api::Value::Text("learner".into()),
+            ),
+            ("version".to_string(), rows[0]["version"].clone()),
+        ]);
+        kernel_api::Records::update(
+            &*w.s.kernel,
+            &coord,
+            "memberships",
+            kernel_api::RecordId(id),
+            patch,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{who}'s membership changes role: {e:?}"));
+    }
+    let path = format!("/v1/records/engagement/{pair}");
+    let (s, j) = w
+        .call(
+            "PATCH",
+            &path,
+            "coord_a",
+            Some(json!({ "notes": "the tutor has left" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "notes after the tutor left: {j}");
+    for (cmd, b) in [
+        ("pause", json!({})),
+        ("resume", json!({})),
+        (
+            "end_pair",
+            json!({ "inputs": { "end_kind": "provider_left" } }),
+        ),
+    ] {
+        let (s, j) = w
+            .call("POST", &format!("{path}/{cmd}"), "coord_a", Some(b))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{cmd} after the tutor left: {j}");
+    }
+    // A new pair names a person who no longer holds the role: refused when the person is set.
+    let (s, j) = w
+        .call("POST", "/v1/records/engagement", "coord_a", Some(body))
+        .await;
+    assert_eq!(
+        (s, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("engagement.provider_not_eligible")
+        ),
+        "{j}"
+    );
+}

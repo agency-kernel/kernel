@@ -1,0 +1,10 @@
+# Generated at run time: keys, rendered PowerSync config, publication, local SQLite files.
+.local/
+node_modules/
+app/node_modules/
+app/.expo/
+app/ios/
+app/android/
+*.db
+*.db-wal
+*.db-shm

@@ -1,0 +1,76 @@
+# Matchers (ADR 022, docs/planning-module.md step 12), run by the matching module (crate `mod-matching`), which
+# names nothing of this pack: entities, fields, states and commands are all here. Constraints are a closed CEL
+# subset compiled to the kernel's typed list filter, so candidates are selected in SQL inside the caller's view
+# (never filtered in memory). Scoring weights are registry keys (`matching.weight.*`, set per pack or tenant); limits are registry keys (`matching.*`). Scoring
+# rules read `request`, `window` (the availability row) and `ledger` (the capacity row); the outcome reads `offer`
+# (the accepted proposal).
+format: matching/1
+matchers:
+  - id: pairing
+    label: matcher.pairing
+    module: matching
+    request:
+      - { name: site_id, type: uuid, required: true, label: field.common.site }
+      - { name: title, type: text, required: true, min: 2, max: 120, label: field.common.title }
+      - { name: service_type_id, type: uuid, required: true, label: field.engagement.service_type }
+      - { name: delivery_mode, type: text, required: true, options: [in_person, remote], label: matcher.pairing.request.delivery_mode }
+      - { name: beneficiary_id, type: uuid, required: true, label: field.occurrence.beneficiary }
+      - { name: weekday, type: text, required: true, options: [mon, tue, wed, thu, fri, sat, sun], label: matcher.pairing.request.weekday }
+      - { name: start_minute, type: int, required: true, min: 0, max: 1440, label: field.availability.start_minute }
+      - { name: end_minute, type: int, required: true, min: 0, max: 1440, label: field.availability.end_minute }
+      - { name: starts_on, type: date, required: true, label: field.engagement.starts_on }
+    # A provider's weekly window must cover the whole slot on the start date.
+    windows:
+      entity: availability
+      party: party_id
+      constraints:
+        - { name: available, when: "candidate.kind == 'available' && candidate.status == 'active'" }
+        - { name: same_weekday, when: "candidate.weekday == request.weekday" }
+        - { name: covers_slot, when: "candidate.start_minute <= request.start_minute && candidate.end_minute >= request.end_minute" }
+        - { name: valid_on_start, when: "candidate.valid_from <= request.starts_on && (candidate.valid_until == null || candidate.valid_until >= request.starts_on)" }
+    capacity:
+      entity: capacity
+      party: party_id
+      remaining: remaining
+      take: reserve_places
+      count: count
+      reference: proposal_id
+      constraints:
+        - { name: open_ledger, when: "candidate.status == 'active'" }
+    scoring:
+      - { name: same_site, weight_key: matching.weight.same_site, when: "window.site_id == request.site_id" }
+      - { name: room_to_spare, weight_key: matching.weight.room_to_spare, when: "ledger.remaining >= 2" }
+      - { name: snug_window, weight_key: matching.weight.snug_window, when: "window.end_minute - window.start_minute <= request.end_minute - request.start_minute + 60" }
+    proposal:
+      entity: proposal
+      party: provider_id
+      accept: agree
+      link: engagement_id
+      fields:
+        site_id: request.site_id
+        title: request.title
+        service_type_id: request.service_type_id
+        delivery_mode: request.delivery_mode
+        provider_id: party
+        beneficiary_id: request.beneficiary_id
+        weekday: request.weekday
+        start_minute: request.start_minute
+        end_minute: request.end_minute
+        starts_on: request.starts_on
+        score: score
+        reasons: reasons
+        expires_at: expires_at
+    outcome:
+      entity: engagement
+      fields:
+        site_id: offer.site_id
+        title: offer.title
+        service_type_id: offer.service_type_id
+        delivery_mode: offer.delivery_mode
+        provider_id: offer.provider_id
+        beneficiary_id: offer.beneficiary_id
+        starts_on: offer.starts_on
+    # One provider for several beneficiaries on one slot, for service types that allow groups (flag, GD8).
+    group:
+      member: beneficiary_id
+      allowed: { entity: service_type, id: service_type_id, require: "record.allows_group", refused: matching.group_not_allowed }

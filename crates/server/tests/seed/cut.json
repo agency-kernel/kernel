@@ -1,0 +1,84 @@
+{
+  "tenants": [
+    {
+      "key": "agency-in-person",
+      "org": [["net", null, "Network"], ["north", "net", "North site"], ["south", "net", "South site"]],
+      "members": [
+        { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
+        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "coord_north", "role": "coordinator", "unit": "north", "scope": ["north"] },
+        { "key": "coord_south", "role": "coordinator", "unit": "south", "scope": ["south"] },
+        { "key": "tutor_a", "role": "tutor", "unit": "north" },
+        { "key": "tutor_b", "role": "tutor", "unit": "north" },
+        { "key": "child_1", "role": "learner", "unit": "north" },
+        { "key": "child_2", "role": "learner", "unit": "north" },
+        { "key": "child_3", "role": "learner", "unit": "south" },
+        { "key": "parent_1", "role": "parent", "unit": "north", "children": ["child_1", "child_2"], "sms": "+15550101" },
+        { "key": "parent_2", "role": "parent", "unit": "south", "children": ["child_3"], "sms": "+15550102" }
+      ],
+      "records": {
+        "classroom": [
+          { "key": "room_north", "site_id": "@north", "name": "Room 1", "capacity": 6 },
+          { "key": "room_south", "site_id": "@south", "name": "Room 9", "capacity": 4 }
+        ],
+        "occurrence": [
+          { "key": "room_session", "site_id": "@north", "provider_id": "@tutor_b", "beneficiary_id": "@child_1",
+            "classroom_id": "@room_north", "title": "Reading", "starts_at": "2026-12-11T14:00:00Z",
+            "ends_at": "2026-12-11T15:00:00Z" }
+        ]
+      },
+      "steps": [
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-12-01T08:00:00Z" } },
+        { "key": "year", "as": "admin", "path": "/v1/periods",
+          "body": { "org_unit_id": "@net", "kind": "school_year", "name": "2026-2027", "starts_on": "2026-09-01",
+                    "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] } },
+        { "key": "series_a", "as": "coord_north", "path": "/v1/series",
+          "body": { "site_id": "@north", "provider_id": "@tutor_a", "beneficiary_id": "@child_1", "period_id": "@year",
+                    "title": "Maths", "starts_at": "2026-12-08T15:00:00Z", "time_zone": "Europe/Paris",
+                    "rrule": "FREQ=WEEKLY", "until_on": "2027-01-12", "duration_minutes": 60 } },
+        { "key": "oneoff_b", "as": "coord_north", "path": "/v1/occurrences",
+          "body": { "site_id": "@north", "provider_id": "@tutor_b", "beneficiary_id": "@child_2", "title": "English",
+                    "starts_at": "2026-12-09T14:00:00Z", "ends_at": "2026-12-09T15:00:00Z" } },
+        { "key": "south_a", "as": "coord_south", "path": "/v1/occurrences",
+          "body": { "site_id": "@south", "provider_id": "@tutor_a", "beneficiary_id": "@child_3", "title": "Physics",
+                    "starts_at": "2026-12-10T15:00:00Z", "ends_at": "2026-12-10T16:00:00Z" } },
+        { "as": "tutor_a", "path": "/v1/commands/occurrences/@series_a.1/move", "idempotency_key": "seed-move-1",
+          "body": { "inputs": { "starts_at": "2026-12-16T16:00:00Z", "ends_at": "2026-12-16T17:00:00Z",
+                                "reason": "schedule_change" } } },
+        { "as": "coord_north", "path": "/v1/commands/occurrences/@series_a.2/cancel",
+          "body": { "inputs": { "reason": "other", "detail": "Building works" } } },
+        { "as": "admin", "method": "POST", "path": "/test/timers/run" }
+      ]
+    },
+    {
+      "key": "agency-remote",
+      "org": [["net", null, "Network"], ["online", "net", "Online site"]],
+      "members": [
+        { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
+        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "remote", "role": "remote_coordinator", "unit": "net" },
+        { "key": "referent", "role": "referent", "unit": "online" },
+        { "key": "tutor_r", "role": "tutor", "unit": "online" },
+        { "key": "child_r", "role": "learner", "unit": "online" },
+        { "key": "parent_r", "role": "parent", "unit": "online", "children": ["child_r"], "sms": "+15550103" }
+      ],
+      "steps": [
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-12-01T08:00:00Z" } },
+        { "key": "remote_type", "as": "manager", "path": "/v1/records/service_type",
+          "body": { "name": "Remote mentoring", "delivery_mode": "remote", "needs_report": false } },
+        { "key": "pair", "as": "remote", "path": "/v1/records/engagement",
+          "body": { "site_id": "@online", "title": "Remote mentoring", "service_type_id": "@remote_type",
+                    "delivery_mode": "remote", "provider_id": "@tutor_r", "beneficiary_id": "@child_r",
+                    "referent_id": "@referent", "starts_on": "2026-09-01", "commitment_ends_on": "2027-06-30" } },
+        { "key": "year", "as": "admin", "path": "/v1/periods",
+          "body": { "org_unit_id": "@net", "kind": "school_year", "name": "2026-2027", "starts_on": "2026-09-01",
+                    "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] } },
+        { "key": "series_r", "as": "admin", "path": "/v1/series",
+          "body": { "site_id": "@online", "provider_id": "@tutor_r", "beneficiary_id": "@child_r", "period_id": "@year",
+                    "title": "Mentoring", "starts_at": "2026-12-07T17:00:00Z", "time_zone": "Europe/Paris",
+                    "rrule": "FREQ=WEEKLY;COUNT=4", "duration_minutes": 60 } },
+        { "as": "admin", "method": "POST", "path": "/test/timers/run" }
+      ]
+    }
+  ]
+}

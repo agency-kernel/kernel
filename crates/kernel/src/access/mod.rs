@@ -1,0 +1,275 @@
+//! Cedar access (ADR 004). One policy set drives list filters and record checks: typed partial evaluation with the
+//! resource unknown gives residual policies; permits are OR-ed, forbids subtracted, and the result is rendered to an
+//! SQL condition the query builder appends after the tenant predicate. RLS still applies underneath.
+//!
+//! One renderer, public: `Residual::to_sql` writes a residual into a query the kernel does not build (through an
+//! `SqlTarget` that maps attributes to that query's columns), `Residual::to_text` shows it as readable text. The
+//! kernel's own builders use the same renderer, so there is no second translator to drift (guard GR5).
+mod render;
+mod text;
+mod translate;
+
+use std::collections::BTreeSet;
+use std::str::FromStr;
+
+use cedar_policy::{
+    Context, Decision, EntityId, EntityTypeName, EntityUid, PartialEntities, PartialEntityUid,
+    PartialRequest, PolicySet, RestrictedExpression, Schema, ValidationMode, Validator,
+};
+use kernel_api::{ActorId, TenantId};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+pub(crate) use render::render;
+pub use render::{ResidualSql, SqlColumn, SqlParam, SqlTarget};
+pub(crate) use translate::Term;
+pub use translate::{CmpOp, Cond, Operand, Residual};
+use translate::{and, not, or, policy};
+#[cfg(test)]
+pub(crate) use translate::{policy as translate_policy, tr as translate_expr};
+
+use crate::KernelError;
+use crate::catalog::{AccessMap, Catalog};
+
+/// The actions the kernel asks about. Code owns this vocabulary; agencies only compose roles from it.
+pub const ACTIONS: [&str; 3] = ["view", "edit", "create"];
+
+/// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrincipalInfo {
+    pub roles: Vec<String>,
+    pub scope: Vec<Uuid>,
+    pub children: Vec<Uuid>,
+}
+
+#[derive(Clone)]
+pub struct AccessEngine {
+    pub(crate) schema: Schema,
+    pub(crate) policies: PolicySet,
+}
+
+pub(crate) fn uid(ty: &str, id: &str) -> Result<EntityUid, KernelError> {
+    let t = EntityTypeName::from_str(ty)
+        .map_err(|e| KernelError::Config(format!("entity type {ty}: {e}")))?;
+    Ok(EntityUid::from_type_name_and_id(t, EntityId::new(id)))
+}
+
+fn ent(ty: &str, id: &str) -> Value {
+    json!({"__entity": {"type": ty, "id": id}})
+}
+
+/// Entities TPE needs about the principal: the user with its roles, scope and children, and what they reference.
+pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &PrincipalInfo) -> Value {
+    let mut v = vec![
+        json!({"uid": {"type": "Tenant", "id": tenant.to_string()}, "attrs": {}, "parents": []}),
+    ];
+    for r in &p.roles {
+        v.push(json!({"uid": {"type": "Role", "id": r}, "attrs": {}, "parents": []}));
+    }
+    for s in &p.scope {
+        v.push(
+            json!({"uid": {"type": "OrgUnit", "id": s.to_string()}, "attrs": {}, "parents": []}),
+        );
+    }
+    v.push(json!({
+        "uid": {"type": "User", "id": actor.0.to_string()},
+        "attrs": {
+            "tenant": ent("Tenant", &tenant.to_string()),
+            "scope": p.scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>(),
+            "children": p.children.iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
+        },
+        "parents": p.roles.iter().map(|r| json!({"type": "Role", "id": r})).collect::<Vec<_>>(),
+    }));
+    Value::Array(v)
+}
+
+impl AccessEngine {
+    /// Parses and strictly validates the policy set against the schema.
+    pub fn new(schema_src: &str, policies_src: &str) -> Result<Self, KernelError> {
+        let (schema, _) = Schema::from_cedarschema_str(schema_src)
+            .map_err(|e| KernelError::Config(format!("cedar schema: {e}")))?;
+        let policies = PolicySet::from_str(policies_src)
+            .map_err(|e| KernelError::Config(format!("cedar policies: {e}")))?;
+        let res = Validator::new(schema.clone()).validate(&policies, ValidationMode::Strict);
+        if !res.validation_passed() {
+            let errs: Vec<String> = res.validation_errors().map(|e| e.to_string()).collect();
+            return Err(KernelError::Config(format!(
+                "cedar validation: {}",
+                errs.join("; ")
+            )));
+        }
+        Ok(Self { schema, policies })
+    }
+
+    /// Parses without validation. Tests only: shows that SQL and Cedar agree even on policies strict validation
+    /// would refuse (an optional attribute read without `has`), so the rendering is right on its own.
+    #[cfg(test)]
+    pub(crate) fn unvalidated(schema_src: &str, policies_src: &str) -> Result<Self, KernelError> {
+        let (schema, _) = Schema::from_cedarschema_str(schema_src)
+            .map_err(|e| KernelError::Config(format!("cedar schema: {e}")))?;
+        let policies = PolicySet::from_str(policies_src)
+            .map_err(|e| KernelError::Config(format!("cedar policies: {e}")))?;
+        Ok(Self { schema, policies })
+    }
+
+    /// Residual of the whole policy set with the principal and action left out (every policy treated as a
+    /// residual). Tests only: for policies whose heads are unconstrained and whose bodies only name the resource
+    /// and literals, this is exactly what the SQL must match, without going through TPE (which needs validated
+    /// policies).
+    #[cfg(test)]
+    pub(crate) fn residual_without_tpe(&self, map: &AccessMap) -> Result<Residual, KernelError> {
+        let cedar = |e: &dyn std::fmt::Display| KernelError::AccessShape(format!("cedar: {e}"));
+        let (mut permits, mut forbids) = (Term::Bool(false), Term::Bool(false));
+        let mut shapes = BTreeSet::new();
+        for pol in self.policies.policies() {
+            let js = pol.to_json().map_err(|e| cedar(&e))?;
+            let c = policy(&js, map, &mut shapes)?;
+            match js["effect"].as_str() {
+                Some("forbid") => forbids = or(forbids, c)?,
+                _ => permits = or(permits, c)?,
+            }
+        }
+        Ok(match and(permits, not(forbids)?)? {
+            Term::Bool(true) => Residual::Always,
+            Term::Bool(false) => Residual::Never,
+            Term::Cond(c) => Residual::Conditional(c),
+            other => {
+                return Err(KernelError::AccessShape(format!(
+                    "not a condition: {other:?}"
+                )));
+            }
+        })
+    }
+
+    /// The tutoring pack's generated schema and default policies.
+    pub fn builtin() -> Result<Self, KernelError> {
+        Self::from_manifest(manifest::tutoring())
+    }
+
+    /// Schema generated from the pack's blueprints, with the pack's default policies.
+    pub fn from_manifest(m: &manifest::Manifest) -> Result<Self, KernelError> {
+        let cat = Catalog::from_manifest(m);
+        Self::new(&crate::schema::cedar_schema(&cat), &m.policies)
+    }
+
+    /// Same schema, another policy set (a tenant's published one). Validated strictly like the default.
+    pub fn with_policies(&self, policies_src: &str) -> Result<Self, KernelError> {
+        let policies = PolicySet::from_str(policies_src)
+            .map_err(|e| KernelError::Config(format!("cedar policies: {e}")))?;
+        let res = Validator::new(self.schema.clone()).validate(&policies, ValidationMode::Strict);
+        if !res.validation_passed() {
+            let errs: Vec<String> = res.validation_errors().map(|e| e.to_string()).collect();
+            return Err(KernelError::Config(format!(
+                "cedar validation: {}",
+                errs.join("; ")
+            )));
+        }
+        Ok(Self {
+            schema: self.schema.clone(),
+            policies,
+        })
+    }
+
+    /// Residual condition for `principal` doing `action` on any resource of `map`'s entity type at time `now`.
+    pub fn residual(
+        &self,
+        map: &AccessMap,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> Result<Residual, KernelError> {
+        self.residual_with_shapes(map, tenant, actor, p, action, now)
+            .map(|(r, _)| r)
+    }
+
+    pub(crate) fn residual_with_shapes(
+        &self,
+        map: &AccessMap,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> Result<(Residual, BTreeSet<String>), KernelError> {
+        if !ACTIONS.contains(&action) {
+            return Err(KernelError::AccessShape(format!("unknown action {action}")));
+        }
+        let cedar = |e: &dyn std::fmt::Display| KernelError::AccessShape(format!("cedar: {e}"));
+        let ctx = Context::from_pairs([("now".to_string(), RestrictedExpression::new_long(now))])
+            .map_err(|e| cedar(&e))?;
+        let rtype = EntityTypeName::from_str(map.entity_type).map_err(|e| cedar(&e))?;
+        let req = PartialRequest::new(
+            PartialEntityUid::from_concrete(uid("User", &actor.0.to_string())?),
+            uid("Action", action)?,
+            PartialEntityUid::new(rtype, None),
+            Some(ctx),
+            &self.schema,
+        )
+        .map_err(|e| cedar(&e))?;
+        let pents =
+            PartialEntities::from_json_value(principal_entities(tenant, actor, p), &self.schema)
+                .map_err(|e| cedar(&e))?;
+        let resp = self
+            .policies
+            .tpe(&req, &pents, &self.schema)
+            .map_err(|e| cedar(&e))?;
+        let mut shapes = BTreeSet::new();
+        if let Some(d) = resp.decision() {
+            return Ok((
+                if d == Decision::Allow {
+                    Residual::Always
+                } else {
+                    Residual::Never
+                },
+                shapes,
+            ));
+        }
+        let mut permits = Term::Bool(resp.true_permits().next().is_some());
+        let mut forbids = Term::Bool(resp.true_forbids().next().is_some());
+        for pol in resp.residual_policies() {
+            let js = pol.to_json().map_err(|e| cedar(&e))?;
+            let c = policy(&js, map, &mut shapes)?;
+            match js["effect"].as_str() {
+                Some("forbid") => forbids = or(forbids, c)?,
+                Some("permit") => permits = or(permits, c)?,
+                other => return Err(KernelError::AccessShape(format!("effect {other:?}"))),
+            }
+        }
+        let r = match and(permits, not(forbids)?)? {
+            Term::Bool(true) => Residual::Always,
+            Term::Bool(false) => Residual::Never,
+            Term::Cond(c) => Residual::Conditional(c),
+            other => {
+                return Err(KernelError::AccessShape(format!(
+                    "not a condition: {other:?}"
+                )));
+            }
+        };
+        Ok((r, shapes))
+    }
+
+    /// Publish-time check (ADR 004): every exposed table and action must translate for each probe principal.
+    /// A role whose residuals contain a shape the translator does not know is rejected here, before it is live.
+    pub fn check_publishable(
+        &self,
+        catalog: &Catalog,
+        probes: &[PrincipalInfo],
+        now: i64,
+    ) -> Result<(), KernelError> {
+        let (tenant, actor) = (TenantId(Uuid::nil()), ActorId(Uuid::nil()));
+        for t in catalog.tables().filter(|t| t.exposed) {
+            let map = t
+                .access
+                .as_ref()
+                .ok_or_else(|| KernelError::Config(format!("{} has no access map", t.name)))?;
+            for p in probes {
+                for a in ACTIONS {
+                    self.residual(map, tenant, actor, p, a, now)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}

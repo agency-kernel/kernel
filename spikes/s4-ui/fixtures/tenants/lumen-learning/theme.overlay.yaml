@@ -1,0 +1,4 @@
+format: ui/1
+extends: core/tokens.core
+set: { color.brand.primary: "#b45309", color.brand.onPrimary: "#ffffff" }
+defaults: { scheme: light, density: comfortable }

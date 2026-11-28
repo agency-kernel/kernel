@@ -1,0 +1,23 @@
+# Changes to one learner on their own page.
+format: ui/1
+id: page.learner_edit
+route: /learners/edit
+title: { t: title.change }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: change
+      block: form@2
+      props:
+        entity: learner
+        mode: edit
+        title: { t: title.change }
+        command: learner.update
+        args: { id: params.id }
+        record: { query: q.learner.one, args: { id: params.id } }
+        on_success: { route: page.learners, args: { id: params.id } }
+        layout:
+          - { group: { t: sec.about }, fields: [first_name, last_name, level, mode] }
+          - { group: { t: sec.contact }, fields: [email, birth_date, { field: notes, widget: textarea }] }

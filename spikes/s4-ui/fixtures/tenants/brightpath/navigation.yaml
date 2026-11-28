@@ -1,0 +1,13 @@
+format: ui/1
+id: nav.main
+pattern: { compact: bottom-tabs, medium: rail, expanded: sidebar, large: sidebar }
+items:
+  - { id: planning,  label: { t: nav.planning },  icon: calendar, route: page.planning }
+  - { id: my_week,   label: { t: nav.my_week },   icon: calendar, route: page.my_week }
+  - { id: learners,  label: { t: nav.learners },  icon: users,    route: page.learners }
+  - { id: groups,    label: { t: nav.groups },    icon: layers,   route: page.cohorts, group: setup }
+  - { id: invoices,  label: { t: nav.invoices },  icon: receipt,  route: page.invoices, group: finance }
+  - { id: analytics, label: { t: nav.analytics }, icon: chart,    route: page.analytics, group: finance }
+groups:
+  - { id: setup, label: { t: nav.group.setup } }
+  - { id: finance, label: { t: nav.group.finance }, collapsed: true }

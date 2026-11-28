@@ -1,0 +1,4 @@
+# 30 blocks with long literal labels: the compiled document exceeds 32 KB gzipped.
+base: northwind-care
+expect: ui.limit.document_size
+generate: { kind: big_doc, page: page.huge, blocks: 30, label_bytes: 1600 }

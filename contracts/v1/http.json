@@ -1,0 +1,230 @@
+{
+  "commands.run": {
+    "status": 200,
+    "body": {
+      "dry_run": "bool",
+      "record": {
+        "<field>": "value",
+        "id": "string",
+        "tenant_id": "string",
+        "version": "number"
+      }
+    }
+  },
+  "problem.invalid": {
+    "status": 422,
+    "body": {
+      "code": "string",
+      "params": {
+        "field": "string"
+      },
+      "status": "number"
+    }
+  },
+  "problem.not_found": {
+    "status": 404,
+    "body": {
+      "code": "string",
+      "params": {},
+      "status": "number"
+    }
+  },
+  "problem.stale": {
+    "status": 409,
+    "body": {
+      "code": "string",
+      "params": {
+        "current": "number",
+        "entity": "string",
+        "expected": "number"
+      },
+      "status": "number"
+    }
+  },
+  "records.command": {
+    "status": 200,
+    "body": {
+      "<field>": "value",
+      "id": "string",
+      "version": "number"
+    }
+  },
+  "records.count": {
+    "status": 200,
+    "body": {
+      "total": "number",
+      "by": {}
+    }
+  },
+  "records.create": {
+    "status": 201,
+    "body": {
+      "<field>": "value",
+      "id": "string",
+      "version": "number"
+    }
+  },
+  "records.create.dry_run": {
+    "status": 200,
+    "body": {
+      "dry_run": "bool",
+      "record": {
+        "<field>": "value",
+        "id": "string",
+        "version": "number"
+      }
+    }
+  },
+  "records.detail": {
+    "status": 200,
+    "body": {
+      "<field>": "value",
+      "id": "string",
+      "version": "number",
+      "_can": {
+        "<action>": "bool"
+      }
+    }
+  },
+  "records.export_csv": {
+    "status": 200,
+    "body": {
+      "header_cells_quoted": true,
+      "line_end": "crlf"
+    }
+  },
+  "records.list": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "<field>": "value",
+          "id": "string",
+          "version": "number",
+          "_can": {
+            "<action>": "bool"
+          }
+        }
+      ],
+      "total": "number",
+      "can": {
+        "create": "bool"
+      }
+    }
+  },
+  "records.meta": {
+    "status": 200,
+    "body": {
+      "keys": [
+        "entity",
+        "label",
+        "fields",
+        "states",
+        "status_field",
+        "list",
+        "commands",
+        "update_fields",
+        "create_fields",
+        "display",
+        "read_model",
+        "messages"
+      ],
+      "fields[]": [
+        "name",
+        "type",
+        "nullable",
+        "required",
+        "label",
+        "rules",
+        "format_pattern",
+        "options",
+        "ref",
+        "label_column"
+      ],
+      "commands.*": [
+        "label",
+        "from",
+        "fields",
+        "inputs"
+      ],
+      "list": [
+        "search",
+        "filter",
+        "sort",
+        "default_sort",
+        "operators",
+        "spans"
+      ]
+    }
+  },
+  "records.update": {
+    "status": 200,
+    "body": {
+      "<field>": "value",
+      "id": "string",
+      "version": "number"
+    }
+  },
+  "views.create": {
+    "status": 201,
+    "body": {
+      "id": "string",
+      "name": "string",
+      "role": "null",
+      "mine": "bool",
+      "definition": {
+        "filter": "null",
+        "columns": [],
+        "sort": {
+          "field": "string",
+          "dir": "string"
+        }
+      },
+      "degraded": []
+    }
+  },
+  "views.delete": {
+    "status": 204,
+    "body": "null"
+  },
+  "views.list": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": "string",
+          "name": "string",
+          "role": "null",
+          "mine": "bool",
+          "definition": {
+            "filter": "null",
+            "columns": [],
+            "sort": {
+              "field": "string",
+              "dir": "string"
+            }
+          },
+          "degraded": []
+        }
+      ]
+    }
+  },
+  "views.update": {
+    "status": 200,
+    "body": {
+      "id": "string",
+      "name": "string",
+      "role": "null",
+      "mine": "bool",
+      "definition": {
+        "filter": "null",
+        "columns": [],
+        "sort": {
+          "field": "string",
+          "dir": "string"
+        }
+      },
+      "degraded": []
+    }
+  }
+}

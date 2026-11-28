@@ -1,0 +1,40 @@
+# Matching module (crate `mod-matching`, ADR 022): candidates, scoring, proposals a person accepts, the capacity
+# ledger and group drafts, declared in `matching.yaml`. Needs scheduling: it reads availability and creates pairs.
+format: module/1
+id: matching
+version: 1.0.0
+label: module.matching
+provides:
+  entities: [proposal, capacity]
+  commands: [proposal.agree, proposal.decline, capacity.reserve_places, capacity.set_places, capacity.archive, capacity.reactivate]
+  routes:
+    - { method: POST, path: "/v1/matching/proposals" }
+    - { method: POST, path: "/v1/matching/proposals/{id}/accept" }
+    - { method: POST, path: "/v1/matching/group-drafts" }
+    - { method: POST, path: "/v1/matching/group-drafts/confirm" }
+  config_keys:
+    - matching.candidates_max
+    - matching.proposals_max
+    - matching.proposal_ttl_hours
+    - matching.group_size_min
+    - matching.group_size_max
+    - matching.weight.same_site
+    - matching.weight.room_to_spare
+    - matching.weight.snug_window
+  reasons:
+    - capacity.exhausted
+    - capacity.invalid
+    - proposal.expired
+    - matching.unknown_matcher
+    - matching.request_invalid
+    - matching.not_a_candidate
+    - matching.group_not_allowed
+    - matching.group_size
+    - record.module_only
+needs:
+  modules:
+    scheduling: "^1.0"
+  capabilities:
+    records: "^1.1"
+    settings: "^1.0"
+    clock: "^1.0"

@@ -1,0 +1,18 @@
+{
+  "about": "Exceptions to the renderer fitness test (fitness.test.ts, rules H1/H6). Each entry: rule, file, what (for H1 the name, matched case- and number-insensitively), max (findings covered, default 1), reason. The test fails on an entry that no longer matches, so the list cannot rot.",
+  "allow": [
+    {
+      "rule": "H1",
+      "file": "schema/src/index.ts",
+      "what": "draft",
+      "reason": "ui/1 vocabulary: the form autosave mode `draft`, not a report status"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/api.ts",
+      "what": "org_units",
+      "max": 3,
+      "reason": "the mock principal's org scope attribute (`org_units` of the spike's Cedar fixture), older than and unrelated to the pack's org-unit entity"
+    }
+  ]
+}

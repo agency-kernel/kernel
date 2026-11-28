@@ -1,0 +1,144 @@
+# Every generated or derived file in the repository, and the generator that writes it (ADR 028 point 3, AGENTS.md
+# "Flow": never hand-edit or hand-merge a generated file, regenerate it). `tools/regen.sh` reads this list and runs
+# the generators in this order; `tools/regen.sh --check` fails when a committed file differs from what they write.
+#
+# Fields of each [[generator]]:
+#   name         short id, used by `tools/regen.sh --only <name>`
+#   run          the existing command that writes the outputs (argv; nothing here re-implements a generator)
+#   env          extra environment for `run`
+#   cwd          directory to run in (default: the repository root)
+#   outputs      the files it owns (globs, relative to the repository root); --check compares exactly these
+#   from         what the outputs are derived from (for people; not read by the script)
+#   after_merge  "regenerate": on a conflict take main's side, then run tools/regen.sh (the generator rewrites it
+#                whole, so nothing of the branch is lost that its sources still say);
+#                "append": the generator only adds lines (an append-only lock): take main's side, run it, and a
+#                changed old entry still fails loudly;
+#                "redo": versioned snapshot; tools/contract/bump.py --redo takes main's versions and bumps again
+#   scope        "root": run by tools/regen.sh and its CI step on every change;
+#                "spike": its own Cargo workspace or Node project, checked by that spike's own workflow on its paths;
+#                tools/regen.sh runs it only with --spikes
+#   run_if       optional: `run` runs only when this exits 0 (write mode only)
+#   check        optional: a cheaper read-only command for --check instead of run + compare (used where `run` is
+#                not a pure rewrite, e.g. a versioned bump)
+#   authoritative  optional, true: every file matching its globs must be written by it; the files are removed before
+#                it runs, so one it no longer writes (an orphan) is stale in --check and removed in write mode. Only for
+#                a generator that rewrites its whole output set (never an append-only lock or frozen versions)
+#
+# A generator must prove it ran (regen.py): a `cargo test` run must report at least one passed test (a renamed test
+# matches nothing and cargo still exits 0), and every output without a glob must exist afterwards.
+#
+# Not generated (hand-written, must conflict loudly, resolved by hand and reviewed): SQL migrations other than
+# 0002_tenant_tables.sql, crates/server/routes.yaml, crates/fitness/allow.yaml, Cedar policies (*.cedar),
+# config/env.yaml, tests/mutations.yaml. No `.gitattributes` merge driver is set for any file.
+
+[[generator]]
+name = "cargo-locks"
+run = ["scripts/locks.sh", "refresh"]
+outputs = ["Cargo.lock", "spikes/*/Cargo.lock"]
+from = "every Cargo.toml (workspace entries only: cargo update -w, no dependency is upgraded)"
+after_merge = "regenerate"
+scope = "root"
+check = ["scripts/locks.sh", "check"]
+
+[[generator]]
+name = "merge-queue-workflows"
+run = ["python3", "tools/merge-queue/gen_workflow.py"]
+outputs = [".github/workflows/merge-queue.yml", ".github/workflows/merge-queue-approval.yml"]
+from = "tools/merge-queue/config.toml and gen_workflow.py"
+after_merge = "regenerate"
+scope = "root"
+
+[[generator]]
+name = "pack-names"
+run = ["cargo", "test", "-q", "-p", "fitness", "--test", "pack_names", "pack_names_json_is_fresh"]
+env = { FITNESS_WRITE_GENERATED = "1" }
+outputs = ["crates/fitness/generated/pack-names.json"]
+from = "packs/*/ (every entity, status, role, relationship... name)"
+after_merge = "regenerate"
+scope = "root"
+
+[[generator]]
+name = "kernel-catalog"
+run = ["cargo", "test", "-q", "-p", "kernel", "--lib", "tests::generated::"]
+env = { KERNEL_WRITE_GENERATED = "1" }
+outputs = [
+  "crates/kernel/migrations/0002_tenant_tables.sql",
+  "packs/tutoring/access/schema.cedarschema",
+  "packs/tutoring/generated/closed-values.ts",
+  "packs/tutoring/generated/filter-operators.json",
+]
+from = "the tutoring pack's blueprints through the kernel catalog (crates/kernel/src/schema.rs, filter.rs)"
+# 0002 holds the RLS policies: regenerating it from the blueprints is the only safe merge. Its diff is still a
+# tier-1 change and is reviewed as one.
+after_merge = "regenerate"
+scope = "root"
+
+[[generator]]
+name = "manifest-golden"
+run = ["cargo", "test", "-q", "-p", "manifest", "--lib", "golden_one_module_two_programmes_two_platforms"]
+env = { KERNEL_WRITE_GENERATED = "1" }
+outputs = ["crates/manifest/golden/*.json"]
+authoritative = true  # a target dropped from targets.yaml must not leave its golden file behind
+from = "the learners screen of the tutoring pack, for each programme x platform target"
+after_merge = "regenerate"
+scope = "root"
+
+[[generator]]
+name = "automations-lock"
+run = ["cargo", "test", "-q", "-p", "manifest", "--lib", "automation_versions_match_the_lock"]
+env = { MANIFEST_WRITE_LOCK = "1" }
+outputs = ["packs/*/automations.lock"]
+from = "each automation version's fingerprint (ADR 008: a locked version is never rewritten)"
+after_merge = "append"
+scope = "root"
+
+[[generator]]
+name = "contracts"
+# A bump is a deliberate step with its own document (docs/contract-v<n>.md): tools/regen.sh runs it only when the
+# branch already added a version on top of main, and then as --redo (main's versions, then this branch's bump).
+run = ["python3", "tools/contract/bump.py", "--redo"]
+run_if = ["sh", "-c", "! git diff --quiet origin/main -- contracts/frozen.yaml"]
+check = ["python3", "tools/contract/bump.py", "--check"]
+outputs = ["contracts/frozen.yaml", "contracts/v*/*"]
+from = "the kernel-api surface, the HTTP routes and module envelopes (fitness `contract`, server `contract_http`, `slice1`)"
+after_merge = "redo"
+scope = "root"
+
+[[generator]]
+name = "s8-analytics"
+run = ["cargo", "run", "-q", "--locked", "--bin", "emit"]
+check = ["cargo", "run", "-q", "--locked", "--bin", "emit", "--", "--check"]
+cwd = "spikes/s8-metrics"
+outputs = ["spikes/s8-metrics/generated/analytics.sql", "spikes/s8-metrics/catalogue/metrics.lock"]
+from = "spikes/s8-metrics/catalogue/ (checked by s8-metrics.yml)"
+after_merge = "regenerate"
+scope = "spike"
+
+[[generator]]
+name = "s3-client-schema"
+# Needs `npm ci` in spikes/s3-offline first; also writes the sync config under .local/ (not committed).
+run = ["node", "tools/gen-sync-config.ts"]
+cwd = "spikes/s3-offline"
+outputs = ["spikes/s3-offline/app/src/schema.generated.ts", "spikes/s3-offline/test/schema.generated.ts"]
+from = "spikes/s3-offline/blueprint/tables.json (spike: no CI check; `tools/regen.sh --spikes`)"
+after_merge = "regenerate"
+scope = "spike"
+
+[[generator]]
+name = "s4-ui-json-schema"
+# Needs `npm ci` in spikes/s4-ui first (zod). No workflow checks this file yet: run with --spikes.
+run = ["node", "scripts/emit-json-schema.ts"]
+cwd = "spikes/s4-ui/schema"
+outputs = ["spikes/s4-ui/schema/ui-1.schema.json"]
+from = "spikes/s4-ui/schema/src/index.ts (the zod types of every authored ui/1 file)"
+after_merge = "regenerate"
+scope = "spike"
+
+[[generator]]
+name = "npm-locks"
+# Each Node project's lockfile, from its package.json (no upgrade of a version the lock already satisfies).
+run = ["sh", "-c", "for f in $(git ls-files '*package-lock.json'); do (cd \"$(dirname \"$f\")\" && npm install --package-lock-only --no-audit --no-fund --ignore-scripts -q) || exit 1; done"]
+outputs = ["spikes/*/package-lock.json", "spikes/*/*/package-lock.json"]
+from = "each package.json next to it"
+after_merge = "regenerate"
+scope = "spike"

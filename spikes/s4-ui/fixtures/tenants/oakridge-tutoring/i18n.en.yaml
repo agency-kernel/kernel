@@ -1,0 +1,49 @@
+nav.learners: Learners
+title.learners: Learners
+title.learner: Learner
+title.edit: Edit learner
+title.new: New learner
+kpi.active: Active learners
+kpi.remote: Remote learners
+kpi.archived: Archived
+search.learners: Search by name or email
+action.new: New learner
+action.archive: Archive
+action.reactivate: Reactivate
+action.assign: Assign to a group
+action.edit: Edit
+confirm.archive: Archive this learner?
+prompt.group: Group
+sec.identity: Identity
+sec.schooling: Schooling
+sec.notes: Notes
+nav.cohorts: Cohorts
+title.cohorts: Cohorts
+nav.sessions: Sessions
+title.sessions: Sessions
+title.session: Session
+title.cancel: Cancel the session
+title.move: Move the session
+search.sessions: Search by title
+tab.details: Details
+tab.history: History
+sec.when: When
+sec.what: What
+nav.reports: "Reports"
+title.reports: "Session reports"
+title.report: "Report section"
+title.write: "Write the report"
+title.score: "Score a pupil"
+title.send_back: "Return to the author"
+title.reopen: "Reopen for a correction"
+tab.scores: "Scores"
+sec.report: "Report"
+sec.review: "Review"
+action.write: "Write"
+action.hand_in: "Hand in"
+action.approve: "Validate"
+action.send_back: "Return"
+action.reopen: "Reopen"
+action.score: "Score"
+confirm.hand_in: "Hand in this section? It can no longer be changed unless it is returned."
+confirm.approve: "Validate this section?"

@@ -1,0 +1,9 @@
+/target
+__pycache__/
+# OpenTofu (infra/): state, plugins and variable files never enter git; .terraform.lock.hcl stays tracked.
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+*.tfplan
+*.tfplan.json

@@ -1,0 +1,4 @@
+# A block bound to a query the bundle does not declare.
+base: northwind-care
+expect: ui.ref.unknown_query
+page_patch: { page: page.round, ops: [ { set: { node: visit_list, props.source: null, props.query: q.visits.secret } } ] }

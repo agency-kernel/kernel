@@ -1,0 +1,14 @@
+# Mutation checks of area `kernel-messaging` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Command inputs, guards and locks (planning step 3a, findings cmd-1 to cmd-4).
+  # H10, the closed `applies_when` vocabulary (branch applies-when). Each removes one wall of the targeting
+  # resolver or its publish checks.
+  - id: dispatcher-sets-audience
+    rule: H10
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: "        targets.audience = [audience.as_str().to_string()].into();\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::messaging::recipients_come_from_contact_points
+    fails_with: "for_guardian"
+    needs: [db]

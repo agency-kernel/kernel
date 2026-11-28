@@ -1,0 +1,40 @@
+# Carer's day: list + "today" panel; on phones the two panes become tabs.
+format: ui/1
+id: page.round
+route: /round
+title: { t: title.round }
+data: { visits: { query: q.occurrences.mine_today } }
+layout:
+  type: split
+  id: root
+  ratio: 5/7
+  labels: { primary: { t: split.list }, secondary: { t: split.today } }
+  at: { compact: { collapse: tabs } }
+  primary:
+    - type: block
+      id: visit_list
+      block: table@2
+      props:
+        source: visits
+        title: { t: title.visits }
+        columns:
+          - { field: start, format: time }
+          - { field: beneficiary }
+          - { field: place, at: { compact: { hidden: true } } }
+          - { field: state, format: badge }
+        card: { title: beneficiary, meta: [start, place], badge: state }
+        collapse: cards
+        row_action: { route: page.visit, args: { id: row.id } }
+        row_actions:
+          - { command: occurrence.check_in, args: { id: row.id }, presentation: swipe }
+  secondary:
+    - type: block
+      id: visits_left
+      block: tile@1
+      props: { query: q.kpi.mine, label: { t: tile.visits_left }, value: visits_left, format: integer, threshold: { warn: "value > 3" } }
+    - type: block
+      id: map
+      block: map@1
+      props: { source: visits, point: geo, label: beneficiary }
+      requires: { client: [map@1] }
+      fallback: { block: notice@1, props: { label: { t: notice.map_unavailable } } }

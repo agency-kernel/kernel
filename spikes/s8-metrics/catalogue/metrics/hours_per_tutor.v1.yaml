@@ -1,0 +1,14 @@
+id: hours_per_tutor
+version: 1
+owner: pack.tutoring
+label: metric.hours_per_tutor
+description: Hours delivered per tutor. The tutor is whoever joined in the provider role (a substitute included).
+population:
+  entity: participation
+  filter: "role == 'provider' && joined_at != null && occurrence.status in ['done', 'beneficiary_absent']"
+measure: { kind: sum, expr: "occurrence.ends_at - occurrence.starts_at", unit: seconds, display_scale: 3600 }
+per: party_id
+time: { field: occurrence.starts_at, zone: tenant }
+grains: [week, month]
+dimensions: [site_id]
+access: { roles: [coordinator], policy_entity: Participation }

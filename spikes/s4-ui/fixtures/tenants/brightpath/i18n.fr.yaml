@@ -1,0 +1,27 @@
+nav.planning: Planning
+nav.my_week: Ma semaine
+nav.learners: Apprenants
+nav.groups: Groupes
+nav.invoices: Factures
+nav.analytics: Analyses
+nav.group.setup: Paramètres
+nav.group.finance: Finance
+title.planning: Planning
+title.week: Semaine du 23 novembre
+title.unplanned: Sans créneau
+title.learners: Apprenants
+title.progress: Comptes rendus
+title.my_week: Ma semaine
+title.sessions: Séances
+title.session_report: Compte rendu de séance
+title.cohorts: Groupes
+title.invoices: Factures
+title.analytics: Analyses
+region.filters: Filtres
+tile.unfilled: Créneaux libres
+sec.learner: Apprenant
+sec.contact: Contact
+sec.balance: Solde
+confirm.void: Annuler cette facture ?
+tab.revenue: Chiffre d'affaires
+tab.hours: Heures

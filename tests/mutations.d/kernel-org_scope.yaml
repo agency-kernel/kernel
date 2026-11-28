@@ -1,0 +1,58 @@
+# Mutation checks of area `kernel-org_scope` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Org-unit config level (planning step 7, tier 1): a unit reads its own branch of the closure, nearest first;
+  # writes only for the tenant's own units, by admins; ceiling keys hold unit values too.
+  - id: org-config-ancestors-only
+    rule: series-cal-1
+    file: crates/kernel/src/org_scope.rs
+    search: "c.descendant = $2 AND c.ancestor = v.org_unit_id"
+    replace: "c.ancestor = $2 AND c.descendant = v.org_unit_id"
+    run: cargo test -p kernel --all-features --lib tests::org_scope::org_unit_values_follow_the_units_own_branch
+    fails_with: "nearest ancestor answers"
+    needs: [db]
+
+  - id: org-config-branch-only
+    rule: series-cal-1
+    file: crates/kernel/src/org_scope.rs
+    search: "c.tenant_id = $1 AND c.descendant = $2 AND "
+    replace: "c.tenant_id = $1 AND $2::uuid IS NOT NULL AND "
+    run: cargo test -p kernel --all-features --lib tests::org_scope::org_unit_values_follow_the_units_own_branch
+    fails_with: "nearest ancestor answers|a sibling's value answered|only the unit and its ancestors"
+    needs: [db]
+
+  - id: org-config-nearest-first
+    rule: series-cal-1
+    file: crates/kernel/src/org_scope.rs
+    search: "v.org_unit_id) DESC, v.org_unit_id"
+    replace: "v.org_unit_id) ASC, v.org_unit_id"
+    run: cargo test -p kernel --all-features --lib tests::org_scope::org_unit_values_follow_the_units_own_branch
+    fails_with: "nearest ancestor answers"
+    needs: [db]
+
+  - id: org-config-unit-in-tenant
+    rule: series-cal-1
+    file: crates/kernel/src/org_scope.rs
+    search: "            if known.is_empty() {"
+    replace: "            if known.is_empty() && false {"
+    run: cargo test -p kernel --all-features --lib tests::org_scope::org_unit_values_follow_the_units_own_branch
+    fails_with: "a unit outside the tenant's tree was written"
+    needs: [db]
+
+  - id: org-config-admin-only
+    rule: series-cal-1
+    file: crates/kernel/src/org_scope.rs
+    search: "            self.require_admin(&s)?;\n            let known"
+    replace: "            let known"
+    run: cargo test -p kernel --all-features --lib tests::org_scope::org_unit_values_follow_the_units_own_branch
+    fails_with: "a non-admin wrote a unit value"
+    needs: [db]
+
+  - id: org-config-ceiling
+    rule: series-cal-1
+    file: crates/kernel/src/org_scope.rs
+    search: "Some(v) => d.capped(v, &self.ceiling_of(key.0)?),"
+    replace: "Some(v) => v,"
+    run: cargo test -p kernel --all-features --lib tests::org_scope::org_unit_value_of_a_ceiling_key_is_capped
+    fails_with: "a unit value above the platform's answered"
+    needs: [db]

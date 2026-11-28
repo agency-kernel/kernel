@@ -1,0 +1,15 @@
+[package]
+name = "testkit"
+description = "Test API support (ADR 023): controllable clock per tenant, scenario seeding through real commands. Never in production builds."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+kernel-api.workspace = true
+mod-occurrences.workspace = true
+chrono.workspace = true
+
+[lints]
+workspace = true

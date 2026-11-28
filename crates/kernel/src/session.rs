@@ -1,0 +1,138 @@
+//! One request's transaction (`Session`), the write unit of work (`unit!`) and the access residual.
+use std::sync::Arc;
+
+use kernel_api::{Reason, RequestCtx, TenantId};
+
+use crate::access::{AccessEngine, PrincipalInfo, Residual};
+use crate::catalog::Table;
+use crate::db::tx::TenantTx;
+use crate::{Kernel, KernelError};
+
+/// Extra runs of a unit of work Postgres aborted for a concurrent one, before `write.contended` (rule R2). A
+/// kernel mechanism, not a business limit: one retry resolves a two-way cycle, since the winner has committed.
+pub(crate) const CONTENDED_RETRIES: u32 = 1;
+
+/// One write unit of work in its own transaction, committed (`keep`) or always rolled back (dry run). Lock
+/// order (rule R2): each write locks its record `FOR UPDATE`, then the related records its guards and locks read
+/// `FOR SHARE`, relation by relation in name order and rows in id order. Two commands guarded across entities in
+/// both directions can still wait on each other; Postgres then aborts one (40P01), and since nothing of it stayed
+/// the kernel runs it again on fresh rows, after the winner. A unit still contended after `CONTENDED_RETRIES` is
+/// the declared, retryable 409 `write.contended`, never a 500. (A macro, not a closure: the port futures are
+/// `Send`, which an `AsyncFn` bound cannot promise.)
+macro_rules! unit {
+    ($k:expr, $ctx:expr, $keep:expr, |$s:ident| $body:expr) => {{
+        let mut retries = 0;
+        loop {
+            let session = $k.open($ctx, true).await?;
+            let r = {
+                let $s = &session;
+                $body
+            };
+            let r = if $keep {
+                $k.finish(session, r).await
+            } else {
+                session.tx.rollback().await.and(r)
+            };
+            match r {
+                Err(KernelError::Contended(_)) if retries < CONTENDED_RETRIES => retries += 1,
+                r => break r,
+            }
+        }
+    }};
+}
+pub(crate) use unit;
+
+/// One request's transaction with the principal and the policy set it is judged by.
+pub(crate) struct Session {
+    pub(crate) tx: TenantTx,
+    pub(crate) principal: PrincipalInfo,
+    pub(crate) engine: Arc<AccessEngine>,
+    /// Automation chain depth of the writes in this session: 0 for requests, a job's depth + 1 inside a job run.
+    pub(crate) depth: i64,
+}
+
+impl Kernel {
+    pub(crate) fn exposed(&self, entity: &str) -> Result<&Table, KernelError> {
+        match self.catalog.table(entity) {
+            Some(t) if t.exposed => Ok(t),
+            _ => Err(KernelError::Invalid(
+                Reason::new("entity.unknown").with("entity", entity),
+            )),
+        }
+    }
+
+    pub(crate) fn internal(&self, name: &str) -> Result<&Table, KernelError> {
+        self.catalog
+            .table(name)
+            .ok_or_else(|| KernelError::Config(format!("no table {name}")))
+    }
+
+    pub(crate) async fn begin(
+        &self,
+        tenant: TenantId,
+        write: bool,
+    ) -> Result<TenantTx, KernelError> {
+        // The cache only picks the pool; the database decides the schema and refuses writes during a move.
+        let (pool, _) = self.router.route(tenant).await?;
+        TenantTx::begin(pool, tenant, !write).await
+    }
+
+    pub(crate) async fn open(&self, ctx: &RequestCtx, write: bool) -> Result<Session, KernelError> {
+        let tx = self.begin(ctx.tenant, write).await?;
+        let who = async {
+            let p = self.principal(&tx, ctx).await?;
+            self.check_acting_for(&tx, ctx, &p).await?;
+            let e = self.engine(&tx, ctx.tenant).await?;
+            Ok::<_, KernelError>((p, e))
+        }
+        .await;
+        match who {
+            Ok((principal, engine)) => Ok(Session {
+                tx,
+                principal,
+                engine,
+                depth: 0,
+            }),
+            Err(e) => {
+                let _ = tx.rollback().await;
+                Err(e)
+            }
+        }
+    }
+
+    /// Commits on success, rolls back on failure.
+    pub(crate) async fn finish<T>(
+        &self,
+        s: Session,
+        r: Result<T, KernelError>,
+    ) -> Result<T, KernelError> {
+        match r {
+            Ok(v) => {
+                s.tx.commit().await?;
+                Ok(v)
+            }
+            Err(e) => {
+                let _ = s.tx.rollback().await;
+                Err(e)
+            }
+        }
+    }
+
+    pub(crate) fn residual(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        action: &str,
+    ) -> Result<Residual, KernelError> {
+        let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+        s.engine.residual(
+            map,
+            ctx.tenant,
+            ctx.actor,
+            &s.principal,
+            action,
+            self.clock.now(ctx.tenant).timestamp(),
+        )
+    }
+}

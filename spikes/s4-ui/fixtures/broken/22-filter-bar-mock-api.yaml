@@ -1,0 +1,4 @@
+# Typed filters are a records API feature: a tenant on the mock data door cannot use the filter bar.
+base: brightpath
+expect: ui.filter.needs_records_api
+page_patch: { page: page.cohorts, ops: [ { add: { before: cohort_table, node: { type: block, id: cohort_filters, block: filter-bar@1, props: { targets: [cohort_table], fields: [name] } } } } ] }

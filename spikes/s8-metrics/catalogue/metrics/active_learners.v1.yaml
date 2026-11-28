@@ -1,0 +1,13 @@
+id: active_learners
+version: 1
+owner: pack.tutoring
+label: metric.active_learners
+description: Distinct learners with at least one session held with both participants present.
+population:
+  entity: occurrence
+  filter: "status == 'done'"
+measure: { kind: distinct, field: beneficiary_id }
+time: { field: starts_at, zone: tenant }
+grains: [day, week, month]
+dimensions: [site_id]
+access: { roles: [coordinator], policy_entity: Occurrence }

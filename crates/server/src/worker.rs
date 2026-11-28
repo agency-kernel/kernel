@@ -1,0 +1,328 @@
+//! The `worker` role's loop and its drain on SIGTERM (ADR 027).
+//!
+//! Every few seconds a round runs the durable jobs (automations and module timers) and the outbox, each claimed
+//! with skip-locked row claims under a database-time lease (`kernel` lease core). On a shutdown signal:
+//! 1. the stop is requested at once: no tenant, claim or claimed row is started any more; the job or message in
+//!    hand finishes, and the claimed ones not started are given back (pending, due as before, attempt not
+//!    counted), so another worker takes them without waiting for a lease;
+//! 2. the round is given the grace period (`AP_WORKER_GRACE_SECONDS`) less a share kept for step 3 to finish; past
+//!    it, it is cut off: a job's transaction rolls back with it;
+//! 3. every job, outbox row and check row this worker still holds is given back (`Automations::release_held`,
+//!    `Dispatcher::release_held`), within what is left of the grace period. The row in hand when the round was cut
+//!    off is not: a message cut off mid-send may have been sent, so it waits for its lease like a crashed
+//!    worker's.
+//!
+//! The whole drain, release included, ends within the grace period from the signal.
+use std::future::Future;
+use std::time::Duration;
+
+use kernel::{Dispatcher, Stop};
+use kernel_api::{PortError, TenantId};
+
+use crate::{AppRunner, AppState};
+
+/// Default grace period when `AP_WORKER_GRACE_SECONDS` is not set: shorter than the termination grace of the
+/// platforms we deploy on, so the release step still runs before the process is killed.
+const DEFAULT_GRACE: Duration = Duration::from_secs(20);
+
+/// Bounds of `AP_WORKER_GRACE_SECONDS` (`config/env.yaml`): at least time for one release, at most what a platform
+/// waits before it kills a stopping component.
+pub const GRACE_SECONDS: std::ops::RangeInclusive<u64> = 2..=120;
+
+/// The grace period from `AP_WORKER_GRACE_SECONDS` (whole seconds, within [`GRACE_SECONDS`]), else the default.
+pub fn grace_from_env() -> Result<Duration, String> {
+    parse_grace(std::env::var("AP_WORKER_GRACE_SECONDS").ok().as_deref())
+}
+
+fn parse_grace(v: Option<&str>) -> Result<Duration, String> {
+    let Some(v) = v else {
+        return Ok(DEFAULT_GRACE);
+    };
+    match v.parse::<u64>() {
+        Ok(n) if GRACE_SECONDS.contains(&n) => Ok(Duration::from_secs(n)),
+        _ => Err(format!(
+            "AP_WORKER_GRACE_SECONDS={v:?} is not a whole number of seconds from {} to {}",
+            GRACE_SECONDS.start(),
+            GRACE_SECONDS.end()
+        )),
+    }
+}
+
+/// The share of the grace period kept for the release after a cut-off round.
+fn release_share(grace: Duration) -> Duration {
+    grace / 4
+}
+
+/// What the loop drives: one round, the stop request, and the final release.
+pub trait Rounds {
+    /// One bounded round; the failures, as lines to log.
+    fn round(&self) -> impl Future<Output = Vec<String>>;
+    /// Asks the runners to stop (claim nothing more, start nothing claimed).
+    fn stop(&self);
+    /// Gives back what is still held; how many.
+    fn release_held(&self) -> impl Future<Output = usize>;
+}
+
+/// How the loop ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drained {
+    /// The signal came between rounds.
+    Idle,
+    /// The round in progress finished within the grace period.
+    Finished,
+    /// The round in progress was cut off at the end of the grace period.
+    CutOff,
+}
+
+/// Runs rounds every `every` until `shutdown` completes, then drains (see the module) within `grace` of the
+/// signal. The count of rows given back, `None` when the release itself ran out of time.
+pub async fn run<R: Rounds>(
+    r: &R,
+    every: Duration,
+    grace: Duration,
+    shutdown: impl Future<Output = ()>,
+) -> (Drained, Option<usize>) {
+    tokio::pin!(shutdown);
+    let (how, deadline) = loop {
+        tokio::select! {
+            _ = &mut shutdown => break (Drained::Idle, tokio::time::Instant::now() + grace),
+            _ = tokio::time::sleep(every) => {}
+        }
+        let round = r.round();
+        tokio::pin!(round);
+        tokio::select! {
+            failures = &mut round => {
+                for f in failures {
+                    eprintln!("{f}");
+                }
+            }
+            _ = &mut shutdown => {
+                r.stop();
+                let deadline = tokio::time::Instant::now() + grace;
+                let cut = deadline - release_share(grace);
+                break match tokio::time::timeout_at(cut, &mut round).await {
+                    Ok(_) => (Drained::Finished, deadline),
+                    Err(_) => (Drained::CutOff, deadline),
+                };
+            }
+        }
+    };
+    // The round future is dropped here, if it was cut off: its open transaction is discarded and rolls back.
+    r.stop();
+    (
+        how,
+        tokio::time::timeout_at(deadline, r.release_held())
+            .await
+            .ok(),
+    )
+}
+
+/// The worker's runners, built once so their lease owners stay the same for the whole process: the release after a
+/// cut-off round gives back exactly this worker's jobs.
+pub struct Jobs {
+    runner: AppRunner,
+    dispatcher: Dispatcher,
+    stop: Stop,
+}
+
+impl Jobs {
+    pub fn new(s: &AppState) -> Result<Self, PortError> {
+        let stop = Stop::default();
+        Ok(Self {
+            runner: s.runner()?.with_stop(stop.clone()),
+            dispatcher: s.dispatcher()?.with_stop(stop.clone()),
+            stop,
+        })
+    }
+}
+
+fn failures<T>(what: &str, r: Vec<(TenantId, Result<T, PortError>)>) -> Vec<String> {
+    r.into_iter()
+        .filter_map(|(t, r)| r.err().map(|e| format!("{what} {t}: {}", e.reason())))
+        .collect()
+}
+
+impl Rounds for Jobs {
+    async fn round(&self) -> Vec<String> {
+        let mut out = failures("jobs", self.runner.run_all().await);
+        out.extend(failures("outbox", self.dispatcher.dispatch_all().await));
+        out
+    }
+
+    fn stop(&self) {
+        self.stop.request();
+    }
+
+    async fn release_held(&self) -> usize {
+        let mut n = 0;
+        let jobs = self.runner.release_held().await;
+        let outbox = self.dispatcher.release_held().await;
+        for (what, rs) in [("jobs", jobs), ("outbox", outbox)] {
+            for (t, r) in rs {
+                match r {
+                    Ok(k) => n += k,
+                    Err(e) => eprintln!("release {what} {t}: {}", e.reason()),
+                }
+            }
+        }
+        n
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    use super::*;
+
+    /// A round that takes `takes` (forever if `None`) and records what happened, in order.
+    struct Fake {
+        takes: Option<Duration>,
+        /// How long the release takes (forever if `None`).
+        release: Option<Duration>,
+        log: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    struct Dropped(Arc<Mutex<Vec<&'static str>>>, bool);
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            if !self.1 {
+                self.0.lock().unwrap().push("round dropped unfinished");
+            }
+        }
+    }
+
+    impl Rounds for Fake {
+        async fn round(&self) -> Vec<String> {
+            self.log.lock().unwrap().push("round started");
+            let mut guard = Dropped(self.log.clone(), false);
+            match self.takes {
+                Some(d) => tokio::time::sleep(d).await,
+                None => std::future::pending::<()>().await,
+            }
+            guard.1 = true;
+            self.log.lock().unwrap().push("round finished");
+            vec![]
+        }
+        fn stop(&self) {
+            self.log.lock().unwrap().push("stop");
+        }
+        async fn release_held(&self) -> usize {
+            self.log.lock().unwrap().push("release");
+            match self.release {
+                Some(d) => tokio::time::sleep(d).await,
+                None => std::future::pending::<()>().await,
+            }
+            0
+        }
+    }
+
+    fn fake(takes: Option<Duration>) -> Fake {
+        Fake {
+            takes,
+            release: Some(Duration::ZERO),
+            log: Arc::default(),
+        }
+    }
+
+    /// Shutdown signal `after` from now.
+    async fn signal(after: Duration) {
+        tokio::time::sleep(after).await;
+    }
+
+    #[tokio::test]
+    async fn a_signal_between_rounds_stops_at_once_and_releases() {
+        let f = fake(Some(Duration::ZERO));
+        let t = Instant::now();
+        let (how, _) = run(
+            &f,
+            Duration::from_secs(3600),
+            Duration::from_secs(30),
+            signal(Duration::from_millis(20)),
+        )
+        .await;
+        assert_eq!(how, Drained::Idle);
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        assert_eq!(*f.log.lock().unwrap(), ["stop", "release"]);
+    }
+
+    #[tokio::test]
+    async fn a_round_in_progress_is_told_to_stop_and_finishes_within_the_grace() {
+        let f = fake(Some(Duration::from_millis(300)));
+        let (how, _) = run(
+            &f,
+            Duration::ZERO,
+            Duration::from_secs(30),
+            signal(Duration::from_millis(50)),
+        )
+        .await;
+        assert_eq!(how, Drained::Finished);
+        assert_eq!(
+            *f.log.lock().unwrap(),
+            ["round started", "stop", "round finished", "stop", "release"],
+            "the stop must reach the round while it runs, and the release come after it"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_round_past_the_grace_is_cut_off_then_its_jobs_released() {
+        let f = fake(None);
+        let t = Instant::now();
+        let (how, _) = run(
+            &f,
+            Duration::ZERO,
+            Duration::from_millis(200),
+            signal(Duration::from_millis(50)),
+        )
+        .await;
+        assert_eq!(how, Drained::CutOff);
+        assert!(
+            t.elapsed() < Duration::from_secs(3),
+            "the grace period bounds the drain: {:?}",
+            t.elapsed()
+        );
+        assert_eq!(
+            *f.log.lock().unwrap(),
+            [
+                "round started",
+                "stop",
+                "round dropped unfinished",
+                "stop",
+                "release"
+            ],
+            "the cut-off round must be gone (rolled back) before its jobs are released"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_whole_drain_release_included_ends_within_the_grace() {
+        // A round that never ends, then a release that never ends: both are cut at the one deadline.
+        let mut f = fake(None);
+        f.release = None;
+        let grace = Duration::from_millis(400);
+        let t = Instant::now();
+        let (how, released) =
+            run(&f, Duration::ZERO, grace, signal(Duration::from_millis(50))).await;
+        let took = t.elapsed();
+        assert_eq!((how, released), (Drained::CutOff, None));
+        assert!(
+            took < Duration::from_millis(50) + grace + Duration::from_millis(300),
+            "the drain outlived the grace: {took:?}"
+        );
+        assert!(
+            took >= Duration::from_millis(50) + grace - Duration::from_millis(20),
+            "the release was not given what is left of the grace: {took:?}"
+        );
+    }
+
+    #[test]
+    fn the_grace_is_bounded() {
+        assert_eq!(parse_grace(None), Ok(DEFAULT_GRACE));
+        assert_eq!(parse_grace(Some("2")), Ok(Duration::from_secs(2)));
+        assert_eq!(parse_grace(Some("120")), Ok(Duration::from_secs(120)));
+        for bad in ["0", "1", "121", "86400", "-5", "1.5", ""] {
+            assert!(parse_grace(Some(bad)).is_err(), "{bad:?} must be refused");
+        }
+    }
+}

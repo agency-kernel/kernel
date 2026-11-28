@@ -1,0 +1,26 @@
+# Flow watchdog settings (tools/watchdog/README.md). watchdog.py reads every threshold here; nothing in the script
+# or in .github/workflows/watchdog.yml repeats them. The target branch, approval tag prefix and the queue's commit
+# identity come from tools/merge-queue/config.toml (one source).
+
+# The one issue the watchdog keeps up to date (opened, edited, closed when clear, reopened).
+label = "flow-watchdog"
+title = "Flow watchdog: pull requests and queue need attention"
+
+# An open pull request (draft or not) older than this is listed.
+pr_max_age_hours = 8
+# A pull request branch more than this many commits behind the target is listed.
+max_behind_commits = 30
+# More open non-draft pull requests than this is listed (AGENTS.md "Flow": at most 4 in flight).
+max_open_prs = 4
+# An approval tag older than this is stuck in the queue (a merge takes about 7 to 12 minutes).
+tag_max_age_hours = 2
+
+# Target commits not made by the queue stay listed this long after the watchdog first saw them, so a hand merge
+# stays visible for a day even though it is only "new" in one run.
+bypass_keep_hours = 24
+# With no saved state (the first run, or no issue yet), target commits this recent are checked for a bypass.
+first_run_lookback_hours = 24
+# At most this many target commits are walked back per run (first parent only).
+max_scan_commits = 100
+# At most this many rows per section of the issue.
+max_rows = 50

@@ -1,0 +1,12 @@
+# Mutation checks of area `kernel-refs` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # ref-labels: org reach on references, create allow-list, counts under the related view, label cascade.
+  - id: ref-org-reach
+    rule: S64
+    file: crates/kernel/src/refs.rs
+    search: '            let view = self.residual(s, ctx, tt, "view")?;'
+    replace: '            let view = self.residual(s, ctx, tt, "view").map(|_| Residual::Always)?;'
+    run: cargo test -p server --all-features --test records org_reach_is_not_found
+    fails_with: "create, site"
+    needs: [db]

@@ -1,0 +1,1067 @@
+//! Matching (ADR 022, docs/planning-module.md step 12, acceptance test T8) over HTTP on a real database: candidates
+//! only from what the caller may see, constraints and capacity in the query, explainable proposals that a person
+//! agrees to or declines, a capacity ledger that two concurrent agreements cannot overbook, and group drafts that
+//! write nothing until confirmed. Every refusal is asserted after the positive case on the same data (GQ1).
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, TimeDelta, Uuid, Value};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+const MATCHER: &str = "pairing";
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: BTreeMap<&'static str, String>,
+    id: BTreeMap<&'static str, Uuid>,
+    st: String,
+    st_group: String,
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        call(&self.s, &self.tok[who], method, path, body).await
+    }
+    async fn create(&self, who: &str, entity: &str, body: J) -> String {
+        let (st, j) = self
+            .call("POST", &format!("/v1/records/{entity}"), who, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{who} creates {entity}: {j}");
+        j["id"].as_str().unwrap().to_string()
+    }
+    async fn get(&self, who: &str, entity: &str, id: &str) -> J {
+        let (st, j) = self
+            .call("GET", &format!("/v1/records/{entity}/{id}"), who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who} reads {entity} {id}: {j}");
+        j
+    }
+    /// A provider with a ledger row and one Wednesday window at `site`, seeded through the kernel's record port
+    /// as the manager (the edge's write rate limit is for clients, not for seeding).
+    async fn provider(&self, site: Uuid, slots: i64, remaining: i64, from: i64, to: i64) -> Uuid {
+        let p = Uuid::new_v4();
+        // A pair's provider must hold the tutor role (the engagement's eligibility rule): every seeded provider is
+        // a tutor member of the site.
+        self.db
+            .bootstrap_member(self.tenant, ActorId(p), site, "tutor", &[])
+            .await;
+        let ctx = RequestCtx::user(self.tenant, ActorId(self.id["manager"]));
+        let rec = |pairs: Vec<(&str, Value)>| -> Record {
+            pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+        };
+        self.s
+            .kernel
+            .create(
+                &ctx,
+                "capacities",
+                rec(vec![
+                    ("site_id", Value::Uuid(site)),
+                    ("party_id", Value::Uuid(p)),
+                    ("slots", Value::Int(slots)),
+                    ("remaining", Value::Int(remaining)),
+                ]),
+            )
+            .await
+            .unwrap();
+        self.s
+            .kernel
+            .create(
+                &ctx,
+                "availabilities",
+                rec(vec![
+                    ("site_id", Value::Uuid(site)),
+                    ("party_id", Value::Uuid(p)),
+                    ("weekday", Value::Text("wed".into())),
+                    ("start_minute", Value::Int(from)),
+                    ("end_minute", Value::Int(to)),
+                    ("valid_from", Value::Date("2026-09-01".parse().unwrap())),
+                ]),
+            )
+            .await
+            .unwrap();
+        p
+    }
+    fn request(&self, site: Uuid, beneficiary: Uuid, mode: &str) -> J {
+        json!({
+            "site_id": site, "title": "Maths on Wednesdays", "service_type_id": self.st,
+            "delivery_mode": mode, "beneficiary_id": beneficiary, "weekday": "wed",
+            "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07"
+        })
+    }
+    async fn propose(&self, who: &str, req: J) -> (StatusCode, J) {
+        self.call(
+            "POST",
+            "/v1/matching/proposals",
+            who,
+            Some(json!({ "matcher": MATCHER, "request": req })),
+        )
+        .await
+    }
+    async fn agree(&self, who: &str, proposal: &str) -> (StatusCode, J) {
+        self.call(
+            "POST",
+            &format!("/v1/matching/proposals/{proposal}/accept"),
+            who,
+            Some(json!({ "matcher": MATCHER })),
+        )
+        .await
+    }
+    async fn remaining(&self, party: Uuid) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT remaining FROM capacities WHERE tenant_id = '{}' AND party_id = '{party}'",
+                self.tenant.0
+            ))
+            .await
+    }
+    async fn pairs_of(&self, party: Uuid) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM engagements WHERE tenant_id = '{}' AND provider_id = '{party}'",
+                self.tenant.0
+            ))
+            .await
+    }
+}
+
+async fn call(s: &Shared, tok: &str, method: &str, path: &str, body: Option<J>) -> (StatusCode, J) {
+    let b = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Bearer {tok}"));
+    let req = match body {
+        Some(j) => b
+            .header("content-type", "application/json")
+            .body(Body::from(j.to_string()))
+            .unwrap(),
+        None => b.body(Body::empty()).unwrap(),
+    };
+    let resp = app(s.clone()).oneshot(req).await.unwrap();
+    let st = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+}
+
+fn parties(j: &J, key: &str, field: &str) -> Vec<String> {
+    j[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("no {key} in {j}"))
+        .iter()
+        .map(|r| r[field].as_str().unwrap().to_string())
+        .collect()
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (site_a, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let mut id = BTreeMap::new();
+    for k in [
+        "manager", "coord_a", "remote", "tutor", "parent", "child", "child_2", "child_3", "other",
+    ] {
+        id.insert(k, Uuid::new_v4());
+    }
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 6] = [
+        ("manager", net, "manager", vec![]),
+        ("coord_a", site_a, "coordinator", vec![site_a]),
+        ("remote", net, "remote_coordinator", vec![]),
+        ("tutor", site_a, "tutor", vec![]),
+        ("parent", site_a, "parent", vec![]),
+        ("child", site_a, "learner", vec![]),
+    ];
+    for (who, unit, role, scope) in &members {
+        db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
+            .await;
+    }
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    test_clock.set(tenant, "2026-09-20T08:00:00Z".parse().unwrap());
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        // Concurrency tests here are about capacity, not the edge: its rate keys at their declared maximum.
+        kernel: Arc::new(server::edge::widest_rates(man).into_iter().fold(
+            db.kernel(clock.clone()).with_manifest(man),
+            |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
+        )),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for (who, ..) in &members {
+        tok.insert(*who, s.auth.issue(tenant, ActorId(id[who]), 3600).unwrap());
+    }
+    tok.insert(
+        "other",
+        s.auth
+            .issue(other_tenant, ActorId(id["other"]), 3600)
+            .unwrap(),
+    );
+    let mut w = W {
+        s,
+        db,
+        tenant,
+        site_a,
+        site_b,
+        tok,
+        id,
+        st: String::new(),
+        st_group: String::new(),
+    };
+    w.st = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Homework help" }),
+        )
+        .await;
+    w.st_group = w
+        .create(
+            "manager",
+            "service_type",
+            json!({ "name": "Small group", "allows_group": true }),
+        )
+        .await;
+    Some(w)
+}
+
+/// T8: candidates are the caller's own view of availability and capacity, selected in SQL. A full provider and a
+/// window that does not cover the slot are never proposed; a provider at a site the caller does not plan is never
+/// named; every proposal says which scoring rules gave its score.
+#[tokio::test]
+async fn proposals_name_only_candidates_the_caller_may_see() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let wide = w.provider(w.site_a, 3, 1, 840, 1080).await;
+    let south = w.provider(w.site_b, 5, 5, 600, 1200).await;
+    let full = w.provider(w.site_a, 2, 0, 600, 1200).await;
+    let late = w.provider(w.site_a, 4, 4, 930, 1080).await;
+    let req = w.request(w.site_a, w.id["child"], "in_person");
+
+    // The manager plans every site: all three candidates with room and a covering window, best score first.
+    let (st, j) = w.propose("manager", req.clone()).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let names = parties(&j, "items", "provider_id");
+    for absent in [full, late] {
+        assert!(
+            !names.contains(&absent.to_string()),
+            "a full provider or an uncovered slot proposed: {absent} in {j}"
+        );
+    }
+    assert_eq!(
+        names,
+        vec![snug.to_string(), wide.to_string(), south.to_string()],
+        "{j}"
+    );
+    // Explainable: the score is the sum of the rules that held, each kept with its weight.
+    let first = &j["items"][0];
+    assert_eq!(first["score"], json!(45), "{first}");
+    assert_eq!(
+        first["reasons"],
+        json!([
+            { "rule": "same_site", "weight": 30 },
+            { "rule": "room_to_spare", "weight": 10 },
+            { "rule": "snug_window", "weight": 5 },
+        ])
+    );
+    assert_eq!(
+        j["items"][2]["reasons"],
+        json!([{ "rule": "room_to_spare", "weight": 10 }])
+    );
+    assert_eq!(first["status"], json!("proposed"));
+    assert_eq!(
+        first["engagement_id"],
+        J::Null,
+        "nothing assigned before an agreement"
+    );
+    assert_eq!(w.pairs_of(snug).await, 0);
+
+    // A site coordinator: the south site's provider is outside their view of capacity and availability.
+    let (st, j) = w.propose("coord_a", req.clone()).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    assert!(
+        !parties(&j, "items", "provider_id").contains(&south.to_string()),
+        "the site coordinator was proposed a provider outside their view: {j}"
+    );
+    assert_eq!(
+        parties(&j, "items", "provider_id"),
+        vec![snug.to_string(), wide.to_string()],
+        "{j}"
+    );
+    // A remote coordinator reads every site's ledger but saves remote proposals only.
+    let mut remote_req = req.clone();
+    remote_req["delivery_mode"] = json!("remote");
+    let (st, j) = w.propose("remote", remote_req).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    assert_eq!(j["items"].as_array().unwrap().len(), 3, "{j}");
+    let (st, j) = w.propose("remote", req.clone()).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "in-person proposals are not theirs: {j}"
+    );
+    // Families and another agency: no candidate at all, nothing saved.
+    for who in ["parent", "child", "other"] {
+        let (st, j) = w.propose(who, req.clone()).await;
+        assert_eq!(st, StatusCode::CREATED, "{who}: {j}");
+        assert_eq!(j["items"], json!([]), "{who} saw candidates: {j}");
+    }
+    // A tutor reads their own ledger row only (they have none here): no candidate, nothing saved.
+    let (st, j) = w.propose("tutor", req.clone()).await;
+    assert_eq!(
+        (st, j["items"].clone()),
+        (StatusCode::CREATED, json!([])),
+        "{j}"
+    );
+
+    // The request is typed before any read: unknown fields and wrong values are refused.
+    let mut bad = req.clone();
+    bad["colour"] = json!("blue");
+    let (st, j) = w.propose("manager", bad).await;
+    assert_eq!(
+        (st, j["code"].clone(), j["params"]["field"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("matching.request_invalid"),
+            json!("colour")
+        )
+    );
+    let mut bad = req.clone();
+    bad["weekday"] = json!("someday");
+    let (st, j) = w.propose("manager", bad).await;
+    assert_eq!(
+        (st, j["params"]["detail"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("option"))
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/matching/proposals",
+            "manager",
+            Some(json!({ "matcher": "nope", "request": req })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::NOT_FOUND, json!("matching.unknown_matcher"))
+    );
+}
+
+/// Agreeing creates the pair and takes one place in one unit of work; a decided, expired or foreign proposal is
+/// refused and changes nothing; the module-only commands cannot be run through the generic edges.
+#[tokio::test]
+async fn agreeing_creates_the_pair_and_takes_one_place() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let south = w.provider(w.site_b, 5, 5, 600, 1200).await;
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p = j["items"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(j["items"][0]["provider_id"], json!(snug.to_string()));
+
+    let (st, out) = w.agree("coord_a", &p).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let pair = out["outcome"]["id"].as_str().unwrap().to_string();
+    let e = w.get("coord_a", "engagement", &pair).await;
+    assert_eq!(
+        (
+            e["provider_id"].clone(),
+            e["beneficiary_id"].clone(),
+            e["site_id"].clone(),
+            e["starts_on"].clone()
+        ),
+        (
+            json!(snug.to_string()),
+            json!(w.id["child"].to_string()),
+            json!(w.site_a.to_string()),
+            json!("2026-10-07")
+        )
+    );
+    let prop = w.get("coord_a", "proposal", &p).await;
+    assert_eq!(
+        (prop["status"].clone(), prop["engagement_id"].clone()),
+        (json!("agreed"), json!(pair))
+    );
+    assert_eq!(w.remaining(snug).await, 1);
+    // The ledger's trail says which proposal the place was reserved for.
+    let ledger_id =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND inputs->>'proposal_id' = '{p}'",
+            w.tenant.0
+        ))
+        .await;
+    assert_eq!(ledger_id, 1);
+
+    // Decided once: a second agreement is refused and takes nothing.
+    let (st, j) = w.agree("coord_a", &p).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{j}");
+    assert_eq!((w.remaining(snug).await, w.pairs_of(snug).await), (1, 1));
+
+    // Declining goes through the generic command route; agreeing and reserving places do not exist there.
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child_2"], "in_person"))
+        .await;
+    let p2 = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/proposals/{p2}/agree"),
+            "coord_a",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("command.unknown")),
+        "a module-only command ran on the generic route"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/proposal/{p2}/agree"),
+            "coord_a",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("command.unknown"))
+    );
+    let ledger =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM capacities WHERE tenant_id = '{}'",
+            w.tenant.0
+        ))
+        .await;
+    assert_eq!(ledger, 2);
+    let (_, list) = w
+        .call(
+            "GET",
+            &format!("/v1/records/capacity?f.party_id={snug}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    let cap = list["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, _) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/capacities/{cap}/set_places"),
+            "coord_a",
+            Some(json!({ "inputs": { "slots": 3 } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "set_places runs on the generic route");
+    assert_eq!(w.remaining(snug).await, 2, "set_places keeps what is taken");
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/capacities/{cap}/reserve_places"),
+            "coord_a",
+            Some(json!({ "inputs": { "count": 1 } })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("command.unknown"))
+    );
+    assert_eq!(w.remaining(snug).await, 2);
+    // Shrinking below what is taken is refused by the ledger's rule.
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/capacities/{cap}/set_places"),
+            "coord_a",
+            Some(json!({ "inputs": { "slots": 0 } })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("capacity.exhausted"))
+    );
+    let (st, _) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/proposals/{p2}/decline"),
+            "coord_a",
+            Some(json!({ "inputs": { "reason": "family moved" } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = w.agree("coord_a", &p2).await;
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "a declined proposal cannot be agreed"
+    );
+
+    // A proposal of a site the caller does not plan is not found for them, and the manager's own agreement works.
+    let (_, j) = w
+        .propose("manager", w.request(w.site_b, w.id["child_3"], "in_person"))
+        .await;
+    let south_p = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["provider_id"] == json!(south.to_string()))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (st, _) = w.agree("coord_a", &south_p).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    for who in ["parent", "tutor", "other"] {
+        let (st, _) = w.agree(who, &south_p).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who}");
+    }
+    assert_eq!(w.remaining(south).await, 5);
+
+    // Past its expiry a proposal can no longer be agreed (the clock moves past the declared hours).
+    w.s.test_clock.advance(w.tenant, TimeDelta::hours(73));
+    let (st, j) = w.agree("manager", &south_p).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("proposal.expired"))
+    );
+    assert_eq!((w.remaining(south).await, w.pairs_of(south).await), (5, 0));
+}
+
+/// ADR 022: capacity never goes negative under concurrent agreements. Two proposals naming the same provider with
+/// one place left are agreed at the same time, five rounds: one commits, the other is refused and writes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_agreements_cannot_overbook() {
+    let Some(w) = world().await else { return };
+    for round in 0..5 {
+        let p = w.provider(w.site_a, 3, 1, 900, 960).await;
+        let mut ids = vec![];
+        // The proposals are saved through the module, as the manager, not over HTTP: the edge's per-actor write
+        // burst is not what this test is about, and five rounds of proposals plus agreements exceed it on a fast
+        // runner (both agreements then answer 429 and the round proves nothing). The agreements stay on HTTP.
+        let ctx = RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+        for b in [Uuid::new_v4(), Uuid::new_v4()] {
+            let (saved, _) =
+                w.s.matching()
+                    .propose(&ctx, MATCHER, &w.request(w.site_a, b, "in_person"))
+                    .await
+                    .unwrap();
+            let mine = saved
+                .iter()
+                .find(|r| r.get("provider_id") == Some(&Value::Uuid(p)))
+                .unwrap_or_else(|| panic!("round {round}: {p} not proposed: {saved:?}"));
+            let Some(Value::Uuid(id)) = mine.get("id") else {
+                panic!("round {round}: no id in {mine:?}")
+            };
+            ids.push(id.to_string());
+        }
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        let mut tasks = vec![];
+        for pid in ids {
+            let (s, tok, barrier) = (w.s.clone(), w.tok["manager"].clone(), barrier.clone());
+            tasks.push(tokio::spawn(async move {
+                barrier.wait().await;
+                call(
+                    &s,
+                    &tok,
+                    "POST",
+                    &format!("/v1/matching/proposals/{pid}/accept"),
+                    Some(json!({ "matcher": MATCHER })),
+                )
+                .await
+            }));
+        }
+        let mut codes = vec![];
+        for t in tasks {
+            codes.push(t.await.unwrap());
+        }
+        // A rate-limit refusal is not a capacity answer: it must never pass for "not overbooked".
+        assert!(
+            codes
+                .iter()
+                .all(|(s, _)| *s != StatusCode::TOO_MANY_REQUESTS),
+            "round {round}: the edge refused an accept, so the round says nothing about capacity: {codes:?}"
+        );
+        let ok = codes.iter().filter(|(s, _)| *s == StatusCode::OK).count();
+        let refused: Vec<&J> = codes
+            .iter()
+            .filter(|(s, _)| *s == StatusCode::CONFLICT)
+            .map(|(_, j)| &j["code"])
+            .collect();
+        assert_eq!(ok, 1, "overbooked in round {round}: {codes:?}");
+        assert_eq!(refused.len(), 1, "round {round}: {codes:?}");
+        assert!(
+            *refused[0] == json!("capacity.exhausted") || *refused[0] == json!("write.contended"),
+            "round {round}: {codes:?}"
+        );
+        assert_eq!(
+            (w.remaining(p).await, w.pairs_of(p).await),
+            (0, 1),
+            "overbooked in round {round}: one place, one pair"
+        );
+    }
+}
+
+/// Group drafts: the same engine for the whole group (room for every member), gated by the service type's
+/// `allows_group` flag; a draft writes nothing, a confirm writes one agreed proposal and one pair per member and
+/// takes the group's size.
+#[tokio::test]
+async fn group_drafts_are_not_saved_until_confirmed() {
+    let Some(w) = world().await else { return };
+    let one_left = w.provider(w.site_a, 3, 1, 900, 960).await;
+    let two_left = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let south = w.provider(w.site_b, 5, 5, 600, 1200).await;
+    let members = json!([w.id["child"], w.id["child_2"]]);
+    let mut req = w.request(w.site_a, Uuid::nil(), "in_person");
+    req.as_object_mut().unwrap().remove("beneficiary_id");
+    req["service_type_id"] = json!(w.st_group);
+    let draft = |who: &'static str, req: J, members: J| {
+        let w = &w;
+        async move {
+            w.call(
+                "POST",
+                "/v1/matching/group-drafts",
+                who,
+                Some(json!({ "matcher": MATCHER, "request": req, "members": members })),
+            )
+            .await
+        }
+    };
+    let before = w.db.count(w.tenant, "proposals").await;
+    let (st, j) = draft("manager", req.clone(), members.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let c = parties(&j, "candidates", "party");
+    assert_eq!(c, vec![two_left.to_string(), south.to_string()], "{j}");
+    assert!(
+        !c.contains(&one_left.to_string()),
+        "one place is not enough for two"
+    );
+    let (_, j) = draft("coord_a", req.clone(), members.clone()).await;
+    assert_eq!(
+        parties(&j, "candidates", "party"),
+        vec![two_left.to_string()],
+        "{j}"
+    );
+    assert_eq!(
+        w.db.count(w.tenant, "proposals").await,
+        before,
+        "a draft writes nothing"
+    );
+    assert_eq!(w.db.count(w.tenant, "engagements").await, 0);
+
+    // Gate and size: a type without groups, a group of one, a member twice.
+    let mut plain = req.clone();
+    plain["service_type_id"] = json!(w.st);
+    let (st, j) = draft("manager", plain, members.clone()).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("matching.group_not_allowed"))
+    );
+    for bad in [
+        json!([w.id["child"]]),
+        json!([w.id["child"], w.id["child"]]),
+    ] {
+        let (st, j) = draft("manager", req.clone(), bad).await;
+        assert_eq!(
+            (st, j["code"].clone()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!("matching.group_size")
+            )
+        );
+    }
+
+    // Confirm: the choice is checked again under the caller's view (hidden ⇒ not a candidate), then written.
+    let confirm = |who: &'static str, party: Uuid| {
+        let (w, req, members) = (&w, req.clone(), members.clone());
+        async move {
+            w.call(
+                "POST",
+                "/v1/matching/group-drafts/confirm",
+                who,
+                Some(json!({ "matcher": MATCHER, "request": req, "members": members, "party": party })),
+            )
+            .await
+        }
+    };
+    let (st, j) = confirm("coord_a", south).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("matching.not_a_candidate")),
+        "a confirm went through for a provider the caller may not choose"
+    );
+    let (st, j) = confirm("coord_a", one_left).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("matching.not_a_candidate"))
+    );
+    assert_eq!(w.db.count(w.tenant, "proposals").await, before);
+    let (st, j) = confirm("coord_a", two_left).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let mut got = parties(&j, "items", "beneficiary_id");
+    got.sort();
+    let mut want = vec![w.id["child"].to_string(), w.id["child_2"].to_string()];
+    want.sort();
+    assert_eq!(got, want);
+    assert_eq!(
+        (w.remaining(two_left).await, w.pairs_of(two_left).await),
+        (0, 2)
+    );
+    let agreed = w
+        .db
+        .scalar(&format!(
+            "SELECT count(*) FROM proposals WHERE tenant_id = '{}' AND provider_id = '{two_left}' AND status = 'agreed' AND engagement_id IS NOT NULL",
+            w.tenant.0
+        ))
+        .await;
+    assert_eq!(agreed, 2);
+    // Full now: the same confirm is refused and writes nothing more.
+    let (st, _) = confirm("coord_a", two_left).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(w.pairs_of(two_left).await, 2);
+}
+
+/// Scope probes for the two new entities on the generic records edge: each role family's positive case first, then
+/// 404 outside the view on read and on every command, and deny by default on create.
+#[tokio::test]
+async fn matching_records_follow_the_role_families() {
+    let Some(w) = world().await else { return };
+    let north = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let south = w.provider(w.site_b, 5, 5, 600, 1200).await;
+    w.create(
+        "manager",
+        "capacity",
+        json!({ "site_id": w.site_a, "party_id": w.id["tutor"], "slots": 1, "remaining": 1 }),
+    )
+    .await;
+    let cap_of = |p: Uuid| {
+        let w = &w;
+        async move {
+            let (_, j) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/capacity?f.party_id={p}"),
+                    "manager",
+                    None,
+                )
+                .await;
+            j["items"][0]["id"].as_str().unwrap().to_string()
+        }
+    };
+    let (cap_n, cap_s, cap_t) = (
+        cap_of(north).await,
+        cap_of(south).await,
+        cap_of(w.id["tutor"]).await,
+    );
+    let (_, j) = w
+        .propose("manager", w.request(w.site_b, w.id["child"], "in_person"))
+        .await;
+    let prop_s = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (_, j) = w
+        .propose("manager", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let prop_n = j["items"][0]["id"].as_str().unwrap().to_string();
+
+    let list = |who: &'static str, entity: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("GET", &format!("/v1/records/{entity}?limit=200"), who, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who} lists {entity}: {j}");
+            let mut v: Vec<String> = j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["id"].as_str().unwrap().to_string())
+                .collect();
+            v.sort();
+            v
+        }
+    };
+    let sorted = |v: &[&String]| {
+        let mut v: Vec<String> = v.iter().map(|s| s.to_string()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        list("manager", "capacity").await,
+        sorted(&[&cap_n, &cap_s, &cap_t])
+    );
+    assert_eq!(list("coord_a", "capacity").await, sorted(&[&cap_n, &cap_t]));
+    assert_eq!(
+        list("remote", "capacity").await,
+        sorted(&[&cap_n, &cap_s, &cap_t])
+    );
+    assert_eq!(list("tutor", "capacity").await, sorted(&[&cap_t]));
+    assert_eq!(list("manager", "proposal").await.len(), 4);
+    assert!(list("coord_a", "proposal").await.contains(&prop_n));
+    assert!(!list("coord_a", "proposal").await.contains(&prop_s));
+    for who in ["parent", "child", "tutor", "remote", "other"] {
+        assert_eq!(
+            list(who, "proposal").await,
+            Vec::<String>::new(),
+            "{who} sees proposals"
+        );
+    }
+    for who in ["parent", "child", "other"] {
+        assert_eq!(
+            list(who, "capacity").await,
+            Vec::<String>::new(),
+            "{who} sees capacity"
+        );
+    }
+
+    // Outside the view: 404 on read and on every generic command, the same as a missing record.
+    let commands: [(&str, &str, J); 3] = [
+        (
+            "capacities",
+            "set_places",
+            json!({ "inputs": { "slots": 4 } }),
+        ),
+        ("capacities", "archive", json!({})),
+        ("capacities", "reactivate", json!({})),
+    ];
+    for who in ["coord_a", "tutor", "parent", "other"] {
+        let (st, _) = w
+            .call("GET", &format!("/v1/records/capacity/{cap_s}"), who, None)
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} reads the south ledger");
+        for (table, cmd, body) in &commands {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    &format!("/v1/commands/{table}/{cap_s}/{cmd}"),
+                    who,
+                    Some(body.clone()),
+                )
+                .await;
+            assert_eq!(
+                st,
+                StatusCode::NOT_FOUND,
+                "{who} {cmd} on the south ledger: {j}"
+            );
+        }
+        let (st, _) = w
+            .call("GET", &format!("/v1/records/proposal/{prop_s}"), who, None)
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} reads a south proposal");
+        let (st, _) = w
+            .call(
+                "POST",
+                &format!("/v1/commands/proposals/{prop_s}/decline"),
+                who,
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} declines a south proposal");
+    }
+    // Visible but not permitted: a tutor reads their own ledger row and may not change it.
+    let (st, _) = w
+        .call(
+            "GET",
+            &format!("/v1/records/capacity/{cap_t}"),
+            "tutor",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/capacities/{cap_t}/set_places"),
+            "tutor",
+            Some(json!({ "inputs": { "slots": 9 } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Deny by default on create: only planners open a ledger row or save a proposal.
+    let (st, _) = w
+        .call(
+            "POST",
+            "/v1/records/capacity",
+            "coord_a",
+            Some(json!({ "site_id": w.site_a, "party_id": Uuid::new_v4(), "slots": 1, "remaining": 1 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "positive case");
+    for who in ["tutor", "parent", "child", "remote"] {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/capacity",
+                who,
+                Some(json!({ "site_id": w.site_a, "party_id": Uuid::new_v4(), "slots": 1, "remaining": 1 })),
+            )
+            .await;
+        assert!(
+            st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+            "{who} creates a ledger row: {st} {j}"
+        );
+    }
+    // A coordinator opens no ledger row at another site, and the rule holds on create.
+    let (st, _) = w
+        .call(
+            "POST",
+            "/v1/records/capacity",
+            "coord_a",
+            Some(json!({ "site_id": w.site_b, "party_id": Uuid::new_v4(), "slots": 1, "remaining": 1 })),
+        )
+        .await;
+    assert!(
+        st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+        "{st}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/capacity",
+            "manager",
+            Some(json!({ "site_id": w.site_a, "party_id": Uuid::new_v4(), "slots": 1, "remaining": 2 })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("capacity.invalid"))
+    );
+}
+
+/// Review F1 and F2: a client cannot forge a proposal on the generic records edge (only the module saves them,
+/// from real candidates), and cannot choose a record's id there, not even a hidden record's (no existence oracle).
+/// Each refusal follows the positive case on the same data.
+#[tokio::test]
+async fn the_generic_edge_forges_no_proposal_and_takes_no_client_id() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let (st, j) = w
+        .propose("manager", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "positive case: the module saves proposals: {j}"
+    );
+    let before = w.db.count(w.tenant, "proposals").await;
+    let forged = json!({
+        "site_id": w.site_a, "title": "Forged", "service_type_id": w.st, "delivery_mode": "in_person",
+        "provider_id": Uuid::new_v4(), "beneficiary_id": w.id["child_2"], "weekday": "wed",
+        "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07", "score": 999, "reasons": [],
+        "expires_at": "2036-01-01T00:00:00Z"
+    });
+    for path in ["/v1/records/proposal", "/v1/records/proposal?dry_run=true"] {
+        let (st, j) = w.call("POST", path, "manager", Some(forged.clone())).await;
+        assert_eq!(
+            (st, j["code"].clone()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!("record.module_only")
+            ),
+            "a proposal was created on the generic edge ({path}): {j}"
+        );
+    }
+    assert_eq!(w.db.count(w.tenant, "proposals").await, before);
+    assert_eq!(w.remaining(snug).await, 2);
+    let (st, j) = w
+        .call("GET", "/v1/records/proposal?limit=1", "manager", None)
+        .await;
+    assert_eq!(
+        (st, j["can"]["create"].clone()),
+        (StatusCode::OK, json!(false)),
+        "{j}"
+    );
+
+    // A client-chosen id: refused with or without a record behind it, so a hidden record's id tells nothing.
+    let pair = |id: Option<Uuid>, site: Uuid| {
+        let mut b = json!({
+            "site_id": site, "title": "Maths", "service_type_id": w.st, "provider_id": w.id["tutor"],
+            "beneficiary_id": Uuid::new_v4(), "starts_on": "2026-10-07"
+        });
+        if let Some(i) = id {
+            b["id"] = json!(i);
+        }
+        b
+    };
+    let hidden = w
+        .create("manager", "engagement", pair(None, w.site_b))
+        .await;
+    let (st, _) = w
+        .call(
+            "GET",
+            &format!("/v1/records/engagement/{hidden}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "the south pair is hidden from the coordinator"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "coord_a",
+            Some(pair(None, w.site_a)),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "positive case without an id: {j}");
+    for id in [Uuid::parse_str(&hidden).unwrap(), Uuid::new_v4()] {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/engagement",
+                "coord_a",
+                Some(pair(Some(id), w.site_a)),
+            )
+            .await;
+        assert_eq!(
+            (st, j["code"].clone(), j["params"]["field"].clone()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!("field.not_creatable"),
+                json!("id")
+            ),
+            "a client-chosen id reached the kernel: {j}"
+        );
+    }
+}

@@ -1,0 +1,56 @@
+# Mutation checks of area `kernel-history` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The history of a record is read only after the record itself, under the caller's view: without that read, a
+  # coordinator of another site gets the trail of a session they cannot see.
+  - id: history-scope
+    rule: hist-1
+    file: crates/kernel/src/history.rs
+    search: "            self.s_get(&s, ctx, entity, id).await?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test history history_of_a_hidden_record_is_not_found
+    needs: [db]
+    fails_with: "hidden and missing answer the same|left: 200"
+
+  # Review F1: an id input that names no reference field is left out (an input declares no target, so its record
+  # cannot be checked against the reader's view); keeping it serves a referent's id to anyone who sees the pair.
+  - id: history-id-input-fail-closed
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "            let Some(target) = ref_target(t, &k) else {\n                continue;\n            };\n"
+    replace: "            let Some(target) = ref_target(t, &k) else {\n                out.insert(k, v);\n                continue;\n            };\n"
+    run: cargo test -p server --all-features --test history history_carries_no_other_actors_id -- --test-threads=4
+    needs: [db]
+    fails_with: "history carries an id input without a target"
+
+  # Review F2: the history is clamped to the caller's page size; without the `take`, every row read is served.
+  - id: history-clamped-to-page-size
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "rows.iter().take(max as usize)"
+    replace: "rows.iter()"
+    run: cargo test -p server --all-features --test history history_is_clamped_by_the_tenants_page_size -- --test-threads=4
+    needs: [db]
+    fails_with: "history not clamped to the page size"
+
+  # Review of #86 (delta): an id input naming a reference field is kept only when the reader can see its target;
+  # without the check, the session's tutor reads the id of a room they cannot see.
+  - id: history-ref-input-needs-visible-target
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "            if view != Residual::Never\n                && !s\n"
+    replace: "            if true\n                || !s\n"
+    run: cargo test -p server --all-features --test history history_keeps_a_reference_input_only_for_who_sees_its_target -- --test-threads=4
+    needs: [db]
+    fails_with: "history carries an id the reader cannot see"
+
+  # Review of #86 (delta): nested inputs (an automation's shadow log) are left out; serving them as JSON text
+  # leaks the ids inside.
+  - id: history-nested-inputs-left-out
+    rule: hist-3
+    file: crates/kernel/src/history.rs
+    search: "                            _ => return None,\n"
+    replace: "                            other => other.to_string(),\n"
+    run: cargo test -p server --all-features --test history history_leaves_out_nested_inputs_such_as_a_shadow_log -- --test-threads=4
+    needs: [db]
+    fails_with: "history carries a nested"

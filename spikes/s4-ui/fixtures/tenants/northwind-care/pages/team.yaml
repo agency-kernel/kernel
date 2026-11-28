@@ -1,0 +1,47 @@
+# Coordinator home: KPI tiles (repeat) and tabs; billing tab only shown to billing users (presentation).
+format: ui/1
+id: page.team
+route: /team
+title: { t: title.team }
+data: { kpis: { query: q.kpi.today } }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: grid
+      id: kpi_row
+      children:
+        - type: repeat
+          id: kpi_tiles
+          source: kpis
+          span: { compact: 6, expanded: 3 }
+          template: { type: block, id: kpi_tile, block: tile@1, props: { source: kpis, label: KPI, label_field: label, value: value, format: integer } }
+    - type: tabs
+      id: main_tabs
+      at: { compact: { variant: scroll } }
+      tabs:
+        - id: tab_late
+          label: { t: tab.late }
+          children:
+            - type: block
+              id: late_reports
+              block: table@2
+              props:
+                query: q.reports.late
+                columns: [beneficiary, carer, { field: due, format: datetime-short }]
+                collapse: cards
+                card: { title: beneficiary, meta: [carer, due] }
+                row_actions: [{ command: report.remind, args: { id: row.id } }]
+        - id: tab_billing
+          label: { t: tab.billing }
+          show_if: "'billing.view' in principal.capabilities"
+          children:
+            - type: block
+              id: invoices
+              block: table@2
+              props:
+                query: q.invoices.month
+                columns: [number, payer, { field: amount, format: currency }, status]
+                collapse: cards
+                card: { title: payer, meta: [number, amount], badge: status }
+                row_actions: [{ command: invoice.send, args: { id: row.id } }]

@@ -1,0 +1,178 @@
+//! H7 and H9 at the database and kernel boundary: the generated CHECK refuses a value the lifecycle does not
+//! declare even for a writer that bypasses the kernel (owner, RLS off), and the kernel refuses a json value that
+//! does not fit the field's declared schema. GT1: the migrated schema has no unprotected table.
+use std::sync::Arc;
+
+use kernel_api::{PortError, Record, Records, Utc, Value};
+use uuid::Uuid;
+
+use super::fixtures::*;
+use super::harness::TestDb;
+use crate::{PrincipalInfo, StaticDirectory};
+
+#[tokio::test]
+async fn h7_database_refuses_an_undeclared_lifecycle_value() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let a = seed_tenant(&admin, "public").await;
+    let declared = manifest::tutoring()
+        .blueprint("occurrence")
+        .and_then(|b| b.lifecycle.as_ref())
+        .map(|l| l.initial.clone())
+        .expect("lifecycle");
+    let site = a.org.all_sites()[0];
+    let mut o = Occ {
+        site,
+        provider: a.tutors[0],
+        beneficiary: a.children[0],
+        substitute: None,
+        status: Box::leak(declared.into_boxed_str()),
+        starts_at: NOW,
+    };
+    insert_occ(&admin, "public", a.id, &o).await;
+    o.status = "not_a_declared_state";
+    let sql = "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at)
+               VALUES ($1, $2, $3, $4, $5, $6, 'x', now(), now())";
+    let e = admin
+        .execute(
+            sql,
+            &[
+                &a.id.0,
+                &Uuid::new_v4(),
+                &o.site,
+                &o.provider,
+                &o.beneficiary,
+                &o.status,
+            ],
+        )
+        .await
+        .expect_err("the CHECK refuses an undeclared state");
+    assert!(
+        e.to_string().contains("occurrences_status_values")
+            || format!("{e:?}").contains("occurrences_status_values"),
+        "{e:?}"
+    );
+    db.drop_all(&[]).await;
+}
+
+#[tokio::test]
+async fn h9_kernel_refuses_json_that_does_not_fit_its_schema() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let a = seed_tenant(&admin, "public").await;
+    add_tenant(&admin, a.id.0, "shared", None, None).await;
+    let coord = Uuid::new_v4();
+    let dir = Arc::new(StaticDirectory::default());
+    let role = manifest::tutoring().pack_config["admin.roles"][0]
+        .as_str()
+        .expect("an admin role")
+        .to_string();
+    dir.insert(
+        a.id,
+        kernel_api::ActorId(coord),
+        PrincipalInfo {
+            roles: vec![role],
+            scope: vec![a.org.net],
+            children: vec![],
+        },
+    );
+    let k = db.kernel(dir, NOW, 4, &[]);
+    let x = ctx(a.id, coord);
+    let now = Utc::now();
+    let rec = |data: serde_json::Value| {
+        Record::from([
+            ("site_id".to_string(), Value::Uuid(a.org.all_sites()[0])),
+            ("provider_id".to_string(), Value::Uuid(a.tutors[0])),
+            ("beneficiary_id".to_string(), Value::Uuid(a.children[0])),
+            ("title".to_string(), Value::Text("t".into())),
+            ("starts_at".to_string(), Value::Time(now)),
+            (
+                "ends_at".to_string(),
+                Value::Time(now + chrono::TimeDelta::hours(1)),
+            ),
+            ("data".to_string(), Value::Json(data)),
+        ])
+    };
+    let bad = k
+        .create(&x, "occurrences", rec(serde_json::json!({"anything": 1})))
+        .await;
+    match bad {
+        Err(PortError::Invalid(r)) => {
+            assert_eq!(r.code, "field.schema_mismatch");
+            assert_eq!(r.params["path"], "$.anything");
+        }
+        other => panic!("expected field.schema_mismatch, got {other:?}"),
+    }
+    let ok = serde_json::json!({"video": {"room_id": "r1", "join_url": "https://room.invalid/r1"}});
+    k.create(&x, "occurrences", rec(ok))
+        .await
+        .expect("a fitting value is stored");
+    db.drop_all(&[]).await;
+}
+
+/// GT1 at the database: in the migrated schema every relation the app role can reach is a tenant table with a
+/// `tenant_id` column, forced RLS and the `tenant_isolation` policy, or a listed platform table
+/// (`crates/fitness/allow.yaml` `platform_tables`). Partitions are reachable only through their parent.
+#[tokio::test]
+async fn gt1_every_reachable_table_is_a_protected_tenant_table() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let allow: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../../../fitness/allow.yaml")).expect("allow.yaml");
+    let platform: Vec<String> = allow["platform_tables"]
+        .as_sequence()
+        .expect("platform_tables")
+        .iter()
+        .map(|e| e["table"].as_str().unwrap().to_string())
+        .collect();
+    let rows = admin
+        .query(
+            "SELECT c.relname::text, c.relispartition, c.relrowsecurity, c.relforcerowsecurity,
+                    EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped),
+                    EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'),
+                    has_table_privilege('kernel_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')",
+            &[],
+        )
+        .await
+        .expect("catalogue");
+    assert!(rows.len() >= 10, "tables were not read");
+    let mut bad = vec![];
+    for r in &rows {
+        let (name, part, rls, force, tenant, policy, reach): (
+            String,
+            bool,
+            bool,
+            bool,
+            bool,
+            bool,
+            bool,
+        ) = (
+            r.get(0),
+            r.get(1),
+            r.get(2),
+            r.get(3),
+            r.get(4),
+            r.get(5),
+            r.get(6),
+        );
+        if platform.contains(&name) {
+            continue;
+        }
+        if part && !reach {
+            continue; // reached only through the protected parent
+        }
+        if !(tenant && rls && force && policy) {
+            bad.push(format!("{name}: tenant_id={tenant} rls={rls} forced={force} policy={policy} app_role_reaches={reach}"));
+        }
+    }
+    db.drop_all(&[]).await;
+    assert!(bad.is_empty(), "GT1:\n  {}", bad.join("\n  "));
+}

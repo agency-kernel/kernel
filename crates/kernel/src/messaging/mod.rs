@@ -1,0 +1,301 @@
+//! Messaging guarantees (docs/messaging.md): a transactional outbox with exactly-once keys, recipient resolution
+//! from contact points, the environment rule for adapter modes, typed templates with variants, quiet hours and
+//! rate limits from config.
+//!
+//! - **Enqueue** ([`Write::Deliver`](kernel_api::Write::Deliver)): a declared flow step's message becomes one
+//!   `deliveries` row in the transaction of the command that causes it. The key
+//!   `(tenant, flow, step, recipient, channel, record, occurrence)` is a unique index; a duplicate inserts nothing
+//!   (`ON CONFLICT DO NOTHING`), so replaying a command or event sends nothing new (GM2).
+//! - **Dispatch** ([`Dispatcher`]): claims due rows with a lease (`FOR UPDATE SKIP LOCKED`), resolves the
+//!   recipient, picks adapter or capture by the tenant's environment, holds back for quiet hours and rate limits,
+//!   sends with the row's idempotency key, then marks the row. A crash between send and mark leaves the lease to
+//!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
+//!   provider, once in effect).
+mod dispatch;
+pub(crate) mod policy;
+mod recipients;
+
+use std::collections::BTreeMap;
+
+use kernel_api::messaging::{DeliveryIntent, Targets};
+use kernel_api::{Reason, Record, RequestCtx, SYSTEM_ACTOR, Value};
+use manifest::targets::{Dimension, Vocabulary};
+use manifest::{Fallback, FieldType, Manifest, TemplateDecl};
+use uuid::Uuid;
+
+pub use dispatch::{Claimed, DispatchReport, Dispatcher, Outcome};
+
+use crate::{Kernel, KernelError, Session, query};
+
+/// Outbox table (kernel catalog).
+pub(crate) const DELIVERIES: &str = "deliveries";
+/// Contact point table (kernel catalog).
+pub(crate) const CONTACT_POINTS: &str = "contact_points";
+
+/// Fixed statements of the messaging code (lint test).
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    let mut v = dispatch::static_sql();
+    v.extend(recipients::static_sql());
+    v
+}
+
+/// One declared sending step.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StepDecl {
+    pub channel: String,
+    pub template: String,
+    pub purpose: String,
+    pub fallback: Fallback,
+    /// Variable to type, from the step's payload and its blueprint's fields.
+    pub payload: BTreeMap<String, FieldType>,
+}
+
+/// The pack's messaging declarations, compiled once per manifest.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Declarations {
+    pub steps: BTreeMap<(String, String), StepDecl>,
+    pub templates: BTreeMap<String, TemplateDecl>,
+    pub targets: Vocabulary,
+}
+
+impl Declarations {
+    pub(crate) fn from_manifest(m: &Manifest) -> Self {
+        let steps = m
+            .flow_steps()
+            .iter()
+            .map(|s| {
+                (
+                    (s.flow().to_string(), s.step()),
+                    StepDecl {
+                        channel: s.notify.channel.clone(),
+                        template: s.notify.template.clone(),
+                        purpose: s.notify.purpose.clone(),
+                        fallback: s.notify.fallback,
+                        payload: s.payload_types(),
+                    },
+                )
+            })
+            .collect();
+        Self {
+            steps,
+            templates: m
+                .messaging
+                .templates
+                .iter()
+                .map(|t| (t.key.clone(), t.clone()))
+                .collect(),
+            targets: m.targets.clone(),
+        }
+    }
+}
+
+fn bad_payload(var: &str) -> KernelError {
+    KernelError::Invalid(Reason::new("messaging.payload_invalid").with("variable", var))
+}
+
+/// The intent's parameters are exactly the step's payload, each of its declared type.
+pub(crate) fn check_params(
+    payload: &BTreeMap<String, FieldType>,
+    params: &serde_json::Value,
+) -> Result<(), KernelError> {
+    let empty = serde_json::Map::new();
+    let obj = match params {
+        serde_json::Value::Object(o) => o,
+        serde_json::Value::Null => &empty,
+        _ => return Err(bad_payload("params")),
+    };
+    if let Some(extra) = obj.keys().find(|k| !payload.contains_key(*k)) {
+        return Err(bad_payload(extra));
+    }
+    for (var, ty) in payload {
+        let v = obj.get(var).ok_or_else(|| bad_payload(var))?;
+        let s = v.as_str();
+        let ok = match ty {
+            FieldType::Text => v.is_string(),
+            FieldType::Int => v.is_i64(),
+            FieldType::Bool => v.is_boolean(),
+            FieldType::Json => true,
+            FieldType::Uuid => s.is_some_and(|s| Uuid::parse_str(s).is_ok()),
+            FieldType::Timestamp => {
+                s.is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok())
+            }
+            FieldType::Date => s.is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok()),
+        };
+        if !ok {
+            return Err(bad_payload(var));
+        }
+    }
+    Ok(())
+}
+
+/// Target values come from the pack's declared vocabulary (`targets.yaml`, one vocabulary for config, UI and
+/// messages). The audience is the dispatcher's, never the enqueuer's.
+pub(crate) fn check_targets(v: &Vocabulary, t: &Targets) -> Result<(), KernelError> {
+    v.check_targets(t)
+        .map_err(|(d, value)| unknown_target(d, &value))
+}
+
+pub(crate) fn unknown_target(d: Dimension, value: &str) -> KernelError {
+    KernelError::Invalid(
+        Reason::new("config.unknown_target")
+            .with("dimension", d.as_str())
+            .with("value", value),
+    )
+}
+
+pub(crate) fn targets_json(t: &Targets) -> serde_json::Value {
+    let mut m = serde_json::Map::new();
+    for (d, v) in t.pairs() {
+        m.insert(d.as_str().into(), serde_json::Value::String(v.to_string()));
+    }
+    serde_json::Value::Object(m)
+}
+
+/// The targets stored with an outbox row (written by [`targets_json`]).
+pub(crate) fn targets_of(j: &serde_json::Value) -> Targets {
+    let mut t = Targets::default();
+    if let Some(o) = j.as_object() {
+        for (k, v) in o {
+            if let (Some(d), Some(v)) = (Dimension::parse(k), v.as_str()) {
+                t.set(d, v);
+            }
+        }
+    }
+    t
+}
+
+impl Kernel {
+    /// Writes one outbox row in the session's transaction. Only system principals (timer, flow, webhook, a
+    /// declared automation principal; the session already checked its cause) send:
+    /// a user command that should notify does it through a flow step, so no request can message anyone it likes.
+    pub(crate) async fn s_deliver(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        intent: DeliveryIntent,
+    ) -> Result<Record, KernelError> {
+        if ctx.actor != SYSTEM_ACTOR && self.automation_role(ctx.actor).is_none() {
+            return Err(KernelError::Forbidden);
+        }
+        let decl = &self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: messaging is off".into()))?
+            .messaging;
+        let step = decl
+            .steps
+            .get(&(intent.flow.clone(), intent.step.clone()))
+            .ok_or_else(|| {
+                KernelError::Invalid(
+                    Reason::new("messaging.unknown_step")
+                        .with("flow", intent.flow.as_str())
+                        .with("step", intent.step.as_str()),
+                )
+            })?;
+        check_params(&step.payload, &intent.params)?;
+        check_targets(&decl.targets, &intent.targets)?;
+        let t = self.internal(DELIVERIES)?;
+        let text = |v: &str| Value::Text(v.to_string());
+        let rec = Record::from([
+            ("flow".to_string(), text(&intent.flow)),
+            ("step".to_string(), text(&intent.step)),
+            ("recipient_id".to_string(), Value::Uuid(intent.recipient)),
+            ("channel".to_string(), text(&step.channel)),
+            ("record_id".to_string(), Value::Uuid(intent.record.0)),
+            ("occurrence_key".to_string(), text(&intent.occurrence)),
+            ("template".to_string(), text(&step.template)),
+            (
+                "params".to_string(),
+                Value::Json(if intent.params.is_null() {
+                    serde_json::json!({})
+                } else {
+                    intent.params.clone()
+                }),
+            ),
+            (
+                "targets".to_string(),
+                Value::Json(targets_json(&intent.targets)),
+            ),
+            (
+                "next_at".to_string(),
+                Value::Time(self.clock.now(ctx.tenant)),
+            ),
+        ]);
+        let (built, id) = query::insert(t, ctx.tenant, &rec)?;
+        let rows = s.tx.query(&query::ignoring_duplicates(built)).await?;
+        Ok(Record::from([
+            (
+                "id".to_string(),
+                if rows.is_empty() {
+                    Value::Null
+                } else {
+                    Value::Uuid(id)
+                },
+            ),
+            ("duplicate".to_string(), Value::Bool(rows.is_empty())),
+        ]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_follow_the_step_payload() {
+        let p = BTreeMap::from([
+            ("title".to_string(), FieldType::Text),
+            ("starts_at".to_string(), FieldType::Timestamp),
+        ]);
+        let ok = serde_json::json!({ "title": "Maths", "starts_at": "2026-12-01T16:00:00Z" });
+        assert!(check_params(&p, &ok).is_ok());
+        let code = |v: serde_json::Value| match check_params(&p, &v) {
+            Err(KernelError::Invalid(r)) => (r.code, r.params["variable"].clone()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            code(serde_json::json!({ "title": "Maths" })),
+            ("messaging.payload_invalid".into(), "starts_at".into())
+        );
+        assert_eq!(
+            code(serde_json::json!({ "title": 3, "starts_at": "2026-12-01T16:00:00Z" })).1,
+            "title"
+        );
+        assert_eq!(
+            code(serde_json::json!({ "title": "x", "starts_at": "tomorrow" })).1,
+            "starts_at"
+        );
+        assert_eq!(
+            code(serde_json::json!({ "title": "x", "starts_at": "2026-12-01T16:00:00Z", "phone": "+1" }))
+                .1,
+            "phone",
+            "no variable the step does not declare"
+        );
+    }
+
+    #[test]
+    fn targets_come_from_the_vocabulary() {
+        let v = manifest::tutoring().targets.clone();
+        let with = |d: Dimension, x: &str| {
+            let mut t = Targets::default();
+            t.set(d, x);
+            t
+        };
+        assert!(check_targets(&v, &with(Dimension::Mode, "remote")).is_ok());
+        for (d, x) in [
+            (Dimension::Platform, "watch"),
+            (Dimension::OrgUnit, "anything"),
+            // The audience is set by the dispatcher from how the Party was reached, never by the enqueuer.
+            (Dimension::Audience, "guardian"),
+            (Dimension::Audience, "coordinator"),
+        ] {
+            let e = check_targets(&v, &with(d, x)).unwrap_err();
+            assert!(
+                matches!(&e, KernelError::Invalid(r) if r.code == "config.unknown_target"),
+                "{e:?}"
+            );
+        }
+        let t = with(Dimension::Programme, "mentoring");
+        assert_eq!(targets_of(&targets_json(&t)), t);
+    }
+}

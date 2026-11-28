@@ -1,0 +1,881 @@
+// Records-API versions of the table, detail, form and tile blocks, and the drawer region. Entity-agnostic: field
+// labels, option labels, rules and row flags come from the entity metadata and the API; layout and wording come
+// from the screen document. Used when the tenant's data door is the records API.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { DocAction, DocNode } from '@s4/schema';
+import { createPreview, DEFAULT_SPANS, formFieldMeta, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+
+const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
+
+/** Metadata of the entity a query reads (labels, options, rules). */
+export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: string): EntityMeta | null {
+  const t = (ctx.api as any).kind === 'records' ? (ctx.api as any) : null;
+  const ent = entity ?? (query ? (t?.queries?.[query]?.entity ?? queryEntity(ctx, query)) : undefined);
+  const [m, setM] = useState<EntityMeta | null>(null);
+  useEffect(() => {
+    if (t && ent) t.meta(ent).then(setM);
+  }, [ent]);
+  return m;
+}
+function queryEntity(ctx: RenderCtx, q: string): string | undefined {
+  return ((ctx.api as any).queries ?? {})[q]?.entity;
+}
+
+function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string): string {
+  const f = meta?.fields.find((x) => x.name === field);
+  if (f && f.options.length) return f.options.find((o) => o.value === v)?.label ?? formatValue(v, undefined, locale);
+  if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
+  return formatValue(v, format, locale);
+}
+const label = (ctx: RenderCtx, meta: EntityMeta | null, c: any) =>
+  typeof c === 'object' && c.label ? c.label : (meta?.fields.find((f) => f.name === fieldOf(c))?.label ?? fieldLabel(ctx.doc.strings, fieldOf(c)));
+
+function useDebounced<T>(v: T, ms: number): T {
+  const [d, setD] = useState(v);
+  useEffect(() => {
+    const t = setTimeout(() => setD(v), ms);
+    return () => clearTimeout(t);
+  }, [v, ms]);
+  return d;
+}
+
+function scopeArgs(args: Record<string, string> | undefined, ctx: RenderCtx, row?: Row) {
+  return evalArgs(args, { ...ctx.scope, row });
+}
+
+/** Why a command of a row is not offered now: the row's state, labelled from the metadata. */
+function unavailable(ctx: RenderCtx, meta: EntityMeta | null | undefined, row: Row): string {
+  const f = meta?.status_field;
+  const st = f ? row[f] : undefined;
+  if (st === undefined || st === null) return ctx.s('action.unavailable', 'Not available');
+  return interpolate(ctx.s('action.unavailable_in', 'Not possible while {state}'), { state: meta!.states.find((s) => s.value === st)?.label ?? String(st) });
+}
+
+/** A command button; with `input`, asks one value (select over a query) before running; with `form`, opens the
+ *  form that asks the command's inputs. Disabled with the reason when the row's flag says no. */
+export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
+  const [open, setOpen] = useState(false);
+  const [val, setVal] = useState('');
+  const enabled = row.can?.[a.command] === true;
+  const opts = useBinding({}, ctx, {}, open && a.input ? a.input.query : undefined).res.rows;
+  const why = enabled ? null : unavailable(ctx, meta, row);
+  const whyId = `why-${a.command}-${row.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+  if (a.form)
+    return (
+      <span className="row-action">
+        <button
+          type="button"
+          className="btn"
+          aria-disabled={enabled ? undefined : true}
+          aria-describedby={why ? whyId : undefined}
+          data-command={a.command}
+          onClick={() => enabled && ctx.navigate(a.form.route, scopeArgs(a.form.args, ctx, row))}
+        >
+          {a.label}
+        </button>
+        {why && (
+          <span id={whyId} className="why">
+            {why}
+          </span>
+        )}
+      </span>
+    );
+  if (!a.input || !open)
+    return (
+      <button
+        type="button"
+        className={`btn${a.confirm?.danger ? ' danger' : ''}`}
+        aria-disabled={enabled ? undefined : true}
+        data-command={a.command}
+        onClick={() => {
+          if (!enabled) return;
+          if (a.input) return setOpen(true);
+          if (a.confirm && !window.confirm(a.confirm.text)) return;
+          ctx.run(a, { row });
+        }}
+      >
+        {a.label}
+      </button>
+    );
+  const id = `in-${a.command}-${row.id}`;
+  return (
+    <span className="row-input">
+      <label htmlFor={id}>{a.input.prompt ?? a.label}</label>
+      <select id={id} value={val} onChange={(e) => setVal(e.target.value)}>
+        <option value="">—</option>
+        {opts.map((o: Row) => (
+          <option key={String(o[a.input.value])} value={String(o[a.input.value])}>
+            {String(o[a.input.label])}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="btn primary" disabled={!val} onClick={() => (setOpen(false), ctx.run(a, { row, input: { [a.input.field]: val } } as any))}>
+        {ctx.s('form.submit')}
+      </button>
+      <button type="button" className="btn" onClick={() => setOpen(false)}>
+        {ctx.s('region.close', 'Close')}
+      </button>
+    </span>
+  );
+}
+
+export const RecordsTable = ({ node, ctx }: NodeProps) => {
+  const p = node.props;
+  const meta = useMeta(ctx, p.query);
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q, 300);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  // Sort, visible columns and the typed filter may come from page state (filter bar, saved views on this table).
+  const [ownSort, setOwnSort] = useState('');
+  const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
+  const setSort = (v: string) => (ctx.setState ? ctx.setState(stateKey.sort(node.id), v) : setOwnSort(v));
+  const filter = ctx.state?.[stateKey.filter(node.id)] ?? '';
+  const viewCols = ctx.state?.[stateKey.columns(node.id)];
+  const [page, setPage] = useState(0);
+  const [view, setView] = useState<'table' | 'cards'>(p.default_view ?? 'table');
+  const size = p.page_size ?? 25;
+  const extra = useMemo(() => {
+    const e: Record<string, string> = { offset: String(page * size), limit: String(size) };
+    if (dq) e.q = dq;
+    if (sort) e.sort = sort;
+    if (filter) e.filter = filter;
+    for (const [k, v] of Object.entries(filters)) if (v) e[`f.${k}`] = v;
+    return e;
+  }, [dq, sort, page, size, filters, filter]);
+  useEffect(() => setPage(0), [dq, sort, filter, JSON.stringify(filters)]);
+  const { res, loading } = useBinding(p, ctx, extra);
+  const total = res.total ?? res.rows.length;
+  // A view's columns pick (and order) among the configured ones; unknown names are ignored.
+  const cols: any[] = useMemo(() => {
+    let wanted: string[] | null = null;
+    try {
+      wanted = viewCols ? JSON.parse(viewCols) : null;
+    } catch {}
+    if (!Array.isArray(wanted) || !wanted.length) return p.columns;
+    const picked = wanted.map((w) => p.columns.find((c: any) => fieldOf(c) === w)).filter(Boolean);
+    return picked.length ? picked : p.columns;
+  }, [viewCols, p.columns]);
+  const acts: DocAction[] = p.row_actions ?? [];
+  const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
+  const cell = (row: Row, c: any) => display(meta, fieldOf(c), getPath(row, fieldOf(c)), typeof c === 'string' ? undefined : c.format, ctx.locale);
+  const cards = view === 'cards';
+  const doExport = async () => {
+    const e = api(ctx).exportUrl(p.query, extra, p.export?.fields ?? cols.map(fieldOf));
+    const r = await fetch(e.url, { headers: e.headers });
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${node.id}.csv`;
+    a.dataset.export = 'ready';
+    document.body.appendChild(a);
+    a.click();
+    (globalThis as any).__lastExport = await blob.text();
+  };
+  const actions = (row: Row) =>
+    acts.length > 0 && (
+      <div className="row-actions">
+        {acts.map((a, i) => (
+          <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />
+        ))}
+      </div>
+    );
+  return (
+    <div data-columns={cols.map(fieldOf).join(',')} className={`block table-block records${p.density === 'compact' ? ' dense' : ''}`} data-node={node.id} aria-busy={loading || undefined}>
+      {p.title && <h2>{p.title}</h2>}
+      <div className="toolbar" role="toolbar" aria-label={p.title ?? node.id}>
+        {p.search && (
+          <input type="search" aria-label={p.search.label ?? ctx.s('table.search', 'Search')} placeholder={p.search.label ?? ctx.s('table.search', 'Search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        )}
+        {(p.filters ?? []).map((f: any) => (
+          <Filter key={f.field} f={f} meta={meta} ctx={ctx} value={filters[f.field] ?? ''} set={(v) => setFilters({ ...filters, [f.field]: v })} />
+        ))}
+        {p.view_toggle && (
+          <div role="group" aria-label={ctx.s('table.view', 'View')}>
+            {(['table', 'cards'] as const).map((v) => (
+              <button key={v} type="button" className="btn" aria-pressed={view === v} onClick={() => setView(v)}>
+                {ctx.s(`table.view_${v}`, v)}
+              </button>
+            ))}
+          </div>
+        )}
+        {p.export && (
+          <button type="button" className="btn" onClick={doExport} disabled={total === 0}>
+            {p.export.label ?? ctx.s('table.export', 'Export CSV')}
+          </button>
+        )}
+        {p.create && res.can[p.create.command] !== false && (
+          <a className="btn primary" href={toHash(p.create.route, scopeArgs(p.create.args, ctx))}>
+            {p.create.label ?? ctx.s(`command.${p.create.command}`, '+')}
+          </a>
+        )}
+      </div>
+      <p className="meta" role="status" data-total={total}>
+        {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
+      </p>
+      {res.rows.length === 0 && !loading && <p>{ctx.s('table.empty')}</p>}
+      {!cards && res.rows.length > 0 && (
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                {cols.map((c) => {
+                  const f = fieldOf(c);
+                  const sortable = typeof c === 'object' && c.sort;
+                  const dir = sort === f ? 'ascending' : sort === `-${f}` ? 'descending' : 'none';
+                  return (
+                    <th key={f} scope="col" aria-sort={sortable ? dir : undefined}>
+                      {sortable ? (
+                        <button type="button" className="th-sort" onClick={() => setSort(sort === f ? `-${f}` : f)}>
+                          {label(ctx, meta, c)}
+                        </button>
+                      ) : (
+                        label(ctx, meta, c)
+                      )}
+                    </th>
+                  );
+                })}
+                {acts.length > 0 && <th scope="col">{ctx.s('table.actions')}</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {res.rows.map((row) => (
+                <tr key={String(row.id)} data-row={String(row.id)}>
+                  {cols.map((c, i) => (
+                    <td key={fieldOf(c)}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c)}</a> : cell(row, c)}</td>
+                  ))}
+                  {acts.length > 0 && <td>{actions(row)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {cards && res.rows.length > 0 && (
+        <ul className="cards">
+          {res.rows.map((row) => {
+            const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
+            const href = rowLink(row);
+            const title = display(meta, card.title, getPath(row, card.title), undefined, ctx.locale);
+            return (
+              <li key={String(row.id)} className="card" data-row={String(row.id)}>
+                <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
+                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined, ctx.locale)).join(' · ')}</p>}
+                {card.badge && <span className={`badge b-${getPath(row, card.badge)}`}>{display(meta, card.badge, getPath(row, card.badge), undefined, ctx.locale)}</span>}
+                {actions(row)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {total > size && (
+        <nav className="pager" aria-label={ctx.s('table.pages', 'Pages')}>
+          <button type="button" className="btn" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            {ctx.s('table.prev', 'Previous')}
+          </button>
+          <button type="button" className="btn" disabled={(page + 1) * size >= total} onClick={() => setPage(page + 1)}>
+            {ctx.s('table.next', 'Next')}
+          </button>
+        </nav>
+      )}
+    </div>
+  );
+};
+
+function Filter({ f, meta, ctx, value, set }: { f: any; meta: EntityMeta | null; ctx: RenderCtx; value: string; set: (v: string) => void }) {
+  const fm = meta?.fields.find((x) => x.name === f.field);
+  const rows = useBinding({}, ctx, {}, f.query).res.rows;
+  const options: { value: string; label: string }[] = f.query
+    ? rows.map((r: Row) => ({ value: String(r[f.value ?? 'id']), label: String(r[f.option_label ?? 'name']) }))
+    : meta?.status_field === f.field
+      ? meta!.states
+      : (fm?.options ?? []);
+  const id = `flt-${f.field}`;
+  return (
+    <span className="filter">
+      <label htmlFor={id}>{f.label ?? fm?.label ?? f.field}</label>
+      <select id={id} value={value} onChange={(e) => set(e.target.value)}>
+        <option value="">{ctx.s('table.all', 'All')}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+export const RecordsDetail = ({ node, ctx }: NodeProps) => {
+  const p = node.props;
+  const meta = useMeta(ctx, p.query);
+  const row = useBinding(p, ctx).res.rows[0];
+  if (!row || !p.query) return null;
+  const v = (f: any) => display(meta, fieldOf(f), getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
+  const acts = node.actions.map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
+  return (
+    <div className="block detail" data-node={node.id} data-record={String(row.id)}>
+      {p.title && <h2>{v(p.title)}</h2>}
+      {(p.sections ?? []).map((s: any) => (
+        <section key={s.label} aria-label={s.label} className="detail-section">
+          <h3>{s.label}</h3>
+          <div className="fields">
+            {s.fields.map((f: any) => (
+              <div key={fieldOf(f)} className="field">
+                <span className="k">{label(ctx, meta, f)}</span>
+                <span className="v">{v(f)}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {acts.length > 0 && <div className="row-actions">{acts}</div>}
+    </div>
+  );
+};
+
+/** The generic ref-picker: searches the reference's target through the picker query (a records list of the
+ *  target, so the server applies the caller's view to the search) and shows each record by the target's display.
+ *  The value is the chosen id; the current choice is shown by the record's stored label. */
+export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const target = useMeta(ctx, f.picker.query);
+  const dq = useDebounced(q, 300);
+  const rows = useBinding({}, ctx, dq ? { q: dq } : {}, open ? f.picker.query : undefined).res.rows;
+  const list = `${id}-options`;
+  return (
+    <div className="ref-picker" data-ref={m?.ref ?? undefined}>
+      <input
+        id={id}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={list}
+        aria-autocomplete="list"
+        aria-invalid={err ? true : undefined}
+        aria-describedby={err ? `${id}-err` : undefined}
+        aria-required={m?.required || undefined}
+        placeholder={f.picker.placeholder ?? ctx.s('picker.search', 'Search')}
+        value={open ? q : (label ?? (value ? String(value) : ''))}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => (setOpen(true), setQ(e.target.value))}
+      />
+      {open && (
+        <ul id={list} role="listbox" className="ref-options">
+          {rows.map((r) => {
+            const text = displayOf(target?.display, r as any);
+            return (
+              <li key={String(r.id)} role="option" aria-selected={String(r.id) === String(value)}>
+                <button type="button" onClick={() => (set(String(r.id), text), setOpen(false), setQ(''))}>
+                  {text}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Offset of an IANA zone at an instant, in ms (wall clock minus UTC). */
+function zoneOffset(ms: number, zone: string): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      .formatToParts(new Date(ms))
+      .map((x) => [x.type, x.value]),
+  );
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - (ms - (ms % 60000));
+}
+
+/** An instant as a `datetime-local` value (`YYYY-MM-DDTHH:mm`): the wall time in `zone` (the record's own, so the
+ *  device zone plays no part), else in the reader's zone. */
+function localInput(v: unknown, zone?: string): string {
+  if (!v) return '';
+  const ms = Date.parse(String(v));
+  if (Number.isNaN(ms)) return '';
+  if (zone) return new Date(ms + zoneOffset(ms, zone)).toISOString().slice(0, 16);
+  const d = new Date(ms);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+/** The UTC instant (RFC 3339) of a `datetime-local` wall time in `zone` (two passes absorb a DST change), else in
+ *  the reader's zone. */
+function fromLocalInput(local: string, zone?: string): string {
+  if (!local) return '';
+  if (!zone) return new Date(local).toISOString();
+  const guess = Date.parse(`${local}:00Z`);
+  const first = guess - zoneOffset(guess, zone);
+  return new Date(guess - zoneOffset(first, zone)).toISOString();
+}
+
+function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; f: any; zone?: string }) {
+  const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? `${id}-err` : undefined, 'aria-required': m?.required || undefined };
+  if (m?.options.length)
+    return (
+      <select {...common} value={value ?? ''} onChange={(e) => set(e.target.value)}>
+        <option value="">—</option>
+        {m.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  if (m?.type === 'date') return <input {...common} type="date" value={value ?? ''} onChange={(e) => set(e.target.value)} />;
+  // An instant, entered as a wall time in the record's zone (`zone_field`), else the reader's, and sent as UTC.
+  if (m?.type === 'timestamp') return <input {...common} type="datetime-local" value={localInput(value, zone)} onChange={(e) => set(fromLocalInput(e.target.value, zone))} />;
+  if (typeof f === 'object' && f.widget === 'textarea') return <textarea {...common} rows={3} value={value ?? ''} onChange={(e) => set(e.target.value)} />;
+  return <input {...common} type={m?.rules.format === 'email' ? 'email' : 'text'} value={value ?? ''} onChange={(e) => set(e.target.value)} />;
+}
+
+/** A records form: create, edit, or a blueprint command with its declared inputs. As the user edits, the write is
+ *  previewed on the server (debounced) and the refusal it would get is shown at the field it names; the form holds no
+ *  rule of its own. Submit runs the real write, whose refusal is shown the same way. */
+export const RecordsForm = ({ node, ctx }: NodeProps) => {
+  const p = node.props;
+  const meta = useMeta(ctx, undefined, p.entity);
+  const src = useBinding({ query: p.record?.query, args: p.record?.args }, ctx).res.rows[0];
+  const [values, setValues] = useState<Record<string, any>>({});
+  /** Labels of references chosen in this form (until saved, the record's stored label is the old one). */
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [submitted, setSubmitted] = useState(false);
+  const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
+  const [state, setState] = useState<PreviewState>('idle');
+  useEffect(() => {
+    if (src && loadedFor !== String(src.id)) {
+      // What the user already changed wins over the record arriving after it.
+      setValues((cur) => ({ ...Object.fromEntries(Object.entries(src).filter(([k]) => k !== 'can')), ...Object.fromEntries([...touched].map((k) => [k, cur[k]])) }));
+      setLoadedFor(String(src.id));
+    }
+  }, [src]);
+  const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
+  const fm = (n: string) => formFieldMeta(meta, p.command, n);
+  /** The record's own zone for wall-time inputs (`zone_field`, e.g. a session's `time_zone`). */
+  const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
+  const text = (code: string, params: Record<string, string>) =>
+    interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
+  // Policy reachable at all (compile time) and, when editing, this record's own flag from the API (state, rows).
+  const enabled = p.command ? ctx.api.decide('command', p.command) && (p.mode === 'create' || src?.can?.[p.command] === true) : false;
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, all, v);
+  const scope = useRef(ctx.scope);
+  scope.current = ctx.scope;
+  const preview = useMemo(
+    () =>
+      createPreview<Record<string, unknown>>({
+        run: (body) => api(ctx).command(p.command, evalArgs(p.args, scope.current), body, { dryRun: true }),
+        onState: (st, out) => {
+          setState(st);
+          if (out) setOutcome(out);
+        },
+      }),
+    [p.command, ctx.api],
+  );
+  useEffect(() => () => preview.dispose(), [preview]);
+  // Changes made before the record, its flags or the metadata arrived are previewed once they have.
+  useEffect(() => {
+    if (enabled && meta && touched.size > 0) preview.schedule(bodyOf(values));
+  }, [enabled, meta, loadedFor]);
+  const change = (n: string, v: any, extra: Record<string, any> = {}) => {
+    const next = { ...values, [n]: v };
+    setValues(next);
+    setLabels({ ...labels, ...extra });
+    setTouched(new Set([...touched, n]));
+    if (enabled && meta) preview.schedule(bodyOf(next));
+  };
+  // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
+  const errors: Record<string, string> = {};
+  const formErrors: string[] = [];
+  for (const r of visibleRefusals(outcome, all, touched, submitted)) {
+    const t = text(r.error.code, r.error.params);
+    if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
+    else formErrors.push(t);
+  }
+  const submit = async () => {
+    preview.supersede(); // the write answers now; a preview still in flight is dropped
+    setSubmitted(true);
+    setState('pending');
+    const r = await api(ctx).command(p.command, evalArgs(p.args, ctx.scope), bodyOf(values));
+    setOutcome(r);
+    setState(r.ok ? 'ok' : 'refused');
+    if (!r.ok) return;
+    ctx.refresh?.(); // lists and counts on the page show the write (finding B25)
+    if (p.on_success) ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
+  };
+  const title = p.title ?? '';
+  return (
+    <form className="block form" aria-label={title || node.id} data-node={node.id} data-preview={state} noValidate onSubmit={(e) => (e.preventDefault(), submit())}>
+      {title && <h2>{title}</h2>}
+      {formErrors.length > 0 && (
+        <ul role="alert" className="form-error">
+          {formErrors.map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      )}
+      {p.layout.map((g: any, gi: number) => (
+        <div key={gi} role="group" aria-label={g.group ?? undefined} className="form-group">
+          {g.group && <h3>{g.group}</h3>}
+          <div className="form-grid" style={{ gridTemplateColumns: `repeat(${g.columns ?? 1}, minmax(0, 1fr))` }}>
+            {g.fields.map((f: any) => {
+              const n = fieldOf(f);
+              const id = `${node.id}-${n}`;
+              const m = fm(n);
+              return (
+                <div className="ff" key={n}>
+                  <label htmlFor={id} className="ff-label">
+                    {/* A command's declared input is labelled from the command's metadata, a field from the entity's. */}
+                    {typeof f === 'object' && f.label ? f.label : (m?.label ?? label(ctx, meta, f))}
+                    {m?.required ? ' *' : ''}
+                  </label>
+                  {typeof f === 'object' && f.picker ? (
+                    <RefPicker
+                      m={m}
+                      f={f}
+                      id={id}
+                      ctx={ctx}
+                      value={values[n]}
+                      label={labels[n] || (m?.label_column ? values[m.label_column] : undefined)}
+                      err={errors[n]}
+                      set={(v, l) => change(n, v, { [n]: l ?? '' })}
+                    />
+                  ) : (
+                    <Input m={m} f={f} id={id} value={values[n]} err={errors[n]} zone={zone} set={(v) => change(n, v)} />
+                  )}
+                  {errors[n] && (
+                    <span id={`${id}-err`} className="ff-error" role="alert">
+                      {errors[n]}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
+        {p.submit_label ?? ctx.s('form.submit')}
+      </button>
+    </form>
+  );
+};
+
+export const RecordsTile = ({ node, ctx }: NodeProps) => {
+  const p = node.props;
+  const row = useBinding(p, ctx).res.rows[0];
+  const value = row ? getPath(row, p.value) : undefined;
+  const body = (
+    <>
+      <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale) : '…'}</span>
+      <span className="tile-label">{p.label}</span>
+    </>
+  );
+  return (
+    <section aria-label={p.label} className="block tile tone-neutral" data-node={node.id} data-value={row ? String(value) : undefined}>
+      {p.route ? <a href={toHash(p.route.route, scopeArgs(p.route.args, ctx))}>{body}</a> : body}
+    </section>
+  );
+};
+
+/** Drawer region: shown while the route argument `open_on` is set. */
+export function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNode }) {
+  const params = (ctx.scope.params ?? {}) as Record<string, string>;
+  if (!params[node.drawer.open_on]) return null;
+  const close = node.drawer.close;
+  return (
+    <aside role="dialog" aria-modal="true" aria-label={node.label} className="drawer">
+      <a className="btn drawer-close" href={toHash(close.route, scopeArgs(close.args, ctx))}>
+        {ctx.s('region.close_drawer', 'Close')}
+      </a>
+      {body}
+    </aside>
+  );
+}
+export type { DocNode };
+
+// ---- filter bar and saved views (records API): controls over tables of the page, through page state.
+
+/** The query of a target table of the page (controls name their tables by node id). */
+function targetQuery(ctx: RenderCtx, id: string): string | undefined {
+  let q: string | undefined;
+  const visit = (n: any) => {
+    if (!n || typeof n !== 'object' || q) return;
+    if (n.type === 'block' && n.id === id) q = n.props?.query;
+    for (const v of Object.values(n)) (Array.isArray(v) ? v : [v]).forEach(visit);
+  };
+  visit(ctx.doc.root);
+  return q;
+}
+
+/** Reason text from the screen strings, else the pack's refusal texts in the entity meta; `{field}` as its label. */
+function reasonText(ctx: RenderCtx, meta: EntityMeta | null, code: string, params: Record<string, string>): string {
+  const label = (f?: string) => (f ? (meta?.fields.find((x) => x.name === f)?.label ?? f) : '');
+  const text = ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code);
+  return interpolate(text, { ...params, ...(params.field ? { field: label(params.field) } : {}) });
+}
+
+function parseJson<T>(s: string | undefined): T | null {
+  if (!s) return null;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
+}
+
+type BarField = { field: string; label?: string; ops?: string[]; query?: string; value?: string; option_label?: string };
+
+/** Operators the bar offers for a field: those the server serves for it, narrowed to the config's `ops`. */
+function opsOf(meta: EntityMeta | null, f: BarField | undefined, name: string): string[] {
+  const fm = meta?.fields.find((x) => x.name === name);
+  if (!meta || !fm) return [];
+  // The kernel's operator table, served with the list contract (one source: docs/filters.md).
+  const served: string[] = meta.list?.operators?.[name] ?? [];
+  return f?.ops ? served.filter((o) => f.ops!.includes(o)) : served;
+}
+
+function TermEditor({ t, f, meta, ctx, set, idBase, fields, alt }: { t: DraftTerm; f: BarField | undefined; meta: EntityMeta | null; ctx: RenderCtx; set: (t: DraftTerm | null) => void; idBase: string; fields: BarField[]; alt: boolean }) {
+  const fm = meta?.fields.find((x) => x.name === t.field);
+  const rows = useBinding({}, ctx, {}, f?.query).res.rows;
+  const options: { value: string; label: string }[] = f?.query
+    ? rows.map((r: Row) => ({ value: String(r[f.value ?? 'id']), label: String(r[f.option_label ?? 'name']) }))
+    : meta?.status_field === t.field
+      ? meta!.states
+      : (fm?.options ?? []);
+  const name = f?.label ?? fm?.label ?? t.field;
+  const ops = opsOf(meta, f, t.field);
+  const spans = meta?.list?.spans ?? DEFAULT_SPANS;
+  const input = fm?.type === 'int' ? 'number' : fm?.type === 'date' ? 'date' : fm?.type === 'timestamp' ? 'datetime-local' : 'text';
+  const up = (patch: Partial<DraftTerm>) => set({ ...t, ...patch });
+  const opId = `${idBase}-op`;
+  return (
+    <div className="filter-term" role="group" aria-label={name} data-field={t.field} data-op={t.op || undefined}>
+      {alt ? (
+        <select aria-label={ctx.s('filter.title')} value={t.field} onChange={(e) => set({ ...emptyTerm(e.target.value) })}>
+          {fields.map((x) => (
+            <option key={x.field} value={x.field}>
+              {x.label ?? meta?.fields.find((m) => m.name === x.field)?.label ?? x.field}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <label htmlFor={opId}>{name}</label>
+      )}
+      <select id={opId} aria-label={`${name}: ${ctx.s('filter.title')}`} value={t.op} onChange={(e) => up({ op: e.target.value as DraftTerm['op'] })}>
+        <option value="">{ctx.s('filter.any', 'Any')}</option>
+        {ops.map((o) => (
+          <option key={o} value={o}>
+            {ctx.s(`filter.op.${o}`, o)}
+          </option>
+        ))}
+      </select>
+      {(t.op === 'eq' || t.op === 'contains') &&
+        (t.op === 'eq' && options.length ? (
+          <select aria-label={name} value={t.value} onChange={(e) => up({ value: e.target.value })}>
+            <option value="">—</option>
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input aria-label={name} type={t.op === 'contains' ? 'search' : fm?.type === 'bool' ? 'text' : input} value={t.value} onChange={(e) => up({ value: e.target.value })} />
+        ))}
+      {(t.op === 'in' || t.op === 'not_in') &&
+        (options.length ? (
+          <span className="filter-values" role="group" aria-label={`${name}: ${ctx.s(`filter.op.${t.op}`)}`}>
+            {options.map((o) => (
+              <label key={o.value} className="chk">
+                <input
+                  type="checkbox"
+                  value={o.value}
+                  checked={t.values.includes(o.value)}
+                  onChange={(e) => up({ values: e.target.checked ? [...t.values, o.value] : t.values.filter((v) => v !== o.value) })}
+                />
+                {o.label}
+              </label>
+            ))}
+          </span>
+        ) : (
+          <input aria-label={name} value={t.values.join(',')} onChange={(e) => up({ values: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) })} />
+        ))}
+      {t.op === 'range' && (
+        <>
+          <input aria-label={`${name}: ${ctx.s('filter.from')}`} type={input} value={t.from} onChange={(e) => up({ from: e.target.value })} />
+          <input aria-label={`${name}: ${ctx.s('filter.to')}`} type={input} value={t.to} onChange={(e) => up({ to: e.target.value })} />
+        </>
+      )}
+      {t.op === 'relative' && (
+        <>
+          <select aria-label={`${name}: ${ctx.s('filter.op.relative')}`} value={t.span} onChange={(e) => up({ span: e.target.value })}>
+            <option value="">—</option>
+            {spans.map((x) => (
+              <option key={x} value={x}>
+                {ctx.s(`filter.span.${x}`, x)}
+              </option>
+            ))}
+          </select>
+          {SPANS_WITH_N.has(t.span) && <input aria-label={`${name}: ${ctx.s('filter.days')}`} type="number" min={1} value={t.n} onChange={(e) => up({ n: e.target.value })} />}
+        </>
+      )}
+      {alt && (
+        <button type="button" className="btn" onClick={() => set(null)}>
+          {ctx.s('filter.remove')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export const FilterBar = ({ node, ctx }: NodeProps) => {
+  const p = node.props;
+  const targets: string[] = p.targets;
+  const meta = useMeta(ctx, targetQuery(ctx, targets[0]));
+  const fields: BarField[] = p.fields.map((f: any) => (typeof f === 'string' ? { field: f } : f));
+  const initial = (): Draft => fields.map((f) => [emptyTerm(f.field)]);
+  const current = ctx.state?.[stateKey.filter(targets[0])] ?? '';
+  const [draft, setDraft] = useState<Draft>(initial);
+  const [emitted, setEmitted] = useState('');
+  const [custom, setCustom] = useState(false);
+  // A filter set from outside (a saved view) is shown in the bar when it can be; otherwise the bar says so.
+  useEffect(() => {
+    if (current === emitted) return;
+    setEmitted(current);
+    const d = draftOf(parseJson(current));
+    if (d === null) return setCustom(true);
+    setCustom(false);
+    const present = new Set(d.flat().map((t) => t.field));
+    setDraft([...d, ...fields.filter((f) => !present.has(f.field)).map((f) => [emptyTerm(f.field)])]);
+  }, [current]);
+  const typeOf = (name: string) => meta?.fields.find((x) => x.name === name)?.type ?? 'text';
+  const emit = (d: Draft | null) => {
+    const f = d ? filterOf(d, typeOf) : null;
+    const json = f ? JSON.stringify(f) : '';
+    setEmitted(json);
+    setCustom(false);
+    for (const t of targets) ctx.setState?.(stateKey.filter(t), json || null);
+  };
+  const setTerm = (gi: number, ti: number, t: DraftTerm | null) =>
+    setDraft(draft.map((g, i) => (i !== gi ? g : t ? g.map((x, j) => (j === ti ? t : x)) : g.filter((_, j) => j !== ti))).filter((g) => g.length));
+  const title = p.title ?? ctx.s('filter.title');
+  return (
+    <form className="block filter-bar" data-node={node.id} data-filter={current || undefined} aria-label={title} onSubmit={(e) => (e.preventDefault(), emit(draft))}>
+      {draft.map((g, gi) => (
+        <div key={gi} className="filter-group" data-group={gi}>
+          {g.map((t, ti) => (
+            <TermEditor key={ti} t={t} f={fields.find((x) => x.field === t.field)} meta={meta} ctx={ctx} fields={fields} alt={ti > 0} idBase={`${node.id}-${gi}-${ti}`} set={(x) => setTerm(gi, ti, x)} />
+          ))}
+          {p.groups && (
+            <button type="button" className="btn" data-or={gi} onClick={() => setDraft(draft.map((x, i) => (i === gi ? [...x, emptyTerm(x[0].field)] : x)))}>
+              {ctx.s('filter.or')}
+            </button>
+          )}
+        </div>
+      ))}
+      {custom && <p role="status">{ctx.s('filter.custom')}</p>}
+      <button type="submit" className="btn primary">
+        {ctx.s('filter.apply')}
+      </button>
+      <button type="button" className="btn" onClick={() => (setDraft(initial()), emit(null))}>
+        {ctx.s('filter.clear')}
+      </button>
+    </form>
+  );
+};
+
+export const SavedViews = ({ node, ctx }: NodeProps) => {
+  const p = node.props;
+  const target: string = p.targets[0];
+  const tq = targetQuery(ctx, target);
+  const entity = tq ? api(ctx).queries[tq]?.entity : undefined;
+  const meta = useMeta(ctx, tq);
+  const [views, setViews] = useState<SavedView[]>([]);
+  const [sel, setSel] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    if (!entity) return;
+    let on = true;
+    api(ctx)
+      .views(entity)
+      .then((r) => on && (setViews(r.items), setError(r.error ? reasonText(ctx, meta, r.error.code, r.error.params) : '')));
+    return () => {
+      on = false;
+    };
+  }, [entity, reload, meta]);
+  const current = views.find((v) => v.id === sel);
+  const apply = (v: SavedView | undefined) => {
+    setSel(v?.id ?? '');
+    const d = v?.definition ?? {};
+    ctx.setState?.(stateKey.filter(target), d.filter ? JSON.stringify(d.filter) : null);
+    ctx.setState?.(stateKey.columns(target), d.columns?.length ? JSON.stringify(d.columns) : null);
+    ctx.setState?.(stateKey.sort(target), sortParam(d.sort as any) || null);
+  };
+  const save = async () => {
+    if (!entity || !name.trim()) return;
+    const filter = parseJson(ctx.state?.[stateKey.filter(target)]);
+    const columns = parseJson<string[]>(ctx.state?.[stateKey.columns(target)]);
+    const sort = viewSort(ctx.state?.[stateKey.sort(target)] ?? '');
+    const r = await api(ctx).saveView(entity, { name: name.trim(), definition: { ...(filter ? { filter } : {}), ...(columns ? { columns } : {}), ...(sort ? { sort } : {}) } });
+    if (!r.ok) return setError(reasonText(ctx, meta, r.error.code, r.error.params));
+    setError('');
+    setName('');
+    setSel(r.view.id);
+    setReload((n) => n + 1);
+  };
+  const remove = async () => {
+    if (!entity || !current) return;
+    const r = await api(ctx).deleteView(entity, current.id);
+    if (!r.ok && r.error) return setError(reasonText(ctx, meta, r.error.code, r.error.params));
+    apply(undefined);
+    setReload((n) => n + 1);
+  };
+  const title = p.title ?? ctx.s('view.title');
+  const selId = `${node.id}-view`;
+  const nameId = `${node.id}-name`;
+  return (
+    <section className="block saved-views" data-node={node.id} data-view={sel || undefined} aria-label={title}>
+      <label htmlFor={selId}>{title}</label>
+      <select id={selId} value={sel} onChange={(e) => apply(views.find((v) => v.id === e.target.value))}>
+        <option value="">{ctx.s('view.none')}</option>
+        {views.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.role ? `${v.name} (${ctx.s('view.shared')})` : v.name}
+          </option>
+        ))}
+      </select>
+      {current?.mine && (
+        <button type="button" className="btn" onClick={remove}>
+          {ctx.s('view.delete')}
+        </button>
+      )}
+      {current && current.degraded.length > 0 && (
+        <div role="status" className="view-degraded">
+          <p>{ctx.s('view.degraded')}</p>
+          <ul>
+            {current.degraded.map((d, i) => (
+              <li key={i} data-reason={d.code}>
+                {reasonText(ctx, meta, d.code, d.params)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {p.save !== false && (
+        <span className="view-save">
+          <label htmlFor={nameId}>{ctx.s('view.name')}</label>
+          <input id={nameId} value={name} onChange={(e) => setName(e.target.value)} />
+          <button type="button" className="btn" disabled={!name.trim()} onClick={save}>
+            {ctx.s('view.save')}
+          </button>
+        </span>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+};

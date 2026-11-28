@@ -1,0 +1,194 @@
+# Mutation checks of area `server` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Command inputs, guards and locks (planning step 3a, findings S22, C12, S12, C9).
+  - id: edge-retryable
+    rule: R2
+    file: crates/server/src/lib.rs
+    search: "let retryable = decl.is_some_and(|d| d.retryable);"
+    replace: "let retryable = decl.is_some_and(|_| false);"
+    run: cargo test -p server --all-features --lib retryable_reasons_say_so
+    fails_with: "retryable"
+
+  - id: generic-command-probe-bodies
+    rule: GA4
+    file: crates/server/routes.yaml
+    search: "      report.sign: {}\n"
+    replace: "      # report.sign left out\n"
+    run: cargo test -p fitness --test routes
+    fails_with: "are not the declared commands"
+
+  # Gap 4 (module-wiring): modules switched on per tenant through config.
+  - id: module-gate-routes
+    rule: C73
+    file: crates/server/src/modules.rs
+    search: "            Ok(on) if on.contains(&m.id) => {}"
+    replace: "            Ok(_) => {}"
+    run: cargo test -p server --all-features --test modules two_tenants_one_build_module_on_and_off
+    fails_with: "for the tenant without the roster"
+    needs: [db]
+
+  # Gap 4 review round 2, R2: the edge finds a module by table name too (the generic command route).
+  - id: module-gate-by-table
+    rule: S58
+    file: crates/server/src/modules.rs
+    search: "            .and_then(|(_, e)| s.manifest.module_of_name(e)),"
+    replace: "            .and_then(|(_, e)| s.manifest.module_of_entity(e)),"
+    run: cargo test -p server --all-features --test modules two_tenants_one_build_module_on_and_off
+    fails_with: "without scheduling"
+    needs: [db]
+
+  # --- feat/edge-rate-limits (ADR 026) ---
+  - id: edge-actor-limit
+    rule: edge-rate-limits-1
+    file: crates/server/src/edge.rs
+    search: "        if let Some(w) = b.bucket(ka, ra, now).wait() {"
+    replace: "        if let Some(w) = b.bucket(ka, ra, now).wait().filter(|_| false) {"
+    run: cargo test -p server --all-features --test edge writes_are_limited_per_actor_and_refusals_write_nothing
+    fails_with: "rate limited: "
+    needs: [db]
+
+  - id: edge-tenant-limit
+    rule: edge-rate-limits-1
+    file: crates/server/src/edge.rs
+    search: "        if let Some(w) = b.bucket(kt, rt, now).wait() {"
+    replace: "        if let Some(w) = b.bucket(kt, rt, now).wait().filter(|_| false) {"
+    run: cargo test -p server --all-features --test edge the_tenant_limit_holds_across_its_actors_only
+    fails_with: "rate limited: "
+    needs: [db]
+
+  - id: edge-write-class
+    rule: edge-rate-limits-2
+    file: crates/server/src/edge.rs
+    search: "        if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {"
+    replace: "        if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) || *method == Method::POST {"
+    run: cargo test -p server --all-features --test edge writes_are_limited_per_actor_and_refusals_write_nothing
+    fails_with: "rate limited: "
+    needs: [db]
+
+  - id: edge-preview-parse
+    rule: edge-rate-limits-2
+    file: crates/server/src/edge.rs
+    search: "            .is_ok_and(|Query(p)| matches!(crate::records::dry_run_of(&p), Ok(true)));"
+    replace: "            .is_ok_and(|Query(_)| uri.query().is_some_and(|q| q.contains(\"dry_run=true\")));"
+    run: cargo test -p server --all-features --test edge writes_are_limited_per_actor_and_refusals_write_nothing
+    fails_with: "rate limited: "
+    needs: [db]
+
+  - id: edge-body-declared-length
+    rule: edge-rate-limits-4
+    file: crates/server/src/edge.rs
+    search: "    if declared.is_some_and(|n| n > body_max as u64) {"
+    replace: "    if declared.is_some_and(|n| n > body_max as u64 && false) {"
+    run: cargo test -p server --all-features --test edge bodies_over_the_limit_are_refused_before_the_handler
+    fails_with: "edge\\.body_too_large"
+    needs: [db]
+
+  - id: edge-body-read-limit
+    rule: edge-rate-limits-4
+    file: crates/server/src/edge.rs
+    search: "    let bytes = axum::body::to_bytes(body, body_max)"
+    replace: "    let bytes = axum::body::to_bytes(body, usize::MAX)"
+    run: cargo test -p server --all-features --test edge bodies_over_the_limit_are_refused_before_the_handler
+    fails_with: "edge\\.body_too_large"
+    needs: [db]
+
+  - id: edge-layer-mounted
+    rule: edge-rate-limits-1
+    file: crates/server/src/lib.rs
+    search: "    .layer(axum::middleware::from_fn_with_state(state, edge::guard))\n"
+    replace: "    .layer(tower::layer::util::Identity::new())\n"
+    run: cargo test -p server --all-features --test edge writes_are_limited_per_actor_and_refusals_write_nothing
+    fails_with: "rate limited: "
+    needs: [db]
+
+  # Planning pack (docs/planning-module.md step 1): the scope probes of crates/server/tests/planning.rs.
+  - id: edge-errors-all
+    rule: cw-2
+    file: crates/server/src/lib.rs
+    search: "\"status\": status.as_u16(), \"errors\": errors,"
+    replace: "\"status\": status.as_u16(), \"errors\": errors.into_iter().take(1).collect::<Vec<_>>(),"
+    run: cargo test -p server --all-features --lib every_refusal_of_an_answer_is_listed
+    fails_with: "not every refusal is in the answer"
+
+  - id: edge-errors-declared
+    rule: cw-2
+    file: crates/server/src/lib.rs
+    search: "        let declared = decl.map(|d| d.status).filter(|_| each.is_some());"
+    replace: "        let declared = decl.map(|d| d.status);"
+    run: cargo test -p server --all-features --lib every_refusal_of_an_answer_is_listed
+    fails_with: "an undeclared code among the refusals passed through"
+
+  # --- Review round 1 of feat/edge-rate-limits (F1, F2) ---
+  - id: edge-preview-route
+    rule: edge-rate-limits-6
+    file: crates/server/src/edge.rs
+    search: "            route.is_some_and(|r| PREVIEW_ROUTES.contains(&(method.to_string(), r.to_string())));"
+    replace: "            route.is_some_and(|r| PREVIEW_ROUTES.contains(&(method.to_string(), r.to_string())) || true);"
+    run: cargo test -p server --all-features --test edge dry_run_is_a_preview_only_where_the_handler_honours_it
+    fails_with: "with \\?dry_run=true escaped the write limit"
+    needs: [db]
+
+  - id: edge-tenant-refusal-free
+    rule: edge-rate-limits-7
+    file: crates/server/src/edge.rs
+    search: "        if let Some(w) = b.bucket(kt, rt, now).wait() {\n            return Err((Over::Tenant, w));\n        }\n        b.bucket(ka, ra, now).tokens -= 1.0;\n"
+    replace: "        b.bucket(ka, ra, now).tokens -= 1.0;\n        if let Some(w) = b.bucket(kt, rt, now).wait() {\n            return Err((Over::Tenant, w));\n        }\n"
+    run: cargo test -p server --all-features --lib edge::tests::a_tenant_refusal_leaves_the_actor_bucket_untouched
+    fails_with: "the tenant refusal cost the actor a token"
+
+  # Matching (ADR 022, branch feat/matching, lessons match-*): candidates through the caller's view, the capacity
+  # ledger under concurrency, module-only commands.
+  - id: matching-module-only-edge
+    rule: match-4
+    file: crates/server/src/lib.rs
+    search: ".is_some_and(|c| c.module_only)"
+    replace: ".is_some_and(|c| c.module_only && false)"
+    run: cargo test -p server --all-features --test matching agreeing_creates_the_pair_and_takes_one_place
+    fails_with: "a module-only command ran on the generic route"
+    needs: [db]
+
+  - id: matching-proposal-create-module-only
+    rule: match-14
+    file: crates/server/src/records.rs
+    search: "    module_only(b, b.create.as_ref())?;"
+    replace: "    module_only(b, None)?;"
+    run: cargo test -p server --all-features --test matching the_generic_edge_forges_no_proposal_and_takes_no_client_id
+    fails_with: "a proposal was created on the generic edge"
+    needs: [db]
+
+  # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
+  - id: contract-http-envelope
+    rule: contract-v1-2
+    file: crates/server/src/records.rs
+    search: 'json!({ "items": items, "total": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } }),'
+    replace: 'json!({ "items": items, "count": page.total, "can": { "create": page.can_create && !b.create.as_ref().is_some_and(|d| d.module_only) } }),'
+    run: cargo test -p server --all-features --test contract_http contract_v1_http_envelopes_are_unchanged_or_bumped
+    fails_with: "contract v[0-9]+ changed without a version bump"
+    needs: [db]
+
+  - id: contract-route-registry
+    rule: contract-v1-1
+    file: crates/server/routes.yaml
+    search: 'path: "/v1/series/{id}/extend"'
+    replace: 'path: "/v1/series/{id}/prolong"'
+    run: cargo test -p fitness --test contract contract_v1_surface_is_unchanged_or_bumped
+    fails_with: "contract v[0-9]+ changed without a version bump"
+
+  - id: contract-module-envelope
+    rule: contract-v1-5
+    file: crates/server/src/api.rs
+    search: '"overridden": o.overridden,'
+    replace: '"is_overridden": o.overridden,'
+    run: cargo test -p server --all-features --test slice1 contract_v1_module_route_envelopes_are_unchanged_or_bumped
+    fails_with: "contract v[0-9]+ changed without a version bump"
+
+  # A client-chosen id on every generic create (branch fix/client-id-every-create).
+  - id: client-id-edge-wired
+    rule: fix-client-id-every-create-1
+    file: crates/server/src/records.rs
+    search: "    let r = s.kernel.client_create(&c, &b.table, fields, dry).await?;"
+    replace: "    let r = s.kernel.create(&c, &b.table, fields).await?;"
+    run: cargo test -p server --all-features --test records a_client_chosen_id_is_refused_on_every_create
+    fails_with: "a client-chosen id reached the kernel's create"
+    needs: [db]

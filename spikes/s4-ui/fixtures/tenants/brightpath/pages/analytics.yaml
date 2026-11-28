@@ -1,0 +1,18 @@
+format: ui/1
+id: page.analytics
+route: /analytics
+title: { t: title.analytics }
+layout:
+  type: tabs
+  id: root
+  tabs:
+    - id: tab_revenue
+      label: { t: tab.revenue }
+      children:
+        - { type: block, id: rev_table, block: table@2,
+            props: { query: q.invoices.list, columns: [number, payer, { field: amount, format: currency }], collapse: cards, card: { title: payer, meta: [amount] } } }
+    - id: tab_hours
+      label: { t: tab.hours }
+      children:
+        - { type: block, id: hours_table, block: table@2,
+            props: { query: q.parties.learners, columns: [display_name, cohort, { field: balance_hours, format: hours }], collapse: cards, card: { title: display_name, meta: [balance_hours] } } }

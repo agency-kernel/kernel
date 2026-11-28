@@ -1,0 +1,48 @@
+{
+  "route": "route.learners",
+  "page": "page.learners",
+  "entity": "learner",
+  "root": {
+    "id": "root",
+    "block": "split",
+    "children": [
+      {
+        "id": "filters",
+        "block": "filters",
+        "fields": [
+          "site_id",
+          "level",
+          "status",
+          "mode",
+          "group_id"
+        ]
+      },
+      {
+        "id": "list",
+        "block": "table",
+        "variant": "table",
+        "fields": [
+          "last_name",
+          "first_name",
+          "level",
+          "mode",
+          "status",
+          "group_id"
+        ]
+      },
+      {
+        "id": "detail",
+        "block": "detail",
+        "fields": [
+          "first_name",
+          "last_name",
+          "level",
+          "mode",
+          "email",
+          "birth_date",
+          "notes"
+        ]
+      }
+    ]
+  }
+}

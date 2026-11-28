@@ -1,0 +1,53 @@
+# One home visit: header with check-in, checklist first, then the report form. Big targets.
+format: ui/1
+id: page.visit
+route: /visits/:id
+title: { t: title.visit }
+params: { id: { type: ref<occurrence> } }
+data: { visit: { query: q.occurrence.one, args: { id: params.id } } }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: hdr
+      block: detail@1
+      props:
+        source: visit
+        variant: header
+        title: beneficiary
+        subtitle: [place, start]
+        badges: [{ field: state, tone_map: { done: success, in_progress: warning, planned: neutral } }]
+      actions:
+        - { command: occurrence.check_in, args: { id: params.id }, presentation: button }
+        - { command: occurrence.complete, args: { id: params.id }, presentation: button }
+    - type: block
+      id: care_tasks
+      block: table@2
+      props:
+        query: q.care_tasks.by_occurrence
+        args: { occurrence: params.id }
+        title: { t: title.care_tasks }
+        variant: checklist
+        columns: [label, { field: done, format: check }]
+        collapse: cards
+        card: { title: label, badge: done }
+        row_actions: [{ command: care_task.mark_done, args: { id: row.id } }]
+    - type: block
+      id: report
+      block: form@2
+      props:
+        entity: visit_report
+        mode: create
+        title: { t: title.report }
+        command: report.submit
+        args: { occurrence: params.id }
+        layout:
+          - { group: { t: grp.visit }, columns: { compact: 1, expanded: 3 }, fields: [mood, meals, medication_given] }
+          - group: { t: grp.notes }
+            fields:
+              - notes
+              - { field: family_message, show_if: "form.mood == 'low'" }
+              - { field: signature, widget: signature-pad, requires: { client: [signature-pad@1] },
+                  fallback: { widget: checkbox, label: { t: sig.confirm_text } } }
+        autosave: draft

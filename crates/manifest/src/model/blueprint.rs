@@ -1,0 +1,472 @@
+//! Blueprints: fields, lifecycle, commands with inputs, guards and locks, relations, derived fields, access.
+use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldType {
+    Uuid,
+    Text,
+    Int,
+    Bool,
+    Timestamp,
+    Date,
+    Json,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: FieldType,
+    #[serde(default)]
+    pub nullable: bool,
+    /// Column default: a JSON text for `json`, a literal for the other types, `now` for a timestamp set at insert.
+    pub default: Option<serde_yaml_ng::Value>,
+    /// Declared schema of a `json` field (required for `json`, refused for the other types).
+    #[serde(default)]
+    pub schema: Option<String>,
+    pub label: String,
+    /// Value rules the kernel checks on every write; clients read them to validate before sending.
+    #[serde(default)]
+    pub rules: FieldRules,
+    /// Reference to a record of another entity (org units included: the pack's org-unit entity): on every write
+    /// the kernel checks that the caller can see the target, else `field.ref_not_found` (404).
+    #[serde(rename = "ref")]
+    pub ref_to: Option<String>,
+}
+
+impl Field {
+    /// Set at insert from its default and never written by callers (`timestamp` with `default: now`).
+    pub fn kernel_owned(&self) -> bool {
+        self.ty == FieldType::Timestamp
+            && matches!(&self.default, Some(serde_yaml_ng::Value::String(s)) if s == "now")
+    }
+}
+
+/// Generic value rules of a field (back-office test). Each failure is a reason code with the field as parameter.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldRules {
+    /// Minimum length in characters (text).
+    pub min_len: Option<u32>,
+    /// Maximum length in characters (text).
+    pub max_len: Option<u32>,
+    /// Closed list of values (text). Labels are `option.<entity>.<field>.<value>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// A named format from the core list (`FORMATS`).
+    pub format: Option<String>,
+}
+
+/// What a generic list may search, filter and sort on. Anything else is refused at the edge.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListDecl {
+    /// Text fields a free-text search matches (case-insensitive substring).
+    #[serde(default)]
+    pub search: Vec<String>,
+    #[serde(default)]
+    pub filter: Vec<String>,
+    #[serde(default)]
+    pub sort: Vec<String>,
+    pub default_sort: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexDecl {
+    pub name: String,
+    /// Column names, optionally followed by ` DESC`. The first must be `tenant_id` (ADR 003).
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub unique: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StateDecl {
+    pub id: String,
+    pub label: String,
+}
+
+/// A cause that may trigger a transition (ADR 018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CauseName {
+    User,
+    Timer,
+    Webhook,
+    Flow,
+}
+
+impl CauseName {
+    /// Every cause (the built-in principals' names).
+    pub const ALL: [CauseName; 4] = [
+        CauseName::User,
+        CauseName::Timer,
+        CauseName::Webhook,
+        CauseName::Flow,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CauseName::User => "user",
+            CauseName::Timer => "timer",
+            CauseName::Webhook => "webhook",
+            CauseName::Flow => "flow",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transition {
+    pub from: String,
+    pub to: String,
+    pub by: Vec<CauseName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lifecycle {
+    pub field: String,
+    pub initial: String,
+    pub states: Vec<StateDecl>,
+    pub transitions: Vec<Transition>,
+    /// States in which the record's fields cannot be updated (409 `lifecycle.read_only`); only commands
+    /// declared `from` such a state still run (for example a reactivation).
+    #[serde(default)]
+    pub read_only: Vec<String>,
+}
+
+impl Lifecycle {
+    pub fn has_state(&self, s: &str) -> bool {
+        self.states.iter().any(|x| x.id == s)
+    }
+    pub fn allows(&self, from: &str, to: &str, cause: CauseName) -> bool {
+        self.transitions
+            .iter()
+            .any(|t| t.from == from && t.to == to && t.by.contains(&cause))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandDecl {
+    pub label: String,
+    pub from: Vec<String>,
+    pub to: String,
+    pub by: Vec<CauseName>,
+    /// Only the subject may run it, never someone acting on their behalf (ADR 004).
+    #[serde(default)]
+    pub subject_only: bool,
+    /// Field holding the person the command is about (for `subject_only`). It cannot change after create.
+    pub subject_field: Option<String>,
+    /// Reason code when the record's state does not allow the command (409); default
+    /// `lifecycle.transition_not_allowed`.
+    pub refused: Option<String>,
+    /// What the caller gives with the command (a reason, a detail). Anything else is refused
+    /// (`command.input_unknown`); the values are kept in the trail entry of the command.
+    #[serde(default)]
+    pub inputs: Vec<InputDecl>,
+    /// Predicates that must hold before anything is written (409 with the guard's reason code otherwise).
+    #[serde(default)]
+    pub guards: Vec<GuardDecl>,
+    /// Fields the command sets, each from a CEL expression of the field's type (same variables as guards),
+    /// for example `signed_at: now`.
+    #[serde(default)]
+    pub set: BTreeMap<String, String>,
+    /// Fields the command may set besides the lifecycle field. Empty: none.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Runs only inside a module's unit of work (for example a capacity take, which must be in the same
+    /// transaction as the accept it pays for): the generic command edges answer `command.unknown` for it, as for a
+    /// command that does not exist. Its row flag still says whether the caller could run it (through the module's
+    /// own route).
+    #[serde(default)]
+    pub module_only: bool,
+}
+
+/// Rules of one command input. Types are the blueprint field types.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputDecl {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: FieldType,
+    pub label: String,
+    #[serde(default)]
+    pub required: bool,
+    /// Required when this CEL expression over `inputs` is true (for example `inputs.reason == 'other'`).
+    pub required_when: Option<String>,
+    /// Text: least and most characters; int: least and most value.
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    /// Text: the closed list of accepted values; each has the label `<label>.<option>`.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// Text: a declared format.
+    pub format: Option<InputFormat>,
+}
+
+/// Formats an input of type text may declare (closed list, checked by the kernel).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputFormat {
+    Email,
+    /// E.164: `+` and 8 to 15 digits.
+    Phone,
+}
+
+impl InputFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InputFormat::Email => "email",
+            InputFormat::Phone => "phone",
+        }
+    }
+}
+
+/// A predicate a command needs. Variables: `record` (the record before the change), `inputs` (every declared
+/// input, null when not given), `related` (the blueprint's relations, read under the caller's access), `now`,
+/// `actor` and `subject` (uuid strings).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuardDecl {
+    pub require: String,
+    /// Declared reason code with status 409.
+    pub refused: String,
+}
+
+/// Fields that may not change while `when` holds (same variables as guards, without `inputs`), enforced for
+/// every writer: updates and commands.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockDecl {
+    /// Locked fields; empty means every field.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    pub when: String,
+    /// Declared reason code with status 409; default `field.locked`.
+    pub refused: Option<String>,
+}
+
+/// A record rule (planning step 3b). Variables: `record` (the record as written: the row after the create, update
+/// or command, defaults and `set` fields included), `related` (the blueprint's relations of that row, read under
+/// the caller's access), `now`, `actor` and `subject`. The rule holds only when it gives `true`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleDecl {
+    pub require: String,
+    /// Declared reason code with status 422 (the values are invalid) or 409 (a related record's state forbids it).
+    pub refused: String,
+    /// Fields whose setting the rule is about (eligibility of the person a field names): the rule is checked only
+    /// on a write that sets one of them (a create sets them all), and it is not checked again when a related record
+    /// changes. Empty: an invariant, checked on every write and when its related records change.
+    #[serde(default)]
+    pub on_set: Vec<String>,
+}
+
+/// Declared conflict rule (planning step 4, §3.1 #3): the record occupies `[starts, ends)` for each value of its
+/// `over` fields (a room, a provider, a beneficiary). Another live record of the same entity with the same value
+/// in the same field whose range overlaps refuses the write with `refused` (a 409); adjacent ranges do not overlap.
+/// Records in `ignore_states` (cancelled, archived) neither block nor are blocked. Null values never conflict.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConflictDecl {
+    /// Timestamp fields of the range.
+    pub starts: String,
+    pub ends: String,
+    /// Uuid fields: each is its own occupancy (the same value in another field is no conflict).
+    pub over: Vec<String>,
+    /// Lifecycle states whose records take no slot.
+    #[serde(default)]
+    pub ignore_states: Vec<String>,
+    /// Declared reason code with status 409.
+    pub refused: String,
+}
+
+/// A record related to this one, readable in guards and locks as `related.<name>`: the records of `entity` whose
+/// `to` field equals this record's `on` field. One record (or null) unless `many`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationDecl {
+    /// Target blueprint (entity name).
+    pub entity: String,
+    pub on: String,
+    #[serde(default = "id_field")]
+    pub to: String,
+    #[serde(default)]
+    pub many: bool,
+    /// Whose rights read the related record for guards, locks and record rules: the caller's view rule (default;
+    /// a hidden record refuses the write, lesson S22) or the kernel's (`kernel`), for a record's fixed link to its
+    /// parent only (checked at load): the `on` field is a `ref` to the target, set at create (where the `ref` check
+    /// requires the creator to see the target) and never written again, so no caller chooses what is read. A child
+    /// written by someone who may not see its parent (a co-provider's report section) is then held to the parent.
+    #[serde(default)]
+    pub read: RelationRead,
+}
+
+/// Whose rights read a relation (`RelationDecl::read`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelationRead {
+    #[default]
+    Caller,
+    Kernel,
+}
+
+fn id_field() -> String {
+    "id".to_string()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DerivedRule {
+    pub state: String,
+    pub when: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnEnter {
+    pub states: Vec<String>,
+    /// A module effect id, for example `report.draft`.
+    pub effect: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Derived {
+    pub applies_in: Vec<String>,
+    /// Timestamp fields at which the status is recomputed.
+    pub at: Vec<String>,
+    pub rules: Vec<DerivedRule>,
+    #[serde(default)]
+    pub on_enter: Vec<OnEnter>,
+}
+
+/// Who gets the message when the recipient has no usable contact point (GM8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fallback {
+    /// Nobody: the delivery is refused with `messaging.no_contact_point`.
+    #[default]
+    None,
+    /// A guardian with legal authority (a membership whose `children` lists the recipient).
+    Guardian,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttrKind {
+    String,
+    Long,
+    Epoch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttrDecl {
+    pub field: String,
+    /// Entity reference (Cedar type: Tenant, OrgUnit or User).
+    #[serde(rename = "ref")]
+    pub ref_type: Option<String>,
+    pub kind: Option<AttrKind>,
+    /// Closure table answering `in` on this attribute.
+    pub closure: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccessDecl {
+    pub entity_type: String,
+    pub attrs: BTreeMap<String, AttrDecl>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blueprint {
+    pub format: String,
+    pub entity: String,
+    pub table: String,
+    pub label: String,
+    #[serde(default)]
+    pub partitioned: bool,
+    pub fields: Vec<Field>,
+    #[serde(default)]
+    pub indexes: Vec<IndexDecl>,
+    pub lifecycle: Option<Lifecycle>,
+    /// Several lifecycles over the same states, chosen by fields fixed at creation (ADR 018).
+    pub variants: Option<LifecycleVariants>,
+    #[serde(default)]
+    pub commands: BTreeMap<String, CommandDecl>,
+    pub derived: Option<Derived>,
+    /// Named instants: a timestamp field plus a configured offset, read by derived rules and timers.
+    #[serde(default)]
+    pub instants: Vec<InstantDecl>,
+    #[serde(default)]
+    pub timers: Vec<TimerDecl>,
+    /// Participation roles and the uuid fields whose parties take them (presence, derived status).
+    #[serde(default)]
+    pub participants: BTreeMap<String, Vec<String>>,
+    pub access: Option<AccessDecl>,
+    /// Related records guards and locks may read.
+    #[serde(default)]
+    pub relations: BTreeMap<String, RelationDecl>,
+    #[serde(default)]
+    pub locks: Vec<LockDecl>,
+    /// Record rules: predicates every create, update and command must leave true (end after start, a report on an
+    /// occurrence of the same beneficiary), checked by the kernel on the written row for every writer.
+    #[serde(default)]
+    pub rules: Vec<RuleDecl>,
+    /// Overlap rules (planning step 4): two live records that share a value in one of the `over` fields may not
+    /// overlap in time. Checked by the kernel in the write's transaction for every writer.
+    pub conflicts: Option<ConflictDecl>,
+    /// Generic list contract (search, filter, sort). Without it a list takes filters on no field.
+    #[serde(default)]
+    pub list: ListDecl,
+    /// Served by the generic records edge (`/v1/records/<entity>`). Off: only module routes reach it.
+    #[serde(default)]
+    pub generic_api: bool,
+    /// Fields a plain update may set. Absent: any writable field. Fields only a command should change (a
+    /// group assignment) stay out of the list.
+    pub update: Option<UpdateDecl>,
+    /// Fields a create may set (same rule as `update`). Absent: any writable field.
+    pub create: Option<UpdateDecl>,
+    /// How a record of this entity is shown where another record references it: a template of `{field}`
+    /// placeholders over this blueprint's own fields (`"{last_name} {first_name}"`, `"{code} {name}"`).
+    pub display: Option<String>,
+    /// Declared read-model columns (H8: no undeclared copies): reference labels kept by the kernel, closed
+    /// expressions and counts of related records. Filterable, sortable or searchable only through `list`.
+    #[serde(default)]
+    pub read_model: ReadModel,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateDecl {
+    /// The fields this write may set; absent: not closed (only `module_only` then says anything).
+    #[serde(default)]
+    pub fields: Option<Vec<String>>,
+    /// Only a module writes this way (its own route, with its own checks): the generic records edge refuses the
+    /// create or update (`record.module_only`) and does not offer it. A matcher's proposals are created this way, so
+    /// a client cannot forge a proposal naming a provider who is not a candidate.
+    #[serde(default)]
+    pub module_only: bool,
+}
+
+impl Blueprint {
+    /// Kind of the durable timer job that recomputes the derived status (one per `derived.at` instant).
+    pub fn derive_job(&self) -> String {
+        format!("{}.derive", self.entity)
+    }
+    /// Kind of the durable timer job of the blueprint timer `id`.
+    pub fn timer_job(&self, id: &str) -> String {
+        format!("{}.timer.{id}", self.entity)
+    }
+    pub fn field(&self, name: &str) -> Option<&Field> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+}

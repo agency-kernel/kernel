@@ -1,0 +1,26 @@
+# Declared shapes of json fields (H9: no untyped JSON for business data). A blueprint json field names one with
+# `schema:`; the loader refuses a json field without one and a default that does not fit, and the kernel refuses a
+# write that does not fit (`field.schema_mismatch`). Scalar kinds: uuid, text, int, bool, date, timestamp.
+format: schemas/1
+schemas:
+  uuid_list: { type: list, items: uuid }
+  date_list: { type: list, items: date }
+  timestamp_list: { type: list, items: timestamp }
+  # More rules of a series' set, each from its own first local day.
+  series_rules: { type: list, items: series_rule }
+  series_rule: { type: object, properties: { rrule: text, starts_on: date } }
+  # The participants each generated occurrence of a series gets.
+  roster_template: { type: list, items: roster_entry }
+  roster_entry: { type: object, properties: { party_id: uuid, role: text } }
+  # Data of a delivery: the video room opened for an online occurrence, and a cancellation asked for through a
+  # form (applied by the `requested_cancellation` automation, automations.yaml).
+  delivery_data:
+    type: object
+    properties: { video: video_room, cancel_requested: bool }
+    optional: [video, cancel_requested]
+  video_room: { type: object, properties: { room_id: text, join_url: text } }
+  # A report's answers by template field id.
+  report_body: { type: object, additional: text }
+  # Why a matching proposal scored what it did: the scoring rules that held (ADR 022).
+  match_reasons: { type: list, items: match_reason }
+  match_reason: { type: object, properties: { rule: text, weight: int } }

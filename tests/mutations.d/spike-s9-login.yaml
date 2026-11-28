@@ -1,0 +1,411 @@
+# Mutation checks of area `spike-s9-login` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Spike S9, own login UI (lessons s9-login-*). Heavy stack: Zitadel, the login, the app and headless Chromium.
+  # Needs a running stack (spikes/s9-login/run.sh up && run.sh setup) and S9_LOCAL=<that spike's .local>.
+  # Zitadel's lockout policy (config, not code) and the hygiene checks are in spikes/s9-login/tests/mutate.ts.
+  - id: s9-csrf-token
+    rule: S28
+    file: spikes/s9-login/src/login/server.ts
+    search: if (!safeEqual(token, csrfFor(f))) throw new Refusal('request.csrf_invalid');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: './run.sh check "CSRF: a form without" tests/security.test.ts'
+    fails_with: form without its CSRF token refused
+    ci: false
+
+  - id: s9-csrf-origin
+    rule: S28
+    file: spikes/s9-login/src/login/server.ts
+    search: if (origin && origin !== ORIGIN) throw new Refusal('request.origin_invalid');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "post from another origin" tests/security.test.ts
+    fails_with: post from another origin refused
+    ci: false
+
+  - id: s9-flow-binding
+    rule: S28
+    file: spikes/s9-login/src/login/server.ts
+    search: if (!safeEqual(cookies(req)[flowCookie(id)] ?? '', f.nonce)) throw new Refusal('login.state_mismatch');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "from another browser" tests/security.test.ts
+    fails_with: another browser cannot (open|post to) the flow
+    ci: false
+
+  - id: s9-flow-lock
+    rule: S38
+    file: spikes/s9-login/src/login/server.ts
+    search: if (f.busy) throw new Refusal('login.busy');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "one request at a time" tests/security.test.ts
+    fails_with: second request while one is in flight refused
+    ci: false
+
+  - id: s9-step-guard
+    rule: S38
+    file: spikes/s9-login/src/login/server.ts
+    search: 'if (!ALLOWED[action]?.includes(f.step)) throw new Refusal(''login.step_invalid'', { step: f.step });'
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "each action only from its own steps" tests/security.test.ts
+    fails_with: login\.step_invalid
+    ci: false
+
+  - id: s9-finish-gate
+    rule: S38
+    file: spikes/s9-login/src/login/policy.ts
+    search: if (req.mfa && !(at(factors.totp) || at(factors.webAuthN))) return false;
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "finish gate" tests/policy.test.ts
+    fails_with: second factor missing
+    ci: false
+
+  - id: s9-finish-gate-user
+    rule: S38
+    file: spikes/s9-login/src/login/policy.ts
+    search: 'factors.user?.id !== userId || '
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "finish gate" tests/policy.test.ts
+    fails_with: another user
+    ci: false
+
+  - id: s9-mfa-all-factors
+    rule: S39
+    file: spikes/s9-login/src/login/policy.ts
+    search: const hasSecond = methods.some((m) => METHODS[m] === 'second' || METHODS[m] === 'strong');
+    replace: const hasSecond = methods.includes('TOTP');
+    dir: spikes/s9-login
+    run: ./run.sh check "(every second factor|passkey registration and login)" tests/policy.test.ts tests/flows.test.ts
+    fails_with: 'passkey second step offered|error: \|-\s+(U2F|PASSKEY)\s'
+    ci: false
+
+  - id: s9-mfa-unknown-method
+    rule: S39
+    file: spikes/s9-login/src/login/policy.ts
+    search: 'if (unknown.length) return { ok: false, reason: ''mfa.unknown_method'', detail: unknown.join('','') };'
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "unknown method types" tests/policy.test.ts
+    fails_with: unknown method types must fail closed
+    ci: false
+
+  - id: s9-mfa-force
+    rule: S39
+    file: spikes/s9-login/src/login/policy.ts
+    search: const forced = !!settings.forceMfa && !(first === 'idp' && settings.forceMfaLocalOnly);
+    replace: const forced = false;
+    dir: spikes/s9-login
+    run: ./run.sh check "forceMfa" tests/policy.test.ts
+    fails_with: forceMfa forces a second factor
+    ci: false
+
+  - id: s9-mfa-forced-enrolment
+    rule: S39
+    file: spikes/s9-login/src/login/server.ts
+    search: 'if (r.enrol !== ''offer'') throw new Refusal(''login.step_invalid'', { step: f.step });'
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "forceMfa in the organisation" tests/security.test.ts
+    fails_with: enrolment required|login\.step_invalid
+    ci: false
+
+  - id: s9-rate-ip
+    rule: S33
+    file: spikes/s9-login/src/login/server.ts
+    search: "if (limited(`ip|${clientIp(req)}`, cfg('login.rate.ip.max_attempts'), cfg('login.rate.ip.window_seconds'))) {\n    throw new Refusal('login.rate_limited');\n  }"
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "rate limit per client IP" tests/security.test.ts
+    fails_with: per-IP limit refuses the 4th attempt
+    ci: false
+
+  - id: s9-rate-account-name
+    rule: S33
+    file: spikes/s9-login/src/login/server.ts
+    search: 'keys.name ? `name|${normName(keys.name)}` : '''''
+    replace: ''''''
+    dir: spikes/s9-login
+    run: ./run.sh check "rate limit per account, from config" tests/security.test.ts
+    fails_with: per-account limit for an unknown name
+    ci: false
+
+  - id: s9-rate-account-uid
+    rule: S33
+    file: spikes/s9-login/src/login/server.ts
+    search: 'keys.userId ? `uid|${keys.userId}` : '''''
+    replace: ''''''
+    dir: spikes/s9-login
+    run: ./run.sh check "share one budget" tests/security.test.ts
+    fails_with: one budget per account across its names
+    ci: false
+
+  - id: s9-rate-tenant-soft
+    rule: S33
+    file: spikes/s9-login/src/login/server.ts
+    search: await sleep(cfg('login.rate.tenant.delay_ms', f.tenantId));
+    replace: throw new Refusal('login.rate_limited');
+    dir: spikes/s9-login
+    run: ./run.sh check "tenant limit slows" tests/security.test.ts
+    fails_with: nobody is refused because of the tenant limit
+    ci: false
+
+  - id: s9-rate-tenant-off
+    rule: S33
+    file: spikes/s9-login/src/login/server.ts
+    search: await sleep(cfg('login.rate.tenant.delay_ms', f.tenantId));
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "tenant limit slows" tests/security.test.ts
+    fails_with: 4th attempt slowed
+    ci: false
+
+  - id: s9-enum-same-answer
+    rule: S25
+    file: spikes/s9-login/src/login/server.ts
+    search: if (!userId) { await mimic('password', t0); throw new Refusal('login.failed'); }
+    replace: if (!userId) { await mimic('password', t0); throw new Refusal('request.invalid'); }
+    dir: spikes/s9-login
+    run: ./run.sh check "same page for unknown" tests/security.test.ts
+    fails_with: unknown (name|email) answers like a wrong password
+    ci: false
+
+  - id: s9-enum-password-timing-unknown
+    rule: S25
+    file: spikes/s9-login/src/login/server.ts
+    search: if (!userId) { await mimic('password', t0); throw
+    replace: if (!userId) { throw
+    dir: spikes/s9-login
+    run: ./run.sh check "similar timing" tests/security.test.ts
+    fails_with: unknown [0-9]+ ms vs wrong [0-9]+ ms
+    ci: false
+
+  - id: s9-enum-password-timing-locked
+    rule: S25
+    file: spikes/s9-login/src/login/server.ts
+    search: else await mimic('password', t0);
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "similar timing" tests/security.test.ts
+    fails_with: locked [0-9]+ ms vs wrong [0-9]+ ms
+    ci: false
+
+  - id: s9-enum-reset-floor
+    rule: S25
+    file: spikes/s9-login/src/login/server.ts
+    search: try { return await fn(); } finally { const left = ms - (Date.now() - t); if (left > 0) await sleep(left); }
+    replace: return await fn();
+    dir: spikes/s9-login
+    run: ./run.sh check "similar timing" tests/security.test.ts
+    fails_with: (reset|passkey options) known [0-9]+ ms vs unknown [0-9]+ ms
+    ci: false
+
+  - id: s9-enum-reset-finish-timing
+    rule: S41
+    file: spikes/s9-login/src/login/server.ts
+    search: '          await mimic(''reset'', t0);
+
+      '
+    replace: '/* protection removed */
+
+      '
+    dir: spikes/s9-login
+    run: ./run.sh check "similar timing" tests/security.test.ts
+    fails_with: reset finish known [0-9]+ ms vs unknown [0-9]+ ms
+    ci: false
+
+  - id: s9-enum-reset-expiry
+    rule: S41
+    file: spikes/s9-login/src/login/server.ts
+    search: '          if (Date.now() - issuedAt > cfg(''identity.reset.code_expiry_seconds'') * 1000) throw new Refusal(''reset.code_expired'');
+
+      '
+    replace: '/* protection removed */
+
+      '
+    dir: spikes/s9-login
+    run: ./run.sh check "expired reset code" tests/security.test.ts
+    fails_with: expired code refused \(unknown account\)
+    ci: false
+
+  - id: s9-enum-reset-password-rules
+    rule: S41
+    file: spikes/s9-login/src/login/server.ts
+    search: if (!(await passwordAcceptable(password))) throw new Refusal('reset.password_rejected');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "weak new password" tests/security.test.ts
+    fails_with: reset\.password_rejected
+    ci: false
+
+  - id: s9-enum-passkey-options
+    rule: S26
+    file: spikes/s9-login/src/login/server.ts
+    search: 'options: publicRequestOptions(s.challenges.webAuthN.publicKeyCredentialRequestOptions)'
+    replace: 'options: s.challenges.webAuthN.publicKeyCredentialRequestOptions'
+    dir: spikes/s9-login
+    run: ./run.sh check "passkey options look the same" tests/security.test.ts
+    fails_with: allowCredentials
+    ci: false
+
+  - id: s9-org-scope
+    rule: S45
+    file: spikes/s9-login/src/login/server.ts
+    search: const found = await Z.findUsers([q, org]);
+    replace: const found = await Z.findUsers([q]);
+    dir: spikes/s9-login
+    run: ./run.sh check "platform organisation only" tests/security.test.ts
+    fails_with: account outside the platform organisation is not found
+    ci: false
+
+  - id: s9-sso-org-wall
+    rule: S43
+    file: spikes/s9-login/src/login/server.ts
+    search: if (u.details?.resourceOwner !== state().staffOrgs[t.id]) throw new Refusal('sso.not_linked');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "SSO organisation wall" tests/security.test.ts
+    fails_with: staff sign-in refused by the organisation wall
+    ci: false
+
+  - id: s9-sso-binding
+    rule: S31
+    file: spikes/s9-login/src/login/server.ts
+    search: if (!f.intentId || !safeEqual(id, f.intentId)) throw new Refusal('login.state_mismatch');
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "SSO return is bound" tests/security.test.ts
+    fails_with: forged intent refused
+    ci: false
+
+  - id: s9-csp-frame-ancestors
+    rule: S30
+    file: spikes/s9-login/src/login/server.ts
+    search: ', `frame-ancestors ''none''`'
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "CSP:" tests/security.test.ts
+    fails_with: frame-ancestors 'none'
+    ci: false
+
+  - id: s9-csp-x-frame-options
+    rule: S30
+    file: spikes/s9-login/src/login/server.ts
+    search: '''x-frame-options'': ''DENY'', '
+    replace: /* protection removed */
+    dir: spikes/s9-login
+    run: ./run.sh check "CSP:" tests/security.test.ts
+    fails_with: X-Frame-Options DENY
+    ci: false
+
+  - id: s9-csp-inline
+    rule: S30
+    file: spikes/s9-login/src/login/server.ts
+    search: '`script-src ''self''`'
+    replace: '`script-src ''self'' ''unsafe-inline''`'
+    dir: spikes/s9-login
+    run: ./run.sh check "CSP:" tests/security.test.ts
+    fails_with: script-src 'self' only
+    ci: false
+
+  - id: s9-token-in-page
+    rule: S34
+    file: spikes/s9-login/src/rp/server.ts
+    search: '>Signed in</p>`)'
+    replace: '>Signed in</p><script id="result" type="application/json">${JSON.stringify({ upstream_access_token: tok.access_token })}</script>`)'
+    dir: spikes/s9-login
+    run: ./run.sh check "(user name or email|no tokens)" tests/flows.test.ts
+    fails_with: token-like value in the page
+    ci: false
+
+  - id: s9-token-in-url
+    rule: S34
+    file: spikes/s9-login/src/login/server.ts
+    search: 'send(res, 303, '''', { location: callbackUrl, ''set-cookie'': clear });'
+    replace: 'send(res, 303, '''', { location: `${callbackUrl}&st=${f.session!.sessionToken}`, ''set-cookie'': clear });'
+    dir: spikes/s9-login
+    run: ./run.sh check "(user name or email|no tokens)" tests/flows.test.ts
+    fails_with: token-like value in URL
+    ci: false
+
+  # Spike S9, review round 2: rate-limit keys, config bounds, the finish gate's call site, the runner's exit code.
+  - id: s9-rate-tenant-key
+    rule: S49
+    file: spikes/s9-login/src/login/server.ts
+    search: "if (limited(`ten|${f.tenantId || '_neutral'}`,"
+    replace: "if (limited('ten|shared',"
+    dir: spikes/s9-login
+    run: './run.sh check "tenant limit slows" tests/security.test.ts'
+    fails_with: "the other agency has its own budget"
+    ci: false
+
+  - id: s9-rate-ip-key
+    rule: S51
+    file: spikes/s9-login/src/login/server.ts
+    search: "if (limited(`ip|${clientIp(req)}`,"
+    replace: "if (limited('ip|shared',"
+    dir: spikes/s9-login
+    run: './run.sh check "per-IP budgets are per client address" tests/security.test.ts'
+    fails_with: "another client address has its own budget"
+    ci: false
+
+  - id: s9-ip-trusted-proxy
+    rule: S51
+    file: spikes/s9-login/src/login/server.ts
+    search: "  if (!trusted.includes(peer)) return peer;\n"
+    replace: "  /* any peer's forwarded header trusted */\n"
+    dir: spikes/s9-login
+    run: './run.sh check "per-IP budgets are per client address" tests/security.test.ts'
+    fails_with: "a forwarded header from an untrusted peer is ignored"
+    ci: false
+
+  - id: s9-finish-gate-call
+    rule: S52
+    file: spikes/s9-login/src/login/server.ts
+    search: "if (!f.req || !satisfies(s?.factors, f.req, f.userId)) throw new Refusal('login.incomplete');"
+    replace: "/* finish gate removed */"
+    dir: spikes/s9-login
+    run: './run.sh check "finish gate: a session missing" tests/security.test.ts'
+    fails_with: "finishing without the required second factor is refused"
+    ci: false
+
+  - id: s9-config-tenant-lowers
+    rule: S50
+    file: spikes/s9-login/src/shared/config.ts
+    search: "if (tv !== undefined) v = Math.min(v, Number(tv));"
+    replace: "if (tv !== undefined) v = Number(tv);"
+    dir: spikes/s9-login
+    run: 'node --test --test-reporter=tap tests/config.test.ts'
+    fails_with: "a tenant value above the platform value is not used"
+
+  - id: s9-config-bounds
+    rule: S50
+    file: spikes/s9-login/src/shared/config.ts
+    search: "return Math.min(d.max!, Math.max(d.min!, v)) as T;"
+    replace: "return v as T;"
+    dir: spikes/s9-login
+    run: 'node --test --test-reporter=tap tests/config.test.ts'
+    fails_with: "is raised to it|is lowered to it"
+
+  - id: s9-config-tenant-above-platform
+    rule: S50
+    file: spikes/s9-login/config/tenants.json
+    search: '"login.rate.tenant.max_attempts": 250'
+    replace: '"login.rate.tenant.max_attempts": 400'
+    dir: spikes/s9-login
+    run: 'node --test --test-reporter=tap --test-name-pattern="config bounds" tests/fitness.test.ts'
+    fails_with: "must lie within \\[min, platform value"
+
+  - id: s9-mutate-exit
+    rule: S53
+    file: spikes/s9-login/tests/mutate-exit.ts
+    search: "rows.every((r) => r.killed)"
+    replace: "true"
+    dir: spikes/s9-login
+    run: 'node --test --test-reporter=tap tests/mutate-cli.test.ts'
+    fails_with: "a survivor fails the run"
+    ci: false

@@ -1,0 +1,1109 @@
+//! Series: a recurring set of occurrences (RFC 5545 rule set: a rule, more rules each from its own first day,
+//! explicit dates; IANA zone, exceptions), bounded by its period (ADR 021) and its own last day (`until_on`, a
+//! provider commitment's end; a later date extends the series). Closed days of the site's calendar (config
+//! `calendar.closed_days`, inherited down the org tree) and of the period are skipped unless the series allows
+//! them. Each generated occurrence gets the series' roster of participants. Regeneration is keyed by (series id, original start), unique in the database, so it only ever adds
+//! the missing future occurrences, under concurrent saves too. Edits apply to this one, this and following (the
+//! series is split; following occurrences keep their ids and move to the new series), or all.
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeDelta, Utc};
+use kernel_api::{
+    Clock, ConfigKey, Dir, ListQuery, PortError, PortResult, Reason, Record, RecordId, Records,
+    RequestCtx, Settings, Uuid, Value, Write, read, settings,
+};
+use manifest::Manifest;
+
+use crate::periods::{Period, Periods};
+use crate::recurrence::{self, Expansion, ShortMonth};
+use crate::{Occurrence, check_title, of_series};
+
+pub const ENTITY: &str = "series";
+pub const BLUEPRINT: &str = "series";
+const MAX_OCCURRENCES: ConfigKey = ConfigKey("series.max_occurrences");
+const SHORT_MONTH: ConfigKey = ConfigKey("series.monthly_short_month");
+const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
+pub(crate) const CLOSED_DAYS: ConfigKey = ConfigKey("calendar.closed_days");
+const CLOSED_DAY_POLICY: ConfigKey = ConfigKey("series.closed_day_policy");
+const RETRO_DAYS: ConfigKey = ConfigKey("series.retro_edit_days");
+
+/// One more rule of a series' set. RFC 5545 runs every rule of a set from one DTSTART; here each extra rule runs
+/// from its own first local day at the series' local time, so A/B weeks are two weekly rules a week apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtraRule {
+    /// `FREQ=...;...` (RFC 5545, without DTSTART).
+    pub rrule: String,
+    pub starts_on: NaiveDate,
+}
+
+/// What a series does on a closed day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClosedDays {
+    Skip,
+    Allow,
+}
+
+impl ClosedDays {
+    pub fn parse(s: &str) -> PortResult<Self> {
+        match s {
+            "skip" => Ok(ClosedDays::Skip),
+            "allow" => Ok(ClosedDays::Allow),
+            _ => Err(PortError::Invalid(
+                Reason::new("series.closed_day_policy_unknown").with("policy", s),
+            )),
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClosedDays::Skip => "skip",
+            ClosedDays::Allow => "allow",
+        }
+    }
+}
+
+/// A participant every generated occurrence of a series gets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RosterEntry {
+    pub party_id: Uuid,
+    pub role: String,
+}
+
+/// The optional parts of a new series.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SeriesOptions {
+    /// The room every occurrence takes (a classroom).
+    pub classroom_id: Option<Uuid>,
+    pub rules: Vec<ExtraRule>,
+    pub rdates: BTreeSet<NaiveDate>,
+    /// `None`: the site's `series.closed_day_policy`.
+    pub closed_days: Option<ClosedDays>,
+    /// Last local day the series may run.
+    pub until_on: Option<NaiveDate>,
+    pub roster: Vec<RosterEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Series {
+    pub id: RecordId,
+    pub site_id: Uuid,
+    pub provider_id: Uuid,
+    pub beneficiary_id: Uuid,
+    pub period_id: Uuid,
+    pub title: String,
+    pub status: String,
+    pub starts_at: DateTime<Utc>,
+    pub time_zone: String,
+    pub rrule: String,
+    pub duration_minutes: i64,
+    pub exdates: BTreeSet<DateTime<Utc>>,
+    pub horizon_end: DateTime<Utc>,
+    pub split_from: Option<Uuid>,
+    /// The room every occurrence takes.
+    pub classroom_id: Option<Uuid>,
+    pub rules: Vec<ExtraRule>,
+    pub rdates: BTreeSet<NaiveDate>,
+    pub closed_days: ClosedDays,
+    pub until_on: Option<NaiveDate>,
+    pub roster: Vec<RosterEntry>,
+    /// The kernel's version of the row (GT13).
+    pub version: i64,
+}
+
+fn json_list(r: &Record, f: &str) -> PortResult<Vec<serde_json::Value>> {
+    Ok(match r.get(f) {
+        None | Some(Value::Null) => vec![],
+        _ => read::json(r, f)?.as_array().cloned().unwrap_or_default(),
+    })
+}
+
+impl Series {
+    pub fn from_record(r: &Record) -> PortResult<Self> {
+        let exdates = read::json(r, "exdates")?
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|d| {
+                        d.as_str()
+                            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    })
+                    .map(|d| d.with_timezone(&Utc))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Self {
+            id: RecordId(read::uuid(r, "id")?),
+            site_id: read::uuid(r, "site_id")?,
+            provider_id: read::uuid(r, "provider_id")?,
+            beneficiary_id: read::uuid(r, "beneficiary_id")?,
+            period_id: read::uuid(r, "period_id")?,
+            title: read::text(r, "title")?,
+            status: read::text(r, "status")?,
+            starts_at: read::time(r, "starts_at")?,
+            time_zone: read::text(r, "time_zone")?,
+            rrule: read::text(r, "rrule")?,
+            duration_minutes: read::int(r, "duration_minutes")?,
+            exdates,
+            horizon_end: read::time(r, "horizon_end")?,
+            split_from: read::opt_uuid(r, "split_from")?,
+            classroom_id: read::opt_uuid(r, "classroom_id")?,
+            rules: json_list(r, "rules")?
+                .iter()
+                .filter_map(|x| {
+                    Some(ExtraRule {
+                        rrule: x.get("rrule")?.as_str()?.to_string(),
+                        starts_on: x.get("starts_on")?.as_str()?.parse().ok()?,
+                    })
+                })
+                .collect(),
+            rdates: json_list(r, "rdates")?
+                .iter()
+                .filter_map(|d| d.as_str().and_then(|s| s.parse().ok()))
+                .collect(),
+            closed_days: match r.get("closed_day_policy") {
+                Some(Value::Text(t)) => ClosedDays::parse(t)?,
+                _ => ClosedDays::Skip,
+            },
+            until_on: match r.get("until_on") {
+                None | Some(Value::Null) => None,
+                _ => Some(read::date(r, "until_on")?),
+            },
+            roster: json_list(r, "roster")?
+                .iter()
+                .filter_map(|x| {
+                    Some(RosterEntry {
+                        party_id: x.get("party_id")?.as_str()?.parse().ok()?,
+                        role: x.get("role")?.as_str()?.to_string(),
+                    })
+                })
+                .collect(),
+            version: read::int(r, manifest::VERSION)?,
+        })
+    }
+
+    /// The first instant after `until_on`, in the series' zone.
+    /// The start of the local day after `until_on`, in the series' zone (gap-tolerant: never refused).
+    fn until_end(&self, tz: chrono_tz::Tz) -> Option<DateTime<Utc>> {
+        self.until_on
+            .map(|d| recurrence::day_start(d + TimeDelta::days(1), tz))
+    }
+}
+
+fn rules_json(v: &[ExtraRule]) -> Value {
+    Value::Json(serde_json::Value::Array(
+        v.iter()
+            .map(|r| serde_json::json!({"rrule": r.rrule, "starts_on": r.starts_on.to_string()}))
+            .collect(),
+    ))
+}
+
+fn dates_json<'a>(v: impl IntoIterator<Item = &'a NaiveDate>) -> Value {
+    Value::Json(serde_json::Value::Array(
+        v.into_iter()
+            .map(|d| serde_json::Value::String(d.to_string()))
+            .collect(),
+    ))
+}
+
+fn roster_json(v: &[RosterEntry]) -> Value {
+    Value::Json(serde_json::Value::Array(
+        v.iter()
+            .map(|r| serde_json::json!({"party_id": r.party_id.to_string(), "role": r.role}))
+            .collect(),
+    ))
+}
+
+/// Starts of a series' whole set before `horizon_end`, oldest first, at most `max`: the rule, each extra rule
+/// from its own first day and each explicit date, at the series' local time, minus exceptions and `closed` (local
+/// dates), and never before the series' first local day (the part after a split owns the days from its anchor).
+fn set_starts(
+    s: &Series,
+    short: ShortMonth,
+    horizon_end: DateTime<Utc>,
+    closed: &BTreeSet<NaiveDate>,
+    max: usize,
+) -> PortResult<Vec<DateTime<Utc>>> {
+    let tz = recurrence::zone(&s.time_zone)?;
+    let local = recurrence::local(s.starts_at, tz);
+    // Wall starts: no conversion to an instant here, so a start on a DST change day is the gap policy's to place.
+    let mut parts = vec![(local, s.rrule.as_str())];
+    for r in &s.rules {
+        parts.push((r.starts_on.and_time(local.time()), r.rrule.as_str()));
+    }
+    let mut all = BTreeSet::new();
+    for (start, text) in parts {
+        let rule = recurrence::normalise(text, start.day(), short)?;
+        all.extend(recurrence::expand(&Expansion {
+            start,
+            tz,
+            rule: &rule,
+            horizon_end,
+            exdates: &s.exdates,
+            closed_days: closed,
+            max,
+        })?);
+    }
+    for d in &s.rdates {
+        let st = recurrence::wall_instant(*d, local.time(), tz);
+        if st < horizon_end && !s.exdates.contains(&st) && !closed.contains(d) {
+            all.insert(st);
+        }
+    }
+    Ok(all
+        .into_iter()
+        .filter(|st| recurrence::local(*st, tz).date() >= local.date())
+        .take(max)
+        .collect())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewSeries {
+    pub site_id: Uuid,
+    pub provider_id: Uuid,
+    pub beneficiary_id: Uuid,
+    pub period_id: Uuid,
+    pub title: String,
+    /// First occurrence, as an instant: the device's own zone does not matter. Its wall time in `time_zone` is
+    /// the series' local time.
+    pub starts_at: DateTime<Utc>,
+    /// IANA zone of the series; the tenant's zone when absent.
+    pub time_zone: Option<String>,
+    /// `FREQ=...;...` (RFC 5545, without DTSTART).
+    pub rrule: String,
+    pub duration_minutes: i64,
+    pub options: SeriesOptions,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditScope {
+    This,
+    Following,
+    All,
+}
+
+impl EditScope {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "this" => EditScope::This,
+            "following" => EditScope::Following,
+            "all" => EditScope::All,
+            _ => return None,
+        })
+    }
+}
+
+/// What an edit changes. Times are wall times in the series' zone.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SeriesChange {
+    pub local_time: Option<NaiveTime>,
+    /// "This" only: move to another day.
+    pub date: Option<NaiveDate>,
+    pub duration_minutes: Option<i64>,
+    pub title: Option<String>,
+    /// "This" only: cancel the occurrence with these inputs (the blueprint's `cancel` command declares them). It
+    /// stays, with its key, so regeneration never brings it back.
+    pub cancel: Option<Record>,
+}
+
+pub struct Planner<R, S> {
+    records: R,
+    settings: S,
+    clock: Arc<dyn Clock>,
+    manifest: &'static Manifest,
+    /// The command bound to the module's `void_one` slot ("this" cancellations).
+    void_one: crate::Bound,
+}
+
+fn duration(min: i64) -> PortResult<TimeDelta> {
+    if !(1..=24 * 60).contains(&min) {
+        return Err(PortError::Invalid(
+            Reason::new("series.duration_range")
+                .with("min", 1)
+                .with("max", 24 * 60),
+        ));
+    }
+    Ok(TimeDelta::minutes(min))
+}
+
+impl<R: Records, S: Settings> Planner<R, S> {
+    /// `manifest` is the tenant's pack (lifecycles, timers and derived instants come from its blueprints).
+    pub fn new(
+        records: R,
+        settings: S,
+        clock: Arc<dyn Clock>,
+        manifest: &'static Manifest,
+    ) -> PortResult<Self> {
+        manifest
+            .blueprint(crate::BLUEPRINT)
+            .ok_or_else(|| PortError::Internal("pack has no occurrence blueprint".into()))?;
+        Ok(Self {
+            records,
+            settings,
+            clock,
+            manifest,
+            void_one: crate::bound(manifest, crate::VOID_ONE)?,
+        })
+    }
+
+    fn periods(&self) -> Periods<&R, &S> {
+        Periods::new(&self.records, &self.settings)
+    }
+
+    pub async fn get(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Series> {
+        Series::from_record(&self.records.get(ctx, ENTITY, id).await?)
+    }
+
+    pub async fn list(&self, ctx: &RequestCtx, limit: u32) -> PortResult<Vec<Series>> {
+        let q = ListQuery::default()
+            .order("starts_at", Dir::Desc)
+            .limit(limit.max(1));
+        self.records
+            .list(ctx, ENTITY, q)
+            .await?
+            .iter()
+            .map(Series::from_record)
+            .collect()
+    }
+
+    /// Creates the series and its occurrences up to the period end. A series starting after the period end is
+    /// refused with `series.after_period_end {period_end}`.
+    pub async fn create(
+        &self,
+        ctx: &RequestCtx,
+        new: NewSeries,
+    ) -> PortResult<(Series, Vec<Occurrence>)> {
+        check_title(&self.settings, ctx, &new.title).await?;
+        duration(new.duration_minutes)?;
+        let zone_name = match new.time_zone {
+            Some(z) => z,
+            None => settings::text(&self.settings, ctx, TENANT_ZONE).await?,
+        };
+        recurrence::zone(&zone_name)?;
+        let period = self.periods().get(ctx, RecordId(new.period_id)).await?;
+        check_period(self.manifest, &period, new.starts_at)?;
+        let horizon_end = period.end_instant()?;
+        let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
+        let o = new.options;
+        let closed_days = match o.closed_days {
+            Some(p) => p,
+            None => ClosedDays::parse(
+                &settings::text_at(&self.settings, ctx, CLOSED_DAY_POLICY, new.site_id).await?,
+            )?,
+        };
+        let draft = Series {
+            id: RecordId(Uuid::nil()),
+            site_id: new.site_id,
+            provider_id: new.provider_id,
+            beneficiary_id: new.beneficiary_id,
+            period_id: new.period_id,
+            title: new.title.clone(),
+            status: String::new(),
+            starts_at: new.starts_at,
+            time_zone: zone_name.clone(),
+            rrule: new.rrule.trim().to_string(),
+            duration_minutes: new.duration_minutes,
+            exdates: BTreeSet::new(),
+            horizon_end,
+            split_from: None,
+            classroom_id: o.classroom_id,
+            rules: o.rules,
+            rdates: o.rdates,
+            closed_days,
+            until_on: o.until_on,
+            roster: o.roster,
+            version: 0,
+        };
+        // Refuse a rule that does not parse, and a set with no date left once its site's and its period's closed
+        // days are taken out (`series.no_occurrence`), before anything is stored.
+        let closed = self.closed_days(ctx, &draft, &period).await?;
+        let first = set_starts(&draft, short, self.horizon(&draft, &period)?, &closed, 1)?;
+        if first.is_empty() {
+            return Err(PortError::refused("series.no_occurrence"));
+        }
+        // The series and its occurrences are one unit of work: a refusal of any occurrence (a conflict, step 4)
+        // keeps nothing, the series included.
+        let draft = Series {
+            id: RecordId(Uuid::now_v7()),
+            status: self
+                .blueprint_series_initial()
+                .unwrap_or_default()
+                .to_string(),
+            ..draft
+        };
+        let mut writes = vec![Write::Create {
+            entity: ENTITY.into(),
+            fields: series_record(&draft),
+        }];
+        writes.extend(with_roster(
+            &draft,
+            self.fresh(ctx, &draft, &BTreeSet::new(), 0).await?,
+        ));
+        let occ = self.commit(ctx, writes).await?;
+        let s = self.get(ctx, draft.id).await?;
+        Ok((s, occ))
+    }
+
+    /// Adds the missing future occurrences (key: series id + original start), up to the horizon and the declared
+    /// maximum for the whole series (its earlier parts before splits count too). Moved and cancelled occurrences
+    /// keep their key, so they are never duplicated or revived. The additions are one unit of work; when a
+    /// concurrent run inserted one of the keys first, the run starts again from the stored state.
+    pub async fn regenerate(&self, ctx: &RequestCtx, id: RecordId) -> PortResult<Vec<Occurrence>> {
+        let mut attempt = 0;
+        loop {
+            let s = self.get(ctx, id).await?;
+            let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
+            let have = occ.iter().filter_map(|o| o.original_start).collect();
+            let used = self.lineage_count(ctx, &s).await? + occ.len();
+            let writes = with_roster(&s, self.fresh(ctx, &s, &have, used).await?);
+            if writes.is_empty() {
+                return Ok(vec![]);
+            }
+            match self.commit(ctx, writes).await {
+                Err(PortError::Refused(r)) if r.code == "record.duplicate" && attempt < 2 => {
+                    attempt += 1;
+                }
+                r => return r,
+            }
+        }
+    }
+
+    /// Occurrences held by the parts this series was split from (the maximum covers the whole series).
+    async fn lineage_count(&self, ctx: &RequestCtx, s: &Series) -> PortResult<usize> {
+        let mut n = 0;
+        let mut seen = BTreeSet::from([s.id.0]);
+        let mut next = s.split_from;
+        while let Some(id) = next.filter(|id| seen.insert(*id)) {
+            let a = self.get(ctx, RecordId(id)).await?;
+            n += of_series(&self.records, &self.settings, ctx, a.id.0)
+                .await?
+                .len();
+            next = a.split_from;
+        }
+        Ok(n)
+    }
+
+    /// The occurrences `s` is missing after `now` (computed only, nothing is written). `have`: keys it already
+    /// holds; `used`: occurrences already counted against the series maximum.
+    async fn fresh(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        have: &BTreeSet<DateTime<Utc>>,
+        used: usize,
+    ) -> PortResult<Vec<Record>> {
+        let active = self
+            .blueprint_series_initial()
+            .is_none_or(|initial| s.status == initial);
+        if !active {
+            return Ok(vec![]);
+        }
+        let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
+        let max = usize::try_from(settings::int(&self.settings, ctx, MAX_OCCURRENCES).await?)
+            .unwrap_or(0);
+        let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
+        let closed = self.closed_days(ctx, s, &period).await?;
+        let starts = set_starts(s, short, self.horizon(s, &period)?, &closed, max)?;
+        let allowed = s.closed_days == ClosedDays::Allow;
+        let now = self.clock.now(ctx.tenant);
+        let dur = TimeDelta::minutes(s.duration_minutes);
+        Ok(starts
+            .into_iter()
+            .filter(|st| *st > now && !have.contains(st))
+            .take(max.saturating_sub(used))
+            .map(|st| {
+                Record::from([
+                    ("id".to_string(), Value::Uuid(Uuid::now_v7())),
+                    ("site_id".to_string(), Value::Uuid(s.site_id)),
+                    ("provider_id".to_string(), Value::Uuid(s.provider_id)),
+                    ("beneficiary_id".to_string(), Value::Uuid(s.beneficiary_id)),
+                    ("title".to_string(), Value::Text(s.title.clone())),
+                    ("starts_at".to_string(), Value::Time(st)),
+                    ("ends_at".to_string(), Value::Time(st + dur)),
+                    ("series_id".to_string(), Value::Uuid(s.id.0)),
+                    ("original_start".to_string(), Value::Time(st)),
+                    ("time_zone".to_string(), Value::Text(s.time_zone.clone())),
+                    ("closed_day_allowed".to_string(), Value::Bool(allowed)),
+                    (
+                        "classroom_id".to_string(),
+                        s.classroom_id.map_or(Value::Null, Value::Uuid),
+                    ),
+                ])
+            })
+            .collect())
+    }
+
+    /// Runs the writes as one unit of work. The kernel plans the timers of the occurrences it creates or moves in
+    /// the same transaction (blueprint `derived.at` and `timers`), so nothing is planned for a change that was
+    /// undone and nothing is lost to a restart. Returns the occurrences written.
+    async fn commit(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Occurrence>> {
+        let occurrence: Vec<bool> = writes
+            .iter()
+            .map(|w| match w {
+                Write::Create { entity, .. }
+                | Write::Update { entity, .. }
+                | Write::Command { entity, .. } => entity == crate::ENTITY,
+                Write::Deliver(_) | Write::Timer(_) => false,
+            })
+            .collect();
+        let recs = self.records.batch(ctx, writes).await?;
+        recs.iter()
+            .zip(occurrence)
+            .filter(|(_, is_occ)| *is_occ)
+            .map(|(rec, _)| Occurrence::from_record(rec))
+            .collect()
+    }
+
+    /// Local dates `s` generates nothing on: its site's calendar (inherited down the org tree) and its period's
+    /// closed days, unless the series allows closed days.
+    async fn closed_days(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        period: &Period,
+    ) -> PortResult<BTreeSet<NaiveDate>> {
+        if s.closed_days == ClosedDays::Allow {
+            return Ok(BTreeSet::new());
+        }
+        let mut d = settings::dates_at(&self.settings, ctx, CLOSED_DAYS, s.site_id).await?;
+        d.extend(period.closed_days.iter().copied());
+        Ok(d)
+    }
+
+    /// Generation stops before the earliest of: the series' own horizon (a split point), its period's end and
+    /// the day after `until_on`.
+    fn horizon(&self, s: &Series, period: &Period) -> PortResult<DateTime<Utc>> {
+        let tz = recurrence::zone(&s.time_zone)?;
+        let h = s.horizon_end.min(period.end_instant()?);
+        Ok(match s.until_end(tz) {
+            Some(u) => h.min(u),
+            None => h,
+        })
+    }
+
+    /// Moves the series' last day to `until_on` (a provider commitment's new end) and adds the occurrences now
+    /// missing, in one unit of work: the new day and the additions are written together or not at all, so a
+    /// refusal leaves the series as it was. Replaying it, or two runs at once, add each missing occurrence once
+    /// (keys are unique; a run that loses the race starts again from the stored state); moved and cancelled
+    /// occurrences keep their keys, so none is added on their days. An earlier date stops generation there;
+    /// occurrences already made after it stay (removing them is a cascade rule, planning step 8).
+    pub async fn extend(
+        &self,
+        ctx: &RequestCtx,
+        id: RecordId,
+        until_on: NaiveDate,
+    ) -> PortResult<Vec<Occurrence>> {
+        let mut attempt = 0;
+        loop {
+            let s = self.get(ctx, id).await?;
+            let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
+            let have = occ.iter().filter_map(|o| o.original_start).collect();
+            let used = self.lineage_count(ctx, &s).await? + occ.len();
+            let next = Series {
+                until_on: Some(until_on),
+                ..s.clone()
+            };
+            let mut writes = vec![];
+            if s.until_on != Some(until_on) {
+                let r = Record::from([("until_on".to_string(), Value::Date(until_on))]);
+                writes.push(update(ENTITY, s.id, s.version, r));
+            }
+            writes.extend(with_roster(
+                &next,
+                self.fresh(ctx, &next, &have, used).await?,
+            ));
+            if writes.is_empty() {
+                return Ok(vec![]);
+            }
+            match self.commit(ctx, writes).await {
+                Err(PortError::Refused(r))
+                    if (r.code == "record.stale" || r.code == "record.duplicate")
+                        && attempt < 2 =>
+                {
+                    attempt += 1;
+                }
+                r => return r,
+            }
+        }
+    }
+
+    /// How far back an occurrence of `s` may still be edited on its own: from the start of the local day (in the
+    /// series' zone) `series.retro_edit_days` days before today at its site (0: today), never before its period's
+    /// start. Days are the site's calendar days, not 24-hour blocks.
+    async fn retro_floor(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        now: DateTime<Utc>,
+    ) -> PortResult<DateTime<Utc>> {
+        let days = settings::int_at(&self.settings, ctx, RETRO_DAYS, s.site_id).await?;
+        let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
+        let tz = recurrence::zone(&s.time_zone)?;
+        let today = recurrence::local(now, tz).date();
+        let from = recurrence::day_start(today - TimeDelta::days(days.max(0)), tz);
+        Ok(from.max(period.start_instant()?))
+    }
+
+    fn blueprint_series_initial(&self) -> Option<&'static str> {
+        self.manifest
+            .blueprint(BLUEPRINT)
+            .and_then(|b| b.lifecycle.as_ref())
+            .map(|l| l.initial.as_str())
+    }
+
+    /// Edits one occurrence of a series, it and the following ones, or the whole series. Returns the occurrences
+    /// that changed or were added. Every new instant and every addition is computed before anything is written,
+    /// and the writes are one unit of work: a refusal (access, lifecycle, a local time that does not exist on one
+    /// of the days) changes nothing. Cancelled and moved occurrences keep their state and are re-keyed to the new
+    /// rule, so the edit never revives or duplicates them.
+    pub async fn edit(
+        &self,
+        ctx: &RequestCtx,
+        occurrence: RecordId,
+        scope: EditScope,
+        change: SeriesChange,
+    ) -> PortResult<Vec<Occurrence>> {
+        if let Some(t) = &change.title {
+            check_title(&self.settings, ctx, t).await?;
+        }
+        let o = Occurrence::from_record(&self.records.get(ctx, crate::ENTITY, occurrence).await?)?;
+        let (Some(series_id), Some(anchor)) = (o.series_id, o.original_start) else {
+            return Err(PortError::refused("series.not_in_series"));
+        };
+        let s = self.get(ctx, RecordId(series_id)).await?;
+        let tz = recurrence::zone(&s.time_zone)?;
+        let now = self.clock.now(ctx.tenant);
+        let dur = match change.duration_minutes {
+            Some(m) => duration(m)?,
+            None => TimeDelta::minutes(s.duration_minutes),
+        };
+        let at = |day: NaiveDate, from: DateTime<Utc>| -> PortResult<DateTime<Utc>> {
+            let time = change
+                .local_time
+                .unwrap_or(recurrence::local(from, tz).time());
+            recurrence::instant(day.and_time(time), tz)
+        };
+        let day_of = |d: DateTime<Utc>| recurrence::local(d, tz).date();
+        if scope != EditScope::This && (change.cancel.is_some() || change.date.is_some()) {
+            return Err(PortError::invalid("series.scope_this_only"));
+        }
+        // The past is fixed, except that an occurrence under way may still be cancelled (the lifecycle decides) and
+        // one occurrence on its own may be edited back to `series.retro_edit_days` at its site, never before its
+        // period's start (`floor`); it is never moved before the floor either.
+        let cancel_now = scope == EditScope::This && change.cancel.is_some();
+        let floor = if scope == EditScope::This {
+            self.retro_floor(ctx, &s, now).await?
+        } else {
+            now
+        };
+        let past = |at: DateTime<Utc>| {
+            PortError::Refused(
+                Reason::new("series.edit_past").with(
+                    "earliest",
+                    recurrence::local(at.max(floor), tz)
+                        .format("%Y-%m-%dT%H:%M:%S")
+                        .to_string(),
+                ),
+            )
+        };
+        if scope != EditScope::All && !cancel_now && o.starts_at <= floor {
+            return Err(past(floor));
+        }
+        let title = |r: &mut Record| {
+            if let Some(t) = &change.title {
+                r.insert("title".into(), Value::Text(t.clone()));
+            }
+        };
+        // New key (and, for occurrences still following the rule, new times) of each occurrence from `from` on.
+        let rekey = |occ: &[Occurrence], from: Option<DateTime<Utc>>, series: Uuid| {
+            let mut writes = vec![];
+            let mut have = BTreeSet::new();
+            for f in occ {
+                let Some(orig) = f.original_start else {
+                    continue;
+                };
+                if from.is_some_and(|a| orig < a) {
+                    continue;
+                }
+                let ns = at(day_of(orig), orig)?;
+                have.insert(ns);
+                let mut r = Record::new();
+                if series != series_id {
+                    r.insert("series_id".into(), Value::Uuid(series));
+                }
+                if ns != orig {
+                    r.insert("original_start".into(), Value::Time(ns));
+                }
+                let follows = !f.overridden && f.starts_at > now;
+                if follows {
+                    r.insert("starts_at".into(), Value::Time(ns));
+                    r.insert("ends_at".into(), Value::Time(ns + dur));
+                    title(&mut r);
+                }
+                if !r.is_empty() {
+                    writes.push(update(crate::ENTITY, f.id, f.version, r));
+                }
+            }
+            Ok::<_, PortError>((writes, have))
+        };
+        match scope {
+            EditScope::This => {
+                if let Some(inputs) = &change.cancel {
+                    // The command itself marks the occurrence `overridden` (blueprint `set`).
+                    let w = Write::Command {
+                        entity: self.void_one.table.clone(),
+                        id: o.id,
+                        command: self.void_one.command.clone(),
+                        inputs: inputs.clone(),
+                        fields: Record::new(),
+                    };
+                    return self.commit(ctx, vec![w]).await;
+                }
+                let day = change.date.unwrap_or(day_of(o.starts_at));
+                let start = at(day, o.starts_at)?;
+                if start <= floor {
+                    return Err(past(floor));
+                }
+                // One holiday rule for series and one-offs: a move onto a closed day needs the series or the
+                // occurrence to allow it.
+                if change.date.is_some()
+                    && !o.closed_day_allowed
+                    && s.closed_days == ClosedDays::Skip
+                {
+                    let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
+                    if self.closed_days(ctx, &s, &period).await?.contains(&day) {
+                        return Err(PortError::Refused(
+                            Reason::new("occurrence.closed_day").with("day", day.to_string()),
+                        ));
+                    }
+                }
+                let mut r = Record::from([
+                    ("starts_at".to_string(), Value::Time(start)),
+                    ("ends_at".to_string(), Value::Time(start + dur)),
+                    ("overridden".to_string(), Value::Bool(true)),
+                ]);
+                title(&mut r);
+                self.commit(ctx, vec![update(crate::ENTITY, o.id, o.version, r)])
+                    .await
+            }
+            EditScope::Following => {
+                let (old_rule, new_rule) = self.split_rules(ctx, &s, anchor).await?;
+                let (old_extra, new_extra) = self.split_extra(ctx, &s, anchor).await?;
+                let anchor_day = day_of(anchor);
+                let new = Series {
+                    id: RecordId(Uuid::now_v7()),
+                    title: change.title.clone().unwrap_or(s.title.clone()),
+                    starts_at: at(anchor_day, anchor)?,
+                    rrule: new_rule,
+                    duration_minutes: dur.num_minutes(),
+                    exdates: BTreeSet::new(),
+                    split_from: Some(s.id.0),
+                    rules: new_extra,
+                    rdates: s.rdates.range(anchor_day..).copied().collect(),
+                    ..s.clone()
+                };
+                let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
+                let kept = occ
+                    .iter()
+                    .filter(|f| f.original_start.is_some_and(|o| o < anchor))
+                    .count();
+                // Following occurrences keep their ids (one calendar entry each, no duplicate in synced
+                // calendars) and take the new series' key; cancelled and moved ones keep their state.
+                let (moves, have) = rekey(&occ, Some(anchor), new.id.0)?;
+                let used = self.lineage_count(ctx, &s).await? + kept + have.len();
+                // The part before keeps exactly what it had before the anchor: its extra rules counted up to it and
+                // its explicit dates before the anchor's day.
+                let cut = Record::from([
+                    ("horizon_end".to_string(), Value::Time(anchor)),
+                    ("rrule".to_string(), Value::Text(old_rule)),
+                    ("rules".to_string(), rules_json(&old_extra)),
+                    (
+                        "rdates".to_string(),
+                        dates_json(s.rdates.range(..anchor_day)),
+                    ),
+                ]);
+                let mut writes = vec![
+                    update(ENTITY, s.id, s.version, cut),
+                    Write::Create {
+                        entity: ENTITY.into(),
+                        fields: series_record(&new),
+                    },
+                ];
+                writes.extend(moves);
+                writes.extend(with_roster(&new, self.fresh(ctx, &new, &have, used).await?));
+                self.commit(ctx, writes).await
+            }
+            EditScope::All => {
+                let new = Series {
+                    starts_at: at(day_of(s.starts_at), s.starts_at)?,
+                    duration_minutes: dur.num_minutes(),
+                    title: change.title.clone().unwrap_or(s.title.clone()),
+                    ..s.clone()
+                };
+                let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
+                let (moves, have) = rekey(&occ, None, s.id.0)?;
+                let used = self.lineage_count(ctx, &s).await? + occ.len();
+                let mut r = Record::from([
+                    ("starts_at".to_string(), Value::Time(new.starts_at)),
+                    (
+                        "duration_minutes".to_string(),
+                        Value::Int(new.duration_minutes),
+                    ),
+                ]);
+                title(&mut r);
+                // The series is written first: without edit rights on it nothing else is attempted.
+                let mut writes = vec![update(ENTITY, s.id, s.version, r)];
+                writes.extend(moves);
+                writes.extend(with_roster(&new, self.fresh(ctx, &new, &have, used).await?));
+                self.commit(ctx, writes).await
+            }
+        }
+    }
+
+    /// The extra rules of the two parts of `s` split at `anchor`. Before: each rule that has instants before the
+    /// anchor, with `COUNT` set to them. From the anchor: each rule that has instants on or after the anchor's
+    /// day, starting on the first of them (so a `COUNT` counts from there) with the rest of its `COUNT`.
+    async fn split_extra(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        anchor: DateTime<Utc>,
+    ) -> PortResult<(Vec<ExtraRule>, Vec<ExtraRule>)> {
+        let tz = recurrence::zone(&s.time_zone)?;
+        let time = recurrence::local(s.starts_at, tz).time();
+        let anchor_day = recurrence::local(anchor, tz).date();
+        let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
+        let max = usize::try_from(settings::int(&self.settings, ctx, MAX_OCCURRENCES).await?)
+            .unwrap_or(0);
+        let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
+        let end = self.horizon(s, &period)?;
+        let (mut old, mut new) = (vec![], vec![]);
+        for r in &s.rules {
+            let part = |p: &str, key: &str| p.trim().to_ascii_uppercase().starts_with(key);
+            let count = r.rrule.split(';').find_map(|p| {
+                part(p, "COUNT=")
+                    .then(|| p.trim()[6..].trim().parse::<usize>().ok())
+                    .flatten()
+            });
+            let start = r.starts_on.and_time(time);
+            let rule = recurrence::normalise(&r.rrule, start.day(), short)?;
+            let all = recurrence::expand(&Expansion {
+                start,
+                tz,
+                rule: &rule,
+                horizon_end: end.max(anchor),
+                exdates: &BTreeSet::new(),
+                closed_days: &BTreeSet::new(),
+                max: count.unwrap_or(max),
+            })?;
+            let with_count = |n: usize| {
+                r.rrule
+                    .split(';')
+                    .filter(|p| !part(p, "COUNT=") && !part(p, "UNTIL="))
+                    .map(str::to_string)
+                    .chain([format!("COUNT={n}")])
+                    .collect::<Vec<_>>()
+                    .join(";")
+            };
+            let before = all
+                .iter()
+                .filter(|st| recurrence::local(**st, tz).date() < anchor_day)
+                .count();
+            if before > 0 {
+                old.push(ExtraRule {
+                    rrule: with_count(before),
+                    starts_on: r.starts_on,
+                });
+            }
+            if let Some(first) = all
+                .iter()
+                .find(|st| recurrence::local(**st, tz).date() >= anchor_day)
+            {
+                new.push(ExtraRule {
+                    rrule: match count {
+                        Some(c) => with_count(c.saturating_sub(before)),
+                        None => r.rrule.clone(),
+                    },
+                    starts_on: recurrence::local(*first, tz).date(),
+                });
+            }
+        }
+        Ok((old, new))
+    }
+
+    /// The rules of the two parts of `s` split at `anchor`. The part before keeps exactly its instants before the
+    /// anchor (`COUNT`), so a later time change on it can never reach the anchor's day; the part from the anchor
+    /// on keeps the rest of a `COUNT` (the total is unchanged).
+    async fn split_rules(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        anchor: DateTime<Utc>,
+    ) -> PortResult<(String, String)> {
+        let part = |p: &str, key: &str| p.to_ascii_uppercase().starts_with(key);
+        let count = s.rrule.split(';').find_map(|p| {
+            part(p, "COUNT=")
+                .then(|| p[6..].trim().parse::<usize>().ok())
+                .flatten()
+        });
+        let max = match count {
+            Some(c) => c,
+            None => usize::try_from(settings::int(&self.settings, ctx, MAX_OCCURRENCES).await?)
+                .unwrap_or(0),
+        };
+        let tz = recurrence::zone(&s.time_zone)?;
+        let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
+        let rule =
+            recurrence::normalise(&s.rrule, recurrence::day_of_month(s.starts_at, tz), short)?;
+        let before = recurrence::expand(&Expansion {
+            start: recurrence::local(s.starts_at, tz),
+            tz,
+            rule: &rule,
+            horizon_end: anchor,
+            exdates: &BTreeSet::new(),
+            closed_days: &BTreeSet::new(),
+            max,
+        })?
+        .len();
+        let old = if before == 0 {
+            s.rrule.clone()
+        } else {
+            s.rrule
+                .split(';')
+                .filter(|p| !part(p, "COUNT=") && !part(p, "UNTIL="))
+                .map(str::to_string)
+                .chain([format!("COUNT={before}")])
+                .collect::<Vec<_>>()
+                .join(";")
+        };
+        let new = match count {
+            None => s.rrule.clone(),
+            Some(c) => {
+                let rest = c.saturating_sub(before).max(1);
+                s.rrule
+                    .split(';')
+                    .map(|p| {
+                        if part(p, "COUNT=") {
+                            format!("COUNT={rest}")
+                        } else {
+                            p.to_string()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";")
+            }
+        };
+        Ok((old, new))
+    }
+}
+
+/// An update computed from the row at `version` (the kernel refuses it as `record.stale` if the row moved on).
+fn update(entity: &str, id: RecordId, version: i64, fields: Record) -> Write {
+    Write::Update {
+        entity: entity.into(),
+        id,
+        fields: versioned(fields, version),
+    }
+}
+
+fn versioned(mut fields: Record, version: i64) -> Record {
+    fields.insert(manifest::VERSION.into(), Value::Int(version));
+    fields
+}
+
+/// The occurrence creations, each followed by its participations from the series' roster (same unit of work).
+fn with_roster(s: &Series, occurrences: Vec<Record>) -> Vec<Write> {
+    let mut out = vec![];
+    for o in occurrences {
+        let id = o.get("id").cloned().unwrap_or(Value::Null);
+        out.push(create_occurrence(o));
+        for p in &s.roster {
+            out.push(Write::Create {
+                entity: crate::derived::PARTICIPATIONS.into(),
+                fields: Record::from([
+                    ("occurrence_id".to_string(), id.clone()),
+                    ("site_id".to_string(), Value::Uuid(s.site_id)),
+                    ("party_id".to_string(), Value::Uuid(p.party_id)),
+                    ("role".to_string(), Value::Text(p.role.clone())),
+                ]),
+            });
+        }
+    }
+    out
+}
+
+/// The set, policy, last day and roster fields of a series record.
+fn set_fields(r: &mut Record, s: &Series) {
+    r.insert("rules".into(), rules_json(&s.rules));
+    r.insert("rdates".into(), dates_json(&s.rdates));
+    r.insert(
+        "closed_day_policy".into(),
+        Value::Text(s.closed_days.as_str().into()),
+    );
+    r.insert(
+        "until_on".into(),
+        s.until_on.map_or(Value::Null, Value::Date),
+    );
+    r.insert("roster".into(), roster_json(&s.roster));
+}
+
+fn create_occurrence(fields: Record) -> Write {
+    Write::Create {
+        entity: crate::ENTITY.into(),
+        fields,
+    }
+}
+
+/// The stored fields of a series created by a split (its id is chosen up front so its occurrences can be
+/// re-keyed in the same unit of work).
+fn series_record(s: &Series) -> Record {
+    let mut r = Record::from([
+        ("id".to_string(), Value::Uuid(s.id.0)),
+        ("site_id".to_string(), Value::Uuid(s.site_id)),
+        ("provider_id".to_string(), Value::Uuid(s.provider_id)),
+        ("beneficiary_id".to_string(), Value::Uuid(s.beneficiary_id)),
+        ("period_id".to_string(), Value::Uuid(s.period_id)),
+        ("title".to_string(), Value::Text(s.title.clone())),
+        ("starts_at".to_string(), Value::Time(s.starts_at)),
+        ("time_zone".to_string(), Value::Text(s.time_zone.clone())),
+        ("rrule".to_string(), Value::Text(s.rrule.clone())),
+        (
+            "duration_minutes".to_string(),
+            Value::Int(s.duration_minutes),
+        ),
+        ("horizon_end".to_string(), Value::Time(s.horizon_end)),
+    ]);
+    if let Some(p) = s.split_from {
+        r.insert("split_from".into(), Value::Uuid(p));
+    }
+    if let Some(room) = s.classroom_id {
+        r.insert("classroom_id".into(), Value::Uuid(room));
+    }
+    set_fields(&mut r, s);
+    r
+}
+
+/// A series must start inside its period, and the period must not be in a final state (closed).
+fn check_period(m: &Manifest, p: &Period, start: DateTime<Utc>) -> PortResult<()> {
+    let terminal = m
+        .blueprint(crate::periods::BLUEPRINT)
+        .and_then(|b| b.lifecycle.as_ref())
+        .is_some_and(|l| {
+            l.initial != p.status && !l.transitions.iter().any(|t| t.from == p.status)
+        });
+    if terminal {
+        return Err(PortError::Refused(
+            Reason::new("period.closed").with("period", p.name.as_str()),
+        ));
+    }
+    if start >= p.end_instant()? {
+        return Err(PortError::Refused(
+            Reason::new("series.after_period_end").with("period_end", p.ends_on.to_string()),
+        ));
+    }
+    if start < p.start_instant()? {
+        return Err(PortError::Refused(
+            Reason::new("series.before_period_start").with("period_start", p.starts_on.to_string()),
+        ));
+    }
+    Ok(())
+}
