@@ -433,7 +433,14 @@ function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; 
 /** A records form: create, edit, or a blueprint command with its declared inputs. As the user edits, the write is
  *  previewed on the server (debounced) and the refusal it would get is shown at the field it names; the form holds no
  *  rule of its own. Submit runs the real write, whose refusal is shown the same way. */
-export const RecordsForm = ({ node, ctx }: NodeProps) => {
+export const RecordsForm = (props: NodeProps) => {
+  // One form state per record: the same drawer moved to another record (a link, back/forward) starts afresh, so no
+  // edit, changed field or preview of one record is ever saved on another.
+  const of = JSON.stringify(evalArgs(props.node.props.record?.args, props.ctx.scope) ?? null);
+  return <RecordForm key={of} {...props} />;
+};
+
+const RecordForm = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const meta = useMeta(ctx, undefined, p.entity);
   const src = useBinding({ query: p.record?.query, args: p.record?.args }, ctx).res.rows[0];
@@ -508,9 +515,13 @@ export const RecordsForm = ({ node, ctx }: NodeProps) => {
     preview.supersede(); // the write answers now; a preview still in flight is dropped
     setSubmitted(true);
     setState('pending');
-    const r = await api(ctx).command(p.command, evalArgs(p.args, ctx.scope), bodyOf(latest.current.values));
-    setOutcome(r);
-    setState(r.ok ? 'ok' : 'refused');
+    const sent = latest.current.values;
+    const r = await api(ctx).command(p.command, evalArgs(p.args, ctx.scope), bodyOf(sent));
+    // An edit made while the write was on its way has its own preview: the write's answer is not about it.
+    if (latest.current.values === sent) {
+      setOutcome(r);
+      setState(r.ok ? 'ok' : 'refused');
+    }
     if (!r.ok) return;
     ctx.refresh?.(); // lists and counts on the page show the write (finding B25)
     if (p.on_success) ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
