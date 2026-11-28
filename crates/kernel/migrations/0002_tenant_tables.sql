@@ -520,6 +520,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   occurrence_id uuid NOT NULL,
   site_id uuid NOT NULL,
   author_id uuid NOT NULL,
+  beneficiary_id uuid NOT NULL,
   role text NOT NULL,
   status text NOT NULL,
   summary text,

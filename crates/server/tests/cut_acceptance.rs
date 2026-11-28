@@ -349,3 +349,33 @@ async fn p4_providers_act_on_their_own_sessions_only() {
     }
     w.done().await;
 }
+
+/// The reports scenario (`tests/seed/reports.json`, for the reports screens and their live tests): one past session
+/// with its section written, handed in and validated, one with its section opened as a draft. Staff read both;
+/// families read neither yet.
+#[tokio::test]
+async fn the_reports_scenario_seeds_a_draft_and_a_validated_section() {
+    let Some((db, s)) = seed::world().await else {
+        return;
+    };
+    let spec: J = serde_json::from_str(seed::REPORTS).expect("reports.json");
+    let (_, t) = seed::seed(&db, &s, &spec).await.remove(0);
+    let section = |k: &str| format!("/v1/records/report_section/{}", t.id(k));
+    let get = |path: String, who: &'static str| {
+        let (s, t) = (&s, &t);
+        async move { seed::call(s, "GET", &path, t.tok(who), None, None).await }
+    };
+    let (st, done) = get(section("section_done.0"), "coordinator").await;
+    assert_eq!((st, &done["status"]), (200, &json!("validated")), "{done}");
+    let (st, draft) = get(section("section_draft.0"), "tutor").await;
+    assert_eq!((st, &draft["status"]), (200, &json!("draft")), "{draft}");
+    // Families read no section yet, validated or not (a parent permit waits for per-reader field masks).
+    for (k, who) in [
+        ("section_done.0", "parent"),
+        ("section_done.0", "parent2"),
+        ("section_draft.0", "parent2"),
+    ] {
+        assert_eq!(get(section(k), who).await.0, 404, "{who} on {k}");
+    }
+    db.drop_db().await;
+}

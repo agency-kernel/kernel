@@ -1,0 +1,116 @@
+// Session reports (planning step 13, screens of agency-kernel/platform#94) against the real kernel API: a tutor
+// writes, scores and hands in their section; a coordinator returns it, validates it and reopens it for a correction.
+// Data: the `agency-reports` tenant of crates/server/tests/seed/reports.json (two delivered sessions, their sections
+// opened through real commands: one a draft, one validated). Its tokens are read here; the pages are the tutoring
+// back office's (`tenant=` picks the screen config, the token picks the data).
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
+const DATA = 'agency-reports';
+const UI = 'oakridge-tutoring';
+const seeded = (): Seeded[string] => JSON.parse(readFileSync(new URL('../../out/seeded.json', import.meta.url), 'utf8'))[DATA];
+
+test.use({ timezoneId: 'UTC' });
+test.describe.configure({ mode: 'serial' });
+
+/** Opens `page` (a route with its params) as member `who` under UI role `role`; confirms are accepted. */
+const confirming = new WeakSet<Page>();
+async function open(page: Page, who: string, role: string, route: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  if (!confirming.has(page)) {
+    confirming.add(page);
+    page.on('dialog', (d) => d.accept());
+  }
+  await page.goto(`/?tenant=${UI}&roles=${role}&client=web-1&locale=en&token=${seeded().tokens[who]}#/${route}`);
+  await page.locator('.app[data-state="ready"]').waitFor();
+  return errors;
+}
+const section = () => seeded().ids['section_draft.0'];
+const detail = (page: Page) => page.locator('[data-node="detail"]');
+const shot = (page: Page, name: string) => page.screenshot({ path: new URL(`../shots/reports-live-${name}.png`, import.meta.url).pathname, fullPage: true });
+
+test('a tutor writes their section, scores the pupil and hands it in', async ({ page }) => {
+  const errors = await open(page, 'tutor', 'tutor', `page.report?id=${section()}`);
+  await expect(detail(page)).toContainText('Draft');
+  await detail(page).getByRole('button', { name: 'Write' }).click();
+  const write = page.getByRole('dialog', { name: 'Write the report' });
+  await write.getByLabel('Progress').selectOption({ label: 'On track' });
+  await expect(write.locator('form')).toHaveAttribute('data-preview', 'ok');
+  await write.getByLabel('Summary').fill('Reading aloud, two chapters');
+  await expect(write.locator('form')).toHaveAttribute('data-preview', 'ok');
+  await expect(write.getByLabel('Summary')).toHaveValue('Reading aloud, two chapters');
+  await expect(write.getByLabel('Progress')).toHaveValue('on_track');
+  await write.getByRole('button', { name: 'Save' }).click();
+  await expect(detail(page)).toContainText('Reading aloud, two chapters');
+  // One score row per pupil, scored from its own dialog.
+  await page.getByRole('tab', { name: 'Scores' }).click();
+  await page.locator('[data-node="score_list"]').getByRole('button', { name: 'Score' }).first().click();
+  const score = page.getByRole('dialog', { name: 'Score a pupil' });
+  await score.getByLabel('Score', { exact: true }).selectOption({ label: 'Secure' });
+  await expect(score.locator('form')).toHaveAttribute('data-preview', 'ok');
+  await score.getByLabel('Attitude', { exact: true }).selectOption({ label: 'Engaged' });
+  await expect(score.locator('form')).toHaveAttribute('data-preview', 'ok');
+  await expect(score.getByLabel('Score', { exact: true })).toHaveValue('secure');
+  await score.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('[data-node="score_list"]')).toContainText('Secure');
+  await page.getByRole('tab', { name: 'Details' }).click();
+  await detail(page).getByRole('button', { name: 'Hand in' }).click();
+  await expect(detail(page)).toContainText('Handed in');
+  await shot(page, 'tutor-handed-in');
+  expect(errors).toEqual([]);
+});
+
+test('a coordinator returns it to its author with a reason; the tutor sees it as a draft again', async ({ page }) => {
+  let errors = await open(page, 'coordinator', 'coordinator', `page.report?id=${section()}`);
+  await expect(detail(page)).toContainText('Handed in');
+  await detail(page).getByRole('button', { name: 'Return' }).click();
+  const back = page.getByRole('dialog', { name: 'Return to the author' });
+  await back.getByLabel('Reason *').selectOption({ label: 'Incomplete' });
+  await expect(back.locator('form')).toHaveAttribute('data-preview', 'ok');
+  await back.getByRole('button', { name: 'Save' }).click();
+  await expect(detail(page)).toContainText('Draft');
+  await expect(detail(page)).toContainText('Incomplete');
+  expect(errors).toEqual([]);
+  errors = await open(page, 'tutor', 'tutor', `page.report?id=${section()}`);
+  await expect(detail(page)).toContainText('Draft');
+  await detail(page).getByRole('button', { name: 'Hand in' }).click();
+  await expect(detail(page)).toContainText('Handed in');
+  expect(errors).toEqual([]);
+});
+
+test('a coordinator validates it, then reopens it for a correction', async ({ page }) => {
+  const errors = await open(page, 'coordinator', 'coordinator', `page.report?id=${section()}`);
+  await detail(page).getByRole('button', { name: 'Validate' }).click();
+  await expect(detail(page)).toContainText('Validated');
+  await shot(page, 'coordinator-validated');
+  await detail(page).getByRole('button', { name: 'Reopen' }).click();
+  const reopen = page.getByRole('dialog', { name: 'Reopen for a correction' });
+  await reopen.getByLabel('What to correct *').fill('The second chapter is missing');
+  await expect(reopen.locator('form')).toHaveAttribute('data-preview', 'ok');
+  await reopen.getByRole('button', { name: 'Save' }).click();
+  await expect(detail(page)).toContainText('Draft');
+  await expect(detail(page)).toContainText('Correction after validation');
+  // The trail keeps each step with who acted.
+  await page.getByRole('tab', { name: 'History' }).click();
+  for (const action of ['hand_in', 'send_back', 'approve', 'reopen']) {
+    await expect(page.locator(`[data-node="trail"] [data-action="${action}"]`).first()).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('families read no section yet, validated or not (a parent permit waits for per-reader field masks)', async ({ request }) => {
+  const s = seeded();
+  const get = (id: string, who: string) =>
+    request.get(`/v1/records/report_section/${id}`, { headers: { authorization: `Bearer ${s.tokens[who]}` } });
+  // Positive first: staff read the validated section.
+  const staff = await get(s.ids['section_done.0'], 'coordinator');
+  expect(staff.status()).toBe(200);
+  expect((await staff.json()).status).toBe('validated');
+  const missing = await (await get('00000000-0000-7000-8000-000000000000', 'parent')).json();
+  for (const [key, who] of [['section_done.0', 'parent'], ['section_done.0', 'parent2'], ['section_draft.0', 'parent2']]) {
+    const r = await get(s.ids[key], who);
+    expect([r.status(), await r.json()], `${who} on ${key}`).toEqual([404, missing]);
+  }
+});

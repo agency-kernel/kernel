@@ -10,9 +10,10 @@
 //! - `steps`: `{key?, as, method?, path, body?, idempotency_key?, status?}`, real requests through the app as
 //!   member `as` (commands, `/test/clock`, `/test/timers/run`); `status` is the expected one (default: a success).
 //!
-//! `@key` strings (whole values in records and bodies, `/`-separated segments in paths) are replaced by the uuid of
-//! that org unit, member, record or step result. A step answering `{id}` names it `key`; one answering
-//! `{series, occurrences}` (series create) names the series `key` and its occurrences `key.0`, `key.1`, ...
+//! `@key` strings (whole values in records and bodies, `/`-separated segments and query values in paths) are replaced
+//! by the uuid of that org unit, member, record or step result. A step answering `{id}` names it `key`; one answering
+//! `{series, occurrences}` (series create) names the series `key` and its occurrences `key.0`, `key.1`, ...;
+//! one answering `{items}` (a list) names its rows the same way.
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
@@ -31,6 +32,10 @@ use tower::ServiceExt;
 
 /// The scenario set of the planning cut (docs/planning-module.md §5 step 15, §6), at two agencies.
 pub const CUT: &str = include_str!("cut.json");
+
+/// Session reports: past sessions with their sections opened, one left as a draft to write and one validated (its
+/// family reads it), for the reports screens and their live tests.
+pub const REPORTS: &str = include_str!("reports.json");
 
 /// One seeded tenant: its id, the uuid of every key, and a token per member.
 #[derive(Debug, Clone)]
@@ -113,6 +118,20 @@ fn resolve_path(p: &str, ids: &BTreeMap<String, Uuid>) -> String {
         })
         .collect::<Vec<_>>()
         .join("/");
+    // Query values may name a key too (`f.section_id=@key`).
+    let query = query.map(|q| {
+        q.split('&')
+            .map(|kv| match kv.split_once("=@") {
+                Some((k, key)) => format!(
+                    "{k}={}",
+                    ids.get(key)
+                        .unwrap_or_else(|| panic!("unknown ref @{key} in {p}"))
+                ),
+                None => kv.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("&")
+    });
     query.map_or(path.clone(), |q| format!("{path}?{q}"))
 }
 
@@ -270,12 +289,10 @@ async fn seed_tenant(db: &TestDb, s: &Shared, t: &J) -> Seeded {
             if let Some(id) = id_of(&j["id"]).or_else(|| id_of(&j["series"]["id"])) {
                 ids.insert(k.into(), id);
             }
-            for (i, o) in j["occurrences"]
+            let listed = j["occurrences"]
                 .as_array()
-                .into_iter()
-                .flatten()
-                .enumerate()
-            {
+                .or_else(|| j["items"].as_array());
+            for (i, o) in listed.into_iter().flatten().enumerate() {
                 if let Some(id) = id_of(&o["id"]) {
                     ids.insert(format!("{k}.{i}"), id);
                 }

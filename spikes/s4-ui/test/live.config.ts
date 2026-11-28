@@ -17,7 +17,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'cargo run -q -p server --features testkit --example seeded -- spikes/s4-ui/test/live/seed.json spikes/s4-ui/out/seeded.json',
+      command: 'cargo run -q -p server --features testkit --example seeded -- spikes/s4-ui/test/live/seed.json crates/server/tests/seed/reports.json spikes/s4-ui/out/seeded.json',
       cwd: '../../..',
       env: { LISTEN: '127.0.0.1:8090' },
       url: 'http://127.0.0.1:8090/v1/meta/learner',

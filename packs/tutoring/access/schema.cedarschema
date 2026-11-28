@@ -104,6 +104,7 @@ entity Proposal {
 };
 entity ReportSection {
   author: User,
+  beneficiary: User,
   site: OrgUnit,
   status: String,
   tenant: Tenant,

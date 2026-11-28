@@ -16,6 +16,9 @@ fields:
   - { name: occurrence_id, type: uuid, label: field.report.occurrence, ref: occurrence }
   - { name: site_id, type: uuid, label: field.common.site }
   - { name: author_id, type: uuid, label: field.report.author }
+  # Who the report is about (the report's beneficiary, set when the section is opened): a parent of that child
+  # reads the section once it is validated.
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
   # The participation role the author takes in the occurrence (one of `report.section_roles` when opened).
   - { name: role, type: text, label: field.participation.role }
   - { name: status, type: text, label: field.common.status }
@@ -99,9 +102,9 @@ commands:
 relations:
   report: { entity: report, on: report_id, read: kernel }
   scores: { entity: report_score, on: id, to: section_id, many: true }
-# A section is about its report's occurrence and site, whoever writes it.
+# A section is about its report's occurrence, site and beneficiary, whoever writes it.
 rules:
-  - require: "related.report.occurrence_id == record.occurrence_id && related.report.site_id == record.site_id"
+  - require: "related.report.occurrence_id == record.occurrence_id && related.report.site_id == record.site_id && related.report.beneficiary_id == record.beneficiary_id"
     refused: report.occurrence_mismatch
 # Handed in or validated: the written fields are frozen until it is returned or reopened.
 locks:
@@ -113,7 +116,7 @@ locks:
 update:
   fields: [summary, progress, homework, next_steps]
 list:
-  filter: [report_id, occurrence_id, site_id, author_id, status, due_at, validated_at]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at]
   sort: [due_at, submitted_at, validated_at]
   default_sort: due_at
 access:
@@ -122,4 +125,5 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     author: { field: author_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }

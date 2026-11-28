@@ -1,0 +1,31 @@
+# Mutation checks of family access (planning step 13 follow-up, crates/server/tests/reports.rs; format and rules:
+# tests/mutations.d/README.md): the section's beneficiary rule, and the conditions a site coordinator and a manager
+# read memberships by. The parent permit on sections (and its mutations) waits for per-reader field masks.
+format: mutations/1
+mutations:
+  - id: family-coordinator-memberships-scope
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Membership)\nwhen { resource.tenant == principal.tenant && resource.org_unit in principal.scope };"
+    replace: "resource is Membership)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_never
+    fails_with: "coord_a reads no other site's membership"
+    needs: [db]
+
+  - id: family-manager-staff-memberships-only
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant &&\n  (resource.role == \"tutor\""
+    replace: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant &&\n  (true || resource.role == \"tutor\""
+    run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_never
+    fails_with: "manager reads no family membership"
+    needs: [db]
+
+  - id: family-section-beneficiary-rule
+    rule: GA3
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: " && related.report.beneficiary_id == record.beneficiary_id\""
+    replace: "\""
+    run: cargo test -p server --all-features --test reports sections_and_score_rows_follow_their_parents
+    fails_with: "accepted"
+    needs: [db]
