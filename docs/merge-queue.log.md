@@ -1,0 +1,7 @@
+# Merge queue log
+
+One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/README.md). Written by the queue on this branch only.
+
+| When (UTC) | Approval | Attempt | Outcome | Detail | Run |
+|---|---|---|---|---|---|
+| 2026-11-28 20:35 | `approved/docs/public-repo-rules/b8d7ec7b3e97` | 1 | landed | main is now c0dd8517bef5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46187058810 |
