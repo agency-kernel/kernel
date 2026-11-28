@@ -27,7 +27,7 @@ test.describe.configure({ mode: 'serial' });
 test('scope: a coordinator lists the sessions of their sites only; another site\'s history is not found', async ({ page, request }) => {
   const s = seeded();
   let errors = await open(page, 'coordinator', 'coordinator');
-  await expect(total(page)).toHaveAttribute('data-total', '5');
+  await expect(total(page)).toHaveAttribute('data-total', '7');
   await expect(row(page, 's_s1')).toHaveCount(0);
   const auth = { authorization: `Bearer ${s.tokens.coordinator}` };
   const hidden = await request.get(`/v1/history/occurrence/${s.ids.s_s1}`, { headers: auth });
@@ -39,7 +39,7 @@ test('scope: a coordinator lists the sessions of their sites only; another site\
   await expect(page.locator('[data-node="trail"] li')).toHaveCount(0);
   expect(errors).toEqual([]);
   errors = await open(page, 'planner', 'coordinator');
-  await expect(total(page)).toHaveAttribute('data-total', '7');
+  await expect(total(page)).toHaveAttribute('data-total', '9');
   await page.setViewportSize({ width: 1400, height: 900 });
   await shot(page, 'list-desktop');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -47,7 +47,7 @@ test('scope: a coordinator lists the sessions of their sites only; another site\
   await page.setViewportSize({ width: 1280, height: 720 });
   // A tutor lists only the sessions they deliver.
   await open(page, 'tutor', 'tutor');
-  await expect(total(page)).toHaveAttribute('data-total', '4');
+  await expect(total(page)).toHaveAttribute('data-total', '6');
   await expect(row(page, 's_n4')).toHaveCount(0);
 });
 

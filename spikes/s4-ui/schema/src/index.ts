@@ -184,6 +184,10 @@ export const CalendarProps = z
     resources: z.object({ query: QueryRef, group_by: z.string().optional() }).strict().optional(),
     drag: z.object({ command: CommandRef }).strict().optional(),
     create: z.object({ command: CommandRef, label: Label.optional() }).strict().optional(),
+    /** Records API: the item's field naming its IANA zone (items sit on their wall-time day in that zone). */
+    zone_field: z.string().optional(),
+    /** Records API: the route an item leads to (`row` is the item). */
+    item_route: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
   })
   .strict();
 /** What a `history` query reads: the kernel's trail entry (`GET /v1/history/{entity}/{id}`), the same for every entity. */

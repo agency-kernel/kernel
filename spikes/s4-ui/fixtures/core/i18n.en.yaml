@@ -138,3 +138,7 @@ history.cause.user: A staff member
 history.cause.flow: Automation
 history.cause.timer: Schedule
 history.cause.webhook: Outside service
+calendar.prev: Previous
+calendar.next: Next
+calendar.today: Today
+calendar.more: Not every item in this range is shown.

@@ -22,6 +22,7 @@ queries:
   # Planning (sessions): the list, one session, and its history (the kernel's trail of the record).
   q.sessions.list:     { entity: occurrence, kind: list, fields: [id, title, starts_at, ends_at, status, delivery_mode, kind, site_id] }
   q.session.one:       { entity: occurrence, kind: one, fields: [id, title, starts_at, ends_at, status, delivery_mode, kind, site_id, time_zone], params: { id: string } }
+  q.sessions.calendar: { entity: occurrence, kind: list, fields: [id, title, starts_at, ends_at, status, time_zone] }
   q.session.history:   { entity: occurrence, kind: history, fields: [id, at, action, by_me, cause, from_state, to_state, inputs], params: { id: string } }
   # Reporting: a session's report sections (one per author), their score rows (one per pupil) and a section's trail.
   q.report_sections.list: { entity: report_section, kind: list, fields: [id, occurrence_id, role, status, progress, due_at, submitted_at, validated_at, returned_reason] }

@@ -2022,6 +2022,10 @@
       }
      }
     },
+    "pack": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_-]*$"
+    },
     "link_hosts": {
      "default": [],
      "type": "array",
@@ -2210,6 +2214,7 @@
       "scheme": {
        "type": "string",
        "enum": [
+        "auto",
         "light",
         "dark",
         "high-contrast"
