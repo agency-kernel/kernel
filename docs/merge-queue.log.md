@@ -9,3 +9,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-28 20:54 | `approved/feat/onboarding-oidc/ce55ef7d020a` | 1 | landed | main is now 7cafa0441460; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46188053607 |
 | 2026-11-28 21:12 | `approved/ci/queue-app-token/b39bbb375b2b` | 1 | landed | main is now b666364fc02c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46189552627 |
 | 2026-11-28 22:02 | `approved/tools/lanes-token/e93ecad97839` | 1 | landed | main is now 5c7c59987c75; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46193992305 |
+| 2026-11-28 22:10 | `approved/fix/form-preview-race/104885d8446e` | 1 | landed | main is now 62a4ae41e5fb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46194660550 |
