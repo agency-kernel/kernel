@@ -140,6 +140,8 @@ pub struct Conflicts {
     pub ends: &'static str,
     pub over: Vec<&'static str>,
     pub ignore_states: Vec<String>,
+    /// Same-entity reference naming a record's group: no conflict within a group (`ConflictDecl::group`).
+    pub group: Option<&'static str>,
     pub refused: String,
 }
 
@@ -167,6 +169,8 @@ pub struct Table {
     pub commands: BTreeMap<String, CommandDecl>,
     /// Records guards and locks may read (blueprint `relations`), by name.
     pub relations: BTreeMap<String, Relation>,
+    /// What a write of a record does to the records its relations link (blueprint `cascades`, planning step 8).
+    pub cascades: Vec<manifest::CascadeDecl>,
     /// Field locks (blueprint), enforced on every update and command.
     pub locks: Vec<LockDecl>,
     /// Value rules per field (blueprint), checked on every write.
@@ -379,6 +383,7 @@ fn internal(
         variants: None,
         commands: BTreeMap::new(),
         relations: BTreeMap::new(),
+        cascades: vec![],
         locks: vec![],
         record_rules: vec![],
         rule_dependents: vec![],
@@ -884,6 +889,7 @@ impl Catalog {
                         ))
                     })
                     .collect(),
+                cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
                 record_rules: b
                     .rules
@@ -900,6 +906,7 @@ impl Catalog {
                     ends: intern(&c.ends),
                     over: c.over.iter().map(|o| intern(o)).collect(),
                     ignore_states: c.ignore_states.clone(),
+                    group: c.group.as_deref().map(intern),
                     refused: c.refused.clone(),
                 }),
                 rules: b

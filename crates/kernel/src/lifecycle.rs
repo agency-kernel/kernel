@@ -336,6 +336,13 @@ impl Kernel {
             command: Some(name.to_string()),
         };
         self.plan_on_write(s, ctx, t, &ev, &rec).await?;
+        let w = crate::cascade::Trigger {
+            command: Some((name, &inputs)),
+            ev: &ev,
+            before: Some(&cur),
+            rec: &rec,
+        };
+        self.cascade(s, ctx, t, w).await?;
         Ok(rec)
     }
 }

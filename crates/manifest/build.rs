@@ -3,6 +3,9 @@
 use std::path::Path;
 
 fn walk(root: &Path, rel: &str, out: &mut Vec<String>) {
+    // Every directory walked, not just the pack root: a file added to a subdirectory (`ui/pages/`) changes only that
+    // directory, and the embedded list must be rebuilt for it.
+    println!("cargo:rerun-if-changed=../../{rel}");
     let dir = root.join(rel);
     let Ok(rd) = std::fs::read_dir(&dir) else {
         return;
@@ -25,7 +28,6 @@ fn main() {
     let mut files = vec![];
     for p in ["packs/core", "packs/tutoring"] {
         walk(&root, p, &mut files);
-        println!("cargo:rerun-if-changed=../../{p}");
     }
     let body: String = files
         .iter()

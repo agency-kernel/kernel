@@ -58,6 +58,20 @@ fn touches(t: &Table, c: &Conflicts, written: Option<&BTreeSet<String>>) -> bool
     })
 }
 
+/// Whether two records are of one group (`Conflicts::group`): one is the other's group, or both share one.
+fn same_group(t: &Table, c: &Conflicts, a: &Record, b: &Record) -> bool {
+    let Some(g) = c.group else {
+        return false;
+    };
+    let uuid = |r: &Record, f: &str| match r.get(f) {
+        Some(Value::Uuid(u)) => Some(*u),
+        _ => None,
+    };
+    let (ga, gb) = (uuid(a, g), uuid(b, g));
+    let (ia, ib) = (uuid(a, t.id_column), uuid(b, t.id_column));
+    (ga.is_some() && ga == ib) || (gb.is_some() && gb == ia) || (ga.is_some() && ga == gb)
+}
+
 fn time(rec: &Record, f: &str) -> Option<Value> {
     match rec.get(f) {
         Some(v @ Value::Time(_)) => Some(v.clone()),
@@ -144,6 +158,10 @@ impl Kernel {
                     .as_ref()
                     .and_then(|l| crate::records::text_of(&r, &l.field));
                 if st.is_some_and(|st| c.ignore_states.contains(&st)) {
+                    continue;
+                }
+                // One group shares its slot: a joint session and its children, or two children of it.
+                if same_group(t, c, rec, &r) {
                     continue;
                 }
                 found = true;

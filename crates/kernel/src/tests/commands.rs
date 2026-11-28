@@ -19,7 +19,7 @@ pub(super) const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
 /// The tutoring pack with text replacements (same tables, so the generated migration still applies).
 /// The occurrence's overlap rule (step 4). Tests about other rules whose fixtures book one tutor and child several
 /// times at once load the pack without it ([`without_conflicts`]); `server/tests/conflicts.rs` tests the rule.
-const CONFLICTS: &str = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n";
+const CONFLICTS: &str = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n";
 
 /// `pack_with(edits)` without the occurrence's overlap rule.
 pub(super) fn without_conflicts(edits: &[(&str, &str, &str)]) -> &'static Manifest {
@@ -865,4 +865,52 @@ async fn set_values_pass_the_reference_check() {
     assert_eq!(g, Some(cohort));
     drop(k);
     w.db.drop_all(&[]).await;
+}
+
+/// Cascades are one level deep (planning step 8): a cascaded write runs no cascade of its own. The tutoring pack
+/// refuses a grandchild at write time (`occurrence.not_in_joint`), so the chain is set up in SQL: cancelling the top
+/// cancels its child, never the child's child.
+#[tokio::test]
+async fn a_cascade_reaches_one_level_only() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let k = w.kernel(manifest::tutoring(), NOW);
+    let (top, mid, leaf) = (w.occ("Top").await, w.occ("Mid").await, w.occ("Leaf").await);
+    for (sql, id, parent) in [
+        (
+            "UPDATE occurrences SET kind = 'joint' WHERE id = $1 AND $2::uuid IS NULL",
+            top,
+            None,
+        ),
+        (
+            "UPDATE occurrences SET parent_id = $2 WHERE id = $1",
+            mid,
+            Some(top.0),
+        ),
+        (
+            "UPDATE occurrences SET parent_id = $2 WHERE id = $1",
+            leaf,
+            Some(mid.0),
+        ),
+    ] {
+        w.admin.execute(sql, &[&id.0, &parent]).await.unwrap();
+    }
+    k.command(
+        &w.coord,
+        "occurrences",
+        top,
+        "cancel",
+        inputs(&[("reason", "site_closed")]),
+        Record::new(),
+    )
+    .await
+    .expect("the top is cancelled");
+    assert_eq!(w.status(top).await.0, "cancelled");
+    assert_eq!(w.status(mid).await.0, "cancelled", "its child follows");
+    assert_eq!(
+        w.status(leaf).await.0,
+        "planned",
+        "a cascade went more than one level deep"
+    );
 }

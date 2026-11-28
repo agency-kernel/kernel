@@ -100,6 +100,18 @@ fn conflict_decl(
     {
         return Err(err(f, format!("conflicts: unknown state {s}")));
     }
+    if let Some(g) = &c.group {
+        match b.field(g) {
+            Some(fd)
+                if fd.ty == FieldType::Uuid && fd.ref_to.as_deref() == Some(b.entity.as_str()) => {}
+            _ => {
+                return Err(err(
+                    f,
+                    format!("conflicts: group {g} is not a reference to {}", b.entity),
+                ));
+            }
+        }
+    }
     conflict_code(m, f, "conflicts", &c.refused)
 }
 
@@ -721,6 +733,10 @@ fn blueprint(
                 ),
             ));
         }
+    }
+
+    for c in &b.cascades {
+        c.check(m, b).map_err(|e| err(f, e))?;
     }
 
     let states: BTreeSet<&str> = b

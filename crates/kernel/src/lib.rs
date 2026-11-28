@@ -12,6 +12,7 @@ mod app_role;
 pub mod automations;
 mod browse;
 mod bulk;
+mod cascade;
 pub mod catalog;
 mod command;
 mod config;

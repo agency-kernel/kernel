@@ -267,7 +267,7 @@ async fn two_instances_fire_each_timer_once() {
     for id in &ids {
         assert_eq!(
             w.runs(*id).await,
-            ["automation.session_reminder@v1"],
+            ["automation.session_reminder@v2"],
             "{id}"
         );
     }
@@ -328,7 +328,7 @@ async fn crash_mid_run_leaves_nothing_and_runs_once() {
         w.runs(id).await,
         [
             "automation.requested_cancellation@v2",
-            "automation.session_cancelled@v2"
+            "automation.session_cancelled@v3"
         ],
         "each ran once"
     );
@@ -399,7 +399,7 @@ async fn pinned_job_runs_its_version_after_a_new_one_is_published() {
     let v2 = pack_with(&[(
         AUTO,
         "automations:\n",
-        "automations:\n  - id: session_reminder\n    version: 2\n    label: automation.session_reminder\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 } } }\n    when: \"record.status == 'planned'\"\n    actions:\n      - notify:\n          id: tell_provider\n          to: provider_id\n          channel: in_app\n          template: message.occurrence.reminder\n          purpose: session_updates\n          payload: { title: title, starts_at: starts_at }\n",
+        "automations:\n  - id: session_reminder\n    version: 3\n    label: automation.session_reminder\n    run_as: reminders\n    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 } } }\n    when: \"record.status == 'planned'\"\n    actions:\n      - notify:\n          id: tell_provider\n          to: provider_id\n          channel: in_app\n          template: message.occurrence.reminder\n          purpose: session_updates\n          payload: { title: title, starts_at: starts_at }\n",
     )]);
     // The new version is deployed: another kernel (instance) on the new pack, same database.
     let k2 = Arc::new(w.db.kernel_on(w.clock.clone(), v2));
@@ -410,7 +410,7 @@ async fn pinned_job_runs_its_version_after_a_new_one_is_published() {
         .iter()
         .map(|j| (j.record, j.version))
         .collect();
-    assert_eq!(versions, [(Some(old), 1), (Some(new), 2)]);
+    assert_eq!(versions, [(Some(old), 2), (Some(new), 3)]);
     w.clock.set(at("2026-12-02T11:00:00Z"));
     let r = drain(&Automations::new(k2), w.tenant).await;
     assert_eq!(r.done, 2, "{r:?}");
@@ -420,9 +420,9 @@ async fn pinned_job_runs_its_version_after_a_new_one_is_published() {
             .iter()
             .map(|d| d.step.clone())
             .collect();
-    assert_eq!(steps, ["v1.tell_beneficiary", "v2.tell_provider"]);
-    assert_eq!(w.runs(old).await, ["automation.session_reminder@v1"]);
-    assert_eq!(w.runs(new).await, ["automation.session_reminder@v2"]);
+    assert_eq!(steps, ["v2.tell_beneficiary", "v3.tell_provider"]);
+    assert_eq!(w.runs(old).await, ["automation.session_reminder@v2"]);
+    assert_eq!(w.runs(new).await, ["automation.session_reminder@v3"]);
     w.done().await;
 }
 
@@ -610,7 +610,7 @@ async fn chain_depth_is_bounded_by_config() {
         [
             "automation.requested_cancellation@v2",
             "automation.cancelled_note@v1",
-            "automation.session_cancelled@v2"
+            "automation.session_cancelled@v3"
         ]
     );
     w.done().await;
@@ -1456,7 +1456,7 @@ async fn a_shadow_run_records_what_it_would_do_and_writes_nothing() {
         runs,
         [
             "automation.requested_cancellation@v2.shadow",
-            "automation.session_reminder@v1.shadow"
+            "automation.session_reminder@v2.shadow"
         ]
     );
     for j in w.db.jobs(w.tenant).await.iter().filter(|j| j.kind == "run") {
@@ -1569,14 +1569,14 @@ async fn a_fanout_filter_the_table_refuses_stops_start_up() {
         .expect("the pack's filters check");
     let m = pack_with(&[(
         AUTO,
-        "filter: \"record.status == 'planned'",
-        "filter: \"record.status == 'someday'",
+        "filter: \"record.status == 'planned' && record.kind",
+        "filter: \"record.status == 'someday' && record.kind",
     )]);
     let e =
         w.db.kernel_on(w.clock.clone(), m)
             .check_fanout_filters()
             .unwrap_err();
-    assert!(e.to_string().contains("evening_reminder v2"), "{e}");
+    assert!(e.to_string().contains("evening_reminder v3"), "{e}");
     w.done().await;
 }
 
@@ -1849,7 +1849,7 @@ async fn a_stop_mid_batch_finishes_the_running_job_and_gives_the_rest_back() {
     for id in &ids {
         assert_eq!(
             w.runs(*id).await,
-            ["automation.session_reminder@v1"],
+            ["automation.session_reminder@v2"],
             "{id}"
         );
     }

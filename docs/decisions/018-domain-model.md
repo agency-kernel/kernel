@@ -56,3 +56,16 @@ precedence and the same load checks as targeted config.
 - Not yet: per-variant command lists (no pack needs one; a mode difference in a command is a guard over the fixed
   field), a dead-end check per variant (GD6), variants in `/v1/meta` for the renderer.
 
+
+**Added 28 Nov 2026 (planning step 8, branch occurrence-parent-child, lessons opc-1 to opc-5):** occurrence
+parent/child and cascade rules as declared config.
+- A parent occurrence is the same entity with its own kind (`joint`, its own lifecycle variant), never a second
+  entity; children point at it (`parent_id`, a `ref`). Its status is derived from its children by the variant's
+  derived rules over `related.children`.
+- Blueprints declare `cascades` per relation, run by the kernel in the triggering write's unit of work for every
+  writer: `command` + `run` (a command on each related record in that command's `from` states, same caller, same
+  inputs it declares), `fields` (copied to related records in the `in` states by the update path), `rederive` (the
+  record a one-relation points at is derived again now). Related records are read as the kernel; one the caller may
+  not change refuses the whole write (`cascade.refused`, no record named). Cascaded writes do not cascade again.
+- Not yet: cascades declared on relationship types for ends of a link (GD17, T7: a command cascade over a pair's
+  future occurrences once the pair declares that relation), deeper than one level.

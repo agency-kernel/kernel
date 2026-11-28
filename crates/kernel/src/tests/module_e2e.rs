@@ -82,6 +82,8 @@ async fn module_through_kernel() {
         ends_at: start + TimeDelta::hours(1),
         online: true,
         allow_closed_day: false,
+        kind: None,
+        parent_id: None,
     };
     let c = ctx(a.id, coord);
     let o = m.create(&c, new.clone()).await.unwrap();

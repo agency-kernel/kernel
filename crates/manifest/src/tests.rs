@@ -650,6 +650,12 @@ fn flow_steps_and_template_variants() {
             "automation.session_moved/v1.tell_provider",
             "automation.report_section_overdue/v1.tell_author",
             "automation.staff_report_digest/v1.tell_staff",
+            "automation.session_reminder/v2.tell_beneficiary",
+            "automation.report_nudge/v2.tell_provider",
+            "automation.evening_reminder/v3.tell_provider",
+            "automation.session_cancelled/v3.tell_beneficiary",
+            "automation.session_cancelled/v3.tell_provider",
+            "automation.session_cancelled_family/v2.tell_family",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -1725,8 +1731,8 @@ fn automation_commands_need_the_flow_cause() {
 fn the_highest_version_is_live() {
     let m = tutoring_with(
         AUTO,
-        "  - id: report_nudge\n    version: 1",
-        "  - id: report_nudge\n    version: 2\n    label: automation.report_nudge\n    run_as: reminders\n    trigger: { record_created: { entity: occurrence } }\n    actions: [ { command: { name: cancel, inputs: { reason: site_closed } } } ]\n  - id: report_nudge\n    version: 1",
+        "  - id: staff_report_digest\n    version: 1",
+        "  - id: staff_report_digest\n    version: 2\n    label: automation.staff_report_digest\n    run_as: reminders\n    trigger: { record_created: { entity: occurrence } }\n    actions: [ { command: { name: cancel, inputs: { reason: site_closed } } } ]\n  - id: staff_report_digest\n    version: 1",
     )
     .unwrap();
     let live: Vec<(String, i64)> = m
@@ -1734,8 +1740,11 @@ fn the_highest_version_is_live() {
         .iter()
         .map(|a| (a.id.clone(), a.version))
         .collect();
-    assert!(live.contains(&("report_nudge".into(), 2)), "{live:?}");
-    assert!(m.automation("report_nudge", 1).is_some());
+    assert!(
+        live.contains(&("staff_report_digest".into(), 2)),
+        "{live:?}"
+    );
+    assert!(m.automation("staff_report_digest", 1).is_some());
 }
 
 fn lock_text() -> String {
@@ -2690,6 +2699,80 @@ fn kernel_read_relations_are_fixed_parent_links() {
         "      returned_reason: inputs.reason\n",
         "      returned_reason: inputs.reason\n      report_id: record.report_id\n",
         "relation report: read: kernel needs report_id not written by command send_back",
+    );
+}
+
+/// Planning step 8: a cascade names a relation of the right arity, commands and fields of both sides, the target's
+/// states, and the inputs the run command requires (checked by name and type); one kind per entry.
+#[test]
+fn cascades_are_checked_at_load() {
+    let line = "  - { relation: children, command: cancel, run: cancel }";
+    for (to, needle) in [
+        (
+            "  - { relation: kids, command: cancel, run: cancel }",
+            "no such relation",
+        ),
+        (
+            "  - { relation: parent, command: cancel, run: cancel }",
+            "need a many relation",
+        ),
+        (
+            "  - { relation: children, command: cancel, run: void }",
+            "has no command void",
+        ),
+        (
+            "  - { relation: children, command: cancel }",
+            "command and run go together",
+        ),
+        (
+            "  - { relation: children, command: cancel, run: cancel, rederive: true }",
+            "exactly one",
+        ),
+        (
+            "  - { relation: children, fields: [status] }",
+            "status cannot be copied",
+        ),
+        (
+            "  - { relation: children, fields: [parent_id] }",
+            "parent_id cannot be copied",
+        ),
+        (
+            "  - { relation: children, fields: [nope] }",
+            "nope is not a field of both",
+        ),
+        (
+            "  - { relation: children, fields: [title], in: [gone] }",
+            "gone is not a state",
+        ),
+        (
+            "  - { relation: children, rederive: true }",
+            "rederive needs a one relation",
+        ),
+    ] {
+        refused(OCC, line, to, needle);
+    }
+}
+
+/// Planning step 8 with step 4: a conflict rule's `group` is a reference to the same entity (a joint session's
+/// children point at it), so a group shares its slot and nothing else does.
+#[test]
+fn a_conflict_group_is_a_reference_to_the_entity() {
+    let occ = crate::tutoring().blueprint("occurrence").unwrap();
+    assert_eq!(
+        occ.conflicts.as_ref().unwrap().group.as_deref(),
+        Some("parent_id")
+    );
+    refused(
+        OCC,
+        "  group: parent_id",
+        "  group: classroom_id",
+        "conflicts: group classroom_id is not a reference to occurrence",
+    );
+    refused(
+        OCC,
+        "  group: parent_id",
+        "  group: title",
+        "conflicts: group title is not a reference to occurrence",
     );
 }
 

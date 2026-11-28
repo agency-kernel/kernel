@@ -274,7 +274,8 @@ CREATE TABLE IF NOT EXISTS occurrences (
   classroom_id uuid,
   service_type_id uuid,
   delivery_mode text NOT NULL DEFAULT 'in_person' CHECK (delivery_mode IN ('in_person', 'remote')),
-  kind text NOT NULL DEFAULT 'tutorial' CHECK (kind IN ('tutorial', 'meeting', 'field_event')),
+  kind text NOT NULL DEFAULT 'tutorial' CHECK (kind IN ('tutorial', 'meeting', 'field_event', 'joint')),
+  parent_id uuid,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT occurrences_status_values CHECK (status IN ('planned', 'in_progress', 'done', 'beneficiary_absent', 'provider_absent', 'missed', 'cancelled', 'archived')),
@@ -287,6 +288,7 @@ DO $$ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS occ_tenant_starts ON occurrences (tenant_id, starts_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS occ_series_key ON occurrences (tenant_id, series_id, original_start);
+CREATE INDEX IF NOT EXISTS occ_parent ON occurrences (tenant_id, parent_id);
 CREATE INDEX IF NOT EXISTS occ_classroom_starts ON occurrences (tenant_id, classroom_id, starts_at);
 CREATE INDEX IF NOT EXISTS occ_provider_starts ON occurrences (tenant_id, provider_id, starts_at);
 CREATE INDEX IF NOT EXISTS occ_beneficiary_starts ON occurrences (tenant_id, beneficiary_id, starts_at);
@@ -671,6 +673,7 @@ BEGIN
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_tenant_starts ON %I.occurrences (tenant_id, starts_at DESC)', s);
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS occ_series_key ON %I.occurrences (tenant_id, series_id, original_start)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS occ_parent ON %I.occurrences (tenant_id, parent_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_classroom_starts ON %I.occurrences (tenant_id, classroom_id, starts_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_provider_starts ON %I.occurrences (tenant_id, provider_id, starts_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS occ_beneficiary_starts ON %I.occurrences (tenant_id, beneficiary_id, starts_at)', s);
