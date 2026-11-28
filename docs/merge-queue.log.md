@@ -7,3 +7,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-28 20:35 | `approved/docs/public-repo-rules/b8d7ec7b3e97` | 1 | landed | main is now c0dd8517bef5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46187058810 |
 | 2026-11-28 20:44 | `approved/feat/family-access/623ee1794399` | 1 | landed | main is now 44ee4753d2aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46187428166 |
 | 2026-11-28 20:54 | `approved/feat/onboarding-oidc/ce55ef7d020a` | 1 | landed | main is now 7cafa0441460; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46188053607 |
+| 2026-11-28 21:12 | `approved/ci/queue-app-token/b39bbb375b2b` | 1 | landed | main is now b666364fc02c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46189552627 |
