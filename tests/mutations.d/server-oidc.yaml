@@ -1,0 +1,108 @@
+# Mutation checks of sign-in token verification, `crates/server/src/oidc.rs` (ADR 006; format and rules:
+# tests/mutations.d/README.md). One entry per protection; each run is the protection's own test in
+# `crates/server/tests/oidc.rs`, against a local key set (no identity provider).
+format: mutations/1
+mutations:
+  - id: oidc-signature
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        let mut v = Validation::new(Algorithm::RS256);\n"
+    replace: "        let mut v = Validation::new(Algorithm::RS256);\n        v.insecure_disable_signature_validation();\n"
+    run: cargo test -p server --all-features --test oidc a_forged_token_is_refused
+    fails_with: "forged signature refused"
+
+  - id: oidc-issuer
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        v.set_issuer(&[&self.cfg.issuer]);\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test oidc a_token_from_another_issuer_is_refused
+    fails_with: "wrong issuer refused"
+
+  - id: oidc-audience
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        v.set_audience(&[&self.cfg.audience]);\n"
+    replace: "        v.validate_aud = false;\n"
+    run: cargo test -p server --all-features --test oidc a_token_for_another_audience_is_refused
+    fails_with: "wrong audience refused"
+
+  - id: oidc-expiry
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        v.validate_exp = true;\n"
+    replace: "        v.validate_exp = false;\n"
+    run: cargo test -p server --all-features --test oidc an_expired_token_is_refused_beyond_the_leeway
+    fails_with: "expired token refused"
+
+  - id: oidc-leeway
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        v.leeway = self.cfg.leeway_seconds;\n"
+    replace: "        v.leeway = 3600;\n"
+    run: cargo test -p server --all-features --test oidc an_expired_token_is_refused_beyond_the_leeway
+    fails_with: "expired token refused"
+
+  - id: oidc-not-before
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        v.validate_nbf = true;\n"
+    replace: "        v.validate_nbf = false;\n"
+    run: cargo test -p server --all-features --test oidc an_expired_token_is_refused_beyond_the_leeway
+    fails_with: "token before nbf refused"
+
+  - id: oidc-access-token-only
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "ID_TOKEN_CLAIMS.iter().any(|k| c.rest.contains_key(*k))"
+    replace: "ID_TOKEN_CLAIMS.iter().any(|_| false)"
+    run: cargo test -p server --all-features --test oidc other_algorithms_and_shapes_are_refused
+    fails_with: "ID token refused"
+
+  - id: oidc-subject
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "if c.sub.trim().is_empty() || ID_TOKEN_CLAIMS"
+    replace: "if ID_TOKEN_CLAIMS"
+    run: cargo test -p server --all-features --test oidc other_algorithms_and_shapes_are_refused
+    fails_with: "empty subject refused"
+
+  - id: oidc-key-algorithm
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: ".is_some_and(|a| !matches!(a, jsonwebtoken::jwk::KeyAlgorithm::RS256))"
+    replace: ".is_some_and(|_| false)"
+    run: cargo test -p server --all-features --test oidc a_broken_or_oversized_key_set_is_unavailable
+    fails_with: "auth.invalid_token"
+
+  - id: oidc-key-set-size
+    rule: oidc-2
+    file: crates/server/src/oidc.rs
+    search: "        if body.len() > self.cfg.max_bytes {"
+    replace: "        if body.len() > usize::MAX - 1 {"
+    run: cargo test -p server --all-features --test oidc a_broken_or_oversized_key_set_is_unavailable
+    fails_with: "oversized key set refused"
+
+  - id: oidc-cache-expiry
+    rule: oidc-2
+    file: crates/server/src/oidc.rs
+    search: "        let fresh = k.fetched.is_some_and(|t| t.elapsed() < self.cfg.cache);"
+    replace: "        let fresh = k.fetched.is_some();"
+    run: cargo test -p server --all-features --test oidc an_expired_key_set_is_fetched_again_and_never_used_when_the_fetch_fails
+    fails_with: "an expired key set is not used when the provider is down"
+
+  - id: oidc-refetch-window
+    rule: oidc-2
+    file: crates/server/src/oidc.rs
+    search: "            Lookup::Unknown if fetched.is_some_and(|t| t.elapsed() < self.cfg.refetch) => {"
+    replace: "            Lookup::Unknown if fetched.is_some_and(|_| false) => {"
+    run: cargo test -p server --all-features --test oidc keys_are_cached_and_unknown_key_ids_refetch_at_most_once_per_window
+    fails_with: "unknown key ids inside the refetch window cause no fetch"
+
+  - id: oidc-https-only
+    rule: oidc-2
+    file: crates/server/src/oidc.rs
+    search: "            \"http\" if loopback => {}"
+    replace: "            \"http\" => {}"
+    run: cargo test -p server --all-features --test oidc the_key_set_url_must_be_https_except_on_loopback
+    fails_with: "must be refused"

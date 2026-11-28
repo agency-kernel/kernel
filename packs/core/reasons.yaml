@@ -121,6 +121,7 @@ reasons:
   - { code: auth.missing_token, status: 401 }
   - { code: auth.invalid_token, status: 401 }
   - { code: auth.bad_subject, status: 403 }
+  - { code: auth.idp_unavailable, status: 503, retryable: true }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
   - { code: test_api.unknown_scenario, status: 422, params: [name] }

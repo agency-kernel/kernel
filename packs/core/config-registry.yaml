@@ -245,6 +245,54 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.edge.limits_refresh_seconds
+  # Sign-in (ADR 006, crates/server/src/oidc.rs): how long the identity provider's keys are used before they are
+  # fetched again (a withdrawn key stops working within this time), how soon a token naming an unknown key may
+  # cause another fetch, and the clock skew allowed on a token's expiry.
+  - key: identity.jwks_cache_seconds
+    owner: server
+    type: int
+    default: 600
+    min: 60
+    max: 86400
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.jwks_cache_seconds
+  - key: identity.jwks_refetch_seconds
+    owner: server
+    type: int
+    default: 30
+    min: 5
+    max: 3600
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.jwks_refetch_seconds
+  - key: identity.token_leeway_seconds
+    owner: server
+    type: int
+    default: 30
+    min: 0
+    max: 300
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.token_leeway_seconds
+  - key: identity.jwks_max_bytes
+    owner: server
+    type: int
+    default: 65536
+    min: 4096
+    max: 1048576
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.jwks_max_bytes
+  - key: identity.jwks_fetch_timeout_seconds
+    owner: server
+    type: int
+    default: 5
+    min: 1
+    max: 30
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.jwks_fetch_timeout_seconds
   - key: command.related_max
     owner: kernel
     type: int
