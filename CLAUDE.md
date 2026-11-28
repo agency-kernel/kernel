@@ -51,6 +51,8 @@ Trim output (`2>&1 | tail -40`, `grep -E 'FAILED|error'`); rerun only the failin
 - No names of real customers, employers or their products, no local absolute paths, no secrets: the leak check
   refuses them. Say "a customer", "an existing platform", "a local run".
 - No paid cloud resources or services without the owner's explicit yes. GitHub Actions stays in the free quota.
+- This repository is public. Push, open PRs, tag and comment only as `agency-kernel-bot[bot]`, never a personal
+  account; never attach a self-hosted runner to it (a fork's pull request would run its code on that machine).
 
 ## Skills (`.claude/skills/`)
 
