@@ -34,12 +34,18 @@ serde_yaml_ng.workspace = true
 # Origin check (ADR 027): the secret's digest, compared in constant time.
 sha2 = "0.10"
 subtle = "2"
+# Sign-in (ADR 006): the identity provider's key set over HTTPS. rustls with the system's root certificates (the
+# webpki root bundle's licence is not on the allow-list); no redirects, no cookies.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
 http-body-util.workspace = true
 # The contract check and its frozen files (`tests/contract_http.rs`, docs/contract-v1.md).
 fitness = { path = "../fitness" }
 chrono-tz.workspace = true
+# A local key set for the sign-in tests (`tests/oidc.rs`): RSA keys made per run, never a committed private key.
+rsa = "0.9"
+base64 = "0.22"
 
 [lints]
 workspace = true

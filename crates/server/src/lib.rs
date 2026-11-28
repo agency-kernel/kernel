@@ -9,6 +9,7 @@ pub mod health;
 pub mod history;
 pub mod matching;
 mod modules;
+pub mod oidc;
 pub mod origin;
 pub mod records;
 pub mod reports;
