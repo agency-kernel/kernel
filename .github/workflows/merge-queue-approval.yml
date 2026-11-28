@@ -13,6 +13,8 @@ on:
     secrets:
       MQ_PUSH_TOKEN:
         required: false
+      MQ_APP_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -115,10 +117,16 @@ jobs:
     outputs:
       outcome: ${{ steps.l.outputs.outcome }}
     steps:
+      - id: app
+        if: vars.MQ_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MQ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MQ_APP_KEY }}
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.MQ_PUSH_TOKEN || github.token }}
+          token: ${{ steps.app.outputs.token || secrets.MQ_PUSH_TOKEN || github.token }}
       - id: l
         env:
           TAG: ${{ inputs.tag }}
@@ -235,10 +243,16 @@ jobs:
     outputs:
       outcome: ${{ steps.l.outputs.outcome }}
     steps:
+      - id: app
+        if: vars.MQ_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MQ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MQ_APP_KEY }}
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.MQ_PUSH_TOKEN || github.token }}
+          token: ${{ steps.app.outputs.token || secrets.MQ_PUSH_TOKEN || github.token }}
       - id: l
         env:
           TAG: ${{ inputs.tag }}
@@ -355,10 +369,16 @@ jobs:
     outputs:
       outcome: ${{ steps.l.outputs.outcome }}
     steps:
+      - id: app
+        if: vars.MQ_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.MQ_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MQ_APP_KEY }}
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.MQ_PUSH_TOKEN || github.token }}
+          token: ${{ steps.app.outputs.token || secrets.MQ_PUSH_TOKEN || github.token }}
       - id: l
         env:
           TAG: ${{ inputs.tag }}

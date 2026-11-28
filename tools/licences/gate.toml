@@ -111,6 +111,11 @@ licence = "MIT"
 reason = "GitHub's own action, LICENSE file checked; see docs/licences.md#github-actions"
 
 [[actions]]
+repo = "actions/create-github-app-token"
+licence = "MIT"
+reason = "GitHub's own action (the merge queue's land job pushes as the repository app), LICENSE file checked; see docs/licences.md#github-actions"
+
+[[actions]]
 repo = "dtolnay/rust-toolchain"
 licence = "MIT"
 reason = "Toolchain installer, LICENSE file checked (MIT); see docs/licences.md#github-actions"

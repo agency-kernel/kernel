@@ -46,6 +46,7 @@ jobs:
     uses: ./.github/workflows/merge-queue-approval.yml
     with:
       tag: ${{ matrix.tag }}
-    # Only the push token, used by its land jobs alone; the called checks get no secret.
+    # Only the push credentials, used by its land jobs alone; the called checks get no secret.
     secrets:
       MQ_PUSH_TOKEN: ${{ secrets.MQ_PUSH_TOKEN }}
+      MQ_APP_KEY: ${{ secrets.MQ_APP_KEY }}
