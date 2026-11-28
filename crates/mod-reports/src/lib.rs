@@ -221,6 +221,8 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
         let report = read::uuid(rep, f::ID)?;
         let occurrence = read::uuid(rep, f::OCCURRENCE)?;
         let site = read::uuid(rep, f::SITE)?;
+        // Who the report is about: families read a validated section of their child's session by it.
+        let beneficiary = read::uuid(rep, f::BENEFICIARY)?;
         let max = limit(&self.settings, sys, READ_MAX).await?;
         let list = |field: &str, id: Uuid| {
             ListQuery::default()
@@ -285,6 +287,7 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                     (f::OCCURRENCE.into(), Value::Uuid(occurrence)),
                     (f::SITE.into(), Value::Uuid(site)),
                     (f::AUTHOR.into(), Value::Uuid(*author)),
+                    (f::BENEFICIARY.into(), Value::Uuid(beneficiary)),
                     (f::ROLE.into(), Value::Text(role.clone())),
                     (f::DUE.into(), Value::Time(due)),
                 ]),

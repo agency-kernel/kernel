@@ -348,6 +348,11 @@
       "in",
       "not_in"
     ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
     "status": [
       "eq",
       "in",

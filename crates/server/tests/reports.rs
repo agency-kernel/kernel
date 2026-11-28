@@ -859,12 +859,15 @@ async fn who_reads_and_corrects_sections() {
                 "/v1/records/report_section",
                 who,
                 Some(json!({ "report_id": rep_a, "occurrence_id": a["occurrence_id"], "site_id": w.site_a,
-                             "author_id": w.id["tutor2"], "role": "provider", "due_at": "2026-11-06T16:00:00Z" })),
+                             "author_id": w.id["tutor2"], "beneficiary_id": w.id["child"], "role": "provider",
+                             "due_at": "2026-11-06T16:00:00Z" })),
             )
             .await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{who} creates a section: {j}");
     }
-    // Families read no section of their child either, even validated.
+    // Families read no section of their child either, even validated (until author and review fields can be masked
+    // per reader); the section names the child it is about, for that permit.
+    assert_eq!(a["beneficiary_id"], json!(w.id["child"]), "{a}");
     w.complete(&a, "tutor").await;
     w.command(&a["id"], "hand_in", "tutor", json!({})).await;
     assert_eq!(
@@ -1347,16 +1350,18 @@ async fn sections_and_score_rows_follow_their_parents() {
         .session(w.site_a, "tutor", "child", &parts, "2026-11-06T16:00:00Z")
         .await;
     let flow = RequestCtx::system(w.tenant, Cause::Flow);
-    let section = |site: Uuid, author: Uuid| {
+    let section_for = |site: Uuid, author: Uuid, beneficiary: Uuid| {
         Record::from([
             ("report_id".into(), Value::Uuid(rep)),
             ("occurrence_id".into(), Value::Uuid(occ)),
             ("site_id".into(), Value::Uuid(site)),
             ("author_id".into(), Value::Uuid(author)),
+            ("beneficiary_id".into(), Value::Uuid(beneficiary)),
             ("role".into(), Value::Text("provider".into())),
             ("due_at".into(), Value::Time(at("2026-11-08T16:00:00Z"))),
         ])
     };
+    let section = |site: Uuid, author: Uuid| section_for(site, author, w.id["child"]);
     let mismatch = |r: Result<Record, kernel_api::PortError>| match r {
         Err(e) => assert_eq!(e.reason().code, "report.occurrence_mismatch", "{e:?}"),
         Ok(r) => panic!("accepted: {r:?}"),
@@ -1365,6 +1370,16 @@ async fn sections_and_score_rows_follow_their_parents() {
     mismatch(
         w.s.kernel
             .create(&flow, "report_sections", section(w.site_b, w.id["tutor"]))
+            .await,
+    );
+    // A section about another child than its report (families read sections by it).
+    mismatch(
+        w.s.kernel
+            .create(
+                &flow,
+                "report_sections",
+                section_for(w.site_a, w.id["tutor"], w.id["child2"]),
+            )
             .await,
     );
     let ok =
@@ -1397,5 +1412,75 @@ async fn sections_and_score_rows_follow_their_parents() {
         .create(&flow, "report_scores", score(w.id["tutor"]))
         .await
         .expect("matching score row");
+    w.done().await;
+}
+
+/// Memberships, read through the kernel: a site coordinator reads every membership under their scope, a family's
+/// included (with its children), and none of another site; a manager reads staff memberships only, never a
+/// family's. Positive case first in each.
+#[tokio::test]
+async fn coordinators_read_family_memberships_in_scope_and_managers_never() {
+    let Some(w) = world().await else { return };
+    let actors = |who: &str| {
+        let w = &w;
+        let ctx = w.ctx(who);
+        async move {
+            let rows = kernel_api::Records::list(
+                &*w.s.kernel,
+                &ctx,
+                "memberships",
+                kernel_api::ListQuery::default().limit(200),
+            )
+            .await
+            .unwrap();
+            let mut v: Vec<(String, String)> = rows
+                .iter()
+                .map(|r| {
+                    let a = match r.get("actor_id") {
+                        Some(Value::Uuid(u)) => w.key_of(*u),
+                        other => panic!("{other:?}"),
+                    };
+                    let role = match r.get("role") {
+                        Some(Value::Text(t)) => t.clone(),
+                        other => panic!("{other:?}"),
+                    };
+                    (a, role)
+                })
+                .collect();
+            v.sort();
+            v.dedup();
+            (v, rows)
+        }
+    };
+    let (coord, rows) = actors("coord_a").await;
+    let has = |v: &[(String, String)], who: &str, role: &str| {
+        v.iter().any(|(a, r)| a == who && r == role)
+    };
+    assert!(
+        has(&coord, "parent", "parent"),
+        "coord_a reads the family: {coord:?}"
+    );
+    assert!(has(&coord, "tutor", "tutor"), "{coord:?}");
+    let family = rows
+        .iter()
+        .find(|r| r.get("actor_id") == Some(&Value::Uuid(w.id["parent"])))
+        .unwrap();
+    assert!(
+        format!("{:?}", family.get("children")).contains(&w.id["child"].to_string()),
+        "children link: {family:?}"
+    );
+    assert!(
+        !coord.iter().any(|(a, _)| a == "tutor_b"),
+        "coord_a reads no other site's membership: {coord:?}"
+    );
+    let (manager, _) = actors("manager").await;
+    assert!(
+        has(&manager, "tutor_b", "tutor"),
+        "manager reads staff: {manager:?}"
+    );
+    assert!(
+        !manager.iter().any(|(_, r)| r == "parent" || r == "learner"),
+        "manager reads no family membership: {manager:?}"
+    );
     w.done().await;
 }

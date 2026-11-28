@@ -1,0 +1,51 @@
+{
+  "tenants": [
+    {
+      "key": "agency-reports",
+      "org": [["net", null, "Network"], ["north", "net", "North site"]],
+      "members": [
+        { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
+        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "coordinator", "role": "coordinator", "unit": "north", "scope": ["north"] },
+        { "key": "tutor", "role": "tutor", "unit": "north" },
+        { "key": "child", "role": "learner", "unit": "north" },
+        { "key": "child2", "role": "learner", "unit": "north" },
+        { "key": "parent", "role": "parent", "unit": "north", "children": ["child"] },
+        { "key": "parent2", "role": "parent", "unit": "north", "children": ["child2"] }
+      ],
+      "steps": [
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-11-03T08:00:00Z" } },
+        { "key": "occ_done", "as": "coordinator", "path": "/v1/occurrences",
+          "body": { "site_id": "@north", "provider_id": "@tutor", "beneficiary_id": "@child", "title": "Maths",
+                    "starts_at": "2026-11-03T15:00:00Z", "ends_at": "2026-11-03T16:00:00Z" } },
+        { "key": "occ_draft", "as": "coordinator", "path": "/v1/occurrences",
+          "body": { "site_id": "@north", "provider_id": "@tutor", "beneficiary_id": "@child2", "title": "Reading",
+                    "starts_at": "2026-11-03T16:30:00Z", "ends_at": "2026-11-03T17:30:00Z" } },
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-11-03T15:01:00Z" } },
+        { "as": "admin", "path": "/test/webhooks/joined",
+          "body": { "occurrence_id": "@occ_done", "party_id": "@tutor", "at": "2026-11-03T15:01:00Z" } },
+        { "as": "admin", "path": "/test/webhooks/joined",
+          "body": { "occurrence_id": "@occ_done", "party_id": "@child", "at": "2026-11-03T15:01:00Z" } },
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-11-03T16:31:00Z" } },
+        { "as": "admin", "path": "/test/webhooks/joined",
+          "body": { "occurrence_id": "@occ_draft", "party_id": "@tutor", "at": "2026-11-03T16:31:00Z" } },
+        { "as": "admin", "path": "/test/webhooks/joined",
+          "body": { "occurrence_id": "@occ_draft", "party_id": "@child2", "at": "2026-11-03T16:31:00Z" } },
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-11-03T17:46:00Z" } },
+        { "as": "admin", "method": "POST", "path": "/test/timers/run" },
+        { "key": "report_done", "as": "tutor", "path": "/v1/occurrences/@occ_done/report" },
+        { "key": "report_draft", "as": "tutor", "path": "/v1/occurrences/@occ_draft/report" },
+        { "key": "section_done", "as": "tutor", "method": "POST", "path": "/v1/reports/@report_done/sections" },
+        { "key": "section_draft", "as": "tutor", "method": "POST", "path": "/v1/reports/@report_draft/sections" },
+        { "key": "scores_done", "as": "tutor", "path": "/v1/records/report_score?f.section_id=@section_done.0" },
+        { "as": "tutor", "method": "PATCH", "path": "/v1/records/report_section/@section_done.0",
+          "body": { "summary": "Fractions and decimals", "progress": "on_track", "homework": "Exercises 4 to 9",
+                    "version": 1 } },
+        { "as": "tutor", "method": "PATCH", "path": "/v1/records/report_score/@scores_done.0",
+          "body": { "score": "secure", "attitude": "engaged", "comment": "Asks good questions", "version": 1 } },
+        { "as": "tutor", "path": "/v1/records/report_section/@section_done.0/hand_in", "body": { "inputs": {} } },
+        { "as": "coordinator", "path": "/v1/records/report_section/@section_done.0/approve", "body": { "inputs": {} } }
+      ]
+    }
+  ]
+}

@@ -294,7 +294,8 @@ when { resource.tenant == principal.tenant && resource.party == principal };
 // sections of their sites; managers read every section (oversight and the daily report: they have no rights on
 // reports, which a section's rule reads); a tutor reads and writes their own. Nobody validates, returns or reopens their own section (a
 // blueprint guard, four eyes), so staff validate even though an author may edit their section. Families see none
-// of it. Sections and score rows are opened by the module as the flow principal, from the report's participations.
+// of it yet: a section carries its child (`beneficiary`), but a parent may read one only once its author and review
+// fields (author, returned reason and time) can be masked per reader. Sections and score rows are opened by the module as the flow principal, from the report's participations.
 @id("coordinator-report-sections")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
 when { resource.tenant == principal.tenant && resource.site in principal.scope };
