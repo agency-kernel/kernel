@@ -80,6 +80,14 @@ test('the validator keeps directory queries to a person\'s columns and the page\
   assert.ok(errs((f) => (f.pages[DIRECTORY_PAGE_ID].layout.children[0].props.query = 'q.learners.list')).some((e) => e.code === 'ui.query.wrong_kind'));
 });
 
+test('the directory block lists a query that declares a person\'s id and name', () => {
+  const errs = (fields: string[]) => bundleFor(TENANT, (f) => (addDirectoryPage(f), (f.tenant.queries[DIRECTORY_QUERIES.staff].fields = fields))).errors.filter((e) => e.code === 'ui.query.missing_field');
+  assert.deepEqual(errs(['id', 'display_name']), []);
+  assert.deepEqual(errs(['id', 'kind', 'site']).map((e) => e.params.field), ['display_name']);
+  assert.deepEqual(errs(['display_name']).map((e) => e.params.field), ['id']);
+  assert.deepEqual(errs(['kind']).map((e) => [e.params.query, e.params.field]), [[DIRECTORY_QUERIES.staff, 'id'], [DIRECTORY_QUERIES.staff, 'display_name']]);
+});
+
 test('a source\'s columns are columns of its query', () => {
   const formOf = (f: any) => f.pages['page.sessions'].layout.children.find((n: any) => n.id === 'creator').children[0].tabs[0].children[0];
   const errs = (m: (f: any) => void) => bundleFor(TENANT, (f) => (addSessionCreate(f), m(f))).errors;

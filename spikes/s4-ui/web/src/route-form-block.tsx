@@ -186,6 +186,23 @@ function Input(props: InputProps) {
 const SEARCH_DEBOUNCE_MS = 250;
 
 /**
+ * The text typed in a directory search, the search it settles into after the debounce (`q`), and the page size read.
+ * A new search and its first page are set together, and only when the search changes: a "More" asked meanwhile for the
+ * same search is kept, and no larger read of the new search goes out first. `settled`: the text is the search read
+ * (while it is not, a "More" would page the previous search).
+ */
+export function useDirectorySearch() {
+  const [text, setText] = useState('');
+  const [{ q, limit }, setRead] = useState({ q: '', limit: DIRECTORY_PAGE });
+  useEffect(() => {
+    const t = setTimeout(() => setRead((r) => (r.q === text.trim() ? r : { q: text.trim(), limit: DIRECTORY_PAGE })), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [text]);
+  const setLimit = (f: (l: number) => number) => setRead((r) => ({ ...r, limit: f(r.limit) }));
+  return { text, setText, q, limit, setLimit, settled: text.trim() === q };
+}
+
+/**
  * A reference picked from the people directory: a search box and the people the server answers for it, a page at a
  * time ("More" while another page follows; Enter in the search box searches, it never submits the form). Shows only
  * what the answer holds: no count, no "and N others", and a
@@ -194,16 +211,8 @@ const SEARCH_DEBOUNCE_MS = 250;
  */
 function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, errors }: InputProps & { source: Source }) {
   const id = `${formId}-${i.name}`;
-  const [text, setText] = useState('');
-  const [q, setQ] = useState('');
-  const [limit, setLimit] = useState(DIRECTORY_PAGE);
+  const { text, setText, q, limit, setLimit, settled } = useDirectorySearch();
   const [chosen, setChosen] = useState<{ value: string; label: string } | null>(null);
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [text]);
-  // a new search starts at its first page; a "More" asked meanwhile for the same search is kept
-  useEffect(() => setLimit(DIRECTORY_PAGE), [q]);
   const { res, loading } = useBinding({}, ctx, { q, limit: String(limit) }, source.query);
   const options = res.error ? [] : res.rows.map((r) => ({ value: String(r[source.value] ?? ''), label: String(r[source.label] ?? ''), site: r.site ? String(r.site) : '' })).filter((o) => o.value && o.label);
   const keep = value && chosen?.value === value && !options.some((o) => o.value === value) ? chosen : null;
@@ -213,7 +222,7 @@ function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, err
       <label htmlFor={id} className="ff-label">
         {label}
       </label>
-      <input type="search" id={`${id}-q`} className="picker-search" aria-label={interpolate(ctx.s('picker.search', 'Search: {label}'), { label })} aria-controls={id} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
+      <input type="search" id={`${id}-q`} className="picker-search" aria-label={interpolate(ctx.s('picker.search', 'Search: {label}'), { label })} aria-controls={id} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.preventDefault()} />
       <select
         id={id}
         value={value}
@@ -234,7 +243,7 @@ function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, err
           </option>
         ))}
       </select>
-      {res.more && !res.error && !loading && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}
+      {res.more && !res.error && !loading && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}
       {res.error && (
         <span id={`${id}-refused`} className="meta" role="status" data-refused>
           {interpolate(ctx.s(`reason.${res.error.code}`, res.error.code), res.error.params)}
