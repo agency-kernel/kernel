@@ -1,0 +1,56 @@
+# Mutation checks of the people directory (packs/tutoring/blueprints/individual.yaml on the generic records edge; format
+# and rules: tests/mutations.d/README.md). The directory adds no wall of its own: each entry removes one of the
+# kernel walls it stands on and shows that the directory's probes (crates/server/tests/people.rs, a coordinator of
+# one site against a manager) catch it. Lesson rows: docs/lessons.d/people-directory.md.
+format: mutations/1
+mutations:
+  # The list's rows come from the caller's Cedar residual.
+  - id: people-list-residual
+    rule: pd-1
+    file: crates/kernel/src/browse.rs
+    search: "t, ctx.tenant, &q, f, &view, limits, &counts, &masks,"
+    replace: "t, ctx.tenant, &q, f, &Residual::Always, limits, &counts, &masks,"
+    run: cargo test -p server --all-features --test people coordinator_lists_their_site_manager_the_agency
+    fails_with: "a coordinator of one site lists only that site's people"
+    needs: [db]
+
+  # The total counts only what the caller may see: it never varies with hidden people.
+  - id: people-total-residual
+    rule: pd-2
+    file: crates/kernel/src/browse.rs
+    search: "t, ctx.tenant, &q, f, &view, &counts, &masks,"
+    replace: "t, ctx.tenant, &q, f, &Residual::Always, &counts, &masks,"
+    run: cargo test -p server --all-features --test people answers_never_vary_with_hidden_people
+    fails_with: "a coordinator's answer changed with people they cannot see"
+    needs: [db]
+
+  # Grouped counts (the directory's KPI cards) run under the same residual.
+  - id: people-grouped-residual
+    rule: pd-2
+    file: crates/kernel/src/browse.rs
+    search: "query::count_grouped(t, ctx.tenant, &q, f, &view, g, &counts, &masks)?"
+    replace: "query::count_grouped(t, ctx.tenant, &q, f, &Residual::Always, g, &counts, &masks)?"
+    run: cargo test -p server --all-features --test people answers_never_vary_with_hidden_people
+    fails_with: "a coordinator's answer changed with people they cannot see"
+    needs: [db]
+
+  # A person outside the caller's view reads like an unknown id (404), never as a record.
+  - id: people-hidden-reads-unknown
+    rule: pd-3
+    file: crates/kernel/src/records.rs
+    search: "                t, ctx.tenant, id.0, &r, &masks,\n"
+    replace: "                t, ctx.tenant, id.0, &Residual::Always, &masks,\n"
+    run: cargo test -p server --all-features --test people hidden_and_unknown_people_are_refused_alike
+    fails_with: "a hidden person reads unlike an unknown id"
+    needs: [db]
+
+  # A search reads only the list's search fields (first and last name): a term found only in a column the search
+  # does not read (here the site label) finds nobody, like a term that matches nothing.
+  - id: people-search-fields-only
+    rule: pd-7
+    file: crates/kernel/src/browse.rs
+    search: "            q.search = Some((l.search.clone(), s));"
+    replace: "            q.search = Some(([l.search.clone(), vec![\"site_label\".to_string()]].concat(), s));"
+    run: cargo test -p server --all-features --test people search_finds_nothing_through_hidden_data
+    fails_with: "a search matched a column the search does not read"
+    needs: [db]

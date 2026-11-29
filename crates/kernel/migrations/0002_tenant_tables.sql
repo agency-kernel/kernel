@@ -419,6 +419,26 @@ CREATE INDEX IF NOT EXISTS learners_tenant_name ON learners (tenant_id, last_nam
 CREATE INDEX IF NOT EXISTS learners_tenant_site ON learners (tenant_id, site_id);
 SELECT kernel_protect('learners');
 
+CREATE TABLE IF NOT EXISTS individuals (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  first_name text NOT NULL,
+  last_name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('tutor', 'learner', 'guardian', 'staff')),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  site_label text,
+  display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS individuals_tenant_name ON individuals (tenant_id, last_name, first_name);
+CREATE INDEX IF NOT EXISTS individuals_tenant_site ON individuals (tenant_id, site_id);
+CREATE INDEX IF NOT EXISTS individuals_tenant_kind ON individuals (tenant_id, kind, last_name);
+SELECT kernel_protect('individuals');
+
 CREATE TABLE IF NOT EXISTS cohorts (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
@@ -768,6 +788,14 @@ BEGIN
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS learners_tenant_name ON %I.learners (tenant_id, last_name, first_name)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS learners_tenant_site ON %I.learners (tenant_id, site_id)', s);
+  IF to_regclass(format('%I.individuals', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.individuals (LIKE public.individuals INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.individuals ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.individuals', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_name ON %I.individuals (tenant_id, last_name, first_name)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_site ON %I.individuals (tenant_id, site_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_kind ON %I.individuals (tenant_id, kind, last_name)', s);
   IF to_regclass(format('%I.cohorts', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.cohorts (LIKE public.cohorts INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.cohorts ADD PRIMARY KEY (tenant_id, id)', s);
@@ -830,7 +858,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN
