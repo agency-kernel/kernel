@@ -7,6 +7,7 @@
         { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
         { "key": "manager", "role": "manager", "unit": "net" },
         { "key": "coordinator", "role": "coordinator", "unit": "north", "scope": ["north"] },
+        { "key": "net_coordinator", "role": "coordinator", "unit": "net", "scope": ["net"] },
         { "key": "tutor", "role": "tutor", "unit": "north" },
         { "key": "child", "role": "learner", "unit": "north" },
         { "key": "child2", "role": "learner", "unit": "north" },

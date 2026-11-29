@@ -389,13 +389,13 @@ async fn publishing_a_module_set_refuses_every_broken_graph() {
     w.set(&w.a, &["needs_roster", "roster"])
         .await
         .expect("dependency on");
-    // Only the settings admins publish a set.
+    // Only the settings admins publish a set: a manager has no settings `edit` (the settings document's answer).
     let e =
         w.s.kernel
             .set_tenant_setting(&w.a.manager_ctx, KEY, json!(["roster"]))
             .await
             .expect_err("not an admin");
-    assert_eq!(e.reason().code, "access.not_admin");
+    assert_eq!(e.reason().code, "access.forbidden");
 }
 
 /// A session with the given start, created by the tenant's coordinator; its derived-status and alert timers are

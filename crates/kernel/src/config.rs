@@ -171,7 +171,8 @@ impl Kernel {
         }
     }
 
-    /// Sets a tenant overlay value of a declared key (admin roles only; the key must allow the tenant scope).
+    /// Sets a tenant overlay value of a declared key (Cedar settings `edit` and a tenant-wide admin, like the
+    /// settings document; the key must allow the tenant scope).
     pub async fn set_tenant_setting(
         &self,
         ctx: &RequestCtx,
@@ -212,7 +213,16 @@ impl Kernel {
         }
         let s = self.open(ctx, true).await?;
         let r = async {
-            self.require_admin(&s)?;
+            // The same access as the settings document's change: the Cedar `edit` decision, and a tenant value
+            // holds for every org unit, so only an admin whose one membership covers them all sets it (like
+            // publishing a policy); a site admin sets values for their units (`set_org_unit_setting`).
+            if !self.settings_allowed(&s, ctx, "edit")? {
+                return Err(KernelError::Forbidden);
+            }
+            self.require_tenant_wide(&s, ctx).await?;
+            // The version row first, then the value row: the settings document's lock order, so the two writers
+            // never wait on each other in opposite orders (a deadlock, answered `write.contended`).
+            self.settings_version(&s.tx, ctx.tenant, true).await?;
             // The same write as the settings document's (trail entry, dependents brought up to the value), and
             // the tenant's settings version moves, so a settings form opened before is stale.
             if self.put_tenant_value(&s, ctx, key, Some(value)).await? {

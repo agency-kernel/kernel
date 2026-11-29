@@ -576,3 +576,93 @@ async fn narrowing_a_guardian_over_a_child_named_elsewhere_needs_full_reach() {
         "a coordinator with full reach removes the child"
     );
 }
+
+/// A tenant value holds for every org unit: only a tenant-wide admin sets one (fix/settings-tenant-wide), like
+/// publishing policies. A site coordinator sets values for their units only.
+#[tokio::test]
+async fn only_a_tenant_wide_admin_sets_a_tenant_value() {
+    let Some(w) = world().await else { return };
+    let set = |c: RequestCtx| {
+        let k = &w.k;
+        async move {
+            k.set_tenant_setting(&c, "tenant.time_zone", serde_json::json!("Europe/Paris"))
+                .await
+                .map(|()| "set".to_string())
+                .unwrap_or_else(|e| e.reason().code)
+        }
+    };
+    assert_eq!(
+        set(w.site_coord).await,
+        "access.not_admin",
+        "a site coordinator setting a tenant value refused"
+    );
+    assert_eq!(set(w.net_coord).await, "set");
+}
+
+/// Tenant-wide means one admin membership whose scope covers every root: in a forest, one membership per root is
+/// not tenant-wide (no union), one membership over both roots is; and a membership with an empty scope manages
+/// nothing, even in a tenant with no org units yet (where "no unit outside" would hold vacuously).
+#[tokio::test]
+async fn tenant_wide_needs_one_membership_over_every_root() {
+    let Some(w) = world().await else { return };
+    let source = include_str!("../../../../packs/tutoring/access/policies.cedar");
+    let publish = |c: RequestCtx| {
+        let k = &w.k;
+        async move {
+            k.publish_policies(&c, source)
+                .await
+                .map(|v| format!("published v{v}"))
+                .unwrap_or_else(|e| e.reason().code)
+        }
+    };
+    // A tenant without org units: an admin membership with an empty scope is not tenant-wide.
+    let bare = kernel_api::TenantId(Uuid::new_v4());
+    add_tenant(&w.admin, bare.0, "shared", None, None).await;
+    let nobody = Uuid::new_v4();
+    w.admin
+        .execute(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', '[]')",
+            &[&bare.0, &Uuid::new_v4(), &nobody, &Uuid::new_v4()],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        publish(ctx(bare, nobody)).await,
+        "access.not_admin",
+        "an admin membership with an empty scope refused"
+    );
+    // A forest of two roots.
+    let forest = kernel_api::TenantId(Uuid::new_v4());
+    add_tenant(&w.admin, forest.0, "shared", None, None).await;
+    let (r1, r2) = (Uuid::new_v4(), Uuid::new_v4());
+    for r in [r1, r2] {
+        w.admin
+            .execute(
+                "INSERT INTO org_closure (tenant_id, ancestor, descendant) VALUES ($1, $2, $2)",
+                &[&forest.0, &r],
+            )
+            .await
+            .unwrap();
+    }
+    let (two, one) = (Uuid::new_v4(), Uuid::new_v4());
+    for (actor, unit, scope) in [
+        (two, r1, vec![r1]),
+        (two, r2, vec![r2]),
+        (one, r1, vec![r1, r2]),
+    ] {
+        let scope = serde_json::json!(scope.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+        w.admin
+            .execute(
+                "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, 'coordinator', $5)",
+                &[&forest.0, &Uuid::new_v4(), &actor, &unit, &scope],
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        publish(ctx(forest, two)).await,
+        "access.not_admin",
+        "one admin membership per root refused"
+    );
+    assert_eq!(publish(ctx(forest, one)).await, "published v1");
+}

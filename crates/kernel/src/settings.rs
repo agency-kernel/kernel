@@ -98,7 +98,7 @@ impl Kernel {
     }
 
     /// The Cedar decision on the tenant's `Settings` for this session's principal.
-    fn settings_allowed(
+    pub(crate) fn settings_allowed(
         &self,
         s: &Session,
         ctx: &RequestCtx,
@@ -181,7 +181,7 @@ impl Kernel {
 
     /// The tenant's settings version, `(row id, version)`; no row yet is version 0. `lock`: the row is locked
     /// for this transaction (created first if missing, so two first writers serialize on it too).
-    async fn settings_version(
+    pub(crate) async fn settings_version(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
@@ -322,7 +322,15 @@ impl Kernel {
             .config
             .as_ref()
             .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
-        let can_edit = self.settings_allowed(s, ctx, "edit")?;
+        // What a change would be allowed: the Cedar `edit` decision and a tenant-wide admin (a site's coordinator
+        // holds `edit` but every change of theirs is refused, so their form must not offer Save). A refusal is
+        // `false`; a database error stays an error.
+        let can_edit = self.settings_allowed(s, ctx, "edit")?
+            && match self.require_tenant_wide(s, ctx).await {
+                Ok(()) => true,
+                Err(KernelError::Refused(_)) => false,
+                Err(e) => return Err(e),
+            };
         let mut items = vec![];
         for d in keys {
             let base = self.base_setting(&d.key)?;
@@ -403,6 +411,9 @@ impl Kernel {
         if !self.settings_allowed(s, ctx, "edit")? {
             return Err(KernelError::Forbidden);
         }
+        // Every key of the document is tenant-scoped: it holds for every org unit, so only an admin whose one
+        // membership manages them all changes it (a site's coordinator would otherwise set it for every site).
+        self.require_tenant_wide(s, ctx).await?;
         if change.values.is_empty() {
             return Err(KernelError::Invalid(Reason::new(
                 "record.nothing_to_change",

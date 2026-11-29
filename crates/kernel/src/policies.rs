@@ -76,7 +76,8 @@ impl Kernel {
             self.require_tenant_wide(&s, ctx).await?;
             // A person named by id in a policy gets access no membership, reach check or invitation sees. Judged on
             // the parsed policies: comments and strings cannot hide a literal there.
-            if names_a_person(source)? {
+            let refs = entity_refs(source)?;
+            if names_a_person(&refs) {
                 return Err(KernelError::Refused(
                     refused("access.policy_invalid")
                         .with("detail", "a policy names a person by id"),
@@ -85,15 +86,21 @@ impl Kernel {
             let eng = self.access.with_policies(source).map_err(|e| {
                 KernelError::Refused(refused("access.policy_invalid").with("detail", e.to_string()))
             })?;
+            // One probe per role the parsed policies name (comments and strings name none).
             let mut probes = vec![PrincipalInfo::default()];
-            for part in source.split("Role::\"").skip(1) {
-                if let Some(role) = part.split('"').next() {
-                    probes.push(PrincipalInfo {
-                        roles: vec![role.to_string()],
-                        scope: vec![Uuid::new_v4()],
-                        children: vec![Uuid::new_v4()],
-                    });
-                }
+            let mut roles: Vec<&str> = refs
+                .iter()
+                .filter(|(t, _)| of_type(t, "Role"))
+                .map(|(_, id)| id.as_str())
+                .collect();
+            roles.sort_unstable();
+            roles.dedup();
+            for role in roles {
+                probes.push(PrincipalInfo {
+                    roles: vec![role.to_string()],
+                    scope: vec![Uuid::new_v4()],
+                    children: vec![Uuid::new_v4()],
+                });
             }
             eng.check_publishable(
                 &self.catalog,
@@ -135,38 +142,107 @@ impl Kernel {
     }
 }
 
-/// Whether a policy source names a person by id: any entity reference of the person type (`User`, namespaced or
-/// not) anywhere in a parsed policy or template (scope, conditions, sets, records). A source that does not parse is
+/// Every entity reference (`{"type": .., "id": ..}`, bare or under `__entity`) in a parsed policy set's policies
+/// and templates (scope, conditions, sets, records), as (type, id). A source that does not parse is
 /// `access.policy_invalid`.
-fn names_a_person(source: &str) -> Result<bool, KernelError> {
+fn entity_refs(source: &str) -> Result<Vec<(String, String)>, KernelError> {
     use std::str::FromStr;
     let invalid = |e: &dyn std::fmt::Display| {
         KernelError::Refused(refused("access.policy_invalid").with("detail", e.to_string()))
     };
     let set = cedar_policy::PolicySet::from_str(source).map_err(|e| invalid(&e))?;
-    let mut found = false;
+    let mut refs = vec![];
     for p in set.policies() {
-        found |= person_ref(&p.to_json().map_err(|e| invalid(&e))?);
+        collect_refs(&p.to_json().map_err(|e| invalid(&e))?, &mut refs);
     }
     for t in set.templates() {
-        found |= person_ref(&t.to_json().map_err(|e| invalid(&e))?);
+        collect_refs(&t.to_json().map_err(|e| invalid(&e))?, &mut refs);
     }
-    Ok(found)
+    Ok(refs)
 }
 
-/// An entity reference (`{"type": .., "id": ..}`, bare or under `__entity`) of the person type, anywhere in `v`.
-fn person_ref(v: &serde_json::Value) -> bool {
+fn collect_refs(v: &serde_json::Value, out: &mut Vec<(String, String)>) {
     use serde_json::Value as J;
-    let person = crate::reach::PERSON_TYPE;
     match v {
         J::Object(m) => {
-            let named = m.contains_key("id")
-                && m.get("type")
-                    .and_then(J::as_str)
-                    .is_some_and(|t| t == person || t.ends_with(&format!("::{person}")));
-            named || m.values().any(person_ref)
+            if let (Some(J::String(t)), Some(J::String(id))) = (m.get("type"), m.get("id")) {
+                out.push((t.clone(), id.clone()));
+            }
+            m.values().for_each(|v| collect_refs(v, out));
         }
-        J::Array(a) => a.iter().any(person_ref),
-        _ => false,
+        J::Array(a) => a.iter().for_each(|v| collect_refs(v, out)),
+        _ => {}
+    }
+}
+
+/// Whether an entity type is `name`, namespaced or not.
+fn of_type(t: &str, name: &str) -> bool {
+    t == name || t.strip_suffix(name).is_some_and(|ns| ns.ends_with("::"))
+}
+
+/// Whether any reference is of the person type (`User`, namespaced or not): a policy naming a person by id.
+fn names_a_person(refs: &[(String, String)]) -> bool {
+    refs.iter()
+        .any(|(t, _)| of_type(t, crate::reach::PERSON_TYPE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(src: &str) -> bool {
+        names_a_person(&entity_refs(src).unwrap())
+    }
+
+    #[test]
+    fn a_person_is_found_bare_or_namespaced_and_nothing_else_counts() {
+        assert!(names(
+            r#"permit (principal == User::"u1", action, resource);"#
+        ));
+        assert!(
+            names(r#"permit (principal == Agency::User::"u1", action, resource);"#),
+            "a namespaced person type is a person"
+        );
+        assert!(
+            names(
+                r#"permit (principal, action, resource) when { [A::B::User::"u1"].contains(principal) };"#
+            ),
+            "a deeper namespace inside a set is a person"
+        );
+        for (src, why) in [
+            (
+                r#"permit (principal in Role::"tutor", action, resource);"#,
+                "a role",
+            ),
+            (
+                r#"permit (principal == SuperUser::"u1", action, resource);"#,
+                "a type ending in User",
+            ),
+            (
+                r#"permit (principal == Agency::UserGroup::"g", action, resource);"#,
+                "a namespaced type starting with User",
+            ),
+            (
+                r#"permit (principal, action, resource) when { principal.name == "User::\"u1\"" };"#,
+                "a string",
+            ),
+        ] {
+            assert!(!names(src), "{why} is not a person");
+        }
+    }
+
+    #[test]
+    fn roles_come_from_the_parsed_policies_only() {
+        let refs = entity_refs(
+            "// Role::\"in_a_comment\"\npermit (principal in Role::\"tutor\", action, resource) when { context.note == \"Role::\\\"in_a_string\\\"\" };\npermit (principal in Agency::Role::\"parent\", action, resource);",
+        )
+        .unwrap();
+        let mut roles: Vec<&str> = refs
+            .iter()
+            .filter(|(t, _)| of_type(t, "Role"))
+            .map(|(_, id)| id.as_str())
+            .collect();
+        roles.sort_unstable();
+        assert_eq!(roles, ["parent", "tutor"]);
     }
 }

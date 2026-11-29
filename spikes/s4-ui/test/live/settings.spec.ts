@@ -1,6 +1,7 @@
-// Agency settings (page.settings, settings@1) against the real kernel API (`/v1/settings`, contract v12): a
-// coordinator (the tutoring pack's `admin.roles`) changes a setting with live validation and puts it back; a tutor
-// reads them without editing; a save on a stale read is refused, read again with the other admin's value shown beside
+// Agency settings (page.settings, settings@1) against the real kernel API (`/v1/settings`): a network-wide
+// coordinator (the tutoring pack's `admin.roles`, managing every unit: tenant values are set by tenant-wide admins only)
+// changes a setting with live validation and puts it back; a site's coordinator reads them without editing; a tutor
+// gets no settings at all; a save on a stale read is refused, read again with the other admin's value shown beside
 // this one's, and saved on the new version. Data: the
 // `agency-reports` tenant of crates/server/tests/seed/reports.json. Keys are addressed by `data-key`, not by label.
 import { readFileSync } from 'node:fs';
@@ -28,8 +29,8 @@ const field = (page: Page, key: string) => item(page, key).locator('input, selec
 const save = (page: Page) => page.locator('form[data-node=settings]').getByRole('button', { name: 'Save' });
 const notice = (page: Page) => page.locator('form[data-node=settings] [data-notice]');
 
-test('a coordinator changes a setting: refused out of range while typing, saved, then back to the default', async ({ page }) => {
-  const errors = await open(page, 'coordinator', 'coordinator');
+test('a network-wide coordinator changes a setting: refused out of range while typing, saved, then back to the default', async ({ page }) => {
+  const errors = await open(page, 'net_coordinator', 'coordinator');
   await expect(item(page, 'tenant.time_zone')).toBeVisible();
   await field(page, KEY).fill('500');
   await expect(item(page, KEY).getByRole('alert')).toContainText('between 0 and 120');
@@ -51,18 +52,28 @@ test('a coordinator changes a setting: refused out of range while typing, saved,
   expect(errors).toEqual([]);
 });
 
-test('a tutor reads the settings and changes nothing', async ({ page }) => {
-  const errors = await open(page, 'tutor', 'tutor');
+test("a site's coordinator reads the settings and changes nothing", async ({ page }) => {
+  const errors = await open(page, 'coordinator', 'coordinator');
   await expect(field(page, KEY)).toBeDisabled();
   await expect(page.locator('form[data-node=settings] [data-reset]')).toHaveCount(0);
   await expect(save(page)).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
+test('a tutor gets no settings', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`/?tenant=${UI}&roles=tutor&client=web-1&locale=en&token=${seeded().tokens.tutor}#/page.settings`);
+  await page.locator('.app[data-state="ready"]').waitFor();
+  await expect(page.locator('form[data-node=settings] [role=alert]')).toBeVisible();
+  await expect(page.locator('form[data-node=settings] [data-key]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('a save on a stale read is refused, read again with the change kept, and saved on the new version', async ({ browser }) => {
   const a = await browser.newPage();
   const b = await browser.newPage();
-  await open(a, 'coordinator', 'coordinator');
+  await open(a, 'net_coordinator', 'coordinator');
   await open(b, 'admin', 'coordinator');
   // b's previews wait until its save has met the stale version, so the save is what finds it
   let previews!: () => void;
