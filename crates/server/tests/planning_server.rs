@@ -1878,7 +1878,9 @@ fn refusal_code(r: &Result<J, kernel_api::PortError>) -> String {
 /// Step 8 review: a child keeps its joint session's slot (a write of its times that keeps `parent_id` is refused
 /// with `occurrence.not_in_group_slot`, a child created at another slot too), and leaving the group is a change of
 /// what it occupies: a child that drops `parent_id` without moving is checked for conflicts like any write (it would
-/// keep the room its siblings and the session hold).
+/// keep the room its siblings and the session hold). The series edit of a joint session, which moves the session and
+/// its children together under this rule, is covered by
+/// `a_series_edit_moves_a_joint_session_and_its_children_by_the_move_command` (ps-4).
 #[tokio::test]
 async fn a_child_keeps_its_group_slot_and_leaving_the_group_is_checked() {
     let Some(w) = world().await else { return };
@@ -2001,5 +2003,76 @@ async fn related_too_many_counts_only_what_the_caller_sees() {
         (StatusCode::CONFLICT, &json!("command.related_too_many")),
         "{j}"
     );
+    w.done().await;
+}
+
+/// Review of kernel#53 (SHOULD-1): a cascade reads only the linked records it acts on (the command's `from` states),
+/// so records it leaves alone never count against the related-read limit. At limit 2: a joint session with two
+/// planned children and a cancelled one at site B is cancelled by the site-A coordinator (the cancelled child, hidden
+/// from them, is not read); one with two planned and five cancelled children is cancelled by anyone who may.
+#[tokio::test]
+async fn records_a_cascade_leaves_alone_never_fill_its_limit() {
+    let Some(w) = world_on(pack_with_config("command.related_max: 2")).await else {
+        return;
+    };
+    let cancel = |id: &J| format!("/v1/commands/occurrences/{}/cancel", id.as_str().unwrap());
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    let drop_kids = |kids: Vec<J>| {
+        let w = &w;
+        let why = why.clone();
+        async move {
+            for k in kids {
+                let (st, j) = w
+                    .req(
+                        "POST",
+                        &cancel(&k["id"]),
+                        &w.admin.clone(),
+                        Some(why.clone()),
+                    )
+                    .await;
+                assert!(st.is_success(), "{j}");
+            }
+        }
+    };
+    // Two planned children at site A, a third (site B) cancelled.
+    let (p1, kids) = w
+        .joint_with(
+            &[w.site_a, w.site_a, w.site_b],
+            ("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z"),
+        )
+        .await;
+    drop_kids(vec![kids[2].clone()]).await;
+    let (st, j) = w
+        .req(
+            "POST",
+            &cancel(&p1["id"]),
+            &w.coord_a.clone(),
+            Some(why.clone()),
+        )
+        .await;
+    assert!(
+        st.is_success(),
+        "a hidden cancelled child the cascade leaves alone filled its limit: {st} {j}"
+    );
+    // Two planned children and five cancelled ones.
+    let sites = [w.site_a; 7];
+    let (p2, kids) = w
+        .joint_with(&sites, ("2026-12-10T16:00:00Z", "2026-12-10T17:00:00Z"))
+        .await;
+    drop_kids(kids[2..].to_vec()).await;
+    let (st, j) = w
+        .req("POST", &cancel(&p2["id"]), &w.admin.clone(), Some(why))
+        .await;
+    assert!(
+        st.is_success(),
+        "cancelled children the cascade leaves alone filled its limit: {st} {j}"
+    );
+    for k in &kids[..2] {
+        assert_eq!(
+            w.get(&k["id"]).await["status"],
+            json!("cancelled"),
+            "the planned children follow"
+        );
+    }
     w.done().await;
 }

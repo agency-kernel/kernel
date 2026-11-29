@@ -22,7 +22,6 @@ use crate::access::Residual;
 use crate::automations::WriteEvent;
 use crate::catalog::{Relation, Table};
 use crate::error::refused;
-use crate::records::text_of;
 use crate::{Kernel, KernelError, Session, db, query};
 
 /// The write a cascade follows: the command that ran (with its typed inputs), the fields it set, the row before
@@ -100,13 +99,11 @@ impl Kernel {
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 for r in self
-                    .linked(s, ctx, target, rel, w.rec)
+                    .linked(s, ctx, target, rel, w.rec, &cmd.from)
                     .await
                     .map_err(|e| hidden(c, e))?
                 {
-                    if !state_in(target, &r, &cmd.from)? {
-                        continue;
-                    }
+                    // `linked` read only the records in the command's `from` states.
                     let id = record_id(target, &r)?;
                     Box::pin(self.s_command(
                         s,
@@ -135,13 +132,11 @@ impl Kernel {
                 continue;
             }
             for r in self
-                .linked(s, ctx, target, rel, w.rec)
+                .linked(s, ctx, target, rel, w.rec, &c.in_states)
                 .await
                 .map_err(|e| hidden(c, e))?
             {
-                if !c.in_states.is_empty() && !state_in(target, &r, &c.in_states)? {
-                    continue;
-                }
+                // `linked` read only the records in the `in` states (all when none are declared).
                 // Only what differs: a record a command cascade already brought to these values is not written again.
                 let mut fields: Record = set
                     .iter()
@@ -216,8 +211,10 @@ impl Kernel {
         Ok(())
     }
 
-    /// The records of a many relation of `rec`, read as the kernel (a cascade never skips a record because the
-    /// writer cannot see it: it refuses instead), at most the related-read limit: more refuse the write with
+    /// The records of a many relation of `rec` the cascade acts on, read as the kernel (a cascade never skips a
+    /// record because the writer cannot see it: it refuses instead): only those in `states` (the command's `from`
+    /// states, a field cascade's `in` states; all when empty), one read per state, so records the cascade leaves
+    /// alone never count against the related-read limit. More than the limit refuse the write with
     /// `command.related_too_many` when the caller sees more than the limit, and as a hidden record otherwise.
     async fn linked(
         &self,
@@ -226,41 +223,54 @@ impl Kernel {
         target: &Table,
         rel: &Relation,
         rec: &Record,
+        states: &[String],
     ) -> Result<Vec<Record>, KernelError> {
         let Some(key) = rec.get(rel.on).filter(|k| **k != Value::Null) else {
             return Ok(vec![]);
         };
         let max = self.limits.related;
-        let q = ListQuery::default()
-            .filter(rel.to, Op::Eq, key.clone())
-            .order(target.id_column, Dir::Asc)
-            .limit(max + 1);
-        let rows =
-            s.tx.query(&query::select_list(
-                target,
-                ctx.tenant,
-                &q,
-                &Residual::Always,
-                self.limits.list,
-            )?)
-            .await?;
+        let base = || {
+            ListQuery::default()
+                .filter(rel.to, Op::Eq, key.clone())
+                .order(target.id_column, Dir::Asc)
+                .limit(max + 1)
+        };
+        // One query per target state (the lifecycle field is the same in every variant of a blueprint).
+        let queries: Vec<ListQuery> = match (states.is_empty(), target.lifecycle.as_ref()) {
+            (true, _) => vec![base()],
+            (false, None) => return Ok(vec![]),
+            (false, Some(lc)) => states
+                .iter()
+                .map(|st| base().filter(&lc.field, Op::Eq, Value::Text(st.clone())))
+                .collect(),
+        };
+        let read = |access: Residual| {
+            let queries = &queries;
+            async move {
+                let mut rows = vec![];
+                for q in queries {
+                    rows.extend(
+                        s.tx.query(&query::select_list(
+                            target,
+                            ctx.tenant,
+                            q,
+                            &access,
+                            self.limits.list,
+                        )?)
+                        .await?,
+                    );
+                }
+                Ok::<_, KernelError>(rows)
+            }
+        };
+        let rows = read(Residual::Always).await?;
         if rows.len() > max as usize {
             // Past the limit: counted on what the caller sees, so the answer never tells how many records they may
             // not see. Fewer visible than the limit means a hidden one is linked: refused as any hidden one is.
             let view = self.residual(s, ctx, target, "view")?;
             let visible = match &view {
                 Residual::Never => 0,
-                _ => {
-                    s.tx.query(&query::select_list(
-                        target,
-                        ctx.tenant,
-                        &q,
-                        &view,
-                        self.limits.list,
-                    )?)
-                    .await?
-                    .len()
-                }
+                _ => read(view.clone()).await?.len(),
             };
             if visible <= max as usize {
                 return Err(KernelError::Forbidden);
@@ -273,13 +283,6 @@ impl Kernel {
         }
         rows.iter().map(|r| db::decode(target, r)).collect()
     }
-}
-
-fn state_in(t: &Table, r: &Record, states: &[String]) -> Result<bool, KernelError> {
-    let Some((lc, _)) = t.lifecycle_of(r)? else {
-        return Ok(false);
-    };
-    Ok(text_of(r, &lc.field).is_some_and(|s| states.contains(&s)))
 }
 
 fn record_id(t: &Table, r: &Record) -> Result<RecordId, KernelError> {
