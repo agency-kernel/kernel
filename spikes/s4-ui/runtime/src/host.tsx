@@ -94,12 +94,12 @@ export function bindingResult(props: Record<string, any>, ctx: RenderCtx): Query
 
 /** Block data for any API: synchronous for the mock, fetched (and re-fetched on `extra` or after a command) for
  * the records API. `extra` carries the block's own list controls (search, filters, sort, page). */
-export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { res: QueryResult & { total?: number }; loading: boolean } {
+export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { res: QueryResult & { total?: number; more?: boolean }; loading: boolean } {
   const q = query ?? props.query;
   const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query);
   const args = { ...evalArgs(query ? undefined : props.args, ctx.scope), ...(extra ?? {}) };
   const key = JSON.stringify([q, args, ctx.tick]);
-  const [st, setSt] = useState<{ key: string; res: QueryResult & { total?: number } } | null>(null);
+  const [st, setSt] = useState<{ key: string; res: QueryResult & { total?: number; more?: boolean } } | null>(null);
   useEffect(() => {
     if (!live) return;
     let on = true;

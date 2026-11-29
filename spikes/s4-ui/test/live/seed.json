@@ -316,6 +316,22 @@
       "rrule": "FREQ=WEEKLY;COUNT=1",
       "duration_minutes": 60
      }
+    },
+    {
+     "key": "s_late",
+     "as": "planner",
+     "path": "/v1/series",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "period_id": "@p_dst",
+      "title": "Late",
+      "starts_at": "2027-03-18T22:30:00Z",
+      "time_zone": "Europe/Paris",
+      "rrule": "FREQ=WEEKLY;COUNT=1",
+      "duration_minutes": 90
+     }
     }
    ]
   },

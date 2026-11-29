@@ -283,6 +283,14 @@ export const RouteFormProps = z
     conflict_link: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
   })
   .strict();
+/** The staff directory: the people a tenant query of kind `directory` answers, searched by name, read-only. Cedar
+ * decides the query like any other, so the block (and a page showing only it) reaches only whom may read it. */
+export const DirectoryProps = z
+  .object({
+    query: QueryRef,
+    title: Label.optional(),
+  })
+  .strict();
 export const NoticeProps = z.object({ label: Label, tone: z.enum(['info', 'warning']).optional(), reason: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).optional() }).strict();
 export const MapProps = z.object({ ...Binding, point: z.string(), label: z.string() }).strict();
 
@@ -301,6 +309,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'history@1': HistoryProps,
   'settings@1': SettingsProps,
   'route-form@1': RouteFormProps,
+  'directory@1': DirectoryProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */
@@ -522,7 +531,7 @@ export const Tenant = z
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,
-      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings']).optional(), args: Args.optional() }).strict(),
+      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings', 'directory']).optional(), args: Args.optional() }).strict(),
     ),
     /** Where data comes from: the spike's mock API or the kernel's generic records API. */
     api: z.enum(['mock', 'records']).optional(),

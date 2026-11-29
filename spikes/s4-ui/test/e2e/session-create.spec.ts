@@ -1,11 +1,12 @@
 // The session create dialog (route-form@1 posting to `POST /v1/occurrences` and `POST /v1/series`) and the series edit
 // preview, on documents compiled here with the dialog added (test/session-create.ts) and served with page.route: the
-// dialog is not on the sessions page yet, and no route previews yet. The routes manifest's `preview: true` is set on
-// the compiled calls where a test says so, as the server lane will declare it. The records API is mocked; the dry run
+// dialog is not on the sessions page yet. Each compiled call previews only where a test says so (`previewOn`),
+// whatever the shipped routes manifest marks, so a test of a route that does not preview stays one. The records API is mocked; the dry run
 // answers what the server must answer (docs: the E1a server asks): the create's body, plus `conflicts` and `hidden`.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { addSessionCreate } from '../session-create';
+import { fixtureAnswer, PEOPLE_ENTITY, queryOfUrl } from '../people-fixture';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
 import { DEV, WEB } from './util';
@@ -16,7 +17,8 @@ const TENANT = 'oakridge-tutoring';
 /** The sessions page as the compiler serves it with the dialog added, the named calls previewing. */
 function compiled(previewOn: string[], standIns = true) {
   const calls = structuredClone(core.calls);
-  for (const id of previewOn) calls[id].preview = true;
+  // each call previews only where the test says so, whatever the shipped manifest marks
+  for (const id of Object.keys(calls)) calls[id].preview = previewOn.includes(id);
   const files: any = addSessionCreate(structuredClone(loadTenant(TENANT)), { standIns });
   const { bundle } = buildBundle({ ...core, calls }, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -71,6 +73,8 @@ async function setUp(page: Page, opts: { previewOn?: string[]; standIns?: boolea
       const r = ROWS.find((x) => x.id === id);
       return r ? json(route, 200, r) : json(route, 404, { code: 'record.not_found' });
     }
+    // the people list's route answers from the directory fixture
+    if (kind === 'records' && entity === PEOPLE_ENTITY) return json(route, 200, fixtureAnswer(queryOfUrl(entity, u.searchParams)));
     if (kind === 'records') return json(route, 200, { items: LISTS[entity] ?? [], total: (LISTS[entity] ?? []).length, can: {} });
     return json(route, 200, { items: [], total: 0, can: {} });
   });
@@ -80,14 +84,17 @@ async function setUp(page: Page, opts: { previewOn?: string[]; standIns?: boolea
 const open = (page: Page, args = 'new=1', base = WEB) => page.goto(`${base}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en&token=t#/page.sessions?${args}`);
 const form = (page: Page, name: string) => page.getByRole('form', { name });
 const pick = (f: ReturnType<typeof form>, name: string, value: string) => f.locator(`[data-input="${name}"] select`).selectOption(value);
+// people from the directory fixture (fixtures/directory/people.json), served on the people list's route
+const TUTOR = '00000000-0000-4000-8000-00000000a001';
+const LEARNER = '00000000-0000-4000-8000-00000000b002';
 const type = (f: ReturnType<typeof form>, name: string, value: string) => f.locator(`[data-input="${name}"] input`).fill(value);
 
 async function fillSeries(page: Page, title = 'Algebra') {
   await page.getByRole('tab', { name: 'New series' }).click();
   const f = form(page, 'New series');
   await pick(f, 'site_id', 's1');
-  await pick(f, 'provider_id', 'p1');
-  await pick(f, 'beneficiary_id', 'p2');
+  await pick(f, 'provider_id', TUTOR);
+  await pick(f, 'beneficiary_id', LEARNER);
   await pick(f, 'period_id', 't1');
   await pick(f, 'classroom_id', 'c1');
   await type(f, 'starts_at', '2027-01-04T16:00');
@@ -106,10 +113,12 @@ test('"New session" on the list opens the dialog; pickers fill from their querie
   const f = form(page, 'New session');
   await expect(f.locator('[data-input="site_id"] option')).toHaveText(['Choose…', 'North site']);
   await expect(f.locator('[data-input="classroom_id"] option')).toHaveText(['Choose…', 'Room 1']);
-  // the tutor and learner pickers wait for the people directory
-  await expect(f.locator('[data-input="provider_id"] select')).toBeDisabled();
-  await expect(f.locator('[data-input="beneficiary_id"] select')).toBeDisabled();
+  // the tutor and learner pickers read the people directory, one kind each; the period waits for its query
+  await expect(f.locator('[data-input="provider_id"] option')).toHaveText(['Choose…', 'Ada Example · North site', 'Bram Sample · North site', 'Cleo Placeholder · South site']);
+  await expect(f.locator('[data-input="beneficiary_id"] option')).toHaveText(['Choose…', 'Finn Learner · North site', 'Gia Learner · South site', 'Hal Learner · North site']);
   await expect(f).not.toHaveAttribute('data-preview', /.*/);
+  await page.getByRole('tab', { name: 'New series' }).click();
+  await expect(form(page, 'New series').locator('[data-input="period_id"] select')).toBeDisabled();
 });
 
 test('series preview: how many sessions and until when, the visible clash linked, the others only counted', async ({ page }) => {
@@ -128,10 +137,13 @@ test('series preview: how many sessions and until when, the visible clash linked
   const posts = api.posts('/v1/series');
   expect(posts.length).toBeGreaterThan(0);
   expect(posts.every((s) => s.dry)).toBe(true);
-  expect(posts.at(-1)!.body).toEqual({ site_id: 's1', provider_id: 'p1', beneficiary_id: 'p2', period_id: 't1', classroom_id: 'c1', title: 'Algebra', starts_at: '2027-01-04T16:00:00.000Z', duration_minutes: 60, rrule: 'FREQ=WEEKLY' });
-  // saving is the one real create
+  expect(posts.at(-1)!.body).toEqual({ site_id: 's1', provider_id: TUTOR, beneficiary_id: LEARNER, period_id: 't1', classroom_id: 'c1', title: 'Algebra', starts_at: '2027-01-04T16:00:00.000Z', duration_minutes: 60, rrule: 'FREQ=WEEKLY' });
+  await expect(f).toHaveAttribute('data-preview', 'ok');
+  // saving is the one real create; its answer stands in for the preview, which goes back to idle
   await f.getByRole('button', { name: 'Save' }).click();
   await expect(f.locator('[data-notice="saved"]')).toHaveText('Series created: 3 sessions.');
+  await expect(f).toHaveAttribute('data-preview', 'idle');
+  await expect(f.locator('[data-summary]')).toHaveCount(0);
   expect(api.posts('/v1/series').filter((s) => !s.dry)).toHaveLength(1);
 });
 
@@ -179,8 +191,8 @@ test('one session: a clash refused on save is listed, the hidden ones counted; a
   await open(page);
   const f = form(page, 'New session');
   await pick(f, 'site_id', 's1');
-  await pick(f, 'provider_id', 'p1');
-  await pick(f, 'beneficiary_id', 'p2');
+  await pick(f, 'provider_id', TUTOR);
+  await pick(f, 'beneficiary_id', LEARNER);
   await type(f, 'title', 'Algebra');
   await type(f, 'starts_at', '2027-01-11T16:00');
   await type(f, 'ends_at', '2027-01-11T17:00');
