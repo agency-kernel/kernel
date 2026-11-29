@@ -618,7 +618,15 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 26] = [
+    const UNPROBED: [(&str, &str); 28] = [
+        (
+            "/v1/commands/invitations/{id}/invite",
+            "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
+        ),
+        (
+            "/v1/commands/invitations/{id}/withdraw",
+            "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
+        ),
         (
             "/v1/commands/engagements/{id}/change_referent",
             "planning records are not in this world: covered by planning.rs planning_records_follow_the_role_families",

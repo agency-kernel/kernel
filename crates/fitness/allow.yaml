@@ -48,6 +48,8 @@ allow:
   # H1: core contracts the kernel itself reads (ADR 004: principals from memberships, acting-for from delegations).
   - { rule: H1, file: crates/kernel/src/principal.rs, what: memberships, max: 3, reason: "core contract: the kernel reads memberships to know a principal (ADR 004); the constant and two load errors naming it" }
   - { rule: H1, file: crates/kernel/src/reach.rs, what: memberships, reason: "core contract: a guardian's children are known by their memberships (ADR 004), in the CHILDREN_OUTSIDE query; the table check uses the kernel constant" }
+  - { rule: H1, file: crates/kernel/src/identity.rs, what: memberships, max: 2, reason: "core contract: the invitee's memberships against the invitation's unit and the inviter's scope (ADR 004, 006), in the two INVITEE queries" }
+  - { rule: H1, file: crates/kernel/src/identity.rs, what: invitations, max: 4, reason: "core contract: sign-in redeems an invitation (ADR 006); the constant, two load errors and one integrity error naming it (the redeeming command is the pack's one module-only command, never named here)" }
   - { rule: H1, file: crates/kernel/src/principal.rs, what: delegations, max: 2, reason: "core contract: acting for someone needs a live delegation row (ADR 004, S11); the constant and its load error" }
   - { rule: H1, file: crates/kernel/src/automations/mod.rs, what: done, reason: "the kernel's job state `done` (closed list in migrations/0004_automations.sql, defined once in Settled::as_str), the same word as an occurrence state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }
@@ -106,4 +108,5 @@ allow:
 # GT1: tables without tenant_id. Each is platform data, never a tenant's.
 platform_tables:
   - { table: tenants, reason: "control plane: where each tenant lives (placement); read-only to the app role (ADR 003)" }
+  - { table: accounts, reason: "one global sign-in per identity-provider subject (ADR 006, 018); where it is a member lives in each tenant's account_links, under RLS. The app role reads and inserts, never updates or deletes" }
   - { table: kernel_migrations, reason: "migration record of the migrate role (ADR 027): written by the owner, read-only to the app role for /readyz" }

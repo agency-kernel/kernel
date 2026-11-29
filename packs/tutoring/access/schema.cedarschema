@@ -20,6 +20,10 @@ entity Delegation {
   org_unit: OrgUnit,
   tenant: Tenant,
 };
+entity Invitation {
+  org_unit: OrgUnit,
+  tenant: Tenant,
+};
 entity Period {
   org_unit: OrgUnit,
   status: String,
@@ -121,6 +125,6 @@ entity Settings {
 };
 action "view", "edit", "create" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Period, Series, Occurrence, Participation, Report, Learner, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
+  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
   context: { now: Long },
 };

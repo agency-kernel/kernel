@@ -23,6 +23,7 @@ pub mod filter;
 pub mod guardrails;
 mod history;
 mod host;
+mod identity;
 mod integrity;
 mod lease;
 mod lifecycle;

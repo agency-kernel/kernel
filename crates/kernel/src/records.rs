@@ -322,6 +322,8 @@ impl Kernel {
         self.check_refs(s, ctx, t, &fields).await?;
         // A membership a user creates is within their reach: role rank and scope (kernel `reach`).
         self.check_membership_write(s, ctx, t, &fields).await?;
+        // A sign-in invitation only for a person in the caller's reach (core contract, kernel `identity`).
+        self.check_new_invitation(s, ctx, t, &fields).await?;
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
         self.trail(&s.tx, ctx, t, id, "create", None, state.clone(), None)

@@ -10,6 +10,9 @@
 //! Used for every membership a user writes: create, update and commands, each for the row before and after the change
 //! (`Kernel::s_create`, `Kernel::s_update`, `Kernel::s_command`). A coordinator of a site cannot make or become a
 //! director, of that site or of any other.
+//!
+//! Sign-in invitations hold every membership of the invited person to the inviter's reach the same way (kernel
+//! `identity`).
 use kernel_api::{Cause, ConfigKey, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value};
 use uuid::Uuid;
 
@@ -21,6 +24,9 @@ use crate::principal::{MEMBERSHIPS, uuids};
 use crate::query::Built;
 use crate::session::Session;
 use crate::{Kernel, KernelError, db, query, text_of};
+
+/// The Cedar type of a person (the principal's type): access attributes of this type name people.
+const PERSON_TYPE: &str = "User";
 
 /// The roles in rank order, lowest first (declared config, `packs/core/config-registry.yaml`).
 pub(crate) const ROLE_ORDER: ConfigKey = ConfigKey("access.role_order");
@@ -71,7 +77,7 @@ impl Kernel {
     }
 
     /// The memberships of `actor` (the granter), as stored.
-    async fn memberships_of(
+    pub(crate) async fn memberships_of(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
@@ -93,6 +99,148 @@ impl Kernel {
         rows.iter().map(|r| db::decode(t, r)).collect()
     }
 
+    /// Whether the org units `units` all sit under the units `scope` (closure self links included). No answer
+    /// counts as outside (fail closed).
+    pub(crate) async fn units_inside(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        units: Vec<Uuid>,
+        scope: Vec<Uuid>,
+    ) -> Result<bool, KernelError> {
+        let rows = tx
+            .query(&Built {
+                sql: OUTSIDE_SCOPE.to_string(),
+                params: vec![
+                    Param::Uuid(tenant.0),
+                    Param::UuidArray(units),
+                    Param::UuidArray(scope),
+                ],
+            })
+            .await?;
+        Ok(rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0)
+    }
+
+    /// Whether every record that names one of `people` in a person attribute sits inside `scope`. Person
+    /// attributes are derived from the blueprints' access maps: every access attribute of Cedar type `User` (the
+    /// principal's type), the kind policies compare to the principal (provider, author, beneficiary, substitute...),
+    /// so a new person field is covered without a list here. One count per table and person attribute: rows naming
+    /// a person whose scope unit is missing or under none of the `scope` units (closure self links included). A table
+    /// that names people without any scope attribute counts every such row (fail closed).
+    pub(crate) async fn records_inside(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        people: &[Uuid],
+        scope: &[Uuid],
+    ) -> Result<bool, KernelError> {
+        if people.is_empty() {
+            return Ok(true);
+        }
+        for t in self.catalog.tables() {
+            let Some(a) = &t.access else { continue };
+            let scopes: Vec<&str> = a.closures.iter().map(|c| c.column).collect();
+            let outside = if scopes.is_empty() {
+                "true".to_string()
+            } else {
+                scopes
+                    .iter()
+                    .map(|c| {
+                        format!(
+                            // A missing unit (NULL) matches no closure row: counted as outside.
+                            "NOT EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 \
+                             AND c.descendant = r.{c} AND c.ancestor = ANY($3))"
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" OR ")
+            };
+            for p in a
+                .attrs
+                .values()
+                .filter(|x| x.ent_type == Some(PERSON_TYPE))
+                .map(|x| x.column)
+            {
+                let rows = tx
+                    .query(&Built {
+                        sql: format!(
+                            "SELECT count(*) FROM {} r WHERE r.tenant_id = $1 AND r.{p} = ANY($2) AND ({outside})",
+                            t.name
+                        ),
+                        params: vec![
+                            Param::Uuid(tenant.0),
+                            Param::UuidArray(people.to_vec()),
+                            Param::UuidArray(scope.to_vec()),
+                        ],
+                    })
+                    .await?;
+                if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether the one granter membership `g` reaches the membership row `m`: its rank at least `m`'s, its scope
+    /// over `m`'s unit, scope units and children (see the module).
+    pub(crate) async fn reaches_via(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        g: &Record,
+        m: &Record,
+    ) -> Result<bool, KernelError> {
+        let Some(rank) = text_of(m, "role")
+            .map(|r| self.role_rank(&r))
+            .transpose()?
+            .flatten()
+        else {
+            return Ok(false);
+        };
+        let mut units = uuids(m.get("scope"));
+        match m.get("org_unit_id") {
+            Some(Value::Uuid(u)) => units.push(*u),
+            _ => return Ok(false),
+        }
+        let Some(own) = text_of(g, "role")
+            .map(|r| self.role_rank(&r))
+            .transpose()?
+            .flatten()
+        else {
+            return Ok(false);
+        };
+        if own < rank {
+            return Ok(false);
+        }
+        let scope = uuids(g.get("scope"));
+        if !self.units_inside(tx, tenant, units, scope.clone()).await? {
+            return Ok(false);
+        }
+        // Guardian authority (`children`) only over people the same membership manages.
+        let children = uuids(m.get("children"));
+        if !children.is_empty() {
+            let rows = tx
+                .query(&Built {
+                    sql: CHILDREN_OUTSIDE.to_string(),
+                    params: vec![
+                        Param::Uuid(tenant.0),
+                        Param::UuidArray(children.clone()),
+                        Param::UuidArray(scope.clone()),
+                    ],
+                })
+                .await?;
+            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {
+                return Ok(false);
+            }
+            // And every record naming a child (a guardian sees the child's sessions, series, reports...).
+            if !self.records_inside(tx, tenant, &children, &scope).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Refuses (`membership.beyond_reach`) a membership row that no single membership of `granter` reaches.
     pub(crate) async fn within_reach(
         &self,
@@ -101,61 +249,10 @@ impl Kernel {
         granter: Uuid,
         m: &Record,
     ) -> Result<(), KernelError> {
-        let Some(rank) = text_of(m, "role")
-            .map(|r| self.role_rank(&r))
-            .transpose()?
-            .flatten()
-        else {
-            return Err(beyond());
-        };
-        let children = uuids(m.get("children"));
-        let mut units = uuids(m.get("scope"));
-        match m.get("org_unit_id") {
-            Some(Value::Uuid(u)) => units.push(*u),
-            _ => return Err(beyond()),
-        }
         for g in self.memberships_of(tx, tenant, granter).await? {
-            let Some(own) = text_of(&g, "role")
-                .map(|r| self.role_rank(&r))
-                .transpose()?
-                .flatten()
-            else {
-                continue;
-            };
-            if own < rank {
-                continue;
+            if self.reaches_via(tx, tenant, &g, m).await? {
+                return Ok(());
             }
-            let rows = tx
-                .query(&Built {
-                    sql: OUTSIDE_SCOPE.to_string(),
-                    params: vec![
-                        Param::Uuid(tenant.0),
-                        Param::UuidArray(units.clone()),
-                        Param::UuidArray(uuids(g.get("scope"))),
-                    ],
-                })
-                .await?;
-            // No answer counts as outside (fail closed).
-            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {
-                continue;
-            }
-            // Guardian authority (`children`) only over people the same membership manages.
-            if !children.is_empty() {
-                let rows = tx
-                    .query(&Built {
-                        sql: CHILDREN_OUTSIDE.to_string(),
-                        params: vec![
-                            Param::Uuid(tenant.0),
-                            Param::UuidArray(children.clone()),
-                            Param::UuidArray(uuids(g.get("scope"))),
-                        ],
-                    })
-                    .await?;
-                if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {
-                    continue;
-                }
-            }
-            return Ok(());
         }
         Err(beyond())
     }

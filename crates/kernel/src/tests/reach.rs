@@ -360,6 +360,28 @@ async fn guardian_authority_only_over_children_the_writer_manages() {
         "membership.beyond_reach",
         "a child unknown to the agency refused"
     );
+    // A learner of the site who is the beneficiary of another site's session: no guardian membership over them.
+    let visiting = Uuid::new_v4();
+    seat(&w.admin, &w.t, visiting, w.site, "learner", &[]).await;
+    insert_occ(
+        &w.admin,
+        "public",
+        w.t.id,
+        &Occ {
+            site: w.other_site,
+            provider: Uuid::new_v4(),
+            beneficiary: visiting,
+            substitute: None,
+            status: "planned",
+            starts_at: NOW + 3600,
+        },
+    )
+    .await;
+    assert_eq!(
+        code(create(&w, &w.site_coord, guardian(w.site, &[visiting])).await),
+        "membership.beyond_reach",
+        "a guardian over a child named on another site's records refused"
+    );
     // Adding an outside child to an existing guardian membership.
     let rec = ok.unwrap();
     let id = match rec.get("id") {

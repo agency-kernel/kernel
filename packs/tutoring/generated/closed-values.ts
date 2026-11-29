@@ -2,6 +2,7 @@
 // The database CHECK, this API type and these UI options come from the same lifecycle declarations.
 
 export type ClosedValues = {
+  'invitations.status': 'draft' | 'open' | 'redeemed' | 'withdrawn';
   'periods.status': 'planned' | 'open' | 'closing' | 'closed';
   'series.status': 'active' | 'ended';
   'occurrences.status': 'planned' | 'in_progress' | 'done' | 'beneficiary_absent' | 'provider_absent' | 'missed' | 'cancelled' | 'archived';
@@ -19,6 +20,12 @@ export type ClosedValues = {
 export type ClosedOption<K extends keyof ClosedValues> = { value: ClosedValues[K]; label: string };
 
 export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOption<K>> } = {
+  'invitations.status': [
+    { value: 'draft', label: 'state.invitation.draft' },
+    { value: 'open', label: 'state.invitation.open' },
+    { value: 'redeemed', label: 'state.invitation.redeemed' },
+    { value: 'withdrawn', label: 'state.invitation.withdrawn' },
+  ],
   'periods.status': [
     { value: 'planned', label: 'state.period.planned' },
     { value: 'open', label: 'state.period.open' },

@@ -1,0 +1,65 @@
+# An invitation to sign in (ADR 006): staff invite a person (a tutor, a parent) by email; on first sign-in with the
+# identity provider, the account whose verified email matches is linked to `actor_id`, the person's Party in this
+# agency. A core contract like `memberships` (kernel `identity`): the kernel runs `redeem` in the sign-in's unit of
+# work and links the account there (`account_links`: which account, which person, when). Expiry and single use are this lifecycle: `redeem` only from `open`, and
+# only before `expires_at`.
+format: blueprint/1
+entity: invitation
+table: invitations
+label: entity.invitation
+# Staff create, list, send and withdraw invitations through the generic records and command routes.
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: org_unit_id, type: uuid, label: field.invitation.org_unit, ref: org_unit }
+  - { name: actor_id, type: uuid, label: field.invitation.actor }
+  - { name: email, type: text, label: field.invitation.email, rules: { format: email, max_len: 254 } }
+  - { name: expires_at, type: timestamp, nullable: true, label: field.invitation.expires_at }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: invitations_actor, columns: [tenant_id, actor_id] }
+lifecycle:
+  field: status
+  initial: draft
+  states:
+    - { id: draft, label: state.invitation.draft }
+    - { id: open, label: state.invitation.open }
+    - { id: redeemed, label: state.invitation.redeemed }
+    - { id: withdrawn, label: state.invitation.withdrawn }
+  transitions: []
+  read_only: [redeemed, withdrawn]
+access:
+  entity_type: Invitation
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
+commands:
+  # Staff send it: it is valid for the given hours from now.
+  invite:
+    label: command.invitation.invite
+    from: [draft]
+    to: open
+    by: [user]
+    inputs:
+      - { name: valid_hours, type: int, required: true, min: 1, max: 336, label: input.invitation.invite.valid_hours }
+    set:
+      expires_at: "now + duration(string(inputs.valid_hours) + 'h')"
+  withdraw:
+    label: command.invitation.withdraw
+    from: [draft, open]
+    to: withdrawn
+    by: [user]
+  # Run by the kernel at sign-in only (`Kernel::accept_invitation`): once, before it expires.
+  redeem:
+    label: command.invitation.redeem
+    from: [open]
+    to: redeemed
+    by: [webhook]
+    module_only: true
+    refused: identity.invitation_not_open
+    guards:
+      - { require: "record.expires_at != null && now < record.expires_at", refused: identity.invitation_expired }
+create:
+  fields: [org_unit_id, actor_id, email]
+update:
+  fields: []

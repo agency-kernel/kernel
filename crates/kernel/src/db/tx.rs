@@ -82,6 +82,19 @@ impl TenantTx {
         c.query(&stmt, &refs).await.db()
     }
 
+    /// Runs a fixed statement on a platform table (no tenant column: `accounts`) inside this transaction, so it
+    /// commits or rolls back with the tenant's writes. Platform statements only, each a constant listed in the
+    /// guardrails' static SQL; tenant tables always go through [`TenantTx::query`].
+    pub(crate) async fn query_platform(
+        &self,
+        sql: &'static str,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Vec<Row>, KernelError> {
+        let c = self.conn();
+        let stmt = c.prepare_cached(sql).await.db()?;
+        c.query(&stmt, params).await.db()
+    }
+
     /// A savepoint for one write of a batch: a refused write is rolled back to it and the batch goes on, so every
     /// write's refusals are answered (planning step 5). Its own name, so it nests inside a shadow run's savepoint
     /// (`kernel_shadow`); batches do not nest in each other.

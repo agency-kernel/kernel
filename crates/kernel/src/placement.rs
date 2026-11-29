@@ -207,6 +207,11 @@ impl Router {
         Ok(v)
     }
 
+    /// The shared database's pool: platform data (`accounts`) lives there.
+    pub(crate) fn shared(&self) -> &Pool {
+        &self.pools[SHARED]
+    }
+
     /// Every database pool (readiness checks each one).
     pub(crate) fn pools(&self) -> impl Iterator<Item = (&str, &Pool)> {
         self.pools.iter().map(|(k, p)| (k.as_str(), p))
