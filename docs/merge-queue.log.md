@@ -12,3 +12,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-28 22:10 | `approved/fix/form-preview-race/104885d8446e` | 1 | landed | main is now 62a4ae41e5fb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46194660550 |
 | 2026-11-28 23:09 | `approved/fix/form-record-switch/d5f36f6d9b38` | 1 | landed | main is now 517a9d0cf604; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46199606551 |
 | 2026-11-29 00:30 | `approved/feat/planning-calendar-k2/c9c2fc59c737` | 1 | landed | main is now 9eb21ee36c75; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46206186825 |
+| 2026-11-29 00:50 | `approved/fix/form-key-args/2cb4cb5b1486` | 1 | landed | main is now aa3f8321f7be; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46207785562 |
