@@ -175,3 +175,14 @@ mutations:
     run: cargo test -p server --all-features --test planning_server related_too_many_counts_only_what_the_caller_sees
     fails_with: "past the limit only with a hidden child"
     needs: [db]
+
+  # Review of kernel#53: a cascade reads only the records it acts on; reading every linked record lets the ones it
+  # leaves alone fill the related limit.
+  - id: cascade-reads-target-states
+    rule: s8-5
+    file: crates/kernel/src/cascade.rs
+    search: "                    .linked(s, ctx, target, rel, w.rec, &cmd.from)"
+    replace: "                    .linked(s, ctx, target, rel, w.rec, &[])"
+    run: cargo test -p server --all-features --test planning_server records_a_cascade_leaves_alone_never_fill_its_limit
+    fails_with: "the cascade leaves alone filled its limit"
+    needs: [db]

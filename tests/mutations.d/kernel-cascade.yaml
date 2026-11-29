@@ -5,8 +5,8 @@ mutations:
   - id: cascade-command-runs
     rule: opc-1
     file: crates/kernel/src/cascade.rs
-    search: "                    if !state_in(target, &r, &cmd.from)? {\n                        continue;\n                    }"
-    replace: "                    if !state_in(target, &r, &cmd.from)? || target.name == t.name {\n                        continue;\n                    }"
+    search: "                    // `linked` read only the records in the command's `from` states.\n"
+    replace: "                    if target.name == t.name {\n                        continue;\n                    }\n"
     run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically
     fails_with: 'cascade\.refused'
     needs: [db]
@@ -15,8 +15,8 @@ mutations:
   - id: cascade-reads-as-kernel
     rule: opc-2
     file: crates/kernel/src/cascade.rs
-    search: "                &Residual::Always,"
-    replace: "                &self.residual(s, ctx, target, \"view\")?,"
+    search: "        let rows = read(Residual::Always).await?;"
+    replace: "        let rows = read(self.residual(s, ctx, target, \"view\")?).await?;"
     run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically
     fails_with: 'cascade\.refused'
     needs: [db]
@@ -36,8 +36,8 @@ mutations:
   - id: cascade-command-from-states
     rule: opc-1
     file: crates/kernel/src/cascade.rs
-    search: "                    if !state_in(target, &r, &cmd.from)? {\n                        continue;\n                    }\n"
-    replace: "\n"
+    search: "                    .linked(s, ctx, target, rel, w.rec, &cmd.from)"
+    replace: "                    .linked(s, ctx, target, rel, w.rec, &[])"
     run: cargo test -p server --all-features --test joint cascades_leave_children_out_of_their_states_alone -- --test-threads=4
     fails_with: "a cancelled child does not refuse the cascade|a cascade wrote a child that is not planned|/move: 409"
     needs: [db]
@@ -47,8 +47,8 @@ mutations:
   - id: cascade-fields-in-states
     rule: opc-1
     file: crates/kernel/src/cascade.rs
-    search: "                if !c.in_states.is_empty() && !state_in(target, &r, &c.in_states)? {\n"
-    replace: "                if false {\n"
+    search: "                .linked(s, ctx, target, rel, w.rec, &c.in_states)"
+    replace: "                .linked(s, ctx, target, rel, w.rec, &[])"
     run: cargo test -p server --all-features --test joint cascades_leave_children_out_of_their_states_alone -- --test-threads=4
     fails_with: "a cascade wrote a child that is not planned"
     needs: [db]
