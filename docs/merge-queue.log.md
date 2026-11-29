@@ -38,3 +38,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 12:49 | `approved/fix/role-scope-followups/0abcecf18646` | 1 | landed | main is now 566904233038; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46263603405 |
 | 2026-11-29 13:16 | `approved/fix/startup-test-header/6753a4ffd63a` | 1 | landed | main is now 13e2892e2eeb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46265720734 |
 | 2026-11-29 13:42 | `approved/fix/signin-nits-2/651a4bf13093` | 1 | landed | main is now ada812a05003; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46268063227 |
+| 2026-11-29 13:57 | `approved/feat/field-masks-2/90ff147d43c7` | 1 | landed | main is now a105462a3816; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46269355304 |
