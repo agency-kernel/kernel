@@ -200,10 +200,10 @@ relations:
   parent: { entity: occurrence, on: parent_id }
 # What a write of an occurrence does to its group or its children, in the same unit of work (planning step 8):
 # cancelling a group cancels its open children (each with the group's reason, its own messages and trail); moving
-# a group moves its planned children by the move command (guards, trail and messages per child); any other write of
-# a group's slot or room (a series edit) is copied to its planned children as fields: no move guard and no move
-# message runs for them then, as for the group itself; a child created, changing state or leaving has its group's
-# status derived again.
+# a group moves its planned children by the move command (guards, trail and messages per child); a series edit that
+# changes a group's slot runs that move command too (kinds in `series.group_kinds`), so its children follow the same
+# way; any other write of a group's slot or room is copied to its planned children as fields; a child created,
+# changing state or leaving has its group's status derived again.
 cascades:
   - { relation: children, command: cancel, run: cancel }
   # A joint move moves each planned child by the move command itself (its guards, its trail, its messages: every

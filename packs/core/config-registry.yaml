@@ -91,6 +91,15 @@ keys:
     scopes: [platform, pack, tenant, org_unit]
     consumers: [mod-occurrences]
     label: config.series.retro_edit_days
+  # Occurrence kinds that are groups with children (a joint session): a series edit that changes the slot of one
+  # moves it by the module's bound move command, so its children follow with their own guards and messages.
+  - key: series.group_kinds
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.series.group_kinds
   - key: tenant.time_zone
     owner: kernel
     type: time_zone

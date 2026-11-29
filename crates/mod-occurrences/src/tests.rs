@@ -291,3 +291,79 @@ async fn refused_create_closes_the_room() {
     );
     assert_eq!(video.open_count(&c), 0);
 }
+
+/// The series edit's row flag (`series::edit_scopes`) for each combination of rights, a future and a past row, and
+/// a row outside any series; no database. "All" needs edit on the row as well as on the series (a series-wide edit
+/// starts from a row the caller may change: the edit checks the same).
+#[test]
+fn edit_scopes_follow_the_rights_on_the_row_and_its_series() {
+    use series::{EditRights, EditScope, edit_scopes};
+    let now: DateTime<Utc> = "2027-01-13T10:00:00Z".parse().unwrap();
+    let floor = Some(now - TimeDelta::days(7));
+    let row = |start: DateTime<Utc>, in_series: bool| Occurrence {
+        id: RecordId(Uuid::now_v7()),
+        site_id: Uuid::nil(),
+        provider_id: Uuid::nil(),
+        beneficiary_id: Uuid::nil(),
+        substitute_id: None,
+        status: "planned".into(),
+        title: "Maths".into(),
+        starts_at: start,
+        ends_at: start + TimeDelta::hours(1),
+        video_join_url: None,
+        series_id: in_series.then(Uuid::now_v7),
+        original_start: in_series.then_some(start),
+        time_zone: None,
+        overridden: false,
+        closed_day_allowed: false,
+        kind: None,
+        parent_id: None,
+        classroom_id: None,
+        version: 1,
+    };
+    let rights = |occurrence, series, split| EditRights {
+        occurrence,
+        series,
+        split,
+    };
+    let (ahead, past) = (now + TimeDelta::days(5), now - TimeDelta::days(30));
+    use EditScope::*;
+    for (o, r, f, want) in [
+        (
+            row(ahead, true),
+            rights(true, true, true),
+            floor,
+            vec![This, Following, All],
+        ),
+        (
+            row(ahead, true),
+            rights(true, true, false),
+            floor,
+            vec![This, All],
+        ),
+        (
+            row(ahead, true),
+            rights(true, false, true),
+            floor,
+            vec![This],
+        ),
+        // May edit the series but not this row: no scope at all, "all" included.
+        (row(ahead, true), rights(false, true, true), floor, vec![]),
+        (
+            row(ahead, true),
+            rights(true, true, true),
+            None,
+            vec![Following, All],
+        ),
+        (row(past, true), rights(true, true, true), floor, vec![All]),
+        (row(past, true), rights(false, true, true), floor, vec![]),
+        (row(ahead, false), rights(true, true, true), floor, vec![]),
+    ] {
+        assert_eq!(
+            edit_scopes(&o, r, now, f),
+            want,
+            "{r:?} {} {f:?}",
+            o.starts_at
+        );
+    }
+}

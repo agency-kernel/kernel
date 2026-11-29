@@ -60,8 +60,8 @@ mutations:
   - id: conflict-series-one-unit
     rule: GD15
     file: crates/mod-occurrences/src/series.rs
-    search: "        let occ = self.commit(ctx, writes).await?;\n        let s = self.get(ctx, draft.id).await?;\n"
-    replace: "        let first = writes.remove(0);\n        self.records.batch(ctx, vec![first]).await?;\n        let occ = self.commit(ctx, writes).await?;\n        let s = self.get(ctx, draft.id).await?;\n"
+    search: "        let (first, occ) = self.commit_all(ctx, writes).await?;\n"
+    replace: "        let series_w = writes.remove(0);\n        let first = self.records.batch(ctx, vec![series_w]).await?.pop();\n        let (_, occ) = self.commit_all(ctx, writes).await?;\n"
     run: cargo test -p server --all-features --test conflicts t3a_series_and_edits
     fails_with: "nothing kept"
     needs: [db]

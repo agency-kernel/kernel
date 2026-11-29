@@ -1,0 +1,1605 @@
+//! Planning module routes for forms (lane `planning-server`): previews of the occurrence and series writes
+//! (`?dry_run=true`), the row flag that drives the series edit (`can["occurrences.edit"]`), the `input:` schemas of
+//! the module routes, and the step 8 follow-ups (joint sessions in the conflict lookup and in series edits). Every
+//! answer is checked for what the caller may not see: unknown and hidden ids answer the same, hidden clashes are a
+//! count only. Real database, real HTTP router.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid, Value};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+const CONFLICT: &str = "occurrence.conflict";
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    /// Coordinator of the whole network (sees both sites) and test admin.
+    admin: String,
+    admin_id: Uuid,
+    /// Coordinator of site A only.
+    coord_a: String,
+    coord_a_id: Uuid,
+}
+
+async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The tutoring pack with `config` (YAML lines of its overlay) added: a lower limit, say.
+fn pack_with_config(config: &str) -> &'static manifest::Manifest {
+    let anchor = "occurrence.late_alert_minutes: 5";
+    pack_with(&[(
+        "packs/tutoring/config.yaml",
+        anchor,
+        &format!("{anchor}\n  {config}"),
+    )])
+}
+
+/// The tutoring pack with text edits (file, from, to) applied in memory, for a test of its own: the pack's files
+/// are never changed.
+fn pack_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
+    let owned: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let mut t = t.to_string();
+            for (path, from, to) in edits {
+                if p == path {
+                    assert!(t.contains(from), "{path} lost {from:?}");
+                    t = t.replacen(from, to, 1);
+                }
+            }
+            (p.to_string(), t)
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    Box::leak(Box::new(m))
+}
+
+async fn world_on(m: &'static manifest::Manifest) -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(
+        tenant,
+        &[(net, None), (site_a, Some(net)), (site_b, Some(net))],
+    )
+    .await;
+    let (admin, coord_a) = (Uuid::new_v4(), Uuid::new_v4());
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+        .await;
+    db.bootstrap_member(tenant, ActorId(admin), net, "test_admin", &[])
+        .await;
+    db.bootstrap_member(tenant, ActorId(coord_a), site_a, "coordinator", &[site_a])
+        .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(
+            server::edge::widest_rates(m)
+                .into_iter()
+                .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let tok = |a: Uuid| s.auth.issue(tenant, ActorId(a), 3600).unwrap();
+    let (admin_id, admin, coord_a_id, coord_a) = (admin, tok(admin), coord_a, tok(coord_a));
+    let w = W {
+        db,
+        s,
+        tenant,
+        site_a,
+        site_b,
+        admin,
+        admin_id,
+        coord_a,
+        coord_a_id,
+    };
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2026-12-01T10:00:00Z" })),
+    )
+    .await;
+    Some(w)
+}
+
+fn uuid(j: &J) -> Uuid {
+    Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
+}
+
+fn ids(j: &J) -> Vec<Uuid> {
+    j.as_array()
+        .unwrap_or_else(|| panic!("not a list: {j}"))
+        .iter()
+        .map(|o| uuid(&o["id"]))
+        .collect()
+}
+
+/// An occurrence row without what a write chooses afresh each time (ids, versions), to compare a preview with the
+/// write it previews.
+fn shape(o: &J) -> J {
+    let mut o = o.clone();
+    if let Some(m) = o.as_object_mut() {
+        for k in ["id", "series_id", "version", "can"] {
+            m.remove(k);
+        }
+    }
+    o
+}
+
+impl W {
+    async fn req(&self, method: &str, path: &str, tok: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn ok(&self, method: &str, path: &str, body: Option<J>) -> J {
+        let (st, j) = self.req(method, path, &self.admin.clone(), body).await;
+        assert!(st.is_success(), "{method} {path}: {st} {j}");
+        j
+    }
+
+    /// A tutor and a child at `site`, the child's family reachable by SMS: (tutor, child).
+    async fn people(&self, site: Uuid) -> (Uuid, Uuid) {
+        let t = self
+            .ok(
+                "POST",
+                "/test/scenarios/provider_ready",
+                Some(json!({ "site": site })),
+            )
+            .await;
+        let f = self
+            .ok(
+                "POST",
+                "/test/scenarios/family_with_child",
+                Some(json!({ "site": site })),
+            )
+            .await;
+        self.db
+            .add_contact_point(
+                self.tenant,
+                kernel::testkit::ContactPoint::verified(
+                    uuid(&f["parent"]),
+                    "sms",
+                    "+15550101",
+                    &["session_updates"],
+                ),
+            )
+            .await;
+        (uuid(&t["tutor"]), uuid(&f["child"]))
+    }
+
+    async fn room(&self, site: Uuid, name: &str) -> Uuid {
+        let j = self
+            .ok(
+                "POST",
+                "/v1/records/classroom",
+                Some(json!({ "site_id": site, "name": name })),
+            )
+            .await;
+        uuid(&j["id"])
+    }
+
+    fn occ_body(site: Uuid, who: (Uuid, Uuid), room: Option<Uuid>, start: &str, end: &str) -> J {
+        json!({ "site_id": site, "provider_id": who.0, "beneficiary_id": who.1, "classroom_id": room,
+                "title": "Maths", "starts_at": start, "ends_at": end })
+    }
+
+    async fn occ_ok(&self, body: J) -> J {
+        let (st, j) = self
+            .req("POST", "/v1/occurrences", &self.admin.clone(), Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        j
+    }
+
+    async fn period(&self) -> Uuid {
+        let j = self
+            .ok(
+                "POST",
+                "/v1/periods",
+                Some(json!({
+                    "org_unit_id": self.site_a, "kind": "school_year", "name": "2026-2027",
+                    "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris",
+                    "closed_days": [],
+                })),
+            )
+            .await;
+        uuid(&j["id"])
+    }
+
+    /// A weekly series on Mondays in January 2027 at `site` (Paris time), 60 minutes: 4, 11, 18 and 25 January.
+    fn series_body(
+        site: Uuid,
+        period: Uuid,
+        who: (Uuid, Uuid),
+        room: Option<Uuid>,
+        start: &str,
+    ) -> J {
+        json!({
+            "site_id": site, "provider_id": who.0, "beneficiary_id": who.1, "period_id": period,
+            "classroom_id": room, "title": "Maths", "starts_at": start, "time_zone": "Europe/Paris",
+            "rrule": "FREQ=WEEKLY;BYDAY=MO", "duration_minutes": 60, "until_on": "2027-01-31",
+        })
+    }
+
+    /// Every occurrence the network coordinator sees, by id.
+    async fn stored(&self) -> BTreeMap<Uuid, J> {
+        let j = self.ok("GET", "/v1/occurrences?limit=200", None).await;
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| (uuid(&o["id"]), o.clone()))
+            .collect()
+    }
+
+    /// Timer and automation jobs, and outbox deliveries, of the tenant (owner read): what a preview must not add.
+    async fn ledger(&self) -> (Vec<Uuid>, i64) {
+        let jobs = self
+            .db
+            .jobs(self.tenant)
+            .await
+            .iter()
+            .map(|j| j.id)
+            .collect();
+        (jobs, self.db.count(self.tenant, "deliveries").await)
+    }
+
+    async fn series_count(&self) -> usize {
+        let j = self.ok("GET", "/v1/series?limit=200", None).await;
+        j["items"].as_array().unwrap().len()
+    }
+
+    /// Messages put in the outbox so far (after running what is due).
+    async fn messages(&self) -> usize {
+        self.ok("POST", "/test/timers/run", None).await;
+        let j = self.ok("GET", "/test/messages", None).await;
+        j["items"].as_array().unwrap().len()
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+/// A preview of a one-off create answers what the create would (the would-be row, or the same refusal: status,
+/// code, visible clashes and hidden count) and keeps nothing; a site-A coordinator's preview against a site-B
+/// booking names nothing of it, exactly like the write.
+#[tokio::test]
+async fn previews_of_a_one_off_answer_like_the_write_and_keep_nothing() {
+    let Some(w) = world().await else { return };
+    let (ta, ca) = w.people(w.site_a).await;
+    let (_, cb) = w.people(w.site_b).await;
+    let room = w.room(w.site_a, "Room 1").await;
+    let body = W::occ_body(
+        w.site_a,
+        (ta, ca),
+        Some(room),
+        "2026-12-08T16:00:00Z",
+        "2026-12-08T17:00:00Z",
+    );
+    let before = w.stored().await;
+    let ledger = w.ledger().await;
+    let (st, p) = w
+        .req(
+            "POST",
+            "/v1/occurrences?dry_run=true",
+            &w.admin.clone(),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["dry_run"], json!(true), "{p}");
+    assert_eq!(w.stored().await, before, "a preview keeps nothing");
+    assert_eq!(
+        w.ledger().await,
+        ledger,
+        "a preview plans no job and queues no message"
+    );
+    let real = w.occ_ok(body).await;
+    assert_eq!(
+        shape(&p["record"]),
+        shape(&real),
+        "the preview is the write"
+    );
+
+    // The site-A tutor is booked at site B (by the network coordinator), out of the site-A coordinator's sight.
+    let hidden = w
+        .occ_ok(W::occ_body(
+            w.site_b,
+            (ta, cb),
+            None,
+            "2026-12-09T16:00:00Z",
+            "2026-12-09T17:00:00Z",
+        ))
+        .await;
+    let (_, other) = w.people(w.site_a).await;
+    let clash = W::occ_body(
+        w.site_a,
+        (ta, other),
+        None,
+        "2026-12-09T16:30:00Z",
+        "2026-12-09T17:30:00Z",
+    );
+    let coord = w.coord_a.clone();
+    let (st_p, j_p) = w
+        .req(
+            "POST",
+            "/v1/occurrences?dry_run=true",
+            &coord,
+            Some(clash.clone()),
+        )
+        .await;
+    let (st_w, j_w) = w.req("POST", "/v1/occurrences", &coord, Some(clash)).await;
+    assert_eq!((st_p, &j_p), (st_w, &j_w), "preview and write answer alike");
+    assert_eq!(st_w, StatusCode::CONFLICT, "{j_w}");
+    assert_eq!(j_w["code"], json!(CONFLICT));
+    assert_eq!(
+        (&j_w["params"]["conflicts"], &j_w["params"]["hidden"]),
+        (&json!([]), &json!(1)),
+        "a hidden clash is a count, never a name"
+    );
+    for leak in [hidden["id"].as_str().unwrap(), &w.site_b.to_string()] {
+        assert!(!j_p.to_string().contains(leak), "names {leak}: {j_p}");
+    }
+    // A malformed flag is refused like on the records edge, before anything runs.
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/occurrences?dry_run=yes",
+            &coord,
+            Some(json!({})),
+        )
+        .await;
+    assert!(st.is_client_error(), "{st} {j}");
+    w.done().await;
+}
+
+/// A series preview gives the recurrence (count, first and last start, last local day) and the occurrences the
+/// create would make, keeps nothing (no series, no occurrence, no message), and a clash is the write's own refusal.
+#[tokio::test]
+async fn a_series_preview_gives_the_recurrence_and_keeps_nothing() {
+    let Some(w) = world().await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    let (t2, c2) = w.people(w.site_a).await;
+    let room = w.room(w.site_a, "Room 1").await;
+    let body = W::series_body(
+        w.site_a,
+        period,
+        (t1, c1),
+        Some(room),
+        "2027-01-04T16:00:00Z",
+    );
+    let (before, sent) = (w.stored().await, w.messages().await);
+    let ledger = w.ledger().await;
+    let (st, p) = w
+        .req(
+            "POST",
+            "/v1/series?dry_run=true",
+            &w.admin.clone(),
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["dry_run"], json!(true));
+    assert_eq!(
+        p["recurrence"],
+        json!({ "count": 4, "first_start": "2027-01-04T16:00:00Z", "last_start": "2027-01-25T16:00:00Z",
+                "last_on": "2027-01-25" }),
+        "{p}"
+    );
+    assert_eq!(p["occurrences"].as_array().unwrap().len(), 4);
+    assert_eq!(w.stored().await, before, "no occurrence kept");
+    assert_eq!(w.series_count().await, 0, "no series kept");
+    assert_eq!(w.messages().await, sent, "nothing sent or planned");
+    assert_eq!(
+        w.ledger().await,
+        ledger,
+        "no job planned, no message queued"
+    );
+    let (st, real) = w
+        .req("POST", "/v1/series", &w.admin.clone(), Some(body))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{real}");
+    assert_eq!(
+        real["recurrence"], p["recurrence"],
+        "the write's own outline"
+    );
+    let starts = |j: &J| -> Vec<J> {
+        j["occurrences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(shape)
+            .collect()
+    };
+    assert_eq!(starts(&p), starts(&real), "the preview is the write");
+    // The whole series, not one field: everything but what the write chooses afresh (id, version).
+    let series = |j: &J| {
+        let mut x = j["series"].clone();
+        for k in ["id", "version"] {
+            x.as_object_mut().unwrap().remove(k);
+        }
+        x
+    };
+    assert_eq!(
+        series(&p),
+        series(&real),
+        "the preview's series is the write's"
+    );
+
+    // One minute into the first series' room: the preview refuses like the write, naming the clash.
+    let clash = W::series_body(
+        w.site_a,
+        period,
+        (t2, c2),
+        Some(room),
+        "2027-01-04T15:01:00Z",
+    );
+    let (st_p, j_p) = w
+        .req(
+            "POST",
+            "/v1/series?dry_run=true",
+            &w.admin.clone(),
+            Some(clash.clone()),
+        )
+        .await;
+    let (st_w, j_w) = w
+        .req("POST", "/v1/series", &w.admin.clone(), Some(clash))
+        .await;
+    assert_eq!(st_w, StatusCode::CONFLICT, "{j_w}");
+    assert_eq!((st_p, &j_p), (st_w, &j_w), "preview and write answer alike");
+    assert_eq!(w.series_count().await, 1);
+    w.done().await;
+}
+
+/// Previews of the series edit (each scope, and a cancellation) and of the extension answer what the write does
+/// and change nothing; an id the caller may not see and an id that does not exist answer the same.
+#[tokio::test]
+async fn edit_and_extend_previews_change_nothing() {
+    let Some(w) = world().await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    let (st, s1) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_a,
+                period,
+                (t1, c1),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let occ = ids(&s1["occurrences"]);
+    let edit = |id: Uuid, dry: bool| format!("/v1/occurrences/{id}/edit?dry_run={dry}");
+    let (before, sent) = (w.stored().await, w.messages().await);
+    let ledger = w.ledger().await;
+    for b in [
+        json!({ "scope": "all", "local_time": "18:00:00" }),
+        json!({ "scope": "following", "duration_minutes": 45 }),
+        json!({ "scope": "this", "date": "2027-01-12" }),
+        json!({ "scope": "this", "cancel": { "reason": "site_closed" } }),
+    ] {
+        let (st, p) = w
+            .req(
+                "POST",
+                &edit(occ[1], true),
+                &w.admin.clone(),
+                Some(b.clone()),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{b}: {p}");
+        assert_eq!(p["dry_run"], json!(true));
+        assert!(!p["items"].as_array().unwrap().is_empty(), "{b}: {p}");
+        assert_eq!(w.stored().await, before, "{b}: a preview changes nothing");
+        assert_eq!(w.series_count().await, 1, "{b}: no split kept");
+    }
+    assert_eq!(w.messages().await, sent, "a preview sends nothing");
+    assert_eq!(
+        w.ledger().await,
+        ledger,
+        "edit previews plan no job, queue no message"
+    );
+    let b = json!({ "scope": "all", "local_time": "18:00:00" });
+    let (_, p) = w
+        .req(
+            "POST",
+            &edit(occ[1], true),
+            &w.admin.clone(),
+            Some(b.clone()),
+        )
+        .await;
+    let (st, real) = w
+        .req("POST", &edit(occ[1], false), &w.admin.clone(), Some(b))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{real}");
+    let rows = |j: &J| -> Vec<J> { j["items"].as_array().unwrap().iter().map(shape).collect() };
+    assert_eq!(rows(&p), rows(&real), "the preview is the write");
+
+    // Extension: the preview lists what the write adds, and adds nothing.
+    let series = uuid(&s1["series"]["id"]);
+    let ext = |dry: bool| format!("/v1/series/{series}/extend?dry_run={dry}");
+    let ledger_ext = w.ledger().await;
+    let before = w.stored().await;
+    let (st, p) = w
+        .req(
+            "POST",
+            &ext(true),
+            &w.admin.clone(),
+            Some(json!({ "until_on": "2027-02-28" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["items"].as_array().unwrap().len(), 4, "{p}");
+    assert_eq!(
+        w.stored().await,
+        before,
+        "an extension preview adds nothing"
+    );
+    assert_eq!(
+        w.ledger().await,
+        ledger_ext,
+        "an extension preview plans no job"
+    );
+    let (_, real) = w
+        .req(
+            "POST",
+            &ext(false),
+            &w.admin.clone(),
+            Some(json!({ "until_on": "2027-02-28" })),
+        )
+        .await;
+    assert_eq!(rows(&p), rows(&real));
+
+    // Unknown and hidden: a site-B occurrence for the site-A coordinator answers like an id that does not exist.
+    let (tb, cb) = w.people(w.site_b).await;
+    let hidden = w
+        .occ_ok(W::occ_body(
+            w.site_b,
+            (tb, cb),
+            None,
+            "2026-12-08T16:00:00Z",
+            "2026-12-08T17:00:00Z",
+        ))
+        .await;
+    let (st, sb) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_b,
+                period,
+                (tb, cb),
+                None,
+                "2027-01-05T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{sb}");
+    let hidden_series = sb["series"]["id"].as_str().unwrap().to_string();
+    let coord = w.coord_a.clone();
+    let b = json!({ "scope": "this", "title": "Probe" });
+    for dry in [true, false] {
+        let (st_h, j_h) = w
+            .req(
+                "POST",
+                &edit(uuid(&hidden["id"]), dry),
+                &coord,
+                Some(b.clone()),
+            )
+            .await;
+        let (st_u, j_u) = w
+            .req("POST", &edit(Uuid::now_v7(), dry), &coord, Some(b.clone()))
+            .await;
+        assert_eq!((st_h, &j_h), (st_u, &j_u), "dry_run={dry}");
+        assert_eq!(st_h, StatusCode::NOT_FOUND, "{j_h}");
+        // A site-B series and one that does not exist: the same answer for the site-A coordinator.
+        let extend = |id: String| format!("/v1/series/{id}/extend?dry_run={dry}");
+        let until = json!({ "until_on": "2027-02-28" });
+        let (st_h, j_h) = w
+            .req(
+                "POST",
+                &extend(hidden_series.clone()),
+                &coord,
+                Some(until.clone()),
+            )
+            .await;
+        let (st_u, j_u) = w
+            .req(
+                "POST",
+                &extend(Uuid::now_v7().to_string()),
+                &coord,
+                Some(until),
+            )
+            .await;
+        assert_eq!((st_h, &j_h), (st_u, &j_u), "extend, dry_run={dry}");
+        assert_eq!(st_h, StatusCode::NOT_FOUND, "{j_h}");
+    }
+    w.done().await;
+}
+
+/// Row flag `can["occurrences.edit"]`: for each reader (network coordinator, site coordinator, the tutor) and each
+/// row (future, past, cancelled, a one-off), the listed scopes are exactly the ones whose preview of the edit is
+/// accepted, on the list and on the detail alike. A reader who does not see the series gets no series-wide scope,
+/// the same answer as for a series that does not exist.
+#[tokio::test]
+async fn the_edit_flag_lists_exactly_the_scopes_the_edit_accepts() {
+    let Some(w) = world().await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    // Mondays in January; the clock is moved past the first one below.
+    let (st, s1) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_a,
+                period,
+                (t1, c1),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let occ = ids(&s1["occurrences"]);
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit", occ[3]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "this", "cancel": { "reason": "site_closed" } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let one_off = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            (t1, c1),
+            None,
+            "2027-02-03T16:00:00Z",
+            "2027-02-03T17:00:00Z",
+        ))
+        .await;
+    // A site-A occurrence keyed in a site-B series (written through the kernel by the network coordinator): the
+    // site-A coordinator sees the occurrence, never the series. It is the newest row, so the newest-first list
+    // reaches it before the reader's own series: no answer about it may leak into theirs (list and detail agree).
+    let (tb, cb) = w.people(w.site_b).await;
+    let (st, sb) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_b,
+                period,
+                (tb, cb),
+                None,
+                "2027-01-04T18:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{sb}");
+    let at = |t: &str| Value::Time(t.parse().unwrap());
+    let rec = kernel_api::Record::from([
+        ("site_id".to_string(), Value::Uuid(w.site_a)),
+        ("provider_id".to_string(), Value::Uuid(t1)),
+        ("beneficiary_id".to_string(), Value::Uuid(c1)),
+        ("title".to_string(), Value::Text("Maths".into())),
+        ("starts_at".to_string(), at("2027-02-10T16:00:00Z")),
+        ("ends_at".to_string(), at("2027-02-10T17:00:00Z")),
+        (
+            "series_id".to_string(),
+            Value::Uuid(uuid(&sb["series"]["id"])),
+        ),
+        ("original_start".to_string(), at("2027-02-10T16:00:00Z")),
+        ("time_zone".to_string(), Value::Text("Europe/Paris".into())),
+    ]);
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let unseen = match &kernel_api::Records::create(w.s.kernel.as_ref(), &ctx, "occurrences", rec)
+        .await
+        .expect("occurrence in a site-B series")["id"]
+    {
+        Value::Uuid(u) => *u,
+        other => panic!("id {other:?}"),
+    };
+    // The site-A coordinator also tutors at site B: they see the site-B series they deliver (and edit its
+    // sessions) but may not edit the series. Its rows come before their own series in the newest-first list, so a
+    // per-request answer computed from that series would take "following" off their own rows.
+    w.db.bootstrap_member(w.tenant, ActorId(w.coord_a_id), w.site_b, "tutor", &[])
+        .await;
+    let (_, cb2) = w.people(w.site_b).await;
+    let (st, sc) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_b,
+                period,
+                (w.coord_a_id, cb2),
+                None,
+                "2027-01-04T19:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{sc}");
+    let tutored = ids(&sc["occurrences"]);
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-01-13T10:00:00Z" })),
+    )
+    .await;
+    let tutor = w.s.auth.issue(w.tenant, ActorId(t1), 3600).unwrap();
+    // 4 January: past the 7-day retro window; 11 January: inside it; 18 January: ahead; 25 January: cancelled.
+    let rows = [
+        occ[0],
+        occ[1],
+        occ[2],
+        occ[3],
+        uuid(&one_off["id"]),
+        unseen,
+        tutored[3],
+    ];
+    let mut seen = BTreeMap::new();
+    for (who, tok) in [
+        ("network", w.admin.clone()),
+        ("site", w.coord_a.clone()),
+        ("tutor", tutor),
+    ] {
+        let (_, list) = w.req("GET", "/v1/occurrences?limit=200", &tok, None).await;
+        let listed: BTreeMap<Uuid, J> = list["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{who}: {list}"))
+            .iter()
+            .map(|o| (uuid(&o["id"]), o["can"]["occurrences.edit"].clone()))
+            .collect();
+        for id in rows {
+            let (st, d) = w
+                .req("GET", &format!("/v1/occurrences/{id}"), &tok, None)
+                .await;
+            if st == StatusCode::NOT_FOUND {
+                assert!(!listed.contains_key(&id), "{who}: listed but not found");
+                continue;
+            }
+            let flag = d["can"]["occurrences.edit"].clone();
+            assert_eq!(
+                listed.get(&id),
+                Some(&flag),
+                "{who} {id}: list and detail differ"
+            );
+            let mut accepted = vec![];
+            for scope in ["this", "following", "all"] {
+                let (st, j) = w
+                    .req(
+                        "POST",
+                        &format!("/v1/occurrences/{id}/edit?dry_run=true"),
+                        &tok,
+                        Some(json!({ "scope": scope, "title": "Probe" })),
+                    )
+                    .await;
+                if st == StatusCode::OK {
+                    accepted.push(scope);
+                } else {
+                    assert!(st.is_client_error(), "{who} {scope}: {st} {j}");
+                }
+            }
+            assert_eq!(flag, json!(accepted), "{who} {id}");
+            seen.insert((who, id), accepted);
+        }
+    }
+    // The cases the flag has to tell apart all occurred.
+    assert_eq!(
+        seen[&("network", occ[2])],
+        vec!["this", "following", "all"],
+        "a future occurrence"
+    );
+    assert_eq!(
+        seen[&("network", occ[1])],
+        vec!["this", "all"],
+        "inside the retro window"
+    );
+    assert_eq!(
+        seen[&("network", occ[0])],
+        vec!["all"],
+        "past the retro window"
+    );
+    assert_eq!(
+        seen[&("network", uuid(&one_off["id"]))],
+        Vec::<&str>::new(),
+        "a one-off is in no series"
+    );
+    assert_eq!(
+        seen[&("site", tutored[3])],
+        vec!["this"],
+        "a series the reader sees but may not edit: this occurrence only"
+    );
+    assert_eq!(
+        seen[&("site", occ[2])],
+        vec!["this", "following", "all"],
+        "their own series keeps every scope, whatever came first in the list"
+    );
+    assert_eq!(
+        seen[&("site", unseen)],
+        Vec::<&str>::new(),
+        "a series the reader does not see gives no scope (the edit reads it for each)"
+    );
+    w.done().await;
+}
+
+/// An object with a sample of each of `fields`.
+fn object(fields: &[serde_yaml_ng::Value]) -> J {
+    J::Object(
+        fields
+            .iter()
+            .map(|f| (f["name"].as_str().unwrap().to_string(), sample(f)))
+            .collect(),
+    )
+}
+
+/// One sample JSON value of a declared input type.
+fn sample(item: &serde_yaml_ng::Value) -> J {
+    match item["type"].as_str().unwrap_or_default() {
+        "text" => json!("Probe"),
+        "int" => json!(30),
+        "bool" => json!(false),
+        "date" => json!("2027-01-11"),
+        "time" => json!("17:00:00"),
+        "datetime" => json!("2027-01-11T16:00:00Z"),
+        "ref" => json!(Uuid::now_v7()),
+        "choice" => json!(item["options"][0].as_str().unwrap()),
+        // One element of the declared item type (a type name, or an object's fields).
+        "list" => match &item["items"] {
+            serde_yaml_ng::Value::String(t) => {
+                let mut one = serde_yaml_ng::Mapping::new();
+                one.insert("type".into(), t.as_str().into());
+                json!([sample(&serde_yaml_ng::Value::Mapping(one))])
+            }
+            serde_yaml_ng::Value::Sequence(fields) => json!([object(fields)]),
+            other => panic!("a list without items: {item:?} ({other:?})"),
+        },
+        "inputs" => json!({}),
+        other => panic!("undeclared input type {other:?}: {item:?}"),
+    }
+}
+
+impl W {
+    /// Status and raw text of an answer (a body the handler's extractor refused is plain text).
+    async fn raw(&self, method: &str, path: &str, body: &J) -> (StatusCode, String) {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.admin))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, String::from_utf8_lossy(&bytes).to_string())
+    }
+}
+
+/// The body the handler refused before running (not a problem document of the module or the kernel).
+fn refused_body(st: StatusCode, text: &str) -> bool {
+    st.is_client_error() && serde_json::from_str::<J>(text).is_err()
+}
+
+/// `input:` of the module routes (`crates/server/routes.yaml`) is what the handler reads, so a form generated from it
+/// sends what the route takes: the body's fields are exactly the declared names (an undeclared field is refused and
+/// the refusal lists the body's fields), a body of every declared input with a value of its type is read, each
+/// required input is required and no other is. Each item is well formed: a known type, options for a choice,
+/// `only_if` over a declared choice and its options, `field` a field of the route's entity, `of` a declared command
+/// with inputs.
+#[tokio::test]
+async fn route_inputs_are_what_the_handlers_read() {
+    let Some(w) = world().await else { return };
+    let m = manifest::tutoring();
+    let reg: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
+    let keys = [
+        "name", "type", "required", "options", "only_if", "field", "of", "except", "items",
+    ];
+    let mut checked = 0;
+    for r in reg["routes"].as_sequence().unwrap() {
+        let Some(input) = r["input"].as_sequence() else {
+            continue;
+        };
+        let (method, path) = (r["method"].as_str().unwrap(), r["path"].as_str().unwrap());
+        let what = format!("{method} {path}");
+        let entity = m
+            .blueprint(r["entity"].as_str().unwrap())
+            .unwrap_or_else(|| panic!("{what}: entity"));
+        let names: Vec<&str> = input.iter().map(|i| i["name"].as_str().unwrap()).collect();
+        for i in input {
+            let n = i["name"].as_str().unwrap();
+            for k in i.as_mapping().unwrap().keys() {
+                assert!(keys.contains(&k.as_str().unwrap()), "{what} {n}: key {k:?}");
+            }
+            sample(i);
+            if i["type"] == "choice" {
+                assert!(
+                    !i["options"].as_sequence().unwrap().is_empty(),
+                    "{what} {n}"
+                );
+            }
+            if let Some(f) = i["field"].as_str() {
+                assert!(entity.field(f).is_some(), "{what} {n}: no field {f}");
+            }
+            if let Some(of) = i["of"].as_str() {
+                let (e, c) = of.split_once('.').unwrap();
+                let cmd = m.blueprint(e).and_then(|b| b.commands.get(c));
+                assert!(
+                    cmd.is_some_and(|c| !c.inputs.is_empty()),
+                    "{what} {n}: {of}"
+                );
+                // `except` names inputs of that command (the route fills them itself).
+                for x in i["except"].as_sequence().into_iter().flatten() {
+                    assert!(
+                        cmd.unwrap()
+                            .inputs
+                            .iter()
+                            .any(|d| d.name == x.as_str().unwrap()),
+                        "{what} {n}: except {x:?} is no input of {of}"
+                    );
+                }
+            }
+            assert!(
+                i["except"].is_null() || i["type"] == "inputs",
+                "{what} {n}: except goes with inputs"
+            );
+            assert!(
+                i["items"].is_null() || i["type"] == "list",
+                "{what} {n}: items go with a list"
+            );
+            // An object item: its fields are exactly what the handler reads in each element.
+            if let Some(fields) = i["items"].as_sequence() {
+                let mut extra = object(fields);
+                extra["zz_undeclared"] = json!(1);
+                let mut b: serde_json::Map<String, J> = input
+                    .iter()
+                    .map(|x| (x["name"].as_str().unwrap().to_string(), sample(x)))
+                    .collect();
+                b.insert(n.to_string(), json!([extra]));
+                let p = r["path"]
+                    .as_str()
+                    .unwrap()
+                    .replace("{id}", &Uuid::now_v7().to_string());
+                let (st, text) = w
+                    .raw(method, &format!("{p}?dry_run=true"), &J::Object(b))
+                    .await;
+                assert!(
+                    refused_body(st, &text),
+                    "{what} {n}: an undeclared item field was read: {st} {text}"
+                );
+                for f in fields {
+                    let name = f["name"].as_str().unwrap();
+                    assert!(text.contains(&format!("`{name}`")), "{what} {n}: {text}");
+                }
+            }
+            for (other, vals) in i["only_if"].as_mapping().into_iter().flatten() {
+                let o = input
+                    .iter()
+                    .find(|x| x["name"] == *other)
+                    .unwrap_or_else(|| panic!("{what} {n}: only_if {other:?}"));
+                for v in vals.as_sequence().unwrap() {
+                    assert!(
+                        o["options"].as_sequence().unwrap().contains(v),
+                        "{what} {n}: only_if {v:?}"
+                    );
+                }
+            }
+        }
+        let path = path.replace("{id}", &Uuid::now_v7().to_string());
+        let url = if r["preview"].as_bool() == Some(true) {
+            format!("{path}?dry_run=true")
+        } else {
+            path.clone()
+        };
+        let full: serde_json::Map<String, J> = input
+            .iter()
+            .map(|i| (i["name"].as_str().unwrap().to_string(), sample(i)))
+            .collect();
+        // Exactly the declared fields.
+        let mut extra = full.clone();
+        extra.insert("zz_undeclared".into(), json!(1));
+        let (st, text) = w.raw(method, &url, &J::Object(extra)).await;
+        assert!(
+            refused_body(st, &text),
+            "{what}: an undeclared field was read: {st} {text}"
+        );
+        // serde lists the body's fields: "expected one of `a`, `b`" (or "expected `a`" for one).
+        let expected = text
+            .split("expected one of ")
+            .nth(1)
+            .or_else(|| text.split("expected ").nth(1))
+            .unwrap_or_else(|| panic!("{what}: {text}"));
+        let expected = expected.split(" at line ").next().unwrap_or(expected);
+        let mut body_fields: Vec<&str> = expected
+            .split(", ")
+            .map(|x| x.trim().trim_matches('`'))
+            .collect();
+        let mut declared = names.clone();
+        body_fields.sort();
+        declared.sort();
+        assert_eq!(
+            body_fields, declared,
+            "{what}: body fields and declared inputs"
+        );
+        // Every declared input, each with a value of its type, is read.
+        let (st, text) = w.raw(method, &url, &J::Object(full.clone())).await;
+        assert!(!refused_body(st, &text), "{what}: {st} {text}");
+        // Required exactly where declared.
+        for i in input {
+            let n = i["name"].as_str().unwrap();
+            let mut less = full.clone();
+            less.remove(n);
+            let (st, text) = w.raw(method, &url, &J::Object(less)).await;
+            let required = i["required"].as_bool() == Some(true);
+            assert_eq!(
+                refused_body(st, &text),
+                required,
+                "{what}: without {n}: {st} {text}"
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked >= 5, "{checked} routes with inputs");
+    w.done().await;
+}
+
+/// The codes a refusal answers (its own and every one in `errors`).
+fn codes(j: &J) -> Vec<String> {
+    let mut v = vec![j["code"].as_str().unwrap_or_default().to_string()];
+    for e in j["errors"].as_array().into_iter().flatten() {
+        v.push(e["code"].as_str().unwrap_or_default().to_string());
+    }
+    v
+}
+
+/// A refused joint move answers the move's refusal only: never the `record.stale` of the update that follows it.
+fn no_stale(j: &J, what: &str) {
+    assert!(
+        !codes(j).iter().any(|c| c == "record.stale"),
+        "a refused joint move also answered record.stale ({what}): {j}"
+    );
+}
+
+fn mv(start: &str, end: &str) -> J {
+    json!({ "inputs": { "starts_at": start, "ends_at": end, "reason": "schedule_change" } })
+}
+
+/// Step 8 follow-up: the conflict lookup reads at most `command.related_max` clashes per field, and rows that are
+/// no clash never take a place on that page. With the limit at 2: two cancelled sessions in a room ahead of a live
+/// one, and a joint session's two children ahead of a stranger in the room, used to fill the page and hide the live
+/// clash (a double booking was accepted). Each refusal still names only what the caller may see.
+#[tokio::test]
+async fn rows_that_are_no_clash_never_fill_the_lookup_page() {
+    let Some(w) = world_on(pack_with_config("command.related_max: 2")).await else {
+        return;
+    };
+    let room = w.room(w.site_a, "Room 1").await;
+    // Two sessions booked and cancelled (older ids), then a live one in the same room and slot.
+    let (s1, e1) = ("2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z");
+    for _ in 0..2 {
+        let who = w.people(w.site_a).await;
+        let o = w
+            .occ_ok(W::occ_body(w.site_a, who, Some(room), s1, e1))
+            .await;
+        let (st, j) = w
+            .req(
+                "POST",
+                &format!(
+                    "/v1/commands/occurrences/{}/cancel",
+                    o["id"].as_str().unwrap()
+                ),
+                &w.admin.clone(),
+                Some(json!({ "inputs": { "reason": "site_closed" } })),
+            )
+            .await;
+        assert!(st.is_success(), "{j}");
+    }
+    let who = w.people(w.site_a).await;
+    let live = w
+        .occ_ok(W::occ_body(w.site_a, who, Some(room), s1, e1))
+        .await;
+    let who = w.people(w.site_a).await;
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/occurrences",
+            &w.admin.clone(),
+            Some(W::occ_body(w.site_a, who, Some(room), s1, e1)),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "cancelled rows hid the live one: {j}"
+    );
+    assert_eq!(j["params"]["conflicts"][0]["id"], live["id"], "{j}");
+
+    // A joint session with two children in a second room, a stranger booked in that room right after it. Moving
+    // the session half an hour later overlaps the stranger: its children (at the old slot, same room) come first
+    // in the lookup, and must not hide the stranger.
+    let room2 = w.room(w.site_a, "Room 2").await;
+    let (s2, e2) = ("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z");
+    let (lead, pupil) = w.people(w.site_a).await;
+    let mut p = W::occ_body(w.site_a, (lead, pupil), Some(room2), s2, e2);
+    p["kind"] = json!("joint");
+    let parent = w.occ_ok(p).await;
+    let mut a = W::occ_body(w.site_a, (lead, pupil), Some(room2), s2, e2);
+    a["parent_id"] = parent["id"].clone();
+    w.occ_ok(a).await;
+    let mut b = W::occ_body(w.site_a, w.people(w.site_a).await, Some(room2), s2, e2);
+    b["parent_id"] = parent["id"].clone();
+    w.occ_ok(b).await;
+    let stranger = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            w.people(w.site_a).await,
+            Some(room2),
+            "2026-12-09T17:00:00Z",
+            "2026-12-09T18:00:00Z",
+        ))
+        .await;
+    let before = w.stored().await;
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!(
+                "/v1/commands/occurrences/{}/move",
+                parent["id"].as_str().unwrap()
+            ),
+            &w.admin.clone(),
+            Some(mv("2026-12-09T16:30:00Z", "2026-12-09T17:30:00Z")),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "children hid the stranger: {j}");
+    assert_eq!(j["code"], json!(CONFLICT));
+    assert_eq!(j["params"]["conflicts"][0]["id"], stranger["id"], "{j}");
+    assert_eq!(w.stored().await, before, "nothing moved");
+    // The site-A coordinator sees all of it here; a stranger at site B is a count, never a name.
+    let (tb, cb) = w.people(w.site_b).await;
+    let hidden = w
+        .occ_ok(W::occ_body(
+            w.site_b,
+            (tb, cb),
+            None,
+            "2026-12-10T16:00:00Z",
+            "2026-12-10T17:00:00Z",
+        ))
+        .await;
+    let (_, other) = w.people(w.site_a).await;
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/occurrences",
+            &w.coord_a.clone(),
+            Some(W::occ_body(
+                w.site_a,
+                (tb, other),
+                None,
+                "2026-12-10T16:30:00Z",
+                "2026-12-10T17:30:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{j}");
+    assert_eq!(
+        (&j["params"]["conflicts"], &j["params"]["hidden"]),
+        (&json!([]), &json!(1)),
+        "a hidden clash is a count, never a name"
+    );
+    assert!(!j.to_string().contains(hidden["id"].as_str().unwrap()));
+    w.done().await;
+}
+
+impl W {
+    /// Records of the moved-session messages sent so far (after running what is due).
+    async fn moved_messages(&self) -> Vec<Uuid> {
+        self.ok("POST", "/test/timers/run", None).await;
+        let j = self.ok("GET", "/test/messages", None).await;
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["template"] == "message.occurrence.moved")
+            .map(|m| uuid(&m["record"]))
+            .collect()
+    }
+
+    async fn get(&self, id: &J) -> J {
+        self.ok(
+            "GET",
+            &format!("/v1/occurrences/{}", id.as_str().unwrap()),
+            None,
+        )
+        .await
+    }
+}
+
+/// Step 8 follow-up: a series edit that changes the slot of a joint session in the series moves it by the move
+/// command, so each child is moved by its own move (guards, trail, a message to its people) and stays in the
+/// group, instead of having the times copied to it silently. Without the move's inputs (a reason) the edit is the
+/// command's own refusal and changes nothing; the preview answers the same and changes nothing; the session still
+/// follows the series' rule afterwards.
+#[tokio::test]
+async fn a_series_edit_moves_a_joint_session_and_its_children_by_the_move_command() {
+    let Some(w) = world().await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    let (st, s1) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_a,
+                period,
+                (t1, c1),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let series = s1["series"]["id"].clone();
+    let first = s1["occurrences"][0]["id"].clone();
+    // A joint session on Tuesday 5 January, keyed in the series, with one child per tutor.
+    let (lead, pupil) = w.people(w.site_a).await;
+    let (t2, c2) = w.people(w.site_a).await;
+    let room = w.room(w.site_a, "Hall").await;
+    let at = ("2027-01-05T16:00:00Z", "2027-01-05T17:00:00Z");
+    // No route puts a joint session in a series yet (occurrence creates are module-only on the records edge):
+    // the network coordinator's write through the kernel, with every check.
+    let rec = kernel_api::Record::from([
+        ("site_id".to_string(), Value::Uuid(w.site_a)),
+        ("provider_id".to_string(), Value::Uuid(lead)),
+        ("beneficiary_id".to_string(), Value::Uuid(pupil)),
+        ("classroom_id".to_string(), Value::Uuid(room)),
+        ("title".to_string(), Value::Text("Science day".into())),
+        ("kind".to_string(), Value::Text("joint".into())),
+        ("starts_at".to_string(), Value::Time(at.0.parse().unwrap())),
+        ("ends_at".to_string(), Value::Time(at.1.parse().unwrap())),
+        ("series_id".to_string(), Value::Uuid(uuid(&series))),
+        (
+            "original_start".to_string(),
+            Value::Time(at.0.parse().unwrap()),
+        ),
+        ("time_zone".to_string(), Value::Text("Europe/Paris".into())),
+    ]);
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let created = kernel_api::Records::create(w.s.kernel.as_ref(), &ctx, "occurrences", rec)
+        .await
+        .expect("joint session");
+    let joint = match &created["id"] {
+        Value::Uuid(u) => json!({ "id": u }),
+        other => panic!("id {other:?}"),
+    };
+    let mut a = W::occ_body(w.site_a, (lead, pupil), Some(room), at.0, at.1);
+    a["parent_id"] = joint["id"].clone();
+    let a = w.occ_ok(a).await;
+    let mut b = W::occ_body(w.site_a, (t2, c2), Some(room), at.0, at.1);
+    b["parent_id"] = joint["id"].clone();
+    let b = w.occ_ok(b).await;
+    let edit = |dry: bool| {
+        format!(
+            "/v1/occurrences/{}/edit?dry_run={dry}",
+            first.as_str().unwrap()
+        )
+    };
+    let all = json!({ "scope": "all", "local_time": "18:00:00" });
+    let (before, moved) = (w.stored().await, w.moved_messages().await);
+
+    // No reason for the move: the move command's own refusal, preview and write alike, and nothing changes.
+    for dry in [true, false] {
+        let (st, j) = w
+            .req("POST", &edit(dry), &w.admin.clone(), Some(all.clone()))
+            .await;
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("command.input_required")
+            ),
+            "a joint session's move needs the move's reason (all, dry_run={dry}): {j}"
+        );
+        no_stale(&j, "all, no reason");
+        assert_eq!(w.stored().await, before, "dry_run={dry}: nothing changed");
+    }
+    let mut with_reason = all.clone();
+    with_reason["move_inputs"] = json!({ "reason": "schedule_change" });
+    let (st, p) = w
+        .req(
+            "POST",
+            &edit(true),
+            &w.admin.clone(),
+            Some(with_reason.clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(w.stored().await, before, "a preview changes nothing");
+    assert_eq!(w.moved_messages().await, moved, "a preview sends nothing");
+
+    let (st, j) = w
+        .req("POST", &edit(false), &w.admin.clone(), Some(with_reason))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let new = ("2027-01-05T17:00:00Z", "2027-01-05T18:00:00Z");
+    for (who, id) in [("joint", &joint["id"]), ("a", &a["id"]), ("b", &b["id"])] {
+        let o = w.get(id).await;
+        assert_eq!(
+            (o["starts_at"].as_str(), o["ends_at"].as_str()),
+            (Some(new.0), Some(new.1)),
+            "{who}: {o}"
+        );
+        if who != "joint" {
+            assert_eq!(o["parent_id"], joint["id"], "{who} stays in its group");
+        }
+    }
+    let o = w.get(&joint["id"]).await;
+    assert_eq!(
+        o["overridden"],
+        json!(false),
+        "the session still follows the rule: {o}"
+    );
+    assert_eq!(o["series_id"], series);
+    // Each child was moved by its own move: its people are told about it, once per child record.
+    let sent: Vec<Uuid> = w
+        .moved_messages()
+        .await
+        .into_iter()
+        .skip(moved.len())
+        .collect();
+    for c in [&a["id"], &b["id"]] {
+        assert!(
+            sent.contains(&uuid(c)),
+            "no move message for child {c}: {sent:?}"
+        );
+    }
+
+    // The group at a slot, each child still in it, and a move message per child since `since` messages.
+    let group_at = |start: &'static str, end: &'static str, since: usize| {
+        let w = &w;
+        let (joint, a, b) = (joint.clone(), a.clone(), b.clone());
+        async move {
+            for (who, id) in [("joint", &joint["id"]), ("a", &a["id"]), ("b", &b["id"])] {
+                let o = w.get(id).await;
+                assert_eq!(
+                    (o["starts_at"].as_str(), o["ends_at"].as_str()),
+                    (Some(start), Some(end)),
+                    "{who}: {o}"
+                );
+                if who != "joint" {
+                    assert_eq!(o["parent_id"], joint["id"], "{who} stays in its group");
+                }
+            }
+            let sent: Vec<Uuid> = w.moved_messages().await.into_iter().skip(since).collect();
+            for c in [&a["id"], &b["id"]] {
+                assert!(
+                    sent.contains(&uuid(c)),
+                    "no move message for child {c}: {sent:?}"
+                );
+            }
+        }
+    };
+
+    // A stranger in the hall at 20:00 Paris on that Tuesday: moving the series there is the conflict, and only it.
+    let stranger = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            w.people(w.site_a).await,
+            Some(room),
+            "2027-01-05T19:00:00Z",
+            "2027-01-05T20:00:00Z",
+        ))
+        .await;
+    let into = json!({ "scope": "all", "local_time": "20:00:00",
+                       "move_inputs": { "reason": "schedule_change" } });
+    let before = w.stored().await;
+    let (st, j) = w
+        .req("POST", &edit(false), &w.admin.clone(), Some(into))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!(CONFLICT)),
+        "{j}"
+    );
+    no_stale(&j, "all into a booked hall");
+    assert!(
+        j.to_string().contains(stranger["id"].as_str().unwrap()),
+        "{j}"
+    );
+    assert_eq!(w.stored().await, before, "nothing changed");
+
+    // "This and following" from the first Monday: the series splits, the session takes the new series' key and is
+    // moved by the command, its children with it.
+    let since = w.moved_messages().await.len();
+    let following = json!({ "scope": "following", "local_time": "19:00:00",
+                            "move_inputs": { "reason": "schedule_change" } });
+    let (st, j) = w
+        .req("POST", &edit(false), &w.admin.clone(), Some(following))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    group_at("2027-01-05T18:00:00Z", "2027-01-05T19:00:00Z", since).await;
+    let o = w.get(&joint["id"]).await;
+    assert_ne!(
+        o["series_id"], series,
+        "the session moved to the new series: {o}"
+    );
+    assert_eq!(o["overridden"], json!(false), "{o}");
+
+    // "This" on the session itself: another day and a title, by the move command (the session leaves the rule) and
+    // the title on the moved row; without the reason, the command's refusal and nothing changes.
+    let this_edit = |dry: bool| {
+        format!(
+            "/v1/occurrences/{}/edit?dry_run={dry}",
+            joint["id"].as_str().unwrap()
+        )
+    };
+    let mut this = json!({ "scope": "this", "date": "2027-01-06", "title": "Science day, moved" });
+    let before = w.stored().await;
+    let (st, j) = w
+        .req(
+            "POST",
+            &this_edit(false),
+            &w.admin.clone(),
+            Some(this.clone()),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("command.input_required")
+        ),
+        "a joint session's move needs the move's reason (this): {j}"
+    );
+    no_stale(&j, "this, no reason");
+    assert_eq!(w.stored().await, before, "nothing changed");
+    this["move_inputs"] = json!({ "reason": "schedule_change" });
+    let since = w.moved_messages().await.len();
+    let (st, j) = w
+        .req("POST", &this_edit(false), &w.admin.clone(), Some(this))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    group_at("2027-01-06T18:00:00Z", "2027-01-06T19:00:00Z", since).await;
+    let o = w.get(&joint["id"]).await;
+    assert_eq!(
+        (&o["title"], &o["overridden"]),
+        (&json!("Science day, moved"), &json!(true)),
+        "{o}"
+    );
+    w.done().await;
+}
+
+/// Review round 2 (S5): the flag offers no scope on a row the caller may not edit, and the edit agrees. With a
+/// policy (in memory, this test only) under which nobody may edit a cancelled session, the network
+/// coordinator may still edit the series: the cancelled row's flag is empty, and a series-wide edit from it is
+/// refused, a title-only "all" included (it would write nothing to the row itself).
+#[tokio::test]
+async fn no_scope_and_no_edit_from_a_row_the_caller_may_not_edit() {
+    let anchor = "@id(\"coordinator-scope\")";
+    let forbid = "@id(\"no-edit-cancelled\")\nforbid (principal, action == Action::\"edit\", resource is Occurrence)\nwhen { resource.status == \"cancelled\" };\n\n@id(\"coordinator-scope\")";
+    let m = pack_with(&[("packs/tutoring/access/policies.cedar", anchor, forbid)]);
+    let Some(w) = world_on(m).await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    let (st, s1) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_a,
+                period,
+                (t1, c1),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let occ = ids(&s1["occurrences"]);
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit", occ[3]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "this", "cancel": { "reason": "site_closed" } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let d = w.get(&json!(occ[3])).await;
+    assert_eq!(
+        d["can"]["occurrences.edit"],
+        json!([]),
+        "no scope on a row the caller may not edit: {d}"
+    );
+    let before = w.stored().await;
+    for b in [
+        json!({ "scope": "all", "title": "Renamed" }),
+        json!({ "scope": "following", "title": "Renamed" }),
+    ] {
+        let (st, j) = w
+            .req(
+                "POST",
+                &format!("/v1/occurrences/{}/edit?dry_run=true", occ[3]),
+                &w.admin.clone(),
+                Some(b.clone()),
+            )
+            .await;
+        assert!(
+            st.is_client_error(),
+            "a series-wide edit from a row the caller may not edit was accepted ({b}): {st} {j}"
+        );
+    }
+    assert_eq!(w.stored().await, before);
+    // From a row they may edit, the same "all" passes.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit?dry_run=true", occ[2]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "all", "title": "Renamed" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.done().await;
+}

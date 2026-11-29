@@ -9,19 +9,101 @@
 # `preview: true` marks a write whose handler honours `?dry_run=true` (runs the write's unit of work and rolls it
 # back): the edge counts such a request as a preview, and every other write as a write (ADR 026,
 # `crates/server/tests/edge.rs` checks every non-GET route against this flag).
+# `input:` on a module write is its request body, for forms generated from it: each item has a `name` (a field of
+# the handler's body), a `type` (text, int, bool, date, time, datetime, ref, choice with `options`, list with
+# `items`: a type, or the fields of an object as items like these, or inputs: an object of the declared inputs of
+# the command `of` but those in `except`, which the route fills itself), `required`, `only_if` (sent only while
+# another input has one of these values) and `field` (the field of the route's entity it fills: the form takes its
+# label, reference and options from the blueprint, never from here). `crates/server/tests/planning_server.rs` checks every declared
+# input against its handler (the body's fields, the required ones, the types) and the blueprints.
 format: routes/1
 routes:
   - { method: GET, path: "/v1/occurrences", action: view, entity: occurrence, kind: list }
-  - { method: POST, path: "/v1/occurrences", action: create, entity: occurrence, kind: create }
+  - method: POST
+    path: "/v1/occurrences"
+    action: create
+    entity: occurrence
+    kind: create
+    preview: true
+    input:
+      - { name: site_id, type: ref, required: true, field: site_id }
+      - { name: provider_id, type: ref, required: true, field: provider_id }
+      - { name: beneficiary_id, type: ref, required: true, field: beneficiary_id }
+      - { name: classroom_id, type: ref, field: classroom_id }
+      - { name: title, type: text, required: true, field: title }
+      - { name: starts_at, type: datetime, required: true, field: starts_at }
+      - { name: ends_at, type: datetime, required: true, field: ends_at }
+      - { name: allow_closed_day, type: bool }
+      - { name: kind, type: text, field: kind }
+      - { name: parent_id, type: ref, field: parent_id }
   - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
-  - { method: POST, path: "/v1/occurrences/{id}/edit", action: edit, entity: occurrence, kind: write, probe_body: { scope: this, title: probe } }
+  - method: POST
+    path: "/v1/occurrences/{id}/edit"
+    action: edit
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { scope: this, title: probe }
+    input:
+      - { name: scope, type: choice, required: true, options: [this, following, all] }
+      - { name: date, type: date, only_if: { scope: [this] } }
+      - { name: local_time, type: time }
+      - { name: duration_minutes, type: int }
+      - { name: title, type: text, field: title }
+      - { name: cancel, type: inputs, of: occurrence.cancel, only_if: { scope: [this] } }
+      - { name: move_inputs, type: inputs, of: occurrence.move, except: [starts_at, ends_at] }
   - { method: GET, path: "/v1/occurrences/{id}/report", action: view, entity: report, id_of: occurrence, kind: detail }
   - { method: GET, path: "/v1/series", action: view, entity: series, kind: list }
-  - { method: POST, path: "/v1/series", action: create, entity: series, kind: create }
+  - method: POST
+    path: "/v1/series"
+    action: create
+    entity: series
+    kind: create
+    preview: true
+    input:
+      - { name: site_id, type: ref, required: true, field: site_id }
+      - { name: provider_id, type: ref, required: true, field: provider_id }
+      - { name: beneficiary_id, type: ref, required: true, field: beneficiary_id }
+      - { name: period_id, type: ref, required: true, field: period_id }
+      - { name: classroom_id, type: ref, field: classroom_id }
+      - { name: title, type: text, required: true, field: title }
+      - { name: starts_at, type: datetime, required: true, field: starts_at }
+      - { name: time_zone, type: text, field: time_zone }
+      - { name: rrule, type: text, required: true, field: rrule }
+      - { name: duration_minutes, type: int, required: true, field: duration_minutes }
+      - name: rules
+        type: list
+        items: [{ name: rrule, type: text, required: true }, { name: starts_on, type: date, required: true }]
+      - { name: rdates, type: list, items: date }
+      - { name: closed_day_policy, type: choice, options: [skip, allow] }
+      - { name: until_on, type: date, field: until_on }
+      - name: roster
+        type: list
+        items: [{ name: party_id, type: ref, required: true }, { name: role, type: text, required: true }]
   - { method: GET, path: "/v1/series/{id}", action: view, entity: series, kind: detail }
-  - { method: POST, path: "/v1/series/{id}/extend", action: edit, entity: series, kind: write, probe_body: { until_on: "2027-06-30" } }
+  - method: POST
+    path: "/v1/series/{id}/extend"
+    action: edit
+    entity: series
+    kind: write
+    preview: true
+    probe_body: { until_on: "2027-06-30" }
+    input:
+      - { name: until_on, type: date, required: true, field: until_on }
   - { method: GET, path: "/v1/periods", action: view, entity: period, kind: list }
-  - { method: POST, path: "/v1/periods", action: create, entity: period, kind: create }
+  - method: POST
+    path: "/v1/periods"
+    action: create
+    entity: period
+    kind: create
+    input:
+      - { name: org_unit_id, type: ref, required: true, field: org_unit_id }
+      - { name: kind, type: text, required: true, field: kind }
+      - { name: name, type: text, required: true, field: name }
+      - { name: starts_on, type: date, required: true, field: starts_on }
+      - { name: ends_on, type: date, required: true, field: ends_on }
+      - { name: time_zone, type: text, required: true, field: time_zone }
+      - { name: closed_days, type: list, items: date, field: closed_days }
   - { method: POST, path: "/v1/reports/{id}/sign", command: sign, entity: report, kind: command, probe_body: {} }
   # Matching module (ADR 022, crate mod-matching). Saving proposals is the caller's create, through this route only
   # (the proposal blueprint's create is module-only, refused on the generic records edge); an accept runs the

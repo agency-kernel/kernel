@@ -2401,6 +2401,64 @@ async fn contract_v1_module_route_envelopes_are_unchanged_or_bumped() {
         )
         .await,
     );
+    // Previews (`?dry_run=true`): the write's own envelope, marked `dry_run`, nothing kept.
+    put(
+        "occurrences.create.preview",
+        w.call(
+            "POST",
+            "/v1/occurrences?dry_run=true",
+            Some(&admin),
+            None,
+            Some(json!({
+                "site_id": w.site, "provider_id": tutor, "beneficiary_id": child, "title": "Visit",
+                "starts_at": "2026-12-10T10:00:00Z", "ends_at": "2026-12-10T11:00:00Z",
+            })),
+        )
+        .await,
+    );
+    put(
+        "occurrences.edit.preview",
+        w.call(
+            "POST",
+            &format!(
+                "/v1/occurrences/{}/edit?dry_run=true",
+                open["occurrences"][1]["id"].as_str().unwrap()
+            ),
+            Some(&admin),
+            None,
+            Some(json!({ "scope": "this", "title": "Visit (preview)" })),
+        )
+        .await,
+    );
+    put(
+        "series.create.preview",
+        w.call(
+            "POST",
+            "/v1/series?dry_run=true",
+            Some(&admin),
+            None,
+            Some(json!({
+                "site_id": w.site, "provider_id": tutor, "beneficiary_id": child, "period_id": period,
+                "title": "Preview", "starts_at": "2027-01-05T08:00:00Z", "time_zone": "Europe/Paris",
+                "rrule": "FREQ=WEEKLY;COUNT=2", "duration_minutes": 60,
+            })),
+        )
+        .await,
+    );
+    put(
+        "series.extend.preview",
+        w.call(
+            "POST",
+            &format!(
+                "/v1/series/{}/extend?dry_run=true",
+                open["series"]["id"].as_str().unwrap()
+            ),
+            Some(&admin),
+            None,
+            Some(json!({ "until_on": "2027-06-30" })),
+        )
+        .await,
+    );
 
     // A report is drafted when the occurrence is done; its author signs it. An in-person session settles once the
     // declared overrun grace after its end has passed (#47), so the clock goes past end plus grace.

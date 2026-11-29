@@ -27,6 +27,7 @@ const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 pub(crate) const CLOSED_DAYS: ConfigKey = ConfigKey("calendar.closed_days");
 const CLOSED_DAY_POLICY: ConfigKey = ConfigKey("series.closed_day_policy");
 const RETRO_DAYS: ConfigKey = ConfigKey("series.retro_edit_days");
+const GROUP_KINDS: ConfigKey = ConfigKey("series.group_kinds");
 
 /// One more rule of a series' set. RFC 5545 runs every rule of a set from one DTSTART; here each extra rule runs
 /// from its own first local day at the series' local time, so A/B weeks are two weekly rules a week apart.
@@ -281,7 +282,56 @@ pub enum EditScope {
     All,
 }
 
+/// What the caller may write for a series edit from one occurrence row, as the kernel's own row flags say (each one
+/// read only as the caller sees the record: a series the caller may not see is one they may not edit).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EditRights {
+    /// The occurrence's `edit` flag.
+    pub occurrence: bool,
+    /// The series' `edit` flag (false when the caller does not see the series).
+    pub series: bool,
+    /// The caller may create a series (a split from "this and following" makes one).
+    pub split: bool,
+}
+
+/// The scopes of the series edit the caller may use on `o` (row flag `can["occurrences.edit"]`), mirroring the
+/// edit's own refusals: none outside a series (`series.not_in_series`); "this" while the occurrence may be edited
+/// and starts after the retro floor (`series.edit_past`); "this and following" for a future occurrence when the
+/// series may be edited and split; "all" when the series and this occurrence may be edited (no scope on a row the
+/// caller may not edit). Checks the write makes on other records
+/// (each following occurrence, lifecycles, conflicts) stay with the write: a flag may be on where the write is
+/// refused, never off where it would succeed on these grounds.
+pub fn edit_scopes(
+    o: &Occurrence,
+    rights: EditRights,
+    now: DateTime<Utc>,
+    floor: Option<DateTime<Utc>>,
+) -> Vec<EditScope> {
+    if o.series_id.is_none() || o.original_start.is_none() {
+        return vec![];
+    }
+    let mut out = vec![];
+    if rights.occurrence && floor.is_some_and(|f| o.starts_at > f) {
+        out.push(EditScope::This);
+    }
+    if rights.occurrence && rights.series && rights.split && o.starts_at > now {
+        out.push(EditScope::Following);
+    }
+    if rights.occurrence && rights.series {
+        out.push(EditScope::All);
+    }
+    out
+}
+
 impl EditScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EditScope::This => "this",
+            EditScope::Following => "following",
+            EditScope::All => "all",
+        }
+    }
+
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "this" => EditScope::This,
@@ -303,6 +353,11 @@ pub struct SeriesChange {
     /// "This" only: cancel the occurrence with these inputs (the blueprint's `cancel` command declares them). It
     /// stays, with its key, so regeneration never brings it back.
     pub cancel: Option<Record>,
+    /// The move command's inputs other than the slot (a reason, say), for each occurrence with children (a joint
+    /// session) whose slot the edit changes: such an occurrence is moved by the bound move command, whose cascade
+    /// moves its children with their guards, trail and messages, instead of having its times copied to them.
+    /// Without them that move is refused with the command's own `command.input_required`.
+    pub moved: Option<Record>,
 }
 
 pub struct Planner<R, S> {
@@ -312,6 +367,34 @@ pub struct Planner<R, S> {
     manifest: &'static Manifest,
     /// The command bound to the module's `void_one` slot ("this" cancellations).
     void_one: crate::Bound,
+    /// The command bound to the module's `move_one` slot (an occurrence with children changing slot).
+    move_one: crate::Bound,
+    /// Committed, or previewed (`?dry_run=true`): the same unit of work, rolled back.
+    run: crate::Run,
+}
+
+/// What a series' occurrences add up to (the recurrence preview a form shows before saving): how many, the first
+/// and last start, and the last local day in the series' zone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    pub count: usize,
+    pub first: Option<DateTime<Utc>>,
+    pub last: Option<DateTime<Utc>>,
+    pub last_on: Option<NaiveDate>,
+}
+
+impl Outline {
+    pub fn of(occ: &[Occurrence], zone: &str) -> PortResult<Self> {
+        let tz = recurrence::zone(zone)?;
+        let first = occ.iter().map(|o| o.starts_at).min();
+        let last = occ.iter().map(|o| o.starts_at).max();
+        Ok(Self {
+            count: occ.len(),
+            first,
+            last,
+            last_on: last.map(|l| recurrence::local(l, tz).date()),
+        })
+    }
 }
 
 fn duration(min: i64) -> PortResult<TimeDelta> {
@@ -342,7 +425,14 @@ impl<R: Records, S: Settings> Planner<R, S> {
             clock,
             manifest,
             void_one: crate::bound(manifest, crate::VOID_ONE)?,
+            move_one: crate::bound(manifest, crate::MOVE_ONE)?,
+            run: crate::Run::Commit,
         })
+    }
+
+    /// The same planner with its writes previewed (or committed).
+    pub fn with_run(self, run: crate::Run) -> Self {
+        Self { run, ..self }
     }
 
     fn periods(&self) -> Periods<&R, &S> {
@@ -438,8 +528,10 @@ impl<R: Records, S: Settings> Planner<R, S> {
             &draft,
             self.fresh(ctx, &draft, &BTreeSet::new(), 0).await?,
         ));
-        let occ = self.commit(ctx, writes).await?;
-        let s = self.get(ctx, draft.id).await?;
+        // The series is the row the unit of work stored (or would store, for a preview): one source for both, never
+        // a read back, which a caller who may create but not view a series would be refused.
+        let (first, occ) = self.commit_all(ctx, writes).await?;
+        let s = Series::from_record(first.as_ref().ok_or(PortError::NotFound)?)?;
         Ok((s, occ))
     }
 
@@ -536,6 +628,15 @@ impl<R: Records, S: Settings> Planner<R, S> {
     /// the same transaction (blueprint `derived.at` and `timers`), so nothing is planned for a change that was
     /// undone and nothing is lost to a restart. Returns the occurrences written.
     async fn commit(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Occurrence>> {
+        Ok(self.commit_all(ctx, writes).await?.1)
+    }
+
+    /// [`Planner::commit`], with the first write's new state as well (a created series, for a preview).
+    async fn commit_all(
+        &self,
+        ctx: &RequestCtx,
+        writes: Vec<Write>,
+    ) -> PortResult<(Option<Record>, Vec<Occurrence>)> {
         let occurrence: Vec<bool> = writes
             .iter()
             .map(|w| match w {
@@ -545,12 +646,33 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 Write::Deliver(_) | Write::Timer(_) => false,
             })
             .collect();
-        let recs = self.records.batch(ctx, writes).await?;
-        recs.iter()
+        // An update right after the bound move of the same record is that move's follow-up (written from the
+        // version the move leaves): when the move is refused, the follow-up meets the old version, and its
+        // `record.stale` would only blur the move's own answer.
+        let follow_ups: BTreeSet<usize> = writes
+            .windows(2)
+            .enumerate()
+            .filter_map(|(i, w)| match (&w[0], &w[1]) {
+                (Write::Command { id: a, command, .. }, Write::Update { id: b, .. })
+                    if a == b && *command == self.move_one.command =>
+                {
+                    Some(i + 1)
+                }
+                _ => None,
+            })
+            .collect();
+        let recs = self
+            .run
+            .writes(&self.records, ctx, writes)
+            .await
+            .map_err(|e| without_follow_ups(e, &follow_ups))?;
+        let occ = recs
+            .iter()
             .zip(occurrence)
             .filter(|(_, is_occ)| *is_occ)
             .map(|(rec, _)| Occurrence::from_record(rec))
-            .collect()
+            .collect::<PortResult<Vec<_>>>()?;
+        Ok((recs.into_iter().next(), occ))
     }
 
     /// Local dates `s` generates nothing on: its site's calendar (inherited down the org tree) and its period's
@@ -626,6 +748,17 @@ impl<R: Records, S: Settings> Planner<R, S> {
         }
     }
 
+    /// The instant after which an occurrence of `s` may still be edited on its own ("this"), as the edit computes it
+    /// now: for the row flag `can["occurrences.edit"]`.
+    pub async fn edit_floor(&self, ctx: &RequestCtx, s: &Series) -> PortResult<DateTime<Utc>> {
+        self.retro_floor(ctx, s, self.clock.now(ctx.tenant)).await
+    }
+
+    /// The tenant's clock now.
+    pub fn now(&self, ctx: &RequestCtx) -> DateTime<Utc> {
+        self.clock.now(ctx.tenant)
+    }
+
     /// How far back an occurrence of `s` may still be edited on its own: from the start of the local day (in the
     /// series' zone) `series.retro_edit_days` days before today at its site (0: today), never before its period's
     /// start. Days are the site's calendar days, not 24-hour blocks.
@@ -641,6 +774,41 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let today = recurrence::local(now, tz).date();
         let from = recurrence::day_start(today - TimeDelta::days(days.max(0)), tz);
         Ok(from.max(period.start_instant()?))
+    }
+
+    /// The occurrence kinds that are groups (`series.group_kinds`, a joint session): an edit that changes the slot of
+    /// one moves it by the move command, whose cascade moves its children with their guards, trail and messages.
+    /// Decided on the row itself, never on a read of its children: nothing between the read and the write (a child
+    /// attached meanwhile) and nothing the caller cannot see changes which way it goes.
+    async fn group_kinds(&self, ctx: &RequestCtx) -> PortResult<BTreeSet<String>> {
+        let v = self.settings.setting(ctx, GROUP_KINDS).await?;
+        let kinds = v
+            .as_array()
+            .ok_or_else(|| PortError::Internal(format!("{} is not a list", GROUP_KINDS.0)))?;
+        Ok(kinds
+            .iter()
+            .filter_map(|k| k.as_str().map(String::from))
+            .collect())
+    }
+
+    /// The bound move command of occurrence `id` to `[start, end)`, with the caller's other inputs.
+    fn move_write(
+        &self,
+        id: RecordId,
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+        moved: Option<&Record>,
+    ) -> Write {
+        let mut inputs = moved.cloned().unwrap_or_default();
+        inputs.insert("starts_at".into(), Value::Time(start));
+        inputs.insert("ends_at".into(), Value::Time(end));
+        Write::Command {
+            entity: self.move_one.table.clone(),
+            id,
+            command: self.move_one.command.clone(),
+            inputs,
+            fields: Record::new(),
+        }
     }
 
     fn blueprint_series_initial(&self) -> Option<&'static str> {
@@ -708,13 +876,27 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if scope != EditScope::All && !cancel_now && o.starts_at <= floor {
             return Err(past(floor));
         }
+        // A series-wide edit starts from a row the caller may change, as the row flag says: the same check as a
+        // write of the row itself (access, state, locks), run and rolled back, so "this and following" or "all"
+        // from a row the caller may not edit is refused with that write's answer even where the edit itself would
+        // write nothing to the row (a title from a past row).
+        if scope != EditScope::This {
+            let same = Record::from([("title".to_string(), Value::Text(o.title.clone()))]);
+            self.records
+                .dry_run(ctx, vec![update(crate::ENTITY, o.id, o.version, same)])
+                .await?;
+        }
         let title = |r: &mut Record| {
             if let Some(t) = &change.title {
                 r.insert("title".into(), Value::Text(t.clone()));
             }
         };
         // New key (and, for occurrences still following the rule, new times) of each occurrence from `from` on.
-        let rekey = |occ: &[Occurrence], from: Option<DateTime<Utc>>, series: Uuid| {
+        let groups = self.group_kinds(ctx).await?;
+        let rekey = |occ: &[Occurrence],
+                     from: Option<DateTime<Utc>>,
+                     series: Uuid,
+                     groups: &BTreeSet<String>| {
             let mut writes = vec![];
             let mut have = BTreeSet::new();
             for f in occ {
@@ -734,6 +916,16 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     r.insert("original_start".into(), Value::Time(ns));
                 }
                 let follows = !f.overridden && f.starts_at > now;
+                let moves = follows && (ns != f.starts_at || ns + dur != f.ends_at);
+                if moves && f.kind.as_ref().is_some_and(|k| groups.contains(k)) {
+                    // A joint session: moved by the move command (its children follow by the command cascade,
+                    // each told once); it still follows the rule, so the move's `overridden` is undone.
+                    writes.push(self.move_write(f.id, ns, ns + dur, change.moved.as_ref()));
+                    r.insert("overridden".into(), Value::Bool(false));
+                    title(&mut r);
+                    writes.push(update(crate::ENTITY, f.id, f.version + 1, r));
+                    continue;
+                }
                 if follows {
                     r.insert("starts_at".into(), Value::Time(ns));
                     r.insert("ends_at".into(), Value::Time(ns + dur));
@@ -776,6 +968,20 @@ impl<R: Records, S: Settings> Planner<R, S> {
                         ));
                     }
                 }
+                let moves = start != o.starts_at || start + dur != o.ends_at;
+                let group = o.kind.as_ref().is_some_and(|k| groups.contains(k));
+                if moves && group {
+                    // A joint session changing slot: the move command (it marks it `overridden` itself), then
+                    // the title on the moved row.
+                    let mut writes =
+                        vec![self.move_write(o.id, start, start + dur, change.moved.as_ref())];
+                    let mut r = Record::new();
+                    title(&mut r);
+                    if !r.is_empty() {
+                        writes.push(update(crate::ENTITY, o.id, o.version + 1, r));
+                    }
+                    return self.commit(ctx, writes).await;
+                }
                 let mut r = Record::from([
                     ("starts_at".to_string(), Value::Time(start)),
                     ("ends_at".to_string(), Value::Time(start + dur)),
@@ -808,7 +1014,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     .count();
                 // Following occurrences keep their ids (one calendar entry each, no duplicate in synced
                 // calendars) and take the new series' key; cancelled and moved ones keep their state.
-                let (moves, have) = rekey(&occ, Some(anchor), new.id.0)?;
+                let (moves, have) = rekey(&occ, Some(anchor), new.id.0, &groups)?;
                 let used = self.lineage_count(ctx, &s).await? + kept + have.len();
                 // The part before keeps exactly what it had before the anchor: its extra rules counted up to it and
                 // its explicit dates before the anchor's day.
@@ -840,7 +1046,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     ..s.clone()
                 };
                 let occ = of_series(&self.records, &self.settings, ctx, s.id.0).await?;
-                let (moves, have) = rekey(&occ, None, s.id.0)?;
+                let (moves, have) = rekey(&occ, None, s.id.0, &groups)?;
                 let used = self.lineage_count(ctx, &s).await? + occ.len();
                 let mut r = Record::from([
                     ("starts_at".to_string(), Value::Time(new.starts_at)),
@@ -993,6 +1199,30 @@ impl<R: Records, S: Settings> Planner<R, S> {
             }
         };
         Ok((old, new))
+    }
+}
+
+/// `e` without the `record.stale` of each follow-up (`follow_ups`, by write position) whose move (the write
+/// before it) was refused too: the move's refusal is the answer.
+fn without_follow_ups(e: PortError, follow_ups: &BTreeSet<usize>) -> PortError {
+    let (refused, r) = match e {
+        PortError::Refused(r) => (true, r),
+        PortError::Invalid(r) => (false, r),
+        other => return other,
+    };
+    let all = r.each();
+    let at = |x: &Reason| x.params.get("write").and_then(|w| w.as_u64());
+    let failed: BTreeSet<u64> = all.iter().filter_map(at).collect();
+    let kept = all.into_iter().filter(|x| {
+        let follow = at(x).is_some_and(|w| {
+            follow_ups.contains(&(w as usize)) && w > 0 && failed.contains(&(w - 1))
+        });
+        !(follow && x.code == "record.stale")
+    });
+    match Reason::gather(kept) {
+        Some(r) if refused => PortError::Refused(r),
+        Some(r) => PortError::Invalid(r),
+        None => PortError::Internal("a refusal vanished".into()),
     }
 }
 

@@ -1,0 +1,126 @@
+# Mutation checks of lane `planning-server` (format and rules: tests/mutations.d/README.md): previews of the
+# planning module's writes, the series edit's row flag, the conflict lookup's page and the joint session's series
+# edit. Tests in crates/server/tests/planning_server.rs.
+format: mutations/1
+mutations:
+  # A preview runs the unit of work and rolls it back: committing it would write, plan and send.
+  - id: planning-preview-writes-nothing
+    rule: ps-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "            Run::Preview => records.dry_run(ctx, writes).await,"
+    replace: "            Run::Preview => records.batch(ctx, writes).await,"
+    run: cargo test -p server --all-features --test planning_server previews_of_a_one_off_answer_like_the_write_and_keep_nothing
+    fails_with: "a preview keeps nothing"
+    needs: [db]
+
+  # Rows that are no clash (cancelled sessions, a joint session's children) must not fill the lookup's page.
+  - id: conflict-lookup-pages-past-non-clashes
+    rule: ps-3
+    file: crates/kernel/src/conflicts.rs
+    search: "            if !full || after.is_none() {"
+    replace: "            if true {"
+    run: cargo test -p server --all-features --test planning_server rows_that_are_no_clash_never_fill_the_lookup_page
+    fails_with: "cancelled rows hid the live one"
+    needs: [db]
+
+  # Which clashes the caller sees is decided under the caller's view: every clash shown would name hidden records.
+  - id: conflict-visible-under-view
+    rule: ps-3
+    file: crates/kernel/src/conflicts.rs
+    search: "                s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &view)?)"
+    replace: "                s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &Residual::Always)?)"
+    run: cargo test -p server --all-features --test planning_server rows_that_are_no_clash_never_fill_the_lookup_page
+    fails_with: "a hidden clash is a count, never a name"
+    needs: [db]
+
+  # "All" needs edit on the series: without the check the tutor's rows offer a scope the edit refuses.
+  - id: edit-flag-series-scope
+    rule: ps-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "    if rights.occurrence && rights.series {\n        out.push(EditScope::All);"
+    replace: "    if rights.occurrence {\n        out.push(EditScope::All);"
+    run: cargo test -p server --all-features --test planning_server the_edit_flag_lists_exactly_the_scopes_the_edit_accepts
+    fails_with: "(site|tutor) [0-9a-f-]+"
+    needs: [db]
+
+  # "This" stops at the retro floor: without it a row past the window offers an edit that is refused.
+  - id: edit-flag-retro-floor
+    rule: ps-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "    if rights.occurrence && floor.is_some_and(|f| o.starts_at > f) {"
+    replace: "    if rights.occurrence {"
+    run: cargo test -p server --all-features --test planning_server the_edit_flag_lists_exactly_the_scopes_the_edit_accepts
+    fails_with: "network [0-9a-f-]+"
+    needs: [db]
+
+  # A series the caller does not see answers like one that does not exist: no series-wide scope.
+  - id: edit-flag-unseen-series
+    rule: ps-2
+    file: crates/server/src/modules.rs
+    search: "                Err(PortError::NotFound) => {\n                    self.series.insert(*id, None);"
+    replace: "                Err(PortError::NotFound) => {\n                    self.series.insert(*id, Some((true, None)));"
+    run: cargo test -p server --all-features --test planning_server the_edit_flag_lists_exactly_the_scopes_the_edit_accepts
+    fails_with: "site [0-9a-f-]+"
+    needs: [db]
+
+  # A joint session changing slot in a series edit is moved by the move command (its children's guards and
+  # messages), never by a plain update whose times the field cascade copies.
+  - id: series-edit-joint-move
+    rule: ps-4
+    file: crates/mod-occurrences/src/series.rs
+    search: "                if moves && f.kind.as_ref().is_some_and(|k| groups.contains(k)) {"
+    replace: "                if false && moves && f.kind.as_ref().is_some_and(|k| groups.contains(k)) {"
+    run: cargo test -p server --all-features --test planning_server a_series_edit_moves_a_joint_session_and_its_children_by_the_move_command
+    fails_with: "a joint session's move needs the move's reason \\(all, dry_run=true\\)"
+    needs: [db]
+
+  # The same for "this" on the joint session itself (the move, then the title on the moved row).
+  - id: series-edit-joint-move-this
+    rule: ps-4
+    file: crates/mod-occurrences/src/series.rs
+    search: "                if moves && group {"
+    replace: "                if false && moves && group {"
+    run: cargo test -p server --all-features --test planning_server a_series_edit_moves_a_joint_session_and_its_children_by_the_move_command
+    fails_with: "a joint session's move needs the move's reason \\(this\\)"
+    needs: [db]
+
+  # Review M1: the create check is cached alone; caching it ANDed with the first series' flag took "following"
+  # off every later row of the page (list and detail then disagree).
+  - id: edit-flag-split-per-row
+    rule: ps-2
+    file: crates/server/src/modules.rs
+    search: "                    let split = series && self.may_split().await?;"
+    replace: "                    let split = match self.split { Some(b) => b, None => { let b = series && self.may_split().await?; self.split = Some(b); b } };"
+    run: cargo test -p server --all-features --test planning_server the_edit_flag_lists_exactly_the_scopes_the_edit_accepts
+    fails_with: "list and detail differ"
+    needs: [db]
+
+  # Review round 2 (S5): "all" needs edit on the row as well as on the series (pure unit test, no database).
+  - id: edit-scopes-all-needs-row
+    rule: ps-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "    if rights.occurrence && rights.series {\n        out.push(EditScope::All);"
+    replace: "    if rights.series {\n        out.push(EditScope::All);"
+    run: cargo test -p mod-occurrences --lib tests::edit_scopes_follow_the_rights_on_the_row_and_its_series
+    fails_with: "EditRights \\{ occurrence: false"
+
+  # ... and the write agrees: a series-wide edit from a row the caller may not edit is refused, even when it would
+  # write nothing to that row (a title-only "all").
+  - id: series-edit-starting-row
+    rule: ps-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "        if scope != EditScope::This {\n            let same"
+    replace: "        if false && scope != EditScope::This {\n            let same"
+    run: cargo test -p server --all-features --test planning_server no_scope_and_no_edit_from_a_row_the_caller_may_not_edit
+    fails_with: "a series-wide edit from a row the caller may not edit was accepted"
+    needs: [db]
+
+  # Review round 2 (1): a refused joint move answers its own refusal, never the stale of the update after it.
+  - id: joint-move-follow-up-stale
+    rule: ps-4
+    file: crates/mod-occurrences/src/series.rs
+    search: "            .map_err(|e| without_follow_ups(e, &follow_ups))?;"
+    replace: "            .map_err(|e| without_follow_ups(e, &BTreeSet::new()))?;"
+    run: cargo test -p server --all-features --test planning_server a_series_edit_moves_a_joint_session_and_its_children_by_the_move_command
+    fails_with: "a refused joint move also answered record.stale"
+    needs: [db]

@@ -1,5 +1,6 @@
 //! `/v1`: occurrences, series, periods, reports. Lists return only what the caller may see (Cedar residual in
 //! SQL); details of invisible records are 404, like missing ones.
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -15,9 +16,10 @@ use mod_occurrences::periods::{NewPeriod, Period};
 use mod_occurrences::recurrence;
 use mod_occurrences::reports::Report;
 use mod_occurrences::series::{
-    ClosedDays, EditScope, ExtraRule, NewSeries, RosterEntry, Series, SeriesChange, SeriesOptions,
+    ClosedDays, EditScope, ExtraRule, NewSeries, Outline, RosterEntry, Series, SeriesChange,
+    SeriesOptions,
 };
-use mod_occurrences::{NewOccurrence, Occurrence, Occurrences};
+use mod_occurrences::{NewOccurrence, Occurrence, Occurrences, Run};
 use serde::Deserialize;
 use serde_json::{Value as J, json};
 
@@ -162,20 +164,29 @@ async fn list_occurrences(
     let before = p
         .before
         .unwrap_or_else(|| s.clock.now(c.tenant) + chrono::TimeDelta::days(3650));
-    let v = occurrences(&s).list(&c, before, limit).await?;
+    let rows = occurrences(&s).list_rows(&c, before, limit).await?;
+    // Row flags (`can`): the series edit's scopes per row, from the kernel's own flags.
+    let flags = crate::modules::EditFlags::new(&s, &c)?.rows(&rows).await?;
+    let can: BTreeMap<Uuid, J> = rows.iter().map(|(o, _)| o.id.0).zip(flags).collect();
+    let row = |o: &Occurrence| {
+        let mut j = occ_json(o);
+        j["can"] = can.get(&o.id.0).cloned().unwrap_or_else(|| json!({}));
+        j
+    };
+    let v: Vec<Occurrence> = rows.into_iter().map(|(o, _)| o).collect();
     if p.nested {
         let items: Vec<J> = mod_occurrences::groups::nest(v)
             .iter()
             .map(|n| {
-                let mut row = occ_json(&n.row);
-                row["children"] = n.children.iter().map(occ_json).collect();
-                row
+                let mut j = row(&n.row);
+                j["children"] = n.children.iter().map(row).collect();
+                j
             })
             .collect();
         return Ok(Json(json!({ "items": items })));
     }
     Ok(Json(
-        json!({ "items": v.iter().map(occ_json).collect::<Vec<_>>() }),
+        json!({ "items": v.iter().map(row).collect::<Vec<_>>() }),
     ))
 }
 
@@ -186,10 +197,19 @@ async fn occurrence(
     Path(i): Path<String>,
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    Ok(Json(occ_json(&occurrences(&s).detail(&c, id(&i)?).await?)))
+    let r = s.kernel.get(&c, mod_occurrences::ENTITY, id(&i)?).await?;
+    let rows = [(Occurrence::from_record(&r)?, r)];
+    let mut j = occ_json(&rows[0].0);
+    j["can"] = crate::modules::EditFlags::new(&s, &c)?
+        .rows(&rows)
+        .await?
+        .pop()
+        .unwrap_or_else(|| json!({}));
+    Ok(Json(j))
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreateOccurrence {
     site_id: Uuid,
     provider_id: Uuid,
@@ -213,10 +233,13 @@ async fn create_occurrence(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
     Json(b): Json<CreateOccurrence>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
     let o = occurrences(&s)
+        .with_run(run)
         .create(
             &c,
             NewOccurrence {
@@ -235,10 +258,17 @@ async fn create_occurrence(
             },
         )
         .await?;
+    if run == Run::Preview {
+        return Ok((
+            StatusCode::OK,
+            Json(json!({ "dry_run": true, "record": occ_json(&o) })),
+        ));
+    }
     Ok((StatusCode::CREATED, Json(occ_json(&o))))
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EditBody {
     scope: String,
     local_time: Option<NaiveTime>,
@@ -247,6 +277,9 @@ pub struct EditBody {
     title: Option<String>,
     /// Cancel this occurrence, with the cancel command's inputs (`{"reason": ..., "detail": ...}`).
     cancel: Option<serde_json::Map<String, J>>,
+    /// The move command's inputs other than the slot (`{"reason": ..., "detail": ...}`), for a joint session whose
+    /// slot the edit changes (it is moved by the command, its children with it).
+    move_inputs: Option<serde_json::Map<String, J>>,
 }
 
 async fn edit_occurrence(
@@ -254,12 +287,15 @@ async fn edit_occurrence(
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
     Json(b): Json<EditBody>,
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
     let scope = EditScope::parse(&b.scope).ok_or_else(|| bad("series.edit_scope", "scope"))?;
     let changed = s
         .planner()?
+        .with_run(run)
         .edit(
             &c,
             id(&i)?,
@@ -270,12 +306,14 @@ async fn edit_occurrence(
                 duration_minutes: b.duration_minutes,
                 title: b.title,
                 cancel: b.cancel.map(inputs),
+                moved: b.move_inputs.map(inputs),
             },
         )
         .await?;
-    Ok(Json(
+    Ok(Json(crate::modules::previewed(
+        run,
         json!({ "items": changed.iter().map(occ_json).collect::<Vec<_>>() }),
-    ))
+    )))
 }
 
 async fn occurrence_report(
@@ -321,6 +359,7 @@ async fn series(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreateSeries {
     site_id: Uuid,
     provider_id: Uuid,
@@ -347,18 +386,21 @@ pub struct CreateSeries {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RuleBody {
     rrule: String,
     starts_on: NaiveDate,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RosterBody {
     party_id: Uuid,
     role: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ExtendBody {
     until_on: NaiveDate,
 }
@@ -370,24 +412,34 @@ async fn extend_series(
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
     Json(b): Json<ExtendBody>,
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let added = s.planner()?.extend(&c, id(&i)?, b.until_on).await?;
-    Ok(Json(
+    let run = crate::modules::run_of(&p)?;
+    let added = s
+        .planner()?
+        .with_run(run)
+        .extend(&c, id(&i)?, b.until_on)
+        .await?;
+    Ok(Json(crate::modules::previewed(
+        run,
         json!({ "items": added.iter().map(occ_json).collect::<Vec<_>>() }),
-    ))
+    )))
 }
 
 async fn create_series(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
     Json(b): Json<CreateSeries>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
     let (se, occ) = s
         .planner()?
+        .with_run(run)
         .create(
             &c,
             NewSeries {
@@ -429,12 +481,20 @@ async fn create_series(
             },
         )
         .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(
-            json!({ "series": series_json(&se), "occurrences": occ.iter().map(occ_json).collect::<Vec<_>>() }),
-        ),
-    ))
+    let out = Outline::of(&occ, &se.time_zone)?;
+    let body = json!({
+        "series": series_json(&se),
+        "occurrences": occ.iter().map(occ_json).collect::<Vec<_>>(),
+        "recurrence": {
+            "count": out.count, "first_start": out.first.map(rfc), "last_start": out.last.map(rfc),
+            "last_on": out.last_on,
+        },
+    });
+    let status = match run {
+        Run::Preview => StatusCode::OK,
+        Run::Commit => StatusCode::CREATED,
+    };
+    Ok((status, Json(crate::modules::previewed(run, body))))
 }
 
 async fn list_periods(
@@ -450,6 +510,7 @@ async fn list_periods(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreatePeriod {
     org_unit_id: Uuid,
     kind: String,

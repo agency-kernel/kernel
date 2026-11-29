@@ -121,73 +121,38 @@ impl Kernel {
         if !matches!((&starts, &ends), (Value::Time(a), Value::Time(b)) if a < b) {
             return Ok(());
         }
-        let id = rec.get(t.id_column).cloned();
         let keys = keys(c, rec);
         if keys.is_empty() {
             return Ok(());
         }
         s.tx.query(&lock_keys(t, ctx.tenant, &keys)).await?;
         // Every clash, read as the kernel: id → the fields it shares and its range. At most the related-read limit
-        // per field (`command.related_max`): the refusal stays exact up to it, and is a refusal all the same.
+        // per field (`command.related_max`, rows that are no clash not counted): the refusal stays exact up to it,
+        // and is a refusal all the same.
         let mut clash: BTreeMap<Uuid, (Vec<&str>, Record)> = BTreeMap::new();
-        let mut visible: BTreeSet<Uuid> = BTreeSet::new();
-        let view = self.residual(s, ctx, t, "view")?;
         for (f, u) in &keys {
-            let q = ListQuery::default()
-                .filter(f, Op::Eq, Value::Uuid(*u))
-                .filter(c.starts, Op::Lt, ends.clone())
-                .filter(c.ends, Op::Gt, starts.clone())
-                .order(t.id_column, Dir::Asc)
-                .limit(self.limits.related);
-            let mut found = false;
-            for row in
-                s.tx.query(&query::select_list(
-                    t,
-                    ctx.tenant,
-                    &q,
-                    &Residual::Always,
-                    self.limits.list,
-                )?)
+            for (rid, r) in self
+                .clashes_on(s, ctx, t, c, rec, (f, *u), (&starts, &ends))
                 .await?
             {
-                let r = db::decode(t, &row)?;
-                let Some(Value::Uuid(rid)) = r.get(t.id_column).cloned() else {
-                    continue;
-                };
-                if Some(Value::Uuid(rid)) == id {
-                    continue;
-                }
-                let st = t
-                    .lifecycle
-                    .as_ref()
-                    .and_then(|l| crate::records::text_of(&r, &l.field));
-                if st.is_some_and(|st| c.ignore_states.contains(&st)) {
-                    continue;
-                }
-                // One group shares its slot: a joint session and its children, or two children of it.
-                if same_group(t, c, f, rec, &r) {
-                    continue;
-                }
-                found = true;
                 clash.entry(rid).or_insert_with(|| (vec![], r)).0.push(f);
             }
-            if found && !matches!(view, Residual::Never) {
-                for row in
-                    s.tx.query(&query::select_list(
-                        t,
-                        ctx.tenant,
-                        &q,
-                        &view,
-                        self.limits.list,
-                    )?)
-                    .await?
-                {
-                    if let Some(Value::Uuid(rid)) = db::decode(t, &row)?.get(t.id_column) {
-                        visible.insert(*rid);
-                    }
-                }
-            }
         }
+        // Which clashes the caller sees: decided on the clash ids themselves, under the caller's view.
+        let view = self.residual(s, ctx, t, "view")?;
+        let ids: Vec<Uuid> = clash.keys().copied().collect();
+        let visible: BTreeSet<Uuid> = match &view {
+            _ if ids.is_empty() => BTreeSet::new(),
+            Residual::Never => BTreeSet::new(),
+            Residual::Always => ids.iter().copied().collect(),
+            Residual::Conditional(_) => {
+                s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &view)?)
+                    .await?
+                    .iter()
+                    .map(|row| row.get::<_, Uuid>(0))
+                    .collect()
+            }
+        };
         if clash.is_empty() {
             return Ok(());
         }
@@ -209,6 +174,75 @@ impl Kernel {
                 .with("conflicts", serde_json::Value::Array(shown))
                 .with("hidden", hidden),
         ))
+    }
+    /// The records that clash with `rec` on field `f` (value `u`) over `range`, read as the kernel, oldest id
+    /// first, at most `command.related_max` of them. Rows that are no clash (the record itself, an ignored state,
+    /// its own group) never count against that limit: the lookup pages on by id until it has that many clashes or
+    /// no row is left, so a page full of a joint session's children or of cancelled sessions cannot hide a live
+    /// clash behind it.
+    #[allow(clippy::too_many_arguments)]
+    async fn clashes_on(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        c: &Conflicts,
+        rec: &Record,
+        (f, u): (&'static str, Uuid),
+        (starts, ends): (&Value, &Value),
+    ) -> Result<Vec<(Uuid, Record)>, KernelError> {
+        let id = rec.get(t.id_column).cloned();
+        let limit = self.limits.related;
+        let mut out = vec![];
+        let mut after: Option<Uuid> = None;
+        loop {
+            let mut q = ListQuery::default()
+                .filter(f, Op::Eq, Value::Uuid(u))
+                .filter(c.starts, Op::Lt, ends.clone())
+                .filter(c.ends, Op::Gt, starts.clone());
+            if let Some(a) = after {
+                q = q.filter(t.id_column, Op::Gt, Value::Uuid(a));
+            }
+            let q = q.order(t.id_column, Dir::Asc).limit(limit);
+            let rows =
+                s.tx.query(&query::select_list(
+                    t,
+                    ctx.tenant,
+                    &q,
+                    &Residual::Always,
+                    self.limits.list,
+                )?)
+                .await?;
+            let full = u32::try_from(rows.len()).unwrap_or(u32::MAX) >= limit;
+            for row in rows {
+                let r = db::decode(t, &row)?;
+                let Some(Value::Uuid(rid)) = r.get(t.id_column).cloned() else {
+                    continue;
+                };
+                after = Some(rid);
+                if Some(Value::Uuid(rid)) == id {
+                    continue;
+                }
+                let st = t
+                    .lifecycle
+                    .as_ref()
+                    .and_then(|l| crate::records::text_of(&r, &l.field));
+                if st.is_some_and(|st| c.ignore_states.contains(&st)) {
+                    continue;
+                }
+                // One group shares its slot: a joint session and its children, or two children of it.
+                if same_group(t, c, f, rec, &r) {
+                    continue;
+                }
+                out.push((rid, r));
+                if out.len() >= limit as usize {
+                    return Ok(out);
+                }
+            }
+            if !full || after.is_none() {
+                return Ok(out);
+            }
+        }
     }
 }
 

@@ -33,6 +33,7 @@ provides:
     - series.monthly_short_month
     - series.read_max_occurrences
     - series.closed_day_policy
+    - series.group_kinds
     - series.retro_edit_days
     - calendar.closed_days
     - period.list_max
@@ -73,3 +74,6 @@ bindings:
   seal: { entity: report, command: sign }
   # Calls off one occurrence of a series ("this" scope).
   void_one: { entity: occurrence, command: cancel }
+  # Moves one occurrence to a new slot: a series edit runs it on a joint session whose slot changes, so its children
+  # follow by the command cascade (their guards, trail and messages).
+  move_one: { entity: occurrence, command: move }
