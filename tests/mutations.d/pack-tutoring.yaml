@@ -146,8 +146,10 @@ mutations:
 
   # The role-scoped principal (fix/role-scoped-principal, lesson rsp-1): each coordinator family pairs the role with
   # the coordinator's own scope. Each mutation lets that one family read another role's scope as well (a tutor
-  # membership's), the cross-role union the principal used to build; the probes of a narrow coordinator holding a
-  # wider membership of another role must catch it.
+  # membership's, guarded by `principal in Role::"tutor"`), the cross-role union the principal used to build. Since
+  # fix/role-scope-followups (rsp-3) the kernel refuses such a set when it loads it, so the pack itself no longer
+  # loads: the static check catches every family (the principal-level mutations in kernel-access.yaml and
+  # kernel-principal.yaml still prove the probes).
 
   - id: role-scope-coordinator-occurrence
     rule: rsp-1
@@ -155,7 +157,7 @@ mutations:
     search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-series
     rule: rsp-1
@@ -163,7 +165,7 @@ mutations:
     search: "resource is Series)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Series)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-period
     rule: rsp-1
@@ -171,7 +173,7 @@ mutations:
     search: "resource is Period)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
     replace: "resource is Period)\nwhen { resource.tenant == principal.tenant && (resource.org_unit in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.org_unit in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-participation
     rule: rsp-1
@@ -179,7 +181,7 @@ mutations:
     search: "resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Participation)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-report
     rule: rsp-1
@@ -187,7 +189,7 @@ mutations:
     search: "resource is Report)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Report)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-membership
     rule: rsp-1
@@ -195,7 +197,7 @@ mutations:
     search: "resource is Membership)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
     replace: "resource is Membership)\nwhen { resource.tenant == principal.tenant && (resource.org_unit in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.org_unit in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-delegation
     rule: rsp-1
@@ -203,7 +205,7 @@ mutations:
     search: "resource is Delegation)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
     replace: "resource is Delegation)\nwhen { resource.tenant == principal.tenant && (resource.org_unit in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.org_unit in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-invitation
     rule: rsp-1
@@ -211,70 +213,55 @@ mutations:
     search: "resource is Invitation)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
     replace: "resource is Invitation)\nwhen { resource.tenant == principal.tenant && (resource.org_unit in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.org_unit in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-learner
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
     search: "resource is Learner)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Learner)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_reads_only_the_union_of_both
-    fails_with: "coordinator of site A \\+ tutor of the network lists"
-    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-cohort
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
     search: "resource is Cohort)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Cohort)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_reads_only_the_union_of_both
-    fails_with: "coordinator of site A \\+ tutor of the network lists"
-    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-org-unit-record
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
     search: "resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"coordinator\".scope };"
     replace: "resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant && (resource.unit in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.unit in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_reads_only_the_union_of_both
-    fails_with: "coordinator of site A \\+ tutor of the network lists"
-    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-classroom
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
     search: "resource is Classroom)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Classroom)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_reads_only_the_union_of_both
-    fails_with: "coordinator of site A \\+ tutor of the network lists"
-    needs: [db]
-
-  - id: role-scope-coordinator-classroom-writes
-    rule: rsp-1
-    file: packs/tutoring/access/policies.cedar
-    search: "resource is Classroom)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
-    replace: "resource is Classroom)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_writes_only_in_the_coordinator_scope
-    fails_with: "coord_a\\+tutor (reads|edits) site B's classroom"
-    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-engagement
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
     search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_reads_only_the_union_of_both
-    fails_with: "coordinator of site A \\+ tutor of the network lists"
-    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-availability
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
     search: "resource is Availability)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Availability)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
-    run: cargo test -p server --all-features --test role_scope a_narrow_coordinator_with_a_wider_role_reads_only_the_union_of_both
-    fails_with: "coordinator of site A \\+ tutor of the network lists"
-    needs: [db]
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-proposal
     rule: rsp-1
@@ -282,7 +269,7 @@ mutations:
     search: "resource is Proposal)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Proposal)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-capacity
     rule: rsp-1
@@ -290,7 +277,7 @@ mutations:
     search: "resource is Capacity)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Capacity)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-report-section
     rule: rsp-1
@@ -298,7 +285,7 @@ mutations:
     search: "resource is ReportSection)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is ReportSection)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
   - id: role-scope-coordinator-report-score
     rule: rsp-1
@@ -306,4 +293,40 @@ mutations:
     search: "resource is ReportScore)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is ReportScore)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
-    fails_with: "tutor of a wider one: [a-z_]+ [a-z]+ reads the tutor's scope"
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
+
+  # Role-scope follow-ups (fix/role-scope-followups, lesson rsp-4): each parent family reads the parent's own
+  # children. Each mutation lets that one family read a tutor membership's children as well; the kernel refuses
+  # the set at load (rsp-3), so the pack no longer loads.
+
+  - id: role-children-parent-occurrence
+    rule: rsp-4
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };"
+    replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
+    run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"
+
+  - id: role-children-parent-series
+    rule: rsp-4
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Series)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };"
+    replace: "resource is Series)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
+    run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"
+
+  - id: role-children-parent-report
+    rule: rsp-4
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Report)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) && resource.status == \"signed\" };"
+    replace: "resource is Report)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) && resource.status == \"signed\" };"
+    run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"
+
+  - id: role-children-parent-engagement
+    rule: rsp-4
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };"
+    replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
+    run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
+    fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"

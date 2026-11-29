@@ -13,6 +13,14 @@
 //!
 //! Sign-in invitations hold every membership of the invited person to the inviter's reach the same way (kernel
 //! `identity`).
+//!
+//! A role whose own policies are not limited to a unit (`access::unit_unlimited_roles`, derived from the tenant's
+//! live policy set: a remote coordinator reads every site's remote pairs, a manager everything) reaches the whole
+//! tenant wherever its membership is seated, whatever its rank. Handing one out is therefore tenant-wide: the one
+//! granter membership must manage every org unit (its scope covers the root), or hold a role that is itself not
+//! limited to a unit. A coordinator of one site, though ranked above a remote coordinator, cannot make one.
+use std::collections::BTreeSet;
+
 use kernel_api::{Cause, ConfigKey, ListQuery, Op, Reason, Record, RequestCtx, TenantId, Value};
 use uuid::Uuid;
 
@@ -126,22 +134,60 @@ impl Kernel {
             if !text_of(&g, "role").is_some_and(|r| admin.contains(&r.as_str())) {
                 continue;
             }
-            let scope = uuids(g.get("scope"));
-            // A membership managing nothing is not tenant-wide (even in a tenant without org units yet).
-            if scope.is_empty() {
-                continue;
-            }
-            let rows =
-                s.tx.query(&Built {
-                    sql: UNITS_OUTSIDE.to_string(),
-                    params: vec![Param::Uuid(ctx.tenant.0), Param::UuidArray(scope)],
-                })
-                .await?;
-            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0 {
+            if self
+                .covers_tenant(&s.tx, ctx.tenant, uuids(g.get("scope")))
+                .await?
+            {
                 return Ok(());
             }
         }
         Err(KernelError::Refused(Reason::new("access.not_admin")))
+    }
+
+    /// Whether the scope `scope` manages every org unit of the tenant. A scope managing nothing is not tenant-wide
+    /// (even in a tenant without org units yet); no answer counts as not (fail closed).
+    pub(crate) async fn covers_tenant(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        scope: Vec<Uuid>,
+    ) -> Result<bool, KernelError> {
+        if scope.is_empty() {
+            return Ok(false);
+        }
+        let rows = tx
+            .query(&Built {
+                sql: UNITS_OUTSIDE.to_string(),
+                params: vec![Param::Uuid(tenant.0), Param::UuidArray(scope)],
+            })
+            .await?;
+        Ok(rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0)
+    }
+
+    /// The roles of the tenant's live policy set that are not limited to a unit (see the module): judged over the
+    /// entity types that sit in the org tree (an access attribute with a closure table). Computed once per reach
+    /// check and passed to `reaches_via` for every granter membership.
+    pub(crate) async fn unit_unlimited_roles(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+    ) -> Result<BTreeSet<String>, KernelError> {
+        let eng = self.engine(tx, tenant).await?;
+        let located: BTreeSet<&str> = self
+            .catalog
+            .tables()
+            .filter_map(|t| t.access.as_ref())
+            .filter(|a| !a.closures.is_empty())
+            .map(|a| a.entity_type)
+            .collect();
+        let ranked: Vec<String> = self
+            .base_setting(ROLE_ORDER.0)?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(String::from))
+            .collect();
+        crate::access::unit_unlimited_roles(&eng.policies, &located, &ranked)
     }
 
     /// Whether the org units `units` all sit under the units `scope` (closure self links included). No answer
@@ -232,17 +278,21 @@ impl Kernel {
         Ok(true)
     }
 
-    /// Whether the one granter membership `g` reaches the membership row `m`: its rank at least `m`'s, its scope
-    /// over `m`'s unit, scope units and children (see the module).
+    /// Whether the one granter membership `g` reaches the membership row `m`: its rank at least `m`'s, tenant-wide
+    /// when `m`'s role is not limited to a unit (`unlimited`, from `unit_unlimited_roles`), its scope over `m`'s
+    /// unit, scope units and children (see the module).
     pub(crate) async fn reaches_via(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
+        unlimited: &BTreeSet<String>,
         g: &Record,
         m: &Record,
     ) -> Result<bool, KernelError> {
-        let Some(rank) = text_of(m, "role")
-            .map(|r| self.role_rank(&r))
+        let role = text_of(m, "role");
+        let Some(rank) = role
+            .as_deref()
+            .map(|r| self.role_rank(r))
             .transpose()?
             .flatten()
         else {
@@ -253,8 +303,10 @@ impl Kernel {
             Some(Value::Uuid(u)) => units.push(*u),
             _ => return Ok(false),
         }
-        let Some(own) = text_of(g, "role")
-            .map(|r| self.role_rank(&r))
+        let granter_role = text_of(g, "role");
+        let Some(own) = granter_role
+            .as_deref()
+            .map(|r| self.role_rank(r))
             .transpose()?
             .flatten()
         else {
@@ -264,6 +316,13 @@ impl Kernel {
             return Ok(false);
         }
         let scope = uuids(g.get("scope"));
+        // A role not limited to a unit reaches the whole tenant: only a tenant-wide granter membership hands it out.
+        if role.as_ref().is_some_and(|r| unlimited.contains(r))
+            && !granter_role.as_ref().is_some_and(|r| unlimited.contains(r))
+            && !self.covers_tenant(tx, tenant, scope.clone()).await?
+        {
+            return Ok(false);
+        }
         if !self.units_inside(tx, tenant, units, scope.clone()).await? {
             return Ok(false);
         }
@@ -299,8 +358,9 @@ impl Kernel {
         granter: Uuid,
         m: &Record,
     ) -> Result<(), KernelError> {
+        let unlimited = self.unit_unlimited_roles(tx, tenant).await?;
         for g in self.memberships_of(tx, tenant, granter).await? {
-            if self.reaches_via(tx, tenant, &g, m).await? {
+            if self.reaches_via(tx, tenant, &unlimited, &g, m).await? {
                 return Ok(());
             }
         }

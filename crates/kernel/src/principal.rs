@@ -116,16 +116,19 @@ impl Kernel {
                 if !p.roles.contains(&role) {
                     p.roles.push(role.clone());
                 }
-                let scope = p.scopes.entry(role).or_default();
+                let scope = p.scopes.entry(role.clone()).or_default();
                 for s in uuids(r.get("scope")) {
                     if !scope.contains(&s) {
                         scope.push(s);
                     }
                 }
-            }
-            for c in uuids(r.get("children")) {
-                if !p.children.contains(&c) {
-                    p.children.push(c);
+                // Children belong to their membership's role too: a staff membership that lists children makes
+                // nobody a parent of them. A system-role row gives neither.
+                let children = p.children.entry(role).or_default();
+                for c in uuids(r.get("children")) {
+                    if !children.contains(&c) {
+                        children.push(c);
+                    }
                 }
             }
         }
@@ -134,7 +137,9 @@ impl Kernel {
 
     /// A user acting for someone else (ADR 004, 006) must be their guardian (a membership's `children`) or hold an
     /// active delegation (`delegations`: actor, subject, optional end). Anyone else is refused, whatever the header
-    /// says: the check is here, in the one door, so no route can skip it.
+    /// says: the check is here, in the one door, so no route can skip it. Role-independent by design (ADR 004): a
+    /// child listed on any of the caller's memberships (system-role rows aside) counts, whatever role the membership
+    /// has; what the caller may then do is the policies' answer for the subject.
     pub(crate) async fn check_acting_for(
         &self,
         tx: &TenantTx,
@@ -143,7 +148,7 @@ impl Kernel {
     ) -> Result<(), KernelError> {
         if ctx.actor == ctx.subject
             || ctx.actor == SYSTEM_ACTOR
-            || p.children.contains(&ctx.subject.0)
+            || p.all_children().contains(&ctx.subject.0)
         {
             return Ok(());
         }

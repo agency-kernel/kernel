@@ -147,10 +147,10 @@ pub fn cedar_schema(c: &Catalog) -> String {
          entity OrgUnit in [OrgUnit];\n\
          entity Role {\n\
          \x20 scope: Set<OrgUnit>,     // org units the caller manages in this role, never another role's\n\
+         \x20 children: Set<User>,     // parties the caller has legal authority for in this role\n\
          };\n\
          entity User in [Role] {\n\
          \x20 tenant: Tenant,\n\
-         \x20 children: Set<User>,     // parties the user has legal authority for\n\
          };\n",
     );
     let mut types = vec![];

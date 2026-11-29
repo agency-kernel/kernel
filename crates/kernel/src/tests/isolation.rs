@@ -62,7 +62,7 @@ async fn tenants_cannot_reach_each_other() {
         kernel_api::ActorId(parent),
         PrincipalInfo {
             roles: vec!["parent".into()],
-            children: vec![a.children[0]],
+            children: [("parent".to_string(), vec![a.children[0]])].into(),
             ..Default::default()
         },
     );

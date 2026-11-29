@@ -33,7 +33,7 @@ fn narrow_coordinator_with(narrow: Uuid, role: &str, wide: Uuid) -> PrincipalInf
             (role.to_string(), vec![wide]),
         ]
         .into(),
-        children: vec![],
+        children: Default::default(),
     }
 }
 
@@ -217,8 +217,8 @@ async fn memberships_give_each_role_its_own_scope() {
 }
 
 /// Publishing (tenant policy sets): a policy may pair a role with that role's own scope; one that reads another
-/// role's scope (unknown for a caller who holds only its head role: untranslatable, so refused) and one that reads the
-/// removed all-roles `principal.scope` are refused. The positive case on the same source first.
+/// role's scope or children (guarded or not: refused statically, `access::roles`) and one that reads the removed
+/// all-roles `principal.scope` are refused. The positive case on the same source first.
 #[tokio::test]
 async fn a_published_set_reads_each_roles_own_scope_only() {
     let Some(db) = TestDb::new().await else {
@@ -266,8 +266,22 @@ async fn a_published_set_reads_each_roles_own_scope_only() {
             "permit (principal in Role::\"referent\", action == Action::\"view\", resource is Classroom)\n\
              when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };",
             "a role paired with another role's scope",
-            // Not held by the probe, so TPE leaves it unknown and the translator fails closed.
-            "access.policy_untranslatable",
+            // Refused statically: a role's attributes are read only under that role's own head.
+            "access.policy_invalid",
+        ),
+        (
+            // Guarded: one role at a time, no probe would leave it unknown; still refused.
+            "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Classroom)\n\
+             when { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || \
+             (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };",
+            "a guarded read of another role's scope",
+            "access.policy_invalid",
+        ),
+        (
+            "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is Occurrence)\n\
+             when { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };",
+            "a role paired with another role's children",
+            "access.policy_invalid",
         ),
         (
             "permit (principal in Role::\"referent\", action == Action::\"view\", resource is Classroom)\n\

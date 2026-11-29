@@ -89,7 +89,7 @@ mutations:
   - id: invitee-within-scope
     rule: id-3
     file: crates/kernel/src/identity.rs
-    search: "                all = self.reaches_via(tx, tenant, &g, m).await?;"
+    search: "                all = self.reaches_via(tx, tenant, &unlimited, &g, m).await?;"
     replace: "                all = true;"
     run: cargo test -p kernel --all-features --lib tests::identity::an_invitee_above_the_inviters_role_or_scope_is_refused_wherever_seated
     fails_with: "inviting a manager seated at the inviter's site refused"

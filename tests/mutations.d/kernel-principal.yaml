@@ -34,8 +34,27 @@ mutations:
   - id: membership-scope-to-its-role
     rule: rsp-1
     file: crates/kernel/src/principal.rs
-    search: "                let scope = p.scopes.entry(role).or_default();\n"
+    search: "                let scope = p.scopes.entry(role.clone()).or_default();\n"
     replace: "                let scope = p.scopes.entry(\"coordinator\".to_string()).or_default();\n"
     run: cargo test -p kernel --all-features --lib tests::role_scope::memberships_give_each_role_its_own_scope
     fails_with: "coordinator of site A \\+ [a-z_]+ of the network lists site A's sessions only"
+    needs: [db]
+
+  # rsp-4 (fix/role-scope-followups): a membership's children go to its own role; system-role rows give none.
+  - id: membership-children-to-their-role
+    rule: rsp-4
+    file: crates/kernel/src/principal.rs
+    search: "                let children = p.children.entry(role).or_default();\n"
+    replace: "                let children = p.children.entry(\"parent\".to_string()).or_default();\n"
+    run: cargo test -p kernel --all-features --lib tests::role_children::memberships_give_each_role_its_own_children
+    fails_with: "sees their own child's sessions only"
+    needs: [db]
+
+  - id: system-rows-give-no-children
+    rule: rsp-4
+    file: crates/kernel/src/principal.rs
+    search: "                && !role.starts_with(SYSTEM_ROLE_PREFIX)\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::role_children::memberships_give_each_role_its_own_children
+    fails_with: "sees their own child's sessions only|system-role row gives no acting for"
     needs: [db]

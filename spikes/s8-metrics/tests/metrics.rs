@@ -297,11 +297,11 @@ async fn run(
     for (t, d) in seed::tenants().iter().zip(data) {
         let bi = bi_for(env, t, scope).await;
         let units = units_of(t, scope);
-        let who = Caller {
-            actor: Uuid::new_v4(),
-            roles: vec!["coordinator".into()],
-            units: units.clone().unwrap_or(vec![t.root]),
-        };
+        let who = Caller::single(
+            Uuid::new_v4(),
+            "coordinator",
+            units.clone().unwrap_or(vec![t.root]),
+        );
         let o = Oracle::new(c, d);
         for m in &c.metrics {
             let mut cuts: Vec<(Grain, Option<&str>)> =
@@ -426,11 +426,7 @@ async fn nullable_comparisons_follow_cel() {
         .unwrap();
     let mut app = env.app().await;
     for (t, d) in seed::tenants().iter().zip(&data) {
-        let who = Caller {
-            actor: Uuid::new_v4(),
-            roles: vec!["coordinator".into()],
-            units: vec![t.root],
-        };
+        let who = Caller::single(Uuid::new_v4(), "coordinator", vec![t.root]);
         let x = Oracle::new(&c, d).eval(m, Grain::Month, None, None, false);
         let ok = db::app_eval(&mut app, &c, m, t.id, &who, Grain::Month, None, &[])
             .await
@@ -482,20 +478,12 @@ async fn scope_coordinator_counts_only_their_sites() {
     let mut app = env.app().await;
     let m = &c.metrics[0];
     // A role the metric does not list is refused; so is a coordinator with no org units (nothing in scope).
-    let tutor = Caller {
-        actor: Uuid::new_v4(),
-        roles: vec!["tutor".into()],
-        units: vec![],
-    };
+    let tutor = Caller::single(Uuid::new_v4(), "tutor", vec![]);
     let err = db::app_eval(&mut app, &c, m, t.id, &tutor, coarsest(m), None, &[])
         .await
         .unwrap_err();
     assert_eq!(err.code, "metric.not_visible");
-    let nobody = Caller {
-        actor: Uuid::new_v4(),
-        roles: vec!["coordinator".into()],
-        units: vec![],
-    };
+    let nobody = Caller::single(Uuid::new_v4(), "coordinator", vec![]);
     match db::app_eval(&mut app, &c, m, t.id, &nobody, coarsest(m), None, &[]).await {
         Ok(o) => assert!(o.is_empty()),
         Err(r) => assert_eq!(r.code, "metric.not_visible"),

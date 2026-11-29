@@ -45,12 +45,33 @@ async fn connect(cfg: &Config) -> Client {
     c
 }
 
-/// A caller of the app path: actor, roles and managed org units (as memberships give them).
+/// A caller of the app path: actor, roles and the org units each role manages (as memberships give them: a scope
+/// belongs to its role, never to the caller's other roles).
 #[derive(Debug, Clone)]
 pub struct Caller {
     pub actor: Uuid,
     pub roles: Vec<String>,
-    pub units: Vec<Uuid>,
+    pub scopes: std::collections::BTreeMap<String, Vec<Uuid>>,
+}
+
+impl Caller {
+    /// One membership: `role` managing `units`.
+    pub fn single(actor: Uuid, role: &str, units: Vec<Uuid>) -> Self {
+        Self {
+            actor,
+            roles: vec![role.to_string()],
+            scopes: [(role.to_string(), units)].into(),
+        }
+    }
+
+    /// The kernel principal: each role with its own scope, no children.
+    pub fn principal(&self) -> PrincipalInfo {
+        PrincipalInfo {
+            roles: self.roles.clone(),
+            scopes: self.scopes.clone(),
+            children: Default::default(),
+        }
+    }
 }
 
 impl Env {
@@ -377,16 +398,7 @@ fn out_of(rows: Vec<PgRow>) -> Out {
 
 /// The caller's residual for `view` on the metric's policy entity.
 pub fn residual_for(engine: &AccessEngine, m: &Metric, tenant: Uuid, who: &Caller) -> Residual {
-    // The caller's units are the scope of each role they hold (one membership per role over those units).
-    let p = PrincipalInfo {
-        roles: who.roles.clone(),
-        scopes: who
-            .roles
-            .iter()
-            .map(|r| (r.clone(), who.units.clone()))
-            .collect(),
-        children: vec![],
-    };
+    let p = who.principal();
     engine
         .residual(
             &m.policy_map,
