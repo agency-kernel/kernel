@@ -102,3 +102,16 @@ mutations:
     replace: "            if role_test(e).is_some_and(|r| r.is_var(\"action\")) {\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::is_with_in_is_a_role_test
     fails_with: "is-in: a role literal there is allowed"
+
+  # rsp-10: the kernel#11 finding (a site coordinator handing out the tenant-wide remote coordinator role), probed
+  # through the public API. Without the tenant-wide gate in `reach_via` every one of the four probes fails: the
+  # direct grant and the self-grant, the invitation, the site coordinator under a manager-writable set, and the dual
+  # holder's coordinator membership.
+  - id: remote-coordinator-reach-public
+    rule: rsp-10
+    file: crates/kernel/src/reach.rs
+    search: "            && !self.covers_tenant(tx, tenant, scope.clone()).await?\n"
+    replace: "            && false\n"
+    run: cargo test -p kernel --all-features --test reach_remote_coordinator
+    needs: [db]
+    fails_with: "test result: FAILED\\. 0 passed; 4 failed"
