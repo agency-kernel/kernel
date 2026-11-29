@@ -51,3 +51,4 @@ nav.calendar: Calendrier
 title.calendar: Calendrier
 nav.settings: Paramètres
 title.settings: Paramètres de l'agence
+command.report_section.approve: Valider

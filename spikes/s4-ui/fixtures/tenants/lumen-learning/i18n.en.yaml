@@ -11,3 +11,6 @@ action.archive: Archive
 action.edit: Change details
 sec.about: About
 sec.contact: Contact
+command.learner.create: Enrol a learner
+command.learner.update: Change details
+command.learner.assign_group: Move to group
