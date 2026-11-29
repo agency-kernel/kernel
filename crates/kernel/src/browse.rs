@@ -2,7 +2,7 @@
 //! restricted to the blueprint's `list` contract, a total under the same access filter, and per-row action flags
 //! (`edit` and each command) computed from the caller's policies and the record's lifecycle state. Nothing here
 //! knows an entity: names come from the catalog.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kernel_api::{
     ConfigKey, Dir, ListQuery, PortError, PortResult, Reason, Record, RequestCtx, TenantId, Uuid,
@@ -170,7 +170,11 @@ impl Kernel {
                 });
             }
             let masks = self.label_masks(&s, ctx, t)?;
-            let can_create = self.residual(&s, ctx, t, "create")? != Residual::Never;
+            // ADR 004 field masks: a create writes every column, so on a table with a unique index naming an
+            // internal field it is refused for a caller whose `view_internal` does not cover every row.
+            let can_create = self.residual(&s, ctx, t, "create")? != Residual::Never
+                && (crate::masks::unique_internal_columns(t).is_empty()
+                    || self.internal_everywhere(&s, ctx, t)?);
             if view == Residual::Never {
                 return Ok(Page {
                     can_create,
@@ -178,7 +182,7 @@ impl Kernel {
                 });
             }
             let compiled = match plan {
-                Some(p) => Some(self.compile_filter(&s, ctx, p).await?),
+                Some(p) => Some(self.compile_filter(&s, ctx, t, p).await?),
                 None => None,
             };
             let f = compiled.as_ref();
@@ -288,6 +292,7 @@ impl Kernel {
         &'a self,
         s: &crate::Session,
         ctx: &RequestCtx,
+        t: &Table,
         plan: crate::filter::Plan,
     ) -> Result<crate::filter::Compiled<'a>, KernelError> {
         let mut names = vec![];
@@ -307,10 +312,17 @@ impl Kernel {
         } else {
             None
         };
+        // Terms on internal fields match only where the caller may `view_internal` (a table without any: always).
+        let internal_view = if t.internal.is_empty() {
+            Residual::Always
+        } else {
+            self.residual(s, ctx, t, "view_internal")?
+        };
         Ok(crate::filter::Compiled {
             plan,
             targets,
             calendar,
+            internal_view,
         })
     }
 
@@ -367,9 +379,29 @@ impl Kernel {
                     .collect()
             }
         };
+        // ADR 004 field masks: a write that sets or checks a field the caller may not see on the row is refused
+        // (`field.hidden`) whatever the field holds, so its flag is false there, the same for every value.
+        let shown = self.internal_shown_of(s, ctx, t, &ids).await?;
+        let edit_hidden = !self
+            .dependent_reads(t, &crate::masks::update_writes(t))?
+            .is_empty()
+            || !crate::masks::update_touches(t, &Record::new()).is_empty();
+        // A write of a column of a unique index naming an internal field is refused for a caller who may not
+        // `view_internal` every row (the same on every row): `edit` is off when every field an update may write is
+        // such a column, a command's flag when it writes one.
+        let unique_off: BTreeSet<&str> = if self.internal_everywhere(s, ctx, t)? {
+            BTreeSet::new()
+        } else {
+            crate::masks::unique_internal_columns(t)
+        };
+        let edit_unique = t
+            .update_fields
+            .as_ref()
+            .is_some_and(|fs| !fs.is_empty() && fs.iter().all(|f| unique_off.contains(f.as_str())));
         let cause = crate::cause_name(ctx.cause);
         let mut out = Vec::with_capacity(rows.len());
         for (row, id) in rows.iter().zip(&ids) {
+            let internal_ok = shown.contains(id);
             let can_edit = editable.contains(id);
             // GA5: the flags follow the record's own variant (its read-only states).
             let run = t.lifecycle_of(row)?;
@@ -381,18 +413,39 @@ impl Kernel {
             // checks read and only as the caller sees them: a flag never varies with a record the caller cannot see
             // (one its checks need reads as unknown, and the flag is on: the write decides).
             let mut rel = RowRelations::default();
-            // No relation is read where the flag is off anyway (no edit access, a read-only state).
-            let updatable =
-                !can_edit || read_only || self.update_ok(s, ctx, t, row, &mut rel).await?;
-            let mut p = BTreeMap::from([("edit".to_string(), can_edit && !read_only && updatable)]);
+            // ADR 004 field masks: where the write would be refused `field.hidden` (it reads an internal field the
+            // caller may not see, on this row or a related one), the flag is off on every row, decided before any
+            // lock or guard reads the masked row (a hidden field reads as null there, never as what it holds).
+            let edit_off =
+                !can_edit || read_only || edit_unique || (!internal_ok && edit_hidden) || {
+                    let rh = self
+                        .related_hidden(s, ctx, t, row, crate::masks::update_srcs(t))
+                        .await?;
+                    !rh.is_empty()
+                };
+            // No relation is read where the flag is off anyway (no edit access, a read-only state, a hidden field).
+            let updatable = !edit_off && self.update_ok(s, ctx, t, row, &mut rel).await?;
+            let mut p = BTreeMap::from([("edit".to_string(), updatable)]);
             for (name, c) in &t.commands {
+                let none = Record::new();
+                let writes = crate::masks::command_writes(t, c, &none);
+                let hidden = writes.iter().any(|w| unique_off.contains(w))
+                    || !internal_ok
+                        && (!crate::masks::command_touches(t, c, &none).is_empty()
+                            || !self.dependent_reads(t, &writes)?.is_empty());
                 let in_state = state.as_ref().is_some_and(|st| c.from.contains(st));
                 let subject_ok = !c.subject_only
                     || (ctx.actor == ctx.subject
                         && c.subject_field
                             .as_ref()
                             .is_none_or(|sf| row.get(sf) == Some(&Value::Uuid(ctx.subject.0))));
-                let allowed = can_edit && in_state && c.by.contains(&cause) && subject_ok;
+                let allowed =
+                    can_edit && in_state && c.by.contains(&cause) && subject_ok && !hidden && {
+                        let rh = self
+                            .related_hidden(s, ctx, t, row, crate::masks::command_srcs(t, c))
+                            .await?;
+                        rh.is_empty()
+                    };
                 let met = allowed
                     && self
                         .command_ok(s, ctx, t, row, c, state.as_deref(), &mut rel)

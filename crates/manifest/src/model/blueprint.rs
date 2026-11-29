@@ -394,6 +394,13 @@ pub struct AttrDecl {
 pub struct AccessDecl {
     pub entity_type: String,
     pub attrs: BTreeMap<String, AttrDecl>,
+    /// Fields a reader sees only where Cedar permits `view_internal` on the record (ADR 004 field masks): staff
+    /// identity, internal review notes. Elsewhere they read as null in every read path (lists, details, exports,
+    /// filters, searches, sorts, counts, a write's answer and its preview) and a record's history shows no command
+    /// inputs; a write that sets or checks one is refused (`field.hidden`), whatever it holds. Never the lifecycle
+    /// field, a variant field, a display field or a field a computed column reads (checked at load).
+    #[serde(default)]
+    pub internal: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

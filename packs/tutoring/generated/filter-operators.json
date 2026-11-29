@@ -358,6 +358,9 @@
       "in",
       "not_in"
     ],
+    "summary": [
+      "contains"
+    ],
     "due_at": [
       "range",
       "relative"
@@ -367,6 +370,14 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "returned_reason": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty",
+      "contains"
     ]
   },
   "report_score": {

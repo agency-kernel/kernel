@@ -68,6 +68,7 @@ fn sql_of(j: J, access: &Residual, target_view: &Residual) -> query::Built {
         plan,
         targets,
         calendar: Some(calendar("Europe/Paris", Utc::now())),
+        internal_view: Residual::Always,
     };
     query::select_filtered(
         t,
@@ -374,6 +375,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
         plan,
         targets: BTreeMap::new(),
         calendar: None,
+        internal_view: Residual::Always,
     };
     let mut binder = query::Binder::new(TenantId(Uuid::nil()));
     assert!(matches!(c.render(&mut binder), Err(KernelError::Forbidden)));
@@ -446,6 +448,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
                     ),
                 ]),
                 calendar: Some(calendar("America/New_York", Utc::now())),
+                internal_view: Residual::Always,
             };
             query::count_grouped(
                 learners,

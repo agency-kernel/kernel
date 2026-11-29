@@ -177,9 +177,14 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::SETTINGS
     );
     types.push(crate::access::SETTINGS);
+    let actions: Vec<String> = crate::access::ACTIONS
+        .iter()
+        .map(|a| format!("\"{a}\""))
+        .collect();
     let _ = write!(
         out,
-        "action \"view\", \"edit\", \"create\" appliesTo {{\n  principal: [User],\n  resource: [{}],\n  context: {{ now: Long }},\n}};\n",
+        "action {} appliesTo {{\n  principal: [User],\n  resource: [{}],\n  context: {{ now: Long }},\n}};\n",
+        actions.join(", "),
         types.join(", ")
     );
     out

@@ -78,8 +78,8 @@ mutations:
   - id: role-attrs-checked-at-publish
     rule: rsp-3
     file: crates/kernel/src/access/mod.rs
-    search: "        roles::check_role_attrs(&policies)?;\n        Ok(Self {\n            schema: self.schema.clone(),\n"
-    replace: "        Ok(Self {\n            schema: self.schema.clone(),\n"
+    search: "        roles::check_role_attrs(&policies)?;\n        internal::check_internal_reads(&policies, &self.internal)?;\n"
+    replace: "        internal::check_internal_reads(&policies, &self.internal)?;\n"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_published_set_reads_each_roles_own_scope_only
     fails_with: "(a role paired with another role's|a guarded read of another role's) scope refused"
     needs: [db]
@@ -87,8 +87,8 @@ mutations:
   - id: role-attrs-checked-at-load
     rule: rsp-3
     file: crates/kernel/src/access/mod.rs
-    search: "        roles::check_role_attrs(&policies)?;\n        Ok(Self { schema, policies })\n"
-    replace: "        Ok(Self { schema, policies })\n"
+    search: "        roles::check_role_attrs(&policies)?;\n        Ok(Self {\n            schema,\n"
+    replace: "        Ok(Self {\n            schema,\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::the_engine_refuses_a_set_reading_another_roles_attribute
     fails_with: "a pack set reading another role's scope refused"
 
@@ -185,3 +185,60 @@ mutations:
     replace: "            if narrowed_by_role || (tells_members_apart && ranked.is_empty()) {\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::a_baseline_narrowed_by_a_role_charges_every_ranked_role
     fails_with: "tells members apart"
+
+  # ADR 004 field masks (second review of agency-kernel/kernel#14): a grant naming the tenant only covers every
+  # row: such a caller gets the honest answers on a unique index naming an internal field (and the module's
+  # principal opens sections).
+  - id: field-mask-every-row
+    rule: S66
+    file: crates/kernel/src/access/text.rs
+    search: '                } => (is_col(l) && is_tenant(r)) || (is_tenant(l) && is_col(r)),'
+    replace: '                } => false,'
+    run: cargo test -p kernel --lib masks::tests::a_grant_naming_the_tenant_only_covers_every_row
+    fails_with: "a tenant-wide grant does not cover every row"
+
+  # ADR 004 field masks (seventh review of agency-kernel/kernel#14): a policy for view, edit or create reading an internal attribute is refused
+  # unless the same head is granted view_internal under the same condition, at publish and at load.
+  - id: field-mask-policy-twin
+    rule: S66
+    file: crates/kernel/src/access/internal.rs
+    search: '        if !twin {'
+    replace: '        if false {'
+    run: cargo test -p kernel --lib access::internal::tests::a_policy_reading_an_internal_attribute_also_grants_view_internal
+    fails_with: 'a policy reading an internal attribute is accepted|a view policy reading the author without view_internal'
+
+  - id: field-mask-policy-at-publish
+    rule: S66
+    file: crates/kernel/src/access/mod.rs
+    search: '        internal::check_internal_reads(&policies, &self.internal)?;'
+    replace: '        let _ = &self.internal;'
+    run: cargo test -p kernel --lib access::internal::tests::a_policy_reading_an_internal_attribute_also_grants_view_internal
+    fails_with: 'a view policy reading the author without view_internal'
+
+  - id: field-mask-policy-at-load
+    rule: S66
+    file: crates/kernel/src/access/mod.rs
+    search: '        internal::check_internal_reads(&e.policies, &e.internal)?;'
+    replace: '        let _ = &e.internal;'
+    run: cargo test -p kernel --lib access::internal::tests::a_policy_reading_an_internal_attribute_also_grants_view_internal
+    fails_with: 'a pack policy reading an internal attribute loads'
+
+  # ADR 004 field masks (eighth review of agency-kernel/kernel#14): a forbid reading an internal attribute is refused whatever its actions.
+  - id: field-mask-policy-forbid
+    rule: S66
+    file: crates/kernel/src/access/internal.rs
+    search: '        if is_forbid(p) {'
+    replace: '        if false {'
+    run: cargo test -p kernel --lib access::internal::tests::forbids_and_unbound_view_internal_conditions_read_no_internal_attribute
+    fails_with: 'accepted:|a policy reading an internal attribute is accepted'
+
+  # A view_internal grant reads an internal attribute only as the caller's own (== principal, a role's scope or
+  # children).
+  - id: field-mask-policy-bound-view-internal
+    rule: S66
+    file: crates/kernel/src/access/internal.rs
+    search: '            if unbound_read(&p["conditions"], &attrs, super::roles::head_role(p)).is_some() {'
+    replace: '            if false {'
+    run: cargo test -p kernel --lib access::internal::tests::forbids_and_unbound_view_internal_conditions_read_no_internal_attribute
+    fails_with: 'accepted:|a policy reading an internal attribute is accepted'
+

@@ -243,3 +243,240 @@ mutations:
     replace: ".is_some_and(|_| false)"
     run: cargo test -p manifest a_write_declaration_closes_fields_or_is_module_only
     fails_with: "should be refused"
+
+  # ADR 004 field masks: the lifecycle field, a variant field or a display field cannot be internal.
+  - id: field-mask-validate-shown
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if shown_everywhere {'
+    replace: '            if false {'
+    run: cargo test -p manifest internal_fields_are_maskable_fields_only
+    fails_with: 'should be refused'
+
+  # ADR 004 field masks: a stored computed column cannot read an internal field.
+  - id: field-mask-validate-computed
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if crate::expr::compile(&c.expr, &open).is_err() {'
+    replace: '            if false {'
+    run: cargo test -p manifest internal_fields_are_maskable_fields_only
+    fails_with: 'should be refused'
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): an overlap rule answers from other rows' values, so it reads no internal
+  # field (checked at load).
+  - id: field-mask-validate-conflicts
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if internal.contains(name) {'
+    replace: '        if false && internal.contains(name) {'
+    run: cargo test -p manifest --lib conflicts_and_payloads_read_no_internal_field
+    fails_with: 'should be refused|does not mention conflicts: provider_id is internal'
+
+  # A message carries its payload to a recipient whose `view_internal` the loader cannot prove: no internal field.
+  - id: field-mask-validate-payload
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            .is_some_and(|a| a.internal.contains(field))'
+    replace: '            .is_some_and(|a| a.internal.contains(field) && false)'
+    run: cargo test -p manifest --lib conflicts_and_payloads_read_no_internal_field
+    fails_with: 'does not refuse the payload'
+
+  # A reference label shows which record its `of` field points at: `of` may not be internal.
+  - id: field-mask-validate-label
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if internal(b, &l.of) {'
+    replace: '        if false && internal(b, &l.of) {'
+    run: cargo test -p manifest --lib labels_and_counts_match_by_no_internal_reference
+    fails_with: 'should be refused|label site_label'
+
+  # A count of another entity's records matches by its `by` field: `by` may not be internal there.
+  - id: field-mask-validate-count
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            .is_some_and(|x| internal(x, &c.by))'
+    replace: '            .is_some_and(|x| internal(x, &c.by) && false)'
+    run: cargo test -p manifest --lib labels_and_counts_match_by_no_internal_reference
+    fails_with: 'should be refused|does not refuse the count by an internal reference'
+
+  # A relation finds its records by `to`: it may not be internal on the target.
+  - id: field-mask-validate-relation-key
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            .is_some_and(|a| a.internal.contains(&r.to))'
+    replace: '            .is_some_and(|a| a.internal.contains(&r.to) && false)'
+    run: cargo test -p manifest --lib a_relation_key_is_no_internal_field
+    fails_with: 'should be refused|relation scores'
+
+  # ADR 004 field masks (third review of agency-kernel/kernel#14): an automation's run entry is on its record's trail;
+  # a run that follows an internal field (its trigger, condition or fan-out filter) is refused at load.
+  - id: field-mask-validate-automation
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        hidden_run(b, a).map_err(|e| err(f, format!("{what}: {e}")))?;'
+    replace: '        let _ = hidden_run;'
+    run: cargo test -p manifest --lib automations_follow_no_internal_field
+    fails_with: 'should be refused|does not refuse a run following a hidden field'
+
+  # ADR 004 field masks (fourth review of agency-kernel/kernel#14): a record_changed run on a field a hidden command
+  # writes (its `set`, `fields` or the lifecycle field) would tell when it ran.
+  - id: field-mask-validate-changed-by-command
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '    for (name, c) in b.commands.iter().filter(|(_, c)| sets_internal(b, c)) {'
+    replace: '    for (name, c) in b.commands.iter().filter(|_| false) {'
+    run: cargo test -p manifest --lib automations_follow_no_internal_field
+    fails_with: 'should be refused|does not refuse a run following a hidden field'
+
+  # The same for a field a hidden update (its list names an internal field, or is open) may write.
+  - id: field-mask-validate-changed-by-update
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '    let hidden_update = update.is_none_or(|fs| fs.iter().any(|f| internal.contains(f)));'
+    replace: '    let hidden_update = false;'
+    run: cargo test -p manifest --lib record_changed_follows_no_hidden_update
+    fails_with: 'should be refused|does not refuse a run after a hidden update'
+
+  # ADR 004 field masks (fifth review of agency-kernel/kernel#14): a cascade writes the records its relation links,
+  # whose histories other readers see. A command cascade on a command that may set an internal field is refused.
+  - id: field-mask-validate-cascade-command
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        && b.commands.get(cmd).is_some_and(|x| sets_internal(b, x))'
+    replace: '        && b.commands.get(cmd).is_some_and(|x| sets_internal(b, x) && false)'
+    run: cargo test -p manifest --lib cascades_follow_no_hidden_write
+    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+
+  # A fields cascade copying an internal field is refused.
+  - id: field-mask-validate-cascade-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if internal.contains(n) {'
+    replace: '        if false && internal.contains(n) {'
+    run: cargo test -p manifest --lib cascades_follow_no_hidden_write
+    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+
+  # A fields cascade copying a field a hidden write sets is refused.
+  - id: field-mask-validate-cascade-written
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if let Some(w) = hidden_writer(b, n) {'
+    replace: '        if let Some(w) = hidden_writer(b, n).filter(|_| false) {'
+    run: cargo test -p manifest --lib cascades_follow_no_hidden_write
+    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+
+  # A rederive on a blueprint where a hidden command moves the state is refused.
+  - id: field-mask-validate-cascade-rederive
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '    if c.rederive'
+    replace: '    if false && c.rederive'
+    run: cargo test -p manifest --lib cascades_follow_no_hidden_write
+    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+
+  # No automation condition reads a write's changed fields on an entity with internal fields.
+  - id: field-mask-validate-event-fields
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        .is_some_and(|w| crate::cel::selected(w, "event").contains("fields"))'
+    replace: '        .is_some_and(|w| crate::cel::selected(w, "event").contains("fields") && false)'
+    run: cargo test -p manifest --lib automations_follow_no_internal_field
+    fails_with: 'should be refused|does not refuse a run following a hidden field'
+
+  # ADR 004 field masks (sixth review of agency-kernel/kernel#14): a cascade may not write a hidden field of its target.
+  # A command cascade whose `run` may set an internal field of the target is refused.
+  - id: field-mask-validate-cascade-target-run
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '                .and_then(|x| command_touches(m, target, x))'
+    replace: '                .and_then(|x| command_touches(m, target, x).filter(|_| false))'
+    run: cargo test -p manifest --lib cascades_write_no_hidden_field_of_their_target
+    fails_with: 'should be refused|does not refuse a cascade writing a hidden field of its target'
+
+  # A fields cascade onto a field internal on the target is refused.
+  - id: field-mask-validate-cascade-target-internal
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if theirs.contains(n) {'
+    replace: '            if false && theirs.contains(n) {'
+    run: cargo test -p manifest --lib cascades_write_no_hidden_field_of_their_target
+    fails_with: 'should be refused|does not refuse a cascade writing a hidden field of its target'
+
+  # A fields cascade onto a target field a hidden write of the target writes is refused.
+  - id: field-mask-validate-cascade-target-written
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if let Some(w) = hidden_writer(target, n) {'
+    replace: '            if let Some(w) = hidden_writer(target, n).filter(|_| false) {'
+    run: cargo test -p manifest --lib cascades_write_no_hidden_field_of_their_target
+    fails_with: 'should be refused|does not refuse a cascade writing a hidden field of its target'
+
+  # ADR 004 field masks (seventh review of agency-kernel/kernel#14): what the kernel computes from stored values and shows every reader reads no
+  # internal field: a derived `at`, a derived rule, an instant, a timer, a participation (checked at load).
+  - id: field-mask-validate-derived-at
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if let Some(f) = d.at.iter().find(|f| internal.contains(f)) {'
+    replace: '        if let Some(f) = d.at.iter().find(|f| internal.contains(f) && false) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  - id: field-mask-validate-derived-rule
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if let Some(f) = reads(&r.when) {'
+    replace: '            if let Some(f) = reads(&r.when).filter(|_| false) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  - id: field-mask-validate-instant
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '    if let Some(i) = b.instants.iter().find(|i| internal.contains(&i.field)) {'
+    replace: '    if let Some(i) = b.instants.iter().find(|i| internal.contains(&i.field) && false) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  - id: field-mask-validate-timer-field
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if internal.contains(&t.field) {'
+    replace: '        if false && internal.contains(&t.field) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  - id: field-mask-validate-timer-when
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if let Some(f) = reads(&t.when) {'
+    replace: '        if let Some(f) = reads(&t.when).filter(|_| false) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  - id: field-mask-validate-participants
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '        if let Some(f) = fields.iter().find(|f| internal.contains(f)) {'
+    replace: '        if let Some(f) = fields.iter().find(|f| internal.contains(f) && false) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  # A command `set` of a visible field reading an internal one would copy the hidden value.
+  - id: field-mask-validate-set-copy
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if let Some(f) = record_internal(m, b, expr) {'
+    replace: '            if let Some(f) = record_internal(m, b, expr).filter(|_| false) {'
+    run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
+    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+
+  # ADR 004 field masks (eighth review of agency-kernel/kernel#14): a relation keyed by an internal field reads it (which record it finds), for a
+  # `set` of a visible field and a derived rule or timer as for a command's checks.
+  - id: field-mask-validate-related-key
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: '            if mine.contains(&r.on) {'
+    replace: '            if false && mine.contains(&r.on) {'
+    run: cargo test -p manifest --lib a_relation_keyed_by_an_internal_field_is_an_internal_read
+    fails_with: 'should be refused|does not refuse a read through a relation keyed by a hidden field'
+

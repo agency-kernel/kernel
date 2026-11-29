@@ -176,3 +176,24 @@ mutations:
     run: cargo test -p server --all-features --test records a_chosen_id_is_answered_with_the_other_field_refusals
     fails_with: "a chosen id hid the create's other field refusals"
     needs: [db]
+
+  # ADR 004 field masks: an update of a field the caller may not see is refused, the same whatever it holds.
+  - id: field-hidden-update
+    rule: S66
+    file: crates/kernel/src/records.rs
+    search: 'crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;'
+    replace: 'let _ = touched;'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: 'manager updates an internal field'
+    needs: [db]
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): an update whose locks or rules read a related record's internal field
+  # the caller may not see is refused before they read it.
+  - id: field-hidden-related-update
+    rule: S66
+    file: crates/kernel/src/records.rs
+    search: '            crate::masks::refuse_hidden(false, hidden)?;'
+    replace: '            let _ = hidden;'
+    run: cargo test -p server --all-features --test reports flags_and_writes_agree_where_checks_read_a_hidden_field
+    fails_with: "manager writes a score row whose rule reads a hidden field"
+    needs: [db]

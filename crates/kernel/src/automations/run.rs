@@ -719,7 +719,7 @@ impl<H: TimerHandler> Automations<H> {
         // matching rows are read and counted against the cap. One that no longer checks is a dead letter.
         let compiled = match fanout_plan(k, t, spec, firing) {
             Ok(None) => None,
-            Ok(Some(plan)) => Some(k.compile_filter(s, ctx, plan).await?),
+            Ok(Some(plan)) => Some(k.compile_filter(s, ctx, t, plan).await?),
             Err(detail) => {
                 return Ok(Finish::Dead(
                     Reason::new("automation.spec_invalid").with("detail", detail),

@@ -363,6 +363,23 @@ impl Kernel {
         }
         invalid_all(bad)?;
         let cur = self.current(s, ctx, t, id.0, expected).await?;
+        // A command that sets or checks a field the caller may not see: one refusal whatever it holds, before the
+        // state, subject, guards and locks read it (ADR 004 field masks).
+        let mut touched = crate::masks::command_touches(t, cmd, &fields);
+        touched.extend(self.dependent_reads(t, &crate::masks::command_writes(t, cmd, &fields))?);
+        if !touched.is_empty() {
+            crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;
+        }
+        // Internal fields of related records its guards, `set`, locks and rules read: the same refusal, on the row
+        // before and with the caller's fields, before any of them reads them.
+        let mut given = cur.clone();
+        given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        for row in [&*cur, &given] {
+            let hidden = self
+                .related_hidden(s, ctx, t, row, crate::masks::command_srcs(t, cmd))
+                .await?;
+            crate::masks::refuse_hidden(false, hidden)?;
+        }
         let from = Self::check_transition(
             t,
             ctx,
@@ -431,6 +448,6 @@ impl Kernel {
             rec: &rec,
         };
         self.cascade(s, ctx, t, w).await?;
-        Ok(rec)
+        self.mask_answer(s, ctx, t, rec).await
     }
 }

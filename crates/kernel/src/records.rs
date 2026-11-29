@@ -146,7 +146,7 @@ impl Kernel {
             return Ok(vec![]);
         }
         let compiled = match plan {
-            Some(p) => Some(self.compile_filter(s, ctx, p).await?),
+            Some(p) => Some(self.compile_filter(s, ctx, t, p).await?),
             None => None,
         };
         let masks = self.label_masks(s, ctx, t)?;
@@ -344,7 +344,7 @@ impl Kernel {
             rec: &rec,
         };
         self.cascade(s, ctx, t, w).await?;
-        Ok(rec)
+        self.mask_answer(s, ctx, t, rec).await
     }
 
     /// Reads and locks a record the caller can see; anything else is "not found" (ADR 024: 404 = not visible).
@@ -440,6 +440,23 @@ impl Kernel {
         }
         invalid_all(bad)?;
         let cur = self.current(s, ctx, t, id.0, expected).await?;
+        // Fields the caller may not see are neither written nor checked for them: one refusal whatever they hold,
+        // before the state, locks and rules read them (ADR 004 field masks).
+        let mut touched = crate::masks::update_touches(t, &fields);
+        touched.extend(self.dependent_reads(t, &fields.keys().map(String::as_str).collect())?);
+        if !touched.is_empty() {
+            crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;
+        }
+        // Internal fields of related records its locks and rules read (`related.<rel>.<field>`), on the row before
+        // and as written: the same refusal, before they read them.
+        let mut after = cur.clone();
+        after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        for row in [&*cur, &after] {
+            let hidden = self
+                .related_hidden(s, ctx, t, row, crate::masks::update_srcs(t))
+                .await?;
+            crate::masks::refuse_hidden(false, hidden)?;
+        }
         // A record in a read-only state keeps its fields; only commands declared from that state run (409).
         if let Some((lc, _)) = t.lifecycle_of(&cur)?
             && let Some(st) = text_of(&cur, &lc.field)
@@ -511,7 +528,7 @@ impl Kernel {
             rec: &rec,
         };
         self.cascade(s, ctx, t, w).await?;
-        Ok(rec)
+        self.mask_answer(s, ctx, t, rec).await
     }
 
     /// One unit of work: every write in one transaction, in order; the first error undoes them all.

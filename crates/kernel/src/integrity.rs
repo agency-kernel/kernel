@@ -150,9 +150,17 @@ impl Kernel {
         create: &Residual,
     ) -> Result<(Record, Uuid), KernelError> {
         let derived = self.labels_for(s, ctx, t, fields).await?;
-        let masks = self.label_masks(s, ctx, t)?;
+        let masks = self.write_masks(s, ctx, t)?;
         let (built, id) =
             query::insert_with(t, ctx.tenant, fields, &derived, &masks, &RecordWrite(()))?;
+        // ADR 004 field masks: a create that sets or checks an internal field is answered from the inserted row
+        // only, by the caller's `view_internal` on it. A unique index naming the field would answer from other rows
+        // first (a duplicate tells what a hidden field holds there): for a caller without `view_internal` on every
+        // row it answers `field.hidden`, like the row itself would.
+        let touched = crate::masks::create_touches(t, fields);
+        // A create writes every column (defaults included): a unique index naming an internal field is refused
+        // before the statement for a caller who may not `view_internal` every row, duplicate or not.
+        self.refuse_unique_internal(s, ctx, t, t.columns.iter().map(|c| c.name))?;
         let rows = s.tx.query(&built).await?;
         if matches!(create, Residual::Conditional(_))
             && s.tx
@@ -162,10 +170,19 @@ impl Kernel {
         {
             return Err(KernelError::Forbidden);
         }
+        // Otherwise decided on the new row: one refusal, before any rule reads the stored values.
+        if !touched.is_empty() {
+            crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id).await?, touched)?;
+        }
         let rec = rows
             .first()
             .map(|row| db::decode(t, row))
             .ok_or(KernelError::Db("insert returned nothing".into()))??;
+        // Internal fields of related records its rules read: the same refusal, before they read them.
+        let hidden = self
+            .related_hidden(s, ctx, t, &rec, crate::masks::create_srcs(t))
+            .await?;
+        crate::masks::refuse_hidden(false, hidden)?;
         // Overlap rules (step 4) on the same row, in the same transaction (an inverted range is left to the rules).
         self.check_conflicts(s, ctx, t, &rec, None).await?;
         // A create sets every field: each rule is checked, `on_set` ones included.
@@ -198,6 +215,9 @@ impl Kernel {
         };
         let view = self.residual(s, ctx, t, "view")?;
         let derived = self.labels_for(s, ctx, t, fields).await?;
+        // ADR 004 field masks: as on a create, a write of a column of a unique index naming an internal field is
+        // refused before the statement for a caller who may not `view_internal` every row, duplicate or not.
+        self.refuse_unique_internal(s, ctx, t, fields.keys().map(String::as_str))?;
         let rows =
             s.tx.query(&query::update_with(
                 t,
@@ -206,7 +226,7 @@ impl Kernel {
                 fields,
                 &derived,
                 edit,
-                &self.label_masks(s, ctx, t)?,
+                &self.write_masks(s, ctx, t)?,
                 &RecordWrite(()),
             )?)
             .await?;

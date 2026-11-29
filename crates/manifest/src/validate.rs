@@ -96,6 +96,27 @@ fn conflict_decl(
     for o in &c.over {
         typed(o, FieldType::Uuid)?;
     }
+    // ADR 004 field masks: an overlap answers from the other rows' values, which a writer without `view_internal`
+    // may not see there (a conflict on a hidden author tells who it is): no field the rule reads may be internal.
+    let internal = b
+        .access
+        .as_ref()
+        .map(|a| a.internal.as_slice())
+        .unwrap_or_default();
+    for name in [&c.starts, &c.ends]
+        .into_iter()
+        .chain(&c.over)
+        .chain(c.group.iter())
+    {
+        if internal.contains(name) {
+            return Err(err(
+                f,
+                format!(
+                    "conflicts: {name} is internal (an overlap would answer from hidden values)"
+                ),
+            ));
+        }
+    }
     if let Some(s) = c
         .ignore_states
         .iter()
@@ -486,6 +507,7 @@ fn automations(
                 }
             }
         }
+        hidden_run(b, a).map_err(|e| err(f, format!("{what}: {e}")))?;
         if a.actions.is_empty() {
             return Err(err(f, format!("{what}: no action")));
         }
@@ -730,6 +752,18 @@ fn blueprint(
                 ));
             }
         }
+        // ADR 004 field masks: a relation finds its records by `to`, so every check through it reads that field of
+        // theirs, never masked for the writer: it may not be internal there.
+        if target
+            .access
+            .as_ref()
+            .is_some_and(|a| a.internal.contains(&r.to))
+        {
+            return Err(err(
+                f,
+                format!("relation {name}: {}.{} is internal", r.entity, r.to),
+            ));
+        }
         // One record at most: the target's id, or a unique index on exactly (tenant_id, to).
         let unique = r.to == "id"
             || target
@@ -751,6 +785,7 @@ fn blueprint(
     }
 
     for c in &b.cascades {
+        hidden_cascade(m, b, c).map_err(|e| err(f, e))?;
         c.check(m, b).map_err(|e| err(f, e))?;
     }
 
@@ -901,6 +936,8 @@ fn blueprint(
             field_of(fd, FieldType::Uuid, "participants")?;
         }
     }
+    hidden_derived(m, b).map_err(|e| err(f, e))?;
+    hidden_set(m, b).map_err(|e| err(f, e))?;
     for (name, c) in &b.commands {
         for x in &c.fields {
             // The same fields the kernel refuses at runtime: a command's subject, a field the command `set`s
@@ -978,6 +1015,47 @@ fn blueprint(
                 return Err(err(f, format!("access attr {name}: unknown closure {c}")));
             }
         }
+        for name in &a.internal {
+            if !has(name) || name == "id" || name == "version" || name == "tenant_id" {
+                return Err(err(
+                    f,
+                    format!("access internal: {name} is not a field that can be masked"),
+                ));
+            }
+            // Read in every answer about the record (a state in a refusal, a variant, a label others copy, a
+            // stored computed value): none of them can be masked per reader, so none may be internal.
+            let shown_everywhere = b.lifecycle.as_ref().is_some_and(|l| &l.field == name)
+                || b.variants
+                    .as_ref()
+                    .is_some_and(|v| v.by.values().any(|x| x == name))
+                || b.display_fields().contains(&name.as_str());
+            if shown_everywhere {
+                return Err(err(
+                    f,
+                    format!(
+                        "access internal: {name} is the lifecycle field, a variant field or in the display"
+                    ),
+                ));
+            }
+        }
+        for c in &b.read_model.computed {
+            let open = |n: &str| {
+                if a.internal.iter().any(|i| i == n) {
+                    None
+                } else {
+                    base_type(b, n)
+                }
+            };
+            if crate::expr::compile(&c.expr, &open).is_err() {
+                return Err(err(
+                    f,
+                    format!(
+                        "computed {}: reads an internal field (a stored value is not masked per reader)",
+                        c.name
+                    ),
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -1036,8 +1114,24 @@ fn read_model(
         }
     }
     let r = &b.read_model;
+    let internal = |x: &Blueprint, n: &str| {
+        x.access
+            .as_ref()
+            .is_some_and(|a| a.internal.iter().any(|i| i == n))
+    };
     for l in &r.labels {
         label(f, &l.label)?;
+        // ADR 004 field masks: a label is masked by its target's view, never by this row's `view_internal`, so it
+        // would show which record a hidden reference points at.
+        if internal(b, &l.of) {
+            return Err(err(
+                f,
+                format!(
+                    "label {}: {} is internal (the label would show it)",
+                    l.name, l.of
+                ),
+            ));
+        }
         let target = b
             .field(&l.of)
             .and_then(|fd| fd.ref_to.as_deref())
@@ -1081,6 +1175,18 @@ fn read_model(
                     "count {}: {}.{} must be a ref to {} on an entity with access",
                     c.name, c.entity, c.by, b.entity
                 ),
+            ));
+        }
+        // ADR 004 field masks: the count matches rows by `by`, which a reader without `view_internal` there may not
+        // see: it would tell which record a hidden reference points at.
+        if m.blueprints
+            .iter()
+            .find(|x| x.entity == c.entity)
+            .is_some_and(|x| internal(x, &c.by))
+        {
+            return Err(err(
+                f,
+                format!("count {}: {}.{} is internal", c.name, c.entity, c.by),
             ));
         }
     }
@@ -1296,6 +1402,350 @@ fn messaging(
     Ok(())
 }
 
+/// The internal fields of `b`.
+fn internal_of(b: &Blueprint) -> &[String] {
+    b.access
+        .as_ref()
+        .map(|a| a.internal.as_slice())
+        .unwrap_or_default()
+}
+
+/// The first internal field `src` reads through a relation, as `<rel>.<field>`: a related record's internal field
+/// (`related.<rel>.<field>`, or a relation used whole), or, as the relation's key, an internal field of `b` itself
+/// (which record the relation finds tells what the key holds).
+fn related_internal(m: &Manifest, b: &Blueprint, src: &str) -> Option<String> {
+    let mine = internal_of(b);
+    crate::cel::selected_paths(src, "related")
+        .into_iter()
+        .find_map(|(rel, f)| {
+            let r = b.relations.get(&rel)?;
+            if mine.contains(&r.on) {
+                return Some(r.on.clone());
+            }
+            let t = m.blueprint(&r.entity)?;
+            let theirs = internal_of(t);
+            match f {
+                Some(f) if theirs.contains(&f) => Some(format!("{rel}.{f}")),
+                None => theirs.first().map(|x| format!("{rel}.{x}")),
+                _ => None,
+            }
+        })
+}
+
+/// The first internal field `src` reads as `record.<field>`, or of a related record.
+fn record_internal(m: &Manifest, b: &Blueprint, src: &str) -> Option<String> {
+    let internal = internal_of(b);
+    crate::cel::selected(src, "record")
+        .into_iter()
+        .find(|n| internal.contains(n))
+        .or_else(|| related_internal(m, b, src))
+}
+
+/// ADR 004 field masks: derived status, instants, timers and participations are computed by the kernel from stored
+/// values and shown to every reader (a state, a timer's message, a presence), so none of them may read an internal
+/// field: a derived rule's condition (fields by name, or a related record's), a derived `at`, an instant's field, a
+/// timer's field or condition, a participation's field.
+fn hidden_derived(m: &Manifest, b: &Blueprint) -> Result<(), String> {
+    let internal = internal_of(b);
+    // Derived rules and timers read the record's fields by name.
+    let reads = |src: &str| {
+        crate::cel::idents(src)
+            .into_iter()
+            .find(|n| internal.contains(n))
+            .or_else(|| related_internal(m, b, src))
+    };
+    let derived = b.derived.iter().chain(
+        b.variants
+            .iter()
+            .flat_map(|v| v.list.iter().filter_map(|x| x.derived.as_ref())),
+    );
+    for d in derived {
+        if let Some(f) = d.at.iter().find(|f| internal.contains(f)) {
+            return Err(format!("derived at {f} is internal"));
+        }
+        for r in &d.rules {
+            if let Some(f) = reads(&r.when) {
+                return Err(format!(
+                    "derived rule for {} reads internal field {f}",
+                    r.state
+                ));
+            }
+        }
+    }
+    if let Some(i) = b.instants.iter().find(|i| internal.contains(&i.field)) {
+        return Err(format!(
+            "instant {} is on internal field {}",
+            i.name, i.field
+        ));
+    }
+    for t in &b.timers {
+        if internal.contains(&t.field) {
+            return Err(format!("timer {} is on internal field {}", t.id, t.field));
+        }
+        if let Some(f) = reads(&t.when) {
+            return Err(format!("timer {} reads internal field {f}", t.id));
+        }
+    }
+    for (role, fields) in &b.participants {
+        if let Some(f) = fields.iter().find(|f| internal.contains(f)) {
+            return Err(format!("participant role {role} names internal field {f}"));
+        }
+    }
+    Ok(())
+}
+
+/// ADR 004 field masks: a command's `set` writes a visible field from an expression; one reading an internal field
+/// (of the record or a related one) would copy a hidden value where every reader sees it. A `set` of an internal
+/// field may read them.
+fn hidden_set(m: &Manifest, b: &Blueprint) -> Result<(), String> {
+    let internal = internal_of(b);
+    for (name, c) in &b.commands {
+        for (target, expr) in &c.set {
+            if internal.contains(target) {
+                continue;
+            }
+            if let Some(f) = record_internal(m, b, expr) {
+                return Err(format!(
+                    "command {name}: set {target} reads internal field {f} (it would show it)"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What command `c` of `t` sets or checks among internal fields, as the kernel's `command_touches` counts it on a
+/// write: its `set` and `fields`, its subject field, what its guards, `set` expressions, the locks and the record
+/// rules read (a field, a relation keyed by one, a related record's internal field).
+fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<String> {
+    let internal = internal_of(t);
+    if let Some(f) = c
+        .set
+        .keys()
+        .chain(c.fields.iter())
+        .chain(c.subject_field.iter())
+        .find(|f| internal.contains(f))
+    {
+        return Some(f.clone());
+    }
+    let srcs = c
+        .guards
+        .iter()
+        .map(|g| g.require.as_str())
+        .chain(c.set.values().map(String::as_str))
+        .chain(t.locks.iter().map(|l| l.when.as_str()))
+        .chain(t.rules.iter().map(|r| r.require.as_str()));
+    // `record_internal` counts a relation keyed by an internal field too (`related_internal`).
+    srcs.into_iter().find_map(|src| record_internal(m, t, src))
+}
+
+/// ADR 004 field masks: may command `c` of `b` set an internal field (its `set` or the caller's `fields`)?
+fn sets_internal(b: &Blueprint, c: &CommandDecl) -> bool {
+    let internal = b
+        .access
+        .as_ref()
+        .map(|x| x.internal.as_slice())
+        .unwrap_or_default();
+    c.set
+        .keys()
+        .chain(c.fields.iter())
+        .any(|n| internal.contains(n))
+}
+
+/// Who writes field `n` of `b` in a write that may also set an internal field (a hidden write, left out of a
+/// reader's history): a command that may set one writes its `set`, its `fields` and the lifecycle field; an update
+/// whose list names one, or is open, writes its list. `None` when no hidden write writes `n`.
+fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
+    let internal = b
+        .access
+        .as_ref()
+        .map(|x| x.internal.as_slice())
+        .unwrap_or_default();
+    if internal.is_empty() {
+        return None;
+    }
+    let state = b.lifecycle.as_ref().map(|l| l.field.as_str());
+    for (name, c) in b.commands.iter().filter(|(_, c)| sets_internal(b, c)) {
+        if c.set.contains_key(n) || c.fields.iter().any(|x| x == n) || Some(n) == state {
+            return Some(name.clone());
+        }
+    }
+    let update = b.update.as_ref().and_then(|u| u.fields.as_ref());
+    let hidden_update = update.is_none_or(|fs| fs.iter().any(|f| internal.contains(f)));
+    if hidden_update && update.is_none_or(|fs| fs.iter().any(|f| f == n)) {
+        return Some("an update".into());
+    }
+    None
+}
+
+/// ADR 004 field masks: a cascade writes the records its relation links, whose histories other readers see, and it
+/// runs in the source's write, whose history the source's readers see. Refused at load:
+/// - on the source side (a blueprint with internal fields), one that follows a hidden write: a command cascade on a
+///   command that may set an internal field, a fields cascade copying an internal field or a field a hidden write
+///   sets, a rederive where a command may set an internal field;
+/// - on the target side, one that writes a hidden field there: a command cascade whose `run` may set an internal
+///   field of the target (the source's history shows the inputs it passes and when), a fields cascade onto a field
+///   internal on the target (a copy of a visible value) or written there by a hidden write.
+fn hidden_cascade(
+    m: &Manifest,
+    b: &Blueprint,
+    c: &crate::model::CascadeDecl,
+) -> Result<(), String> {
+    let what = format!("cascade over {}", c.relation);
+    let internal_of = |x: &Blueprint| {
+        x.access
+            .as_ref()
+            .map(|a| a.internal.clone())
+            .unwrap_or_default()
+    };
+    if let Some(target) = b
+        .relations
+        .get(&c.relation)
+        .and_then(|r| m.blueprint(&r.entity))
+    {
+        let theirs = internal_of(target);
+        // A child's checks fail the source's write: a run that sets or checks a hidden field of the target would
+        // tell, in the source's visible history, what every child holds there.
+        if let Some(run) = &c.run
+            && let Some(f) = target
+                .commands
+                .get(run)
+                .and_then(|x| command_touches(m, target, x))
+        {
+            return Err(format!(
+                "{what}: {run} sets or checks internal field {f} of {}",
+                target.entity
+            ));
+        }
+        for n in &c.fields {
+            if theirs.contains(n) {
+                return Err(format!("{what}: {n} is internal on {}", target.entity));
+            }
+            if let Some(w) = hidden_writer(target, n) {
+                return Err(format!(
+                    "{what}: {n} is written on {} by {w}, which may set an internal field",
+                    target.entity
+                ));
+            }
+        }
+    }
+    let internal = internal_of(b);
+    if internal.is_empty() {
+        return Ok(());
+    }
+    if let Some(cmd) = &c.command
+        && b.commands.get(cmd).is_some_and(|x| sets_internal(b, x))
+    {
+        return Err(format!("{what}: {cmd} may set an internal field"));
+    }
+    for n in &c.fields {
+        if internal.contains(n) {
+            return Err(format!("{what}: {n} is internal"));
+        }
+        if let Some(w) = hidden_writer(b, n) {
+            return Err(format!(
+                "{what}: {n} is written by {w}, which may set an internal field"
+            ));
+        }
+    }
+    if c.rederive
+        && let Some((name, _)) = b.commands.iter().find(|(_, x)| sets_internal(b, x))
+    {
+        return Err(format!(
+            "{what}: rederive follows state changes, and {name} may set an internal field"
+        ));
+    }
+    Ok(())
+}
+
+/// ADR 004 field masks: an automation's run is on its record's trail (`<flow>@v<n>`), read by anyone who may see the
+/// record. A run that follows an internal field (fires on its change, at an instant from it, after a write that may
+/// set one, or by a condition or a fan-out filter reading it) would time or reveal what a reader without
+/// `view_internal` may not see, so such a shape is refused at load (as a payload carrying one is).
+fn hidden_run(b: &Blueprint, a: &crate::model::AutomationDecl) -> Result<(), String> {
+    let Some(internal) = b
+        .access
+        .as_ref()
+        .map(|x| &x.internal)
+        .filter(|i| !i.is_empty())
+    else {
+        return Ok(());
+    };
+    let is_internal = |n: &str| internal.iter().any(|i| i == n);
+    let reads = |src: &str| {
+        crate::cel::selected(src, "record")
+            .into_iter()
+            .find(|n| is_internal(n))
+    };
+    let sets_internal = |c: &CommandDecl| sets_internal(b, c);
+    if let Some(n) = a.when.as_deref().and_then(reads) {
+        return Err(format!("when reads internal field {n}"));
+    }
+    // A condition on the write's changed fields can tell whether an internal one was written (a create lists the
+    // fields it sets): on an entity with internal fields, no condition reads them.
+    if a.when
+        .as_deref()
+        .is_some_and(|w| crate::cel::selected(w, "event").contains("fields"))
+    {
+        return Err("when reads event.fields, which may name internal fields".into());
+    }
+    match &a.trigger {
+        Trigger::RecordChanged { fields, .. } if fields.is_empty() => {
+            Err("record_changed on any field follows the internal ones; name the fields".into())
+        }
+        Trigger::RecordChanged { fields, .. } => {
+            if let Some(n) = fields.iter().find(|n| is_internal(n)) {
+                return Err(format!("record_changed on internal field {n}"));
+            }
+            // A write's changed fields are what it sets: a named field written by a hidden write (one that may
+            // set an internal field) fires the run after it.
+            match fields
+                .iter()
+                .find_map(|n| hidden_writer(b, n).map(|w| (n, w)))
+            {
+                Some((n, w)) => Err(format!(
+                    "record_changed on {n}, written by {w}, which may set an internal field"
+                )),
+                None => Ok(()),
+            }
+        }
+        Trigger::StateEntered { states, .. } => {
+            match b
+                .commands
+                .iter()
+                .find(|(_, c)| states.contains(&c.to) && sets_internal(c))
+            {
+                Some((name, c)) => Err(format!(
+                    "state_entered {} is entered by {name}, which may set an internal field",
+                    c.to
+                )),
+                None => Ok(()),
+            }
+        }
+        Trigger::CommandRun { commands, .. } => {
+            match commands
+                .iter()
+                .find(|c| b.commands.get(*c).is_some_and(sets_internal))
+            {
+                Some(c) => Err(format!(
+                    "command_run on {c}, which may set an internal field"
+                )),
+                None => Ok(()),
+            }
+        }
+        Trigger::RelativeTime { field, .. } if is_internal(field) => {
+            Err(format!("relative_time on internal field {field}"))
+        }
+        Trigger::Schedule {
+            filter: Some(src), ..
+        } => match reads(src) {
+            Some(n) => Err(format!("filter reads internal field {n}")),
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
 /// A sending step: declared channel, purpose and template, and a payload whose types equal the template's
 /// variables (publish-time check, GM6).
 fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<(), ManifestError> {
@@ -1320,6 +1770,17 @@ fn notify_step(m: &Manifest, b: &Blueprint, step: &str, n: &Notify) -> Result<()
         )
     })?;
     for (var, field) in &n.payload {
+        // ADR 004 field masks: a message carries the value to its recipient, whose `view_internal` on the record
+        // the loader cannot prove (Cedar decides it per principal at run time): no payload reads an internal field.
+        if b.access
+            .as_ref()
+            .is_some_and(|a| a.internal.contains(field))
+        {
+            return Err(err(
+                f,
+                format!("step {step}: payload {var} reads internal field {field}"),
+            ));
+        }
         let fd = b.field(field).ok_or_else(|| {
             err(
                 f,

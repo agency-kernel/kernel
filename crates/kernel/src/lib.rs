@@ -28,6 +28,7 @@ mod integrity;
 mod lease;
 mod lifecycle;
 mod limits;
+mod masks;
 pub mod messaging;
 pub mod migrate;
 mod modules;

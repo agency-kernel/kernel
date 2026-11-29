@@ -78,3 +78,43 @@ mutations:
     run: cargo test -p server --all-features --test matching concurrent_agreements_cannot_overbook
     fails_with: "overbooked in round"
     needs: [db]
+
+  # ADR 004 field masks: an internal field is projected through its mask (record, list, export, a write's answer).
+  - id: field-mask-projection
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "        if is_masked(t, c.name) {"
+    replace: "        if is_label(t, c.name) {"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent reads author_id"
+    needs: [db]
+
+  # ADR 004 field masks: an internal field under a conditional view_internal is shown only where it holds on the row.
+  - id: field-mask-inline
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: 'format!("(CASE WHEN ({}) THEN {}.{col} END)", render(r, b)?, t.name)'
+    replace: 'format!("{}.{col}", t.name)'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: 'the digest counts a masked field'
+    needs: [db]
+
+  # ADR 004 field masks: search, plain filters and grouping read an internal field through its mask.
+  - id: field-mask-conditions
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: '    if is_masked(t, col) {'
+    replace: '    if is_label(t, col) {'
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: 'parent searches a masked field'
+    needs: [db]
+
+  # ADR 004 field masks: a sort on an internal field orders by the masked output column, never the stored one.
+  - id: field-mask-sort
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: '                None => readable_field(t, f)?,'
+    replace: '                None => Box::leak(format!("{}.{}", t.name, readable_field(t, f)?).into_boxed_str()),'
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: 'parent sorts by a masked field'
+    needs: [db]

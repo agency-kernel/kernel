@@ -20,4 +20,13 @@ mutations:
     replace: "            let action = \"view\";\n"
     run: cargo test -p server --all-features --test joint children_share_the_room_never_a_person_and_attaching_needs_edit -- --test-threads=4
     fails_with: "an attach without edit on the joint session is accepted"
+
+  # ADR 004 field masks: the reader's masks include the internal fields (without one, a field reads as stored).
+  - id: field-mask-computed
+    rule: S66
+    file: crates/kernel/src/refs.rs
+    search: "        if !t.internal.is_empty() {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent reads author_id"
     needs: [db]

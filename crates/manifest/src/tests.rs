@@ -2815,3 +2815,558 @@ fn a_write_declaration_closes_fields_or_is_module_only() {
         "update: give `fields`, or `module_only: true`",
     );
 }
+
+/// ADR 004 field masks: an internal field is a real field of the blueprint, and never one every answer about the
+/// record shows (its state, its display, a stored computed value), which no mask could hide per reader.
+#[test]
+fn internal_fields_are_maskable_fields_only() {
+    const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
+    let attrs = "    status: { field: status, kind: string }\n";
+    let with = |fields: &str| format!("{attrs}  internal: [{fields}]\n");
+    assert!(tutoring_with(LEARNER, attrs, &with("email, notes")).is_ok());
+    for (fields, needle) in [
+        ("nickname", "nickname is not a field that can be masked"),
+        ("id", "id is not a field that can be masked"),
+        ("version", "version is not a field that can be masked"),
+        ("tenant_id", "tenant_id is not a field that can be masked"),
+        ("status", "status is the lifecycle field"),
+        (
+            "last_name",
+            "last_name is the lifecycle field, a variant field or in the display",
+        ),
+    ] {
+        refused(LEARNER, attrs, &with(fields), needle);
+    }
+    // A computed column reading an internal field: the read model and the access block, patched together.
+    let text = tutoring_sources()
+        .files
+        .iter()
+        .find(|(p, _)| *p == LEARNER)
+        .map(|(_, t)| t.to_string())
+        .unwrap();
+    let from = &text[text.find("first_name + ' ' + last_name").unwrap()
+        ..text.find(attrs).unwrap() + attrs.len()];
+    let to = from.replacen("first_name + ' ' + last_name", "email", 1) + "  internal: [email]\n";
+    refused(
+        LEARNER,
+        from,
+        &to,
+        "computed full_name: reads an internal field",
+    );
+}
+
+/// ADR 004 field masks: an overlap rule answers from other rows' values and a message carries a value to its
+/// recipient; neither may read an internal field (checked at load).
+#[test]
+fn conflicts_and_payloads_read_no_internal_field() {
+    let attrs = "    mode: { field: delivery_mode, kind: string }\n";
+    // The occurrence's cascades are left out: with any internal field, its open (module-only) update is a hidden
+    // write, which they would follow (`cascades_follow_no_hidden_write`).
+    let sources = tutoring_sources();
+    let occ = sources
+        .files
+        .iter()
+        .find(|(p, _)| *p == OCC)
+        .map(|(_, t)| t.to_string())
+        .unwrap();
+    let (a, z) = (
+        occ.find("cascades:\n").unwrap(),
+        occ.find("commands:\n").unwrap(),
+    );
+    let patched = format!("{}{}", &occ[..a], &occ[z..]).replacen(
+        attrs,
+        &format!("{attrs}  internal: [provider_id]\n"),
+        1,
+    );
+    let files: Vec<(&str, &str)> = sources
+        .files
+        .iter()
+        .map(|(p, t)| (*p, if *p == OCC { patched.as_str() } else { *t }))
+        .collect();
+    let e = Manifest::from_sources(&Sources { files }).expect_err("should be refused");
+    assert!(
+        e.to_string().contains("conflicts: provider_id is internal"),
+        "{e} does not mention conflicts: provider_id is internal"
+    );
+    // A payload reading an internal field (the overlap rule is left as it is: it reads none; the cascades are left
+    // out as above).
+    let patched = format!("{}{}", &occ[..a], &occ[z..])
+        .replacen(attrs, &format!("{attrs}  internal: [delivery_mode]\n"), 1)
+        .replacen(
+            "payload: { starts_at: starts_at }",
+            "payload: { starts_at: starts_at, mode: delivery_mode }",
+            1,
+        );
+    let files: Vec<(&str, &str)> = sources
+        .files
+        .iter()
+        .map(|(p, t)| (*p, if *p == OCC { patched.as_str() } else { *t }))
+        .collect();
+    let e = Manifest::from_sources(&Sources { files }).expect_err("should be refused");
+    assert!(
+        e.to_string()
+            .contains("payload mode reads internal field delivery_mode"),
+        "{e} does not refuse the payload mode reads internal field delivery_mode"
+    );
+}
+
+#[test]
+fn selected_paths_name_the_fields_read_through_a_variable() {
+    let p = crate::cel::selected_paths(
+        "related.section.author_id == record.author_id && related.scores.all(s, s.score != null) && related.report.status == 'x'",
+        "related",
+    );
+    assert_eq!(
+        p,
+        std::collections::BTreeSet::from([
+            ("report".to_string(), Some("status".to_string())),
+            ("scores".to_string(), None),
+            ("section".to_string(), Some("author_id".to_string())),
+        ])
+    );
+}
+
+/// ADR 004 field masks: a reference label and a count of another entity's records match by a reference field; when
+/// that field is internal they would show which record it points at (checked at load).
+#[test]
+fn labels_and_counts_match_by_no_internal_reference() {
+    const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
+    let attrs = "    status: { field: status, kind: string }\n";
+    refused(
+        LEARNER,
+        attrs,
+        &format!("{attrs}  internal: [site_id]\n"),
+        "label site_label: site_id is internal",
+    );
+    // The group's count on the cohort, without the learner's own group label.
+    let sources = tutoring_sources();
+    let text = sources
+        .files
+        .iter()
+        .find(|(p, _)| *p == LEARNER)
+        .map(|(_, t)| t.to_string())
+        .unwrap();
+    let patched = text
+        .replacen(attrs, &format!("{attrs}  internal: [group_id]\n"), 1)
+        .replacen(
+            "    - { name: group_label, of: group_id, label: field.learner.group_label }\n",
+            "",
+            1,
+        )
+        .replacen(
+            ", site_label, group_label, full_name]",
+            ", site_label, full_name]",
+            1,
+        );
+    let files: Vec<(&str, &str)> = sources
+        .files
+        .iter()
+        .map(|(p, t)| (*p, if *p == LEARNER { patched.as_str() } else { *t }))
+        .collect();
+    let e = Manifest::from_sources(&Sources { files }).expect_err("should be refused");
+    assert!(
+        e.to_string()
+            .contains("count learner_count: learner.group_id is internal"),
+        "{e} does not refuse the count by an internal reference"
+    );
+}
+
+/// ADR 004 field masks: a relation finds its records by `to`, read by every check through it; it may not be internal
+/// on the target (checked at load).
+#[test]
+fn a_relation_key_is_no_internal_field() {
+    refused(
+        "packs/tutoring/blueprints/report_score.yaml",
+        "    beneficiary: { field: beneficiary_id, ref: User }\n",
+        "    beneficiary: { field: beneficiary_id, ref: User }\n  internal: [section_id]\n",
+        "relation scores: report_score.section_id is internal",
+    );
+}
+
+/// ADR 004 field masks: an automation's run entry is on its record's trail, read by anyone who sees the record. A
+/// run that follows an internal field is refused at load; the pack's overdue reminder, keyed by the section's
+/// `due_at` (not internal) and reading only its status, loads.
+#[test]
+fn automations_follow_no_internal_field() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    let m = tutoring();
+    let overdue = m
+        .automations
+        .automations
+        .iter()
+        .find(|a| a.id == "report_section_overdue")
+        .expect("the overdue reminder loads");
+    assert!(
+        matches!(&overdue.trigger, Trigger::RelativeTime { field, .. } if field == "due_at"),
+        "{:?}",
+        overdue.trigger
+    );
+    let trigger = "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n";
+    for (to, needle) in [
+        (
+            "    trigger: { relative_time: { entity: report_section, field: returned_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n",
+            "relative_time on internal field returned_at",
+        ),
+        (
+            "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.returned_reason == null\"\n",
+            "when reads internal field returned_reason",
+        ),
+        (
+            "    trigger: { command_run: { entity: report_section, commands: [send_back] } }\n",
+            "command_run on send_back, which may set an internal field",
+        ),
+        (
+            "    trigger: { record_changed: { entity: report_section, fields: [returned_reason] } }\n",
+            "record_changed on internal field returned_reason",
+        ),
+        (
+            "    trigger: { record_changed: { entity: report_section } }\n",
+            "record_changed on any field follows the internal ones",
+        ),
+        (
+            "    trigger: { state_entered: { entity: report_section, states: [draft] } }\n",
+            "state_entered draft is entered by",
+        ),
+        (
+            "    trigger: { record_changed: { entity: report_section, fields: [status] } }\n",
+            "record_changed on status, written by",
+        ),
+        (
+            "    trigger: { record_changed: { entity: report_section, fields: [validated_at] } }\n",
+            "record_changed on validated_at, written by reopen",
+        ),
+        (
+            "    trigger: { record_changed: { entity: report_section, fields: [due_at] } }\n    when: \"event.fields.exists(f, f.startsWith('returned'))\"\n",
+            "when reads event.fields, which may name internal fields",
+        ),
+        (
+            "    trigger: { record_created: { entity: report_section } }\n    when: \"size(event.fields) > 7\"\n",
+            "when reads event.fields, which may name internal fields",
+        ),
+        (
+            "    trigger: { schedule: { at: \"18:00\", for_each: report_section, filter: \"record.returned_reason == 'other'\" } }\n",
+            "filter reads internal field returned_reason",
+        ),
+    ] {
+        let e = tutoring_with(AUTO, trigger, to).expect_err("should be refused");
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not refuse a run following a hidden field: {needle}"
+        );
+    }
+}
+
+/// ADR 004 field masks: an update whose list names an internal field is a hidden write, so a run fired by a field
+/// that update may write would tell when it happened; a field no hidden write sets fires runs as before.
+#[test]
+fn record_changed_follows_no_hidden_update() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    let trigger = "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n";
+    let changed =
+        "    trigger: { record_changed: { entity: report_section, fields: [summary] } }\n";
+    let src = tutoring_sources();
+    let patch = |hidden_update: bool| {
+        let files: Vec<(&str, String)> = src
+            .files
+            .iter()
+            .map(|(p, t)| {
+                let mut t = t.to_string();
+                if *p == AUTO {
+                    t = t.replacen(trigger, changed, 1);
+                }
+                if *p == SECTION && hidden_update {
+                    t = t.replacen(
+                        "update:\n  fields: [summary, progress, homework, next_steps]",
+                        "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+                        1,
+                    );
+                }
+                (*p, t)
+            })
+            .collect();
+        Manifest::from_sources(&Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+    };
+    patch(false).expect("a field no hidden write sets fires runs");
+    let e = patch(true).expect_err("should be refused");
+    assert!(
+        e.to_string().contains(
+            "record_changed on summary, written by an update, which may set an internal field"
+        ),
+        "{e} does not refuse a run after a hidden update"
+    );
+}
+
+/// ADR 004 field masks: a cascade writes the records its relation links, whose histories other readers see; one that
+/// follows a hidden write of the source is refused at load. The pack's own cascades (on occurrences, which hold no
+/// internal field) load.
+#[test]
+fn cascades_follow_no_hidden_write() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    assert!(
+        tutoring()
+            .blueprint("occurrence")
+            .is_some_and(|b| !b.cascades.is_empty()),
+        "the pack's cascades load"
+    );
+    let update = "update:\n  fields: [summary, progress, homework, next_steps]\n";
+    for (cascade, hidden_update, needle) in [
+        (
+            "  - { relation: scores, command: send_back, run: x }\n",
+            false,
+            "cascade over scores: send_back may set an internal field",
+        ),
+        (
+            "  - { relation: scores, fields: [returned_reason] }\n",
+            false,
+            "cascade over scores: returned_reason is internal",
+        ),
+        (
+            "  - { relation: scores, fields: [validated_at] }\n",
+            false,
+            "cascade over scores: validated_at is written by reopen",
+        ),
+        (
+            "  - { relation: scores, fields: [summary] }\n",
+            true,
+            "cascade over scores: summary is written by an update",
+        ),
+        (
+            "  - { relation: report, rederive: true }\n",
+            false,
+            "cascade over report: rederive follows state changes",
+        ),
+    ] {
+        let mut to = format!("{update}cascades:\n{cascade}");
+        if hidden_update {
+            to = to.replacen("next_steps]", "next_steps, returned_reason]", 1);
+        }
+        let e = tutoring_with(SECTION, update, &to).expect_err("should be refused");
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not refuse a cascade following a hidden write: {needle}"
+        );
+    }
+}
+
+/// ADR 004 field masks: a cascade from a blueprint without internal fields (a report, through a probe relation to its
+/// sections) may not write a hidden field of its target: a command cascade whose `run` may set one (the report's
+/// history would show the inputs it passes and when), a fields cascade onto a field internal there or written there by
+/// a hidden write.
+#[test]
+fn cascades_write_no_hidden_field_of_their_target() {
+    const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let src = tutoring_sources();
+    let relations = "relations:\n";
+    let with = |cascade: &str, section: &[(&str, &str)]| {
+        let files: Vec<(&str, String)> = src
+            .files
+            .iter()
+            .map(|(p, t)| {
+                let mut t = t.to_string();
+                if *p == REPORT {
+                    t = t.replacen(
+                        relations,
+                        "relations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
+                        1,
+                    );
+                    t.push_str(&format!("cascades:\n{cascade}"));
+                }
+                if *p == SECTION {
+                    for (from, to) in section {
+                        assert!(t.contains(from), "{from:?}");
+                        t = t.replacen(from, to, 1);
+                    }
+                }
+                (*p, t)
+            })
+            .collect();
+        Manifest::from_sources(&Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+    };
+    let internal = "  internal: [author_id, returned_reason, returned_at]\n";
+    for (cascade, section, needle) in [
+        (
+            "  - { relation: sections, command: sign, run: send_back }\n",
+            vec![],
+            "cascade over sections: send_back sets or checks internal field",
+        ),
+        (
+            "  - { relation: sections, fields: [homework] }\n",
+            vec![(
+                internal,
+                "  internal: [author_id, returned_reason, returned_at, homework]\n",
+            )],
+            "cascade over sections: homework is internal on report_section",
+        ),
+        (
+            "  - { relation: sections, fields: [summary] }\n",
+            vec![(
+                "update:\n  fields: [summary, progress, homework, next_steps]",
+                "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+            )],
+            "cascade over sections: summary is written on report_section by an update",
+        ),
+    ] {
+        let e = with(cascade, &section).expect_err("should be refused");
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not refuse a cascade writing a hidden field of its target: {needle}"
+        );
+    }
+    // A field visible on both sides and written by no hidden write there: the shape loads past this check.
+    let e = with("  - { relation: sections, fields: [summary] }\n", &[]);
+    assert!(
+        e.as_ref()
+            .map_or_else(|e| !e.to_string().contains("hidden"), |_| true)
+            && e.as_ref()
+                .err()
+                .is_none_or(|e| !e.to_string().contains("internal")),
+        "a visible field is refused: {e:?}"
+    );
+}
+
+/// ADR 004 field masks: what the kernel computes from stored values and shows every reader (a derived state, an
+/// instant, a timer's message, a presence) may not read an internal field; nor may a command's `set` copy one into a
+/// visible field (a `set` of an internal field may read them: the pack's send_back and reopen load).
+#[test]
+fn computed_answers_and_set_copies_read_no_internal_field() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let locks = "locks:\n";
+    let cases = [
+        (
+            locks,
+            "timers:\n  - { id: probe, field: returned_at, when: \"true\", notify: [] }\nlocks:\n",
+            "timer probe is on internal field returned_at",
+        ),
+        (
+            locks,
+            "timers:\n  - { id: probe, field: due_at, when: \"returned_reason == null\", notify: [] }\nlocks:\n",
+            "timer probe reads internal field returned_reason",
+        ),
+        (
+            locks,
+            "instants:\n  - { name: back, field: returned_at, offset_key: occurrence.join_window_minutes }\nlocks:\n",
+            "instant back is on internal field returned_at",
+        ),
+        (
+            locks,
+            "participants:\n  author: [author_id]\nlocks:\n",
+            "participant role author names internal field author_id",
+        ),
+        (
+            locks,
+            "derived:\n  applies_in: [submitted]\n  at: [returned_at]\n  rules:\n    - { state: validated, when: \"true\" }\nlocks:\n",
+            "derived at returned_at is internal",
+        ),
+        (
+            locks,
+            "derived:\n  applies_in: [submitted]\n  at: [due_at]\n  rules:\n    - { state: validated, when: \"returned_reason != null\" }\nlocks:\n",
+            "derived rule for validated reads internal field returned_reason",
+        ),
+        (
+            "    set:\n      validated_at: now\n",
+            "    set:\n      validated_at: now\n      homework: record.author_id\n",
+            "command approve: set homework reads internal field author_id",
+        ),
+    ];
+    for (from, to, needle) in cases {
+        let e = tutoring_with(SECTION, from, to).expect_err("should be refused");
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not refuse a computed answer reading a hidden field: {needle}"
+        );
+    }
+}
+
+/// ADR 004 field masks: a cascade's `run` whose checks read a hidden field of the target fails the source's write by
+/// it, so the source's visible history would tell what every child holds (a probe relation from a report to its
+/// sections; approve's four-eyes guard reads the author).
+#[test]
+fn a_cascade_run_checks_no_hidden_field_of_its_target() {
+    const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+    let src = tutoring_sources();
+    let files: Vec<(&str, String)> = src
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let mut t = t.to_string();
+            if *p == REPORT {
+                t = t.replacen(
+                    "relations:\n",
+                    "relations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
+                    1,
+                );
+                t.push_str("cascades:\n  - { relation: sections, command: sign, run: approve }\n");
+            }
+            (*p, t)
+        })
+        .collect();
+    let e = Manifest::from_sources(&Sources {
+        files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+    })
+    .expect_err("should be refused");
+    assert!(
+        e.to_string()
+            .contains("cascade over sections: approve sets or checks internal field author_id"),
+        "{e} does not refuse a cascade run checking a hidden field"
+    );
+}
+
+/// ADR 004 field masks: a relation keyed by an internal field (`on: author_id`) finds the record the hidden value
+/// names, so a `set` of a visible field or a timer condition reading through it reads the internal field.
+#[test]
+fn a_relation_keyed_by_an_internal_field_is_an_internal_read() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let src = tutoring_sources();
+    let with = |extra: &[(&str, &str)]| {
+        let files: Vec<(&str, String)> = src
+            .files
+            .iter()
+            .map(|(p, t)| {
+                let mut t = t.to_string();
+                if *p == SECTION {
+                    t = t.replacen(
+                        "relations:\n",
+                        "relations:\n  writer: { entity: report, on: author_id }\n",
+                        1,
+                    );
+                    for (from, to) in extra {
+                        assert!(t.contains(from), "{from:?}");
+                        t = t.replacen(from, to, 1);
+                    }
+                }
+                (*p, t)
+            })
+            .collect();
+        Manifest::from_sources(&Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+    };
+    for (extra, needle) in [
+        (
+            (
+                "    set:\n      validated_at: now\n",
+                "    set:\n      validated_at: now\n      homework: related.writer.summary\n",
+            ),
+            "command approve: set homework reads internal field author_id",
+        ),
+        (
+            (
+                "locks:\n",
+                "timers:\n  - { id: probe, field: due_at, when: \"related.writer.status == 'signed'\", notify: [] }\nlocks:\n",
+            ),
+            "timer probe reads internal field author_id",
+        ),
+    ] {
+        let e = with(&[extra]).expect_err("should be refused");
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not refuse a read through a relation keyed by a hidden field: {needle}"
+        );
+    }
+}

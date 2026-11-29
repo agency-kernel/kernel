@@ -100,7 +100,7 @@ test('a coordinator validates it, then reopens it for a correction', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('families read no section yet, validated or not (a parent permit waits for per-reader field masks)', async ({ request }) => {
+test('a family reads their child\'s validated section without its internal fields, and nothing else', async ({ request }) => {
   const s = seeded();
   const get = (id: string, who: string) =>
     request.get(`/v1/records/report_section/${id}`, { headers: { authorization: `Bearer ${s.tokens[who]}` } });
@@ -108,8 +108,13 @@ test('families read no section yet, validated or not (a parent permit waits for 
   const staff = await get(s.ids['section_done.0'], 'coordinator');
   expect(staff.status()).toBe(200);
   expect((await staff.json()).status).toBe('validated');
+  expect((await staff.json()).author_id).toBe(s.ids.tutor);
+  const mine = await get(s.ids['section_done.0'], 'parent');
+  expect(mine.status()).toBe(200);
+  const body = await mine.json();
+  expect([body.summary, body.author_id, body.returned_reason, body.returned_at]).toEqual(['Fractions and decimals', null, null, null]);
   const missing = await (await get('00000000-0000-7000-8000-000000000000', 'parent')).json();
-  for (const [key, who] of [['section_done.0', 'parent'], ['section_done.0', 'parent2'], ['section_draft.0', 'parent2']]) {
+  for (const [key, who] of [['section_done.0', 'parent2'], ['section_draft.0', 'parent2'], ['section_draft.0', 'parent']]) {
     const r = await get(s.ids[key], who);
     expect([r.status(), await r.json()], `${who} on ${key}`).toEqual([404, missing]);
   }

@@ -1,0 +1,73 @@
+# Mutation checks of area `kernel-masks` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # ADR 004 field masks: a write's answer (and its preview) masks the internal fields the caller may not see.
+  - id: field-mask-answer
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '        if !shown {'
+    replace: '        if false {'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: 'update answer shows'
+    needs: [db]
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): a relation used whole (a comprehension over it) reads every internal field
+  # of its records.
+  - id: field-mask-related-whole
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '                None => target.internal.clone(),'
+    replace: '                None => vec![],'
+    run: cargo test -p server --all-features --test reports a_command_reading_a_related_hidden_field_is_refused_and_off
+    fails_with: "manager's reopen flag where the guard reads a related hidden field"
+    needs: [db]
+
+  # A check through a relation keyed by an internal field reads that field (which record the key finds).
+  - id: field-mask-relation-key
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '                read.insert(r.on.to_string());'
+    replace: '                let _ = r;'
+    run: cargo test -p kernel --lib masks::tests::a_relation_keyed_by_an_internal_field_is_an_internal_read
+    fails_with: "a lock or rule through an internal key is not counted"
+
+  # A dependent's rule reading this table's internal field through its relation counts where the write changes what it
+  # reads.
+  - id: field-mask-dependent-reads
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '                    .filter(|i| whole || read.contains(i)),'
+    replace: '                    .filter(|_| false),'
+    run: cargo test -p kernel --lib masks::tests::dependent_rules_count_where_the_write_changes_what_they_read
+    fails_with: "dependent_rules_count_where_the_write_changes_what_they_read"
+
+  # A command whose caller `fields` may set an internal field is a hidden history action, like one whose `set` does.
+  - id: field-mask-history-fields
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '        let sets = c.set.keys().chain(c.fields.iter()).map(String::as_str);'
+    replace: '        let sets = c.set.keys().map(String::as_str);'
+    run: cargo test -p server --all-features --test reports history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transaction
+    fails_with: "parent reads a command whose fields may set a hidden field"
+    needs: [db]
+
+  # Related records are looked up under the caller's view: one they cannot see answers like a missing one.
+  - id: field-mask-related-view
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '                    Some(_) => self.residual(s, ctx, target, "view")?,'
+    replace: '                    Some(_) => Residual::Always,'
+    run: cargo test -p server --all-features --test reports a_relation_to_an_invisible_record_answers_like_a_missing_one
+    fails_with: "a relation to an invisible record answers unlike one to no record"
+    needs: [db]
+
+  # ADR 004 field masks (third review of agency-kernel/kernel#14): through a relation read with the kernel's rights,
+  # every linked record counts, seen by the caller or not (the check reads it either way).
+  - id: field-mask-related-kernel-read
+    rule: S66
+    file: crates/kernel/src/masks.rs
+    search: '            let lookup = if rel.kernel_read {'
+    replace: '            let lookup = if false {'
+    run: cargo test -p server --all-features --test reports a_kernel_read_relation_hides_its_records_internal_fields_from_who_cannot_see_them
+    fails_with: "manager's score flag where the rule reads an unseen section's author|manager writes a score row whose section they cannot see"
+    needs: [db]

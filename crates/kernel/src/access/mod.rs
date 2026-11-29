@@ -5,6 +5,7 @@
 //! One renderer, public: `Residual::to_sql` writes a residual into a query the kernel does not build (through an
 //! `SqlTarget` that maps attributes to that query's columns), `Residual::to_text` shows it as readable text. The
 //! kernel's own builders use the same renderer, so there is no second translator to drift (guard GR5).
+mod internal;
 mod render;
 mod roles;
 mod text;
@@ -35,7 +36,8 @@ use crate::KernelError;
 use crate::catalog::{AccessMap, Catalog};
 
 /// The actions the kernel asks about. Code owns this vocabulary; agencies only compose roles from it.
-pub const ACTIONS: [&str; 3] = ["view", "edit", "create"];
+/// `view_internal`: may read the fields a blueprint declares internal (`access.internal`) on a record.
+pub const ACTIONS: [&str; 4] = ["view", "edit", "create", "view_internal"];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).
 pub const SETTINGS: &str = "Settings";
@@ -87,6 +89,8 @@ impl PrincipalInfo {
 pub struct AccessEngine {
     pub(crate) schema: Schema,
     pub(crate) policies: PolicySet,
+    /// Per entity type, the attributes mapped to internal fields (ADR 004 field masks), checked in every set.
+    pub(crate) internal: internal::InternalAttrs,
 }
 
 pub(crate) fn uid(ty: &str, id: &str) -> Result<EntityUid, KernelError> {
@@ -151,7 +155,11 @@ impl AccessEngine {
             )));
         }
         roles::check_role_attrs(&policies)?;
-        Ok(Self { schema, policies })
+        Ok(Self {
+            schema,
+            policies,
+            internal: Default::default(),
+        })
     }
 
     /// Parses without validation. Tests only: shows that SQL and Cedar agree even on policies strict validation
@@ -162,7 +170,11 @@ impl AccessEngine {
             .map_err(|e| KernelError::Config(format!("cedar schema: {e}")))?;
         let policies = PolicySet::from_str(policies_src)
             .map_err(|e| KernelError::Config(format!("cedar policies: {e}")))?;
-        Ok(Self { schema, policies })
+        Ok(Self {
+            schema,
+            policies,
+            internal: Default::default(),
+        })
     }
 
     /// Residual of the whole policy set with the principal and action left out (every policy treated as a
@@ -202,7 +214,10 @@ impl AccessEngine {
     /// Schema generated from the pack's blueprints, with the pack's default policies.
     pub fn from_manifest(m: &manifest::Manifest) -> Result<Self, KernelError> {
         let cat = Catalog::from_manifest(m);
-        Self::new(&crate::schema::cedar_schema(&cat), &m.policies)
+        let mut e = Self::new(&crate::schema::cedar_schema(&cat), &m.policies)?;
+        e.internal = internal::internal_attrs(&cat);
+        internal::check_internal_reads(&e.policies, &e.internal)?;
+        Ok(e)
     }
 
     /// Same schema, another policy set (a tenant's published one). Validated strictly like the default, with the
@@ -219,9 +234,11 @@ impl AccessEngine {
             )));
         }
         roles::check_role_attrs(&policies)?;
+        internal::check_internal_reads(&policies, &self.internal)?;
         Ok(Self {
             schema: self.schema.clone(),
             policies,
+            internal: self.internal.clone(),
         })
     }
 
