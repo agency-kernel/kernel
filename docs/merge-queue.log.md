@@ -18,3 +18,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 00:59 | `approved/feat/occurrence-parent-child-k4/cbb6a7236ef1` | 1 | conflict | feat/occurrence-parent-child-k4 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46208985434 |
 | 2026-11-29 01:14 | `approved/feat/settings-api/e50e362f161f` | 1 | landed | main is now 43139c8b7acb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46209581930 |
 | 2026-11-29 02:21 | `approved/feat/occurrence-parent-child-k6/12188d7a2ccd` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46214957724 |
+| 2026-11-29 02:29 | `approved/fix/oidc-test-clock/f777dbf677ad` | 1 | landed | main is now f7db3a8d2a0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46215574862 |
