@@ -594,7 +594,7 @@ function runtimeStrings(all: Record<string, string>, root: DocNode): Record<stri
 function callsOf(b: Bundle, root: DocNode): Record<string, DocCall> {
   return Object.fromEntries([...namedOf(root, 'call')].flatMap((id) => {
     const d = b.core.calls?.[id];
-    return d ? [[id, { method: d.method, path: d.path, input: d.input, at: d.at }]] : [];
+    return d ? [[id, { method: d.method, path: d.path, input: d.input, at: d.at, preview: d.preview, ...(d.affects ? { affects: d.affects } : {}), ...(d.conflicts ? { conflicts: d.conflicts } : {}) }]] : [];
   }));
 }
 

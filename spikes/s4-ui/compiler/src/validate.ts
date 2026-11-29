@@ -173,20 +173,25 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     label(pid, page.title);
     // query budget: page data entries plus every block-level query anywhere in the tree, fallbacks included.
     // Queries that run only on a user's interaction (a ref-picker's search, a command's input) do not load
-    // with the page: they have their own budget.
+    // with the page: they have their own budget. So do a route form's `sources` (its pickers' rows, read when the form
+    // is open, the drawer holding it opened by the user), counted once per query: the forms of one dialog (a session,
+    // a series) pick from the same lists.
     let queryRefs = Object.keys(page.data ?? {}).length;
     let lazyRefs = 0;
+    const sourceQueries = new Set<string>();
     const LAZY = new Set(['picker', 'input']);
     const countQueries = (x: any, lazy: boolean): void => {
       if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy));
       if (!x || typeof x !== 'object') return;
       for (const [k, y] of Object.entries(x)) {
         if (FREE.has(k)) continue;
-        if (k === 'query' && typeof y === 'string') lazy ? lazyRefs++ : queryRefs++;
+        if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && sourceQueries.add(src.query));
+        else if (k === 'query' && typeof y === 'string') lazy ? lazyRefs++ : queryRefs++;
         else countQueries(y, lazy || LAZY.has(k));
       }
     };
     countQueries(page.layout, false);
+    lazyRefs += sourceQueries.size;
     if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
     if (lazyRefs > LIMITS.lazy_queries) out.push({ code: 'ui.limit.lazy_queries', params: { page: pid, count: String(lazyRefs), max: String(LIMITS.lazy_queries) } });
     for (const [k, d] of Object.entries<any>(page.data ?? {})) if (!(d.query in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: `${pid}.data.${k}`, query: d.query } });
@@ -280,6 +285,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (blockRef === 'route-form@1' && typeof props.call === 'string') {
           const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));
           for (const i of props.inputs ?? []) if (!names.has(i)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(i) } });
+          // a source feeds a `ref` input of the route
+          const refs = new Set((core.calls?.[props.call]?.input ?? []).filter((i) => i.type === 'ref').map((i) => i.name));
+          for (const k of Object.keys(props.sources ?? {})) if (!refs.has(k)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: k } });
         }
         let fields: string[] | null = null;
         if (props.query && props.query in queries) fields = queries[props.query].fields;

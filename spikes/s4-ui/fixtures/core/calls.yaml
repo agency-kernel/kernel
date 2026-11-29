@@ -3,7 +3,9 @@
 # action and entity: one source with the kernel, and a route the manifest does not declare is refused at validation
 # and never sent. `input` is the request body, declared here until the routes manifest carries it (each name is a
 # field of the handler's body; `only_if`: shown and sent only while another input has one of these values). `at`: the
-# input a refusal is about, for the reasons that name none (the rest show above the form).
+# input a refusal is about, for the reasons that name none (the rest show above the form). `affects`: the key of the
+# answer's list of what the write makes or changes; `conflicts`: the reason code listing the clashes it would make
+# (visible ones, and a count of the others). Whether a route previews (`?dry_run=true`) is the manifest's `preview`.
 occurrences.edit:
   method: POST
   path: /v1/occurrences/{id}/edit
@@ -13,6 +15,8 @@ occurrences.edit:
     - { name: local_time, type: time }
     - { name: duration_minutes, type: int }
     - { name: title, type: text }
+  affects: items
+  conflicts: occurrence.conflict
   at:
     occurrence.closed_day: date
     series.scope_this_only: date
@@ -20,3 +24,43 @@ occurrences.edit:
     series.duration_range: duration_minutes
     record.title_length: title
     series.edit_scope: scope
+occurrences.create:
+  method: POST
+  path: /v1/occurrences
+  input:
+    - { name: site_id, type: ref, required: true }
+    - { name: provider_id, type: ref, required: true }
+    - { name: beneficiary_id, type: ref, required: true }
+    - { name: classroom_id, type: ref }
+    - { name: title, type: text, required: true }
+    - { name: starts_at, type: datetime, required: true }
+    - { name: ends_at, type: datetime, required: true }
+  conflicts: occurrence.conflict
+  at:
+    occurrence.ends_before_start: ends_at
+    occurrence.closed_day: starts_at
+    record.title_length: title
+series.create:
+  method: POST
+  path: /v1/series
+  input:
+    - { name: site_id, type: ref, required: true }
+    - { name: provider_id, type: ref, required: true }
+    - { name: beneficiary_id, type: ref, required: true }
+    - { name: period_id, type: ref, required: true }
+    - { name: classroom_id, type: ref }
+    - { name: title, type: text, required: true }
+    - { name: starts_at, type: datetime, required: true }
+    - { name: duration_minutes, type: int, required: true }
+    - { name: rrule, type: choice, required: true, options: ["FREQ=WEEKLY", "FREQ=WEEKLY;INTERVAL=2", "FREQ=DAILY"] }
+    - { name: until_on, type: date }
+  affects: occurrences
+  conflicts: occurrence.conflict
+  at:
+    series.duration_range: duration_minutes
+    series.rrule_invalid: rrule
+    series.frequency_unsupported: rrule
+    series.after_period_end: until_on
+    series.before_period_start: starts_at
+    series.start_nonexistent: starts_at
+    record.title_length: title

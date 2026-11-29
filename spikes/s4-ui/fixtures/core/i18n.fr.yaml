@@ -203,3 +203,45 @@ reason.series.start_nonexistent: "Cette heure de début n'existe pas ce jour-là
 reason.occurrence.closed_day: "Le {day} est un jour de fermeture."
 reason.occurrence.conflict: "La salle, l'intervenant ou l'élève est déjà pris à cette heure ({hidden} masqués)."
 reason.record.title_length: "Le titre est trop long ({max} caractères au plus)."
+call.occurrences.edit.summary: "Séances modifiées : {count}, la dernière le {last}."
+call.occurrences.edit.conflicts: "Déjà pris à cette heure :"
+call.occurrences.edit.conflicts_hidden: "{count} autre(s) que vous ne pouvez pas voir."
+call.occurrences.create: Nouvelle séance
+call.occurrences.create.site_id: Site
+call.occurrences.create.provider_id: Intervenant
+call.occurrences.create.beneficiary_id: Élève
+call.occurrences.create.classroom_id: Salle
+call.occurrences.create.title: Titre
+call.occurrences.create.starts_at: Début
+call.occurrences.create.ends_at: Fin
+call.occurrences.create.saved: "Séance créée."
+call.occurrences.create.conflicts: "Déjà pris à cette heure :"
+call.occurrences.create.conflicts_hidden: "{count} autre(s) que vous ne pouvez pas voir."
+call.series.create: Nouvelle série
+call.series.create.site_id: Site
+call.series.create.provider_id: Intervenant
+call.series.create.beneficiary_id: Élève
+call.series.create.period_id: Période
+call.series.create.classroom_id: Salle
+call.series.create.title: Titre
+call.series.create.starts_at: Première séance
+call.series.create.duration_minutes: Durée (minutes)
+call.series.create.rrule: Répétition
+call.series.create.rrule.FREQ=WEEKLY: Chaque semaine
+call.series.create.rrule.FREQ=WEEKLY;INTERVAL=2: Une semaine sur deux
+call.series.create.rrule.FREQ=DAILY: Chaque jour
+call.series.create.until_on: Jusqu'au
+call.series.create.summary: "{count} séances, du {first} au {last}."
+call.series.create.saved: "Série créée : {count} séances."
+call.series.create.conflicts: "Certaines séances sont en conflit :"
+call.series.create.conflicts_hidden: "{count} autre(s) que vous ne pouvez pas voir."
+call.occurrences.edit.classroom_id: Salle
+call.occurrences.edit.provider_id: Intervenant
+call.occurrences.edit.beneficiary_id: Élève
+form.choose: "Choisir…"
+reason.occurrence.ends_before_start: "La séance doit finir après son début."
+reason.series.rrule_invalid: "La règle de répétition n'est pas valide."
+reason.series.frequency_unsupported: "Une série se répète au plus chaque jour."
+reason.series.after_period_end: "La série ne peut pas dépasser la fin de la période ({period_end})."
+reason.series.before_period_start: "La série ne peut pas commencer avant la période ({period_start})."
+reason.series.no_occurrence: "La série n'a aucune séance : toutes les dates sont fermées ou hors période."

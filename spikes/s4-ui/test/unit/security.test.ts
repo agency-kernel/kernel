@@ -209,6 +209,8 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
       row_actions: [...cmdActions(cs.slice(0, 3)), ...callActions.slice(0, 1)],
       empty: { label: 'x', action: { command: cs[cs.length - 1] } },
       ...(block === 'table@2' ? { drag_source: { drop_on: 'x', command: cs[1 % cs.length] } } : {}),
+      // a create button posting to a module route (a session to create), to a page the call may not reach
+      ...(block === 'table@2' && ks.length ? { create: { route: targets[1 % targets.length], call: ks[0] } } : {}),
     },
     actions: [...cmdActions(cs.slice(4, 8)), ...pluginActions, ...callActions].slice(0, 6),
   });
@@ -231,8 +233,12 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
     for (const c of chunks(cs, 4)) nodes.push({ type: 'block', id: id('map'), block: 'map@1', props: { query: qs[0], point: field(qs[0]), label: field(qs[0]) }, fallback: { block: 'table@1', props: { ...table('x', qs[0], 'table@1').props, row_actions: cmdActions(c) } } });
     // forms bound to every command
     for (const c of cs) nodes.push({ type: 'block', id: id('form'), block: 'form@2', props: { entity, mode: 'create', command: c, layout: [{ fields: [Object.keys(core.entities[entity])[0]] }] } });
-    // forms posting to every module route the tenant declares, and to one it does not
-    for (const c of [...ks, 'occurrences.undeclared']) nodes.push({ type: 'block', id: id('rf'), block: 'route-form@1', props: { call: c, args: { id: 'params.id' }, on_success: { route: targets[0] } }, actions: callActions });
+    // forms posting to every module route the tenant declares, to one the core declares and the tenant does not, and to
+    // one nobody declares; their pickers read every query, and the clash link goes to every page
+    const sources = Object.fromEntries(qs.map((q, i) => [`s${i}`, { query: q, value: field(q), label: field(q) }]));
+    for (const c of [...ks, 'series.create', 'occurrences.undeclared'])
+      for (const [i, t] of targets.entries())
+        if (i === 0 || c === ks[0]) nodes.push({ type: 'block', id: id('rf'), block: 'route-form@1', props: { call: c, args: { id: 'params.id' }, sources, conflict_link: { route: t, args: { id: 'conflict.id' } }, on_success: { route: targets[0] } }, actions: callActions });
     // tiles routing to every page
     for (const t of targets) nodes.push({ type: 'block', id: id('tile'), block: 'tile@1', props: { query: qs[0], label: 'x', value: field(qs[0]), route: { route: t } } });
     // the declared plugin block, and an undeclared one

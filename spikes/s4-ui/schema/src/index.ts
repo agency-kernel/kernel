@@ -120,7 +120,14 @@ export const TableProps = z
     export: z.object({ label: Label.optional(), fields: z.array(z.string()).optional() }).strict().optional(),
     view_toggle: z.boolean().optional(),
     default_view: z.enum(['table', 'cards']).optional(),
-    create: z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), command: CommandRef }).strict().optional(),
+    /** The list's create button: to a records form (`command`), or to a form posting to a declared module route (`call`,
+     * e.g. a session or a series to create). Pruned with its ref, like an action. */
+    create: z
+      .union([
+        z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), command: CommandRef }).strict(),
+        z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), call: CallRef }).strict(),
+      ])
+      .optional(),
   })
   .strict();
 const DetailField = z.union([z.string(), z.object({ field: z.string(), label: Label.optional(), format: z.string().optional() }).strict()]);
@@ -269,6 +276,11 @@ export const RouteFormProps = z
     title: Label.optional(),
     inputs: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).max(20).optional(),
     on_success: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
+    /** Where each `ref` input picks from: a query, the column sent and the column shown. A source Cedar refuses is
+     * removed with its query (the input then offers nothing). */
+    sources: z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.object({ query: QueryRef, value: z.string(), label: z.string() }).strict()).optional(),
+    /** Where a visible conflict links to (`conflict.id` and the like in `args`). */
+    conflict_link: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
   })
   .strict();
 export const NoticeProps = z.object({ label: Label, tone: z.enum(['info', 'warning']).optional(), reason: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).optional() }).strict();
@@ -578,7 +590,12 @@ export type ScreenDoc = {
   calls?: Record<string, DocCall>;
 };
 /** One input of a module route's request body. `only_if`: shown and sent only while another input has one of these values. */
-export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'int' | 'text'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
-/** `at`: the input a refusal is about, by reason code, for the reasons that name none. */
-export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string> };
+export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
+/**
+ * `at`: the input a refusal is about, by reason code, for the reasons that name none. `preview`: the routes manifest
+ * marks the route as honouring `?dry_run=true` (never sent otherwise). `affects`: the key of the answer's list of the
+ * records the write makes or changes (a preview shows how many and the last one's start). `conflicts`: the reason code
+ * whose `conflicts` (visible ones) and `hidden` (a count) params list clashing records.
+ */
+export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string>; preview?: boolean; affects?: string; conflicts?: string };
 export type UpdateRequiredDoc = { format: 'screen/1'; kind: 'update_required'; tenant: string; reason: ReasonCode; text: string };

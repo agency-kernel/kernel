@@ -16,7 +16,7 @@ export function bodyOf(inputs: CallInput[], values: Values): Record<string, unkn
   for (const i of inputs) {
     const v = (values[i.name] ?? '').trim();
     if (v === '') continue;
-    out[i.name] = i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : v;
+    out[i.name] = i.type === 'int' ? Number(v) : i.type === 'time' && /^\d{2}:\d{2}$/.test(v) ? `${v}:00` : i.type === 'datetime' ? instant(v) : v;
   }
   return out;
 }
@@ -35,4 +35,41 @@ export function callPath(path: string, args: Record<string, string>): string | n
     return ok ? v : '';
   });
   return ok ? out : null;
+}
+
+/** A local date and time (`datetime-local`, read in the browser's zone) as the instant the route reads. */
+function instant(v: string): string {
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : d.toISOString();
+}
+
+/** Every required input shown has a value: only then is a write worth previewing. */
+export function complete(inputs: CallInput[], values: Values): boolean {
+  return inputs.every((i) => !i.required || (values[i.name] ?? '').trim() !== '');
+}
+
+/** What a write makes or changes, from its answer's `affects` list: how many, and the first and last starts. */
+export function summaryOf(decl: DocCall, answer: any): { count: number; first: string | null; last: string | null } | null {
+  const items = decl.affects ? answer?.[decl.affects] : null;
+  if (!Array.isArray(items)) return null;
+  const starts = items.map((x) => (x && typeof x.starts_at === 'string' ? x.starts_at : null)).filter((x): x is string => !!x).sort();
+  return { count: items.length, first: starts[0] ?? null, last: starts.at(-1) ?? null };
+}
+
+export type Conflict = { id: string; on: string[]; starts_at: string | null; ends_at: string | null };
+/**
+ * The clashes a write would make: the visible ones (each with what it clashes on and when) and a count of the others,
+ * of which nothing else is known. Read from the call's conflict refusal, or from a preview's answer carrying the same
+ * two keys. Null when the answer is about something else.
+ */
+export function conflictsOf(decl: DocCall, from: { code?: string; params?: any } | null | undefined): { visible: Conflict[]; hidden: number } | null {
+  if (!decl.conflicts || !from) return null;
+  const p = from.code !== undefined ? (from.code === decl.conflicts ? from.params : null) : from.params;
+  if (!p || (!Array.isArray(p.conflicts) && p.hidden === undefined)) return null;
+  const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const visible = (Array.isArray(p.conflicts) ? p.conflicts : [])
+    .filter((c: any) => c && typeof c.id === 'string')
+    .map((c: any) => ({ id: c.id, on: Array.isArray(c.on) ? c.on.map(String) : [], starts_at: str(c.starts_at), ends_at: str(c.ends_at) }));
+  const hidden = Math.max(0, Number(p.hidden ?? 0) || 0);
+  return visible.length || hidden ? { visible, hidden } : null;
 }

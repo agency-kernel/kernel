@@ -1541,6 +1541,68 @@
              "label"
             ],
             "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
+             "call": {
+              "type": "string",
+              "pattern": "^[a-z_]+\\.[a-z_]+$",
+              "ref": "call"
+             },
+             "form": {
+              "type": "object",
+              "properties": {
+               "route": {
+                "type": "string",
+                "pattern": "^page\\.[a-z0-9_.]+$",
+                "ref": "route"
+               },
+               "args": {
+                "type": "object",
+                "propertyNames": {
+                 "type": "string"
+                },
+                "additionalProperties": {
+                 "type": "string"
+                }
+               }
+              },
+              "required": [
+               "route"
+              ],
+              "additionalProperties": false
+             },
+             "label": {
+              "anyOf": [
+               {
+                "type": "string"
+               },
+               {
+                "type": "object",
+                "properties": {
+                 "t": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "t"
+                ],
+                "additionalProperties": false
+               }
+              ]
+             },
+             "show_if": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+             }
+            },
+            "required": [
+             "call",
+             "form"
+            ],
+            "additionalProperties": false
            }
           ]
          }
@@ -2084,7 +2146,8 @@
          "list",
          "one",
          "count",
-         "history"
+         "history",
+         "settings"
         ]
        },
        "args": {
@@ -2133,6 +2196,14 @@
       "pattern": "^[a-z0-9-]+\\.[a-z_]+$"
      }
     },
+    "calls": {
+     "default": [],
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z_]+\\.[a-z_]+$"
+     }
+    },
     "plugin_blocks": {
      "default": {},
      "type": "object",
@@ -2161,7 +2232,8 @@
           "query",
           "source",
           "route",
-          "plugin"
+          "plugin",
+          "call"
          ]
         }
        }
@@ -2186,6 +2258,7 @@
     "modules",
     "commands",
     "plugins",
+    "calls",
     "plugin_blocks"
    ],
    "additionalProperties": false

@@ -3,34 +3,8 @@
 // `EditBody`), the day only for "this session"; every refusal of the edit (crates/mod-occurrences/src/series.rs and
 // packs/core/reasons.yaml) is shown at the input it is about, or above the form.
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { parse } from 'yaml';
+import { blueprints, meta } from './blueprints';
 import { DEV, WEB } from './util';
-
-const PACKS = new URL('../../../../packs/', import.meta.url).pathname;
-const i18n: Record<string, string> = {};
-const blueprints: Record<string, any> = {};
-for (const p of readdirSync(PACKS)) {
-  const t = join(PACKS, p, 'i18n', 'en.yaml');
-  if (existsSync(t)) Object.assign(i18n, parse(readFileSync(t, 'utf8')));
-  const d = join(PACKS, p, 'blueprints');
-  if (existsSync(d)) for (const f of readdirSync(d)) {
-    const b = parse(readFileSync(join(d, f), 'utf8'), { merge: true });
-    blueprints[b.entity] = b;
-  }
-}
-const label = (k: string) => i18n[k] ?? k;
-function meta(entity: string) {
-  const b = blueprints[entity];
-  return {
-    entity, label: label(b.label), display: b.display ?? null, status_field: b.lifecycle?.field ?? null,
-    fields: (b.fields ?? []).map((f: any) => ({ name: f.name, type: String(f.type), nullable: !!f.nullable, required: false, label: label(f.label), rules: f.rules ?? {}, ref: f.ref ?? null, label_column: null, options: (f.rules?.options ?? []).map((v: string) => ({ value: v, label: v })) })),
-    states: (b.lifecycle?.states ?? []).map((s: any) => ({ value: s.id, label: label(s.label) })),
-    commands: Object.fromEntries(Object.entries(b.commands ?? {}).map(([n, c]: [string, any]) => [n, { label: label(c.label), from: c.from ?? [], fields: c.fields ?? [], inputs: [] }])),
-    list: { search: b.list?.search ?? [], filter: b.list?.filter ?? [], sort: b.list?.sort ?? [], default_sort: b.list?.default_sort ?? null },
-  };
-}
 
 const row = (id: string, day: number) => ({ id, title: 'Algebra', starts_at: `2026-12-${String(day).padStart(2, '0')}T14:00:00Z`, ends_at: `2026-12-${String(day).padStart(2, '0')}T15:00:00Z`, status: 'scheduled', delivery_mode: 'in_person', kind: 'tutorial', series_id: 'se1', time_zone: 'Europe/London', version: 1, _can: { edit: true, cancel: true, move: true } });
 const ROWS = [row('o1', 1), row('o2', 8), row('o3', 15), row('o4', 22)];
@@ -115,7 +89,7 @@ test('the guards of a move show where they apply: a closed day at the day, a dur
     { status: 409, body: { code: 'occurrence.closed_day', params: { day: '2026-12-25' } } },
     { status: 422, body: { code: 'series.duration_range', params: { min: 15, max: 480 } } },
     { status: 409, body: { code: 'series.edit_past', params: { earliest: '2026-11-29T10:00:00' } } },
-    { status: 409, body: { code: 'occurrence.conflict', params: { conflicts: '[]', hidden: 1 } } },
+    { status: 409, body: { code: 'occurrence.conflict', params: { conflicts: [], hidden: 1 } } },
     { status: 409, body: { code: 'series.not_in_series', params: {} } },
   ];
   const api = await mockApi(page, { answer: (_b, n) => answers[n - 1] });
@@ -133,7 +107,9 @@ test('the guards of a move show where they apply: a closed day at the day, a dur
   await save(page).click();
   await expect(form(page).locator('[data-refusals]')).toHaveText('Sessions before 2026-11-29T10:00:00 cannot be changed.');
   await save(page).click();
-  await expect(form(page).locator('[data-refusals]')).toHaveText('The room, the tutor or the learner is already booked at this time (1 hidden).');
+  // a clash is the clash list (crates/kernel/src/conflicts.rs: the visible ones and a count of the others), not a message
+  await expect(form(page).locator('[data-conflicts] [data-hidden]')).toHaveText('1 more you cannot see.');
+  await expect(form(page).locator('[data-refusals]')).toHaveCount(0);
   await save(page).click();
   await expect(form(page).locator('[data-refusals]')).toHaveText('This session is not part of a series.');
   expect(api.posted).toHaveLength(5);

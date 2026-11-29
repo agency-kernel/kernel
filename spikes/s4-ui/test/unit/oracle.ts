@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'series.create': 'series' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {

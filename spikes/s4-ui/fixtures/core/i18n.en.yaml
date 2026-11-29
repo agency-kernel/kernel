@@ -204,3 +204,45 @@ reason.series.start_nonexistent: "This start time does not exist on that day (cl
 reason.occurrence.closed_day: "{day} is a closed day."
 reason.occurrence.conflict: "The room, the tutor or the learner is already booked at this time ({hidden} hidden)."
 reason.record.title_length: "The title is too long (at most {max} characters)."
+call.occurrences.edit.summary: "Sessions it changes: {count}, the last on {last}."
+call.occurrences.edit.conflicts: "Already booked at that time:"
+call.occurrences.edit.conflicts_hidden: "{count} more you cannot see."
+call.occurrences.create: New session
+call.occurrences.create.site_id: Site
+call.occurrences.create.provider_id: Tutor
+call.occurrences.create.beneficiary_id: Learner
+call.occurrences.create.classroom_id: Room
+call.occurrences.create.title: Title
+call.occurrences.create.starts_at: Starts
+call.occurrences.create.ends_at: Ends
+call.occurrences.create.saved: "Session created."
+call.occurrences.create.conflicts: "Already booked at that time:"
+call.occurrences.create.conflicts_hidden: "{count} more you cannot see."
+call.series.create: New series
+call.series.create.site_id: Site
+call.series.create.provider_id: Tutor
+call.series.create.beneficiary_id: Learner
+call.series.create.period_id: Period
+call.series.create.classroom_id: Room
+call.series.create.title: Title
+call.series.create.starts_at: First session
+call.series.create.duration_minutes: Duration (minutes)
+call.series.create.rrule: Repeats
+call.series.create.rrule.FREQ=WEEKLY: Every week
+call.series.create.rrule.FREQ=WEEKLY;INTERVAL=2: Every other week
+call.series.create.rrule.FREQ=DAILY: Every day
+call.series.create.until_on: Until
+call.series.create.summary: "{count} sessions, from {first} to {last}."
+call.series.create.saved: "Series created: {count} sessions."
+call.series.create.conflicts: "Some sessions clash with bookings:"
+call.series.create.conflicts_hidden: "{count} more you cannot see."
+call.occurrences.edit.classroom_id: Room
+call.occurrences.edit.provider_id: Tutor
+call.occurrences.edit.beneficiary_id: Learner
+form.choose: "Choose…"
+reason.occurrence.ends_before_start: "The session must end after it starts."
+reason.series.rrule_invalid: "The repeat rule is not valid."
+reason.series.frequency_unsupported: "A series repeats at most daily."
+reason.series.after_period_end: "The series cannot go past the end of the period ({period_end})."
+reason.series.before_period_start: "The series cannot start before the period ({period_start})."
+reason.series.no_occurrence: "The series has no session: every date is closed or outside its period."
