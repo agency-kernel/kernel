@@ -72,9 +72,10 @@ fn ranked_json(r: &Ranked) -> J {
 async fn propose(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Json(b): Json<J>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let (matcher, req) = parts(&b, &[])?;
     let (items, truncated) = s.matching().propose(&c, &matcher, &req).await?;
     Ok((
@@ -88,10 +89,11 @@ async fn propose(
 async fn accept(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
     Json(b): Json<J>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let id = Uuid::parse_str(&i)
         .map(RecordId)
         .map_err(|_| wrong_type("id"))?;
@@ -103,9 +105,10 @@ async fn accept(
 async fn group_draft(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Json(b): Json<J>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let (matcher, req) = parts(&b, &[GROUP_MEMBERS])?;
     let r = s.matching().group_draft(&c, &matcher, &req).await?;
     Ok(Json(ranked_json(&r)))
@@ -114,9 +117,10 @@ async fn group_draft(
 async fn confirm_group(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Json(b): Json<J>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let (matcher, req) = parts(&b, &[GROUP_MEMBERS, GROUP_PARTY])?;
     let out = s.matching().confirm_group(&c, &matcher, &req).await?;
     Ok((

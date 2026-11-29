@@ -7,13 +7,15 @@
 //!   `none`, no HMAC with the public key);
 //! - issued by the declared issuer, for the declared audience, not expired (beyond the declared leeway), not used
 //!   before `nbf`, with a non-empty `sub`;
-//! - an access token: a token carrying ID-token claims (`nonce`, `at_hash`, `auth_time`, `amr`) is refused, the
-//!   provider signs both kinds with the same keys and audience (spike S7).
+//! - an access token: it carries `jti` and `client_id`, and no ID-token claim (`nonce`, `at_hash`, `auth_time`,
+//!   `amr`): the provider signs both kinds with the same keys and audience (spike S7);
+//! - signed by a key published for signing (a key whose `use` is not `sig` is skipped).
 //!
 //! Every such refusal is `auth.invalid_token` (no detail to the caller). Keys are cached for
 //! `identity.jwks_cache_seconds`; a token naming an unknown key refetches the set, at most once per
 //! `identity.jwks_refetch_seconds`. When the set cannot be fetched and no fresh copy is cached, the answer is
-//! `auth.idp_unavailable` (also for a set over `identity.jwks_max_bytes` or a fetch over
+//! `auth.idp_unavailable`, and no fetch is tried again within `identity.jwks_refetch_seconds` of a failed one (also
+//! for a set over `identity.jwks_max_bytes` or a fetch over
 //! `identity.jwks_fetch_timeout_seconds`): an expired key set is never used, so a key the provider withdrew stops working within
 //! the cache time (fail closed).
 //!
@@ -135,6 +137,8 @@ struct Claims {
 struct Keys {
     by_kid: HashMap<String, DecodingKey>,
     fetched: Option<Instant>,
+    /// The last failed fetch: none is tried again within `refetch` of it (the provider is down or refusing).
+    failed: Option<Instant>,
 }
 
 enum Lookup {
@@ -159,6 +163,27 @@ fn invalid() -> PortError {
 
 fn unavailable() -> PortError {
     PortError::Unavailable(Reason::new("auth.idp_unavailable"))
+}
+
+/// A response body read chunk by chunk, refused (`auth.idp_unavailable`) as soon as it passes `max` bytes: an
+/// oversized or endless answer is never held whole in memory.
+pub(crate) async fn read_capped(
+    mut r: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, PortError> {
+    // A declared length over the cap is refused before reading anything; the chunk count below holds the cap for
+    // an answer without (or lying about) its length.
+    if r.content_length().is_some_and(|n| n > max as u64) {
+        return Err(unavailable());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(|_| unavailable())? {
+        if body.len() + chunk.len() > max {
+            return Err(unavailable());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 impl OidcVerifier {
@@ -203,6 +228,17 @@ impl OidcVerifier {
             .map_err(|_| invalid())?
             .claims;
         if c.sub.trim().is_empty() || ID_TOKEN_CLAIMS.iter().any(|k| c.rest.contains_key(*k)) {
+            return Err(invalid());
+        }
+        // And positively an access token: the provider's access tokens carry a token id and the client they were
+        // issued to (spike S7); an ID token or another kind of signed token without them is refused.
+        let present = |k: &str| {
+            c.rest
+                .get(k)
+                .and_then(|v| v.as_str())
+                .is_some_and(|v| !v.trim().is_empty())
+        };
+        if !(present("jti") && present("client_id")) {
             return Err(invalid());
         }
         Ok(IdpIdentity {
@@ -250,11 +286,28 @@ impl OidcVerifier {
             }
             Lookup::Unknown | Lookup::Stale => {}
         }
-        let set = self.fetch().await?;
+        // While the provider is failing, requests waiting on keys do not each try it again.
+        if self
+            .keys
+            .read()
+            .await
+            .failed
+            .is_some_and(|t| t.elapsed() < self.cfg.refetch)
+        {
+            return Err(unavailable());
+        }
+        let set = match self.fetch().await {
+            Ok(set) => set,
+            Err(e) => {
+                self.keys.write().await.failed = Some(Instant::now());
+                return Err(e);
+            }
+        };
         let mut k = self.keys.write().await;
         *k = Keys {
             by_kid: set,
             fetched: Some(Instant::now()),
+            failed: None,
         };
         k.by_kid.get(kid).cloned().ok_or_else(invalid)
     }
@@ -270,16 +323,21 @@ impl OidcVerifier {
         if !r.status().is_success() {
             return Err(unavailable());
         }
-        let body = r.bytes().await.map_err(|_| unavailable())?;
-        if body.len() > self.cfg.max_bytes {
-            return Err(unavailable());
-        }
+        let body = read_capped(r, self.cfg.max_bytes).await?;
         let set: JwkSet = serde_json::from_slice(&body).map_err(|_| unavailable())?;
         let mut keys = HashMap::new();
         for j in &set.keys {
             let (Some(kid), AlgorithmParameters::RSA(_)) = (&j.common.key_id, &j.algorithm) else {
                 continue;
             };
+            // A key published for another use (encryption) is not a signing key.
+            if j.common
+                .public_key_use
+                .as_ref()
+                .is_some_and(|u| !matches!(u, jsonwebtoken::jwk::PublicKeyUse::Signature))
+            {
+                continue;
+            }
             // A key published for another algorithm is not an RS256 key.
             if j.common
                 .key_algorithm

@@ -1,0 +1,553 @@
+//! Sign-in over HTTP with the identity provider (ADR 006, `server::auth`, `server::signin`): a local identity provider
+//! (key set and userinfo served by a local HTTP server, RSA keys made per run; nothing live, nothing paid), staff
+//! inviting through the pack's commands, the first sign-in redeeming the invitation, and every refusal after the
+//! positive case on the same data (GQ1).
+#![cfg(feature = "testkit")]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+use adapter_channels::CaptureChannels;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{HeaderMap, Request, StatusCode};
+use axum::routing::get;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use http_body_util::BodyExt;
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use rsa::pkcs1::EncodeRsaPrivateKey;
+use rsa::traits::PublicKeyParts;
+use rsa::{RsaPrivateKey, RsaPublicKey};
+use serde_json::{Value as J, json};
+use server::auth::{Auth, RedeemLimits, SignIn};
+use server::oidc::OidcConfig;
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+const ISS: &str = "https://id.example.test";
+const AUD: &str = "platform-project";
+
+struct Key {
+    kid: &'static str,
+    private: RsaPrivateKey,
+}
+
+static TRUSTED: LazyLock<Key> = LazyLock::new(|| Key {
+    kid: "k1",
+    private: RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap(),
+});
+static ATTACKER: LazyLock<Key> = LazyLock::new(|| Key {
+    kid: "k1",
+    private: RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap(),
+});
+
+impl Key {
+    fn jwk(&self) -> J {
+        let p = RsaPublicKey::from(&self.private);
+        json!({ "kty": "RSA", "alg": "RS256", "kid": self.kid,
+            "n": URL_SAFE_NO_PAD.encode(p.n().to_bytes_be()), "e": URL_SAFE_NO_PAD.encode(p.e().to_bytes_be()) })
+    }
+    fn token(&self, sub: &str) -> String {
+        let mut h = Header::new(Algorithm::RS256);
+        h.kid = Some(self.kid.into());
+        let now = chrono::Utc::now().timestamp();
+        let c = json!({ "iss": ISS, "aud": [AUD], "sub": sub, "client_id": "client-1", "jti": Uuid::new_v4(), "iat": now, "exp": now + 300 });
+        let k = EncodingKey::from_rsa_der(self.private.to_pkcs1_der().unwrap().as_bytes());
+        jsonwebtoken::encode(&h, &c, &k).unwrap()
+    }
+}
+
+/// What the local provider's userinfo answers per subject: (email, `email_verified` as sent, the `sub` it reports);
+/// how often it was asked; and the subjects whose token it refuses (401).
+#[derive(Default)]
+struct Idp {
+    users: Mutex<BTreeMap<String, (String, J, String)>>,
+    calls: AtomicUsize,
+    refused: Mutex<BTreeSet<String>>,
+}
+
+/// The subject of the bearer token (the local provider trusts its own tokens; the platform verifies them).
+fn sub_of(h: &HeaderMap) -> String {
+    let t = h["authorization"]
+        .to_str()
+        .unwrap()
+        .trim_start_matches("Bearer ");
+    let payload = t.split('.').nth(1).unwrap();
+    let c: J = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+    c["sub"].as_str().unwrap().to_string()
+}
+
+async fn userinfo(State(i): State<Arc<Idp>>, h: HeaderMap) -> (StatusCode, String) {
+    i.calls.fetch_add(1, Ordering::SeqCst);
+    let sub = sub_of(&h);
+    if i.refused.lock().unwrap().contains(&sub) {
+        return (StatusCode::UNAUTHORIZED, String::new());
+    }
+    let body = match i.users.lock().unwrap().get(&sub) {
+        Some((email, verified, said)) => {
+            json!({ "sub": said, "email": email, "email_verified": verified }).to_string()
+        }
+        None => json!({ "sub": sub }).to_string(),
+    };
+    (StatusCode::OK, body)
+}
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    idp: Arc<Idp>,
+    a: TenantId,
+    b: TenantId,
+    net: Uuid,
+    tutor: Uuid,
+    parent: Uuid,
+    staff: String,
+    /// The client address the requests come from (the edge's header).
+    address: Mutex<String>,
+}
+
+const ADDRESS_HEADER: &str = "x-client-address";
+
+async fn world() -> Option<W> {
+    world_with(RedeemLimits {
+        per_subject: 50,
+        per_address: 500,
+    })
+    .await
+}
+
+async fn world_with(limits: RedeemLimits) -> Option<W> {
+    let db = TestDb::new().await?;
+    let idp = Arc::new(Idp::default());
+    let keys = json!({ "keys": [TRUSTED.jwk()] }).to_string();
+    let r = Router::new()
+        .route("/keys", get(move || async move { keys.clone() }))
+        .route("/userinfo", get(userinfo))
+        .with_state(idp.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    let cfg = OidcConfig {
+        issuer: ISS.into(),
+        audience: AUD.into(),
+        jwks_url: format!("{base}/keys"),
+        cache: Duration::from_secs(600),
+        refetch: Duration::from_secs(30),
+        leeway_seconds: 30,
+        max_bytes: 65536,
+        fetch_timeout: Duration::from_secs(5),
+    };
+    let sign_in = SignIn::new(
+        cfg,
+        format!("{base}/userinfo"),
+        limits,
+        Some(ADDRESS_HEADER.into()),
+    )
+    .unwrap();
+
+    let (a, b) = (TenantId(Uuid::new_v4()), TenantId(Uuid::new_v4()));
+    db.add_tenant(a, false).await;
+    db.add_tenant(b, false).await;
+    let net = Uuid::new_v4();
+    db.add_org(a, &[(net, None)]).await;
+    db.add_org(b, &[(Uuid::new_v4(), None)]).await;
+    let (staff, tutor, parent) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.bootstrap_member(a, ActorId(staff), net, "coordinator", &[net])
+        .await;
+    db.bootstrap_member(a, ActorId(tutor), net, "tutor", &[])
+        .await;
+    db.bootstrap_member(a, ActorId(parent), net, "parent", &[])
+        .await;
+    // The staff member signed in before (an earlier invitation): account and link as a redeemed one leaves them.
+    let account = Uuid::new_v4();
+    db.exec(&format!(
+        "INSERT INTO accounts (id, issuer, subject) VALUES ('{account}', '{ISS}', 'staff-1');
+         INSERT INTO account_links (tenant_id, id, account_id, actor_id) VALUES ('{}', '{}', '{account}', '{staff}')",
+        a.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let m = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: Auth::Oidc(Box::new(sign_in)),
+        edge: Default::default(),
+        test_clock,
+    });
+    Some(W {
+        db,
+        s,
+        idp,
+        a,
+        b,
+        net,
+        tutor,
+        parent,
+        staff: TRUSTED.token("staff-1"),
+        address: Mutex::new("192.0.2.1".into()),
+    })
+}
+
+impl W {
+    async fn req(
+        &self,
+        method: &str,
+        path: &str,
+        tok: &str,
+        tenant: Option<TenantId>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .header(ADDRESS_HEADER, self.address.lock().unwrap().clone());
+        if let Some(t) = tenant {
+            b = b.header("x-tenant", t.0.to_string());
+        }
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    fn user(&self, sub: &str, email: &str, verified: bool) {
+        self.idp
+            .users
+            .lock()
+            .unwrap()
+            .insert(sub.into(), (email.into(), json!(verified), sub.into()));
+    }
+
+    /// Staff create and send an invitation through the pack's routes; returns its id.
+    async fn invite(&self, actor: Uuid, email: &str) -> Uuid {
+        let (st, j) = self
+            .req(
+                "POST",
+                "/v1/records/invitation",
+                &self.staff,
+                Some(self.a),
+                Some(json!({ "org_unit_id": self.net, "actor_id": actor, "email": email })),
+            )
+            .await;
+        assert!(st.is_success(), "create: {st} {j}");
+        let id = Uuid::parse_str(j["id"].as_str().unwrap()).unwrap();
+        let (st, j) = self
+            .req(
+                "POST",
+                &format!("/v1/commands/invitations/{id}/invite"),
+                &self.staff,
+                Some(self.a),
+                Some(json!({ "inputs": { "valid_hours": 24 } })),
+            )
+            .await;
+        assert!(st.is_success(), "invite: {st} {j}");
+        assert_eq!(j["record"]["status"], "open");
+        id
+    }
+
+    async fn redeem(&self, inv: Uuid, tok: &str, tenant: TenantId) -> (StatusCode, J) {
+        self.req(
+            "POST",
+            &format!("/v1/sign-in/invitations/{inv}/redeem"),
+            tok,
+            Some(tenant),
+            None,
+        )
+        .await
+    }
+
+    async fn list(&self, tok: &str, tenant: Option<TenantId>) -> (StatusCode, String) {
+        let (st, j) = self.req("GET", "/v1/occurrences", tok, tenant, None).await;
+        (st, j["code"].as_str().unwrap_or("").to_string())
+    }
+}
+
+#[tokio::test]
+async fn an_invited_tutor_signs_in_once_and_only_in_their_tenant() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.tutor, "tutor@example.test").await;
+    let tok = TRUSTED.token("tutor-1");
+    w.user("tutor-1", "Tutor@Example.test", true);
+    // Before the invitation is redeemed, the subject is nobody.
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        (StatusCode::FORBIDDEN, "identity.unknown_account".into()),
+        "unknown subject refused"
+    );
+    let (st, j) = w.redeem(inv, &tok, w.a).await;
+    assert_eq!(
+        (st, j["actor"].as_str()),
+        (StatusCode::OK, Some(w.tutor.to_string().as_str()))
+    );
+    assert_eq!(w.list(&tok, Some(w.a)).await.0, StatusCode::OK);
+    // Another tenant's token: the same signed-in person asking for tenant B.
+    assert_eq!(
+        w.list(&tok, Some(w.b)).await,
+        (StatusCode::FORBIDDEN, "identity.not_member".into()),
+        "token of tenant A refused in tenant B"
+    );
+    assert_eq!(
+        w.list(&tok, None).await,
+        (StatusCode::BAD_REQUEST, "auth.tenant_missing".into()),
+        "a request without a tenant refused"
+    );
+    // Invitation reuse, by the same subject and by another one: a used invitation is refused before the provider
+    // is asked, with the answer of an unknown tenant (two redeems racing get `identity.invitation_not_open` from the
+    // kernel's lifecycle; tests::identity covers that).
+    for sub in ["tutor-1", "tutor-2"] {
+        w.user(sub, "tutor@example.test", true);
+        let (st, j) = w.redeem(inv, &TRUSTED.token(sub), w.a).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("identity.not_member")),
+            "invitation reuse refused"
+        );
+    }
+    assert_eq!(w.db.count(w.a, "account_links").await, 2);
+}
+
+#[tokio::test]
+async fn an_expired_invitation_or_an_unverified_email_links_nobody() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.parent, "parent@example.test").await;
+    let tok = TRUSTED.token("parent-1");
+    // Unverified email, then the provider answering about another subject.
+    w.user("parent-1", "parent@example.test", false);
+    let (st, j) = w.redeem(inv, &tok, w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some("identity.invitation_email_mismatch")
+        ),
+        "unverified email refused"
+    );
+    w.idp.users.lock().unwrap().insert(
+        "parent-1".into(),
+        (
+            "parent@example.test".into(),
+            json!(true),
+            "someone-else".into(),
+        ),
+    );
+    let (st, j) = w.redeem(inv, &tok, w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("auth.invalid_token")),
+        "userinfo of another subject refused"
+    );
+    // Expired (moved into the past by the owner, as time passing would).
+    w.user("parent-1", "parent@example.test", true);
+    w.db.exec(&format!(
+        "UPDATE invitations SET expires_at = now() - interval '1 minute' WHERE id = '{inv}'"
+    ))
+    .await;
+    let (st, j) = w.redeem(inv, &tok, w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("identity.invitation_expired")),
+        "expired invitation refused"
+    );
+    assert_eq!(
+        w.db.count(w.a, "account_links").await,
+        1,
+        "only the staff member's link"
+    );
+    // A fresh invitation for the same person works.
+    let again = w.invite(w.parent, "parent@example.test").await;
+    assert_eq!(w.redeem(again, &tok, w.a).await.0, StatusCode::OK);
+    // Another tenant's invitation is not found from tenant B.
+    let other = w.invite(w.tutor, "tutor@example.test").await;
+    w.user("tutor-9", "tutor@example.test", true);
+    // Another tenant's invitation answers like a tenant the person is not in (no enumeration).
+    let (st, j) = w.redeem(other, &TRUSTED.token("tutor-9"), w.b).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("identity.not_member")),
+        "another tenant's invitation is not visible"
+    );
+}
+
+#[tokio::test]
+async fn only_the_providers_tokens_sign_in() {
+    let Some(w) = world().await else { return };
+    assert_eq!(w.list(&w.staff, Some(w.a)).await.0, StatusCode::OK);
+    let forged = ATTACKER.token("staff-1");
+    assert_eq!(
+        w.list(&forged, Some(w.a)).await,
+        (StatusCode::UNAUTHORIZED, "auth.invalid_token".into()),
+        "forged token refused"
+    );
+    // A dev token is worth nothing when the server signs in with the identity provider.
+    let dev = DevAuth::generate()
+        .issue(w.a, ActorId(Uuid::new_v4()), 60)
+        .unwrap();
+    assert_eq!(
+        w.list(&dev, Some(w.a)).await,
+        (StatusCode::UNAUTHORIZED, "auth.invalid_token".into())
+    );
+    // Nor does the test API mint one.
+    assert!(w.s.auth.issue(w.a, ActorId(Uuid::new_v4()), 60).is_err());
+}
+
+#[tokio::test]
+async fn redeem_attempts_are_limited_and_the_provider_is_asked_only_for_an_open_invitation() {
+    let Some(w) = world_with(RedeemLimits {
+        per_subject: 3,
+        per_address: 100,
+    })
+    .await
+    else {
+        return;
+    };
+    w.user("prober", "p@example.test", true);
+    let tok = TRUSTED.token("prober");
+    // Made-up invitations: answered like an unknown tenant, without asking the provider.
+    let unknown_tenant = w
+        .redeem(Uuid::new_v4(), &tok, TenantId(Uuid::new_v4()))
+        .await;
+    assert_eq!(unknown_tenant.0, StatusCode::FORBIDDEN);
+    assert_eq!(unknown_tenant.1["code"], "identity.not_member");
+    for _ in 0..2 {
+        let made_up = w.redeem(Uuid::new_v4(), &tok, w.a).await;
+        assert_eq!(
+            made_up, unknown_tenant,
+            "a made-up invitation answers like an unknown tenant"
+        );
+    }
+    assert_eq!(
+        w.idp.calls.load(Ordering::SeqCst),
+        0,
+        "the provider is not asked about a made-up invitation"
+    );
+    // The fourth attempt of the same subject within the minute is refused.
+    let (st, j) = w.redeem(Uuid::new_v4(), &tok, w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str(), j["params"]["scope"].as_str()),
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            Some("edge.rate_limited"),
+            Some("subject")
+        ),
+        "redeem attempts per subject limited"
+    );
+    // Another subject is not held by that limit.
+    let other = w
+        .redeem(Uuid::new_v4(), &TRUSTED.token("someone"), w.a)
+        .await;
+    assert_eq!(other.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn redeem_attempts_are_limited_per_client_address() {
+    let Some(w) = world_with(RedeemLimits {
+        per_subject: 100,
+        per_address: 3,
+    })
+    .await
+    else {
+        return;
+    };
+    for i in 0..3 {
+        let (st, _) = w
+            .redeem(Uuid::new_v4(), &TRUSTED.token(&format!("s{i}")), w.a)
+            .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let (st, j) = w.redeem(Uuid::new_v4(), &TRUSTED.token("s9"), w.a).await;
+    assert_eq!(
+        (st, j["params"]["scope"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("address")),
+        "redeem attempts per client address limited"
+    );
+    *w.address.lock().unwrap() = "192.0.2.2".into();
+    let (st, _) = w.redeem(Uuid::new_v4(), &TRUSTED.token("s9"), w.a).await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "another address is not held by that limit"
+    );
+}
+
+#[tokio::test]
+async fn the_providers_answers_are_read_strictly() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.parent, "parent@example.test").await;
+    // "false" as text is not verified: an email refusal, not an outage.
+    w.idp.users.lock().unwrap().insert(
+        "parent-1".into(),
+        (
+            "parent@example.test".into(),
+            json!("false"),
+            "parent-1".into(),
+        ),
+    );
+    let (st, j) = w.redeem(inv, &TRUSTED.token("parent-1"), w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some("identity.invitation_email_mismatch")
+        ),
+        "a text false is unverified"
+    );
+    // The provider refusing the token (401) is the token's fault.
+    w.idp.refused.lock().unwrap().insert("parent-1".into());
+    let (st, j) = w.redeem(inv, &TRUSTED.token("parent-1"), w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("auth.invalid_token")),
+        "a 401 from userinfo is an invalid token"
+    );
+    // A tenant that does not exist answers like a tenant the person is not in.
+    let staff_b = w
+        .req("GET", "/v1/occurrences", &w.staff, Some(w.b), None)
+        .await;
+    let staff_x = w
+        .req(
+            "GET",
+            "/v1/occurrences",
+            &w.staff,
+            Some(TenantId(Uuid::new_v4())),
+            None,
+        )
+        .await;
+    assert_eq!(staff_b.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        staff_x, staff_b,
+        "an unknown tenant answers like another tenant"
+    );
+}
+
+/// Redeem has no signed-in member to gate by module, so the module switch would be skipped: invitations must stay
+/// a core record that no module owns. A pack that moves them into a module fails here (and then needs the redeem
+/// route gated by the invitation tenant's switch).
+#[test]
+fn invitations_belong_to_no_module() {
+    let m = manifest::tutoring();
+    assert!(
+        m.module_of_name("invitation").is_none() && m.module_of_name("invitations").is_none(),
+        "invitations are owned by a module: gate the redeem route by it"
+    );
+}

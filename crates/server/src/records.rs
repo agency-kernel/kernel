@@ -147,10 +147,11 @@ fn browse_of(
 async fn list(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(e): Path<String>,
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let max = settings::int(s.kernel.as_ref(), &c, PAGE_SIZE_MAX).await?;
     let max = u32::try_from(max).unwrap_or(u32::MAX);
@@ -176,10 +177,11 @@ async fn list(
 async fn count(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(e): Path<String>,
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let mut q = browse_of(&s, b, &p, u32::MAX, &[COUNT_BY])?;
     q.count_only = true;
@@ -219,10 +221,11 @@ fn csv_cell(v: &J) -> String {
 async fn export(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(e): Path<String>,
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Result<Response, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let fields: Vec<&manifest::Field> = match p.get(EXPORT_FIELDS).filter(|f| !f.is_empty()) {
         Some(list) => list
@@ -291,9 +294,10 @@ async fn export(
 async fn detail(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i)): Path<(String, String)>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let r = s.kernel.get(&c, &b.table, bad_id(&i)?).await?;
     // Same action flags as a list row, so a detail screen gates its form and buttons on the server's answer.
@@ -348,11 +352,12 @@ async fn preview(s: &Shared, c: &kernel_api::RequestCtx, w: Write) -> Res {
 async fn create(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(e): Path<String>,
     Query(p): Query<BTreeMap<String, String>>,
     Json(body): Json<J>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     module_only(b, b.create.as_ref())?;
     let fields = body_record(&s, b, &body)?;
@@ -371,11 +376,12 @@ async fn create(
 async fn update(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i)): Path<(String, String)>,
     Query(p): Query<BTreeMap<String, String>>,
     Json(body): Json<J>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     module_only(b, b.update.as_ref())?;
     let (id, fields) = (bad_id(&i)?, body_record(&s, b, &body)?);
@@ -397,11 +403,12 @@ const INPUTS: &str = "inputs";
 async fn command(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i, cmd)): Path<(String, String, String)>,
     Query(p): Query<BTreeMap<String, String>>,
     body: Option<Json<J>>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     s.edge_command(&b.entity, &cmd)?;
     // The body is the fields the command sets, plus its declared `inputs` (a reason, a detail) under that key.
@@ -459,8 +466,13 @@ pub(crate) fn replay_key(h: &HeaderMap) -> Result<Option<String>, Problem> {
 
 /// Field types, rules, options and labels, the list contract and the commands: what a client needs to lay out a
 /// form. Clients validate by previewing the write (`?dry_run=true`), never by re-implementing these rules.
-async fn meta(State(s): State<Shared>, h: HeaderMap, Path(e): Path<String>) -> Res {
-    ctx(&s, &h)?;
+async fn meta(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+) -> Res {
+    ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let label = |k: &str| {
         s.manifest
@@ -540,8 +552,13 @@ async fn meta(State(s): State<Shared>, h: HeaderMap, Path(e): Path<String>) -> R
 
 /// Saved views of a list the caller may use (own, and shared with one of their roles), read against today's
 /// contract: parts that no longer fit are left out and listed in `degraded`.
-async fn views(State(s): State<Shared>, h: HeaderMap, Path(e): Path<String>) -> Res {
-    let c = ctx(&s, &h)?;
+async fn views(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let items: Vec<J> = s
         .kernel
@@ -584,10 +601,11 @@ fn opt_text(o: &serde_json::Map<String, J>, k: &str) -> Result<Option<Option<Str
 async fn save_view(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(e): Path<String>,
     Json(body): Json<J>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let o = view_body(&body)?;
     let name = opt_text(o, "name")?.flatten().unwrap_or_default();
@@ -600,10 +618,11 @@ async fn save_view(
 async fn change_view(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i)): Path<(String, String)>,
     Json(body): Json<J>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     let o = view_body(&body)?;
     let ch = kernel::ViewChange {
@@ -621,9 +640,10 @@ async fn change_view(
 async fn delete_view(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i)): Path<(String, String)>,
 ) -> Result<StatusCode, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     s.kernel.delete_view(&c, &b.table, bad_id(&i)?.0).await?;
     Ok(StatusCode::NO_CONTENT)

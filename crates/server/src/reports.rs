@@ -28,9 +28,10 @@ fn rfc(t: chrono::DateTime<chrono::Utc>) -> String {
 async fn open_sections(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let id = Uuid::parse_str(&i).map(RecordId).map_err(|_| {
         Problem(PortError::Invalid(
             Reason::new("field.wrong_type").with("field", "id"),
@@ -46,9 +47,10 @@ async fn open_sections(
 async fn digest(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     if let Some(k) = p.keys().find(|k| *k != "day") {
         return Err(Problem(PortError::Invalid(
             Reason::new("field.unknown").with("field", k.as_str()),

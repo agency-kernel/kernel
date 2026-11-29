@@ -21,9 +21,10 @@ pub fn routes() -> Router<Shared> {
 async fn history(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i)): Path<(String, String)>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     // The same clamp lists use: the tenant's page size (never above the kernel's list maximum).
     let max = settings::int(s.kernel.as_ref(), &c, PAGE_SIZE_MAX).await?;

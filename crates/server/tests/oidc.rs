@@ -262,6 +262,15 @@ async fn other_algorithms_and_shapes_are_refused() {
         "auth.invalid_token",
         "ID token refused"
     );
+    for k in ["jti", "client_id"] {
+        let mut c = claims();
+        c.as_object_mut().unwrap().remove(k);
+        assert_eq!(
+            code(&v, &sign(&TRUSTED, &c)).await,
+            "auth.invalid_token",
+            "token without {k} refused"
+        );
+    }
     let no_sub = sign(&TRUSTED, &with(claims(), "sub", json!(" ")));
     assert_eq!(
         code(&v, &no_sub).await,
@@ -331,12 +340,13 @@ async fn an_expired_key_set_is_fetched_again_and_never_used_when_the_fetch_fails
     let p = idp(&[&TRUSTED]).await;
     let v = OidcVerifier::new(OidcConfig {
         cache: Duration::from_millis(200),
+        refetch: Duration::from_millis(300),
         ..p.config()
     })
     .unwrap();
     let t = sign(&TRUSTED, &claims());
     assert_eq!(code(&v, &t).await, "accepted user-1");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
     *p.jwks.fail.lock().unwrap() = 500;
     assert_eq!(
         code(&v, &t).await,
@@ -345,7 +355,101 @@ async fn an_expired_key_set_is_fetched_again_and_never_used_when_the_fetch_fails
     );
     assert_eq!(p.fetches(), 2);
     *p.jwks.fail.lock().unwrap() = 0;
+    // Back after the failure backoff (`refetch`).
+    tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(code(&v, &t).await, "accepted user-1");
+}
+
+#[tokio::test]
+async fn a_failing_provider_is_not_asked_again_within_the_refetch_window() {
+    let p = idp(&[&TRUSTED]).await;
+    *p.jwks.fail.lock().unwrap() = 503;
+    let v = p.verifier();
+    let t = sign(&TRUSTED, &claims());
+    for _ in 0..5 {
+        assert_eq!(code(&v, &t).await, "auth.idp_unavailable");
+    }
+    assert_eq!(
+        p.fetches(),
+        1,
+        "requests during the failure backoff cause no fetch"
+    );
+}
+
+/// A key set served chunked, without a Content-Length, by a bare HTTP/1.1 server: only the chunk count can hold the cap.
+async fn chunked_key_set(body: String) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/keys", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            let body = body.clone();
+            tokio::spawn(async move {
+                let mut req = [0u8; 4096];
+                let _ = c.read(&mut req).await;
+                let _ = c
+                    .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+                    .await;
+                for part in body.as_bytes().chunks(1024) {
+                    let _ = c
+                        .write_all(format!("{:x}\r\n", part.len()).as_bytes())
+                        .await;
+                    let _ = c.write_all(part).await;
+                    let _ = c.write_all(b"\r\n").await;
+                }
+                let _ = c.write_all(b"0\r\n\r\n").await;
+            });
+        }
+    });
+    url
+}
+
+#[tokio::test]
+async fn an_oversized_answer_is_refused_while_it_is_read() {
+    // No declared length: the cap counts the bytes read chunk by chunk (`read_capped`).
+    let p = idp(&[&TRUSTED]).await;
+    let pad = format!(
+        r#"{{"keys":[{}],"pad":"{}"}}"#,
+        TRUSTED.jwk(),
+        "x".repeat(70_000)
+    );
+    let v = OidcVerifier::new(OidcConfig {
+        jwks_url: chunked_key_set(pad).await,
+        max_bytes: 4096,
+        ..p.config()
+    })
+    .unwrap();
+    assert_eq!(
+        code(&v, &sign(&TRUSTED, &claims())).await,
+        "auth.idp_unavailable",
+        "oversized key set refused"
+    );
+    // The same chunked server under the cap works (the refusal above is the cap, not the transport).
+    let v = OidcVerifier::new(OidcConfig {
+        jwks_url: chunked_key_set(json!({ "keys": [TRUSTED.jwk()] }).to_string()).await,
+        ..p.config()
+    })
+    .unwrap();
+    assert_eq!(
+        code(&v, &sign(&TRUSTED, &claims())).await,
+        "accepted user-1"
+    );
+}
+
+#[tokio::test]
+async fn a_key_published_for_encryption_is_not_used() {
+    let p = idp(&[&TRUSTED]).await;
+    let t = sign(&TRUSTED, &claims());
+    let mut enc = TRUSTED.jwk();
+    enc["use"] = json!("enc");
+    *p.jwks.body.lock().unwrap() = Some(json!({ "keys": [enc] }).to_string());
+    assert_eq!(
+        code(&p.verifier(), &t).await,
+        "auth.invalid_token",
+        "encryption key not used"
+    );
+    *p.jwks.body.lock().unwrap() = None;
+    assert_eq!(code(&p.verifier(), &t).await, "accepted user-1");
 }
 
 #[tokio::test]

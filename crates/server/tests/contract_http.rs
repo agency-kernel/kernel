@@ -44,7 +44,7 @@ async fn contract_v1_http_envelopes_are_unchanged_or_bumped() {
         clock,
         manifest: man,
         occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
-        auth: DevAuth::generate(),
+        auth: DevAuth::generate().into(),
         edge: Default::default(),
         test_clock,
     });

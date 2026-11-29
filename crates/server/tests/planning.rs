@@ -160,7 +160,7 @@ async fn world() -> Option<W> {
         clock,
         manifest: man,
         occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
-        auth: DevAuth::generate(),
+        auth: DevAuth::generate().into(),
         test_clock,
         edge: Default::default(),
     });

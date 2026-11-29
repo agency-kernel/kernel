@@ -326,6 +326,52 @@ impl Kernel {
             .await
     }
 
+    /// Whether an invitation exists in `tenant` and its redeem command may run from its state: checked before the
+    /// identity provider is asked anything about the caller, so a stream of made-up invitation ids costs the
+    /// provider nothing. Missing, not visible, not open, or no such tenant all answer `identity.not_member`, like an
+    /// unknown tenant (the state names are the pack's: the command's `from` list).
+    pub async fn invitation_open(
+        &self,
+        tenant: TenantId,
+        invitation: Uuid,
+    ) -> Result<(), KernelError> {
+        let t = self.exposed(INVITATIONS)?;
+        let from = &t
+            .commands
+            .get(self.redeem_command(t)?)
+            .ok_or(KernelError::Forbidden)?
+            .from;
+        let field = &t.lifecycle.as_ref().ok_or(KernelError::Forbidden)?.field;
+        let tx = match self.begin(tenant, false).await {
+            Err(KernelError::UnknownTenant) => return Err(refusal("identity.not_member")),
+            r => r?,
+        };
+        let r = async {
+            let rows = tx
+                .query(&query::select_by_id(
+                    t,
+                    tenant,
+                    invitation,
+                    &Residual::Always,
+                )?)
+                .await?;
+            let open = match rows.first() {
+                Some(row) => {
+                    text_of(&db::decode(t, row)?, field).is_some_and(|st| from.contains(&st))
+                }
+                None => false,
+            };
+            if open {
+                Ok(())
+            } else {
+                Err(refusal("identity.not_member"))
+            }
+        }
+        .await;
+        let _ = tx.rollback().await;
+        r
+    }
+
     /// Links the subject's account to the person an open invitation names, and closes the invitation.
     /// `verified_email` is the provider's email of the subject, passed only when the provider marks it verified.
     ///

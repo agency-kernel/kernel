@@ -40,7 +40,12 @@ pub(crate) async fn gate(State(s): State<Shared>, req: Request, next: Next) -> R
         Err(_) => None,
     };
     if let Some(m) = by_route.or(by_entity)
-        && let Ok(c) = ctx(&s, &parts.headers)
+        && let Ok(c) = ctx(
+            &s,
+            &parts.headers,
+            parts.extensions.get::<crate::auth::SignedIn>(),
+        )
+        .await
     {
         match s.kernel.enabled_modules(&c).await {
             Ok(on) if on.contains(&m.id) => {}

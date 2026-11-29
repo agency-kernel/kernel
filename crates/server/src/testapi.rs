@@ -42,7 +42,7 @@ async fn test_admin_ctx(s: &Shared, h: &HeaderMap) -> Result<RequestCtx, Problem
 
 /// The caller, if their tenant is a test tenant.
 async fn test_ctx(s: &Shared, h: &HeaderMap) -> Result<RequestCtx, Problem> {
-    let c = ctx(s, h)?;
+    let c = ctx(s, h, None).await?;
     if !s
         .kernel
         .is_test_tenant(c.tenant)

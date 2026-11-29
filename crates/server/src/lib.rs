@@ -16,6 +16,7 @@ pub mod reports;
 pub mod role;
 pub mod role_check;
 pub mod settings;
+pub mod signin;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod worker;
@@ -35,6 +36,8 @@ use mod_occurrences::periods::Periods;
 use mod_occurrences::reports::Reports;
 use mod_occurrences::series::Planner;
 
+pub use auth::Auth;
+#[cfg(feature = "testkit")]
 pub use auth::DevAuth;
 
 /// What the handlers share. Ports are `Arc`s of one kernel and the adapters.
@@ -47,7 +50,8 @@ pub struct AppState {
     pub manifest: &'static Manifest,
     /// The pack's occurrence blueprint (checked present when the state is built).
     pub occurrence_blueprint: Arc<manifest::Blueprint>,
-    pub auth: DevAuth,
+    /// How requests sign in: the identity provider, or dev tokens under `testkit`.
+    pub auth: Auth,
     /// Edge rate limits and their per-tenant values (ADR 026).
     pub edge: edge::EdgeLimiter,
     #[cfg(feature = "testkit")]
@@ -268,7 +272,8 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(history::routes())
         .merge(matching::routes())
         .merge(reports::routes())
-        .merge(settings::routes());
+        .merge(settings::routes())
+        .merge(signin::routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());
     // Routes of a module that is off for the caller's tenant answer like unknown ones (gap 4).
@@ -284,9 +289,17 @@ fn routes(state: Shared) -> axum::Router<Shared> {
 }
 
 /// Context from the request headers.
-pub(crate) fn ctx(s: &AppState, headers: &axum::http::HeaderMap) -> Result<RequestCtx, Problem> {
-    let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
-    Ok(s.auth.verify(h("authorization"), h("x-acting-for"))?)
+/// The edge's sign-in of this request (`SignedIn`) when it ran, with the request's acting-for subject; otherwise
+/// signs in here.
+pub(crate) async fn ctx(
+    s: &AppState,
+    headers: &axum::http::HeaderMap,
+    signed: Option<&auth::SignedIn>,
+) -> Result<RequestCtx, Problem> {
+    Ok(match signed {
+        Some(si) => si.with_acting_for(headers)?,
+        None => s.auth.verify(&s.kernel, headers).await?,
+    })
 }
 
 #[cfg(test)]
