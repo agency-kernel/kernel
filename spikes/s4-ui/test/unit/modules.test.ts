@@ -75,8 +75,12 @@ test('two tenants on one build: a module on for one and off for the other, zero 
     return false;
   });
   assert.deepEqual(leaks, []);
-  assert.deepEqual(all(without, (d) => d.nav), [], 'no route of the module is offered');
-  assert.deepEqual(all(without, (d) => d.blocks), [], 'its pages show nothing');
+  // Pages of no module (the agency's settings) stay; every other route offered without the module is one that is
+  // offered with every module off too.
+  const coreRoutes = new Set(all(compileAll(off([])), (d) => d.nav));
+  assert.deepEqual(all(without, (d) => d.nav).filter((r) => !coreRoutes.has(r)), [], 'no route of the module is offered');
+  const modulePages = Object.fromEntries(Object.entries(without).filter(([k]) => !coreRoutes.has(k.split('@')[0])));
+  assert.deepEqual(all(modulePages, (d) => d.blocks), [], 'its pages show nothing');
   // The other module being off changes nothing here (this tenant does not use it).
   assert.deepEqual(compileAll(off(['roster', 'reporting'])), on);
   // Mutation: with module pruning disabled the documents are the same as with the module on.

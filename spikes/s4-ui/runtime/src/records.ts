@@ -6,7 +6,7 @@ import type { ReasonCode } from '@s4/schema';
 import { decide, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 
-export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history'; fields: string[]; args?: Record<string, string> };
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings'; fields: string[]; args?: Record<string, string> };
 export type RecordsTenant = { tenant: string; commands: string[]; cedar: CedarFixture; queries: Record<string, QueryDecl> };
 export type FieldMeta = {
   name: string;
@@ -55,6 +55,21 @@ export type SavedView = {
   definition: { filter?: unknown; columns?: string[]; sort?: unknown };
   degraded: ReasonCode[];
 };
+/** One config key the tenant may set, as `GET /v1/settings` serves it. `source`: the layer the value comes from. */
+export type SettingItem = {
+  key: string;
+  type: string;
+  label: string;
+  value: unknown;
+  source: 'platform' | 'pack' | 'tenant';
+  default: unknown;
+  min: number | null;
+  max: number | null;
+  options: { value: string; label: string }[];
+  can_edit: boolean;
+};
+export type Settings = { items: SettingItem[]; version: number };
+export type SettingsWrite = { ok: true; settings: Settings | null } | { ok: false; conflict: boolean; error: ReasonCode; errors: ReasonCode[] };
 export type ViewInput = { name?: string; role?: string | null; definition?: SavedView['definition'] };
 
 /** Args with these names are list controls (`filter`: the typed filter, JSON); `f.<field>` are equality filters;
@@ -81,6 +96,14 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     for (const [k, v] of Object.entries(args)) if (v !== '' && (LIST_KEYS.has(k) || k.startsWith('f.'))) p.set(k, v);
     return p;
   };
+  const settingsOf = (j: any): Settings => ({
+    version: Number(j.version),
+    items: (j.items ?? []).map((x: any) => ({
+      ...x,
+      options: (x.options ?? []).map((o: any) => (typeof o === 'object' && o ? { value: String(o.value), label: String(o.label ?? o.value) } : { value: String(o), label: String(o) })),
+      can_edit: x.can_edit === true,
+    })),
+  });
   const rowOf = (entity: string, j: any): Row => {
     const { _can, ...rest } = j;
     const can: Record<string, boolean> = {};
@@ -148,6 +171,30 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     async deleteView(entity: string, id: string): Promise<{ ok: boolean; error?: ReasonCode }> {
       const r = await fetch(`${base}/v1/views/${encodeURIComponent(entity)}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: headers() });
       return r.ok ? { ok: true } : { ok: false, error: await problem(r) };
+    },
+    /**
+     * The agency's settings, read through a query of kind `settings` (Cedar decides it like any query). `options` may
+     * come as plain values or as `{ value, label }`.
+     */
+    async settings(id: string): Promise<{ settings: Settings } | { error: ReasonCode }> {
+      if (t.queries[id]?.kind !== 'settings' || !decide(t.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
+      const r = await fetch(`${base}/v1/settings`, { headers: headers() });
+      if (!r.ok) return { error: await problem(r) };
+      return { settings: settingsOf(await r.json()) };
+    },
+    /**
+     * Changes settings in one unit of work: `values` by key, `null` back to the pack or platform value, `version` the
+     * one read. With `dryRun`, the same checks and refusals, nothing written. A stale `version` (`record.stale`) answers `conflict`.
+     */
+    async patchSettings(body: { version: number; values: Record<string, unknown> }, opts: { dryRun?: boolean } = {}): Promise<SettingsWrite> {
+      const r = await fetch(`${base}/v1/settings${opts.dryRun ? '?dry_run=true' : ''}`, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) });
+      if (!r.ok) {
+        const errors = await problems(r);
+        // Stale: the settings changed since `version` was read (other 409s, such as a refused module set, are refusals).
+        return { ok: false, conflict: r.status === 409 && errors[0].code === 'record.stale', error: errors[0], errors };
+      }
+      const j = await r.json().catch(() => null);
+      return { ok: true, settings: j && Array.isArray(j.items) ? settingsOf(j) : null };
     },
     /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
     async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[] }> {

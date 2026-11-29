@@ -15,5 +15,5 @@ export function bodyWidth(width: number, pattern: string): number {
 
 export const ICONS: Record<string, string> = {
   route: '🧭', 'home-heart': '🏠', calendar: '📅', chart: '📊', user: '👤', help: '❔', users: '👥',
-  layers: '🗂', receipt: '🧾', door: '🚪', chat: '💬',
+  layers: '🗂', receipt: '🧾', door: '🚪', chat: '💬', settings: '⚙️',
 };

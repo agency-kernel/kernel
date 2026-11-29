@@ -6,6 +6,7 @@ import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } 
 import type { Row } from '@s4/runtime';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
+import { SettingsBlock } from './settings-block.tsx';
 import { RecordsCalendar } from './calendar-block.tsx';
 
 const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space-4)'];
@@ -503,6 +504,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'filter-bar@1': recordsOnly(FilterBar),
   'saved-views@1': recordsOnly(SavedViews),
   'history@1': recordsOnly(HistoryBlock),
+  'settings@1': recordsOnly(SettingsBlock),
 };
 
 /** The registry of a build: only the blocks its manifest declares. */

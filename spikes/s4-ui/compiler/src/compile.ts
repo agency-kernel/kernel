@@ -550,7 +550,7 @@ export const DOWNGRADERS: Record<string, (p: any) => any> = {
 
 /** Runtime strings a renderer may need (fixed key families, resolved for the locale). */
 function runtimeStrings(all: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(all).filter(([k]) => /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|action)\./.test(k)));
+  return Object.fromEntries(Object.entries(all).filter(([k]) => /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action)\./.test(k)));
 }
 
 export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = {}): { doc: ScreenDoc | UpdateRequiredDoc; compiler: Compiler | null } {

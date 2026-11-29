@@ -49,3 +49,5 @@ confirm.hand_in: "Remettre cette partie ? Elle ne pourra plus être modifiée sa
 confirm.approve: "Valider cette partie ?"
 nav.calendar: Calendrier
 title.calendar: Calendrier
+nav.settings: Paramètres
+title.settings: Paramètres de l'agence
