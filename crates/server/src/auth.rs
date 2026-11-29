@@ -532,8 +532,7 @@ mod dev {
             acting_for: Option<&str>,
         ) -> Result<RequestCtx, PortError> {
             let unauthorised = |code: &str| PortError::Invalid(Reason::new(code));
-            let token =
-                crate::oidc::bearer(header).ok_or_else(|| unauthorised("auth.missing_token"))?;
+            let token = crate::oidc::bearer(header).ok_or_else(crate::oidc::missing_token)?;
             let mut v = Validation::new(Algorithm::HS256);
             v.set_issuer(&[ISSUER]);
             v.set_required_spec_claims(&["exp", "iss", "sub"]);
@@ -683,6 +682,23 @@ mod tests {
             ),
             ("ipv6", &[b"2001:db8:1:2::1"], Some("2001:db8:1:2::/64")),
             ("ipv6 loopback", &[b"::1"], Some("::/64")),
+            (
+                "ipv6 upper case",
+                &[b"2001:DB8:1:2::1"],
+                Some("2001:db8:1:2::/64"),
+            ),
+            (
+                "ipv6 expanded",
+                &[b"2001:0db8:0001:0002:0000:0000:0000:0001"],
+                Some("2001:db8:1:2::/64"),
+            ),
+            ("ipv4 leading zeros", &[b"192.000.002.007"], None),
+            ("ipv4 octal-looking", &[b"010.0.0.1"], None),
+            (
+                "ipv4-mapped upper case",
+                &[b"::FFFF:192.0.2.7"],
+                Some("192.0.2.7"),
+            ),
             (
                 "ipv4-mapped ipv6",
                 &[b"::ffff:192.0.2.7"],

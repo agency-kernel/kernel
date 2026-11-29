@@ -41,8 +41,8 @@ mutations:
   - id: signin-dev-scheme-any-case
     rule: signin-10
     file: crates/server/src/auth.rs
-    search: "                crate::oidc::bearer(header).ok_or_else(|| unauthorised(\"auth.missing_token\"))?;"
-    replace: "                header.and_then(|h| h.strip_prefix(\"Bearer \")).ok_or_else(|| unauthorised(\"auth.missing_token\"))?;"
+    search: "            let token = crate::oidc::bearer(header).ok_or_else(crate::oidc::missing_token)?;"
+    replace: "            let token = header.and_then(|h| h.strip_prefix(\"Bearer \")).ok_or_else(crate::oidc::missing_token)?;"
     run: cargo test -p server --all-features --lib auth::tests::dev_tokens_take_the_scheme_in_any_letter_case
     fails_with: "dev token with scheme bearer"
 
