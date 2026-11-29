@@ -150,17 +150,16 @@ async fn code(v: &OidcVerifier, token: &str) -> String {
 async fn a_valid_access_token_gives_the_providers_subject() {
     let p = idp(&[&TRUSTED]).await;
     let v = p.verifier();
-    let id = v
-        .verify(Some(&bearer(&sign(&TRUSTED, &claims()))))
-        .await
-        .unwrap();
+    // One set of claims: building them twice reads the clock twice and can straddle a second.
+    let c = claims();
+    let id = v.verify(Some(&bearer(&sign(&TRUSTED, &c)))).await.unwrap();
     assert_eq!(
         id,
         IdpIdentity {
             issuer: ISSUER.into(),
             subject: "user-1".into(),
             org: Some("org-1".into()),
-            expires_at: claims()["exp"].as_i64().unwrap(),
+            expires_at: c["exp"].as_i64().unwrap(),
         }
     );
 }
