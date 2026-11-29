@@ -6,6 +6,7 @@
 //! `SqlTarget` that maps attributes to that query's columns), `Residual::to_text` shows it as readable text. The
 //! kernel's own builders use the same renderer, so there is no second translator to drift (guard GR5).
 mod render;
+mod roles;
 mod text;
 mod translate;
 
@@ -23,6 +24,7 @@ use uuid::Uuid;
 
 pub(crate) use render::render;
 pub use render::{ResidualSql, SqlColumn, SqlParam, SqlTarget};
+pub(crate) use roles::unit_unlimited_roles;
 pub(crate) use translate::Term;
 pub use translate::{CmpOp, Cond, Operand, Residual};
 use translate::{and, not, or, policy};
@@ -40,31 +42,44 @@ pub const SETTINGS: &str = "Settings";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
-/// A scope belongs to a role: `scopes[role]` is the union of the scopes of the caller's memberships *with that role*
-/// only, never of another role's. Policies read it as `Role::"<role>".scope` (the role entity is built per request
-/// for this caller), so a coordinator at one site who also holds a wider membership of another role is a
-/// coordinator at that site only. There is no all-roles union.
+/// A scope and a relationship set belong to a role: `scopes[role]` and `children[role]` are the unions over the
+/// caller's memberships *with that role* only, never another role's. Policies read them as `Role::"<role>".scope`
+/// and `Role::"<role>".children` (the role entity is built per request for this caller), and only under a head that
+/// binds that role (`access::roles`), so a coordinator at one site who also holds a wider membership of another role
+/// is a coordinator at that site only, and children listed on a staff membership are nobody's children as a parent.
+/// There is no all-roles union in the policies; acting for someone (`Kernel::check_acting_for`) is role-independent
+/// by design and reads `all_children`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrincipalInfo {
     pub roles: Vec<String>,
     pub scopes: BTreeMap<String, Vec<Uuid>>,
-    pub children: Vec<Uuid>,
+    pub children: BTreeMap<String, Vec<Uuid>>,
 }
 
 impl PrincipalInfo {
-    /// One role with its scope (a single membership, a probe, a host directory entry).
+    /// One role with its scope and children (a single membership, a probe, a host directory entry).
     pub fn single(role: impl Into<String>, scope: Vec<Uuid>, children: Vec<Uuid>) -> Self {
         let role = role.into();
         Self {
             roles: vec![role.clone()],
-            scopes: BTreeMap::from([(role, scope)]),
-            children,
+            scopes: BTreeMap::from([(role.clone(), scope)]),
+            children: BTreeMap::from([(role, children)]),
         }
     }
 
     /// The org units `role` manages for this caller (empty when the role is not held or has no scope).
     pub fn scope_of(&self, role: &str) -> &[Uuid] {
         self.scopes.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The people `role` has legal authority for, for this caller (empty when the role is not held).
+    pub fn children_of(&self, role: &str) -> &[Uuid] {
+        self.children.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Every child of every role the caller holds (acting for someone: role-independent by design).
+    pub fn all_children(&self) -> BTreeSet<Uuid> {
+        self.children.values().flatten().copied().collect()
     }
 }
 
@@ -84,8 +99,8 @@ fn ent(ty: &str, id: &str) -> Value {
     json!({"__entity": {"type": ty, "id": id}})
 }
 
-/// Entities TPE needs about the principal: the user with its roles and children, each role it holds with that
-/// role's own scope (built for this request, so `Role::"x".scope` is this caller's scope as an `x`), and what they
+/// Entities TPE needs about the principal: the user with its roles, each role it holds with that role's own scope
+/// and children (built for this request, so `Role::"x".scope` is this caller's scope as an `x`), and what they
 /// reference.
 pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &PrincipalInfo) -> Value {
     let mut v = vec![
@@ -97,7 +112,10 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
         units.extend(scope.iter().copied());
         v.push(json!({
             "uid": {"type": "Role", "id": r},
-            "attrs": {"scope": scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>()},
+            "attrs": {
+                "scope": scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>(),
+                "children": p.children_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
+            },
             "parents": [],
         }));
     }
@@ -110,7 +128,6 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
         "uid": {"type": "User", "id": actor.0.to_string()},
         "attrs": {
             "tenant": ent("Tenant", &tenant.to_string()),
-            "children": p.children.iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
         },
         "parents": p.roles.iter().map(|r| json!({"type": "Role", "id": r})).collect::<Vec<_>>(),
     }));
@@ -118,7 +135,8 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
 }
 
 impl AccessEngine {
-    /// Parses and strictly validates the policy set against the schema.
+    /// Parses and strictly validates the policy set against the schema; a role's attributes are read only under
+    /// that role's own head (`roles::check_role_attrs`).
     pub fn new(schema_src: &str, policies_src: &str) -> Result<Self, KernelError> {
         let (schema, _) = Schema::from_cedarschema_str(schema_src)
             .map_err(|e| KernelError::Config(format!("cedar schema: {e}")))?;
@@ -132,6 +150,7 @@ impl AccessEngine {
                 errs.join("; ")
             )));
         }
+        roles::check_role_attrs(&policies)?;
         Ok(Self { schema, policies })
     }
 
@@ -186,7 +205,8 @@ impl AccessEngine {
         Self::new(&crate::schema::cedar_schema(&cat), &m.policies)
     }
 
-    /// Same schema, another policy set (a tenant's published one). Validated strictly like the default.
+    /// Same schema, another policy set (a tenant's published one). Validated strictly like the default, with the
+    /// same role-attribute check.
     pub fn with_policies(&self, policies_src: &str) -> Result<Self, KernelError> {
         let policies = PolicySet::from_str(policies_src)
             .map_err(|e| KernelError::Config(format!("cedar policies: {e}")))?;
@@ -198,6 +218,7 @@ impl AccessEngine {
                 errs.join("; ")
             )));
         }
+        roles::check_role_attrs(&policies)?;
         Ok(Self {
             schema: self.schema.clone(),
             policies,

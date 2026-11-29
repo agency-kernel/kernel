@@ -25,9 +25,39 @@ the union of the scopes of its memberships *with that role* only, as the role en
 request for the caller, so `Role::"coordinator".scope` is the caller's scope as a coordinator); there is no
 all-roles union on the user. A policy that pairs a role with a scope reads that role's own scope
 (`principal in Role::"coordinator"` with `resource.site in Role::"coordinator".scope`), so a coordinator of one site
-who also holds a wider membership of another role is a coordinator of that site only. A policy reading a role the
-caller does not hold errors, and an error denies; publishing probes every role a set names alone, so such a set is
-refused at publish.
+who also holds a wider membership of another role is a coordinator of that site only. Reading a role the caller
+does not hold has no value: on the list path (typed partial evaluation) that role's scope is unknown and the residual
+is refused as untranslatable; only a concrete decision (the settings check) errors, and an error denies.
+
+**Added 29 Nov 2026 (role-scope follow-ups):**
+- A role's attributes are read only under that role's own head. A role literal may appear in a policy body only as
+  `principal in Role::"x"` (or a set of them) or as the left side of `.scope`, `.children` or `has` when the head is
+  `principal in Role::"x"`; in any other position (another role's attribute, a literal inside a record, a set or an
+  `if` and read from there, a comparison) the set is refused when it is loaded or published
+  (`access::roles::check_role_attrs`, on the parsed policies). Probes alone
+  could not refuse it: a guarded read (`|| (principal in Role::"tutor" && resource.site in Role::"tutor".scope)`)
+  leaves nothing unknown for a caller holding one role.
+- Children belong to their role like the scope: `Role::"parent".children` is the union of the caller's parent
+  memberships' `children` only; a staff membership listing children makes nobody a parent of them. System-role rows
+  give neither scope nor children. There is no `principal.children`.
+- Acting for someone (`check_acting_for`) stays role-independent by design: the subject must be listed as a child on
+  any of the caller's non-system memberships, or hold a delegation to the caller. It decides only *whether* the
+  caller may act for the subject; *what* they may then do is still the policies' answer for the caller's own
+  principal, so it lends no role anything.
+- A role whose own policies are not limited to a unit (`access::roles::unit_unlimited_roles`, derived from the live
+  policy set: a permit on an org-located entity type whose condition does not tie a resource attribute to the
+  caller, through the role's scope or children or equality with the principal; conservative, unknown shapes count
+  as unbounded) is handed out tenant-wide
+  only (kernel `reach`): the one granter membership must manage every org unit, or hold a role that is itself not
+  limited to a unit. Such a permit charges the role its head binds; with no role in its head, the roles its body
+  requires (`principal in Role::"x"`), or every ranked role when it tests roles any other way (negated, in `unless`
+  or an `if` condition, `principal in` data). A body testing no role at all is a baseline every member holds,
+  granter included, so it charges no role, but only while members hold it alike: if a forbid that tests a role can
+  apply to the same entity type (`is` that type, `All`, or an unrecognised shape), or the body reads the caller
+  beyond `principal.tenant` and `context.now`, it charges every ranked role. The baseline rule rests on the user
+  entity having only `tenant` and the context only `now`; a new principal or context attribute is charged until
+  this rule is revisited. In the tutoring pack that is the manager and the remote coordinator, so
+  a site coordinator cannot make a remote coordinator although it ranks below them.
 
 ## Alternatives considered
 

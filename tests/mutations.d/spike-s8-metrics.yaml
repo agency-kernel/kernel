@@ -35,8 +35,8 @@ mutations:
   - id: s8-fingerprint-unread-access-attrs
     rule: fp-1
     file: spikes/s8-metrics/src/fingerprint.rs
-    search: "                roles: m.def.access.roles.clone(),\n"
-    replace: "                roles: std::iter::once(\"manager\".to_string()).chain(m.def.access.roles.clone()).collect(),\n"
+    search: "                roles: roles.clone(),\n"
+    replace: "                roles: std::iter::once(\"manager\".to_string()).chain(roles.clone()).collect(),\n"
     dir: spikes/s8-metrics
     run: cargo test --test review unrelated_columns_change_no_fingerprint
     fails_with: "an unrelated column changed a fingerprint \\(an access attribute only managers"

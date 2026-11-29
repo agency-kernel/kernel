@@ -6,7 +6,7 @@ mutations:
   - id: cut-p1-parent-children
     rule: GA3
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };"
+    search: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };"
     replace: "resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
     run: cargo test -p server --all-features --test cut_acceptance p1_families_reach_only_their_childrens_occurrences
     fails_with: "parent_1: both children"

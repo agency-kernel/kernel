@@ -209,7 +209,7 @@ impl Reads {
 /// The access rules a metric reads: the pack's `view` policies on its policy entity for callers holding exactly the
 /// metric's roles. They are probed with one caller per combination of empty and non-empty set-valued principal
 /// attributes (`scope`, `children`; fixed ids), so a rule that reads the resource only once a set has a member
-/// (`principal.children.contains(resource.beneficiary)`) is seen. Each probe contributes its residual in a canonical
+/// (`Role::"parent".children.contains(resource.beneficiary)`) is seen. Each probe contributes its residual in a canonical
 /// rendering ([`canonical_residual`]), so the conditions themselves are inputs, and the policy attributes
 /// (`Attr::column` on the policy table) it reads. Policies of other roles, and attributes only they read, are not.
 pub struct AccessRead {
@@ -242,17 +242,16 @@ pub fn access_read(cat: &Catalogue, m: &Metric) -> Result<AccessRead, Refusal> {
     let mut sees_rows = false;
     for scope in &scope_sets {
         for children in &children_sets {
-            // Each role the metric lists holds the probe's scope as its own (a scope belongs to its role).
+            // Each role the metric lists holds the probe's scope and children as its own (a scope and children
+            // belong to their role): every role's policies see a non-empty set in some probe.
+            let roles = &m.def.access.roles;
             let p = PrincipalInfo {
-                roles: m.def.access.roles.clone(),
-                scopes: m
-                    .def
-                    .access
-                    .roles
+                roles: roles.clone(),
+                scopes: roles.iter().map(|r| (r.clone(), scope.clone())).collect(),
+                children: roles
                     .iter()
-                    .map(|r| (r.clone(), scope.clone()))
+                    .map(|r| (r.clone(), children.clone()))
                     .collect(),
-                children: children.clone(),
             };
             let r = cat
                 .access

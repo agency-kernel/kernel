@@ -284,6 +284,7 @@ impl Kernel {
         // One single membership of the inviter must reach every membership of the person (children and the records
         // naming them included) and every record naming the person (provider, author, beneficiary...).
         let mut vouched = false;
+        let unlimited = self.unit_unlimited_roles(tx, tenant).await?;
         for g in self.memberships_of(tx, tenant, inviter).await? {
             let mut all = self
                 .records_inside(tx, tenant, &[actor], &uuids(g.get("scope")))
@@ -292,7 +293,7 @@ impl Kernel {
                 if !all {
                     break;
                 }
-                all = self.reaches_via(tx, tenant, &g, m).await?;
+                all = self.reaches_via(tx, tenant, &unlimited, &g, m).await?;
             }
             if all {
                 vouched = true;

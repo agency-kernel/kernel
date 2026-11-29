@@ -10,8 +10,8 @@ use crate::{KernelError, access};
 const SCHEMA_PLUS: &str = r#"
 entity Tenant;
 entity OrgUnit in [OrgUnit];
-entity Role { scope: Set<OrgUnit>, };
-entity User in [Role] { tenant: Tenant, children: Set<User>, };
+entity Role { scope: Set<OrgUnit>, children: Set<User>, };
+entity User in [Role] { tenant: Tenant, };
 entity Occurrence in [OrgUnit] {
   tenant: Tenant, site: OrgUnit, provider: User, beneficiary: User, substitute?: User,
   status: String, starts_at: Long, ends_at: Long, title: String, tags: Set<String>,
@@ -49,7 +49,7 @@ fn unknown_shapes_are_errors() {
         // Resource scope other than all / is.
         r#"permit (principal, action == Action::"view", resource in OrgUnit::"x");"#,
         // Hierarchy on an attribute without closure table.
-        r#"permit (principal, action == Action::"view", resource) when { resource.provider in principal.children };"#,
+        r#"permit (principal in Role::"coordinator", action == Action::"view", resource) when { resource.provider in Role::"coordinator".children };"#,
     ];
     for p in cases {
         match residual(p) {
@@ -66,7 +66,7 @@ fn unknown_shapes_are_errors() {
 
 #[test]
 fn known_shapes_translate() {
-    let ok = r#"permit (principal, action == Action::"view", resource is Occurrence)
+    let ok = r#"permit (principal in Role::"coordinator", action == Action::"view", resource is Occurrence)
         when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && resource.status != "archived" };"#;
     assert!(matches!(
         residual(ok),

@@ -144,6 +144,17 @@ async fn world() -> Option<W> {
         ("tutor_a".into(), vec![(site_a, "tutor", vec![])]),
         ("tutor_b".into(), vec![(site_b, "tutor", vec![])]),
         ("child_a".into(), vec![(site_a, "learner", vec![])]),
+        ("parent_a".into(), vec![(site_a, "parent", vec![])]),
+        ("parent_b".into(), vec![(site_b, "parent", vec![])]),
+        (
+            "parent_staff".into(),
+            vec![(site_a, "parent", vec![]), (site_b, "tutor", vec![])],
+        ),
+        // Seated as a remote coordinator at site A, to be invited.
+        (
+            "remote_person".into(),
+            vec![(site_a, "remote_coordinator", vec![])],
+        ),
     ];
     for role in OTHER_ROLES {
         seats.push((only(role), vec![(net, role, vec![net])]));
@@ -165,6 +176,20 @@ async fn world() -> Option<W> {
         }
     }
     id.insert("child_b".into(), Uuid::new_v4());
+    // Children per membership: each parent's own child; the parent who is also a tutor has the tutor membership
+    // list the other child (children belong to their role: that makes them nobody's child as a parent).
+    for (who, role, child) in [
+        ("parent_a", "parent", "child_a"),
+        ("parent_b", "parent", "child_b"),
+        ("parent_staff", "parent", "child_a"),
+        ("parent_staff", "tutor", "child_b"),
+    ] {
+        db.exec(&format!(
+            "UPDATE memberships SET children = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{}' AND role = '{role}'",
+            id[child], tenant.0, id[who]
+        ))
+        .await;
+    }
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     let man = manifest::tutoring();
@@ -420,4 +445,70 @@ async fn a_narrow_coordinator_with_a_wider_role_writes_only_in_the_coordinator_s
         }
     }
     assert!(checked >= 10, "out-of-scope writes were probed ({checked})");
+}
+
+/// Children belong to their role (rsp-2): a parent who also holds a tutor membership listing another child sees
+/// exactly what the parent membership alone gives, never the listed child's pairs. Each child's parent sees their
+/// child's pair first.
+#[tokio::test]
+async fn a_parent_with_a_staff_membership_listing_a_child_reads_only_their_own_child() {
+    let Some(w) = world().await else { return };
+    let st = w
+        .create(
+            "seeder",
+            "service_type",
+            json!({ "name": "Homework help", "delivery_mode": "in_person" }),
+        )
+        .await;
+    let a = records_at(&w, w.site_a, "tutor_a", "child_a", &st).await;
+    let b = records_at(&w, w.site_b, "tutor_b", "child_b", &st).await;
+    let (pair_a, pair_b) = (&a["engagement"], &b["engagement"]);
+    assert_eq!(
+        w.ids("parent_a", "engagement").await,
+        BTreeSet::from([pair_a.clone()]),
+        "child_a's parent"
+    );
+    assert_eq!(
+        w.ids("parent_b", "engagement").await,
+        BTreeSet::from([pair_b.clone()]),
+        "child_b's parent"
+    );
+    assert_eq!(
+        w.ids("parent_staff", "engagement").await,
+        BTreeSet::from([pair_a.clone()]),
+        "a parent who is also a tutor listing child_b lists pairs"
+    );
+    let (st, j) = w
+        .exact(
+            "GET",
+            &format!("/v1/records/engagement/{pair_b}"),
+            "parent_staff",
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "parent_staff reads child_b's pair: {j}"
+    );
+}
+
+/// A role not limited to a unit is handed out tenant-wide only: the network coordinator invites a person seated as
+/// remote coordinator at site A; the site A coordinator, though ranked above a remote coordinator, cannot.
+#[tokio::test]
+async fn a_site_coordinator_cannot_invite_a_remote_coordinator() {
+    let Some(w) = world().await else { return };
+    let body = || json!({ "org_unit_id": w.site_a, "actor_id": w.id["remote_person"], "email": "remote@example.test" });
+    let (st, j) = w
+        .exact("POST", "/v1/records/invitation", "coord_net", Some(body()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "coord_net invites: {j}");
+    let (st, j) = w
+        .exact("POST", "/v1/records/invitation", "coord_a", Some(body()))
+        .await;
+    assert_eq!(
+        j["code"].as_str(),
+        Some("identity.invitee_out_of_scope"),
+        "coord_a invites a remote coordinator: {st} {j}"
+    );
 }

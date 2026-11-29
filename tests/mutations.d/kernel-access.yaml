@@ -63,3 +63,125 @@ mutations:
     run: cargo test -p server --all-features --test role_scope
     fails_with: "coordinator of site A \\+ [a-z_]+ of the network lists|stays out|reads site B's"
     needs: [db]
+
+  # Role-scope follow-ups (fix/role-scope-followups, lessons rsp-3 to rsp-5).
+  # rsp-3: a role's attributes are read only under that role's own head, at both doors of a policy set.
+  - id: role-attrs-own-head-check
+    rule: rsp-3
+    file: crates/kernel/src/access/roles.rs
+    search: "                            let own = Some(role) == head && matches!(attr, \"scope\" | \"children\");\n"
+    replace: "                            let own = matches!(attr, \"scope\" | \"children\");\n"
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_published_set_reads_each_roles_own_scope_only
+    fails_with: "(a role paired with another role's|a guarded read of another role's) scope refused"
+    needs: [db]
+
+  - id: role-attrs-checked-at-publish
+    rule: rsp-3
+    file: crates/kernel/src/access/mod.rs
+    search: "        roles::check_role_attrs(&policies)?;\n        Ok(Self {\n            schema: self.schema.clone(),\n"
+    replace: "        Ok(Self {\n            schema: self.schema.clone(),\n"
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_published_set_reads_each_roles_own_scope_only
+    fails_with: "(a role paired with another role's|a guarded read of another role's) scope refused"
+    needs: [db]
+
+  - id: role-attrs-checked-at-load
+    rule: rsp-3
+    file: crates/kernel/src/access/mod.rs
+    search: "        roles::check_role_attrs(&policies)?;\n        Ok(Self { schema, policies })\n"
+    replace: "        Ok(Self { schema, policies })\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_engine_refuses_a_set_reading_another_roles_attribute
+    fails_with: "a pack set reading another role's scope refused"
+
+  # rsp-4: each role entity carries that role's own children (the old union given to every role must be caught).
+  - id: role-entity-own-children
+    rule: rsp-4
+    file: crates/kernel/src/access/mod.rs
+    search: "                \"children\": p.children_of(r).iter()"
+    replace: "                \"children\": p.all_children().iter()"
+    run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
+    fails_with: "listing another: [a-z_]+ [a-z]+ reads the [a-z_]+'s children"
+
+  - id: role-entity-own-children-http
+    rule: rsp-4
+    file: crates/kernel/src/access/mod.rs
+    search: "                \"children\": p.children_of(r).iter()"
+    replace: "                \"children\": p.all_children().iter()"
+    run: cargo test -p server --all-features --test role_scope a_parent_with_a_staff_membership_listing_a_child_reads_only_their_own_child
+    fails_with: "a parent who is also a tutor listing child_b lists pairs"
+    needs: [db]
+
+  # rsp-5: a role not limited to a unit is derived from the policies (a condition on a plain attribute is unbounded).
+  - id: unit-unlimited-derived
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "        \"==\" => {\n            (is_principal(&v[\"left\"]) && is_resource_attr(&v[\"right\"]))\n                || (is_principal(&v[\"right\"]) && is_resource_attr(&v[\"left\"]))\n        }\n"
+    replace: "        \"==\" => true,\n"
+    run: cargo test -p kernel --all-features --lib tests::reach_unlimited::only_a_tenant_wide_granter_hands_out_a_role_that_reaches_every_unit
+    fails_with: "a site coordinator grants a remote coordinator"
+    needs: [db]
+
+  # Review of rsp-3 and rsp-5 (fix/role-scope-followups, round 2).
+  # A permit whose head binds no role still charges the roles its body tests (it was skipped).
+  - id: unit-unlimited-roleless-head
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "        if let Some(role) = head {\n            out.insert(role.to_string());\n            continue;\n        }\n"
+    replace: "        if let Some(role) = head {\n            out.insert(role.to_string());\n        }\n        if head.is_none() || head.is_some() {\n            continue;\n        }\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_head_without_a_role_charges_the_roles_its_body_tests
+    fails_with: "review repro under principal"
+
+  # A role test that may pass for roles the body does not name charges every ranked role.
+  - id: unit-unlimited-unnamed-roles
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "        if tests.other {\n"
+    replace: "        if tests.other && ranked.is_empty() {\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_head_without_a_role_charges_the_roles_its_body_tests
+    fails_with: "may pass for unnamed roles"
+
+  # A bound ties a resource attribute to the caller: `==` needs a resource attribute on the other side ...
+  - id: unit-unlimited-eq-resource-attr
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "            (is_principal(&v[\"left\"]) && is_resource_attr(&v[\"right\"]))\n                || (is_principal(&v[\"right\"]) && is_resource_attr(&v[\"left\"]))\n"
+    replace: "            is_principal(&v[\"left\"]) || is_principal(&v[\"right\"])\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
+    fails_with: "bound: principal == principal"
+
+  # ... and `in` a resource attribute on its left.
+  - id: unit-unlimited-in-resource-attr
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "        \"in\" => is_resource_attr(&v[\"left\"]) && own(&v[\"right\"], \"scope\"),\n"
+    replace: "        \"in\" => own(&v[\"right\"], \"scope\"),\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
+    fails_with: "bound: OrgUnit::.a. in Role::.tutor.\\.scope"
+
+  # A role literal is refused in any position but `principal in` and its own head's scope or children: a literal
+  # inside a record or an `if` and read from there.
+  - id: role-literal-positions
+    rule: rsp-3
+    file: crates/kernel/src/access/roles.rs
+    search: "                        if holds_role(v) {\n"
+    replace: "                        if holds_role(v) && v.is_null() {\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_role_attribute_is_read_only_under_its_own_head
+    fails_with: "\\{r: Role::.tutor.\\}\\.r\\.scope"
+
+  # Review round 3 (fix/role-scope-followups): a role-free roleless permit is a baseline only while members hold it
+  # alike. A forbid testing a role on the same type narrows it to some roles ...
+  - id: unit-unlimited-baseline-role-forbid
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "            if narrowed_by_role || tells_members_apart {\n"
+    replace: "            if tells_members_apart || (narrowed_by_role && ranked.is_empty()) {\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_baseline_narrowed_by_a_role_charges_every_ranked_role
+    fails_with: "narrowed by a role"
+
+  # ... and a body reading the caller beyond `principal.tenant` and `context.now` tells members apart.
+  - id: unit-unlimited-baseline-caller-attrs
+    rule: rsp-5
+    file: crates/kernel/src/access/roles.rs
+    search: "            if narrowed_by_role || tells_members_apart {\n"
+    replace: "            if narrowed_by_role || (tells_members_apart && ranked.is_empty()) {\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_baseline_narrowed_by_a_role_charges_every_ranked_role
+    fails_with: "tells members apart"

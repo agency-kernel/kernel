@@ -41,7 +41,7 @@ async fn module_through_kernel() {
         ActorId(parent),
         PrincipalInfo {
             roles: vec!["parent".into()],
-            children: vec![a.children[5]],
+            children: [("parent".to_string(), vec![a.children[5]])].into(),
             ..Default::default()
         },
     );

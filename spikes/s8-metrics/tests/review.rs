@@ -265,11 +265,7 @@ async fn synthetic_through_unread_refs() {
     let t = &seed::tenants()[0];
     let d = env.tenant_data(&c, t.id).await;
     let mut app = env.app().await;
-    let who = Caller {
-        actor: Uuid::new_v4(),
-        roles: vec!["coordinator".into()],
-        units: vec![t.root],
-    };
+    let who = Caller::single(Uuid::new_v4(), "coordinator", vec![t.root]);
     let a = db::app_eval(&mut app, &c, m, t.id, &who, Grain::Total, None, &[])
         .await
         .unwrap();
@@ -300,11 +296,7 @@ async fn bi_follows_placement() {
             .is_err()
     );
     let mut app = env.app().await;
-    let who = Caller {
-        actor: Uuid::new_v4(),
-        roles: vec!["coordinator".into()],
-        units: vec![t.root],
-    };
+    let who = Caller::single(Uuid::new_v4(), "coordinator", vec![t.root]);
     let mut bad = BTreeSet::new();
     for m in &c.metrics {
         let g = *m.def.grains.iter().max().unwrap();
@@ -410,24 +402,9 @@ async fn residual_translator_matches_the_kernel_list_path() {
         }
         for t in seed::tenants() {
             for units in [vec![t.root], vec![t.region], vec![t.sites[0]], vec![]] {
-                let who = Caller {
-                    actor: Uuid::new_v4(),
-                    roles: vec!["coordinator".into()],
-                    units: units.clone(),
-                };
-                app.directory.insert(
-                    TenantId(t.id),
-                    ActorId(who.actor),
-                    kernel::PrincipalInfo {
-                        roles: who.roles.clone(),
-                        scopes: who
-                            .roles
-                            .iter()
-                            .map(|r| (r.clone(), units.clone()))
-                            .collect(),
-                        children: vec![],
-                    },
-                );
+                let who = Caller::single(Uuid::new_v4(), "coordinator", units.clone());
+                app.directory
+                    .insert(TenantId(t.id), ActorId(who.actor), who.principal());
                 let mine = db::residual_ids(&mut app, &c, m, t.id, &who).await.unwrap();
                 let ctx = RequestCtx::user(TenantId(t.id), ActorId(who.actor));
                 let mut theirs = vec![];
@@ -821,8 +798,8 @@ fn access_rules_are_fingerprinted_whatever_the_caller() {
     let defs = with_probe_metric("parents_sessions", "[parent]");
     let before = fingerprint_of(manifest::tutoring(), &defs, "parents_sessions");
     let m = with_policies(
-        "principal.children.contains(resource.beneficiary) };",
-        "principal.children.contains(resource.provider) };",
+        "Role::\"parent\".children.contains(resource.beneficiary) };",
+        "Role::\"parent\".children.contains(resource.provider) };",
     );
     assert_ne!(
         fingerprint_of(&m, &defs, "parents_sessions"),

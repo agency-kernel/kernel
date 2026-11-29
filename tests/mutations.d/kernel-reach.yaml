@@ -115,8 +115,8 @@ mutations:
   - id: reach-tenant-wide-scope
     rule: wall-1
     file: crates/kernel/src/reach.rs
-    search: "            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0 {\n                return Ok(());"
-    replace: "            if true {\n                return Ok(());"
+    search: "                params: vec![Param::Uuid(tenant.0), Param::UuidArray(scope)],\n            })\n            .await?;\n        Ok(rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0)"
+    replace: "                params: vec![Param::Uuid(tenant.0), Param::UuidArray(scope)],\n            })\n            .await?;\n        Ok(true || rows.is_empty())"
     run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
     fails_with: "a site coordinator publishing policies for the tenant refused"
     needs: [db]
@@ -147,4 +147,23 @@ mutations:
     replace: "                        params: if false {"
     run: cargo test -p kernel --all-features --lib tests::identity::a_record_naming_the_invitee_in_a_table_without_scope_refuses_cleanly
     fails_with: "a record in a table without scope refuses with the declared code"
+    needs: [db]
+
+  # rsp-5 (fix/role-scope-followups): a role not limited to a unit is handed out by a tenant-wide granter only.
+  - id: reach-unlimited-role-tenant-wide
+    rule: rsp-5
+    file: crates/kernel/src/reach.rs
+    search: "            && !self.covers_tenant(tx, tenant, scope.clone()).await?\n"
+    replace: "            && false\n"
+    run: cargo test -p kernel --all-features --lib tests::reach_unlimited::only_a_tenant_wide_granter_hands_out_a_role_that_reaches_every_unit
+    fails_with: "a site coordinator grants a remote coordinator"
+    needs: [db]
+
+  - id: reach-unlimited-role-tenant-wide-http
+    rule: rsp-5
+    file: crates/kernel/src/reach.rs
+    search: "            && !self.covers_tenant(tx, tenant, scope.clone()).await?\n"
+    replace: "            && false\n"
+    run: cargo test -p server --all-features --test role_scope a_site_coordinator_cannot_invite_a_remote_coordinator
+    fails_with: "coord_a invites a remote coordinator"
     needs: [db]

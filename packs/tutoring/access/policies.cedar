@@ -5,7 +5,9 @@
 // A scope belongs to a role: `Role::"coordinator".scope` is the org units the caller manages through their
 // coordinator memberships only (the kernel builds the role entity per request). A policy that pairs a role with a
 // scope reads that role's scope, never another role's, so a narrow coordinator with a wider membership of another
-// role is a coordinator in the narrow scope only.
+// role is a coordinator in the narrow scope only. Children belong to a role the same way: `Role::"parent".children`
+// are the people the caller's parent memberships give legal authority for, never children a staff membership lists.
+// A role's attributes are read only under that role's own head (the kernel refuses any other set).
 
 // Coordinators see, edit and create everything in the sites under the org units they manage.
 @id("coordinator-scope")
@@ -77,15 +79,15 @@ when {
 // Parents see occurrences, series and signed reports of the children they have legal authority for.
 @id("parent-children")
 permit (principal in Role::"parent", action == Action::"view", resource is Occurrence)
-when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 
 @id("parent-children-series")
 permit (principal in Role::"parent", action == Action::"view", resource is Series)
-when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 
 @id("parent-children-reports")
 permit (principal in Role::"parent", action == Action::"view", resource is Report)
-when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) && resource.status == "signed" };
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status == "signed" };
 
 // Everyone sees their own participations.
 @id("own-participations")
@@ -263,7 +265,7 @@ when { resource.tenant == principal.tenant && resource.party == principal };
 // Parents see the pairs of the children they have legal authority for.
 @id("parent-children-engagements")
 permit (principal in Role::"parent", action == Action::"view", resource is Engagement)
-when { resource.tenant == principal.tenant && principal.children.contains(resource.beneficiary) };
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 
 // Learners (a beneficiary's own profile) see their own sessions and pairs, nothing else.
 @id("learner-own-occurrences")

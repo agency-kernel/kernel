@@ -144,8 +144,16 @@ fn principal(w: &World, c: &Case) -> (TenantId, ActorId, PrincipalInfo) {
                     (r.clone(), own)
                 })
                 .collect(),
+            // Each role its own children too: role i keeps every (i+1)-th child, from the last one back.
+            children: roles
+                .iter()
+                .enumerate()
+                .map(|(i, r): (usize, &String)| {
+                    let own = children.iter().rev().copied().step_by(i + 1).collect();
+                    (r.clone(), own)
+                })
+                .collect(),
             roles,
-            children,
         },
     )
 }

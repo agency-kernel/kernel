@@ -41,8 +41,8 @@ mutations:
   - id: reach-tenant-wide-empty-scope
     rule: wall-2
     file: crates/kernel/src/reach.rs
-    search: "            if scope.is_empty() {\n                continue;"
-    replace: "            if false {\n                continue;"
+    search: "        if scope.is_empty() {\n            return Ok(false);"
+    replace: "        if false {\n            return Ok(false);"
     run: cargo test -p kernel --all-features --lib tests::reach::tenant_wide_needs_one_membership_over_every_root
     fails_with: "an admin membership with an empty scope refused"
     needs: [db]
