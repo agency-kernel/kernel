@@ -69,8 +69,8 @@ mutations:
   - id: role-attrs-own-head-check
     rule: rsp-3
     file: crates/kernel/src/access/roles.rs
-    search: "                            let own = Some(role) == head && matches!(attr, \"scope\" | \"children\");\n"
-    replace: "                            let own = matches!(attr, \"scope\" | \"children\");\n"
+    search: "                let own = Some(role) == head && matches!(*attr, \"scope\" | \"children\");\n"
+    replace: "                let own = matches!(*attr, \"scope\" | \"children\");\n"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_published_set_reads_each_roles_own_scope_only
     fails_with: "(a role paired with another role's|a guarded read of another role's) scope refused"
     needs: [db]
@@ -114,8 +114,8 @@ mutations:
   - id: unit-unlimited-derived
     rule: rsp-5
     file: crates/kernel/src/access/roles.rs
-    search: "        \"==\" => {\n            (is_principal(&v[\"left\"]) && is_resource_attr(&v[\"right\"]))\n                || (is_principal(&v[\"right\"]) && is_resource_attr(&v[\"left\"]))\n        }\n"
-    replace: "        \"==\" => true,\n"
+    search: "        Expr::Binary(\"==\", l, r) => {\n            (l.is_principal() && r.resource_attr().is_some())\n                || (r.is_principal() && l.resource_attr().is_some())\n        }\n"
+    replace: "        Expr::Binary(\"==\", _, _) => true,\n"
     run: cargo test -p kernel --all-features --lib tests::reach_unlimited::only_a_tenant_wide_granter_hands_out_a_role_that_reaches_every_unit
     fails_with: "a site coordinator grants a remote coordinator"
     needs: [db]
@@ -143,8 +143,8 @@ mutations:
   - id: unit-unlimited-eq-resource-attr
     rule: rsp-5
     file: crates/kernel/src/access/roles.rs
-    search: "            (is_principal(&v[\"left\"]) && is_resource_attr(&v[\"right\"]))\n                || (is_principal(&v[\"right\"]) && is_resource_attr(&v[\"left\"]))\n"
-    replace: "            is_principal(&v[\"left\"]) || is_principal(&v[\"right\"])\n"
+    search: "            (l.is_principal() && r.resource_attr().is_some())\n                || (r.is_principal() && l.resource_attr().is_some())\n"
+    replace: "            l.is_principal() || r.is_principal()\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
     fails_with: "bound: principal == principal"
 
@@ -152,8 +152,8 @@ mutations:
   - id: unit-unlimited-in-resource-attr
     rule: rsp-5
     file: crates/kernel/src/access/roles.rs
-    search: "        \"in\" => is_resource_attr(&v[\"left\"]) && own(&v[\"right\"], \"scope\"),\n"
-    replace: "        \"in\" => own(&v[\"right\"], \"scope\"),\n"
+    search: "        Expr::Binary(\"in\", l, r) => l.resource_attr().is_some() && own(r, \"scope\"),\n"
+    replace: "        Expr::Binary(\"in\", _, r) => own(r, \"scope\"),\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::a_bound_ties_a_resource_attribute_to_the_caller
     fails_with: "bound: OrgUnit::.a. in Role::.tutor.\\.scope"
 
@@ -162,8 +162,8 @@ mutations:
   - id: role-literal-positions
     rule: rsp-3
     file: crates/kernel/src/access/roles.rs
-    search: "                        if holds_role(v) {\n"
-    replace: "                        if holds_role(v) && v.is_null() {\n"
+    search: "        Expr::Lit(v) => return holds_role(v).then(|| (role_literal(e).unwrap_or(\"?\"), None)),\n"
+    replace: "        Expr::Lit(v) => return (holds_role(v) && v.is_null()).then(|| (role_literal(e).unwrap_or(\"?\"), None)),\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::a_role_attribute_is_read_only_under_its_own_head
     fails_with: "\\{r: Role::.tutor.\\}\\.r\\.scope"
 
@@ -237,8 +237,8 @@ mutations:
   - id: field-mask-policy-bound-view-internal
     rule: S66
     file: crates/kernel/src/access/internal.rs
-    search: '            if unbound_read(&p["conditions"], &attrs, super::roles::head_role(p)).is_some() {'
-    replace: '            if false {'
+    search: "                .any(|(_, b)| unbound_read(b, &attrs, role).is_some())\n"
+    replace: "                .any(|(_, b)| unbound_read(b, &attrs, role).is_some() && false)\n"
     run: cargo test -p kernel --lib access::internal::tests::forbids_and_unbound_view_internal_conditions_read_no_internal_attribute
     fails_with: 'accepted:|a policy reading an internal attribute is accepted'
 

@@ -1,0 +1,109 @@
+# Mutation checks of the role-scope guard (fix/role-scope-guard, lessons rsp-6 to rsp-8 in
+# docs/lessons.d/role-scope.md; format and rules: tests/mutations.d/README.md). A file of its own so this lane does
+# not edit the shared kernel-access.yaml while other lanes append there.
+format: mutations/1
+mutations:
+  # rsp-8: policy analyses walk the typed expression tree by node kind. A record contributes its field VALUES:
+  # without them a role test or the caller hidden in a record field named like a node is never seen ...
+  - id: record-values-role-tests
+    rule: rsp-8
+    file: crates/kernel/src/access/expr.rs
+    search: "            Expr::Record(fields) => fields.iter().map(|(_, x)| x).collect(),\n"
+    replace: "            Expr::Record(_) => vec![],\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::a_role_test_in_a_record_field_named_like_a_node_is_charged
+    fails_with: "a role test in record field"
+
+  - id: record-values-guard
+    rule: rsp-8
+    file: crates/kernel/src/access/expr.rs
+    search: "            Expr::Record(fields) => fields.iter().map(|(_, x)| x).collect(),\n"
+    replace: "            Expr::Record(_) => vec![],\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_caller_in_a_record_field_named_like_a_node_is_read
+    fails_with: "in record field [^ ]+ reads the caller"
+
+  - id: record-values-pack-exploit
+    rule: rsp-8
+    file: crates/kernel/src/access/expr.rs
+    search: "            Expr::Record(fields) => fields.iter().map(|(_, x)| x).collect(),\n"
+    replace: "            Expr::Record(_) => vec![],\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_record_exploit_on_the_pack_charges_the_role
+    fails_with: "the record exploit with && charges tutor"
+
+  # ... and a shape the parser does not know is an error (the set is refused), never walked around.
+  - id: unknown-shape-fails-closed
+    rule: rsp-8
+    file: crates/kernel/src/access/expr.rs
+    search: "            None => return Err(format!(\"unknown expression `{k}`\")),\n"
+    replace: "            None => Expr::Opaque,\n"
+    run: cargo test -p kernel --all-features --lib access::expr::tests::unknown_shapes_are_errors
+    fails_with: "accepted \\{\"Weird\""
+
+  # rsp-6: the principal or the context anywhere but who-the-caller-is positions reads the caller, through any
+  # wrapper (record, if, set, call argument, operator).
+  - id: guard-caller-through-wrappers
+    rule: rsp-6
+    file: crates/kernel/src/access/roles.rs
+    search: "        Expr::Var(v) => matches!(*v, \"principal\" | \"context\"),\n"
+    replace: "        Expr::Var(_) => false,\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_guard_sees_the_caller_through_every_wrapper
+    fails_with: "reads the caller through a"
+
+  - id: guard-principal-attributes
+    rule: rsp-6
+    file: crates/kernel/src/access/roles.rs
+    search: "            Expr::Var(\"principal\") => *a != \"tenant\",\n"
+    replace: "            Expr::Var(\"principal\") => false,\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_guard_sees_the_caller_through_every_wrapper
+    fails_with: "reads the caller through a"
+
+  - id: guard-context-attributes
+    rule: rsp-6
+    file: crates/kernel/src/access/roles.rs
+    search: "            Expr::Var(\"context\") => *a != \"now\",\n"
+    replace: "            Expr::Var(\"context\") => false,\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_guard_sees_the_caller_through_every_wrapper
+    fails_with: "reads the caller through a context attribute"
+
+  - id: guard-is-on-the-principal-only
+    rule: rsp-6
+    file: crates/kernel/src/access/roles.rs
+    search: "        Expr::Is(l, None) if l.is_principal() => false,\n"
+    replace: "        Expr::Is(..) => false,\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_guard_sees_the_caller_through_every_wrapper
+    fails_with: "reads the caller through a is on a wrapped principal"
+
+  - id: guard-identity-test-filter
+    rule: rsp-6
+    file: crates/kernel/src/access/roles.rs
+    search: "        Expr::Binary(\"==\" | \"!=\", l, r) => identity_operand(l) || identity_operand(r),\n"
+    replace: "        Expr::Binary(\"==\" | \"!=\", l, r) => reads(l) || reads(r),\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::the_guard_sees_the_caller_through_every_wrapper
+    fails_with: "reads only who the caller is"
+
+  # rsp-7: `principal is User in X` is a role test like `principal in X` (`role_test`, shared by the charge and the
+  # literal check, so either assertion may fail first): charged in a permit's body ...
+  - id: is-in-role-test-permit
+    rule: rsp-7
+    file: crates/kernel/src/access/roles.rs
+    search: "        Expr::Is(l, Some(r)) if l.is_principal() => Some(r),\n"
+    replace: "        Expr::Is(l, Some(r)) if l.is_principal() && r.is_var(\"action\") => Some(r),\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::is_with_in_is_a_role_test
+    fails_with: "is-in: a (required role|role literal there is allowed)"
+
+  # ... seen in a forbid narrowing a baseline (role data: no literal to give it away) ...
+  - id: is-in-role-test-forbid
+    rule: rsp-7
+    file: crates/kernel/src/access/roles.rs
+    search: "            b.any(&|n| role_test(n).is_some() || matches!(n, Expr::Lit(v) if holds_role(v)))\n"
+    replace: "            b.any(&|n| matches!(n, Expr::Lit(v) if holds_role(v)))\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::is_with_in_is_a_role_test
+    fails_with: "is-in: a forbid on role data narrowing a baseline"
+
+  # ... and its role literal is allowed by the literal-position check.
+  - id: is-in-role-literal-allowed
+    rule: rsp-7
+    file: crates/kernel/src/access/roles.rs
+    search: "            if role_test(e).is_some_and(|r| principal_in_roles(r).is_some()) {\n"
+    replace: "            if role_test(e).is_some_and(|r| r.is_var(\"action\")) {\n"
+    run: cargo test -p kernel --all-features --lib access::roles::tests::is_with_in_is_a_role_test
+    fails_with: "is-in: a role literal there is allowed"
