@@ -10,7 +10,9 @@
 //!
 //! `DevAuth` (HS256, a key made at start-up, tenant and actor in the token) exists only with the `testkit` feature:
 //! tests and the seeded demo. A production build has no other way in than the identity provider.
-use axum::http::HeaderMap;
+use std::str::FromStr;
+
+use axum::http::{HeaderMap, HeaderName};
 use kernel::Kernel;
 use kernel_api::{ActorId, PortError, Reason, RequestCtx, SYSTEM_ACTOR, TenantId, Uuid};
 use serde::Deserialize;
@@ -145,6 +147,9 @@ impl SignedIn {
 pub struct RedeemLimits {
     pub per_subject: u32,
     pub per_address: u32,
+    /// Most keys each limiter map keeps (one map for subjects, one for addresses): a memory bound; past it the
+    /// oldest windows go.
+    pub keys_max: usize,
 }
 
 pub const REDEEM_PER_SUBJECT: kernel_api::ConfigKey =
@@ -152,17 +157,36 @@ pub const REDEEM_PER_SUBJECT: kernel_api::ConfigKey =
 pub const REDEEM_PER_ADDRESS: kernel_api::ConfigKey =
     kernel_api::ConfigKey("identity.redeem_per_minute_address");
 const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+pub const REDEEM_KEYS_MAX: kernel_api::ConfigKey =
+    kernel_api::ConfigKey("identity.redeem_limiter_keys_max");
 
-/// Fixed one-minute windows per key; old windows are dropped as the map grows.
+/// Fixed one-minute windows per key; old windows are dropped as the map grows, and past the declared key bound the
+/// oldest windows are evicted (a flood of new addresses cannot grow the map without bound).
 #[derive(Default)]
 struct Windows(std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>);
 
 impl Windows {
     /// Counts one attempt for `key`; the refusal says how many seconds until its window ends.
-    fn take(&self, key: String, max: u32, now: std::time::Instant) -> Result<(), u64> {
+    fn take(
+        &self,
+        key: String,
+        max: u32,
+        keys_max: usize,
+        now: std::time::Instant,
+    ) -> Result<(), u64> {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if m.len() > 10_000 {
+        if m.len() >= keys_max {
             m.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
+        }
+        while m.len() >= keys_max {
+            let Some(oldest) = m
+                .iter()
+                .min_by_key(|(_, (start, _))| *start)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            m.remove(&oldest);
         }
         let e = m.entry(key).or_insert((now, 0));
         if now.duration_since(e.0) >= WINDOW {
@@ -174,6 +198,50 @@ impl Windows {
         e.1 += 1;
         Ok(())
     }
+}
+
+/// Refusal when the edge sent no client address: without it every client would share one window.
+fn address_missing() -> PortError {
+    PortError::Unavailable(Reason::new("edge.client_address_missing"))
+}
+
+/// The client address from the last line of `name`, last comma-separated value: the one the trusted edge added
+/// (earlier values of an appending header come from the client). Split on the raw bytes, so a non-text earlier
+/// value cannot hide the edge's one. IPv6 addresses are keyed by their /64, the block one client usually holds.
+fn client_address(h: &HeaderMap, name: &HeaderName) -> Option<String> {
+    let last = h.get_all(name).iter().next_back()?.as_bytes();
+    let v = last.rsplit(|b| *b == b',').next()?;
+    let v = std::str::from_utf8(v).ok()?.trim();
+    if v.is_empty() {
+        return None;
+    }
+    Some(match v.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(a)) => {
+            let n = u128::from(a) & !((1u128 << 64) - 1);
+            format!("{}/64", std::net::Ipv6Addr::from(n))
+        }
+        Ok(a) => a.to_string(),
+        Err(_) => v.to_owned(),
+    })
+}
+
+/// `AP_CLIENT_ADDRESS_HEADER`'s value as a header name; empty or not a header name is a start-up error.
+pub fn address_header_name(v: &str) -> Result<HeaderName, String> {
+    let v = v.trim();
+    if v.is_empty() {
+        return Err(
+            "AP_CLIENT_ADDRESS_HEADER is empty: set the edge's client-address header".into(),
+        );
+    }
+    HeaderName::from_str(v)
+        .map_err(|_| format!("AP_CLIENT_ADDRESS_HEADER {v:?} is not a valid header name"))
+}
+
+/// `AP_CLIENT_ADDRESS_HEADER`: missing, empty or not a header name is a start-up error.
+pub fn address_header_from_env() -> Result<HeaderName, String> {
+    let v = std::env::var("AP_CLIENT_ADDRESS_HEADER")
+        .map_err(|_| "set AP_CLIENT_ADDRESS_HEADER (the edge's client-address header)")?;
+    address_header_name(&v)
 }
 
 fn redeem_limited(scope: &str, retry_after: u64) -> PortError {
@@ -191,9 +259,12 @@ pub struct SignIn {
     userinfo_url: String,
     http: reqwest::Client,
     limits: RedeemLimits,
-    /// The header the edge puts the client's address in; without it, the connection's peer address.
-    address_header: Option<String>,
-    windows: Windows,
+    /// The header the edge puts the client's address in (`AP_CLIENT_ADDRESS_HEADER`, required by the api role; see
+    /// `client_address`). A request without it is refused (`edge.client_address_missing`); there is no peer-address
+    /// fallback, which behind the edge would put every client in one window. `None` (tests only) skips the limit.
+    address_header: Option<HeaderName>,
+    subjects: Windows,
+    addresses: Windows,
 }
 
 #[derive(Deserialize)]
@@ -229,8 +300,9 @@ impl SignIn {
         cfg: OidcConfig,
         userinfo_url: String,
         limits: RedeemLimits,
-        address_header: Option<String>,
+        address_header: Option<&str>,
     ) -> Result<Self, String> {
+        let address_header = address_header.map(address_header_name).transpose()?;
         OidcConfig {
             jwks_url: userinfo_url.clone(),
             ..cfg.clone()
@@ -247,8 +319,9 @@ impl SignIn {
             userinfo_url,
             http,
             limits,
-            address_header: address_header.filter(|h| !h.trim().is_empty()),
-            windows: Windows::default(),
+            address_header,
+            subjects: Windows::default(),
+            addresses: Windows::default(),
         })
     }
 
@@ -268,13 +341,14 @@ impl SignIn {
         let limits = RedeemLimits {
             per_subject: n(REDEEM_PER_SUBJECT)?,
             per_address: n(REDEEM_PER_ADDRESS)?,
+            keys_max: n(REDEEM_KEYS_MAX)? as usize,
         };
-        let address_header = std::env::var("AP_CLIENT_ADDRESS_HEADER").ok();
+        let address_header = address_header_from_env()?;
         Self::new(
             OidcConfig::from_env(setting)?,
             userinfo,
             limits,
-            address_header,
+            Some(address_header.as_str()),
         )
     }
 
@@ -310,37 +384,38 @@ impl SignIn {
     }
 
     /// Redeems an invitation for the signed-in subject; returns the person it now signs in as. Cheap checks first:
-    /// the client address's and the subject's attempts, the tenant, the token, then that the invitation is open in
-    /// that tenant (answered like an unknown tenant otherwise); only then the provider's userinfo.
+    /// the client address's and the subject's attempts, the tenant, the token, then that the invitation exists in that
+    /// tenant (answered like an unknown tenant otherwise); only then the provider's userinfo. Its state is judged after
+    /// the email, so someone who is not the invitee learns only `identity.invitation_email_mismatch`.
     pub async fn redeem(
         &self,
         kernel: &Kernel,
         h: &HeaderMap,
-        peer: Option<std::net::SocketAddr>,
         invitation: Uuid,
     ) -> Result<ActorId, PortError> {
         let now = std::time::Instant::now();
-        let address = self
-            .address_header
-            .as_deref()
-            .and_then(|n| header(h, n))
-            .map(|a| a.split(',').next().unwrap_or(a).trim().to_string())
-            .or_else(|| peer.map(|p| p.ip().to_string()))
-            .unwrap_or_default();
-        self.windows
-            .take(format!("address:{address}"), self.limits.per_address, now)
-            .map_err(|wait| redeem_limited("address", wait))?;
+        if let Some(name) = &self.address_header {
+            let Some(address) = client_address(h, name) else {
+                // The edge always sets it: a request without it did not come the way the deployment says.
+                eprintln!("sign-in refused: the edge sent no client address in {name}");
+                return Err(address_missing());
+            };
+            self.addresses
+                .take(address, self.limits.per_address, self.limits.keys_max, now)
+                .map_err(|wait| redeem_limited("address", wait))?;
+        }
         let tenant = tenant_of(h)?;
         let auth = header(h, "authorization");
         let id = self.verifier.verify(auth).await?;
-        self.windows
+        self.subjects
             .take(
-                format!("subject:{}\u{0}{}", id.issuer, id.subject),
+                format!("{}\u{0}{}", id.issuer, id.subject),
                 self.limits.per_subject,
+                self.limits.keys_max,
                 now,
             )
             .map_err(|wait| redeem_limited("subject", wait))?;
-        kernel.invitation_open(tenant, invitation).await?;
+        kernel.invitation_exists(tenant, invitation).await?;
         let email = self.verified_email(auth, &id).await?;
         Ok(kernel
             .accept_invitation(
@@ -426,5 +501,95 @@ mod dev {
                 .claims;
             super::acting(TenantId(c.tenant), ActorId(c.sub), acting_for)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_system_principal_is_never_a_signed_in_user() {
+        let t = TenantId(Uuid::new_v4());
+        assert!(
+            acting(t, SYSTEM_ACTOR, None).is_err(),
+            "the system principal refused as a user"
+        );
+        assert!(acting(t, ActorId(Uuid::new_v4()), None).is_ok());
+    }
+
+    #[test]
+    fn the_limiter_keeps_a_bounded_number_of_keys() {
+        let w = Windows::default();
+        let now = std::time::Instant::now();
+        for i in 0..150 {
+            w.take(format!("192.0.2.{i}"), 5, 100, now).unwrap();
+        }
+        assert!(
+            w.0.lock().unwrap().len() <= 100,
+            "the limiter map stays within its bound"
+        );
+    }
+
+    #[test]
+    fn the_address_header_must_name_a_header() {
+        assert!(address_header_name("").is_err(), "an empty name is refused");
+        assert!(
+            address_header_name("  ").is_err(),
+            "a blank name is refused"
+        );
+        assert!(
+            address_header_name("cf connecting ip").is_err(),
+            "a name with spaces is not a header name"
+        );
+        assert_eq!(
+            address_header_name("CF-Connecting-IP").unwrap(),
+            HeaderName::from_static("cf-connecting-ip")
+        );
+    }
+
+    #[test]
+    fn the_client_address_is_the_last_value_of_the_last_line() {
+        let name = HeaderName::from_static("x-forwarded-for");
+        let mut h = HeaderMap::new();
+        assert_eq!(client_address(&h, &name), None, "no header, no address");
+        h.append(&name, "".parse().unwrap());
+        assert_eq!(
+            client_address(&h, &name),
+            None,
+            "an empty value is no address"
+        );
+        h.append(&name, "198.51.100.1, 198.51.100.2".parse().unwrap());
+        h.append(&name, "198.51.100.3,  192.0.2.9 ".parse().unwrap());
+        assert_eq!(client_address(&h, &name).as_deref(), Some("192.0.2.9"));
+        h.append(&name, "192.0.2.10, ".parse().unwrap());
+        assert_eq!(
+            client_address(&h, &name),
+            None,
+            "an empty last value is no address, not an earlier one"
+        );
+        let mut h = HeaderMap::new();
+        h.append(
+            &name,
+            axum::http::HeaderValue::from_bytes(b"\xff\xfe, 192.0.2.7").unwrap(),
+        );
+        assert_eq!(
+            client_address(&h, &name).as_deref(),
+            Some("192.0.2.7"),
+            "a non-text earlier value does not hide the edge's one"
+        );
+    }
+
+    #[test]
+    fn ipv6_clients_are_keyed_by_their_64_block() {
+        let name = HeaderName::from_static("cf-connecting-ip");
+        let key = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(&name, v.parse().unwrap());
+            client_address(&h, &name).unwrap()
+        };
+        assert_eq!(key("2001:db8:1:2:aaaa::1"), key("2001:db8:1:2:bbbb::9"));
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
     }
 }

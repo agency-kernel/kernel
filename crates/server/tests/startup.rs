@@ -173,3 +173,49 @@ fn the_api_needs_the_origin_check_configured() {
         assert!(!err.contains("listening"), "{err}");
     }
 }
+
+/// The api role signing in with the identity provider needs a valid client-address header name before anything
+/// else (fix/signin-walls): missing, empty or invalid stops start-up before the database.
+#[test]
+fn the_api_role_does_not_start_without_a_client_address_header() {
+    let start = |header: Option<&str>| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_server"));
+        c.env("AP_ROLE", "api")
+            .env("AP_ORIGIN_HEADER", "x-edge-origin")
+            .env(
+                "AP_ORIGIN_SECRET",
+                "test-only-origin-secret-0123456789abcdef",
+            )
+            .env("AP_OIDC_ISSUER", "https://issuer.invalid")
+            .env_remove("AP_PACKS_PATH")
+            .env_remove("DATABASE_URL");
+        match header {
+            Some(h) => c.env("AP_CLIENT_ADDRESS_HEADER", h),
+            None => c.env_remove("AP_CLIENT_ADDRESS_HEADER"),
+        };
+        let out = output_within(&mut c);
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    for (header, says) in [
+        (None, "set AP_CLIENT_ADDRESS_HEADER"),
+        (Some(""), "AP_CLIENT_ADDRESS_HEADER is empty"),
+        (Some("cf connecting ip"), "is not a valid header name"),
+    ] {
+        let (code, err) = start(header);
+        assert_eq!(code, Some(2), "{header:?}: {err}");
+        assert!(err.contains(says), "{header:?}: {err}");
+        assert!(
+            !err.contains("set DATABASE_URL"),
+            "{header:?} stops before the database: {err}"
+        );
+    }
+    let (code, err) = start(Some("CF-Connecting-IP"));
+    assert_eq!(code, Some(2), "{err}");
+    assert!(
+        err.contains("set DATABASE_URL"),
+        "a valid name goes on to the next step: {err}"
+    );
+}

@@ -86,6 +86,8 @@ reasons:
   - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }
   - { code: edge.body_too_large, status: 413, params: [max] }
   - { code: edge.origin_refused, status: 403 }
+  # The edge sent no client address (AP_CLIENT_ADDRESS_HEADER): a deployment fault, logged; the redeem limit has no key.
+  - { code: edge.client_address_missing, status: 503 }
   - { code: ready.database_unreachable, status: 503, params: [database] }
   - { code: ready.migrations_behind, status: 503, params: [migration] }
   - { code: ready.app_role_refused, status: 503, params: [database] }

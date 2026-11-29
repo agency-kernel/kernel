@@ -335,22 +335,16 @@ impl Kernel {
             .await
     }
 
-    /// Whether an invitation exists in `tenant` and its redeem command may run from its state: checked before the
-    /// identity provider is asked anything about the caller, so a stream of made-up invitation ids costs the
-    /// provider nothing. Missing, not visible, not open, or no such tenant all answer `identity.not_member`, like an
-    /// unknown tenant (the state names are the pack's: the command's `from` list).
-    pub async fn invitation_open(
+    /// Whether an invitation exists in `tenant` (visible to the sign-in callback): checked before the identity
+    /// provider is asked anything about the caller, so a stream of made-up invitation ids costs the provider nothing.
+    /// Missing, not visible, or no such tenant all answer `identity.not_member`, like an unknown tenant. Its state is
+    /// not read here: it is judged after the email, so only the invitee learns whether it is still open.
+    pub async fn invitation_exists(
         &self,
         tenant: TenantId,
         invitation: Uuid,
     ) -> Result<(), KernelError> {
         let t = self.exposed(INVITATIONS)?;
-        let from = &t
-            .commands
-            .get(self.redeem_command(t)?)
-            .ok_or(KernelError::Forbidden)?
-            .from;
-        let field = &t.lifecycle.as_ref().ok_or(KernelError::Forbidden)?.field;
         let tx = match self.begin(tenant, false).await {
             Err(KernelError::UnknownTenant) => return Err(refusal("identity.not_member")),
             r => r?,
@@ -364,16 +358,10 @@ impl Kernel {
                     &Residual::Always,
                 )?)
                 .await?;
-            let open = match rows.first() {
-                Some(row) => {
-                    text_of(&db::decode(t, row)?, field).is_some_and(|st| from.contains(&st))
-                }
-                None => false,
-            };
-            if open {
-                Ok(())
-            } else {
+            if rows.is_empty() {
                 Err(refusal("identity.not_member"))
+            } else {
+                Ok(())
             }
         }
         .await;

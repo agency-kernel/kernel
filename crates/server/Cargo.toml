@@ -1,6 +1,6 @@
 [package]
 name = "server"
-description = "HTTP edge (axum): dev JWT auth, tenant from the token, the slice-1 API, and the test API behind `testkit`."
+description = "HTTP edge (axum): sign-in with the identity provider (dev tokens under `testkit` only), the tenant's API on the kernel, and the test API behind `testkit`."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

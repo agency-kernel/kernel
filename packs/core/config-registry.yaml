@@ -296,6 +296,15 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.identity.redeem_per_minute_subject
+  - key: identity.redeem_limiter_keys_max
+    owner: server
+    type: int
+    default: 10000
+    min: 100
+    max: 1000000
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.redeem_limiter_keys_max
   - key: identity.redeem_per_minute_address
     owner: server
     type: int

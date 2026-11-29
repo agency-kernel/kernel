@@ -24,6 +24,6 @@
   tenant the person chose before login: invitation link, domain, agency code or remembered choice, ADR 006), and
   call the redeem route on first sign-in from an invitation link.
 - Deployments: the api role needs `AP_OIDC_ISSUER`, `AP_OIDC_AUDIENCE`, `AP_OIDC_JWKS_URL` and `AP_OIDC_USERINFO_URL`
-  (it does not start without them); set `AP_CLIENT_ADDRESS_HEADER` to the header the edge puts the client's address
-  in, or the redeem limit keys on the edge's own address.
+  (it does not start without them) and `AP_CLIENT_ADDRESS_HEADER`, the header the edge puts the client's address in
+  (`CF-Connecting-IP` behind Cloudflare; contract v17 states what happens without it).
 - Tests: dev tokens are unchanged under the `testkit` feature.
