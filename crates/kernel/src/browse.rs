@@ -336,8 +336,11 @@ impl Kernel {
     }
 
     /// Per row: `edit` and each command → may the caller run it now. Mirrors the write path's checks: edit
-    /// access (one query for all rows), a read-only state (no `edit`), the command's states and causes, and a
-    /// subject-only command only for the subject acting as themself on their own record.
+    /// access (one query for all rows), a read-only state (no `edit`), the command's states and causes, a
+    /// subject-only command only for the subject acting as themself on their own record, and (GA5, P7) the field
+    /// locks and command guards the write would meet on this row: `edit` is off when every field an update may
+    /// write is locked, a command is off when a lock covers what it changes or a guard that reads no `inputs`
+    /// fails. Guards over `inputs` depend on what the caller will send and are left to the write.
     async fn permits_of(
         &self,
         s: &crate::Session,
@@ -374,7 +377,14 @@ impl Kernel {
             let read_only = run
                 .zip(state.as_ref())
                 .is_some_and(|((lc, _), st)| lc.read_only.contains(st));
-            let mut p = BTreeMap::from([("edit".to_string(), can_edit && !read_only)]);
+            // Locks and guards are read only where the caller may write at all, each flag with the relations its own
+            // checks read and only as the caller sees them: a flag never varies with a record the caller cannot see
+            // (one its checks need reads as unknown, and the flag is on: the write decides).
+            let mut rel = RowRelations::default();
+            // No relation is read where the flag is off anyway (no edit access, a read-only state).
+            let updatable =
+                !can_edit || read_only || self.update_ok(s, ctx, t, row, &mut rel).await?;
+            let mut p = BTreeMap::from([("edit".to_string(), can_edit && !read_only && updatable)]);
             for (name, c) in &t.commands {
                 let in_state = state.as_ref().is_some_and(|st| c.from.contains(st));
                 let subject_ok = !c.subject_only
@@ -382,14 +392,164 @@ impl Kernel {
                         && c.subject_field
                             .as_ref()
                             .is_none_or(|sf| row.get(sf) == Some(&Value::Uuid(ctx.subject.0))));
-                p.insert(
-                    name.clone(),
-                    can_edit && in_state && c.by.contains(&cause) && subject_ok,
-                );
+                let allowed = can_edit && in_state && c.by.contains(&cause) && subject_ok;
+                let met = allowed
+                    && self
+                        .command_ok(s, ctx, t, row, c, state.as_deref(), &mut rel)
+                        .await?;
+                p.insert(name.clone(), met);
             }
             out.push(p);
         }
         Ok(out)
+    }
+}
+
+/// The relations of one row its flags read, each read once, as the caller sees them.
+#[derive(Default)]
+struct RowRelations(BTreeMap<String, crate::lifecycle::Seen>);
+
+/// What a flag's checks can be read with.
+enum FlagEnv {
+    /// The write path's environment, every relation the checks read seen in full by the caller.
+    Env(crate::command::Env),
+    /// A relation the checks need holds a record the caller does not see: the flag is on (the write decides),
+    /// the same on every row, so it never tells what the caller cannot see.
+    Unknown,
+    /// More visible related records than the declared maximum: the write is refused, so the flag is off.
+    Off,
+}
+
+/// Fields under the locks that may hold in `env`; `None` inside means every field.
+fn locked_fields(t: &Table, env: &crate::command::Env) -> Vec<Option<Vec<String>>> {
+    t.locks
+        .iter()
+        .filter(|l| env.may_hold(&l.when))
+        .map(|l| (!l.fields.is_empty()).then(|| l.fields.clone()))
+        .collect()
+}
+
+fn covers(locked: &[Option<Vec<String>>], field: &str) -> bool {
+    locked
+        .iter()
+        .any(|l| l.as_ref().is_none_or(|fs| fs.iter().any(|f| f == field)))
+}
+
+/// A guard that names `inputs` depends on what the caller will send: left to the write.
+fn reads_inputs(src: &str) -> bool {
+    !manifest::cel::selected(src, "inputs").is_empty()
+        || src
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|w| w == "inputs")
+}
+
+impl Kernel {
+    /// The write path's environment for `row` with the relations `srcs` read, each as the caller sees it.
+    async fn flag_env<'a>(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        row: &Record,
+        srcs: impl Iterator<Item = &'a str>,
+        rel: &mut RowRelations,
+    ) -> Result<FlagEnv, KernelError> {
+        use crate::lifecycle::Seen;
+        let mut related = std::collections::HashMap::new();
+        let mut unknown = false;
+        for name in crate::command::relations_read(srcs) {
+            if !rel.0.contains_key(&name) {
+                let v = self.related_seen(s, ctx, t, row, &name).await?;
+                rel.0.insert(name.clone(), v);
+            }
+            match &rel.0[&name] {
+                Seen::Value(v) => {
+                    related.insert(name, v.clone());
+                }
+                Seen::Unknown => unknown = true,
+                Seen::TooMany => return Ok(FlagEnv::Off),
+            }
+        }
+        if unknown {
+            return Ok(FlagEnv::Unknown);
+        }
+        Ok(FlagEnv::Env(
+            crate::command::Env::new(t, row, ctx, self.clock.now(ctx.tenant))
+                .with("related", related.into()),
+        ))
+    }
+
+    /// May an update write some field now? Off when every field an update may write is under a lock that may hold
+    /// (an update with an open list: only under a whole-record lock); on, left to the write, when a lock reads a
+    /// record the caller does not see.
+    async fn update_ok(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        row: &Record,
+        rel: &mut RowRelations,
+    ) -> Result<bool, KernelError> {
+        if t.locks.is_empty() {
+            return Ok(true);
+        }
+        let srcs = t.locks.iter().map(|l| l.when.as_str());
+        let env = match self.flag_env(s, ctx, t, row, srcs, rel).await? {
+            FlagEnv::Env(env) => env,
+            FlagEnv::Unknown => return Ok(true),
+            FlagEnv::Off => return Ok(false),
+        };
+        let locked = locked_fields(t, &env);
+        Ok(match &t.update_fields {
+            Some(fs) if !fs.is_empty() => !fs.iter().all(|f| covers(&locked, f)),
+            _ => !locked.iter().any(Option::is_none),
+        })
+    }
+
+    /// May the command run now, as far as the row tells? Its own writes (its `set` fields and, when it moves the
+    /// state, the state field) meet no lock that may hold, and every guard that reads no `inputs` holds; read with
+    /// the relations of the locks and of this command's guards only.
+    #[allow(clippy::too_many_arguments)]
+    async fn command_ok(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        row: &Record,
+        c: &manifest::CommandDecl,
+        state: Option<&str>,
+        rel: &mut RowRelations,
+    ) -> Result<bool, KernelError> {
+        let guards: Vec<&str> = c
+            .guards
+            .iter()
+            .map(|g| g.require.as_str())
+            .filter(|g| !reads_inputs(g))
+            .collect();
+        if t.locks.is_empty() && guards.is_empty() {
+            return Ok(true);
+        }
+        let srcs = t
+            .locks
+            .iter()
+            .map(|l| l.when.as_str())
+            .chain(guards.iter().copied());
+        let env = match self.flag_env(s, ctx, t, row, srcs, rel).await? {
+            FlagEnv::Env(env) => env,
+            FlagEnv::Unknown => return Ok(true),
+            FlagEnv::Off => return Ok(false),
+        };
+        let locked = locked_fields(t, &env);
+        let moves = state.is_none_or(|st| st != c.to);
+        let state_field = t.lifecycle.as_ref().map(|lc| lc.field.as_str());
+        let mut writes = c
+            .set
+            .keys()
+            .map(String::as_str)
+            .chain(state_field.filter(|_| moves))
+            .peekable();
+        let hits_lock = writes.peek().is_some() && writes.any(|f| covers(&locked, f));
+        Ok(!hits_lock && guards.iter().all(|g| env.holds(g)))
     }
 }
 

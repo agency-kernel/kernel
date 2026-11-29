@@ -39,3 +39,41 @@ mutations:
     run: cargo test -p server --all-features --test records reference_labels_and_computed_columns
     fails_with: "counts a learner they cannot see"
     needs: [db]
+
+  # P7 row flags: an update flag and command flags meet the field locks and record-only guards of the write, each
+  # with its own relations; a relation the caller cannot read turns that row's flags off, never the whole read.
+  - id: row-flag-edit-locks
+    rule: GA5
+    file: crates/kernel/src/browse.rs
+    search: "!can_edit || read_only || self.update_ok(s, ctx, t, row, &mut rel).await?;"
+    replace: "true;"
+    run: cargo test -p server --all-features --test reports row_flags_equal_outcomes_across_the_report_lifecycle
+    fails_with: "`edit` flag on report_section is true"
+    needs: [db]
+
+  - id: row-flag-command-checks
+    rule: GA5
+    file: crates/kernel/src/browse.rs
+    search: "                        .command_ok(s, ctx, t, row, c, state.as_deref(), &mut rel)\n                        .await?;"
+    replace: "                        .command_ok(s, ctx, t, row, c, state.as_deref(), &mut rel)\n                        .await\n                        .map(|_| true)?;"
+    run: cargo test -p server --all-features --test reports row_flags_equal_outcomes_across_the_report_lifecycle
+    fails_with: "flag on report_section is true"
+    needs: [db]
+
+  - id: row-flag-whole-record-lock
+    rule: GA5
+    file: crates/kernel/src/browse.rs
+    search: ".any(|l| l.as_ref().is_none_or(|fs| fs.iter().any(|f| f == field)))"
+    replace: ".any(|l| l.as_ref().is_some_and(|fs| fs.iter().any(|f| f == field)))"
+    run: cargo test -p server --all-features --test reports row_flags_equal_outcomes_across_the_report_lifecycle
+    fails_with: "`edit` flag on report_score is true"
+    needs: [db]
+
+  - id: row-flag-per-command-relations
+    rule: GA5
+    file: crates/kernel/src/browse.rs
+    search: "        let guards: Vec<&str> = c\n            .guards\n            .iter()"
+    replace: "        let guards: Vec<&str> = t\n            .commands\n            .values()\n            .flat_map(|c| c.guards.iter())"
+    run: cargo test -p kernel --all-features --lib row_flags::a_guard_over_hidden_records_tells_nothing_about_them
+    fails_with: "a_guard_over_hidden_records_tells_nothing_about_them"
+    needs: [db]

@@ -133,7 +133,14 @@ async fn world() -> Option<W> {
     let clock: Arc<dyn Clock> = test_clock.clone();
     let man = without_conflicts();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel_on(clock.clone(), man)),
+        // Reports, not the edge: rate keys at their widest (the P7 probe previews many writes per actor).
+        kernel: Arc::new(
+            server::edge::widest_rates(man)
+                .into_iter()
+                .fold(db.kernel_on(clock.clone(), man), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -1481,6 +1488,128 @@ async fn coordinators_read_family_memberships_in_scope_and_managers_never() {
     assert!(
         !manager.iter().any(|(_, r)| r == "parent" || r == "learner"),
         "manager reads no family membership: {manager:?}"
+    );
+    w.done().await;
+}
+
+/// P7 (§6.2, GA5): a row's flags equal the outcome of the write they stand for, for every reader at every step of
+/// a section's lifecycle, and for its score row. Each flag of `_can` is checked against the same write as a dry run
+/// (same refusals, nothing written): `edit` against a plain update, each command against a run with valid inputs.
+/// Field locks (a handed-in section's text, a score row frozen with its section) and record-only guards (the
+/// four-eyes rule, a complete section to hand in) count for the flag as they do for the write.
+#[tokio::test]
+async fn row_flags_equal_outcomes_across_the_report_lifecycle() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let (_, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[("tutor", "provider"), ("child", "beneficiary")],
+            "2026-11-04T16:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    let score = w.scores(&sec, "tutor").await[0].clone();
+    let inputs = |command: &str| match command {
+        "send_back" => json!({ "reason": "incomplete" }),
+        "reopen" => json!({ "detail": "Fix the dates" }),
+        _ => json!({}),
+    };
+    // Every reader's flags on both rows, each against its dry-run write; returns how many flags were on.
+    let check = |step: &'static str| {
+        let w = &w;
+        let (sec, score) = (&sec, &score);
+        async move {
+            let mut on = 0;
+            for who in ["tutor", "coord_a", "admin", "manager"] {
+                for (entity, row, edit_body) in [
+                    ("report_section", sec, json!({ "summary": "Checked" })),
+                    ("report_score", score, json!({ "comment": "Checked" })),
+                ] {
+                    let (st, d) = w.get(entity, &row["id"], who).await;
+                    assert_eq!(st, StatusCode::OK, "{step} {who} reads {entity}: {d}");
+                    let id = row["id"].as_str().unwrap();
+                    // The list route gives the row the same flags as its detail (both read-only sessions).
+                    let (st, l) = w
+                        .call("GET", &format!("/v1/records/{entity}?limit=100"), who, None)
+                        .await;
+                    assert_eq!(st, StatusCode::OK, "{step} {who} lists {entity}: {l}");
+                    let listed = l["items"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|r| r["id"] == row["id"])
+                        .unwrap_or_else(|| panic!("{step}: {who} does not list {id}"));
+                    assert_eq!(
+                        listed["_can"], d["_can"],
+                        "{step}: {who}'s list flags on {entity}"
+                    );
+                    for (flag, can) in d["_can"].as_object().unwrap() {
+                        let (st, j) = if flag == "edit" {
+                            let mut b = edit_body.clone();
+                            b["version"] = d["version"].clone();
+                            w.call(
+                                "PATCH",
+                                &format!("/v1/records/{entity}/{id}?dry_run=true"),
+                                who,
+                                Some(b),
+                            )
+                            .await
+                        } else {
+                            w.call(
+                                "POST",
+                                &format!("/v1/records/{entity}/{id}/{flag}?dry_run=true"),
+                                who,
+                                Some(json!({ "inputs": inputs(flag) })),
+                            )
+                            .await
+                        };
+                        assert_eq!(
+                            can.as_bool().unwrap(),
+                            st.is_success(),
+                            "{step}: {who}'s `{flag}` flag on {entity} is {can}, the write answers {st} {j}"
+                        );
+                        on += usize::from(can.as_bool().unwrap());
+                    }
+                }
+            }
+            on
+        }
+    };
+    assert!(check("draft, empty").await > 0);
+    w.complete(&sec, "tutor").await;
+    check("draft, complete").await;
+    let run = |command: &'static str, who: &'static str| {
+        let w = &w;
+        let sec = &sec;
+        async move {
+            let (st, j) = w.command(&sec["id"], command, who, inputs(command)).await;
+            assert_eq!(st, StatusCode::OK, "{command}: {j}");
+        }
+    };
+    run("hand_in", "tutor").await;
+    check("handed in").await;
+    run("send_back", "coord_a").await;
+    check("returned").await;
+    run("hand_in", "tutor").await;
+    run("approve", "coord_a").await;
+    check("validated").await;
+    run("reopen", "coord_a").await;
+    check("reopened").await;
+    // A signed report freezes its sections and score rows whole (`report_section.report_signed`): no flag on.
+    run("hand_in", "tutor").await;
+    run("approve", "coord_a").await;
+    let (st, j) = w
+        .call("POST", &format!("/v1/reports/{rep}/sign"), "tutor", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "sign: {j}");
+    assert_eq!(
+        check("signed").await,
+        0,
+        "every flag off under the whole-record lock"
     );
     w.done().await;
 }

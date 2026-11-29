@@ -22,6 +22,7 @@ mod placement_routing;
 mod pool_leak;
 mod refusals;
 mod residual_render;
+mod row_flags;
 mod skewed_plan;
 mod targets;
 mod variants;

@@ -49,6 +49,8 @@ pub(crate) struct Session {
     pub(crate) engine: Arc<AccessEngine>,
     /// Automation chain depth of the writes in this session: 0 for requests, a job's depth + 1 inside a job run.
     pub(crate) depth: i64,
+    /// A read-write transaction (writes lock what they read; a read-only one, row flags of a list, may not).
+    pub(crate) write: bool,
 }
 
 impl Kernel {
@@ -92,6 +94,7 @@ impl Kernel {
                 principal,
                 engine,
                 depth: 0,
+                write,
             }),
             Err(e) => {
                 let _ = tx.rollback().await;

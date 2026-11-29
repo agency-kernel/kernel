@@ -87,8 +87,18 @@ mutations:
   - id: rv-kernel-read-relation
     rule: rv-2
     file: crates/kernel/src/lifecycle.rs
-    search: "                    _ if rel.kernel_read => Residual::Always,"
-    replace: "                    _ if rel.kernel_read && false => Residual::Always,"
+    search: "                _ if rel.kernel_read => Residual::Always,"
+    replace: "                _ if rel.kernel_read && false => Residual::Always,"
     run: cargo test -p server --all-features --test reports a_co_provider_writes_and_hands_in_their_own_section
     fails_with: '403|access\.forbidden'
+    needs: [db]
+
+  # Row flags read related records only under the caller's view: a record hidden from the caller never changes a flag.
+  - id: row-flag-relations-as-seen
+    rule: GA5
+    file: crates/kernel/src/lifecycle.rs
+    search: "            if view != Residual::Never {"
+    replace: "            let view = Residual::Always;\n            if view != Residual::Never {"
+    run: cargo test -p kernel --all-features --lib row_flags::a_lock_over_hidden_records_tells_nothing_about_them
+    fails_with: "a hidden related record changes the tutor's flags"
     needs: [db]
