@@ -65,6 +65,12 @@ entity Learner {
   status: String,
   tenant: Tenant,
 };
+entity Individual {
+  kind: String,
+  site: OrgUnit,
+  status: String,
+  tenant: Tenant,
+};
 entity Cohort {
   site: OrgUnit,
   tenant: Tenant,
@@ -126,6 +132,6 @@ entity Settings {
 };
 action "view", "edit", "create", "view_internal" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
+  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
   context: { now: Long },
 };

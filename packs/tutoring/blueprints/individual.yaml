@@ -1,0 +1,53 @@
+# A person the agency knows: a tutor, a learner, a guardian or an office staff member, with their names and home
+# site. The directory the staff page and, later, the session pickers read. Not yet linked to the ids the rest of
+# the pack names people by: an individual's id is the kernel's (the edge refuses client ids), so it is NOT the actor
+# id of a membership or invitation, nor a session's `provider_id` or `beneficiary_id`. Pickers must not use it as
+# one until that link lands (fix/people-actor-link: those fields get `ref: individual`, learners gain `person_id`).
+#
+# Served read and write by the generic records edge: lists are filtered by the caller's Cedar residual on `site`, an
+# individual outside the caller's view is "not found" like an unknown id, and the site label is masked for a reader
+# who cannot see the site. `kind` is a display tag that only narrows a list; it is not access and not a role (roles
+# stay in memberships). Archiving and reactivating are a plain `status` change on purpose: no guard, no lifecycle.
+# Named `individual` because the kernel already uses "person" for the generic idea (fitness H1); labels say Person.
+format: blueprint/1
+entity: individual
+table: individuals
+label: entity.individual
+generic_api: true
+display: "{first_name} {last_name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # The person's home site: the org unit whose staff see and look after them.
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: first_name, type: text, label: field.individual.first_name, rules: { min_len: 1, max_len: 100 } }
+  - { name: last_name, type: text, label: field.individual.last_name, rules: { min_len: 1, max_len: 100 } }
+  # Display tag (who this is to the agency), never access or a role.
+  - { name: kind, type: text, label: field.individual.kind, rules: { options: [tutor, learner, guardian, staff] } }
+  # Archived people stay referenced by past sessions; pickers ask for active ones only.
+  - { name: status, type: text, default: active, label: field.common.status, rules: { options: [active, archived] } }
+  - { name: created_at, type: timestamp, default: now, label: field.individual.created_at }
+indexes:
+  - { name: individuals_tenant_name, columns: [tenant_id, last_name, first_name] }
+  - { name: individuals_tenant_site, columns: [tenant_id, site_id] }
+  - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
+create:
+  fields: [site_id, first_name, last_name, kind]
+update:
+  fields: [site_id, first_name, last_name, kind, status]
+read_model:
+  labels:
+    - { name: site_label, of: site_id, label: field.individual.site_label }
+  computed:
+    - { name: display_name, expr: "first_name + ' ' + last_name", label: field.individual.display_name }
+list:
+  search: [first_name, last_name]
+  filter: [kind, site_id, status, created_at]
+  sort: [last_name, first_name, display_name, site_label, kind, created_at]
+  default_sort: last_name
+access:
+  entity_type: Individual
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    kind: { field: kind, kind: string }
+    status: { field: status, kind: string }

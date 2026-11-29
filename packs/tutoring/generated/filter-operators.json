@@ -110,6 +110,33 @@
       "relative"
     ]
   },
+  "individual": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "first_name": [
+      "contains"
+    ],
+    "last_name": [
+      "contains"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
+  },
   "cohort": {
     "site_id": [
       "eq",
