@@ -138,3 +138,13 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
     fails_with: "publishing while acting for someone else refused"
     needs: [db]
+
+  # Follow-ups (lesson reach-3): a table without scope answers with the declared refusal.
+  - id: reach-unscoped-params
+    rule: reach-3
+    file: crates/kernel/src/reach.rs
+    search: "                        params: if scopes.is_empty() {"
+    replace: "                        params: if false {"
+    run: cargo test -p kernel --all-features --lib tests::identity::a_record_naming_the_invitee_in_a_table_without_scope_refuses_cleanly
+    fails_with: "a record in a table without scope refuses with the declared code"
+    needs: [db]

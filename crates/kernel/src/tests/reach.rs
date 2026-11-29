@@ -519,3 +519,60 @@ async fn only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_perso
         );
     }
 }
+
+#[tokio::test]
+async fn narrowing_a_guardian_over_a_child_named_elsewhere_needs_full_reach() {
+    let Some(w) = world().await else { return };
+    // A learner of the site who is the beneficiary of another site's session.
+    let visiting = Uuid::new_v4();
+    seat(&w.admin, &w.t, visiting, w.site, "learner", &[]).await;
+    insert_occ(
+        &w.admin,
+        "public",
+        w.t.id,
+        &Occ {
+            site: w.other_site,
+            provider: Uuid::new_v4(),
+            beneficiary: visiting,
+            substitute: None,
+            status: "planned",
+            starts_at: NOW + 3600,
+        },
+    )
+    .await;
+    // A guardian membership of the site over that learner (made before the rule, forced here).
+    let gid = Uuid::new_v4();
+    w.admin
+        .execute(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, children) VALUES ($1, $2, $3, $4, 'parent', $5)",
+            &[&w.t.id.0, &gid, &Uuid::new_v4(), &w.site, &serde_json::json!([visiting.to_string()])],
+        )
+        .await
+        .unwrap();
+    async fn drop_children(w: &World, c: &RequestCtx, id: Uuid) -> String {
+        let v: i64 = w
+            .admin
+            .query_one("SELECT version FROM memberships WHERE id = $1", &[&id])
+            .await
+            .unwrap()
+            .get(0);
+        let change = Record::from([
+            ("children".into(), Value::Json(serde_json::json!([]))),
+            ("version".into(), Value::Int(v)),
+        ]);
+        code(w.k.update(c, "memberships", RecordId(id), change).await)
+    }
+    // The site's coordinator cannot even narrow it: a narrowing would let them clear the way to invite the
+    // guardian (lesson reach-4).
+    assert_eq!(
+        drop_children(&w, &w.site_coord, gid).await,
+        "membership.beyond_reach",
+        "a site coordinator removing a child named elsewhere refused"
+    );
+    // The network's coordinator, whose reach covers the other site's records, can.
+    assert_eq!(
+        drop_children(&w, &w.net_coord, gid).await,
+        "created",
+        "a coordinator with full reach removes the child"
+    );
+}

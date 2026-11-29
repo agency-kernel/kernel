@@ -1,0 +1,10 @@
+# Mutation checks of the kernel's limits (kernel `limits`; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: limits-membership-cap-below-list-max
+    rule: id-9
+    file: crates/kernel/src/limits.rs
+    search: "pub(crate) fn under_list_max(key: ConfigKey, n: u32, cap: u32) -> Result<u32, String> {\n    if n > 0 && n < cap {"
+    replace: "pub(crate) fn under_list_max(key: ConfigKey, n: u32, cap: u32) -> Result<u32, String> {\n    if n > 0 && n <= cap {"
+    run: cargo test -p kernel --all-features --lib read_cap_tests
+    fails_with: "a read cap equal to the list maximum refused"
