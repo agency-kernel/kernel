@@ -41,3 +41,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 13:57 | `approved/feat/field-masks-2/90ff147d43c7` | 1 | landed | main is now a105462a3816; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46269355304 |
 | 2026-11-29 14:11 | `approved/tools/speedups-1/cb9c905e9fb5` | 1 | landed | main is now 6999abeb3da6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46270646150 |
 | 2026-11-29 14:26 | `approved/tools/speedups-2/4e3c5a55af22` | 1 | landed | main is now 471f06e546af; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46271971313 |
+| 2026-11-29 15:11 | `approved/fix/signin-nits-3/ce3fdd5f2034` | 1 | landed | main is now b3766d1de52f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46276171474 |
