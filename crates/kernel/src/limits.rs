@@ -11,6 +11,8 @@ pub(crate) const LIST_LIMIT_DEFAULT: ConfigKey = ConfigKey("kernel.list_limit_de
 pub(crate) const LIST_LIMIT_MAX: ConfigKey = ConfigKey("kernel.list_limit_max");
 /// Upper bound of memberships (or delegations) per person read per request.
 pub(crate) const MEMBERSHIPS_READ_MAX: ConfigKey = ConfigKey("kernel.memberships_read_max");
+/// Most children (guardian authority) one membership may list (bound into every reach check's queries).
+pub(crate) const MEMBERSHIP_CHILDREN_MAX: ConfigKey = ConfigKey("records.membership_children_max");
 /// Most rows one generic export reads (a longer result is cut and reported as such).
 pub(crate) const EXPORT_ROWS_MAX: ConfigKey = ConfigKey("records.export_max_rows");
 /// Limits of one list filter: group nesting, terms, values of one `in` (docs/filters.md).
@@ -26,6 +28,8 @@ pub(crate) const VIEWS_READ_MAX: ConfigKey = ConfigKey("views.read_max");
 pub(crate) struct Limits {
     pub list: query::ListLimits,
     pub memberships: u32,
+    /// Most children one membership may list.
+    pub membership_children: u32,
     /// Most rows a guard or lock reads through one `many` relation.
     pub related: u32,
     pub export_rows: u32,
@@ -60,6 +64,7 @@ impl Limits {
             list,
             memberships: under_list_max(MEMBERSHIPS_READ_MAX, get(MEMBERSHIPS_READ_MAX), list.max)
                 .unwrap_or_else(|e| panic!("{e}")),
+            membership_children: get(MEMBERSHIP_CHILDREN_MAX),
             export_rows: get(EXPORT_ROWS_MAX),
             filter: filter::FilterLimits {
                 depth: get(FILTER_MAX_DEPTH),

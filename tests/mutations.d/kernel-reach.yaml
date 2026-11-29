@@ -155,15 +155,9 @@ mutations:
     file: crates/kernel/src/reach.rs
     search: "            && !self.covers_tenant(tx, tenant, scope.clone()).await?\n"
     replace: "            && false\n"
-    run: cargo test -p kernel --all-features --lib tests::reach_unlimited::only_a_tenant_wide_granter_hands_out_a_role_that_reaches_every_unit
-    fails_with: "a site coordinator grants a remote coordinator"
-    needs: [db]
-
-  - id: reach-unlimited-role-tenant-wide-http
-    rule: rsp-5
-    file: crates/kernel/src/reach.rs
-    search: "            && !self.covers_tenant(tx, tenant, scope.clone()).await?\n"
-    replace: "            && false\n"
-    run: cargo test -p server --all-features --test role_scope a_site_coordinator_cannot_invite_a_remote_coordinator
-    fails_with: "coord_a invites a remote coordinator"
+    run: cargo test -p kernel --all-features --test reach_remote_coordinator
+    # Every kernel door the public API has (create, self-grant, invitation, a manager-writable set, a second
+    # membership, update, redeem). The HTTP door is probed by crates/server/tests/role_scope.rs
+    # (a_site_coordinator_cannot_invite_a_remote_coordinator), not mutation-checked since the HTTP twin was merged.
+    fails_with: "test result: FAILED\\. 0 passed; 6 failed"
     needs: [db]

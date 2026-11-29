@@ -1,0 +1,93 @@
+# Mutation checks of fix/records-reach-followups (lessons rrf-1 to rrf-5 in docs/lessons.d/records-reach-followups.md;
+# format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # rrf-1: a membership lists at most `records.membership_children_max` children (a size limit, any writer) ...
+  - id: membership-children-cap
+    rule: rrf-1
+    file: crates/kernel/src/reach.rs
+    search: "        if uuids(row.get(\"children\")).len() > max as usize {\n"
+    replace: "        if uuids(row.get(\"children\")).len() > max as usize + 1 {\n"
+    run: cargo test -p kernel --all-features --lib tests::records_reach_followups::a_membership_lists_at_most_the_configured_number_of_children
+    fails_with: "too_many_children"
+    needs: [db]
+
+  # ... checked on the create door ...
+  - id: membership-children-cap-on-create
+    rule: rrf-1
+    file: crates/kernel/src/records.rs
+    search: "        self.check_children_count(t, &fields)?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::records_reach_followups::a_membership_lists_at_most_the_configured_number_of_children
+    fails_with: "too_many_children"
+    needs: [db]
+
+  # ... on the update door ...
+  - id: membership-children-cap-on-update
+    rule: rrf-1
+    file: crates/kernel/src/records.rs
+    search: "        self.check_children_count(t, &after)?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::records_reach_followups::a_membership_lists_at_most_the_configured_number_of_children
+    fails_with: "update: [0-9]+ children"
+    needs: [db]
+
+  # ... and on the command door.
+  - id: membership-children-cap-on-command
+    rule: rrf-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.check_children_count(t, &after)?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::records_reach_followups::a_membership_lists_at_most_the_configured_number_of_children
+    fails_with: "command: [0-9]+ children"
+    needs: [db]
+
+  # rrf-2: a single link the caller does not see reads as unknown (the flag is on), never off.
+  - id: flag-hidden-single-link-unknown
+    rule: rrf-2
+    file: crates/kernel/src/browse.rs
+    search: "                Seen::Unknown => unknown = true,\n"
+    replace: "                Seen::Unknown => return Ok(FlagEnv::Off),\n"
+    run: cargo test -p kernel --all-features --lib tests::flags_followups::a_hidden_single_link_tells_nothing_about_it
+    fails_with: "a hidden single link changes the tutor's flags"
+    needs: [db]
+
+  # rrf-3: a command's flag probes the write the write path makes: a `set` value equal to the current one is no write ...
+  - id: flag-command-set-equal-value-dropped
+    rule: rrf-3
+    file: crates/kernel/src/browse.rs
+    search: "            Ok(values) => crate::command::changed(row, &values)\n"
+    replace: "            Ok(values) => crate::command::changed(&kernel_api::Record::new(), &values)\n"
+    run: cargo test -p kernel --all-features --lib tests::flags_followups::a_set_value_equal_to_the_current_one_is_no_write
+    fails_with: "cancel writes nothing under the lock"
+    needs: [db]
+
+  # ... and a `set` reading `inputs` is one.
+  - id: flag-command-set-from-inputs-written
+    rule: rrf-3
+    file: crates/kernel/src/browse.rs
+    search: "            .chain(by_inputs.iter().map(|(k, _)| k.as_str()))\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::flags_followups::a_set_reading_inputs_is_a_write
+    fails_with: "move writes starts_at from its inputs"
+    needs: [db]
+
+  # rrf-4: `records_by_ids` reads in list pages (one query over more than a page is refused) ...
+  - id: records-by-ids-paged
+    rule: rrf-4
+    file: crates/kernel/src/browse.rs
+    search: "            for ids in ids.chunks(page) {\n"
+    replace: "            for ids in [&ids[..]] {\n"
+    run: cargo test -p kernel --all-features --lib tests::flags_followups::records_by_ids_reads_each_id_once_in_pages
+    fails_with: "records by ids"
+    needs: [db]
+
+  # ... each id once.
+  - id: records-by-ids-each-id-once
+    rule: rrf-4
+    file: crates/kernel/src/browse.rs
+    search: "            let ids: Vec<Uuid> = ids.iter().copied().filter(|u| seen.insert(*u)).collect();\n"
+    replace: "            let ids: Vec<Uuid> = ids.iter().copied().filter(|u| seen.insert(*u) || true).collect();\n"
+    run: cargo test -p kernel --all-features --lib tests::flags_followups::records_by_ids_reads_each_id_once_in_pages
+    fails_with: "the visible session, once"
+    needs: [db]

@@ -418,6 +418,7 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &cur).await?;
         let mut after = cur.clone();
         after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.check_children_count(t, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;

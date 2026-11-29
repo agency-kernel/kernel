@@ -320,7 +320,9 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         self.check_refs(s, ctx, t, &fields).await?;
-        // A membership a user creates is within their reach: role rank and scope (kernel `reach`).
+        // A membership lists at most the configured number of children (any writer), and one a user creates is
+        // within their reach: role rank and scope (kernel `reach`).
+        self.check_children_count(t, &fields)?;
         self.check_membership_write(s, ctx, t, &fields).await?;
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
@@ -498,6 +500,7 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &cur).await?;
         let mut after = cur.clone();
         after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.check_children_count(t, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;

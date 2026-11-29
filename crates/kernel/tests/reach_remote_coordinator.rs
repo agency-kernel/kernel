@@ -4,18 +4,21 @@
 //! hand that role out, to themselves or to anyone, by a membership write or by an invitation, nor combine it with a
 //! second membership. Closed by kernel `reach` (rsp-5, fix/role-scope-followups): a role whose own policies are not
 //! limited to a unit, derived from the live policy set (`access::roles::unit_unlimited_roles`), is handed out only by
-//! one granter membership that manages every unit, or holds such a role itself. Positive cases first, on the same
-//! data (GQ1).
+//! one granter membership that manages every unit, or holds such a role itself. Every door is probed: the create,
+//! the update (the row before and after), the invitation and its redemption. Positive cases first, on the same data
+//! (GQ1).
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
 
 use kernel::testkit::TestDb;
 use kernel::{Kernel, SystemClock};
-use kernel_api::{ActorId, PortError, Record, Records, RequestCtx, TenantId, Uuid, Value};
+use kernel_api::{
+    ActorId, PortError, Record, RecordId, Records, RequestCtx, TenantId, Uuid, Value,
+};
 
 struct World {
-    _db: TestDb,
+    db: TestDb,
     k: Kernel,
     tenant: TenantId,
     site_a: Uuid,
@@ -66,7 +69,7 @@ async fn world() -> Option<World> {
     }
     let k = db.kernel(Arc::new(SystemClock));
     Some(World {
-        _db: db,
+        db,
         k,
         tenant,
         site_a,
@@ -251,5 +254,136 @@ async fn a_second_remote_coordinator_membership_lends_nothing() {
             .await,
         "membership.beyond_reach",
         "a remote coordinator membership grants a coordinator"
+    );
+}
+
+/// The update door: a site coordinator may not turn a tutor of their site into a remote coordinator (the row after),
+/// nor change a remote coordinator's membership (the row before); the network coordinator may do both. The refusals
+/// come first here, against GQ1's usual order, because the positive writes change the rows (the role moves): run
+/// first, they would leave the refusals nothing to refuse on the same data. A refused write leaves the row as it was,
+/// so the positive cases still run on the same rows.
+#[tokio::test]
+async fn a_site_coordinator_cannot_make_or_change_a_remote_coordinator_by_update() {
+    let Some(w) = world().await else { return };
+    let tutor =
+        w.k.create(
+            &w.c(SITE_COORD),
+            "memberships",
+            w.membership(None, w.site_a, "tutor"),
+        )
+        .await
+        .expect("the site coordinator seats a tutor");
+    let remote =
+        w.k.create(
+            &w.c(NET_COORD),
+            "memberships",
+            w.membership(None, w.site_a, "remote_coordinator"),
+        )
+        .await
+        .expect("the network coordinator seats a remote coordinator");
+    let update = |by: u128, rec: &Record, role: &str| {
+        let fields = Record::from([
+            ("role".into(), Value::Text(role.into())),
+            ("version".into(), rec["version"].clone()),
+        ]);
+        let id = match &rec["id"] {
+            Value::Uuid(u) => RecordId(*u),
+            other => panic!("id {other:?}"),
+        };
+        let (k, c) = (&w.k, w.c(by));
+        async move { code(k.update(&c, "memberships", id, fields).await) }
+    };
+    assert_eq!(
+        update(SITE_COORD, &tutor, "remote_coordinator").await,
+        "membership.beyond_reach",
+        "a site coordinator turns a tutor into a remote coordinator"
+    );
+    assert_eq!(
+        update(SITE_COORD, &remote, "tutor").await,
+        "membership.beyond_reach",
+        "a site coordinator changes a remote coordinator's membership"
+    );
+    assert_eq!(
+        update(NET_COORD, &tutor, "remote_coordinator").await,
+        "created",
+        "the network coordinator turns the tutor into a remote coordinator"
+    );
+    assert_eq!(
+        update(NET_COORD, &remote, "tutor").await,
+        "created",
+        "the network coordinator changes the remote coordinator's membership"
+    );
+}
+
+/// The redemption: an invitation of a person seated as remote coordinator, created by the network coordinator,
+/// redeems; one the site coordinator created (reaching the table some other way) is refused at redeem, where the
+/// invitee is judged again against its creator. The refusal comes first, against GQ1's usual order, because a
+/// redemption links the person's account: after the positive case, the same person's second invitation would be
+/// refused as already linked, not as out of scope. A refused redemption links nothing, so the positive case still
+/// runs on the same person.
+#[tokio::test]
+async fn a_remote_coordinator_invitation_redeems_only_from_a_tenant_wide_creator() {
+    let Some(w) = world().await else { return };
+    const ISS: &str = "https://id.example.test";
+    const EMAIL: &str = "remote@example.test";
+    // Created and sent by the network coordinator.
+    let rec =
+        w.k.create(
+            &w.c(NET_COORD),
+            "invitations",
+            Record::from([
+                ("org_unit_id".into(), Value::Uuid(w.site_a)),
+                ("actor_id".into(), Value::Uuid(who(INVITEE).0)),
+                ("email".into(), Value::Text(EMAIL.into())),
+            ]),
+        )
+        .await
+        .expect("the network coordinator invites");
+    let id = match &rec["id"] {
+        Value::Uuid(u) => *u,
+        other => panic!("id {other:?}"),
+    };
+    w.k.command(
+        &w.c(NET_COORD),
+        "invitations",
+        RecordId(id),
+        "invite",
+        Record::from([("valid_hours".into(), Value::Int(24))]),
+        Record::new(),
+    )
+    .await
+    .expect("sent");
+    // The same invitee, an open invitation whose creator (its create trail row) is the site coordinator.
+    let by_site = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO invitations (tenant_id, id, org_unit_id, actor_id, email, status, expires_at) \
+         VALUES ('{t}', '{by_site}', '{site}', '{inv}', '{EMAIL}', 'open', now() + interval '1 day'); \
+         INSERT INTO trail (tenant_id, id, entity, record_id, action, actor_id, subject_id, cause) \
+         VALUES ('{t}', '{trail}', 'invitations', '{by_site}', 'create', '{c}', '{c}', 'user');",
+        t = w.tenant.0,
+        site = w.site_a,
+        inv = who(INVITEE).0,
+        trail = Uuid::new_v4(),
+        c = who(SITE_COORD).0,
+    ))
+    .await;
+    let accept = |inv: Uuid, sub: &'static str| {
+        let (k, t) = (&w.k, w.tenant);
+        async move {
+            k.accept_invitation(t, inv, ISS, sub, Some(EMAIL))
+                .await
+                .map(|_| "redeemed".to_string())
+                .map_err(|e| PortError::from(e).reason().code)
+        }
+    };
+    assert_eq!(
+        accept(by_site, "sub-by-site").await,
+        Err("identity.invitee_out_of_scope".to_string()),
+        "a site coordinator's invitation of a remote coordinator redeems"
+    );
+    assert_eq!(
+        accept(id, "sub-by-net").await,
+        Ok("redeemed".to_string()),
+        "the network coordinator's invitation redeems"
     );
 }

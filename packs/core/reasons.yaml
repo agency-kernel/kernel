@@ -133,6 +133,7 @@ reasons:
   - { code: auth.invalid_token, status: 401 }
   - { code: auth.bad_subject, status: 403 }
   - { code: membership.beyond_reach, status: 403 }
+  - { code: membership.too_many_children, status: 422, params: [max] }
   - { code: auth.tenant_missing, status: 400 }
   - { code: auth.idp_unavailable, status: 503, retryable: true }
   - { code: identity.unknown_account, status: 403 }
