@@ -47,3 +47,5 @@ action.reopen: "Rouvrir"
 action.score: "Évaluer"
 confirm.hand_in: "Remettre cette partie ? Elle ne pourra plus être modifiée sauf si elle est renvoyée."
 confirm.approve: "Valider cette partie ?"
+nav.calendar: Calendrier
+title.calendar: Calendrier

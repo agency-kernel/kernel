@@ -137,3 +137,8 @@ history.cause.user: Un membre de l'équipe
 history.cause.flow: Automatisation
 history.cause.timer: Planification
 history.cause.webhook: Service externe
+calendar.prev: Précédent
+calendar.next: Suivant
+calendar.today: Aujourd'hui
+calendar.more: Tous les éléments de cette période ne sont pas affichés.
+calendar.empty: Aucun élément sur cette période.

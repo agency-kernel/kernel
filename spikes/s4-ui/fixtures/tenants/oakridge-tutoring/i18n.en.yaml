@@ -47,3 +47,5 @@ action.reopen: "Reopen"
 action.score: "Score"
 confirm.hand_in: "Hand in this section? It can no longer be changed unless it is returned."
 confirm.approve: "Validate this section?"
+nav.calendar: Calendar
+title.calendar: Calendar
