@@ -18,7 +18,7 @@
 # A run that stops before its verdict (a bug in this script) exits 70, never 0. Self-test: tools/lanes/selftest.sh.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-export RUSTFLAGS="-D warnings" # ci.yml's env: a warning fails the build here as it does there
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-D warnings" # ci.yml's env: a warning fails the build here as there
 
 ORDER="fmt clippy-default clippy selftests regen contract test-default test mutate leak"
 
