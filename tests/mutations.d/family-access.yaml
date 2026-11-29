@@ -6,7 +6,7 @@ mutations:
   - id: family-coordinator-memberships-scope
     rule: GA3
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Membership)\nwhen { resource.tenant == principal.tenant && resource.org_unit in principal.scope };"
+    search: "resource is Membership)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
     replace: "resource is Membership)\nwhen { resource.tenant == principal.tenant };"
     run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_never
     fails_with: "coord_a reads no other site's membership"

@@ -10,11 +10,7 @@ use crate::db::tx::TenantTx;
 use crate::{PrincipalInfo, StaticDirectory};
 
 fn coord(scope: Vec<Uuid>) -> PrincipalInfo {
-    PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope,
-        children: vec![],
-    }
+    PrincipalInfo::single("coordinator", scope, vec![])
 }
 
 fn new_occ(site: Uuid, provider: Uuid, beneficiary: Uuid) -> Record {

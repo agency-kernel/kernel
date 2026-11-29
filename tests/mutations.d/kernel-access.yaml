@@ -43,3 +43,23 @@ mutations:
     replace: "        if c.sql.trim().is_empty() && false {\n"
     run: cargo test -p kernel --all-features --lib tests::residual_render::an_attribute_without_a_column_refuses_the_residual
     fails_with: "a residual rendered with an attribute the target has no column for"
+
+  # The role-scoped principal (fix/role-scoped-principal, lesson rsp-1): each role entity carries that role's own
+  # scope. Giving every role the union of all its memberships' scopes (the old principal) must be caught by the kernel
+  # residual probe and by the HTTP probe.
+  - id: role-entity-own-scope
+    rule: rsp-1
+    file: crates/kernel/src/access/mod.rs
+    search: "        let scope = p.scope_of(r);\n"
+    replace: "        let all: Vec<Uuid> = p.scopes.values().flatten().copied().collect();\n        let scope = all.as_slice();\n"
+    run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
+    fails_with: "coordinator of one unit \\+ [a-z_]+ of a wider one: [a-z_]+ [a-z]+ reads the"
+
+  - id: role-entity-own-scope-http
+    rule: rsp-1
+    file: crates/kernel/src/access/mod.rs
+    search: "        let scope = p.scope_of(r);\n"
+    replace: "        let all: Vec<Uuid> = p.scopes.values().flatten().copied().collect();\n        let scope = all.as_slice();\n"
+    run: cargo test -p server --all-features --test role_scope
+    fails_with: "coordinator of site A \\+ [a-z_]+ of the network lists|stays out|reads site B's"
+    needs: [db]

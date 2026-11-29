@@ -114,7 +114,7 @@ fn principal(w: &World, c: &Case) -> (TenantId, ActorId, PrincipalInfo) {
     } else {
         Uuid::new_v4()
     };
-    let roles = ROLES
+    let roles: Vec<String> = ROLES
         .iter()
         .enumerate()
         .filter(|(i, _)| c.roles & (1 << i) != 0)
@@ -134,8 +134,17 @@ fn principal(w: &World, c: &Case) -> (TenantId, ActorId, PrincipalInfo) {
         t.id,
         ActorId(actor),
         PrincipalInfo {
+            // Each role its own scope: role i keeps every (i+1)-th unit, so roles held together differ in scope
+            // and a Cedar decision reading another role's scope would disagree with the SQL.
+            scopes: roles
+                .iter()
+                .enumerate()
+                .map(|(i, r): (usize, &String)| {
+                    let own = scope.iter().copied().step_by(i + 1).collect();
+                    (r.clone(), own)
+                })
+                .collect(),
             roles,
-            scope,
             children,
         },
     )

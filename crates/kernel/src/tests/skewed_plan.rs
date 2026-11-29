@@ -172,11 +172,7 @@ async fn generic_plans_use_the_intended_index() {
     let cat = Catalog::builtin();
     let t = cat.table("occurrences").unwrap();
     let tiny_t = kernel_api::TenantId(tiny);
-    let coord = PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope: vec![site],
-        children: vec![],
-    };
+    let coord = PrincipalInfo::single("coordinator", vec![site], vec![]);
     let access = AccessEngine::builtin()
         .unwrap()
         .residual(

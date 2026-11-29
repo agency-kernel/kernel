@@ -10,8 +10,8 @@ use crate::{KernelError, access};
 const SCHEMA_PLUS: &str = r#"
 entity Tenant;
 entity OrgUnit in [OrgUnit];
-entity Role;
-entity User in [Role] { tenant: Tenant, scope: Set<OrgUnit>, children: Set<User>, };
+entity Role { scope: Set<OrgUnit>, };
+entity User in [Role] { tenant: Tenant, children: Set<User>, };
 entity Occurrence in [OrgUnit] {
   tenant: Tenant, site: OrgUnit, provider: User, beneficiary: User, substitute?: User,
   status: String, starts_at: Long, ends_at: Long, title: String, tags: Set<String>,
@@ -20,11 +20,7 @@ action "view", "edit", "create" appliesTo { principal: [User], resource: [Occurr
 "#;
 
 fn coordinator() -> PrincipalInfo {
-    PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope: vec![Uuid::new_v4()],
-        children: vec![],
-    }
+    PrincipalInfo::single("coordinator", vec![Uuid::new_v4()], vec![])
 }
 
 fn residual(policy: &str) -> Result<Residual, KernelError> {
@@ -71,7 +67,7 @@ fn unknown_shapes_are_errors() {
 #[test]
 fn known_shapes_translate() {
     let ok = r#"permit (principal, action == Action::"view", resource is Occurrence)
-        when { resource.tenant == principal.tenant && resource.site in principal.scope && resource.status != "archived" };"#;
+        when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && resource.status != "archived" };"#;
     assert!(matches!(
         residual(ok),
         Ok(Residual::Conditional(Cond::Applies(..)))

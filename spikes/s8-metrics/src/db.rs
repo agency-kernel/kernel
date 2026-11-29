@@ -377,9 +377,14 @@ fn out_of(rows: Vec<PgRow>) -> Out {
 
 /// The caller's residual for `view` on the metric's policy entity.
 pub fn residual_for(engine: &AccessEngine, m: &Metric, tenant: Uuid, who: &Caller) -> Residual {
+    // The caller's units are the scope of each role they hold (one membership per role over those units).
     let p = PrincipalInfo {
         roles: who.roles.clone(),
-        scope: who.units.clone(),
+        scopes: who
+            .roles
+            .iter()
+            .map(|r| (r.clone(), who.units.clone()))
+            .collect(),
         children: vec![],
     };
     engine

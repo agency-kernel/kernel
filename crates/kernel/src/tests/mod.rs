@@ -24,6 +24,7 @@ mod pool_leak;
 mod reach;
 mod refusals;
 mod residual_render;
+mod role_scope;
 mod row_flags;
 mod settings;
 mod skewed_plan;

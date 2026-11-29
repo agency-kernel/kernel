@@ -242,9 +242,16 @@ pub fn access_read(cat: &Catalogue, m: &Metric) -> Result<AccessRead, Refusal> {
     let mut sees_rows = false;
     for scope in &scope_sets {
         for children in &children_sets {
+            // Each role the metric lists holds the probe's scope as its own (a scope belongs to its role).
             let p = PrincipalInfo {
                 roles: m.def.access.roles.clone(),
-                scope: scope.clone(),
+                scopes: m
+                    .def
+                    .access
+                    .roles
+                    .iter()
+                    .map(|r| (r.clone(), scope.clone()))
+                    .collect(),
                 children: children.clone(),
             };
             let r = cat

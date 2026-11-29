@@ -28,3 +28,14 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::automations::users_never_hold_system_roles
     fails_with: "a user got a system role's rights"
     needs: [db]
+
+  # The role-scoped principal (fix/role-scoped-principal, lesson rsp-1): a membership's scope goes to its own role.
+  # Filing every membership's scope under the coordinator role (the cross-role union) must be caught.
+  - id: membership-scope-to-its-role
+    rule: rsp-1
+    file: crates/kernel/src/principal.rs
+    search: "                let scope = p.scopes.entry(role).or_default();\n"
+    replace: "                let scope = p.scopes.entry(\"coordinator\".to_string()).or_default();\n"
+    run: cargo test -p kernel --all-features --lib tests::role_scope::memberships_give_each_role_its_own_scope
+    fails_with: "coordinator of site A \\+ [a-z_]+ of the network lists site A's sessions only"
+    needs: [db]
