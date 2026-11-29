@@ -271,6 +271,51 @@
       "starts_at": "2027-01-14T11:00:00Z",
       "ends_at": "2027-01-14T12:00:00Z"
      }
+    },
+    {
+     "key": "p_dst",
+     "as": "planner",
+     "path": "/v1/periods",
+     "body": {
+      "org_unit_id": "@north",
+      "kind": "school_year",
+      "name": "2026-2027",
+      "starts_on": "2026-09-01",
+      "ends_on": "2027-07-04",
+      "time_zone": "Europe/Paris"
+     }
+    },
+    {
+     "key": "s_dst",
+     "as": "planner",
+     "path": "/v1/series",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "period_id": "@p_dst",
+      "title": "Physics",
+      "starts_at": "2027-03-23T16:00:00Z",
+      "time_zone": "Europe/Paris",
+      "rrule": "FREQ=WEEKLY;COUNT=2",
+      "duration_minutes": 60
+     }
+    },
+    {
+     "key": "s_night",
+     "as": "planner",
+     "path": "/v1/series",
+     "body": {
+      "site_id": "@north",
+      "provider_id": "@tutor",
+      "beneficiary_id": "@l1",
+      "period_id": "@p_dst",
+      "title": "Night",
+      "starts_at": "2027-03-16T23:30:00Z",
+      "time_zone": "Europe/Paris",
+      "rrule": "FREQ=WEEKLY;COUNT=1",
+      "duration_minutes": 60
+     }
     }
    ]
   },

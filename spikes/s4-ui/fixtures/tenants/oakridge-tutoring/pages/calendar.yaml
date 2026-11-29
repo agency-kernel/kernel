@@ -1,0 +1,22 @@
+# Planning: the sessions calendar, month and week. Each session sits on the day of its wall time in its own zone
+# and opens in the sessions page's drawer.
+format: ui/1
+id: page.calendar
+route: /calendar
+title: { t: title.calendar }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: calendar
+      block: calendar@1
+      props:
+        query: q.sessions.calendar
+        views: { compact: [agenda], medium: [month, week, agenda] }
+        event: { title: title, start: starts_at, end: ends_at }
+        zone_field: time_zone
+        item_route: { route: page.sessions, args: { id: row.id } }
+      fallback:
+        block: table@1
+        props: { query: q.sessions.calendar, columns: [{ field: starts_at, format: datetime-short }, title, status] }

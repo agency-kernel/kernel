@@ -6,6 +6,7 @@ import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } 
 import type { Row } from '@s4/runtime';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
+import { RecordsCalendar } from './calendar-block.tsx';
 
 const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space-4)'];
 const gap = (n?: number): CSSProperties => ({ gap: GAPS[(n && n >= 1 && n <= 4 ? n : 4) - 1] });
@@ -497,7 +498,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'form@2': Form,
   'form@1': Form,
   'tile@1': Tile,
-  'calendar@1': Calendar,
+  'calendar@1': (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsCalendar {...props} /> : <Calendar {...props} />),
   'notice@1': Notice,
   'filter-bar@1': recordsOnly(FilterBar),
   'saved-views@1': recordsOnly(SavedViews),
