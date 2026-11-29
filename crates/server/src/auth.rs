@@ -147,8 +147,8 @@ impl SignedIn {
 pub struct RedeemLimits {
     pub per_subject: u32,
     pub per_address: u32,
-    /// Most keys each limiter map keeps (one map for subjects, one for addresses): a memory bound; past it the
-    /// oldest windows go.
+    /// Most keys each limiter map keeps (one map for subjects, one for addresses): a memory bound; at it, expired
+    /// windows go first, then the oldest live one (`Windows::take`).
     pub keys_max: usize,
 }
 
@@ -198,6 +198,12 @@ impl Windows {
         e.1 += 1;
         Ok(())
     }
+}
+
+/// The one log line of a refused sign-in: the stable reason code and nothing else. Never the token, the email, the
+/// subject, a header value or the reason's params (lesson signin-8): a log reader learns why, not who or with what.
+fn refusal_log(e: &PortError) -> String {
+    format!("sign-in refused: {}", e.reason().code)
 }
 
 /// Refusal when the edge sent no client address: without it every client would share one window.
@@ -386,11 +392,26 @@ impl SignIn {
         Ok(info.email.filter(|_| verified))
     }
 
-    /// Redeems an invitation for the signed-in subject; returns the person it now signs in as. Cheap checks first:
+    /// Redeems an invitation for the signed-in subject; returns the person it now signs in as. A refusal is logged by
+    /// its reason code only (`refusal_log`); the answer is the refusal itself, unchanged.
+    pub async fn redeem(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+        invitation: Uuid,
+    ) -> Result<ActorId, PortError> {
+        let r = self.redeem_checked(kernel, h, invitation).await;
+        if let Err(e) = &r {
+            eprintln!("{}", refusal_log(e));
+        }
+        r
+    }
+
+    /// The redeem itself. Cheap checks first:
     /// the client address's and the subject's attempts, the tenant, the token, then that the invitation exists in that
     /// tenant (answered like an unknown tenant otherwise); only then the provider's userinfo. Its state is judged after
     /// the email, so someone who is not the invitee learns only `identity.invitation_email_mismatch`.
-    pub async fn redeem(
+    async fn redeem_checked(
         &self,
         kernel: &Kernel,
         h: &HeaderMap,
@@ -399,8 +420,8 @@ impl SignIn {
         let now = std::time::Instant::now();
         if let Some(name) = &self.address_header {
             let Some(address) = client_address(h, name) else {
-                // The edge always sets it: a request without it did not come the way the deployment says.
-                eprintln!("sign-in refused: the edge sent no client address in {name}");
+                // The edge always sets it: a request without it did not come the way the deployment says (logged by
+                // `redeem` as `edge.client_address_missing`, without the header's value).
                 return Err(address_missing());
             };
             self.addresses
@@ -612,5 +633,149 @@ mod tests {
         assert_eq!(key("2001:db8:1:2:aaaa::1"), key("2001:db8:1:2:bbbb::9"));
         assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
         assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+    }
+
+    /// The client-address header, case by case (lesson signin-8): `None` is refused as `edge.client_address_missing`.
+    #[test]
+    fn client_address_header_table() {
+        let name = HeaderName::from_static("cf-connecting-ip");
+        /// What the case is, the header's lines, the key it gives.
+        type Case<'a> = (&'a str, &'a [&'a [u8]], Option<&'a str>);
+        let cases: &[Case] = &[
+            ("missing", &[], None),
+            ("empty", &[b""], None),
+            ("blank", &[b"   "], None),
+            ("ipv4", &[b"192.0.2.7"], Some("192.0.2.7")),
+            ("ipv4 padded", &[b"  192.0.2.7  "], Some("192.0.2.7")),
+            (
+                "several values: the last",
+                &[b"198.51.100.1, 192.0.2.7"],
+                Some("192.0.2.7"),
+            ),
+            (
+                "several lines: the last",
+                &[b"198.51.100.1", b"192.0.2.7"],
+                Some("192.0.2.7"),
+            ),
+            ("several lines, last empty", &[b"192.0.2.7", b""], None),
+            ("several values, last empty", &[b"192.0.2.7,"], None),
+            (
+                "several values, last garbage",
+                &[b"192.0.2.7, unknown"],
+                None,
+            ),
+            ("ipv6", &[b"2001:db8:1:2::1"], Some("2001:db8:1:2::/64")),
+            ("ipv6 loopback", &[b"::1"], Some("::/64")),
+            (
+                "ipv4-mapped ipv6",
+                &[b"::ffff:192.0.2.7"],
+                Some("192.0.2.7"),
+            ),
+            ("ipv6 in brackets", &[b"[2001:db8::1]"], None),
+            ("ipv6 with zone", &[b"fe80::1%eth0"], None),
+            ("ipv4 with port", &[b"192.0.2.7:443"], None),
+            ("ipv4 out of range", &[b"256.0.0.1"], None),
+            ("ipv4 short", &[b"192.0.2"], None),
+            ("a hostname", &[b"client.example.test"], None),
+            ("garbage", &[b"unknown"], None),
+            ("non-text value", &[b"\xff\xfe"], None),
+            (
+                "non-text earlier value",
+                &[b"\xff\xfe, 192.0.2.7"],
+                Some("192.0.2.7"),
+            ),
+            ("a cidr", &[b"192.0.2.0/24"], None),
+        ];
+        for (what, lines, want) in cases {
+            let mut h = HeaderMap::new();
+            for l in *lines {
+                h.append(&name, axum::http::HeaderValue::from_bytes(l).unwrap());
+            }
+            assert_eq!(client_address(&h, &name).as_deref(), *want, "{what}");
+        }
+    }
+
+    /// `X-Tenant`, case by case: anything but a uuid is `auth.tenant_missing`.
+    #[test]
+    fn tenant_header_table() {
+        let id = Uuid::new_v4();
+        let cases: &[(&str, Option<String>, Option<Uuid>)] = &[
+            ("missing", None, None),
+            ("empty", Some(String::new()), None),
+            ("garbage", Some("tenant-1".into()), None),
+            ("two uuids", Some(format!("{id}, {id}")), None),
+            ("a uuid", Some(id.to_string()), Some(id)),
+            ("padded", Some(format!(" {id} ")), Some(id)),
+            ("upper case", Some(id.to_string().to_uppercase()), Some(id)),
+        ];
+        for (what, value, want) in cases {
+            let mut h = HeaderMap::new();
+            if let Some(v) = value {
+                h.insert("x-tenant", v.parse().unwrap());
+            }
+            match (tenant_of(&h), want) {
+                (Ok(t), Some(w)) => assert_eq!(t.0, *w, "{what}"),
+                (Err(e), None) => assert_eq!(e.reason().code, "auth.tenant_missing", "{what}"),
+                (got, _) => panic!("{what}: {got:?}"),
+            }
+        }
+        let mut h = HeaderMap::new();
+        h.insert(
+            "x-tenant",
+            axum::http::HeaderValue::from_bytes(b"\xff").unwrap(),
+        );
+        assert!(tenant_of(&h).is_err(), "a non-text tenant is no tenant");
+    }
+
+    /// `X-Acting-For`, case by case: a uuid names the subject, anything else is `auth.bad_subject`.
+    #[test]
+    fn acting_for_header_table() {
+        let (t, actor, other) = (
+            TenantId(Uuid::new_v4()),
+            ActorId(Uuid::new_v4()),
+            Uuid::new_v4(),
+        );
+        assert_eq!(
+            acting(t, actor, None).unwrap().subject,
+            actor,
+            "absent: themself"
+        );
+        assert_eq!(
+            acting(t, actor, Some(&other.to_string())).unwrap().subject,
+            ActorId(other)
+        );
+        for bad in ["", " ", "someone", "1234"] {
+            assert_eq!(
+                acting(t, actor, Some(bad))
+                    .map(|c| c.subject)
+                    .map_err(|e| e.reason().code),
+                Err("auth.bad_subject".to_string()),
+                "{bad:?} is not a subject"
+            );
+        }
+    }
+
+    /// A refusal's log line is its reason code and nothing else, whatever the refusal carries (lesson signin-8).
+    #[test]
+    fn a_refusal_logs_its_code_only() {
+        let secret = "eyJhbGciOiJSUzI1NiJ9.secret-token tutor@example.test 192.0.2.7";
+        let cases = [
+            (
+                PortError::Invalid(Reason::new("auth.invalid_token").with("token", secret)),
+                "auth.invalid_token",
+            ),
+            (redeem_limited("address", 42), "edge.rate_limited"),
+            (address_missing(), "edge.client_address_missing"),
+            (
+                PortError::Refused(
+                    Reason::new("identity.invitation_email_mismatch").with("email", secret),
+                ),
+                "identity.invitation_email_mismatch",
+            ),
+            (PortError::Internal(secret.into()), kernel_api::INTERNAL),
+        ];
+        for (e, code) in cases {
+            assert_eq!(refusal_log(&e), format!("sign-in refused: {code}"), "{e:?}");
+        }
     }
 }
