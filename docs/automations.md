@@ -67,8 +67,8 @@ only. Keep an old version listed until its jobs have run, so its message steps s
 
 ## The job table
 
-`jobs` is a kernel tenant table (catalog, generated into `0002_tenant_tables.sql`; closed lists and the lease
-invariant in `0004_automations.sql`):
+`jobs` is a kernel tenant table (catalog, generated into `crates/kernel/generated/tenant_tables.sql` and created by
+the frozen `0002_tenant_tables.sql`; closed lists and the lease invariant in `0004_automations.sql`):
 
 | Column | Meaning |
 |---|---|

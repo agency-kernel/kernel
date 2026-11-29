@@ -9,7 +9,8 @@ lifecycles and the configuration; a module plans series and derives session stat
   lifecycle with transitions and their causes `user`, `timer`, `webhook`, `flow`, commands, derived rules, timers,
   participants, access attributes) with i18n label keys. `manifest` validates them at load time (unknown states or
   causes, unreachable states, unparseable CEL, missing labels, bad config values). The kernel builds its catalog from
-  them and generates `crates/kernel/migrations/0002_tenant_tables.sql` and `packs/tutoring/access/schema.cedarschema`
+  them and generates the tenant schema `crates/kernel/generated/tenant_tables.sql` (not a migration: a change to it
+  needs a new migration, docs/deploy.md "Schema changes") and `packs/tutoring/access/schema.cedarschema`
   (committed; a test fails when they are stale). Nullable columns become optional Cedar attributes.
 - **Config registry and reason codes (ADR 024).** `packs/core/config-registry.yaml` declares each key with owner,
   type, scopes and consumers; values resolve platform default → pack overlay (`packs/tutoring/config.yaml`) → tenant

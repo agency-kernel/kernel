@@ -1,0 +1,138 @@
+# Mutation checks of area `migrations-option-a` (format and rules: tests/mutations.d/README.md). Frozen migrations and
+# the generated tenant schema (docs/deploy.md "Schema changes", docs/lessons.d/migrations-option-a.md).
+format: mutations/1
+mutations:
+  # A frozen migration loses a table's RLS: the migrated catalog no longer equals the generated schema.
+  - id: migrations-catalog-compare
+    rule: mig-a-1
+    file: crates/kernel/migrations/0002_tenant_tables.sql
+    search: "SELECT kernel_protect('jobs');\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::migrations_build_the_generated_schema
+    fails_with: "policy public.jobs: tenant_isolation"
+    needs: [db]
+
+  # The comparison stops refusing what the migrations add (a stray column, a grant on tenants, a new object).
+  - id: migrations-existing-object
+    rule: mig-a-2
+    file: crates/kernel/src/tests/migration_schema.rs
+    search: ".filter(|i| !(known.contains(i.1.as_str()) && plain_check(i)) && !allowed(allow, i))"
+    replace: ".filter(|i| false && !(known.contains(i.1.as_str()) && plain_check(i)) && !allowed(allow, i))"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::the_comparison_reports_each_kind_of_drift
+    fails_with: "a column the blueprints lack must be refused"
+
+  # The early check stops naming a schema change that came without a migration.
+  - id: migrations-missing-migration
+    rule: mig-a-1
+    file: crates/kernel/src/tests/migration_schema.rs
+    search: "    if body != want && was_newest == newest {\n"
+    replace: "    if body != want && was_newest == newest && false {\n"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::a_schema_change_without_a_new_migration_is_named
+    fails_with: "is stale: run tools/regen.sh"
+
+  # The lock stops refusing an edited landed migration.
+  - id: migrations-lock-go2
+    rule: GO2
+    file: crates/kernel/src/tests/migration_lock.rs
+    search: "            Some((_, sql)) if checksum(sql) != sum => problems.push("
+    replace: "            Some((_, sql)) if checksum(sql) != sum && false => problems.push("
+    run: cargo test -p kernel --all-features --lib tests::migration_lock::a_changed_removed_or_duplicate_migration_is_refused
+    fails_with: "an edited landed migration must be refused"
+
+  # The base check stops refusing a landed migration edited together with its lock line.
+  - id: migrations-base-go2
+    rule: GO2
+    file: crates/kernel/src/tests/migration_lock.rs
+    search: ".filter(|l| !l.ends_with(\"/9999_placement_schemas.sql\"))"
+    replace: ".filter(|l| l.is_empty())"
+    run: cargo test -p kernel --all-features --lib tests::migration_lock::an_edited_landed_migration_is_refused_against_the_base
+    fails_with: "a landed migration edited with its lock line must be refused"
+
+  # The migrate role stops refusing a recorded migration whose text changed and runs it again.
+  - id: migrations-go2-runtime
+    rule: GO2
+    file: crates/kernel/src/migrate.rs
+    search: "            Some(_) if !again => {\n"
+    replace: "            Some(_) if !again && false => {\n"
+    run: cargo test -p kernel --all-features --lib tests::migrate::a_changed_or_unknown_migration_stops_the_run
+    fails_with: "an applied migration whose text changed must stop the run"
+    needs: [db]
+
+  # The probe placement is not created: the comparison no longer covers what own-schema placements receive.
+  - id: migrations-probe-placement
+    rule: mig-a-2
+    file: crates/kernel/src/tests/migration_schema.rs
+    search: "     SELECT kernel_create_tenant_schema('t_probe');\";"
+    replace: "     SELECT 1;\";"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::migrations_build_the_generated_schema
+    fails_with: "the catalog was not read \\(0 placement tables"
+    needs: [db]
+
+  # 9999 runs kernel_create_tenant_schema before adding new columns again: a CHECK or index on a new column fails.
+  - id: migrations-placement-column-order
+    rule: mig-a-3
+    file: crates/kernel/migrations/9999_placement_schemas.sql
+    search: "    -- Expand only: a new column"
+    replace: "    PERFORM kernel_create_tenant_schema(s);\n    -- Expand only: a new column"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::the_placement_upgrade_adds_a_new_column_before_its_check_and_index
+    fails_with: "the placement upgrade failed on a new column with a CHECK and an index"
+    needs: [db]
+
+  # The app-role wall check stops comparing the policy's WITH CHECK: a policy that lets any row in passes.
+  - id: migrations-app-role-policy-body
+    rule: mig-a-3
+    file: crates/kernel/src/tests/app_role.rs
+    search: "           AND pg_get_expr(p.polwithcheck, p.polrelid) = '(tenant_id = current_tenant())')\""
+    replace: "           )\""
+    run: cargo test -p kernel --all-features --lib tests::app_role::the_app_role_reaches_rows_only_through_the_exact_tenant_policy
+    fails_with: "planted \"policy public.trail: tenant_isolation\" not reported"
+    needs: [db]
+
+  # The one-time 0002 header exemption stops expiring once main has the lock.
+  - id: migrations-header-exemption-once
+    rule: GO2
+    file: crates/kernel/src/tests/migration_lock.rs
+    search: "            !(base_lock.trim().is_empty()"
+    replace: "            !(true"
+    run: cargo test -p kernel --all-features --lib tests::migration_lock::only_the_frozen_header_of_0002_may_change_and_only_once
+    fails_with: "a header edit of 0002 after the lock landed must be refused"
+
+  # The comparison reads only public and the placement again: a shadow schema named after the owner goes unseen.
+  - id: migrations-every-schema
+    rule: mig-a-4
+    file: crates/kernel/src/tests/migration_schema.rs
+    search: "     WHERE nspname <> 'information_schema' AND nspname NOT LIKE 'pg\\\\_%')\";"
+    replace: "     WHERE nspname IN ('public', 't_probe'))\";"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::each_planted_change_to_the_wall_is_reported
+    fails_with: "a shadow schema named after the owner \\(first on its search path\\): expected"
+    needs: [db]
+
+  # 9999 calls kernel_create_tenant_schema unqualified: the owner's "$user" schema can shadow it.
+  - id: migrations-qualified-upgrade
+    rule: mig-a-4
+    file: crates/kernel/migrations/9999_placement_schemas.sql
+    search: "    PERFORM public.kernel_create_tenant_schema(s);"
+    replace: "    PERFORM kernel_create_tenant_schema(s);"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::a_shadow_function_on_the_search_path_is_never_called
+    fails_with: "the placement upgrade called a shadow function"
+    needs: [db]
+
+  # The tenant context is called unqualified: the app role's "$user" schema can shadow tenant_ctx.
+  - id: migrations-qualified-tenant-ctx
+    rule: mig-a-4
+    file: crates/kernel/src/db/tx.rs
+    search: "\"SELECT public.tenant_ctx($1, $2)\""
+    replace: "\"SELECT tenant_ctx($1, $2)\""
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::a_shadow_function_on_the_search_path_is_never_called
+    fails_with: "the tenant context called a shadow tenant_ctx"
+    needs: [db]
+
+  # The app role's table privileges are no longer compared exactly: TRUNCATE (which ignores RLS) passes.
+  - id: migrations-app-role-exact-privileges
+    rule: mig-a-4
+    file: crates/kernel/src/tests/app_role.rs
+    search: "AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND x.have <> x.want\""
+    replace: "AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND false\""
+    run: cargo test -p kernel --all-features --lib tests::app_role::the_app_role_reaches_rows_only_through_the_exact_tenant_policy
+    fails_with: "planted \"privileges of the app role on public.jobs"
+    needs: [db]

@@ -1086,7 +1086,7 @@ impl Catalog {
         }
     }
 
-    /// The tutoring pack's catalog (must match the generated `migrations/0002_tenant_tables.sql`).
+    /// The tutoring pack's catalog (must match the generated `generated/tenant_tables.sql`, which the migrations build).
     pub fn builtin() -> Self {
         static C: OnceLock<Catalog> = OnceLock::new();
         C.get_or_init(|| Catalog::from_manifest(manifest::tutoring()))

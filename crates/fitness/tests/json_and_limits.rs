@@ -51,7 +51,7 @@ fn json_column_findings(sql: &str) -> Vec<Finding> {
         .filter(|c| !declared.contains(c))
         .map(|c| Finding {
             rule: "H9".into(),
-            file: "crates/kernel/migrations/0002_tenant_tables.sql".into(),
+            file: "crates/kernel/generated/tenant_tables.sql".into(),
             line: 0,
             what: c,
             detail: "jsonb column without a declared schema".into(),
@@ -60,7 +60,7 @@ fn json_column_findings(sql: &str) -> Vec<Finding> {
 }
 
 fn migration() -> String {
-    read(&root().join("crates/kernel/migrations/0002_tenant_tables.sql"))
+    read(&root().join("crates/kernel/generated/tenant_tables.sql"))
 }
 
 #[test]

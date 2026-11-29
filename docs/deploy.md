@@ -24,6 +24,95 @@ There is no retag: the digest is the promotion. The image picks its role at run 
 `--role api` or App Platform's `server --role api`) or else `AP_ROLE`, the variable the binary reads. Anything else
 exits 64 (`crates/fitness/tests/entrypoint.rs`).
 
+## Schema changes
+
+The `migrate` job applies `crates/kernel/migrations/*.sql` in file-name order and records each one with its SHA-256
+in `kernel_migrations`; it refuses a recorded migration whose text changed, a recorded name it does not know, and a
+pending migration below the newest applied one (GO2, `crates/kernel/src/migrate.rs`). So **a migration never
+changes once it lands on main**, `0002_tenant_tables.sql` included: it was generated from the blueprints until
+now and is frozen as it is.
+
+The blueprints still say what the tenant tables are. The generator writes the schema they want to
+`crates/kernel/generated/tenant_tables.sql`, which is **not a migration** (nothing applies it to a deployed
+database). To change the schema:
+
+1. Change the blueprint (or the kernel catalog) and run `tools/regen.sh`. With no new migration it stops with
+   `schema changed: add migrations/NNNN_<name>.sql` (the same message from `cargo test -p kernel generated`), and
+   writes nothing. This early check is advisory: it only looks at whether a migration was added, not at what it
+   does.
+2. Add `crates/kernel/migrations/NNNN_<name>.sql`, numbered after main's newest and below
+   `9999_placement_schemas.sql`, add it to `MIGRATIONS` in `migrate.rs`, and run `tools/regen.sh` again: it
+   rewrites the generated schema and appends the migration's checksum to `crates/kernel/generated/migrations.lock`.
+3. **The hard stop** is `cargo test -p kernel migration_schema` (Postgres). The merge queue and the nightly run
+   it; pull request CI does not (no database there), so run it before handing over (`tools/lanes/check.sh` with
+   `KERNEL_TEST_DB` set). It builds two databases and compares their catalogs (relations with owner and RLS flags,
+   columns, types, defaults, constraints, indexes, policies, table, column, function and schema privileges,
+   default privileges, every function with its body and owner, triggers, views, rules, inheritance, types,
+   publications, event triggers, extensions, role settings), in every schema that is not a system one, not the
+   text:
+   - migrated: the ledger script, 0001, 0002, an own-schema placement `t_probe`, every later migration, 9999;
+   - generated only: 0001, `generated/tenant_tables.sql`, the same placement. Neither the ledger script nor 9999:
+     both run as the owner on every deploy, so whatever they do beyond reaching placements shows as a difference.
+
+   Every line of the generated-only catalog must be in the migrated one unchanged, in `public`, in `t_probe` and in
+   any other schema (a migration that creates a schema named after the owner, which `"$user"` puts first on its
+   search path, or sets a role's `search_path`, shows as a difference; 9999 and the tenant context also call
+   `public.kernel_create_tenant_schema`, `public.tenants` and `public.tenant_ctx` by their schema).
+   The migrated one may add nothing else but plain CHECK constraints (no function call) on a table the generated
+   schema has: the closed lists the generator does not express, as in 0003–0006. Any other line, such as a new
+   table or policy, a view, a function, a weaker `kernel_protect`, a new grant on `tenants` or a replaced
+   `current_tenant()`, fails unless it is listed, with its exact definition and a reason, in the short reviewed
+   list `ALLOWED` in `crates/kernel/src/tests/migration_schema.rs` (today: the ledger's table, and the environment
+   CHECK that 0003 replaced). Tenant tables come only from the generator. `each_planted_change_to_the_wall_is_reported`
+   plants each of these on a copy of the migrated database, and through the ledger and 9999 scripts themselves.
+4. Own-schema placements (ADR 003) must get the change too. 9999 runs on every deploy and, for each placement,
+   first adds the columns a migration added to a public table the placement already has, then calls
+   `kernel_create_tenant_schema` (missing tables, indexes, CHECK constraints, which may use those columns). So a new
+   table means: create it, `SELECT kernel_protect(...)`, and replace `kernel_create_tenant_schema` with the body the
+   generator now writes; a new nullable or defaulted column needs nothing more. Any other change to an existing
+   table (a type, a default, a policy, a grant) the migration applies to every placement itself:
+
+   ```sql
+   DO $$ DECLARE s text; BEGIN
+     FOR s IN SELECT DISTINCT schema_name FROM tenants
+              WHERE schema_name IS NOT NULL AND to_regnamespace(schema_name) IS NOT NULL LOOP
+       EXECUTE format('ALTER TABLE %I.jobs ALTER COLUMN attempts SET DEFAULT 1', s);
+     END LOOP;
+   END $$;
+   ```
+
+   The `t_probe` placement of step 3 fails the test when a migration forgets one.
+
+Follow expand → migrate → contract: during a rolling deploy the old image runs on the new schema, so a migration
+adds (nullable or defaulted columns, new tables, indexes) and a later release removes what nothing reads any more.
+
+**Go-live check: the owner that runs migrations must not be a superuser or `BYPASSRLS` on a deployed
+database.** Migrations and 9999 run as that owner; the app role is checked at start-up (`check_app_role`), the owner
+is not, and an owner with either attribute would make any function it owns, or any slip in a migration, a way past
+RLS.
+
+A landed migration never changes. `generated/migrations.lock` fails `cargo test` as soon as a locked migration's
+text changes or a new one sorts before a locked one, and `tests::migration_lock::landed_migrations_are_unchanged_against_the_base`
+checks against the commit the change lands on (the merge's first parent in CI): no migration file of the base is
+modified, deleted or renamed (9999 is repeatable and exempt), and the base's lock lines stay the first lines. Two
+branches that both took the next number: the one that lands second renumbers its file, removes its own lock line
+(only its own: it is not in main's lock yet) and runs `tools/regen.sh`.
+
+### Landing this change after a branch that still regenerated 0002
+
+A branch merged before this one may have regenerated 0002 under the old rule (the people directory, kernel#36).
+Rebasing onto it:
+
+1. Take main's `0002_tenant_tables.sql` (never merge it by hand).
+2. Delete `crates/kernel/generated/tenant_tables.sql` and `crates/kernel/generated/migrations.lock` (the lock is not
+   on main yet, so it is rewritten whole; removing only the 0002 line would put 0002 after the locked 0003, which
+   the lock refuses), then run `tools/regen.sh`.
+3. Check that 0002's statements equal the generated schema byte for byte (everything after each file's leading
+   comment lines). Never add a placeholder 0007 to get past the check.
+4. Change only 0002's leading comment to say it is frozen. The base check allows this once: only while main has no
+   lock, and only when the statements are unchanged (`header_only_change`).
+5. Run the database tests again (`migration_schema`, `migration_lock`, `app_role`).
+
 ## What the owner creates (names only)
 
 Repository variable: `DEPLOY_ENABLED` (set to `true` only when deploying is wanted).

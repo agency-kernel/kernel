@@ -56,10 +56,16 @@ tier; only the manual work changes.
 - **Shared files: one file per branch.** Lessons (optional) go in `docs/lessons.d/<branch-slug>.md`; never hand-edit a
   generated file, regenerate it: `tools/regen.sh` runs every generator listed in `tools/regen/generated.toml`, and
   `tools/regen.sh --check` (a CI step) fails when a committed generated file differs from what they write.
+- **Schema changes.** Change the blueprint, run `tools/regen.sh`; when it says `schema changed: add
+  migrations/NNNN_<name>.sql`, add that frozen-once-landed migration (reaching own-schema placements), regen again;
+  `cargo test -p kernel migration_schema` is the hard stop: the queue runs it, pull request CI does not, so run it
+  locally (docs/deploy.md "Schema changes").
 - **Merge conflicts.** In a generated file (listed in `tools/regen/generated.toml`: pack names, closed values, the
-  Cedar schema, golden files, `0002_tenant_tables.sql`, lockfiles): take main's side, run `tools/regen.sh`, commit
-  what it writes; never merge one by hand (a regenerated `0002` holds the RLS policies: its diff is still reviewed
-  at tier 1). In `contracts/`: `tools/contract/bump.py --redo`. In a hand-written
+  Cedar schema, golden files, the tenant schema `crates/kernel/generated/tenant_tables.sql`, lockfiles): take main's
+  side, run `tools/regen.sh`, commit what it writes; never merge one by hand (the tenant schema holds the RLS
+  policies: its diff is still reviewed at tier 1). In `contracts/`: `tools/contract/bump.py --redo`. Migrations are
+  all hand-written and frozen once landed, 0002 included: a schema change is a new `NNNN_<name>.sql`, numbered after
+  main's newest (two branches with the same number: the later one renumbers). In a
   migration, `crates/server/routes.yaml`, `crates/fitness/allow.yaml` or a Cedar policy: resolve by hand and get it
   reviewed. No `.gitattributes` merge driver for any of these: they must conflict loudly.
 
