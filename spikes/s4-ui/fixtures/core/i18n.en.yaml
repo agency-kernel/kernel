@@ -40,6 +40,19 @@ command.invoice.send: Send invoice
 command.invoice.void: Void invoice
 command.attendance.mark: Mark attendance
 command.party.update: Edit
+command.learner.create: Add a learner
+command.learner.update: Edit learner
+command.learner.archive: Archive
+command.learner.reactivate: Reactivate
+command.learner.assign_group: Assign to a group
+command.report_section.update: Write
+command.report_section.hand_in: Hand in
+command.report_section.approve: Approve
+command.report_section.send_back: Send back
+command.report_section.reopen: Reopen
+command.report_score.update: Score
+command.occurrence.move: Move session
+command.occurrence.cancel: Cancel session
 field.start: Time
 field.end: Ends
 field.title: Visit

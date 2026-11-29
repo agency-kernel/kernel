@@ -46,3 +46,20 @@ test('every command label shipped belongs to a command the document names, for e
       }
   }
 });
+
+test('every command a page names has a label in core or tenant strings, in every locale, for every role and size', () => {
+  const missing: string[] = [];
+  for (const tenant of ['northwind-care', 'brightpath', 'oakridge-tutoring', 'lumen-learning']) {
+    const { bundle, errors } = bundleFor(tenant);
+    assert.deepEqual(errors, []);
+    for (const locale of bundle.files.tenant.locales)
+      for (const role of bundle.files.tenant.roles)
+        for (const size of ['compact', 'expanded'] as const)
+          for (const route of Object.keys(bundle.pages)) {
+            const doc = compileScreen(bundle, { roles: [role], size, client, locale, route }).doc as any;
+            if (doc.kind !== 'screen') continue;
+            for (const c of commandsOf(doc.root)) if (!(`command.${c}` in bundle.strings[locale])) missing.push(`${tenant} ${locale} command.${c} (${route})`);
+          }
+  }
+  assert.deepEqual([...new Set(missing.map((m) => m.replace(/ \(.*/, '')))], [], `commands named with no label, first at: ${missing[0] ?? ''}`);
+});

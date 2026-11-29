@@ -39,6 +39,19 @@ command.invoice.send: Envoyer la facture
 command.invoice.void: Annuler la facture
 command.attendance.mark: Pointer la présence
 command.party.update: Modifier
+command.learner.create: Ajouter un apprenant
+command.learner.update: Modifier l'apprenant
+command.learner.archive: Archiver
+command.learner.reactivate: Réactiver
+command.learner.assign_group: Affecter à un groupe
+command.report_section.update: Rédiger
+command.report_section.hand_in: Remettre
+command.report_section.approve: Approuver
+command.report_section.send_back: Renvoyer
+command.report_section.reopen: Rouvrir
+command.report_score.update: Évaluer
+command.occurrence.move: Déplacer la séance
+command.occurrence.cancel: Annuler la séance
 field.start: Heure
 field.end: Fin
 field.title: Visite
