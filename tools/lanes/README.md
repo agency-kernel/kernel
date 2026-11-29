@@ -29,9 +29,17 @@ tools/lanes/pr.sh "<title>" "<what it does, checks run, tier>"
 
 ## Checks
 
-`tools/lanes/check.sh` runs what CI runs, with its `RUSTFLAGS="-D warnings"`: fmt, clippy with and without
-`--all-features`, the tools' self-tests, `tools/regen.sh --check`, `bump.py --check`, the tests **twice** and the
-mutation registry and leak checks. It runs on bash 3.2 (macOS) and its self-test is `tools/lanes/selftest.sh`. The tests run with default features and no database (`cargo test --workspace`,
+`tools/lanes/check.sh` runs the Rust checks CI runs, with its `RUSTFLAGS="-D warnings"` (appended to yours): fmt,
+clippy with and without `--all-features`, `tools/regen.sh --check`, `bump.py --check`, the tests **twice** and the
+mutation registry and leak checks. Its `selftests` step runs the contract, regen, CI-gate and lane-check
+self-tests; ci.yml's `check` job also runs the licence gate (`--api-only`), the mutation runner self-test, the merge
+queue self-test, the watchdog unit tests and the pack checks action, which `check.sh` leaves to CI. It runs on bash
+3.2 (macOS) and its self-test is `tools/lanes/selftest.sh`.
+
+The first run after a plain `cargo build` rebuilds the whole workspace: a different `RUSTFLAGS` is a different
+build for cargo. Later runs reuse that build.
+
+The tests run with default features and no database (`cargo test --workspace`,
 what pull request CI runs, and the only build without `testkit`, so production sign-in) and with
 `--all-features` on Postgres (`cargo test --workspace --all-features`, what the queue's merge run adds). Running
 only the second once hid a red main for hours.

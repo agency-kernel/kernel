@@ -17,6 +17,7 @@ expect() { # expect <description> <condition...>
 
 mkdir -p "$tmp/repo/tools/lanes" "$tmp/bin"
 cp "$here/check.sh" "$tmp/repo/tools/lanes/check.sh"
+cp "$here/../mainref.py" "$tmp/repo/tools/mainref.py" # the leak step's main ref; the repo has no remote
 git -C "$tmp/repo" init -q
 cat > "$tmp/bin/cargo" <<'EOF'
 #!/bin/sh
@@ -25,13 +26,18 @@ echo "a line a tail would have cut"
 exit "${FAKE_CARGO_EXIT:-0}"
 EOF
 chmod +x "$tmp/bin/cargo"
-# A copy with a planted bug: an unbound variable before the verdict (what bash 3.2 met at `declare -A`).
+# A copy with a planted bug: an unbound variable before the verdict (what bash 3.2 met at an associative array).
 sed 's/^total=0$/total=$PLANTED_UNBOUND/' "$here/check.sh" > "$tmp/repo/tools/lanes/broken.sh"
 grep -q PLANTED_UNBOUND "$tmp/repo/tools/lanes/broken.sh" || { echo "selftest: the planted bug did not apply"; exit 1; }
 
-# Where no bash 3.2 is installed (Linux CI), the bash 4 features it lacks are refused by name.
-expect "check.sh uses no bash 4 feature (declare -A, mapfile, readarray, case conversion)" \
-  bash -c "! grep -nE 'declare -A|local -A|typeset -A|mapfile|readarray|\\\$\\{[A-Za-z_]+(,,|\\^\\^)' '$here/check.sh'"
+# Where no bash 3.2 is installed (Linux CI), what it lacks is refused by name in every tools/lanes script:
+# associative arrays, mapfile/readarray, case conversion, and an array expanded as "${a[@]}" (an unbound-variable
+# error under set -u when the array is empty, before bash 4.4; write ${a[@]+"${a[@]}"}). Comment lines and lines
+# marked `bash32-scan: ignore` (this scan's own pattern) are skipped.
+B4='declare -A|local -A|typeset -A|mapfile|readarray|[$][{][A-Za-z_]+(,,|\^\^)|"[$][{][A-Za-z_]+\[@\][}]"' # bash32-scan: ignore
+bash4=$(grep -nE "$B4" "$here"/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -v 'bash32-scan: ignore' \
+  | grep -vE '\[@\]\+"[$][{]' || true)
+expect "no bash 4 feature in tools/lanes/*.sh${bash4:+: $bash4}" [ -z "$bash4" ]
 
 shells="bash"
 [ -x /bin/bash ] && [ "$(command -v bash)" != /bin/bash ] && shells="$shells /bin/bash"
@@ -39,7 +45,7 @@ shells="bash"
 
 for sh in $shells; do
   echo "$sh: $("$sh" -c 'echo "$BASH_VERSION"')"
-  run() { # run <exit var> <out file> <script> <args...>
+  run() { # run <out file> <script> <args...>: its exit status is the script's
     local out="$1" script="$2"; shift 2
     PATH="$tmp/bin:$PATH" "$sh" "$tmp/repo/tools/lanes/$script" "$@" > "$out" 2>&1
   }
@@ -67,6 +73,18 @@ for sh in $shells; do
 
   run "$o" check.sh nosuchstep; code=$?
   expect "an unknown step: exit 64 (got $code)" [ "$code" -eq 64 ]
+
+  # A step that cannot run is a FAIL with its own exit code, never a skip or a pass.
+  rm -rf "$tmp/logs"
+  KERNEL_TEST_DB="" run "$o" check.sh --logs "$tmp/logs" test; code=$?
+  expect "test without KERNEL_TEST_DB: run exits 1 (got $code)" [ "$code" -eq 1 ]
+  expect "test without KERNEL_TEST_DB: FAIL, step exit 2" grep -qE '^FAIL  test .*[(]exit 2[)]$' "$o"
+  expect "test without KERNEL_TEST_DB: the log says why" grep -q 'KERNEL_TEST_DB is not set' "$tmp/logs/01-test.log"
+  rm -rf "$tmp/logs"
+  KERNEL_MAIN_REF="" KERNEL_MAIN_REMOTE="" run "$o" check.sh --logs "$tmp/logs" leak; code=$?
+  expect "leak with no main ref: run exits 1 (got $code)" [ "$code" -eq 1 ]
+  expect "leak with no main ref: FAIL, step exit 2" grep -qE '^FAIL  leak .*[(]exit 2[)]$' "$o"
+  expect "leak with no main ref: the log names the fix" grep -q 'KERNEL_MAIN_REF' "$tmp/logs/01-leak.log"
 
   FAKE_CARGO_EXIT=0 run "$o" broken.sh --logs "$tmp/logs" fmt; code=$?
   expect "a bug before the verdict: non-zero (got $code)" [ "$code" -ne 0 ]

@@ -91,7 +91,7 @@ ensure_pg() {
       local fast=(--tmpfs /var/lib/postgresql/data)
       local opts=(-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300)
       if [ -n "${CLOUD_PG_DURABLE:-}" ]; then fast=(); opts=(-c max_connections=300); fi
-      docker run -d --name "$NAME" "${fast[@]}" -e POSTGRES_PASSWORD="$PASSWORD" \
+      docker run -d --name "$NAME" ${fast[@]+"${fast[@]}"} -e POSTGRES_PASSWORD="$PASSWORD" \
         -p "127.0.0.1:$PORT:5432" "$IMAGE" postgres "${opts[@]}" >/dev/null ;;
     *) docker start "$NAME" >/dev/null ;;
   esac

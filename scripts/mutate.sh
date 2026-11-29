@@ -101,7 +101,9 @@ sys.exit(1 if bad else 0)' "$ROOT"
   exit $?
 fi
 
-mapfile -t ENTRIES < <(entries)
+# A read loop, not mapfile: bash 3.2 (macOS) has no mapfile.
+ENTRIES=()
+while IFS= read -r line; do ENTRIES+=("$line"); done < <(entries)
 if [[ ${#ENTRIES[@]} -eq 0 ]]; then
   if [[ -n "$CHANGED_BASE" ]]; then echo "[mutate] no entry's file changed since $CHANGED_BASE: nothing to prove"; exit 0; fi
   echo "[mutate] no entries selected (check --only and --ci)" >&2; exit 1

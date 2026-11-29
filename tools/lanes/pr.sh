@@ -6,7 +6,10 @@ set -eu
 cd "$(dirname "$0")/../.."
 B=$(git rev-parse --abbrev-ref HEAD)
 case "$B" in main|HEAD) echo "pr.sh: work on a branch, not $B" >&2; exit 64 ;; esac
-python3 tools/leak-check/check.py --range "origin/main...HEAD"
+# Kernel main as tools/mainref.py resolves it (origin/main, or KERNEL_MAIN_REF in a clone whose remote is the
+# transport repository); no main ref stops here, before anything is pushed.
+ref=$(python3 tools/mainref.py)
+python3 tools/leak-check/check.py --range "$ref...HEAD"
 T=$(tools/lanes/token.sh)
 git push -q "https://x-access-token:$T@github.com/agency-kernel/kernel.git" "HEAD:refs/heads/$B"
 A="Accept: application/vnd.github+json"
