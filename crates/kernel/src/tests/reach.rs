@@ -329,3 +329,56 @@ async fn a_role_order_listing_a_role_twice_stops_the_kernel() {
             .roles_from_tenant_data();
     assert!(r.is_err(), "a duplicate role in the order refused at load");
 }
+
+fn guardian(unit: Uuid, children: &[Uuid]) -> Record {
+    let mut m = membership(unit, "parent", &[]);
+    m.insert(
+        "children".into(),
+        Value::Json(serde_json::json!(
+            children.iter().map(|u| u.to_string()).collect::<Vec<_>>()
+        )),
+    );
+    m
+}
+
+#[tokio::test]
+async fn guardian_authority_only_over_children_the_writer_manages() {
+    let Some(w) = world().await else { return };
+    // A learner of the site, a learner of another site, and a child the agency does not know.
+    let (here, there, unknown) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    seat(&w.admin, &w.t, here, w.site, "learner", &[]).await;
+    seat(&w.admin, &w.t, there, w.other_site, "learner", &[]).await;
+    let ok = create(&w, &w.site_coord, guardian(w.site, &[here])).await;
+    assert_eq!(code(ok.clone()), "created");
+    assert_eq!(
+        code(create(&w, &w.site_coord, guardian(w.site, &[here, there])).await),
+        "membership.beyond_reach",
+        "a guardian over a child outside the writer's scope refused"
+    );
+    assert_eq!(
+        code(create(&w, &w.site_coord, guardian(w.site, &[unknown])).await),
+        "membership.beyond_reach",
+        "a child unknown to the agency refused"
+    );
+    // Adding an outside child to an existing guardian membership.
+    let rec = ok.unwrap();
+    let id = match rec.get("id") {
+        Some(Value::Uuid(u)) => *u,
+        o => panic!("id {o:?}"),
+    };
+    let add = Record::from([
+        (
+            "children".into(),
+            Value::Json(serde_json::json!([here.to_string(), there.to_string()])),
+        ),
+        ("version".into(), rec.get("version").cloned().unwrap()),
+    ]);
+    assert_eq!(
+        code(
+            w.k.update(&w.site_coord, "memberships", RecordId(id), add)
+                .await
+        ),
+        "membership.beyond_reach",
+        "adding a child outside the writer's scope refused"
+    );
+}

@@ -47,6 +47,7 @@ scope:
 allow:
   # H1: core contracts the kernel itself reads (ADR 004: principals from memberships, acting-for from delegations).
   - { rule: H1, file: crates/kernel/src/principal.rs, what: memberships, max: 3, reason: "core contract: the kernel reads memberships to know a principal (ADR 004); the constant and two load errors naming it" }
+  - { rule: H1, file: crates/kernel/src/reach.rs, what: memberships, reason: "core contract: a guardian's children are known by their memberships (ADR 004), in the CHILDREN_OUTSIDE query; the table check uses the kernel constant" }
   - { rule: H1, file: crates/kernel/src/principal.rs, what: delegations, max: 2, reason: "core contract: acting for someone needs a live delegation row (ADR 004, S11); the constant and its load error" }
   - { rule: H1, file: crates/kernel/src/automations/mod.rs, what: done, reason: "the kernel's job state `done` (closed list in migrations/0004_automations.sql, defined once in Settled::as_str), the same word as an occurrence state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }

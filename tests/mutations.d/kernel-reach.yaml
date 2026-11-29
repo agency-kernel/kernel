@@ -23,8 +23,8 @@ mutations:
   - id: reach-scope
     rule: reach-1
     file: crates/kernel/src/reach.rs
-    search: "            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0 {"
-    replace: "            if true {"
+    search: "            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {\n                continue;\n            }"
+    replace: "            if false {\n                continue;\n            }"
     run: cargo test -p kernel --all-features --lib tests::reach::a_coordinator_grants_roles_up_to_their_own_inside_their_scope
     fails_with: "scope reaches beyond the coordinator's refused"
     needs: [db]
@@ -90,4 +90,23 @@ mutations:
     replace: "\n"
     run: cargo test -p kernel --all-features --lib tests::reach::a_command_on_a_membership_stays_within_reach
     fails_with: "a command on a membership above the writer's rank refused"
+    needs: [db]
+
+  # Guardian authority (lesson reach-2): `children` only over people the same membership manages.
+  - id: reach-children
+    rule: reach-2
+    file: crates/kernel/src/reach.rs
+    search: "                if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {\n                    continue;\n                }"
+    replace: "                if false {\n                    continue;\n                }"
+    run: cargo test -p kernel --all-features --lib tests::reach::guardian_authority_only_over_children_the_writer_manages
+    fails_with: "a guardian over a child outside the writer's scope refused"
+    needs: [db]
+
+  - id: reach-unknown-child
+    rule: reach-2
+    file: crates/kernel/src/reach.rs
+    search: "NOT EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = ch.id)"
+    replace: "false"
+    run: cargo test -p kernel --all-features --lib tests::reach::guardian_authority_only_over_children_the_writer_manages
+    fails_with: "a child unknown to the agency refused"
     needs: [db]
