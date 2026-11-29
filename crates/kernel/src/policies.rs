@@ -96,11 +96,11 @@ impl Kernel {
             roles.sort_unstable();
             roles.dedup();
             for role in roles {
-                probes.push(PrincipalInfo {
-                    roles: vec![role.to_string()],
-                    scope: vec![Uuid::new_v4()],
-                    children: vec![Uuid::new_v4()],
-                });
+                probes.push(PrincipalInfo::single(
+                    role,
+                    vec![Uuid::new_v4()],
+                    vec![Uuid::new_v4()],
+                ));
             }
             eng.check_publishable(
                 &self.catalog,

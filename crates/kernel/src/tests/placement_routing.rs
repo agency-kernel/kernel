@@ -59,11 +59,7 @@ async fn routes_by_placement() {
         dir.insert(
             t.id,
             ActorId(a),
-            PrincipalInfo {
-                roles: vec!["coordinator".into()],
-                scope: vec![t.org.net],
-                children: vec![],
-            },
+            PrincipalInfo::single("coordinator", vec![t.org.net], vec![]),
         );
         actors.push(ctx(t.id, a));
     }
@@ -165,11 +161,7 @@ async fn one_tenant(
     dir.insert(
         t.id,
         ActorId(a),
-        PrincipalInfo {
-            roles: vec!["coordinator".into()],
-            scope: vec![t.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single("coordinator", vec![t.org.net], vec![]),
     );
     let c = ctx(t.id, a);
     (db.kernel(dir, NOW, 2, &[]), t, c, admin)

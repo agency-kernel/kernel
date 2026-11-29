@@ -253,11 +253,7 @@ fn text_shows_what_the_residual_asks() {
     // The pack's coordinator: their scope, as text.
     let eng = AccessEngine::builtin().unwrap();
     let unit = Uuid::new_v4();
-    let p = PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope: vec![unit],
-        children: vec![],
-    };
+    let p = PrincipalInfo::single("coordinator", vec![unit], vec![]);
     let r = eng
         .residual(
             &map(),

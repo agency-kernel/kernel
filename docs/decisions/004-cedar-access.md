@@ -20,6 +20,15 @@ Code defines the action vocabulary. Agencies define roles from structured inputs
 - Same-tenant scope tests are generated from the schema (ADR 023): about a third of the audited product's known
   bugs were same-tenant scope bugs (a parent listing other families' sessions).
 
+**Added 29 Nov 2026 (role-scoped principal):** a scope belongs to its role. The principal carries, per role it holds,
+the union of the scopes of its memberships *with that role* only, as the role entity's `scope` attribute (built per
+request for the caller, so `Role::"coordinator".scope` is the caller's scope as a coordinator); there is no
+all-roles union on the user. A policy that pairs a role with a scope reads that role's own scope
+(`principal in Role::"coordinator"` with `resource.site in Role::"coordinator".scope`), so a coordinator of one site
+who also holds a wider membership of another role is a coordinator of that site only. A policy reading a role the
+caller does not hold errors, and an error denies; publishing probes every role a set names alone, so such a set is
+refused at publish.
+
 ## Alternatives considered
 
 - OpenFGA or SpiceDB for everything: excellent for relationships, weaker for attribute conditions and field rules.

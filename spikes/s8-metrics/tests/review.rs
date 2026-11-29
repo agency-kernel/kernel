@@ -420,7 +420,11 @@ async fn residual_translator_matches_the_kernel_list_path() {
                     ActorId(who.actor),
                     kernel::PrincipalInfo {
                         roles: who.roles.clone(),
-                        scope: units.clone(),
+                        scopes: who
+                            .roles
+                            .iter()
+                            .map(|r| (r.clone(), units.clone()))
+                            .collect(),
                         children: vec![],
                     },
                 );
@@ -604,8 +608,8 @@ fn read_inputs_change_the_fingerprint() {
                 ("participations", "role"),
                 "",
                 (
-                    "resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.site in principal.scope };",
-                    "resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.site in principal.scope && resource.topic != \"observer\" };",
+                    "resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };",
+                    "resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && resource.topic != \"observer\" };",
                 ),
             ),
         ),
@@ -645,11 +649,7 @@ fn read_inputs_change_the_fingerprint() {
 fn read_set_covers_every_column_the_sql_names() {
     let c = load(manifest::tutoring(), &metric_files(), "", true).unwrap();
     let engine = kernel::access::AccessEngine::from_manifest(manifest::tutoring()).unwrap();
-    let p = kernel::access::PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope: vec![Uuid::new_v4()],
-        children: vec![],
-    };
+    let p = kernel::access::PrincipalInfo::single("coordinator", vec![Uuid::new_v4()], vec![]);
     let mut checked = 0;
     for m in &c.metrics {
         let reads = s8_metrics::fingerprint::reads(&c, m).unwrap();
@@ -888,8 +888,8 @@ fn canonical_residuals_ignore_order_only() {
 fn flipped_access_conditions_change_the_fingerprint() {
     let base = load(manifest::tutoring(), &metric_files(), "", true).unwrap();
     let m = with_policies(
-        "resource.site in principal.scope };",
-        "!(resource.site in principal.scope) };",
+        "resource.site in Role::\"coordinator\".scope };",
+        "!(resource.site in Role::\"coordinator\".scope) };",
     );
     let flipped = load(&m, &metric_files(), "", true).unwrap();
     for (a, b) in base.metrics.iter().zip(&flipped.metrics) {

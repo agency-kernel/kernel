@@ -26,11 +26,7 @@ async fn module_through_kernel() {
     dir.insert(
         a.id,
         ActorId(coord),
-        PrincipalInfo {
-            roles: vec!["coordinator".into()],
-            scope: vec![a.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single("coordinator", vec![a.org.net], vec![]),
     );
     dir.insert(
         a.id,
@@ -52,11 +48,7 @@ async fn module_through_kernel() {
     dir.insert(
         b.id,
         ActorId(other),
-        PrincipalInfo {
-            roles: vec!["coordinator".into()],
-            scope: vec![b.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single("coordinator", vec![b.org.net], vec![]),
     );
     // The kernel's clock is far from wall time here; the substitute window is not exercised in this test.
     let kernel = Arc::new(db.kernel(dir, Utc::now().timestamp(), 4, &[]));

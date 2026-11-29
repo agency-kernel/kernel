@@ -105,18 +105,22 @@ impl Kernel {
         if rows.is_empty() {
             return Err(KernelError::Forbidden);
         }
+        // A scope belongs to its membership's role: a user who is coordinator at one site and holds a wider
+        // membership of another role is a coordinator at that site only (no union across roles).
         let mut p = PrincipalInfo::default();
         for row in &rows {
             let r = db::decode(t, row)?;
             if let Some(role) = text_of(&r, "role")
                 && !role.starts_with(SYSTEM_ROLE_PREFIX)
-                && !p.roles.contains(&role)
             {
-                p.roles.push(role);
-            }
-            for s in uuids(r.get("scope")) {
-                if !p.scope.contains(&s) {
-                    p.scope.push(s);
+                if !p.roles.contains(&role) {
+                    p.roles.push(role.clone());
+                }
+                let scope = p.scopes.entry(role).or_default();
+                for s in uuids(r.get("scope")) {
+                    if !scope.contains(&s) {
+                        scope.push(s);
+                    }
                 }
             }
             for c in uuids(r.get("children")) {

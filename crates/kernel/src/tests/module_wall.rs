@@ -141,11 +141,7 @@ async fn every_entry_point_refuses_an_off_module_and_serves_an_on_one() {
     dir.insert(
         t.id,
         ActorId(coord),
-        PrincipalInfo {
-            roles: vec!["coordinator".into()],
-            scope: vec![t.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single("coordinator", vec![t.org.net], vec![]),
     );
     let c = ctx(t.id, coord);
     let site = t.org.sites[0][0];

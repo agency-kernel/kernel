@@ -2,42 +2,47 @@
 // its own set as tenant data (`access_policies`); this one applies until it does. Roles are tenant data too
 // (`memberships`). Policy ids are stable: tenant sets overlay them.
 
+// A scope belongs to a role: `Role::"coordinator".scope` is the org units the caller manages through their
+// coordinator memberships only (the kernel builds the role entity per request). A policy that pairs a role with a
+// scope reads that role's scope, never another role's, so a narrow coordinator with a wider membership of another
+// role is a coordinator in the narrow scope only.
+
 // Coordinators see, edit and create everything in the sites under the org units they manage.
 @id("coordinator-scope")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Occurrence)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-series")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Series)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-periods")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Period)
-when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+when { resource.tenant == principal.tenant && resource.org_unit in Role::"coordinator".scope };
 
 @id("coordinator-participations")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Participation)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-reports")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Report)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 // The kernel also holds every membership a user writes to the writer's reach: a role at or below their own
 // (`access.role_order`) and a scope inside theirs (kernel `reach`). Cedar sees one role at a time and cannot rank them.
 @id("coordinator-memberships")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Membership)
-when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+when { resource.tenant == principal.tenant && resource.org_unit in Role::"coordinator".scope };
 
 @id("coordinator-delegations")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Delegation)
-when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+when { resource.tenant == principal.tenant && resource.org_unit in Role::"coordinator".scope };
 
 // Invitations to sign in (ADR 006): coordinators invite and withdraw in their scope; the kernel redeems one at sign-in
 // as the identity callback (`system_webhook`), and only through the module-only `redeem` command.
 @id("coordinator-invitations")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Invitation)
-when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+when { resource.tenant == principal.tenant && resource.org_unit in Role::"coordinator".scope };
 
 @id("signin-accepts-invitations")
 permit (principal in Role::"system_webhook", action in [Action::"view", Action::"edit"], resource is Invitation)
@@ -145,7 +150,7 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-learners")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Learner)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("manager-cohorts")
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Cohort)
@@ -153,7 +158,7 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-cohorts")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Cohort)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 // Org reach (`ref: org_unit` is checked against it): managers see every unit of the agency, coordinators the
 // units under the ones they manage. Outside it, a unit does not exist for the caller (404), like any record.
@@ -163,7 +168,7 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-org-units")
 permit (principal in Role::"coordinator", action == Action::"view", resource is OrgUnitRecord)
-when { resource.tenant == principal.tenant && resource.unit in principal.scope };
+when { resource.tenant == principal.tenant && resource.unit in Role::"coordinator".scope };
 
 // Planning (docs/planning-module.md step 1): pairs, rooms, availability and service types, for seven role
 // families: manager, coordinator (site), remote coordinator, referent, tutor, parent, learner. Deny by default:
@@ -193,15 +198,15 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-classrooms")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Classroom)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-engagements")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-availability")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Availability)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 // Staff who plan pairs see who holds a staff role (eligibility rules of pairs read them); never a family's
 // membership (its children list).
@@ -284,11 +289,11 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-proposals")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Proposal)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-capacity")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Capacity)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("remote-coordinator-proposals")
 permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Proposal)
@@ -310,11 +315,11 @@ when { resource.tenant == principal.tenant && resource.party == principal };
 // fields (author, returned reason and time) can be masked per reader. Sections and score rows are opened by the module as the flow principal, from the report's participations.
 @id("coordinator-report-sections")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-report-scores")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportScore)
-when { resource.tenant == principal.tenant && resource.site in principal.scope };
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("manager-report-sections")
 permit (principal in Role::"manager", action == Action::"view", resource is ReportSection)

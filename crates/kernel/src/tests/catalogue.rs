@@ -74,11 +74,7 @@ async fn h9_kernel_refuses_json_that_does_not_fit_its_schema() {
     dir.insert(
         a.id,
         kernel_api::ActorId(coord),
-        PrincipalInfo {
-            roles: vec![role],
-            scope: vec![a.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single(role, vec![a.org.net], vec![]),
     );
     let k = db.kernel(dir, NOW, 4, &[]);
     let x = ctx(a.id, coord);

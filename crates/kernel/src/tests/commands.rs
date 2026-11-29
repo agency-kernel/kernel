@@ -69,11 +69,7 @@ pub(super) async fn world() -> Option<World> {
     dir.insert(
         t.id,
         ActorId(c),
-        PrincipalInfo {
-            roles: vec!["coordinator".into()],
-            scope: vec![t.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single("coordinator", vec![t.org.net], vec![]),
     );
     dir.insert(
         t.id,

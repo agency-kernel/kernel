@@ -316,11 +316,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
     let eng = AccessEngine::builtin().unwrap();
     let cat = Catalog::builtin();
     let cohorts = cat.table("cohorts").unwrap();
-    let p = PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope: vec![Uuid::new_v4()],
-        children: vec![],
-    };
+    let p = PrincipalInfo::single("coordinator", vec![Uuid::new_v4()], vec![]);
     let view = eng
         .residual(
             cohorts.access.as_ref().unwrap(),
@@ -417,7 +413,10 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
     for (roles, scope) in principals {
         let p = PrincipalInfo {
             roles: roles.iter().map(|r| r.to_string()).collect(),
-            scope,
+            scopes: roles
+                .iter()
+                .map(|r| (r.to_string(), scope.clone()))
+                .collect(),
             children: vec![],
         };
         let r = |t: &Table| {

@@ -55,11 +55,7 @@ async fn session_leftover_returns_zero_rows() {
     dir.insert(
         b.id,
         ActorId(cb),
-        PrincipalInfo {
-            roles: vec!["coordinator".into()],
-            scope: vec![b.org.net],
-            children: vec![],
-        },
+        PrincipalInfo::single("coordinator", vec![b.org.net], vec![]),
     );
     let k = db.kernel(dir, NOW, 1, &[]);
     let pool = k.router.pool(crate::placement::SHARED);
@@ -279,11 +275,7 @@ async fn two_tenants(db: &TestDb) -> (TenantFx, TenantFx, Arc<StaticDirectory>, 
         dir.insert(
             t.id,
             ActorId(actor),
-            PrincipalInfo {
-                roles: vec!["coordinator".into()],
-                scope: vec![t.org.net],
-                children: vec![],
-            },
+            PrincipalInfo::single("coordinator", vec![t.org.net], vec![]),
         );
         actors.push(actor);
     }

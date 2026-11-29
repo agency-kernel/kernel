@@ -199,11 +199,7 @@ fn app_sql_passes_the_kernel_lint() {
     let e = engine();
     let mut tables = c.kernel.tenant_table_names();
     tables.insert("parties".into());
-    let p = PrincipalInfo {
-        roles: vec!["coordinator".into()],
-        scope: vec![Uuid::new_v4()],
-        children: vec![],
-    };
+    let p = PrincipalInfo::single("coordinator", vec![Uuid::new_v4()], vec![]);
     for m in &c.metrics {
         let r = e
             .residual(

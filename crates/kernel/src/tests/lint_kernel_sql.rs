@@ -12,9 +12,13 @@ use crate::query;
 
 fn principals() -> Vec<PrincipalInfo> {
     let u = || Uuid::new_v4();
+    // Every role held gets the scope (each role's own entry), so scoped and unscoped roles mix.
     let p = |roles: &[&str], scope: Vec<Uuid>, children: Vec<Uuid>| PrincipalInfo {
         roles: roles.iter().map(|s| s.to_string()).collect(),
-        scope,
+        scopes: roles
+            .iter()
+            .map(|r| (r.to_string(), scope.clone()))
+            .collect(),
         children,
     };
     vec![
@@ -24,6 +28,16 @@ fn principals() -> Vec<PrincipalInfo> {
         p(&["parent"], vec![], vec![u(), u()]),
         p(&["tutor", "parent"], vec![], vec![u()]),
         p(&["coordinator", "tutor"], vec![u()], vec![]),
+        // A narrow coordinator with a wider membership of another role (the role-scoped principal).
+        PrincipalInfo {
+            roles: vec!["coordinator".into(), "manager".into()],
+            scopes: [
+                ("coordinator".to_string(), vec![u()]),
+                ("manager".to_string(), vec![u(), u()]),
+            ]
+            .into(),
+            children: vec![],
+        },
         p(&[], vec![], vec![]),
     ]
 }

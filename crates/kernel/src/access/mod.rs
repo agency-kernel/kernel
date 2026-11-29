@@ -9,7 +9,7 @@ mod render;
 mod text;
 mod translate;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use cedar_policy::{
@@ -39,11 +39,33 @@ pub const ACTIONS: [&str; 3] = ["view", "edit", "create"];
 pub const SETTINGS: &str = "Settings";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
+///
+/// A scope belongs to a role: `scopes[role]` is the union of the scopes of the caller's memberships *with that role*
+/// only, never of another role's. Policies read it as `Role::"<role>".scope` (the role entity is built per request
+/// for this caller), so a coordinator at one site who also holds a wider membership of another role is a
+/// coordinator at that site only. There is no all-roles union.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrincipalInfo {
     pub roles: Vec<String>,
-    pub scope: Vec<Uuid>,
+    pub scopes: BTreeMap<String, Vec<Uuid>>,
     pub children: Vec<Uuid>,
+}
+
+impl PrincipalInfo {
+    /// One role with its scope (a single membership, a probe, a host directory entry).
+    pub fn single(role: impl Into<String>, scope: Vec<Uuid>, children: Vec<Uuid>) -> Self {
+        let role = role.into();
+        Self {
+            roles: vec![role.clone()],
+            scopes: BTreeMap::from([(role, scope)]),
+            children,
+        }
+    }
+
+    /// The org units `role` manages for this caller (empty when the role is not held or has no scope).
+    pub fn scope_of(&self, role: &str) -> &[Uuid] {
+        self.scopes.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
 }
 
 #[derive(Clone)]
@@ -62,15 +84,24 @@ fn ent(ty: &str, id: &str) -> Value {
     json!({"__entity": {"type": ty, "id": id}})
 }
 
-/// Entities TPE needs about the principal: the user with its roles, scope and children, and what they reference.
+/// Entities TPE needs about the principal: the user with its roles and children, each role it holds with that
+/// role's own scope (built for this request, so `Role::"x".scope` is this caller's scope as an `x`), and what they
+/// reference.
 pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &PrincipalInfo) -> Value {
     let mut v = vec![
         json!({"uid": {"type": "Tenant", "id": tenant.to_string()}, "attrs": {}, "parents": []}),
     ];
+    let mut units = BTreeSet::new();
     for r in &p.roles {
-        v.push(json!({"uid": {"type": "Role", "id": r}, "attrs": {}, "parents": []}));
+        let scope = p.scope_of(r);
+        units.extend(scope.iter().copied());
+        v.push(json!({
+            "uid": {"type": "Role", "id": r},
+            "attrs": {"scope": scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>()},
+            "parents": [],
+        }));
     }
-    for s in &p.scope {
+    for s in units {
         v.push(
             json!({"uid": {"type": "OrgUnit", "id": s.to_string()}, "attrs": {}, "parents": []}),
         );
@@ -79,7 +110,6 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
         "uid": {"type": "User", "id": actor.0.to_string()},
         "attrs": {
             "tenant": ent("Tenant", &tenant.to_string()),
-            "scope": p.scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>(),
             "children": p.children.iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
         },
         "parents": p.roles.iter().map(|r| json!({"type": "Role", "id": r})).collect::<Vec<_>>(),
