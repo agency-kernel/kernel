@@ -25,3 +25,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 03:40 | `approved/fix/reach-guardians/5e8c50e33444` | 1 | landed | main is now 39fa5746adba; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46220840074 |
 | 2026-11-29 04:37 | `approved/feat/onboarding-identity/e801b3db9ac9` | 1 | landed | main is now 0d12a68688af; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46225019409 |
 | 2026-11-29 04:44 | `approved/fix/command-strings/24d38c8b0649` | 1 | landed | main is now 45c55507517e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46225597438 |
+| 2026-11-29 05:16 | `approved/feat/onboarding-signin/974ca68f310b` | 1 | landed | main is now 87f34efa8b0f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46227833728 |
