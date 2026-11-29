@@ -216,3 +216,90 @@ automations:
           channel: in_app
           template: message.report.daily_digest
           purpose: session_updates
+  # Planning step 8: a joint session is the parent of one child per provider; its people hear about their own
+  # child, never twice through the session itself. Each version below skips `kind == 'joint'` (lesson opc-5).
+  # `session_moved` keeps version 1: a joint session's move runs `move` on each planned child (cascade), so each
+  # child's people get their own move message and the session's people get the session's.
+  - id: session_reminder
+    version: 2
+    label: automation.session_reminder
+    run_as: reminders
+    trigger: { relative_time: { entity: occurrence, field: starts_at, offset: { days: -1 } } }
+    when: "record.status == 'planned' && record.kind != 'joint'"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  - id: report_nudge
+    version: 2
+    label: automation.report_nudge
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [done, beneficiary_absent] } }
+    when: "record.kind != 'joint'"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.report.write_now
+          purpose: session_updates
+          payload: { title: title }
+  - id: evening_reminder
+    version: 3
+    label: automation.evening_reminder
+    run_as: reminders
+    trigger:
+      schedule:
+        at: "18:00"
+        days: [mon, tue, wed, thu, fri]
+        for_each: occurrence
+        filter: "record.status == 'planned' && record.kind != 'joint' && record.starts_at >= now && record.starts_at < now + duration('24h')"
+    when: "record.status == 'planned' && record.kind != 'joint' && record.starts_at > now && record.starts_at <= now + duration('24h')"
+    actions:
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.reminder
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  - id: session_cancelled
+    version: 3
+    label: automation.session_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.kind != 'joint'"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  - id: session_cancelled_family
+    version: 2
+    label: automation.session_cancelled_family
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "event.actor == record.provider_id && record.kind != 'joint'"
+    actions:
+      - notify:
+          id: tell_family
+          to: beneficiary_id
+          channel: sms
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          fallback: guardian
+          payload: { title: title, starts_at: starts_at }

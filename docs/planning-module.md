@@ -276,6 +276,26 @@ concurrent runs add each once). A series' `roster` gives every generated occurre
 (automations cannot run module code yet); skipping and reporting conflicts while extending (step 4); removing
 occurrences after a shortened last day (cascades, step 8); a scoped right for site managers to edit their own
 calendar.
+**Step 8 status (built, branch `feat/occurrence-parent-child`, lessons opc-1 to opc-5).** A joint session is an
+occurrence of kind `joint` (the parent of one slot) with one child occurrence per provider (`parent_id`). Generic
+kernel feature `cascades` (ADR 018 amendment, tier 1): a blueprint declares, per relation, a command run on the
+related records when one of its commands runs, fields copied to them when a write sets them, or a re-derivation of
+the record a child points at; all in the triggering write's unit of work, through the one command and update paths,
+for every writer. The tutoring occurrence declares: cancelling a joint session cancels its open children (a replay
+changes nothing; a child the caller may not change refuses the whole write, `cascade.refused`); its new slot or
+room goes to its planned children (a move by running `move` on each planned child, so every child's people are
+told once); a child created, changing state or leaving re-derives it. Its status is the `joint` variant's derived
+rules over `related.children` (under way, done, missed, cancelled once every child is). Moving one child on its own
+detaches it (`move` keeps `parent_id` only when the child lands on its group's slot) and writes neither the session
+nor a sibling. A child joins only a planned joint session (`occurrence.parent_not_planned`). The parent's derived
+status can reveal whether a hidden sibling is still open; accepted, the lead tutor already shares the slot.
+`GET /v1/occurrences?nested=true` nests each listed joint session's listed children under it (a caller's view
+only, so a tutor never sees a sibling). T4 and the sibling scope probe: `crates/server/tests/joint.rs`. Since the
+merge with step 4: a joint session and its children share their slot (conflict `group`, opc-6), and automations skip
+the joint session itself (new versions). Left: the dissociation cascade (T7), nested rows in the calendar block
+(step 14), group members filling the conflict lookup's related-read page, and people of the joint session who are on
+no child losing its reminders.
+
 **Step 9 status (built, branch `feat/lifecycle-variants`).** One entity, several lifecycles (ADR 018 amendment):
 a blueprint's `variants` are chosen through `applies_when` by fields fixed at creation (`variants.by`; a new
 targeting dimension `kind` beside `mode`), checked at load so every value combination finds exactly one variant;

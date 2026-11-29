@@ -4,5 +4,5 @@
   "relationship": ["beneficiary", "provider"],
   "role": ["coordinator", "learner", "manager", "parent", "referent", "remote_coordinator", "system_flow", "system_planning", "system_reminders", "system_timer", "system_webhook", "test_admin", "tutor"],
   "status": ["active", "agreed", "archived", "beneficiary_absent", "cancelled", "closed", "closing", "declined", "done", "draft", "ended", "in_progress", "missed", "open", "paused", "planned", "proposed", "provider_absent", "signed", "submitted", "validated"],
-  "target": ["coordinator", "field_event", "homework_help", "in_person", "learner", "manager", "meeting", "mentoring", "parent", "referent", "remote", "remote_coordinator", "tutor", "tutorial"]
+  "target": ["coordinator", "field_event", "homework_help", "in_person", "joint", "learner", "manager", "meeting", "mentoring", "parent", "referent", "remote", "remote_coordinator", "tutor", "tutorial"]
 }

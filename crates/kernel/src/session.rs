@@ -49,8 +49,13 @@ pub(crate) struct Session {
     pub(crate) engine: Arc<AccessEngine>,
     /// Automation chain depth of the writes in this session: 0 for requests, a job's depth + 1 inside a job run.
     pub(crate) depth: i64,
+<<<<<<< ours
     /// A read-write transaction (writes lock what they read; a read-only one, row flags of a list, may not).
     pub(crate) write: bool,
+=======
+    /// Set while a write's cascades run: cascaded writes do not cascade again (`cascade.rs`).
+    pub(crate) cascading: std::sync::atomic::AtomicBool,
+>>>>>>> theirs
 }
 
 impl Kernel {
@@ -94,7 +99,11 @@ impl Kernel {
                 principal,
                 engine,
                 depth: 0,
+<<<<<<< ours
                 write,
+=======
+                cascading: Default::default(),
+>>>>>>> theirs
             }),
             Err(e) => {
                 let _ = tx.rollback().await;

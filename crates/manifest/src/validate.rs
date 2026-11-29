@@ -100,6 +100,27 @@ fn conflict_decl(
     {
         return Err(err(f, format!("conflicts: unknown state {s}")));
     }
+    if let Some(g) = &c.group {
+        match b.field(g) {
+            Some(fd)
+                if fd.ty == FieldType::Uuid && fd.ref_to.as_deref() == Some(b.entity.as_str()) => {}
+            _ => {
+                return Err(err(
+                    f,
+                    format!("conflicts: group {g} is not a reference to {}", b.entity),
+                ));
+            }
+        }
+    }
+    if let Some(s) = c.group_shares.iter().find(|s| !c.over.contains(s)) {
+        return Err(err(
+            f,
+            format!("conflicts: group_shares {s} is not an `over` field"),
+        ));
+    }
+    if !c.group_shares.is_empty() && c.group.is_none() {
+        return Err(err(f, "conflicts: group_shares needs a group".to_string()));
+    }
     conflict_code(m, f, "conflicts", &c.refused)
 }
 
@@ -602,6 +623,9 @@ fn blueprint(
     }
     for fd in &b.fields {
         rules(b, fd, label)?;
+        if fd.ref_edit && fd.ref_to.is_none() {
+            return Err(err(f, format!("{}: ref_edit needs a ref", fd.name)));
+        }
         if let Some(target) = &fd.ref_to {
             // The target's view decides what the caller may link: it needs an access map (fail closed).
             let known = m
@@ -721,6 +745,10 @@ fn blueprint(
                 ),
             ));
         }
+    }
+
+    for c in &b.cascades {
+        c.check(m, b).map_err(|e| err(f, e))?;
     }
 
     let states: BTreeSet<&str> = b

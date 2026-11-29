@@ -53,7 +53,13 @@ impl Kernel {
             let tt = self.exposed(target).map_err(|_| {
                 KernelError::Config(format!("ref {f}: {target} is not an exposed table"))
             })?;
-            let view = self.residual(s, ctx, tt, "view")?;
+            // A `ref_edit` field links only a target the writer may change (attaching to a group changes it).
+            let action = if t.ref_edit.contains(f) {
+                "edit"
+            } else {
+                "view"
+            };
+            let view = self.residual(s, ctx, tt, action)?;
             let seen = view != Residual::Never
                 && !s
                     .tx

@@ -14,12 +14,13 @@ use proc_macro2::{TokenStream, TokenTree};
 use quote::{ToTokens, quote};
 
 /// The Rust files whose items make up the surface, relative to the repository root.
-pub const RUST_FILES: [&str; 13] = [
+pub const RUST_FILES: [&str; 14] = [
     // Ports, ids, request context, values, list query, reasons, errors, writes, capabilities, timers, messaging.
     "crates/kernel-api/src/lib.rs",
     // Manifest model: blueprint format and the in-memory manifest modules read.
     "crates/manifest/src/lib.rs",
     "crates/manifest/src/model/blueprint.rs",
+    "crates/manifest/src/model/cascade.rs",
     "crates/manifest/src/model/variants.rs",
     "crates/manifest/src/model/automations.rs",
     "crates/manifest/src/model/messaging.rs",
