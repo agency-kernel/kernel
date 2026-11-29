@@ -161,7 +161,10 @@ async fn api() {
     // Without a valid client-address header, invitation redeems would share one limit window: stop before the
     // database, like the origin check (read again with the rest of sign-in below).
     if signs_in_with_idp() {
-        server::auth::address_header_from_env().unwrap_or_else(|e| exit(format!("sign-in: {e}")));
+        let h = server::auth::address_header_from_env()
+            .unwrap_or_else(|e| exit(format!("sign-in: {e}")));
+        // The header's name is configuration, never a value: logged once, so a deployment shows what it trusts.
+        eprintln!("sign-in: client address from header {h}");
     }
     let state = state(sign_in);
     // Listen at once (`/livez`); every other route waits for the role check, retried until the database answers.

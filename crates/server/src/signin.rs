@@ -14,7 +14,6 @@ use kernel_api::{PortError, Reason};
 use serde_json::{Value as J, json};
 
 use crate::auth::Auth;
-use crate::records::bad_id;
 use crate::{Problem, Shared};
 
 pub fn routes() -> Router<Shared> {
@@ -31,6 +30,6 @@ async fn redeem(
             "auth.idp_unavailable",
         ))));
     };
-    let actor = sign_in.redeem(&s.kernel, &h, bad_id(&id)?.0).await?;
+    let actor = sign_in.redeem(&s.kernel, &h, &id).await?;
     Ok(Json(json!({ "actor": actor.0 })))
 }

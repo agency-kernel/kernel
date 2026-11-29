@@ -38,8 +38,8 @@ mutations:
   - id: signin-authorization-missing-token
     rule: signin-8
     file: crates/server/src/oidc.rs
-    search: "            .ok_or_else(|| PortError::Invalid(Reason::new(\"auth.missing_token\")))?;"
-    replace: "            .ok_or_else(|| PortError::Invalid(Reason::new(\"auth.invalid_token\")))?;"
+    search: "bearer(header).ok_or_else(|| PortError::Invalid(Reason::new(\"auth.missing_token\")))?;"
+    replace: "bearer(header).ok_or_else(|| PortError::Invalid(Reason::new(\"auth.invalid_token\")))?;"
     run: cargo test -p server --all-features --lib oidc::tests::authorization_header_table
     fails_with: "missing: None"
 

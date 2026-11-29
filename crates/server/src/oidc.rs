@@ -18,8 +18,8 @@
 //! for a set over `identity.jwks_max_bytes` or a fetch over `identity.jwks_fetch_timeout_seconds`): an expired key
 //! set is never used, so a key the provider withdrew stops working within the cache time (fail closed).
 //!
-//! A missing `Authorization` header, or one that is not `Bearer <token>`, is `auth.missing_token`; anything after
-//! `Bearer ` that is not such a token is `auth.invalid_token`.
+//! A missing `Authorization` header, or one that is not `Bearer <token>` (the scheme in any letter case, RFC 7235;
+//! exactly one space, see `bearer`), is `auth.missing_token`; anything after the scheme and its space that is not such a token is `auth.invalid_token`.
 //!
 //! The issuer, audience and key set URL are infrastructure (`config/env.yaml`); the cache and leeway are declared
 //! platform config keys (`packs/core/config-registry.yaml`).
@@ -159,6 +159,15 @@ pub struct OidcVerifier {
     fetching: Mutex<()>,
 }
 
+/// The token of an `Authorization: Bearer <token>` header: the scheme in any letter case (RFC 7235, 2.1: auth schemes
+/// are case-insensitive), then exactly one space; whatever follows is the token (empty or not, it is checked as one).
+/// `None` is `auth.missing_token`. RFC 7235 allows one or more spaces after the scheme: exactly one is a deliberate,
+/// fail-closed narrowing (a second space becomes part of the token, which then fails as `auth.invalid_token`).
+pub(crate) fn bearer(header: Option<&str>) -> Option<&str> {
+    let (scheme, token) = header?.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then_some(token)
+}
+
 fn invalid() -> PortError {
     PortError::Invalid(Reason::new("auth.invalid_token"))
 }
@@ -210,9 +219,13 @@ impl OidcVerifier {
 
     /// Verifies `Authorization: Bearer <jwt>`.
     pub async fn verify(&self, header: Option<&str>) -> Result<IdpIdentity, PortError> {
-        let token = header
-            .and_then(|h| h.strip_prefix("Bearer "))
-            .ok_or_else(|| PortError::Invalid(Reason::new("auth.missing_token")))?;
+        let token =
+            bearer(header).ok_or_else(|| PortError::Invalid(Reason::new("auth.missing_token")))?;
+        self.verify_token(token).await
+    }
+
+    /// Verifies the token of an `Authorization` header (what follows the scheme, [`bearer`]).
+    pub async fn verify_token(&self, token: &str) -> Result<IdpIdentity, PortError> {
         // The algorithm is checked by `decode` (only RS256, and only with an RSA key): no `none`, no HMAC keyed
         // with the public key.
         let head = jsonwebtoken::decode_header(token).map_err(|_| invalid())?;
@@ -399,9 +412,24 @@ mod tests {
             ("scheme only", Some("Bearer"), "auth.missing_token"),
             ("no space", Some("Bearerabc.def.ghi"), "auth.missing_token"),
             (
+                "scheme in another word",
+                Some("Bearers abc.def.ghi"),
+                "auth.missing_token",
+            ),
+            (
+                "tab, not a space",
+                Some("Bearer\tabc.def.ghi"),
+                "auth.missing_token",
+            ),
+            (
                 "lower-case scheme",
                 Some("bearer abc.def.ghi"),
-                "auth.missing_token",
+                "auth.invalid_token",
+            ),
+            (
+                "upper-case scheme",
+                Some("BEARER abc.def.ghi"),
+                "auth.invalid_token",
             ),
             ("empty token", Some("Bearer "), "auth.invalid_token"),
             (
@@ -498,5 +526,28 @@ mod tests {
             serde_json::from_value::<Claims>(with("sub", json!(1))).is_err(),
             "sub must be text"
         );
+    }
+
+    /// The scheme in any letter case, then one space, then the token as sent (lesson signin-9).
+    #[test]
+    fn bearer_scheme_table() {
+        let cases: &[(Option<&str>, Option<&str>)] = &[
+            (None, None),
+            (Some(""), None),
+            (Some("Bearer"), None),
+            (Some("Basic dTpw"), None),
+            (Some("Bearerabc"), None),
+            (Some("Bearer\tabc"), None),
+            (Some("Bearer abc"), Some("abc")),
+            (Some("bearer abc"), Some("abc")),
+            (Some("BEARER abc"), Some("abc")),
+            (Some("bEaReR abc"), Some("abc")),
+            (Some("Bearer "), Some("")),
+            (Some("Bearer  abc"), Some(" abc")),
+            (Some("Bearer a b"), Some("a b")),
+        ];
+        for (header, want) in cases {
+            assert_eq!(bearer(*header), *want, "scheme of {header:?}");
+        }
     }
 }
