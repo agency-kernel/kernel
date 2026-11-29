@@ -21,3 +21,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 02:29 | `approved/fix/oidc-test-clock/f777dbf677ad` | 1 | landed | main is now f7db3a8d2a0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46215574862 |
 | 2026-11-29 02:38 | `approved/feat/occurrence-parent-child-k6/12188d7a2ccd` | 1 | landed | main is now 58c83930aa3a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46216124450 |
 | 2026-11-29 03:00 | `approved/fix/membership-role-ceiling/134e65b0863c` | 1 | landed | main is now ceaf3e0c62e0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46217778482 |
+| 2026-11-29 03:31 | `approved/feat/settings-page/4cc1f6549a82` | 1 | landed | main is now 3c55a86ab81a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46220197926 |
