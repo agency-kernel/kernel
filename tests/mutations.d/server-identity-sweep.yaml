@@ -1,0 +1,12 @@
+# Mutation checks of the identity sweep (lesson identity-sweep-1): the edge's sign-in result read by the handler
+# (format and rules: README.md here).
+format: mutations/1
+mutations:
+  - id: signin-edge-refusal-kept
+    rule: identity-sweep-1
+    file: crates/server/src/auth.rs
+    search: "        let c = self.0.clone()?;\n        acting(c.tenant, c.actor, header(h, \"x-acting-for\"))"
+    replace: "        let c = self.0.clone().unwrap_or_else(|_| RequestCtx::on_behalf(TenantId(Uuid::nil()), ActorId(Uuid::from_u128(7)), ActorId(Uuid::from_u128(7))));\n        acting(c.tenant, c.actor, header(h, \"x-acting-for\"))"
+    run: cargo test -p server --all-features --test signin only_the_providers_tokens_sign_in
+    fails_with: "forged token refused"
+    needs: [db]
