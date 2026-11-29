@@ -26,7 +26,7 @@ use crate::session::Session;
 use crate::{Kernel, KernelError, db, query, text_of};
 
 /// The Cedar type of a person (the principal's type): access attributes of this type name people.
-const PERSON_TYPE: &str = "User";
+pub(crate) const PERSON_TYPE: &str = "User";
 
 /// The roles in rank order, lowest first (declared config, `packs/core/config-registry.yaml`).
 pub(crate) const ROLE_ORDER: ConfigKey = ConfigKey("access.role_order");
@@ -42,9 +42,14 @@ const CHILDREN_OUTSIDE: &str = "SELECT count(*) FROM unnest($2::uuid[]) AS ch(id
      OR EXISTS (SELECT 1 FROM memberships m WHERE m.tenant_id = $1 AND m.actor_id = ch.id AND NOT EXISTS \
      (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = m.org_unit_id AND c.ancestor = ANY($3)))";
 
+/// The tenant's org units that sit under none of the units `$2`.
+const UNITS_OUTSIDE: &str = "SELECT count(DISTINCT u.descendant) FROM org_closure u WHERE u.tenant_id = $1 \
+     AND NOT EXISTS (SELECT 1 FROM org_closure c WHERE c.tenant_id = $1 AND c.descendant = u.descendant \
+     AND c.ancestor = ANY($2))";
+
 /// The fixed SQL of this module (guardrails lint).
 pub(crate) fn static_sql() -> Vec<&'static str> {
-    vec![OUTSIDE_SCOPE, CHILDREN_OUTSIDE]
+    vec![OUTSIDE_SCOPE, CHILDREN_OUTSIDE, UNITS_OUTSIDE]
 }
 
 fn beyond() -> KernelError {
@@ -97,6 +102,46 @@ impl Kernel {
             )?)
             .await?;
         rows.iter().map(|r| db::decode(t, r)).collect()
+    }
+
+    /// Refuses (`access.not_admin`) a caller without one admin-role membership (`admin.roles`) whose scope manages
+    /// every org unit of the tenant: what holds for the whole tenant is changed by tenant-wide admins only.
+    pub(crate) async fn require_tenant_wide(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+    ) -> Result<(), KernelError> {
+        let admin = self.base_setting(crate::config::ADMIN_ROLES.0)?;
+        let admin: Vec<&str> = admin
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str())
+            .collect();
+        // Publishing for someone else is not tenant administration.
+        if ctx.actor != ctx.subject {
+            return Err(KernelError::Refused(Reason::new("access.not_admin")));
+        }
+        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {
+            if !text_of(&g, "role").is_some_and(|r| admin.contains(&r.as_str())) {
+                continue;
+            }
+            let scope = uuids(g.get("scope"));
+            // A membership managing nothing is not tenant-wide (even in a tenant without org units yet).
+            if scope.is_empty() {
+                continue;
+            }
+            let rows =
+                s.tx.query(&Built {
+                    sql: UNITS_OUTSIDE.to_string(),
+                    params: vec![Param::Uuid(ctx.tenant.0), Param::UuidArray(scope)],
+                })
+                .await?;
+            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0 {
+                return Ok(());
+            }
+        }
+        Err(KernelError::Refused(Reason::new("access.not_admin")))
     }
 
     /// Whether the org units `units` all sit under the units `scope` (closure self links included). No answer

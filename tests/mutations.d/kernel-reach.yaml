@@ -110,3 +110,31 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::reach::guardian_authority_only_over_children_the_writer_manages
     fails_with: "a child unknown to the agency refused"
     needs: [db]
+
+  # Tenant-wide admins (lesson wall-1): one admin membership managing every unit.
+  - id: reach-tenant-wide-scope
+    rule: wall-1
+    file: crates/kernel/src/reach.rs
+    search: "            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0 {\n                return Ok(());"
+    replace: "            if true {\n                return Ok(());"
+    run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
+    fails_with: "a site coordinator publishing policies for the tenant refused"
+    needs: [db]
+
+  - id: reach-tenant-wide-admin-role-only
+    rule: wall-1
+    file: crates/kernel/src/reach.rs
+    search: "            if !text_of(&g, \"role\").is_some_and(|r| admin.contains(&r.as_str())) {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
+    fails_with: "a coordinator whose root scope comes from a tutor membership refused"
+    needs: [db]
+
+  - id: reach-tenant-wide-not-acting-for
+    rule: wall-1
+    file: crates/kernel/src/reach.rs
+    search: "        if ctx.actor != ctx.subject {"
+    replace: "        if false {"
+    run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
+    fails_with: "publishing while acting for someone else refused"
+    needs: [db]

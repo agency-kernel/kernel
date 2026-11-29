@@ -1,0 +1,21 @@
+# Mutation checks of publishing a tenant's policy set (kernel `policies`; format and rules:
+# tests/mutations.d/README.md). Each run is the protection's own test in `crates/kernel/src/tests/reach.rs`.
+format: mutations/1
+mutations:
+  - id: publish-tenant-wide-only
+    rule: wall-1
+    file: crates/kernel/src/policies.rs
+    search: "            self.require_tenant_wide(&s, ctx).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
+    fails_with: "a site coordinator publishing policies for the tenant refused"
+    needs: [db]
+
+  - id: publish-no-person-literal
+    rule: wall-1
+    file: crates/kernel/src/policies.rs
+    search: "            if names_a_person(source)? {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
+    fails_with: "a policy naming a person by id refused"
+    needs: [db]

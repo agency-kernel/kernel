@@ -404,3 +404,118 @@ async fn guardian_authority_only_over_children_the_writer_manages() {
         "adding a child outside the writer's scope refused"
     );
 }
+
+#[tokio::test]
+async fn only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person() {
+    let Some(w) = world().await else { return };
+    let source = include_str!("../../../../packs/tutoring/access/policies.cedar");
+    async fn publish(w: &World, c: &RequestCtx, src: String) -> String {
+        w.k.publish_policies(c, &src)
+            .await
+            .map(|v| format!("published v{v}"))
+            .unwrap_or_else(|e| e.reason().code)
+    }
+    // A coordinator of one site holds the admin role but manages one site: refused.
+    assert_eq!(
+        publish(&w, &w.site_coord, source.to_string()).await,
+        "access.not_admin",
+        "a site coordinator publishing policies for the tenant refused"
+    );
+    // The network's coordinator manages every unit: allowed.
+    assert_eq!(
+        publish(&w, &w.net_coord, source.to_string()).await,
+        "published v1"
+    );
+    // One membership, never the union, and only an admin role: a site coordinator who is also a tutor scoped to
+    // the root, and a coordinator of every region (two memberships) without the root, are both refused.
+    let (two_hats, regions) = (Uuid::new_v4(), Uuid::new_v4());
+    seat(&w.admin, &w.t, two_hats, w.site, "coordinator", &[w.site]).await;
+    seat(
+        &w.admin,
+        &w.t,
+        two_hats,
+        w.t.org.net,
+        "tutor",
+        &[w.t.org.net],
+    )
+    .await;
+    let (first, rest) = w.t.org.regions.split_at(1);
+    seat(&w.admin, &w.t, regions, first[0], "coordinator", first).await;
+    seat(&w.admin, &w.t, regions, rest[0], "coordinator", rest).await;
+    for (who, name) in [
+        (
+            two_hats,
+            "a coordinator whose root scope comes from a tutor membership",
+        ),
+        (
+            regions,
+            "coordinator memberships that cover every region but not the root",
+        ),
+    ] {
+        assert_eq!(
+            publish(&w, &ctx(w.t.id, who), source.to_string()).await,
+            "access.not_admin",
+            "{name} refused"
+        );
+    }
+    // Publishing while acting for someone else (a delegation lets the coordinator act for them): refused.
+    let subject = Uuid::new_v4();
+    w.admin
+        .execute(
+            "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id) VALUES ($1, $2, $3, $4, $5)",
+            &[&w.t.id.0, &Uuid::new_v4(), &w.net_coord.actor.0, &subject, &w.t.org.net],
+        )
+        .await
+        .unwrap();
+    let mut acting = w.net_coord;
+    acting.subject = kernel_api::ActorId(subject);
+    assert_eq!(
+        publish(&w, &acting, source.to_string()).await,
+        "access.not_admin",
+        "publishing while acting for someone else refused"
+    );
+    // A policy naming a person by id: refused, whatever the spacing.
+    let named = format!(
+        "{source}\npermit (principal == User :: \"{}\", action, resource);\n",
+        Uuid::new_v4()
+    );
+    assert_eq!(
+        publish(&w, &w.net_coord, named).await,
+        "access.policy_invalid",
+        "a policy naming a person by id refused"
+    );
+    // Comments cannot hide one (Cedar skips them between tokens), nor can a set, a record or a namespace.
+    let id = Uuid::new_v4();
+    for (form, name) in [
+        (
+            format!("permit (principal == User // x\n  :: \"{id}\", action, resource);"),
+            "a comment before ::",
+        ),
+        (
+            format!("permit (principal == User :: // x\n\"{id}\", action, resource);"),
+            "a comment after ::",
+        ),
+        (
+            format!(
+                "permit (principal, action, resource) when {{ [User::\"{id}\"].contains(principal) }};"
+            ),
+            "a literal inside a set",
+        ),
+        (
+            format!(
+                "permit (principal, action, resource) when {{ {{ who: User::\"{id}\" }}.who == principal }};"
+            ),
+            "a literal inside a record",
+        ),
+        (
+            format!("permit (principal == Agency::User::\"{id}\", action, resource);"),
+            "a namespaced person type",
+        ),
+    ] {
+        assert_eq!(
+            publish(&w, &w.net_coord, format!("{source}\n{form}\n")).await,
+            "access.policy_invalid",
+            "{name} refused"
+        );
+    }
+}
