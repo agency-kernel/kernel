@@ -131,15 +131,6 @@ mutations:
     fails_with: "client-chosen earlier lines do not escape the limit"
     needs: [db]
 
-  - id: signin-address-missing-refused
-    rule: signin-6
-    file: crates/server/src/auth.rs
-    search: "    if v.is_empty() {\n        return None;\n    }"
-    replace: "    if v.is_empty() && false {\n        return None;\n    }"
-    run: cargo test -p server --all-features --test signin a_redeem_without_a_client_address_is_refused_not_pooled
-    fails_with: "never one shared window"
-    needs: [db]
-
   - id: signin-address-header-checked-at-start
     rule: signin-6
     file: crates/server/src/auth.rs
@@ -164,3 +155,22 @@ mutations:
     run: cargo test -p server --all-features --test signin an_invited_tutor_signs_in_once_and_only_in_their_tenant
     fails_with: "tells someone else only that the email differs"
     needs: [db]
+
+  # Nits (lesson signin-7): only an IP address keys the limit; IPv4-mapped IPv6 is the IPv4 address.
+  - id: signin-address-ip-only
+    rule: signin-7
+    file: crates/server/src/auth.rs
+    search: "    let Ok(ip) = v.parse::<std::net::IpAddr>() else {\n        return None;"
+    replace: "    let Ok(ip) = v.parse::<std::net::IpAddr>() else {\n        return Some(v.to_owned());"
+    run: cargo test -p server --all-features --test signin a_redeem_without_a_client_address_is_refused_not_pooled
+    fails_with: "never one shared window"
+    needs: [db]
+
+  - id: signin-address-mapped-ipv4
+    rule: signin-7
+    file: crates/server/src/auth.rs
+    search: "    Some(match ip.to_canonical() {"
+    replace: "    Some(match ip {"
+    run: cargo test -p server --all-features --lib auth::tests::only_an_ip_address_is_a_client_address_and_mapped_ipv4_is_ipv4
+    fails_with: "an IPv4-mapped address is its IPv4 address"
+

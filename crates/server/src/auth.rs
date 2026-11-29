@@ -160,8 +160,8 @@ const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 pub const REDEEM_KEYS_MAX: kernel_api::ConfigKey =
     kernel_api::ConfigKey("identity.redeem_limiter_keys_max");
 
-/// Fixed one-minute windows per key; old windows are dropped as the map grows, and past the declared key bound the
-/// oldest windows are evicted (a flood of new addresses cannot grow the map without bound).
+/// Fixed one-minute windows per key. At the declared key bound, expired windows are dropped first, then the oldest
+/// live window is evicted (a flood of new addresses cannot grow the map without bound; an evicted key starts afresh).
 #[derive(Default)]
 struct Windows(std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>);
 
@@ -207,21 +207,24 @@ fn address_missing() -> PortError {
 
 /// The client address from the last line of `name`, last comma-separated value: the one the trusted edge added
 /// (earlier values of an appending header come from the client). Split on the raw bytes, so a non-text earlier
-/// value cannot hide the edge's one. IPv6 addresses are keyed by their /64, the block one client usually holds.
+/// value cannot hide the edge's one. Only an IP address counts (`None` otherwise: refused as missing); IPv4-mapped
+/// IPv6 is the IPv4 address, and IPv6 addresses are keyed by their /64, the block one client usually holds.
 fn client_address(h: &HeaderMap, name: &HeaderName) -> Option<String> {
     let last = h.get_all(name).iter().next_back()?.as_bytes();
     let v = last.rsplit(|b| *b == b',').next()?;
     let v = std::str::from_utf8(v).ok()?.trim();
-    if v.is_empty() {
+    // Only an IP address is a client address: anything else (empty, or a misconfigured header) is none, never a key
+    // of its own that a client could vary freely.
+    let Ok(ip) = v.parse::<std::net::IpAddr>() else {
         return None;
-    }
-    Some(match v.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V6(a)) => {
+    };
+    // An IPv4-mapped IPv6 address is that IPv4 address (one client, one window).
+    Some(match ip.to_canonical() {
+        std::net::IpAddr::V6(a) => {
             let n = u128::from(a) & !((1u128 << 64) - 1);
             format!("{}/64", std::net::Ipv6Addr::from(n))
         }
-        Ok(a) => a.to_string(),
-        Err(_) => v.to_owned(),
+        a => a.to_string(),
     })
 }
 
@@ -578,6 +581,24 @@ mod tests {
             Some("192.0.2.7"),
             "a non-text earlier value does not hide the edge's one"
         );
+    }
+
+    #[test]
+    fn only_an_ip_address_is_a_client_address_and_mapped_ipv4_is_ipv4() {
+        let name = HeaderName::from_static("cf-connecting-ip");
+        let key = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(&name, v.parse().unwrap());
+            client_address(&h, &name)
+        };
+        assert_eq!(
+            key("::ffff:192.0.2.7").as_deref(),
+            Some("192.0.2.7"),
+            "an IPv4-mapped address is its IPv4 address"
+        );
+        for v in ["unknown", "192.0.2.7:443", "client-1", "999.0.0.1"] {
+            assert_eq!(key(v), None, "{v:?} is not a client address");
+        }
     }
 
     #[test]
