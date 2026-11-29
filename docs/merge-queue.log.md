@@ -15,3 +15,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 00:50 | `approved/fix/form-key-args/2cb4cb5b1486` | 1 | landed | main is now aa3f8321f7be; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46207785562 |
 | 2026-11-29 00:57 | `approved/fix/row-flags-locks-2/60eaf41776d1` | 1 | landed | main is now 833fc2252bac; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46208024492 |
 | 2026-11-29 00:57 | `approved/feat/occurrence-parent-child-k4/cbb6a7236ef1` | 1 | conflict | feat/occurrence-parent-child-k4 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46208024492 |
+| 2026-11-29 00:59 | `approved/feat/occurrence-parent-child-k4/cbb6a7236ef1` | 1 | conflict | feat/occurrence-parent-child-k4 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46208985434 |
