@@ -1,0 +1,60 @@
+# Mutation checks of the sign-in nits (lesson signin-8): the refusal log line and the table tests of header and token
+# claim parsing in `crates/server/src/auth.rs` and `crates/server/src/oidc.rs` (format and rules: README.md here).
+# All unit tests: no database, no identity provider.
+format: mutations/1
+mutations:
+  - id: signin-log-code-only
+    rule: signin-8
+    file: crates/server/src/auth.rs
+    search: "    format!(\"sign-in refused: {}\", e.reason().code)"
+    replace: "    format!(\"sign-in refused: {e:?}\")"
+    run: cargo test -p server --all-features --lib auth::tests::a_refusal_logs_its_code_only
+    fails_with: "right: \"sign-in refused: auth.invalid_token\""
+
+  - id: signin-address-no-earlier-line
+    rule: signin-8
+    file: crates/server/src/auth.rs
+    search: "    let last = h.get_all(name).iter().next_back()?.as_bytes();"
+    replace: "    let last = h.get_all(name).iter().filter(|v| !v.is_empty()).next_back()?.as_bytes();"
+    run: cargo test -p server --all-features --lib auth::tests::client_address_header_table
+    fails_with: "several lines, last empty"
+
+  - id: signin-tenant-one-value
+    rule: signin-8
+    file: crates/server/src/auth.rs
+    search: "        .and_then(|t| Uuid::parse_str(t.trim()).ok())"
+    replace: "        .and_then(|t| Uuid::parse_str(t.split(',').next().unwrap_or(t).trim()).ok())"
+    run: cargo test -p server --all-features --lib auth::tests::tenant_header_table
+    fails_with: "two uuids"
+
+  - id: signin-acting-for-uuid-only
+    rule: signin-8
+    file: crates/server/src/auth.rs
+    search: "            Uuid::parse_str(s).map_err(|_| PortError::Invalid(Reason::new(\"auth.bad_subject\")))?,"
+    replace: "            Uuid::parse_str(s).unwrap_or(actor.0),"
+    run: cargo test -p server --all-features --lib auth::tests::acting_for_header_table
+    fails_with: "is not a subject"
+
+  - id: signin-authorization-missing-token
+    rule: signin-8
+    file: crates/server/src/oidc.rs
+    search: "            .ok_or_else(|| PortError::Invalid(Reason::new(\"auth.missing_token\")))?;"
+    replace: "            .ok_or_else(|| PortError::Invalid(Reason::new(\"auth.invalid_token\")))?;"
+    run: cargo test -p server --all-features --lib oidc::tests::authorization_header_table
+    fails_with: "missing: None"
+
+  - id: signin-claims-null-id-token-claim
+    rule: signin-8
+    file: crates/server/src/oidc.rs
+    search: "c.rest.contains_key(*k)"
+    replace: "c.rest.get(*k).is_some_and(|v| !v.is_null())"
+    run: cargo test -p server --all-features --lib oidc::tests::token_claims_table
+    fails_with: "a null ID-token claim"
+
+  - id: signin-claims-empty-org
+    rule: signin-8
+    file: crates/server/src/oidc.rs
+    search: "                .filter(|s| !s.is_empty())\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --lib oidc::tests::token_claims_table
+    fails_with: "empty organisation"

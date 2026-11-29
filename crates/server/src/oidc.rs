@@ -15,9 +15,11 @@
 //! `identity.jwks_cache_seconds`; a token naming an unknown key refetches the set, at most once per
 //! `identity.jwks_refetch_seconds`. When the set cannot be fetched and no fresh copy is cached, the answer is
 //! `auth.idp_unavailable`, and no fetch is tried again within `identity.jwks_refetch_seconds` of a failed one (also
-//! for a set over `identity.jwks_max_bytes` or a fetch over
-//! `identity.jwks_fetch_timeout_seconds`): an expired key set is never used, so a key the provider withdrew stops working within
-//! the cache time (fail closed).
+//! for a set over `identity.jwks_max_bytes` or a fetch over `identity.jwks_fetch_timeout_seconds`): an expired key
+//! set is never used, so a key the provider withdrew stops working within the cache time (fail closed).
+//!
+//! A missing `Authorization` header, or one that is not `Bearer <token>`, is `auth.missing_token`; anything after
+//! `Bearer ` that is not such a token is `auth.invalid_token`.
 //!
 //! The issuer, audience and key set URL are infrastructure (`config/env.yaml`); the cache and leeway are declared
 //! platform config keys (`packs/core/config-registry.yaml`).
@@ -227,6 +229,13 @@ impl OidcVerifier {
         let c = jsonwebtoken::decode::<Claims>(token, &key, &v)
             .map_err(|_| invalid())?
             .claims;
+        Self::identity_of(c)
+    }
+
+    /// The identity of a token whose signature, issuer, audience and times `decode` has checked: the claims the server
+    /// reads beyond those. A non-blank `sub`; no ID-token claim; a non-blank text `jti` and `client_id`; the provider's
+    /// organisation when it is a non-empty text.
+    fn identity_of(c: Claims) -> Result<IdpIdentity, PortError> {
         if c.sub.trim().is_empty() || ID_TOKEN_CLAIMS.iter().any(|k| c.rest.contains_key(*k)) {
             return Err(invalid());
         }
@@ -350,5 +359,144 @@ impl OidcVerifier {
             }
         }
         Ok(keys)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn verifier() -> OidcVerifier {
+        OidcVerifier::new(OidcConfig {
+            issuer: "https://idp.example.test".into(),
+            audience: "kernel".into(),
+            // Never fetched: each case below is refused before a key is looked up.
+            jwks_url: "https://idp.example.test/keys".into(),
+            cache: Duration::from_secs(60),
+            refetch: Duration::from_secs(60),
+            leeway_seconds: 0,
+            max_bytes: 1024,
+            fetch_timeout: Duration::from_secs(1),
+        })
+        .unwrap()
+    }
+
+    /// `Authorization`, case by case, up to the key lookup (lesson signin-8).
+    #[tokio::test]
+    async fn authorization_header_table() {
+        let no_kid = jsonwebtoken::encode(
+            &jsonwebtoken::Header::new(Algorithm::HS256),
+            &json!({ "sub": "u" }),
+            &jsonwebtoken::EncodingKey::from_secret(b"k"),
+        )
+        .unwrap();
+        let no_kid = format!("Bearer {no_kid}");
+        let cases: &[(&str, Option<&str>, &str)] = &[
+            ("missing", None, "auth.missing_token"),
+            ("empty", Some(""), "auth.missing_token"),
+            ("another scheme", Some("Basic dTpw"), "auth.missing_token"),
+            ("scheme only", Some("Bearer"), "auth.missing_token"),
+            ("no space", Some("Bearerabc.def.ghi"), "auth.missing_token"),
+            (
+                "lower-case scheme",
+                Some("bearer abc.def.ghi"),
+                "auth.missing_token",
+            ),
+            ("empty token", Some("Bearer "), "auth.invalid_token"),
+            (
+                "garbage token",
+                Some("Bearer not-a-token"),
+                "auth.invalid_token",
+            ),
+            (
+                "two spaces",
+                Some("Bearer  abc.def.ghi"),
+                "auth.invalid_token",
+            ),
+            ("no key id", Some(no_kid.as_str()), "auth.invalid_token"),
+        ];
+        let v = verifier();
+        for (what, header, code) in cases {
+            let e = v.verify(*header).await.unwrap_err();
+            assert_eq!(e.reason().code, *code, "{what}: {header:?}");
+        }
+    }
+
+    /// An access token's claims as the provider issues them (spike S7).
+    fn access() -> Value {
+        json!({
+            "sub": "user-1", "iss": "https://idp.example.test", "exp": 2_000_000_000,
+            "jti": "t-1", "client_id": "app-1", ORG_CLAIM: "org-1",
+        })
+    }
+
+    /// The claims the server reads after the signature, case by case: `None` is `auth.invalid_token`, `Some` the
+    /// organisation it keeps.
+    #[test]
+    fn token_claims_table() {
+        let with = |k: &str, v: Value| {
+            let mut c = access();
+            c[k] = v;
+            c
+        };
+        let without = |k: &str| {
+            let mut c = access();
+            c.as_object_mut().unwrap().remove(k);
+            c
+        };
+        let cases: Vec<(&str, Value, Option<Option<&str>>)> = vec![
+            ("an access token", access(), Some(Some("org-1"))),
+            ("empty sub", with("sub", json!("")), None),
+            ("blank sub", with("sub", json!("  ")), None),
+            ("nonce", with("nonce", json!("n")), None),
+            ("at_hash", with("at_hash", json!("h")), None),
+            ("auth_time", with("auth_time", json!(1)), None),
+            ("amr", with("amr", json!(["pwd"])), None),
+            ("a null ID-token claim", with("nonce", Value::Null), None),
+            ("no jti", without("jti"), None),
+            ("blank jti", with("jti", json!(" ")), None),
+            ("jti not text", with("jti", json!(7)), None),
+            ("no client_id", without("client_id"), None),
+            ("empty client_id", with("client_id", json!("")), None),
+            (
+                "client_id not text",
+                with("client_id", json!(["app-1"])),
+                None,
+            ),
+            ("no organisation", without(ORG_CLAIM), Some(None)),
+            ("empty organisation", with(ORG_CLAIM, json!("")), Some(None)),
+            (
+                "organisation not text",
+                with(ORG_CLAIM, json!(1)),
+                Some(None),
+            ),
+        ];
+        for (what, claims, want) in cases {
+            let c: Claims = serde_json::from_value(claims).unwrap();
+            match (OidcVerifier::identity_of(c), want) {
+                (Ok(id), Some(org)) => {
+                    assert_eq!(
+                        (id.subject.as_str(), id.org.as_deref(), id.expires_at),
+                        ("user-1", org, 2_000_000_000),
+                        "{what}"
+                    );
+                    assert_eq!(id.issuer, "https://idp.example.test", "{what}");
+                }
+                (Err(e), None) => assert_eq!(e.reason().code, "auth.invalid_token", "{what}"),
+                (got, _) => panic!("{what}: {got:?}"),
+            }
+        }
+        // `sub`, `iss` and `exp` are required to read the claims at all (`decode` refuses the token otherwise).
+        for k in ["sub", "iss", "exp"] {
+            assert!(
+                serde_json::from_value::<Claims>(without(k)).is_err(),
+                "{k} required"
+            );
+        }
+        assert!(
+            serde_json::from_value::<Claims>(with("sub", json!(1))).is_err(),
+            "sub must be text"
+        );
     }
 }
