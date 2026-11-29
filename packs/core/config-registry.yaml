@@ -478,6 +478,16 @@ keys:
     scopes: [platform]
     consumers: [kernel]
     label: config.kernel.memberships_read_max
+  # Most children (guardian authority) one membership may list: every reach check binds them into queries (H11).
+  - key: records.membership_children_max
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 500
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.records.membership_children_max
   - key: records.export_max_rows
     owner: kernel
     type: int

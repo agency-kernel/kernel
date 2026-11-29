@@ -367,6 +367,23 @@ impl Kernel {
         Err(beyond())
     }
 
+    /// Refuses (`membership.too_many_children`, 422) a membership row, as it will be stored, that lists more children
+    /// than `records.membership_children_max`: every reach check binds them into its queries (H11). A size limit,
+    /// not a reach refusal: it holds for every writer, and only for the row written (the row before a change is
+    /// judged by reach alone).
+    pub(crate) fn check_children_count(&self, t: &Table, row: &Record) -> Result<(), KernelError> {
+        if t.name != MEMBERSHIPS {
+            return Ok(());
+        }
+        let max = self.limits.membership_children;
+        if uuids(row.get("children")).len() > max as usize {
+            return Err(KernelError::Invalid(
+                Reason::new("membership.too_many_children").with("max", i64::from(max)),
+            ));
+        }
+        Ok(())
+    }
+
     /// A membership a user writes (`row`: the record as it will be stored, or as it was before a change) must be
     /// within the writer's reach. System and automation writers are judged by their policies alone.
     pub(crate) async fn check_membership_write(

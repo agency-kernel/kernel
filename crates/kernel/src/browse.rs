@@ -323,8 +323,8 @@ impl Kernel {
     }
 
     /// The records of `ids` the caller sees, read exactly like [`Records::get`] (module wall, view rule, label
-    /// masks) in one read-only session and one query: one per visible id, in no particular order. An id the caller
-    /// may not see and an id that does not exist are both simply absent.
+    /// masks) in one read-only session: one per visible id (an id given twice comes back once), in no particular
+    /// order. An id the caller may not see and an id that does not exist are both simply absent.
     pub async fn records_by_ids(
         &self,
         ctx: &RequestCtx,
@@ -344,10 +344,21 @@ impl Kernel {
                 return Ok(vec![]);
             }
             let masks = self.label_masks(&s, ctx, t)?;
-            // At most a list page of ids per query (H11): a longer list is read in pages, in the same session.
+            // Each id once (a duplicate split across pages would come back twice), then at most a list page of ids
+            // per query (H11): a longer list is read in pages, in the same session.
+            let mut seen = std::collections::HashSet::new();
+            let ids: Vec<Uuid> = ids.iter().copied().filter(|u| seen.insert(*u)).collect();
             let page = usize::try_from(self.limits.list.max).unwrap_or(1).max(1);
             let mut out = vec![];
             for ids in ids.chunks(page) {
+                // Cannot fire while the paging above holds: it makes the paging observable, so the paging mutation
+                // (`records-by-ids-paged`, one query over every id) fails the long-list test instead of passing.
+                if ids.len() > page {
+                    return Err(KernelError::Config(format!(
+                        "records_by_ids: {} ids in one query, more than a list page ({page})",
+                        ids.len()
+                    )));
+                }
                 for row in
                     s.tx.query(&query::select_by_ids_masked(
                         t, ctx.tenant, ids, &view, &masks,
@@ -650,9 +661,13 @@ impl Kernel {
         })
     }
 
-    /// May the command run now, as far as the row tells? Its own writes (its `set` fields and, when it moves the
-    /// state, the state field) meet no lock that may hold, and every guard that reads no `inputs` holds; read with
-    /// the relations of the locks and of this command's guards only.
+    /// May the command run now, as far as the row tells? Its own writes meet no lock that may hold, and every guard
+    /// that reads no `inputs` holds; read with the relations of the locks and of this command's guards and `set`.
+    /// Its writes are built as the write path builds them (`command::changed`): each `set` entry that reads no
+    /// `inputs`, evaluated on the row and kept only when it changes the value; each `set` entry that reads `inputs`
+    /// (its value is the caller's to give); and the state field when the command moves the state. The command's
+    /// optional `fields` are not in it: the flag says whether the caller can run the command at all, and they may
+    /// leave them out (a lock over one shows at the write).
     #[allow(clippy::too_many_arguments)]
     async fn command_ok(
         &self,
@@ -673,11 +688,14 @@ impl Kernel {
         if t.locks.is_empty() && guards.is_empty() {
             return Ok(true);
         }
+        let (by_inputs, from_row): (Vec<_>, Vec<_>) =
+            c.set.iter().partition(|(_, src)| reads_inputs(src));
         let srcs = t
             .locks
             .iter()
             .map(|l| l.when.as_str())
-            .chain(guards.iter().copied());
+            .chain(guards.iter().copied())
+            .chain(from_row.iter().map(|(_, src)| src.as_str()));
         let env = match self.flag_env(s, ctx, t, row, srcs, rel).await? {
             FlagEnv::Env(env) => env,
             FlagEnv::Unknown => return Ok(true),
@@ -686,10 +704,26 @@ impl Kernel {
         let locked = locked_fields(t, &env);
         let moves = state.is_none_or(|st| st != c.to);
         let state_field = t.lifecycle.as_ref().map(|lc| lc.field.as_str());
-        let mut writes = c
-            .set
-            .keys()
-            .map(String::as_str)
+        // The `set` entries the row decides: only those that change the value are written (a value the command could
+        // not compute is written too: the write refuses it).
+        let row_set = manifest::CommandDecl {
+            set: from_row
+                .iter()
+                .map(|(f, src)| ((*f).clone(), (*src).clone()))
+                .collect(),
+            ..c.clone()
+        };
+        let row_writes: Vec<&str> = match crate::command::set_fields(t, &row_set, &env) {
+            Ok(values) => crate::command::changed(row, &values)
+                .into_iter()
+                .filter_map(|f| from_row.iter().find(|(k, _)| k.as_str() == f))
+                .map(|(k, _)| k.as_str())
+                .collect(),
+            Err(_) => from_row.iter().map(|(k, _)| k.as_str()).collect(),
+        };
+        let mut writes = row_writes
+            .into_iter()
+            .chain(by_inputs.iter().map(|(k, _)| k.as_str()))
             .chain(state_field.filter(|_| moves))
             .peekable();
         let hits_lock = writes.peek().is_some() && writes.any(|f| covers(&locked, f));
