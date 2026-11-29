@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bump  # noqa: E402
+import mainref  # noqa: E402  (bump put tools/ on the path)
 
 ROOT = bump.ROOT
 FAILS: list[str] = []
@@ -85,6 +87,109 @@ with tempfile.TemporaryDirectory() as d:
     expect(any(f"v{n}/http.json: missing" in w for w in bump.check(t)), "--check: a missing frozen file fails")
     (t / f"contracts/v{n + 1}").mkdir()
     expect(any(f"v{n + 1}/: no row" in w for w in bump.check(t)), "--check: a version directory without a row fails")
+
+
+
+def git(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=cwd,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+with tempfile.TemporaryDirectory() as d:
+    # Main's ref (tools/mainref.py) in a kernel clone and in a lane clone whose only remote is a transport repository
+    # cloned single-branch from a lane branch: the configured refspec never fetches main there.
+    t = Path(d)
+    up = t / "upstream"
+    up.mkdir()
+    git(up, "init", "-q", "-b", "main")
+    (up / "contracts").mkdir()
+    (up / "contracts/frozen.yaml").write_text("versions:\n  - version: 1\n")
+    git(up, "add", "-A")
+    git(up, "commit", "-qm", "main")
+    git(up, "branch", "lane/x")
+    kernel = t / "kernel"
+    git(t, "clone", "-q", str(up), str(kernel))
+    expect(mainref.main_ref(kernel, env={}) == "origin/main", "mainref: a kernel clone uses origin/main")
+    lane = t / "lane"
+    git(t, "clone", "-q", "--single-branch", "-b", "lane/x", str(up), str(lane))
+    git(lane, "remote", "rename", "origin", "transport")
+    try:
+        mainref.main_ref(lane, env={})
+        expect(False, "mainref: a lane clone without main stops")
+    except mainref.NoMainRef as e:
+        expect("KERNEL_MAIN_REF" in str(e), f"mainref: a lane clone without main stops with the fix ({e})")
+    env = {"KERNEL_MAIN_REMOTE": "transport"}
+    expect(mainref.main_ref(lane, fetch=True, env=env) == "transport/main",
+           "mainref --fetch: an explicit refspec fetches main into a single-branch clone")
+    expect(mainref.main_ref(lane, env={}) == "transport/main", "mainref: the clone's only <remote>/main is used")
+    expect(mainref.main_ref(lane, env={"KERNEL_MAIN_REF": "transport/main"}) == "transport/main",
+           "mainref: KERNEL_MAIN_REF wins")
+    try:
+        mainref.main_ref(lane, env={"KERNEL_MAIN_REF": "nowhere/main"})
+        expect(False, "mainref: a KERNEL_MAIN_REF that does not resolve stops")
+    except mainref.NoMainRef:
+        expect(True, "mainref: a KERNEL_MAIN_REF that does not resolve stops")
+    git(lane, "remote", "add", "other", str(up))
+    git(lane, "fetch", "-q", "other", "+refs/heads/main:refs/remotes/other/main")
+    try:
+        mainref.main_ref(lane, env={})
+        expect(False, "mainref: two remotes with a main and no origin: no guess")
+    except mainref.NoMainRef as e:
+        expect("several remotes" in str(e), "mainref: two remotes with a main and no origin: no guess")
+    # own_versions reads main's frozen.yaml through that ref: the branch's version 2 is its own.
+    (lane / "contracts/frozen.yaml").write_text("versions:\n  - version: 1\n  - version: 2\n")
+    expect(bump.own_versions(lane, "transport/main") == [2], "own_versions reads main through the resolved ref")
+    # --differs (regen's run_if for the contract generator), both ways, and with no main ref at all.
+    env = {"KERNEL_MAIN_REF": "transport/main"}
+    expect(bump.differs(lane, env) == 0, "--differs: 0 (redo) when the branch added a version")
+    git(lane, "checkout", "-q", "--", "contracts/frozen.yaml")
+    expect(bump.differs(lane, env) == 1, "--differs: 1 (skip) when frozen.yaml is main's")
+    expect(bump.differs(lane, {"KERNEL_MAIN_REF": "nowhere/main"}) == 0,
+           "--differs: 0 with no main ref, so the redo runs and stops loudly")
+    # A stale main is really advanced by --fetch: main moves upstream after the lane fetched it.
+    old = git(lane, "rev-parse", "transport/main")
+    (up / "contracts/frozen.yaml").write_text("versions:\n  - version: 1\n  - version: 2\n")
+    git(up, "commit", "-qam", "main gains version 2")
+    new = git(up, "rev-parse", "main")
+    for e in ({"KERNEL_MAIN_REF": "transport/main"}, {"KERNEL_MAIN_REF": "refs/remotes/transport/main"},
+              {"KERNEL_MAIN_REMOTE": "transport"}):
+        git(lane, "update-ref", "refs/remotes/transport/main", old)
+        ref = mainref.main_ref(lane, fetch=True, env=e)
+        expect(git(lane, "rev-parse", ref) == new != old, f"--fetch advances a stale main ({e})")
+    # The fetched main is what own_versions compares with: main's version 2 is not the branch's own.
+    expect(bump.own_versions(lane, "transport/main") == [], "after the fetch, main's new version is not the branch's")
+    # A given ref that cannot be fetched is refused with --fetch (it could be a stale main): a local branch, a sha,
+    # a remote that does not answer.
+    git(lane, "branch", "-f", "main", old)
+    for e, why in (({"KERNEL_MAIN_REF": "main"}, "a local branch"), ({"KERNEL_MAIN_REF": old}, "a sha")):
+        try:
+            mainref.main_ref(lane, fetch=True, env=e)
+            expect(False, f"--fetch refuses {why}")
+        except mainref.NoMainRef as x:
+            expect("cannot be fetched" in str(x), f"--fetch refuses {why} ({x})")
+    git(lane, "remote", "add", "gone", str(t / "no-such-repo"))
+    git(lane, "update-ref", "refs/remotes/gone/main", old)
+    try:
+        mainref.main_ref(lane, fetch=True, env={"KERNEL_MAIN_REF": "gone/main"})
+        expect(False, "--fetch stops when the fetch fails")
+    except mainref.NoMainRef as x:
+        expect("fetch" in str(x), "--fetch stops when the fetch fails (never uses the stale gone/main)")
+
+with tempfile.TemporaryDirectory() as d:
+    # A lane clone with one remote, `transport`, and no env: --fetch falls back to transport/main as --differs does.
+    t = Path(d)
+    up = t / "upstream"
+    up.mkdir()
+    git(up, "init", "-q", "-b", "main")
+    (up / "f").write_text("x\n")
+    git(up, "add", "-A")
+    git(up, "commit", "-qm", "main")
+    git(up, "branch", "lane/x")
+    lane = t / "lane"
+    git(t, "clone", "-q", "--single-branch", "-b", "lane/x", str(up), str(lane))
+    git(lane, "remote", "rename", "origin", "transport")
+    expect(mainref.main_ref(lane, fetch=True, env={}) == "transport/main",
+           "--fetch with no env and only a transport remote: transport/main")
 
 print(f"\ncontract bump self-test: {len(FAILS)} failure(s)")
 sys.exit(1 if FAILS else 0)

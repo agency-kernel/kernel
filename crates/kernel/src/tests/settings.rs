@@ -545,7 +545,10 @@ async fn a_change_waits_for_a_concurrent_one_on_the_version_row_and_is_then_stal
         k.change_settings(&ctx, change(1, &[(PACKED, Some(json!(60)))]), false)
             .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // The concurrent version lands only once the change is really held on the row (its `FOR UPDATE` read; without
+    // that lock, its version bump): after a guessed sleep, a slow start under load read version 2 after the commit
+    // and was refused as stale without ever waiting, so the test passed with the lock removed.
+    waiting_on_locks(&w.db, 1).await;
     owner
         .execute(
             "UPDATE config_versions SET version = 2 WHERE tenant_id = $1",

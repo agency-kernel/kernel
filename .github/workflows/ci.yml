@@ -141,6 +141,8 @@ jobs:
         run: python3 tools/contract/selftest.py
       - name: regen self-test (planted generators, the generated-file inventory; seconds)
         run: python3 tools/regen/selftest.py
+      - name: lane check script self-test (fake cargo, planted failures; a broken run never exits 0; seconds)
+        run: tools/lanes/selftest.sh
       - name: mutation registry applies (every search text once in its file, seconds; S13)
         run: scripts/mutate.sh --check
       # About a minute: on a pull request only when the queue or a workflow changes; every other run always.
@@ -198,7 +200,8 @@ jobs:
     needs: select
     if: needs.select.outputs.self != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
+    timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
     services:
       # Throwaway database for the guardrail tests; every test creates and drops its own database in it.
       postgres:
@@ -246,10 +249,12 @@ jobs:
         if: steps.changes.outputs.rust == 'true'
         env:
           WITH_DB: ${{ inputs.merge_sha && 'true' || 'false' }}
-        # Pull request: default features, no database (the nightly and the queue's merge run use --all-features).
+        # Default features, no database: on every run, the pull request's and the queue's merge run alike. Only this
+        # build has the binaries without testkit (production sign-in): a merge run that skipped it landed a red main
+        # (lessons tools-speedups-4). The queue's merge run then also runs --all-features with the database.
         run: |
-          if [ "$WITH_DB" != true ]; then unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace
-          else cargo test --workspace --all-features; fi
+          (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace)
+          if [ "$WITH_DB" = true ]; then cargo test --workspace --all-features; fi
       # After the tests, so the generators (cargo tests with a write switch) reuse their build: seconds when warm.
       - name: generated files are fresh (tools/regen.sh --check; never hand-edit or hand-merge one)
         if: steps.changes.outputs.rust == 'true'
@@ -272,7 +277,8 @@ jobs:
     needs: select
     if: needs.select.outputs.self == 'true'
     runs-on: [self-hosted, ap]
-    timeout-minutes: 15
+    # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
+    timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
     env:
       KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
       KERNEL_REQUIRE_DB: "1"

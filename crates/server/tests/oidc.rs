@@ -150,8 +150,10 @@ async fn code(v: &OidcVerifier, token: &str) -> String {
 async fn a_valid_access_token_gives_the_providers_subject() {
     let p = idp(&[&TRUSTED]).await;
     let v = p.verifier();
-    // One set of claims: building them twice reads the clock twice and can straddle a second.
-    let c = claims();
+    // One clock read for the whole test: `iat` and `exp` from the same instant, and the expected expiry is the
+    // token's own (each `now()` can straddle a second; two reads made the expiry differ by one in CI).
+    let t = now();
+    let c = with(with(claims(), "iat", json!(t)), "exp", json!(t + 300));
     let id = v.verify(Some(&bearer(&sign(&TRUSTED, &c)))).await.unwrap();
     assert_eq!(
         id,

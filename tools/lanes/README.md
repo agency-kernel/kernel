@@ -20,8 +20,26 @@ eval "$(tools/cloud-test/setup.sh pg)"     # Postgres for the kernel tests
 ```sh
 git switch -c <area>/<topic> origin/main     # branch from main
 # ... work, commit, run the checks ...
+tools/lanes/check.sh                         # every check, one PASS/FAIL line each, full logs in .git/check-logs/
 tools/lanes/pr.sh "<title>" "<what it does, checks run, tier>"
 ```
 
 `pr.sh` runs the leak check, pushes the branch with a one-hour token from `token.sh` and opens the pull request
 (a second run pushes to the same pull request). Never put a person's name, handle or email in commits or files.
+
+## Checks
+
+`tools/lanes/check.sh` runs what CI runs, with its `RUSTFLAGS="-D warnings"`: fmt, clippy with and without
+`--all-features`, the tools' self-tests, `tools/regen.sh --check`, `bump.py --check`, the tests **twice** and the
+mutation registry and leak checks. It runs on bash 3.2 (macOS) and its self-test is `tools/lanes/selftest.sh`. The tests run with default features and no database (`cargo test --workspace`,
+what pull request CI runs, and the only build without `testkit`, so production sign-in) and with
+`--all-features` on Postgres (`cargo test --workspace --all-features`, what the queue's merge run adds). Running
+only the second once hid a red main for hours.
+
+Each step's whole output is in its own log; the terminal shows one PASS or FAIL line per step. Read a failing
+step's whole log: never judge a run by a filtered tail (`| tail`, `| grep`), which once hid real failures.
+
+In a lane clone whose remote is the transport repository, kernel main is not `origin/main` of a kernel clone: set
+`KERNEL_MAIN_REF` (for example `origin/main` when the transport repository's `main` mirrors kernel main, or
+`transport/main`) or `KERNEL_MAIN_REMOTE`. `tools/mainref.py` resolves it for the leak check, `bump.py` and
+`tools/regen.sh`; with no `<remote>/main` at all it stops and names the fix.

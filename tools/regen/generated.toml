@@ -95,9 +95,10 @@ scope = "root"
 [[generator]]
 name = "contracts"
 # A bump is a deliberate step with its own document (docs/contract-v<n>.md): tools/regen.sh runs it only when the
-# branch already added a version on top of main, and then as --redo (main's versions, then this branch's bump).
+# branch already added a version on top of main (tools/mainref.py: origin/main, or KERNEL_MAIN_REF in a lane
+# clone), and then as --redo (main's versions, then this branch's bump).
 run = ["python3", "tools/contract/bump.py", "--redo"]
-run_if = ["sh", "-c", "! git diff --quiet origin/main -- contracts/frozen.yaml"]
+run_if = ["python3", "tools/contract/bump.py", "--differs"]
 check = ["python3", "tools/contract/bump.py", "--check"]
 outputs = ["contracts/frozen.yaml", "contracts/v*/*"]
 from = "the kernel-api surface, the HTTP routes and module envelopes (fitness `contract`, server `contract_http`, `slice1`)"
