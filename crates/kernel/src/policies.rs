@@ -70,7 +70,18 @@ impl Kernel {
     ) -> Result<i64, KernelError> {
         let s = self.open(ctx, true).await?;
         let r = async {
+            // A policy set holds for the whole tenant: only an admin whose one membership manages every org unit
+            // publishes it (a site's coordinator would otherwise rewrite access for every site).
             self.require_admin(&s)?;
+            self.require_tenant_wide(&s, ctx).await?;
+            // A person named by id in a policy gets access no membership, reach check or invitation sees. Judged on
+            // the parsed policies: comments and strings cannot hide a literal there.
+            if names_a_person(source)? {
+                return Err(KernelError::Refused(
+                    refused("access.policy_invalid")
+                        .with("detail", "a policy names a person by id"),
+                ));
+            }
             let eng = self.access.with_policies(source).map_err(|e| {
                 KernelError::Refused(refused("access.policy_invalid").with("detail", e.to_string()))
             })?;
@@ -121,5 +132,41 @@ impl Kernel {
         }
         .await;
         self.finish(s, r).await
+    }
+}
+
+/// Whether a policy source names a person by id: any entity reference of the person type (`User`, namespaced or
+/// not) anywhere in a parsed policy or template (scope, conditions, sets, records). A source that does not parse is
+/// `access.policy_invalid`.
+fn names_a_person(source: &str) -> Result<bool, KernelError> {
+    use std::str::FromStr;
+    let invalid = |e: &dyn std::fmt::Display| {
+        KernelError::Refused(refused("access.policy_invalid").with("detail", e.to_string()))
+    };
+    let set = cedar_policy::PolicySet::from_str(source).map_err(|e| invalid(&e))?;
+    let mut found = false;
+    for p in set.policies() {
+        found |= person_ref(&p.to_json().map_err(|e| invalid(&e))?);
+    }
+    for t in set.templates() {
+        found |= person_ref(&t.to_json().map_err(|e| invalid(&e))?);
+    }
+    Ok(found)
+}
+
+/// An entity reference (`{"type": .., "id": ..}`, bare or under `__entity`) of the person type, anywhere in `v`.
+fn person_ref(v: &serde_json::Value) -> bool {
+    use serde_json::Value as J;
+    let person = crate::reach::PERSON_TYPE;
+    match v {
+        J::Object(m) => {
+            let named = m.contains_key("id")
+                && m.get("type")
+                    .and_then(J::as_str)
+                    .is_some_and(|t| t == person || t.ends_with(&format!("::{person}")));
+            named || m.values().any(person_ref)
+        }
+        J::Array(a) => a.iter().any(person_ref),
+        _ => false,
     }
 }
