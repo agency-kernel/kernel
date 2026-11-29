@@ -222,23 +222,23 @@ impl W {
         tenant: Option<TenantId>,
         body: Option<J>,
     ) -> (StatusCode, J) {
-        self.req_as(method, path, &format!("Bearer {tok}"), tenant, body)
+        self.req_as(method, path, Some(&format!("Bearer {tok}")), tenant, body)
             .await
     }
 
-    /// A request with the whole `Authorization` value as given (another spelling of the scheme).
+    /// A request with the whole `Authorization` value as given (another spelling of the scheme), or none.
     async fn req_as(
         &self,
         method: &str,
         path: &str,
-        authorization: &str,
+        authorization: Option<&str>,
         tenant: Option<TenantId>,
         body: Option<J>,
     ) -> (StatusCode, J) {
-        let mut b = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("authorization", authorization);
+        let mut b = Request::builder().method(method).uri(path);
+        if let Some(a) = authorization {
+            b = b.header("authorization", a);
+        }
         for line in self.address.lock().unwrap().iter() {
             b = b.header(ADDRESS_HEADER, line.as_str());
         }
@@ -694,6 +694,18 @@ async fn a_refused_redeem_logs_its_code_and_nothing_else() {
         (StatusCode::UNPROCESSABLE_ENTITY, Some("field.wrong_type")),
         "a path id that is no uuid"
     );
+    // No token: no header at all, and another scheme (lesson signin-11).
+    let path = format!("/v1/sign-in/invitations/{inv}/redeem");
+    for authorization in [None, Some("Basic x")] {
+        let (st, j) = w
+            .req_as("POST", &path, authorization, Some(w.a), None)
+            .await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.missing_token")),
+            "a redeem without a bearer token ({authorization:?})"
+        );
+    }
     let (st, _) = w.redeem(inv, &stranger, w.a).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let forged = format!("{stranger}x");
@@ -712,6 +724,8 @@ async fn a_refused_redeem_logs_its_code_and_nothing_else() {
         logs,
         [
             "sign-in refused: field.wrong_type",
+            "sign-in refused: auth.missing_token",
+            "sign-in refused: auth.missing_token",
             "sign-in refused: identity.invitation_email_mismatch",
             "sign-in refused: auth.invalid_token",
             "sign-in refused: edge.client_address_missing",
@@ -745,7 +759,7 @@ async fn a_valid_token_signs_in_whatever_the_schemes_letter_case() {
         .req_as(
             "POST",
             &format!("/v1/sign-in/invitations/{inv}/redeem"),
-            &format!("bearer {tok}"),
+            Some(&format!("bearer {tok}")),
             Some(w.a),
             None,
         )
@@ -760,7 +774,7 @@ async fn a_valid_token_signs_in_whatever_the_schemes_letter_case() {
             .req_as(
                 "GET",
                 "/v1/occurrences",
-                &format!("{scheme} {tok}"),
+                Some(&format!("{scheme} {tok}")),
                 Some(w.a),
                 None,
             )

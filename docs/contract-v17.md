@@ -34,7 +34,7 @@ Every answer is the standard error envelope (contract v1, section 3).
 |---|---|---|
 | `auth.missing_token` | 401 | No `Authorization` header, or one that is not `Bearer <token>`: the scheme in any letter case (`bearer`, `BEARER`; RFC 7235, 2.1), then exactly one space. RFC 7235 allows one or more spaces; exactly one is a deliberate, fail-closed narrowing (with two, the second is part of the token, which then fails as `auth.invalid_token`). Before `fix/signin-nits-3` only `Bearer` was accepted. |
 | `auth.invalid_token` | 401 | Anything else wrong with the token: signature, key id, algorithm, issuer, audience, expiry, `nbf`, a blank `sub`, an ID-token claim, no `jti` or `client_id`; also the provider refusing the token at its userinfo endpoint, or answering for another subject. No detail is given. |
-| `field.wrong_type` | 422 | Redeem only: the invitation id in the path is not a uuid (`params.field` is `id`). Answered before any other check. |
+| `field.wrong_type` | 422 | Redeem only: the invitation id in the path is not a uuid (`params.field` is `id`). Answered before any other sign-in check. |
 | `auth.tenant_missing` | 400 | `X-Tenant` missing or not one uuid. |
 | `auth.bad_subject` | 403 | `X-Acting-For` is not a uuid. |
 | `auth.idp_unavailable` | 503, retryable | The provider's key set or userinfo cannot be read; also every redeem on a build without the identity provider. |

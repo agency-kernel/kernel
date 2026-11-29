@@ -84,7 +84,7 @@ impl Auth {
                 let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await?;
                 acting(tenant, actor, acting_for)
             }
-            Auth::Closed => Err(PortError::Invalid(Reason::new("auth.missing_token"))),
+            Auth::Closed => Err(crate::oidc::missing_token()),
             #[cfg(feature = "testkit")]
             Auth::Dev(d) => d.verify(header(h, "authorization"), acting_for),
         }
@@ -446,7 +446,7 @@ impl SignIn {
         let tenant = tenant_of(h)?;
         // Parsed once: the token verified here is the one the provider's userinfo gets.
         let token = crate::oidc::bearer(header(h, "authorization"))
-            .ok_or_else(|| PortError::Invalid(Reason::new("auth.missing_token")))?;
+            .ok_or_else(crate::oidc::missing_token)?;
         let id = self.verifier.verify_token(token).await?;
         self.subjects
             .take(

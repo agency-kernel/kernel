@@ -46,7 +46,7 @@ mutations:
     run: cargo test -p server --all-features --lib auth::tests::dev_tokens_take_the_scheme_in_any_letter_case
     fails_with: "dev token with scheme bearer"
 
-  - id: signin-bad-id-logged
+  - id: signin-bad-id-refused
     rule: signin-10
     file: crates/server/src/auth.rs
     search: "        let invitation = crate::records::bad_id(invitation).map_err(|p| p.0)?.0;\n"
