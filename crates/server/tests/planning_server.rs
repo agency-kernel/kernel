@@ -5,7 +5,7 @@
 //! count only. Real database, real HTTP router.
 #![cfg(feature = "testkit")]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use adapter_channels::CaptureChannels;
@@ -237,12 +237,16 @@ impl W {
     }
 
     async fn period(&self) -> Uuid {
+        self.period_at(self.site_a).await
+    }
+
+    async fn period_at(&self, site: Uuid) -> Uuid {
         let j = self
             .ok(
                 "POST",
                 "/v1/periods",
                 Some(json!({
-                    "org_unit_id": self.site_a, "kind": "school_year", "name": "2026-2027",
+                    "org_unit_id": site, "kind": "school_year", "name": "2026-2027",
                     "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris",
                     "closed_days": [],
                 })),
@@ -1601,5 +1605,211 @@ async fn no_scope_and_no_edit_from_a_row_the_caller_may_not_edit() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+    w.done().await;
+}
+
+impl W {
+    /// Transactions the test database has run so far (committed and rolled back), once every connection's pending
+    /// statistics are in: Postgres flushes a backend's counters at most once a second and an idle backend's after
+    /// its idle interval, so this waits that out first.
+    async fn transactions(&self) -> i64 {
+        tokio::time::sleep(std::time::Duration::from_secs(11)).await;
+        self.db
+            .scalar(
+                "SELECT (xact_commit + xact_rollback)::bigint FROM pg_stat_database \
+                 WHERE datname = current_database()",
+            )
+            .await
+    }
+}
+
+/// Planning perf (ps-9 follow-ups): the edit flags of a 200-row list over 50 series cost a fixed number of
+/// transactions, not one or more per row or per series: the occurrences' flags in one read, the series read by id
+/// in one, their flags in one, their periods in one, the retro days once per site, the create rule once. Measured
+/// on the test database's own transaction count around the one request.
+#[tokio::test]
+async fn a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions() {
+    let Some(w) = world().await else { return };
+    // Two sites, each with its own period: two retro floors (site, period, zone) to compute, each once.
+    let places = [
+        (
+            w.site_a,
+            w.period_at(w.site_a).await,
+            w.people(w.site_a).await,
+        ),
+        (
+            w.site_b,
+            w.period_at(w.site_b).await,
+            w.people(w.site_b).await,
+        ),
+    ];
+    for i in 0..50u32 {
+        // Each series on Mondays in January at its own time (no two overlap): 4 sessions each.
+        let start = chrono::DateTime::parse_from_rfc3339("2027-01-04T06:00:00Z").unwrap()
+            + chrono::TimeDelta::minutes(15 * i64::from(i));
+        let (site, period, who) = places[(i % 2) as usize];
+        let mut b = W::series_body(site, period, who, None, &start.to_rfc3339());
+        b["duration_minutes"] = json!(10);
+        let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+        assert_eq!(st, StatusCode::CREATED, "series {i}: {j}");
+    }
+    let before = w.transactions().await;
+    let (st, list) = w
+        .req("GET", "/v1/occurrences?limit=200", &w.admin.clone(), None)
+        .await;
+    let spent = w.transactions().await - before;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 200, "a 200-row list");
+    let series: BTreeSet<&str> = items
+        .iter()
+        .filter_map(|o| o["series_id"].as_str())
+        .collect();
+    assert_eq!(series.len(), 50, "over 50 series");
+    assert!(
+        items
+            .iter()
+            .all(|o| o["can"]["occurrences.edit"] == json!(["this", "following", "all"])),
+        "every future row offers every scope"
+    );
+    eprintln!("a 200-row list over 50 series: {spent} transactions");
+    // The stats read itself is one; the request's own reads (token, settings, list, flags) are a fixed few.
+    assert!(
+        spent <= 20,
+        "the list's flags cost {spent} transactions for 50 series: not a fixed number"
+    );
+    w.done().await;
+}
+
+/// Planning perf review (MUST): the check that a series-wide edit starts from a row the caller may change is run and
+/// rolled back on its own, never kept in the edit: an "all" title from a past row leaves that row exactly as it was
+/// (same version, so a reader holding it is not told it went stale; same history, no update by the caller; same
+/// title, since a past row does not follow the rule).
+#[tokio::test]
+async fn a_series_wide_edit_from_a_past_row_leaves_that_row_untouched() {
+    let Some(w) = world().await else { return };
+    let period = w.period().await;
+    let (t1, c1) = w.people(w.site_a).await;
+    let (st, s1) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_a,
+                period,
+                (t1, c1),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let occ = ids(&s1["occurrences"]);
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "set": "2027-01-13T10:00:00Z" })),
+    )
+    .await;
+    let history = |id: Uuid| {
+        let w = &w;
+        async move {
+            w.ok("GET", &format!("/v1/history/occurrence/{id}"), None)
+                .await["items"]
+                .clone()
+        }
+    };
+    let (row, trail) = (w.get(&json!(occ[0])).await, history(occ[0]).await);
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit", occ[0]),
+            &w.admin.clone(),
+            Some(json!({ "scope": "all", "title": "Renamed" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(
+        !ids(&j["items"]).contains(&occ[0]),
+        "the past row is not among the changes: {j}"
+    );
+    let after = w.get(&json!(occ[0])).await;
+    assert_eq!(
+        (&after["version"], &after["title"]),
+        (&row["version"], &row["title"]),
+        "the starting row kept its version and title"
+    );
+    assert_eq!(
+        history(occ[0]).await,
+        trail,
+        "no history entry for the starting row"
+    );
+    assert_eq!(
+        w.get(&json!(occ[2])).await["title"],
+        json!("Renamed"),
+        "rows ahead follow"
+    );
+    w.done().await;
+}
+
+/// Planning perf review (nit): `records_by_ids` reads a list of ids longer than a list page in pages of the list
+/// maximum, in its one session, and an id the caller may not see is absent exactly like one that does not exist.
+#[tokio::test]
+async fn records_by_ids_pages_a_long_id_list_and_hides_what_the_caller_may_not_see() {
+    let Some(w) = world().await else { return };
+    let (pa, pb) = (w.period_at(w.site_a).await, w.period_at(w.site_b).await);
+    let mk = |site: Uuid, period: Uuid| {
+        let w = &w;
+        async move {
+            let who = w.people(site).await;
+            let (st, j) = w
+                .req(
+                    "POST",
+                    "/v1/series",
+                    &w.admin.clone(),
+                    Some(W::series_body(
+                        site,
+                        period,
+                        who,
+                        None,
+                        "2027-01-04T16:00:00Z",
+                    )),
+                )
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            uuid(&j["series"]["id"])
+        }
+    };
+    let (seen, hidden) = (mk(w.site_a, pa).await, mk(w.site_b, pb).await);
+    let max = usize::try_from(w.s.kernel.list_limits().1).unwrap();
+    // More than one page of ids: unknown ones first, the visible and the hidden one in the second page.
+    let mut ask: Vec<Uuid> = (0..max + 3).map(|_| Uuid::now_v7()).collect();
+    ask.push(seen);
+    ask.push(hidden);
+    let coord = kernel_api::RequestCtx::user(w.tenant, ActorId(w.coord_a_id));
+    let got: Vec<Uuid> =
+        w.s.kernel
+            .records_by_ids(&coord, "series", &ask)
+            .await
+            .expect("records by ids")
+            .iter()
+            .map(|r| match &r["id"] {
+                Value::Uuid(u) => *u,
+                other => panic!("id {other:?}"),
+            })
+            .collect();
+    assert_eq!(
+        got,
+        vec![seen],
+        "the visible series only, past the first page"
+    );
+    let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let all =
+        w.s.kernel
+            .records_by_ids(&admin, "series", &ask)
+            .await
+            .expect("records by ids");
+    assert_eq!(all.len(), 2, "the network coordinator sees both");
     w.done().await;
 }

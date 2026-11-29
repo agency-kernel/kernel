@@ -170,11 +170,7 @@ impl Kernel {
                 });
             }
             let masks = self.label_masks(&s, ctx, t)?;
-            // ADR 004 field masks: a create writes every column, so on a table with a unique index naming an
-            // internal field it is refused for a caller whose `view_internal` does not cover every row.
-            let can_create = self.residual(&s, ctx, t, "create")? != Residual::Never
-                && (crate::masks::unique_internal_columns(t).is_empty()
-                    || self.internal_everywhere(&s, ctx, t)?);
+            let can_create = self.create_reachable(&s, ctx, t)?;
             if view == Residual::Never {
                 return Ok(Page {
                     can_create,
@@ -324,6 +320,74 @@ impl Kernel {
             calendar,
             internal_view,
         })
+    }
+
+    /// The records of `ids` the caller sees, read exactly like [`Records::get`] (module wall, view rule, label
+    /// masks) in one read-only session and one query: one per visible id, in no particular order. An id the caller
+    /// may not see and an id that does not exist are both simply absent.
+    pub async fn records_by_ids(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        ids: &[Uuid],
+    ) -> PortResult<Vec<Record>> {
+        let t = self.exposed(entity)?;
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            // As `get`: the module wall above, then the caller's view rule and label masks on every row.
+            let view = self.residual(&s, ctx, t, "view")?;
+            if view == Residual::Never {
+                return Ok(vec![]);
+            }
+            let masks = self.label_masks(&s, ctx, t)?;
+            // At most a list page of ids per query (H11): a longer list is read in pages, in the same session.
+            let page = usize::try_from(self.limits.list.max).unwrap_or(1).max(1);
+            let mut out = vec![];
+            for ids in ids.chunks(page) {
+                for row in
+                    s.tx.query(&query::select_by_ids_masked(
+                        t, ctx.tenant, ids, &view, &masks,
+                    )?)
+                    .await?
+                {
+                    out.push(crate::db::decode(t, &row)?);
+                }
+            }
+            Ok(out)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// May the caller create a record of `t` at all: the policy reaches some resource and, ADR 004 field masks, a
+    /// create (which writes every column) on a table with a unique index naming an internal field needs
+    /// `view_internal` on every row. One answer for a list's `can_create` and for [`Kernel::may_create`].
+    fn create_reachable(
+        &self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<bool, KernelError> {
+        Ok(self.residual(s, ctx, t, "create")? != Residual::Never
+            && (crate::masks::unique_internal_columns(t).is_empty()
+                || self.internal_everywhere(s, ctx, t)?))
+    }
+
+    /// May the caller create a record of `entity` at all (the policy reaches some resource): the same answer as a
+    /// list's `can_create` (`create_reachable`), without reading any row.
+    pub async fn may_create(&self, ctx: &RequestCtx, entity: &str) -> PortResult<bool> {
+        let t = self.exposed(entity)?;
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            self.create_reachable(&s, ctx, t)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
     }
 
     /// Action flags of visible records of one entity (rows a module route listed), computed exactly like a list

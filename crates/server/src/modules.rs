@@ -103,6 +103,15 @@ pub(crate) struct EditFlags<'a> {
 /// A series as one caller sees it for the edit flag: may they edit it, and the retro floor of its occurrences.
 type SeriesFlag = (bool, Option<DateTime<Utc>>);
 
+/// Series a page's flags read at once: all of them, in one read (the kernel pages long id lists itself). A smaller
+/// value is one read per that many series (the transaction-count test fails at 1).
+const SERIES_PER_READ: usize = usize::MAX;
+
+/// What a series' retro floor depends on besides the clock: its site (the retro days), its period and its zone.
+fn floor_key(se: &mod_occurrences::series::Series) -> (Uuid, Uuid, String) {
+    (se.site_id, se.period_id, se.time_zone.clone())
+}
+
 /// The key of the series edit's flag on an occurrence row: the contract's name of the route, `<entity>.edit`.
 pub(crate) fn edit_flag() -> String {
     format!("{}.edit", mod_occurrences::ENTITY)
@@ -169,70 +178,100 @@ impl<'a> EditFlags<'a> {
         Ok(out)
     }
 
-    /// Reads the series of `ids` not read yet, as the caller sees them: their edit flags in one read, the retro
-    /// floor once per (site, period, zone).
+    /// Reads the series of `ids` not read yet, as the caller sees them, in one read (`Kernel::records_by_ids`): a
+    /// series the caller may not see is absent, exactly like one that does not exist. Their edit flags in one read,
+    /// their periods in one read, the retro days once per site, and the floor once per (site, period, zone).
     async fn load_series(&mut self, ids: &BTreeSet<Uuid>) -> Result<(), Problem> {
-        let entity = mod_occurrences::series::ENTITY;
-        let mut seen = vec![];
+        use mod_occurrences::{periods, series};
         let fresh: Vec<Uuid> = ids
             .iter()
             .filter(|id| !self.series.contains_key(*id))
             .copied()
             .collect();
+        let mut seen = vec![];
+        for ids in fresh.chunks(SERIES_PER_READ) {
+            seen.extend(
+                self.s
+                    .kernel
+                    .records_by_ids(self.c, series::ENTITY, ids)
+                    .await?,
+            );
+        }
+        let parsed = seen
+            .iter()
+            .map(series::Series::from_record)
+            .collect::<Result<Vec<_>, _>>()?;
         for id in &fresh {
-            match kernel_api::Records::get(
-                self.s.kernel.as_ref(),
-                self.c,
-                entity,
-                kernel_api::RecordId(*id),
-            )
-            .await
-            {
-                Err(PortError::NotFound) => {
-                    self.series.insert(*id, None);
-                }
-                Err(e) => return Err(Problem(e)),
-                Ok(rec) => seen.push(rec),
+            if !parsed.iter().any(|se| se.id.0 == *id) {
+                self.series.insert(*id, None);
             }
         }
-        let permits = self.s.kernel.records_permits(self.c, entity, &seen).await?;
-        for (rec, can) in seen.iter().zip(permits) {
-            let se = mod_occurrences::series::Series::from_record(rec)?;
-            let key = (se.site_id, se.period_id, se.time_zone.clone());
-            let floor = match self.floors.get(&key) {
-                Some(f) => *f,
-                None => {
-                    let f = match self.planner.edit_floor(self.c, &se).await {
-                        Ok(f) => Some(f),
-                        // Its period not seen (or gone): the edit is refused the same way, so no "this".
-                        Err(PortError::NotFound) => None,
-                        Err(e) => return Err(Problem(e)),
+        let permits = self
+            .s
+            .kernel
+            .records_permits(self.c, series::ENTITY, &seen)
+            .await?;
+        // Periods of the series whose floor is not known yet, as the caller sees them (one not seen: no floor, the
+        // edit is refused the same way).
+        let need: Vec<&series::Series> = parsed
+            .iter()
+            .filter(|se| !self.floors.contains_key(&floor_key(se)))
+            .collect();
+        let period_ids: Vec<Uuid> = need
+            .iter()
+            .map(|se| se.period_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let found: BTreeMap<Uuid, periods::Period> = self
+            .s
+            .kernel
+            .records_by_ids(self.c, periods::ENTITY, &period_ids)
+            .await?
+            .iter()
+            .map(|r| periods::Period::from_record(r).map(|p| (p.id.0, p)))
+            .collect::<Result<_, _>>()?;
+        let mut days: BTreeMap<Uuid, i64> = BTreeMap::new();
+        let now = self.planner.now(self.c);
+        for se in need {
+            let key = floor_key(se);
+            if self.floors.contains_key(&key) {
+                continue;
+            }
+            let floor = match found.get(&se.period_id) {
+                None => None,
+                Some(p) => {
+                    let d = match days.get(&se.site_id) {
+                        Some(d) => *d,
+                        None => {
+                            let d = self.planner.retro_days(self.c, se.site_id).await?;
+                            days.insert(se.site_id, d);
+                            d
+                        }
                     };
-                    self.floors.insert(key, f);
-                    f
+                    Some(series::retro_floor_at(d, p, &se.time_zone, now)?)
                 }
             };
+            self.floors.insert(key, floor);
+        }
+        for (se, can) in parsed.iter().zip(permits) {
             let edit = can.get("edit").copied().unwrap_or(false);
-            self.series.insert(se.id.0, Some((edit, floor)));
+            self.series
+                .insert(se.id.0, Some((edit, self.floors[&floor_key(se)])));
         }
         Ok(())
     }
 
-    /// May the caller create a series at all, asked once per request.
+    /// May the caller create a series at all (a probe of the create rule, no row read), asked once per request.
     async fn may_split(&mut self) -> Result<bool, Problem> {
         if let Some(b) = self.split {
             return Ok(b);
         }
-        let b = kernel::Browse {
-            count_only: true,
-            ..Default::default()
-        };
         let can = self
             .s
             .kernel
-            .browse(self.c, mod_occurrences::series::ENTITY, b)
-            .await?
-            .can_create;
+            .may_create(self.c, mod_occurrences::series::ENTITY)
+            .await?;
         self.split = Some(can);
         Ok(can)
     }

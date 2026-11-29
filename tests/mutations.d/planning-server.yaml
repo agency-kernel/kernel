@@ -57,8 +57,8 @@ mutations:
   - id: edit-flag-unseen-series
     rule: ps-2
     file: crates/server/src/modules.rs
-    search: "                Err(PortError::NotFound) => {\n                    self.series.insert(*id, None);"
-    replace: "                Err(PortError::NotFound) => {\n                    self.series.insert(*id, Some((true, None)));"
+    search: "            if !parsed.iter().any(|se| se.id.0 == *id) {\n                self.series.insert(*id, None);"
+    replace: "            if !parsed.iter().any(|se| se.id.0 == *id) {\n                self.series.insert(*id, Some((true, None)));"
     run: cargo test -p server --all-features --test planning_server the_edit_flag_lists_exactly_the_scopes_the_edit_accepts
     fails_with: "site [0-9a-f-]+"
     needs: [db]
@@ -109,8 +109,8 @@ mutations:
   - id: series-edit-starting-row
     rule: ps-2
     file: crates/mod-occurrences/src/series.rs
-    search: "        if scope != EditScope::This {\n            let same"
-    replace: "        if false && scope != EditScope::This {\n            let same"
+    search: "        let probe = (scope != EditScope::This).then(|| {"
+    replace: "        let probe = (false && scope != EditScope::This).then(|| {"
     run: cargo test -p server --all-features --test planning_server no_scope_and_no_edit_from_a_row_the_caller_may_not_edit
     fails_with: "a series-wide edit from a row the caller may not edit was accepted"
     needs: [db]
@@ -120,7 +120,28 @@ mutations:
     rule: ps-4
     file: crates/mod-occurrences/src/series.rs
     search: "            .map_err(|e| without_follow_ups(e, &follow_ups))?;"
-    replace: "            .map_err(|e| without_follow_ups(e, &BTreeSet::new()))?;"
+    replace: "            .map_err(|e| without_follow_ups(e, &BTreeMap::new()))?;"
     run: cargo test -p server --all-features --test planning_server a_series_edit_moves_a_joint_session_and_its_children_by_the_move_command
     fails_with: "a refused joint move also answered record.stale"
+    needs: [db]
+
+  # Planning perf: the edit flags read their series by id in one query, under the caller's view rule; read past it,
+  # a series the reader may not see would give its rows scopes (and tell it apart from a missing one).
+  - id: flags-series-read-as-caller
+    rule: pp-1
+    file: crates/kernel/src/browse.rs
+    search: "                        t, ctx.tenant, ids, &view, &masks,"
+    replace: "                        t, ctx.tenant, ids, &Residual::Always, &masks,"
+    run: cargo test -p server --all-features --test planning_server the_edit_flag_lists_exactly_the_scopes_the_edit_accepts
+    fails_with: "site [0-9a-f-]+"
+    needs: [db]
+
+  # Planning perf: a page's series are read at once; one read per series again breaks the fixed transaction count.
+  - id: flags-series-one-read
+    rule: pp-1
+    file: crates/server/src/modules.rs
+    search: "const SERIES_PER_READ: usize = usize::MAX;"
+    replace: "const SERIES_PER_READ: usize = 1;"
+    run: cargo test -p server --all-features --test planning_server a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions
+    fails_with: "not a fixed number"
     needs: [db]
