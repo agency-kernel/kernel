@@ -59,3 +59,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 20:14 | `approved/feat/step8-followups-b/50d443345c78` | 1 | landed | main is now e2ce38cada0c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46304156282 |
 | 2026-11-29 20:44 | `approved/fix/records-reach-followups/519ee370f418` | 1 | landed | main is now 609291254ae3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46306991399 |
 | 2026-11-29 21:16 | `approved/fix/planning-txn-count-flake/db09ed720cf5` | 1 | landed | main is now 5e6c95b727cf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46310317953 |
+| 2026-11-29 21:27 | `approved/feat/acceptance-full/3340f4c71d9d` | 1 | landed | main is now 4d3c57c25131; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46311349594 |
