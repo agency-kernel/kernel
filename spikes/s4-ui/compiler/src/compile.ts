@@ -2,7 +2,7 @@
 // Spike in TypeScript; production compiles in the Rust kernel with the same rules.
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import type { ClientManifest, DocAction, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
+import type { ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { Action, BLOCK_PROPS, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, type RefKind } from '@s4/schema';
 import type { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, principalFor, type Principal } from '@s4/runtime';
@@ -165,6 +165,15 @@ export class Compiler {
     if (this.entityOff(c.split('.')[0])) return false;
     return decide(this.b.files.cedar, this.sel.roles, 'command', c);
   }
+  /** A declared module route: the routes manifest has it, the tenant declares it, its entity's module is on, and
+   * Cedar lets one of the roles make it. */
+  canCall(id: string) {
+    if (this.allowAll) return true;
+    const d = this.b.core.calls?.[id];
+    if (!d?.declared || !(this.b.files.tenant.calls ?? []).includes(id)) return false;
+    if (this.entityOff(d.entity ?? undefined)) return false;
+    return decide(this.b.files.cedar, this.sel.roles, 'call', id);
+  }
   canPlugin(p: string) {
     return this.allowAll || decide(this.b.files.cedar, this.sel.roles, 'plugin', p);
   }
@@ -184,6 +193,8 @@ export class Compiler {
         return this.canSource(id);
       case 'route':
         return this.routeOk(id);
+      case 'call':
+        return this.canCall(id);
     }
   }
   /**
@@ -254,6 +265,11 @@ export class Compiler {
         ...(a.input ? { input: { ...a.input, ...(a.input.prompt ? { prompt: this.t(a.input.prompt) } : {}) } } : {}),
         ...client_if,
       };
+    }
+    if (a.call) {
+      // the form is a route like any other; the call it posts to stays named on the action (pruning, labels)
+      if (!this.canCall(a.call) || !this.routeOk(a.form.route)) return null;
+      return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...client_if };
     }
     if (a.route) {
       if (!this.routeOk(a.route)) return null;
@@ -549,22 +565,37 @@ export const DOWNGRADERS: Record<string, (p: any) => any> = {
 };
 
 /** Runtime strings a renderer may need (fixed key families, resolved for the locale). */
-/** Every command a node tree names, by key, wherever it sits (block props, create buttons, drag sources). */
-function commandsOf(v: unknown, out = new Set<string>()): Set<string> {
-  if (Array.isArray(v)) v.forEach((x) => commandsOf(x, out));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) typeof x === 'string' && k === 'command' ? out.add(x) : commandsOf(x, out);
+/** Every id a node tree names under `key`, wherever it sits (block props, create buttons, drag sources, actions): any
+ * string under that key counts, so whatever survived the prop walk under a ref key is what gets labels and routes. */
+function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => namedOf(x, key, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) typeof x === 'string' && k === key ? out.add(x) : namedOf(x, key, out);
   return out;
 }
 
-/** Strings the renderer asks for by key at run time: fixed families, plus the label of each command the pruned
- * document still names (never one a role may not run). */
+/** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
+ * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The
+ * `reason` family ships whole: refusal messages say what went wrong, never which commands or routes exist. */
 function runtimeStrings(all: Record<string, string>, root: DocNode): Record<string, string> {
-  const commands = commandsOf(root);
+  const commands = namedOf(root, 'command');
+  const calls = namedOf(root, 'call');
+  const callOf = (k: string) => [...calls].some((c) => k === `call.${c}` || k.startsWith(`call.${c}.`));
   return Object.fromEntries(
     Object.entries(all).filter(
-      ([k]) => /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action)\./.test(k) || (k.startsWith('command.') && commands.has(k.slice('command.'.length))),
+      ([k]) =>
+        /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action)\./.test(k) ||
+        (k.startsWith('command.') && commands.has(k.slice('command.'.length))) ||
+        (k.startsWith('call.') && callOf(k)),
     ),
   );
+}
+
+/** How to post to each module route the pruned document still names, and its input. */
+function callsOf(b: Bundle, root: DocNode): Record<string, DocCall> {
+  return Object.fromEntries([...namedOf(root, 'call')].flatMap((id) => {
+    const d = b.core.calls?.[id];
+    return d ? [[id, { method: d.method, path: d.path, input: d.input, at: d.at }]] : [];
+  }));
 }
 
 export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = {}): { doc: ScreenDoc | UpdateRequiredDoc; compiler: Compiler | null } {
@@ -608,6 +639,7 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
     root,
     fallbacks: c.fallbacks,
     strings: runtimeStrings(strings, root),
+    calls: callsOf(b, root),
   };
   return { doc, compiler: c };
 }

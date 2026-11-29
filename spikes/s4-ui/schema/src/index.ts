@@ -21,13 +21,18 @@ export const Cel = z.string().min(1).max(500);
 // ---- typed references (deny by default). Every prop that points at something access-controlled is
 // declared with one of these, under its kind name. The compiler prunes and the validator checks every
 // field declared this way, wherever it sits (props, fallbacks, actions, repeat templates, tabs, nav).
-export const REF_KINDS = ['command', 'query', 'source', 'route', 'plugin'] as const;
+export const REF_KINDS = ['command', 'query', 'source', 'route', 'plugin', 'call'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 export const PluginId = z.string().regex(/^[a-z0-9-]+\.[a-z_]+$/);
 export const CommandRef = CommandId.meta({ ref: 'command' });
 export const QueryRef = QueryId.meta({ ref: 'query' });
 export const RouteRef = PageId.meta({ ref: 'route' });
 export const PluginRef = PluginId.meta({ ref: 'plugin' });
+/** A declared module route a screen posts to, by the contract's name for it (`occurrences.edit`): its method, path,
+ * action and entity come from the routes manifest, its input from `fixtures/core/calls.yaml`. Decided per role like a
+ * command. */
+export const CallId = z.string().regex(/^[a-z_]+\.[a-z_]+$/);
+export const CallRef = CallId.meta({ ref: 'call' });
 /** Free-key records (CEL argument bindings, label maps): their keys are names, never references. */
 export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'fields_meta'] as const;
 /** A page data entry (`page.data.<name>`), checked as the query it runs. */
@@ -76,7 +81,10 @@ export const CommandAction = z
 export const RouteAction = z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), show_if: Cel.optional() }).strict();
 export const LinkAction = z.object({ link: z.string(), label: Label, show_if: Cel.optional() }).strict();
 export const PluginAction = z.object({ plugin: PluginRef, args: Args.optional(), label: Label }).strict();
-export const Action = z.union([CommandAction, RouteAction, LinkAction, PluginAction]);
+/** Opens the form (a dialog drawer on a route) that posts to a declared module route: shown only to whom may make the
+ * call and open the form. */
+export const CallAction = z.object({ call: CallRef, form: z.object({ route: RouteRef, args: Args.optional() }).strict(), label: Label.optional(), show_if: Cel.optional() }).strict();
+export const Action = z.union([CommandAction, RouteAction, LinkAction, PluginAction, CallAction]);
 export type Action = z.infer<typeof Action>;
 export type CommandAction = z.infer<typeof CommandAction>;
 
@@ -97,7 +105,7 @@ export const TableProps = z
     title: Label.optional(),
     columns: z.array(z.union([z.string(), Column])).min(1).max(12),
     row_action: z.union([RouteAction, CommandAction]).optional(),
-    row_actions: z.array(CommandAction).max(4).optional(),
+    row_actions: z.array(z.union([CommandAction, CallAction])).max(4).optional(),
     collapse: z.literal('cards').optional(),
     card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
     empty: z.object({ label: Label, action: CommandAction.optional() }).strict().optional(),
@@ -252,6 +260,17 @@ export const SettingsProps = z
     title: Label.optional(),
   })
   .strict();
+/** A form posting to a declared module route (`call`): one field per declared input it lays out (`inputs`, in order;
+ * all when absent), the path's placeholders filled from `args`, each refusal at its input or above the form. */
+export const RouteFormProps = z
+  .object({
+    call: CallRef,
+    args: Args.optional(),
+    title: Label.optional(),
+    inputs: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).max(20).optional(),
+    on_success: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
+  })
+  .strict();
 export const NoticeProps = z.object({ label: Label, tone: z.enum(['info', 'warning']).optional(), reason: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).optional() }).strict();
 export const MapProps = z.object({ ...Binding, point: z.string(), label: z.string() }).strict();
 
@@ -269,13 +288,14 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,
+  'route-form@1': RouteFormProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */
 export const PLUGIN_PROP_TYPES = ['string', 'label', 'number', 'boolean', 'action', ...REF_KINDS] as const;
 export const PluginBlockDecl = z.object({ props: z.record(z.string().regex(/^[a-z][a-z0-9_]*$/), z.enum(PLUGIN_PROP_TYPES)) }).strict();
 export function pluginBlockSchema(decl: { props: Record<string, string> }): z.ZodTypeAny {
-  const ref: Record<string, z.ZodTypeAny> = { command: CommandRef, query: QueryRef, source: SourceRef, route: RouteRef, plugin: PluginRef };
+  const ref: Record<string, z.ZodTypeAny> = { command: CommandRef, query: QueryRef, source: SourceRef, route: RouteRef, plugin: PluginRef, call: CallRef };
   const plain: Record<string, z.ZodTypeAny> = { string: z.string().max(500), label: Label, number: z.number(), boolean: z.boolean(), action: z.lazy(() => Action) };
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const [name, type] of Object.entries(decl.props)) {
@@ -501,6 +521,8 @@ export const Tenant = z
     modules: z.array(z.string()).default([]),
     commands: z.array(CommandId),
     plugins: z.array(PluginId).default([]),
+    /** Declared module routes the tenant's screens may post to (`fixtures/core/calls.yaml`). */
+    calls: z.array(CallId).default([]),
     plugin_blocks: z.record(z.string().regex(/^plugin:[a-z][a-z0-9-]*@\d+$/), PluginBlockDecl).default({}),
   })
   .strict();
@@ -526,7 +548,7 @@ export type ClientManifest = z.infer<typeof ClientManifest>;
 export type ReasonCode = { code: string; params: Record<string, string> };
 export type DocAction =
   | { kind: 'command'; command: string; args?: Record<string, string>; label: string; confirm?: { text: string; danger?: boolean }; presentation?: string; on_success?: unknown; show_if?: string; form?: { route: string; args?: Record<string, string> } }
-  | { kind: 'route'; route: string; args?: Record<string, string>; label?: string; show_if?: string }
+  | { kind: 'route'; route: string; args?: Record<string, string>; label?: string; show_if?: string; call?: string }
   | { kind: 'link'; href: string; label: string }
   | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string };
 export type DocNode =
@@ -552,5 +574,11 @@ export type ScreenDoc = {
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];
   strings: Record<string, string>;
+  /** Each declared module route the document still names (after pruning): how to post to it and its input. */
+  calls?: Record<string, DocCall>;
 };
+/** One input of a module route's request body. `only_if`: shown and sent only while another input has one of these values. */
+export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'int' | 'text'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
+/** `at`: the input a refusal is about, by reason code, for the reasons that name none. */
+export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string> };
 export type UpdateRequiredDoc = { format: 'screen/1'; kind: 'update_required'; tenant: string; reason: ReasonCode; text: string };

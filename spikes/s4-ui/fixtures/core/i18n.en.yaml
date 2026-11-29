@@ -183,3 +183,24 @@ settings.option.tenant.week_starts_on.thursday: Thursday
 settings.option.tenant.week_starts_on.friday: Friday
 settings.option.tenant.week_starts_on.saturday: Saturday
 settings.option.tenant.week_starts_on.sunday: Sunday
+call.occurrences.edit: Edit the series
+call.occurrences.edit.scope: Apply to
+call.occurrences.edit.scope.this: This session only
+call.occurrences.edit.scope.following: This and the following sessions
+call.occurrences.edit.scope.all: Every session of the series
+call.occurrences.edit.date: Move to the day
+call.occurrences.edit.local_time: Start time
+call.occurrences.edit.duration_minutes: Duration (minutes)
+call.occurrences.edit.title: Title
+call.occurrences.edit.saved: "Sessions changed: {count}."
+reason.access.forbidden: "You may not do this."
+reason.record.not_found: "This record no longer exists."
+reason.series.not_in_series: "This session is not part of a series."
+reason.series.scope_this_only: "Only this session can be changed."
+reason.series.edit_past: "Sessions before {earliest} cannot be changed."
+reason.series.edit_scope: "Unknown edit scope {scope}."
+reason.series.duration_range: "The duration must be between {min} and {max} minutes."
+reason.series.start_nonexistent: "This start time does not exist on that day (clock change)."
+reason.occurrence.closed_day: "{day} is a closed day."
+reason.occurrence.conflict: "The room, the tutor or the learner is already booked at this time ({hidden} hidden)."
+reason.record.title_length: "The title is too long (at most {max} characters)."

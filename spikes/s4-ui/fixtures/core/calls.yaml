@@ -1,0 +1,22 @@
+# Module routes a screen may post to (route-form@1, call actions), by the contract's name for each route
+# (contracts/v<n>/http-modules.json). `method` and `path` name the route in crates/server/routes.yaml, which gives its
+# action and entity: one source with the kernel, and a route the manifest does not declare is refused at validation
+# and never sent. `input` is the request body, declared here until the routes manifest carries it (each name is a
+# field of the handler's body; `only_if`: shown and sent only while another input has one of these values). `at`: the
+# input a refusal is about, for the reasons that name none (the rest show above the form).
+occurrences.edit:
+  method: POST
+  path: /v1/occurrences/{id}/edit
+  input:
+    - { name: scope, type: choice, required: true, options: [this, following, all] }
+    - { name: date, type: date, only_if: { scope: [this] } }
+    - { name: local_time, type: time }
+    - { name: duration_minutes, type: int }
+    - { name: title, type: text }
+  at:
+    occurrence.closed_day: date
+    series.scope_this_only: date
+    series.start_nonexistent: local_time
+    series.duration_range: duration_minutes
+    record.title_length: title
+    series.edit_scope: scope

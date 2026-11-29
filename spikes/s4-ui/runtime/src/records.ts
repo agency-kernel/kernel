@@ -2,9 +2,10 @@
 // (`/v1/records/<entity>`, `/v1/meta/<entity>`). Entity-agnostic: a query id maps to its tenant declaration
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
-import type { ReasonCode } from '@s4/schema';
+import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
+import { callPath } from './calls.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings'; fields: string[]; args?: Record<string, string> };
 export type RecordsTenant = { tenant: string; commands: string[]; cedar: CedarFixture; queries: Record<string, QueryDecl> };
@@ -114,7 +115,20 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
     kind: 'records' as const,
     queries: t.queries,
     principal: principalFor(t.cedar, roles),
-    decide: (kind: 'query' | 'command', id: string) => decide(t.cedar, roles, kind, id),
+    decide: (kind: 'query' | 'command' | 'call', id: string) => decide(t.cedar, roles, kind, id),
+    /**
+     * Posts to a declared module route (`call`, as the screen document describes it): the path's `{name}` placeholders
+     * from `args`, `body` as the request body. Refusals as problem documents, each with the input it names, if any.
+     */
+    async call(id: string, decl: DocCall, args: Record<string, string>, body: Record<string, unknown>): Promise<{ ok: true; body: any } | { ok: false; status: number; errors: ReasonCode[] }> {
+      if (!decide(t.cedar, roles, 'call', id)) return { ok: false, status: 403, errors: [{ code: 'access.forbidden', params: {} }] };
+      // the path's arguments come from the page's address: only plain id segments are ever sent
+      const path = callPath(decl.path, args);
+      if (path === null) return { ok: false, status: 0, errors: [{ code: 'record.not_found', params: {} }] };
+      const r = await fetch(`${base}${path}`, { method: decl.method, headers: headers(), body: JSON.stringify(body) });
+      if (!r.ok) return { ok: false, status: r.status, errors: await problems(r) };
+      return { ok: true, body: await r.json().catch(() => null) };
+    },
     meta(entity: string): Promise<EntityMeta> {
       if (!metas.has(entity)) metas.set(entity, fetch(`${base}/v1/meta/${entity}`, { headers: headers() }).then((r) => r.json()));
       return metas.get(entity)!;

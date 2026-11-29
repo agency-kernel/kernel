@@ -15,3 +15,5 @@ saved-views@1: { bound_to_targets: true }
 history@1:     {}
 # The agency's settings (effective value of each config key the tenant may set).
 settings@1:    {}
+# A form posting to a declared module route (fixtures/core/calls.yaml): sent only to whom may make the call.
+route-form@1:  {}

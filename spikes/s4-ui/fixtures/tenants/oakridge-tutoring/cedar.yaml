@@ -8,12 +8,16 @@ roles:
   coordinator:
     queries: [q.settings, q.report_sections.list, q.report_section.one, q.report_section.history, q.report_scores.list, q.report_score.one, q.sessions.list, q.sessions.calendar, q.session.one, q.session.history, q.learners.list, q.learner.one, q.learners.kpis, q.cohorts.list, q.org_units.list]
     commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move, learner.update, learner.archive, learner.reactivate, learner.assign_group]
+    calls: [occurrences.edit]
     attributes: { capabilities: [] }
   # Reports: managers read every section (no write); coordinators (their sites) and tutors (their own sections) read
   # and edit them, and every section command is an edit at the Cedar level: the author-only hand-in, the four-eyes
   # rule and the lifecycle refuse per row in the kernel (the row flags). Families have no section policy.
-  # Sessions: coordinators (their sites) and tutors (sessions they deliver) see, cancel and move; managers do not plan.
+  # Sessions: coordinators (their sites) and tutors (sessions they deliver) see, cancel, move and edit (`occurrences.edit`,
+  # an `edit` on the occurrence; a series-wide scope also edits the series, which tutors may only view: the server
+  # refuses it per request); managers do not plan.
   tutor:
     queries: [q.settings, q.report_sections.list, q.report_section.one, q.report_section.history, q.report_scores.list, q.report_score.one, q.sessions.list, q.sessions.calendar, q.session.one, q.session.history]
     commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move]
+    calls: [occurrences.edit]
     attributes: { capabilities: [] }

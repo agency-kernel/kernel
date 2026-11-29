@@ -60,7 +60,11 @@ layer with untyped config.
   declare their props in the tenant config, and an undeclared plugin block or unknown prop is rejected. The compiler
   picks what the client can render first (downgrade, fallback, update notice), then walks every ref of what is
   actually sent, at any depth (fallbacks, repeat templates, tabs, nav, actions) and removes what Cedar denies.
-  Plugin actions are Cedar decisions like commands.
+  Plugin actions are Cedar decisions like commands. So are module routes a screen posts to (`call`, e.g. the series
+  edit `POST /v1/occurrences/{id}/edit`): a call is sent only when the routes manifest mounts it, the tenant declares
+  it, its entity's module is on and Cedar allows it; the document then carries its method, path and input (`calls`)
+  and its labels, and nothing of a call it no longer names. The spike's mock Cedar decides by call id (a `calls`
+  list per role); the real decision is the route's declared action on its entity, read from the routes manifest.
 - **Limits on the worst case over the expanded tree.** Every limit is computed after preset and overlay expansion,
   fallbacks included (the query budget counts page data plus every block query); document size is the worst case
   over role set (and their union) × size class × client build × locale.
