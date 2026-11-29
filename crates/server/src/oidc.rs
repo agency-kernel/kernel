@@ -19,7 +19,8 @@
 //! set is never used, so a key the provider withdrew stops working within the cache time (fail closed).
 //!
 //! A missing `Authorization` header, or one that is not `Bearer <token>` (the scheme in any letter case, RFC 7235;
-//! exactly one space, see `bearer`), is `auth.missing_token`; anything after the scheme and its space that is not such a token is `auth.invalid_token`.
+//! exactly one space, see `bearer`), is `auth.missing_token`; anything after the scheme and its space that is not such
+//! a token is `auth.invalid_token`.
 //!
 //! The issuer, audience and key set URL are infrastructure (`config/env.yaml`); the cache and leeway are declared
 //! platform config keys (`packs/core/config-registry.yaml`).
@@ -168,6 +169,12 @@ pub(crate) fn bearer(header: Option<&str>) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then_some(token)
 }
 
+/// No `Bearer <token>` in the `Authorization` header (`bearer` gave `None`): the one constructor of this refusal, for
+/// every path that reads the header.
+pub(crate) fn missing_token() -> PortError {
+    PortError::Invalid(Reason::new("auth.missing_token"))
+}
+
 fn invalid() -> PortError {
     PortError::Invalid(Reason::new("auth.invalid_token"))
 }
@@ -219,8 +226,7 @@ impl OidcVerifier {
 
     /// Verifies `Authorization: Bearer <jwt>`.
     pub async fn verify(&self, header: Option<&str>) -> Result<IdpIdentity, PortError> {
-        let token =
-            bearer(header).ok_or_else(|| PortError::Invalid(Reason::new("auth.missing_token")))?;
+        let token = bearer(header).ok_or_else(missing_token)?;
         self.verify_token(token).await
     }
 

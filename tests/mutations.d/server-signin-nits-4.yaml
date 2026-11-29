@@ -1,0 +1,21 @@
+# Mutation checks of the sign-in nits, round 4 (lesson signin-11): the redeem's own missing-token refusal and the log
+# line of a refused path id (format and rules: README.md here).
+format: mutations/1
+mutations:
+  - id: signin-redeem-missing-token
+    rule: signin-11
+    file: crates/server/src/auth.rs
+    search: "            .ok_or_else(crate::oidc::missing_token)?;"
+    replace: "            .unwrap_or_default();"
+    run: cargo test -p server --all-features --test signin a_refused_redeem_logs_its_code_and_nothing_else
+    fails_with: "a redeem without a bearer token"
+    needs: [db]
+
+  - id: signin-bad-id-log-line
+    rule: signin-11
+    file: crates/server/src/auth.rs
+    search: "        if let Err(e) = &r {\n            (self.log)(&refusal_log(e));"
+    replace: "        if let Err(e) = &r\n            && e.reason().code != \"field.wrong_type\"\n        {\n            (self.log)(&refusal_log(e));"
+    run: cargo test -p server --all-features --test signin a_refused_redeem_logs_its_code_and_nothing_else
+    fails_with: "one code-only line per refusal"
+    needs: [db]
