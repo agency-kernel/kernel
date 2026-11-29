@@ -1,0 +1,209 @@
+// The session create dialog (route-form@1 posting to `POST /v1/occurrences` and `POST /v1/series`) and the series edit
+// preview, on documents compiled here with the dialog added (test/session-create.ts) and served with page.route: the
+// dialog is not on the sessions page yet, and no route previews yet. The routes manifest's `preview: true` is set on
+// the compiled calls where a test says so, as the server lane will declare it. The records API is mocked; the dry run
+// answers what the server must answer (docs: the E1a server asks): the create's body, plus `conflicts` and `hidden`.
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { addSessionCreate } from '../session-create';
+import { core } from '../unit/helpers';
+import { blueprints, meta } from './blueprints';
+import { DEV, WEB } from './util';
+
+test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
+
+const TENANT = 'oakridge-tutoring';
+/** The sessions page as the compiler serves it with the dialog added, the named calls previewing. */
+function compiled(previewOn: string[], standIns = true) {
+  const calls = structuredClone(core.calls);
+  for (const id of previewOn) calls[id].preview = true;
+  const files: any = addSessionCreate(structuredClone(loadTenant(TENANT)), { standIns });
+  const { bundle } = buildBundle({ ...core, calls }, files);
+  const client = core.clients.find((c) => c.id === 'web-1')!;
+  const docs = (size: string) => compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: 'page.sessions' }).doc;
+  const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
+  return { docs, data };
+}
+
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const occ = (id: string, day: string) => ({ id, title: 'Algebra', starts_at: `${day}T16:00:00Z`, ends_at: `${day}T17:00:00Z`, status: 'scheduled', delivery_mode: 'in_person', kind: 'tutorial', series_id: 'se1', time_zone: 'Europe/London', version: 1, _can: { edit: true, cancel: true, move: true } });
+const ROWS = [occ('o1', '2026-12-01'), occ('o2', '2026-12-08'), occ('o3', '2026-12-15'), occ('o4', '2026-12-22')];
+const MADE = [occ('n1', '2027-01-04'), occ('n2', '2027-01-11'), occ('n3', '2027-01-18')];
+const CLASH = { id: 'o9', on: ['provider_id', 'classroom_id'], starts_at: '2027-01-11T16:00:00Z', ends_at: '2027-01-11T17:00:00Z' };
+const LISTS: Record<string, any[]> = {
+  org_unit: [{ id: 's1', name: 'North site' }],
+  classroom: [{ id: 'c1', name: 'Room 1', site_id: 's1' }],
+  learner: [{ id: 'p1', first_name: 'Ana', last_name: 'Lee' }, { id: 'p2', first_name: 'Ben', last_name: 'Park' }],
+  cohort: [{ id: 't1', name: 'Autumn term' }],
+  occurrence: ROWS,
+};
+
+type Sent = { path: string; dry: boolean; body: any };
+type Answer = { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+/** The dialog's documents and the records API; `answer` answers each post to a module route (default: what the route
+ * makes, and on a dry run a clash the caller sees and two they do not). */
+async function setUp(page: Page, opts: { previewOn?: string[]; standIns?: boolean; answer?: (s: Sent, n: number) => Answer | undefined } = {}) {
+  const { docs, data } = compiled(opts.previewOn ?? [], opts.standIns ?? true);
+  await page.route(`**/docs/${TENANT}/web-1/en/coordinator/page.sessions/*.json`, (route) => json(route, 200, docs(new URL(route.request().url()).pathname.split('/').pop()!.replace('.json', ''))));
+  await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
+  const sent: Sent[] = [];
+  await page.route('**/v1/**', async (route) => {
+    const req = route.request();
+    const u = new URL(req.url());
+    const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
+    if (req.method() === 'POST' && (kind === 'occurrences' || kind === 'series')) {
+      const s = { path: u.pathname, dry: u.searchParams.get('dry_run') === 'true', body: JSON.parse(req.postData() || '{}') };
+      sent.push(s);
+      const custom = opts.answer?.(s, sent.length);
+      if (custom) {
+        const a = await custom;
+        return json(route, a.status, a.body);
+      }
+      if (kind === 'series') return json(route, s.dry ? 200 : 201, { series: { id: 'se2' }, occurrences: MADE, ...(s.dry ? { conflicts: [CLASH], hidden: 2 } : {}) });
+      if (entity === 'o3') return json(route, 200, { items: s.body.scope === 'this' ? [ROWS[2]] : ROWS.slice(2), ...(s.dry ? { conflicts: [], hidden: 0 } : {}) });
+      return json(route, 201, MADE[0]);
+    }
+    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'history') return json(route, 200, { items: [], truncated: false });
+    if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
+    if (kind === 'records' && id) {
+      const r = ROWS.find((x) => x.id === id);
+      return r ? json(route, 200, r) : json(route, 404, { code: 'record.not_found' });
+    }
+    if (kind === 'records') return json(route, 200, { items: LISTS[entity] ?? [], total: (LISTS[entity] ?? []).length, can: {} });
+    return json(route, 200, { items: [], total: 0, can: {} });
+  });
+  return { sent, posts: (path: string) => sent.filter((s) => s.path === path) };
+}
+
+const open = (page: Page, args = 'new=1', base = WEB) => page.goto(`${base}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en&token=t#/page.sessions?${args}`);
+const form = (page: Page, name: string) => page.getByRole('form', { name });
+const pick = (f: ReturnType<typeof form>, name: string, value: string) => f.locator(`[data-input="${name}"] select`).selectOption(value);
+const type = (f: ReturnType<typeof form>, name: string, value: string) => f.locator(`[data-input="${name}"] input`).fill(value);
+
+async function fillSeries(page: Page, title = 'Algebra') {
+  await page.getByRole('tab', { name: 'New series' }).click();
+  const f = form(page, 'New series');
+  await pick(f, 'site_id', 's1');
+  await pick(f, 'provider_id', 'p1');
+  await pick(f, 'beneficiary_id', 'p2');
+  await pick(f, 'period_id', 't1');
+  await pick(f, 'classroom_id', 'c1');
+  await type(f, 'starts_at', '2027-01-04T16:00');
+  await type(f, 'duration_minutes', '60');
+  await type(f, 'title', title);
+  return f;
+}
+
+test('"New session" on the list opens the dialog; pickers fill from their queries, and wait where the page gives none', async ({ page }) => {
+  await setUp(page, { standIns: false });
+  await open(page, '');
+  const create = page.locator('[data-create="occurrences.create"]');
+  await expect(create).toHaveText('New session');
+  await create.click();
+  await expect(page).toHaveURL(/new=1/);
+  const f = form(page, 'New session');
+  await expect(f.locator('[data-input="site_id"] option')).toHaveText(['Choose…', 'North site']);
+  await expect(f.locator('[data-input="classroom_id"] option')).toHaveText(['Choose…', 'Room 1']);
+  // the tutor and learner pickers wait for the people directory
+  await expect(f.locator('[data-input="provider_id"] select')).toBeDisabled();
+  await expect(f.locator('[data-input="beneficiary_id"] select')).toBeDisabled();
+  await expect(f).not.toHaveAttribute('data-preview', /.*/);
+});
+
+test('series preview: how many sessions and until when, the visible clash linked, the others only counted', async ({ page }) => {
+  const api = await setUp(page, { previewOn: ['series.create'] });
+  await open(page);
+  const f = await fillSeries(page);
+  await expect(f.locator('[data-summary]')).toHaveText('3 sessions, from January 4, 2027 to January 18, 2027.');
+  const clashes = f.locator('[data-conflicts]');
+  await expect(clashes).toContainText('Some sessions clash with bookings:');
+  await expect(clashes.locator('li')).toHaveCount(1);
+  const link = clashes.locator('[data-conflict="o9"] a');
+  await expect(link).toHaveAttribute('href', /#\/page\.sessions\?id=o9$/);
+  await expect(link).toContainText('Tutor, Room');
+  await expect(clashes.locator('[data-hidden]')).toHaveText('2 more you cannot see.');
+  // every request so far was a dry run, with what the create takes
+  const posts = api.posts('/v1/series');
+  expect(posts.length).toBeGreaterThan(0);
+  expect(posts.every((s) => s.dry)).toBe(true);
+  expect(posts.at(-1)!.body).toEqual({ site_id: 's1', provider_id: 'p1', beneficiary_id: 'p2', period_id: 't1', classroom_id: 'c1', title: 'Algebra', starts_at: '2027-01-04T16:00:00.000Z', duration_minutes: 60, rrule: 'FREQ=WEEKLY' });
+  // saving is the one real create
+  await f.getByRole('button', { name: 'Save' }).click();
+  await expect(f.locator('[data-notice="saved"]')).toHaveText('Series created: 3 sessions.');
+  expect(api.posts('/v1/series').filter((s) => !s.dry)).toHaveLength(1);
+});
+
+test('a route the manifest does not mark as previewing is never asked for a dry run', async ({ page }) => {
+  const api = await setUp(page);
+  await open(page);
+  const f = await fillSeries(page);
+  await expect(f).not.toHaveAttribute('data-preview', /.*/);
+  await page.waitForTimeout(800);
+  expect(api.sent).toEqual([]);
+  await expect(f.locator('[data-summary]')).toHaveCount(0);
+  await f.getByRole('button', { name: 'Save' }).click();
+  await expect(f.locator('[data-notice="saved"]')).toBeVisible();
+  expect(api.sent.map((s) => [s.path, s.dry])).toEqual([['/v1/series', false]]);
+});
+
+test('the latest change wins: a late answer to an earlier preview is not shown', async ({ page }) => {
+  let release!: () => void;
+  const late = new Promise<void>((ok) => (release = ok));
+  await setUp(page, {
+    previewOn: ['series.create'],
+    answer: (s) => {
+      if (!s.dry) return undefined;
+      if (s.body.title === 'First') return late.then(() => ({ status: 200, body: { occurrences: [...MADE, occ('n4', '2027-01-25'), occ('n5', '2027-02-01')], conflicts: [], hidden: 0 } }));
+      return { status: 200, body: { occurrences: MADE.slice(0, 2), conflicts: [], hidden: 0 } };
+    },
+  });
+  await open(page);
+  const f = await fillSeries(page, 'First');
+  await expect(f).toHaveAttribute('data-preview', 'pending');
+  await type(f, 'title', 'Second');
+  await expect(f.locator('[data-summary]')).toHaveText('2 sessions, from January 4, 2027 to January 11, 2027.');
+  release();
+  await page.waitForTimeout(500);
+  await expect(f.locator('[data-summary]')).toHaveText('2 sessions, from January 4, 2027 to January 11, 2027.');
+});
+
+test('one session: a clash refused on save is listed, the hidden ones counted; a bad end shows at the end', async ({ page }) => {
+  await setUp(page, {
+    answer: (s, n) =>
+      n === 1
+        ? { status: 409, body: { code: 'occurrence.conflict', params: { conflicts: [CLASH], hidden: 1 } } }
+        : { status: 422, body: { code: 'occurrence.ends_before_start', params: {} } },
+  });
+  await open(page);
+  const f = form(page, 'New session');
+  await pick(f, 'site_id', 's1');
+  await pick(f, 'provider_id', 'p1');
+  await pick(f, 'beneficiary_id', 'p2');
+  await type(f, 'title', 'Algebra');
+  await type(f, 'starts_at', '2027-01-11T16:00');
+  await type(f, 'ends_at', '2027-01-11T17:00');
+  await f.getByRole('button', { name: 'Save' }).click();
+  const clashes = f.locator('[data-conflicts]');
+  await expect(clashes.locator('[data-conflict="o9"]')).toContainText('Tutor, Room');
+  await expect(clashes.locator('[data-hidden]')).toHaveText('1 more you cannot see.');
+  // the conflict code itself is not repeated as a message
+  await expect(f.locator('[data-refusals]')).toHaveCount(0);
+  await f.getByRole('button', { name: 'Save' }).click();
+  await expect(f.locator('[data-input="ends_at"] .ff-error')).toHaveText('The session must end after it starts.');
+  await expect(clashes).toHaveCount(0);
+});
+
+test('series edit preview: how many sessions the edit changes and the last one, on the dev server too', async ({ page }) => {
+  for (const base of [WEB, DEV]) {
+    const api = await setUp(page, { previewOn: ['occurrences.edit'] });
+    await open(page, 'edit=o3', base);
+    const f = form(page, 'Edit the series');
+    await expect(f).toHaveAttribute('data-preview', 'idle');
+    await f.getByLabel('This and the following sessions').check();
+    await expect(f.locator('[data-summary]')).toHaveText('Sessions it changes: 2, the last on December 22, 2026.');
+    expect(api.posts('/v1/occurrences/o3/edit').every((s) => s.dry && s.body.scope === 'following')).toBe(true);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});

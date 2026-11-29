@@ -211,9 +211,9 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
             {p.export.label ?? ctx.s('table.export', 'Export CSV')}
           </button>
         )}
-        {p.create && res.can[p.create.command] !== false && (
-          <a className="btn primary" href={toHash(p.create.route, scopeArgs(p.create.args, ctx))}>
-            {p.create.label ?? ctx.s(`command.${p.create.command}`, '+')}
+        {p.create && (p.create.call || res.can[p.create.command] !== false) && (
+          <a className="btn primary" href={toHash(p.create.route, scopeArgs(p.create.args, ctx))} data-create={p.create.call ?? p.create.command}>
+            {p.create.label ?? (p.create.call ? ctx.s(`call.${p.create.call}`, '+') : ctx.s(`command.${p.create.command}`, '+'))}
           </a>
         )}
       </div>

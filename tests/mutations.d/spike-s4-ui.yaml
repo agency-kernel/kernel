@@ -30,3 +30,14 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/validator.test.ts
     fails_with: "(✖|not ok [0-9]+ -) reference fields of records forms use the generic ref-picker"
+
+  # session-create: a dry run goes only to a route the routes manifest marks as previewing (one that ignored the flag
+  # would create for real).
+  - id: ui-call-dry-run-needs-preview
+    rule: sc-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "if (opts.dryRun && decl.preview !== true) return"
+    replace: "if (false) return"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/session-create.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a dry run is never sent to a route that does not preview"

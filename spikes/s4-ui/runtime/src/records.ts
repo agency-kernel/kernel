@@ -120,13 +120,20 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
      * Posts to a declared module route (`call`, as the screen document describes it): the path's `{name}` placeholders
      * from `args`, `body` as the request body. Refusals as problem documents, each with the input it names, if any.
      */
-    async call(id: string, decl: DocCall, args: Record<string, string>, body: Record<string, unknown>): Promise<{ ok: true; body: any } | { ok: false; status: number; errors: ReasonCode[] }> {
+    async call(id: string, decl: DocCall, args: Record<string, string>, body: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<{ ok: true; body: any } | { ok: false; status: number; errors: ReasonCode[]; raw?: any }> {
       if (!decide(t.cedar, roles, 'call', id)) return { ok: false, status: 403, errors: [{ code: 'access.forbidden', params: {} }] };
+      // A route the manifest does not mark as previewing would run the write for real: never ask it for a dry run.
+      if (opts.dryRun && decl.preview !== true) return { ok: false, status: 0, errors: [{ code: 'ui.call.no_preview', params: {} }] };
       // the path's arguments come from the page's address: only plain id segments are ever sent
       const path = callPath(decl.path, args);
       if (path === null) return { ok: false, status: 0, errors: [{ code: 'record.not_found', params: {} }] };
-      const r = await fetch(`${base}${path}`, { method: decl.method, headers: headers(), body: JSON.stringify(body) });
-      if (!r.ok) return { ok: false, status: r.status, errors: await problems(r) };
+      const r = await fetch(`${base}${path}${opts.dryRun ? '?dry_run=true' : ''}`, { method: decl.method, headers: headers(), body: JSON.stringify(body) });
+      if (!r.ok) {
+        // the problem document as sent (a conflict list is an array), and its refusals as strings for messages
+        const raw = await r.json().catch(() => null);
+        const one = { code: String(raw?.code ?? 'internal.error'), params: Object.fromEntries(Object.entries(raw?.params ?? {}).map(([k, v]) => [k, String(v)])) };
+        return { ok: false, status: r.status, errors: Array.isArray(raw?.errors) && raw.errors.length ? raw.errors.map(reason) : [one], raw };
+      }
       return { ok: true, body: await r.json().catch(() => null) };
     },
     meta(entity: string): Promise<EntityMeta> {

@@ -65,6 +65,10 @@ layer with untyped config.
   it, its entity's module is on and Cedar allows it; the document then carries its method, path and input (`calls`)
   and its labels, and nothing of a call it no longer names. The spike's mock Cedar decides by call id (a `calls`
   list per role); the real decision is the route's declared action on its entity, read from the routes manifest.
+  A route form previews a write (what it would make, what it would clash with: the visible clashes and only a count
+  of the others) only where the routes manifest marks the route `preview: true`: a route that ignored `?dry_run=true`
+  would write for real, so the flag is the manifest's, never the page's (lesson sc-1). Its reference inputs pick from
+  declared queries (`sources`), pruned like any query ref and counted against the lazy query budget.
 - **Limits on the worst case over the expanded tree.** Every limit is computed after preset and overlay expansion,
   fallbacks included (the query budget counts page data plus every block query); document size is the worst case
   over role set (and their union) × size class × client build × locale.
