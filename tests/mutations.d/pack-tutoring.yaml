@@ -133,3 +133,13 @@ mutations:
     run: cargo test -p server --all-features --test history occurrence_generic_edge_reads_and_commands_but_never_writes
     needs: [db]
     fails_with: "record.module_only"
+
+  # Agency settings (docs/ui-directory-settings-api.md §2): only the roles `admin.roles` lists edit.
+  - id: settings-editors-policy
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && principal in resource.editors };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p kernel --all-features --lib tests::settings::staff_view_admin_roles_edit_and_everyone_else_gets_nothing
+    fails_with: "a tutor edits nothing"
+    needs: [db]

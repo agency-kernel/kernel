@@ -13,8 +13,9 @@ use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use cedar_policy::{
-    Context, Decision, EntityId, EntityTypeName, EntityUid, PartialEntities, PartialEntityUid,
-    PartialRequest, PolicySet, RestrictedExpression, Schema, ValidationMode, Validator,
+    Authorizer, Context, Decision, Entities, EntityId, EntityTypeName, EntityUid, PartialEntities,
+    PartialEntityUid, PartialRequest, PolicySet, Request, RestrictedExpression, Schema,
+    ValidationMode, Validator,
 };
 use kernel_api::{ActorId, TenantId};
 use serde_json::{Value, json};
@@ -33,6 +34,9 @@ use crate::catalog::{AccessMap, Catalog};
 
 /// The actions the kernel asks about. Code owns this vocabulary; agencies only compose roles from it.
 pub const ACTIONS: [&str; 3] = ["view", "edit", "create"];
+
+/// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).
+pub const SETTINGS: &str = "Settings";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -248,6 +252,54 @@ impl AccessEngine {
             }
         };
         Ok((r, shapes))
+    }
+
+    /// The decision for `principal` doing `action` on the tenant's agency settings (the kernel entity
+    /// `Settings`, id the tenant): its attributes are the tenant and `editors`, the roles the declared key
+    /// `admin.roles` lists, so a pack's policy can say "the listed roles edit" without naming them. Anything but
+    /// a clear allow (an error, a policy that cannot be evaluated) is a deny: fail closed.
+    pub(crate) fn settings_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        editors: &[String],
+        action: &str,
+        now: i64,
+    ) -> bool {
+        if !ACTIONS.contains(&action) {
+            return false;
+        }
+        let decide = || -> Option<bool> {
+            let ctx =
+                Context::from_pairs([("now".to_string(), RestrictedExpression::new_long(now))])
+                    .ok()?;
+            let resource = uid(SETTINGS, &tenant.to_string()).ok()?;
+            let req = Request::new(
+                uid("User", &actor.0.to_string()).ok()?,
+                uid("Action", action).ok()?,
+                resource,
+                ctx,
+                Some(&self.schema),
+            )
+            .ok()?;
+            let mut ents = match principal_entities(tenant, actor, p) {
+                Value::Array(v) => v,
+                _ => return None,
+            };
+            ents.push(json!({
+                "uid": {"type": SETTINGS, "id": tenant.to_string()},
+                "attrs": {
+                    "tenant": ent("Tenant", &tenant.to_string()),
+                    "editors": editors.iter().map(|r| ent("Role", r)).collect::<Vec<_>>(),
+                },
+                "parents": [],
+            }));
+            let ents = Entities::from_json_value(Value::Array(ents), Some(&self.schema)).ok()?;
+            let resp = Authorizer::new().is_authorized(&req, &self.policies, &ents);
+            Some(resp.decision() == Decision::Allow && resp.diagnostics().errors().next().is_none())
+        };
+        decide().unwrap_or(false)
     }
 
     /// Publish-time check (ADR 004): every exposed table and action must translate for each probe principal.

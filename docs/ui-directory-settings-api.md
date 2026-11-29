@@ -1,8 +1,9 @@
 # Staff directory and agency settings: the API the back-office pages will use
 
-Status: planned (28 Nov 2026). The server half belongs to the onboarding lane, which also builds the account mapping
-that display names come from. The pages follow once it lands. The directory is config only (pages, queries, i18n on
-the generic blocks, about 1 h). Settings adds one generic `settings@1` block (about 2 h). Nothing here is built yet.
+Status: the settings API (section 2) is built (`feat/settings-api`, contract v12); the directory's server half and
+both pages are planned (28 Nov 2026). The directory's server half belongs to the onboarding lane, which also builds
+the account mapping that display names come from. The pages follow once it lands. The directory is config only
+(pages, queries, i18n on the generic blocks, about 1 h). Settings adds one generic `settings@1` block (about 2 h).
 
 ## 1. Staff directory (tutors and other staff)
 
@@ -54,6 +55,27 @@ Not a record: the effective value of each config key the tenant may set (`scopes
   removes the tenant value (back to the pack or platform value).
 - Access: a Cedar action on a `Settings` resource (the tenant): view for staff, edit for roles listed in
   `admin.roles`. Declared in `routes.yaml` with probe bodies.
+
+As built (`crates/kernel/src/settings.rs`, `crates/server/src/settings.rs`):
+- The version is the tenant's row in the kernel table `config_versions` (0 before the first change), one more per
+  change that writes something; a value equal to the stored one, or removing an unset key, changes nothing. Every
+  writer of a tenant value moves it (`set_tenant_setting` too), so a form opened before is stale.
+- A change answers the whole document again (`{ items, version }`); a preview adds `"dry_run": true`. The stale
+  refusal is the records' `record.stale {entity: "settings", expected, current}` (409). Order: access (403, so a
+  caller who may not edit learns nothing about values or version), every per-key refusal at once (422), then the
+  version on the row locked `FOR UPDATE`, then the writes. An unknown key and a key without the `tenant` scope both
+  answer `config.not_tenant_scoped`. Other per-key codes are the existing ones: `config.bad_value`,
+  `config.unknown_time_zone`, `config.unknown_flow`, `module.*`. An empty `values` is `record.nothing_to_change`.
+- Trail: one entry per changed key, entity `config_values`, action `settings.set` or `settings.unset`, inputs
+  `{key, from, to}`.
+- `default` is what `null` falls back to (the pack value, else the platform value, else the declared default).
+  `min`/`max` are the declared bounds, the maximum lowered to the platform value for a `ceiling` key; a `date_list`
+  key's `max` is its most dates. A `secret` key answers `null` for both values.
+- Access: the Cedar entity `Settings` (id: the tenant) has `tenant` and `editors` (the roles `admin.roles` lists,
+  filled by the kernel). The tutoring pack's policies `<role>-sees-settings` (coordinator, manager, remote
+  coordinator, tutor) and `admins-edit-settings` (`principal in resource.editors`). `can_edit` is that one decision,
+  the same on every item. Routes are in the `kernel` section of `routes.yaml`.
+- Labels resolve from the pack's label catalogue; only English exists today, so every caller gets English.
 
 Planned UI shape: a `settings@1` block that renders the items with the existing form widgets, chosen by `type`
 (`int` → number, `time_zone` → zone picker, `date_list` → dates, `text` with `options` → select). It writes

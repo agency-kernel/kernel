@@ -1,0 +1,67 @@
+# Mutation checks of area `kernel-settings` (format and rules: tests/mutations.d/README.md): the agency settings
+# document (docs/ui-directory-settings-api.md §2). One entry per protection: view and edit access, tenant-scoped
+# keys only, the ceiling bound, the stale version, the version row lock, and the dry run that writes nothing.
+format: mutations/1
+mutations:
+  - id: settings-view-access
+    rule: GA3
+    file: crates/kernel/src/settings.rs
+    search: "            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "            if !self.settings_allowed(&s, ctx, \"view\")? && false {"
+    run: cargo test -p kernel --all-features --lib tests::settings::staff_view_admin_roles_edit_and_everyone_else_gets_nothing
+    fails_with: "a family sees nothing: it went through"
+    needs: [db]
+
+  - id: settings-edit-access
+    rule: GA3
+    file: crates/kernel/src/settings.rs
+    search: "        if !self.settings_allowed(s, ctx, \"edit\")? {"
+    replace: "        if !self.settings_allowed(s, ctx, \"edit\")? && false {"
+    run: cargo test -p kernel --all-features --lib tests::settings::staff_view_admin_roles_edit_and_everyone_else_gets_nothing
+    fails_with: "thread 'tests::settings::staff_view_admin_roles_edit_and_everyone_else_gets_nothing' .*panicked"
+    needs: [db]
+
+  - id: settings-tenant-scoped-keys
+    rule: C47
+    file: crates/kernel/src/settings.rs
+    search: "        let Some(d) = self.tenant_keys()?.into_iter().find(|d| d.key == key) else {"
+    replace: "        let all = self.config.as_ref().map(|c| c.registry.iter().collect::<Vec<_>>()).unwrap_or_default();\n        let Some(d) = all.into_iter().find(|d| d.key == key) else {"
+    run: cargo test -p kernel --all-features --lib tests::settings::every_per_key_refusal_is_answered_at_once_and_nothing_is_written
+    fails_with: "admin\\.roles"
+    needs: [db]
+
+  - id: settings-ceiling-bound
+    rule: C47
+    file: crates/kernel/src/settings.rs
+    search: "            max = Some(max.map_or(top, |m| m.min(top)));"
+    replace: "            let _ = top;"
+    run: cargo test -p kernel --all-features --lib tests::settings::every_per_key_refusal_is_answered_at_once_and_nothing_is_written
+    fails_with: "config\\.out_of_range"
+    needs: [db]
+
+  - id: settings-stale-version
+    rule: GT13
+    file: crates/kernel/src/settings.rs
+    search: "        if current != change.version {"
+    replace: "        if current != change.version && false {"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_stale_version_is_a_conflict_and_writes_nothing
+    fails_with: "a stale version is refused: it went through"
+    needs: [db]
+
+  - id: settings-version-lock
+    rule: GT13
+    file: crates/kernel/src/settings.rs
+    search: "            q.sql.push_str(\" FOR UPDATE\");"
+    replace: "            q.sql.push_str(\"\");"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_change_waits_for_a_concurrent_one_on_the_version_row_and_is_then_stale
+    fails_with: "must not land over the concurrent one: it went through"
+    needs: [db]
+
+  - id: settings-dry-run-rollback
+    rule: C11
+    file: crates/kernel/src/settings.rs
+    search: "        unit!(self, ctx, !dry_run, |s| {"
+    replace: "        unit!(self, ctx, true, |s| {"
+    run: cargo test -p kernel --all-features --lib tests::settings::a_dry_run_answers_the_would_be_document_and_writes_nothing
+    fails_with: "thread 'tests::settings::a_dry_run_answers_the_would_be_document_and_writes_nothing' .*panicked"
+    needs: [db]

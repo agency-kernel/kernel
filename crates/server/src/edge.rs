@@ -131,7 +131,7 @@ pub fn preview_routes(registry: &str) -> BTreeSet<(String, String)> {
     let Ok(reg) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(registry) else {
         return BTreeSet::new();
     };
-    ["routes", "generic_api", "test_api"]
+    ["routes", "generic_api", "kernel", "test_api"]
         .iter()
         .flat_map(|section| reg[*section].as_sequence().cloned().unwrap_or_default())
         .filter(|r| r["preview"].as_bool() == Some(true))
@@ -662,6 +662,7 @@ mod tests {
             ("POST", "/v1/records/{entity}"),
             ("PATCH", "/v1/records/{entity}/{id}"),
             ("POST", "/v1/records/{entity}/{id}/{command}"),
+            ("PATCH", "/v1/settings"),
         ]
         .map(|(m, p)| (m.to_string(), p.to_string()))
         .into();

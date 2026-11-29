@@ -23,6 +23,23 @@ pub enum KeyType {
     DateList,
 }
 
+impl KeyType {
+    /// The type's name as the registry spells it (`type:`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KeyType::Int => "int",
+            KeyType::Bool => "bool",
+            KeyType::Text => "text",
+            KeyType::TextList => "text_list",
+            KeyType::TimeZone => "time_zone",
+            KeyType::TimeOfDay => "time_of_day",
+            KeyType::ModuleSet => "module_set",
+            KeyType::FlowSet => "flow_set",
+            KeyType::DateList => "date_list",
+        }
+    }
+}
+
 /// How a value set at several org units of one branch of the tree is combined (ADR 011, org-unit level).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]

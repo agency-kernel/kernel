@@ -87,7 +87,15 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         .collect();
     let mut out = vec![];
     let mut declared = BTreeSet::new();
-    for section in ["routes", "test_api", "generic_api", "health"] {
+    // Kernel entity types of the schema that no blueprint maps (the tenant's `Settings`): the resources of the
+    // `kernel` section.
+    let kernel_types: BTreeSet<String> = regex::Regex::new(r"(?m)^entity (\w+)")
+        .unwrap()
+        .captures_iter(&cedar)
+        .map(|c| c[1].to_string())
+        .filter(|t| t == "Settings")
+        .collect();
+    for section in ["routes", "test_api", "generic_api", "health", "kernel"] {
         for r in reg[section].as_sequence().into_iter().flatten() {
             let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
             let key = (s("method"), s("path"));
@@ -105,6 +113,15 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                         && r["command"].is_null()
                         && r["guard"].is_null()
                         && !key.1.contains('{')
+                }
+                // Kernel resources: a declared action on a kernel entity type, no entity, command or guard.
+                _ if section == "kernel" => {
+                    r["entity"].is_null()
+                        && r["command"].is_null()
+                        && r["guard"].is_null()
+                        && r["action"].as_str().is_some_and(|a| actions.contains(a))
+                        && kernel_types.contains(&s("resource"))
+                        && (key.0 == "GET" || !r["probe_body"].is_null())
                 }
                 _ if section == "generic_api" => {
                     s("entity") == "{entity}"

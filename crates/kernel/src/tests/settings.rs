@@ -1,0 +1,542 @@
+//! Agency settings (docs/ui-directory-settings-api.md §2) on a real database: the document's keys, sources and
+//! bounds, access (staff view, `admin.roles` edit, everyone else nothing), the typed per-key refusals, the stale
+//! version, a dry run that writes nothing, `null` back to the pack or platform value, and strict tenancy (one
+//! tenant's values and version are never read or written from another).
+use std::sync::Arc;
+
+use kernel_api::{ActorId, PortError, Reason, RequestCtx, TenantId};
+use serde_json::{Value as J, json};
+use uuid::Uuid;
+
+use crate::testkit::TestDb;
+use crate::{FixedClock, Kernel, SettingSource, SettingsChange, SettingsDoc};
+
+/// A pack-set int key (`series.max_occurrences`: 120 in the tutoring pack, declared 1..=1000).
+const PACKED: &str = "series.max_occurrences";
+/// A key only the platform and tenant set (`tenant.time_zone`, default UTC).
+const ZONE: &str = "tenant.time_zone";
+/// A `ceiling` key (`edge.read_per_minute`, declared 1..=100000): the platform value bounds a tenant's.
+const CEILING: &str = "edge.read_per_minute";
+const PLATFORM_CEILING: i64 = 300;
+
+struct World {
+    db: TestDb,
+    k: Arc<Kernel>,
+    tenant: TenantId,
+    admin: RequestCtx,
+    tutor: RequestCtx,
+    parent: RequestCtx,
+}
+
+async fn tenant_with_members(db: &TestDb) -> (TenantId, RequestCtx, RequestCtx, RequestCtx) {
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let net = Uuid::new_v4();
+    db.add_org(tenant, &[(net, None)]).await;
+    let (a, t, p) = (
+        ActorId(Uuid::new_v4()),
+        ActorId(Uuid::new_v4()),
+        ActorId(Uuid::new_v4()),
+    );
+    // The pack's `admin.roles` is [coordinator].
+    db.bootstrap_member(tenant, a, net, "coordinator", &[net])
+        .await;
+    db.bootstrap_member(tenant, t, net, "tutor", &[]).await;
+    db.bootstrap_member(tenant, p, net, "parent", &[]).await;
+    (
+        tenant,
+        RequestCtx::user(tenant, a),
+        RequestCtx::user(tenant, t),
+        RequestCtx::user(tenant, p),
+    )
+}
+
+async fn world() -> Option<World> {
+    let db = TestDb::new().await?;
+    let (tenant, admin, tutor, parent) = tenant_with_members(&db).await;
+    let k = Arc::new(
+        db.kernel(Arc::new(FixedClock(0)))
+            .with_manifest(manifest::tutoring())
+            .with_platform_setting(CEILING, json!(PLATFORM_CEILING))
+            .unwrap(),
+    );
+    Some(World {
+        db,
+        k,
+        tenant,
+        admin,
+        tutor,
+        parent,
+    })
+}
+
+fn change(version: i64, values: &[(&str, Option<J>)]) -> SettingsChange {
+    SettingsChange {
+        version,
+        values: values
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+    }
+}
+
+fn item<'a>(d: &'a SettingsDoc, key: &str) -> &'a crate::SettingItem {
+    d.items
+        .iter()
+        .find(|i| i.key == key)
+        .unwrap_or_else(|| panic!("{key} is in the document"))
+}
+
+impl World {
+    async fn stored(&self, tenant: TenantId) -> i64 {
+        self.db.count(tenant, "config_values").await
+    }
+    async fn trail(&self, tenant: TenantId) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND entity = 'config_values'",
+                tenant.0
+            ))
+            .await
+    }
+}
+
+/// The refusal of `r`; a change or read that went through fails with `why` (the assertion a mutation looks for).
+fn refused(r: kernel_api::PortResult<SettingsDoc>, why: &str) -> PortError {
+    match r {
+        Ok(d) => panic!("{why}: it went through (version {})", d.version),
+        Err(e) => e,
+    }
+}
+
+fn refusals(e: PortError) -> Vec<Reason> {
+    match e {
+        PortError::Invalid(r) | PortError::Refused(r) => r.each(),
+        other => panic!("a typed refusal, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_document_lists_every_tenant_key_in_registry_order_with_its_source_and_bounds() {
+    let Some(w) = world().await else { return };
+    let d = w.k.settings(&w.admin).await.unwrap();
+    let declared: Vec<&str> = manifest::tutoring()
+        .registry
+        .iter()
+        .filter(|k| k.scopes.contains(&manifest::Scope::Tenant))
+        .map(|k| k.key.as_str())
+        .collect();
+    let got: Vec<&str> = d.items.iter().map(|i| i.key.as_str()).collect();
+    assert_eq!(
+        got, declared,
+        "every tenant key, registry order, nothing else"
+    );
+    assert_eq!(d.version, 0, "no tenant value yet");
+    let p = item(&d, PACKED);
+    assert_eq!(
+        (p.ty, &p.value, p.source, &p.default, p.min, p.max),
+        (
+            "int",
+            &json!(120),
+            SettingSource::Pack,
+            &json!(120),
+            Some(1),
+            Some(1000)
+        )
+    );
+    let z = item(&d, ZONE);
+    assert_eq!(
+        (z.ty, &z.value, z.source, z.label.as_str()),
+        (
+            "time_zone",
+            &json!("UTC"),
+            SettingSource::Platform,
+            "config.tenant.time_zone"
+        )
+    );
+    // A ceiling key: the platform value is the effective maximum.
+    let c = item(&d, CEILING);
+    assert_eq!(
+        (&c.value, c.source, c.min, c.max),
+        (
+            &json!(PLATFORM_CEILING),
+            SettingSource::Platform,
+            Some(1),
+            Some(PLATFORM_CEILING)
+        )
+    );
+    assert_eq!(
+        item(&d, "series.monthly_short_month").options,
+        vec!["skip".to_string(), "last_day".to_string()]
+    );
+    assert!(d.items.iter().all(|i| i.can_edit), "the admin edits");
+}
+
+#[tokio::test]
+async fn staff_view_admin_roles_edit_and_everyone_else_gets_nothing() {
+    let Some(w) = world().await else { return };
+    let d =
+        w.k.settings(&w.tutor)
+            .await
+            .expect("staff see the settings");
+    assert!(d.items.iter().all(|i| !i.can_edit), "a tutor edits nothing");
+    assert_eq!(
+        refused(w.k.settings(&w.parent).await, "a family sees nothing"),
+        PortError::Forbidden,
+        "a family sees nothing"
+    );
+    for who in [&w.tutor, &w.parent] {
+        for dry in [false, true] {
+            assert_eq!(
+                w.k.change_settings(who, change(0, &[(PACKED, Some(json!(50)))]), dry)
+                    .await
+                    .unwrap_err(),
+                PortError::Forbidden
+            );
+        }
+    }
+    // A non-editor learns nothing from the refusal: a stale version and a bad value answer the same 403.
+    assert_eq!(
+        w.k.change_settings(
+            &w.tutor,
+            change(99, &[("no.such_key", Some(json!(1)))]),
+            false
+        )
+        .await
+        .unwrap_err(),
+        PortError::Forbidden
+    );
+    assert_eq!((w.stored(w.tenant).await, w.trail(w.tenant).await), (0, 0));
+}
+
+#[tokio::test]
+async fn every_per_key_refusal_is_answered_at_once_and_nothing_is_written() {
+    let Some(w) = world().await else { return };
+    let e =
+        w.k.change_settings(
+            &w.admin,
+            change(
+                0,
+                &[
+                    (PACKED, Some(json!(5000))),
+                    (CEILING, Some(json!(PLATFORM_CEILING + 1))),
+                    ("admin.roles", Some(json!(["tutor"]))),
+                    ("no.such_key", Some(json!(1))),
+                    ("kernel.list_limit_max", None),
+                    (ZONE, Some(json!("Mars/Olympus"))),
+                    ("series.monthly_short_month", Some(json!("never"))),
+                ],
+            ),
+            false,
+        )
+        .await
+        .unwrap_err();
+    let mut got: Vec<(String, J)> = refusals(e)
+        .into_iter()
+        .map(|r| (r.code, json!(r.params)))
+        .collect();
+    got.sort_by(|a, b| a.1["key"].as_str().cmp(&b.1["key"].as_str()));
+    assert_eq!(
+        got,
+        vec![
+            (
+                "config.not_tenant_scoped".into(),
+                json!({ "key": "admin.roles" })
+            ),
+            (
+                "config.out_of_range".into(),
+                json!({ "key": CEILING, "min": 1, "max": PLATFORM_CEILING })
+            ),
+            (
+                "config.not_tenant_scoped".into(),
+                json!({ "key": "kernel.list_limit_max" })
+            ),
+            (
+                "config.not_tenant_scoped".into(),
+                json!({ "key": "no.such_key" })
+            ),
+            (
+                "config.out_of_range".into(),
+                json!({ "key": PACKED, "min": 1, "max": 1000 })
+            ),
+            (
+                "config.bad_value".into(),
+                json!({ "key": "series.monthly_short_month" })
+            ),
+            ("config.unknown_time_zone".into(), json!({ "key": ZONE })),
+        ]
+    );
+    assert_eq!((w.stored(w.tenant).await, w.trail(w.tenant).await), (0, 0));
+    assert_eq!(w.k.settings(&w.admin).await.unwrap().version, 0);
+    // The ceiling itself is allowed.
+    let d =
+        w.k.change_settings(
+            &w.admin,
+            change(0, &[(CEILING, Some(json!(PLATFORM_CEILING)))]),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(item(&d, CEILING).source, SettingSource::Tenant);
+}
+
+#[tokio::test]
+async fn a_stale_version_is_a_conflict_and_writes_nothing() {
+    let Some(w) = world().await else { return };
+    let d =
+        w.k.change_settings(&w.admin, change(0, &[(PACKED, Some(json!(50)))]), false)
+            .await
+            .unwrap();
+    assert_eq!(d.version, 1);
+    let e = refused(
+        w.k.change_settings(&w.admin, change(0, &[(PACKED, Some(json!(60)))]), false)
+            .await,
+        "a stale version is refused",
+    );
+    assert_eq!(
+        refusals(e),
+        vec![
+            Reason::new("record.stale")
+                .with("entity", "settings")
+                .with("expected", 0)
+                .with("current", 1)
+        ]
+    );
+    // A dry run answers the same refusal.
+    let e =
+        w.k.change_settings(&w.admin, change(0, &[(PACKED, Some(json!(60)))]), true)
+            .await
+            .unwrap_err();
+    assert_eq!(refusals(e)[0].code, "record.stale");
+    let d = w.k.settings(&w.admin).await.unwrap();
+    assert_eq!((d.version, &item(&d, PACKED).value), (1, &json!(50)));
+    assert_eq!(w.trail(w.tenant).await, 1);
+    // The version moves only on a real change; another writer of tenant values moves it too.
+    let d =
+        w.k.change_settings(&w.admin, change(1, &[(PACKED, Some(json!(50)))]), false)
+            .await
+            .unwrap();
+    assert_eq!(d.version, 1, "an unchanged value is no change");
+    w.k.set_tenant_setting(&w.admin, ZONE, json!("Europe/Paris"))
+        .await
+        .unwrap();
+    assert_eq!(w.k.settings(&w.admin).await.unwrap().version, 2);
+}
+
+#[tokio::test]
+async fn a_dry_run_answers_the_would_be_document_and_writes_nothing() {
+    let Some(w) = world().await else { return };
+    let d =
+        w.k.change_settings(
+            &w.admin,
+            change(0, &[(ZONE, Some(json!("Europe/Paris")))]),
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (d.version, &item(&d, ZONE).value, item(&d, ZONE).source),
+        (1, &json!("Europe/Paris"), SettingSource::Tenant)
+    );
+    assert_eq!((w.stored(w.tenant).await, w.trail(w.tenant).await), (0, 0));
+    let d = w.k.settings(&w.admin).await.unwrap();
+    assert_eq!((d.version, &item(&d, ZONE).value), (0, &json!("UTC")));
+}
+
+#[tokio::test]
+async fn null_removes_the_tenant_value_back_to_the_pack_or_platform_value() {
+    let Some(w) = world().await else { return };
+    let d =
+        w.k.change_settings(
+            &w.admin,
+            change(
+                0,
+                &[
+                    (PACKED, Some(json!(50))),
+                    (ZONE, Some(json!("Europe/Paris"))),
+                ],
+            ),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            item(&d, PACKED).source,
+            item(&d, ZONE).source,
+            &item(&d, PACKED).default
+        ),
+        (SettingSource::Tenant, SettingSource::Tenant, &json!(120))
+    );
+    let d =
+        w.k.change_settings(&w.admin, change(1, &[(PACKED, None), (ZONE, None)]), false)
+            .await
+            .unwrap();
+    assert_eq!(
+        (
+            &item(&d, PACKED).value,
+            item(&d, PACKED).source,
+            &item(&d, ZONE).value,
+            item(&d, ZONE).source,
+            d.version
+        ),
+        (
+            &json!(120),
+            SettingSource::Pack,
+            &json!("UTC"),
+            SettingSource::Platform,
+            2
+        )
+    );
+    assert_eq!(w.stored(w.tenant).await, 0);
+    // One trail entry per change: two sets, two removals.
+    let actions: i64 =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM trail WHERE tenant_id = '{}' AND action = 'settings.unset'",
+            w.tenant.0
+        ))
+        .await;
+    assert_eq!((w.trail(w.tenant).await, actions), (4, 2));
+    // Removing what is not set is no change.
+    let d =
+        w.k.change_settings(&w.admin, change(2, &[(PACKED, None)]), false)
+            .await
+            .unwrap();
+    assert_eq!(d.version, 2);
+}
+
+#[tokio::test]
+async fn one_tenants_settings_and_version_are_never_read_or_written_from_another() {
+    let Some(w) = world().await else { return };
+    let (other, other_admin, _, _) = tenant_with_members(&w.db).await;
+    w.k.change_settings(
+        &w.admin,
+        change(
+            0,
+            &[
+                (ZONE, Some(json!("Europe/Paris"))),
+                (PACKED, Some(json!(7))),
+            ],
+        ),
+        false,
+    )
+    .await
+    .unwrap();
+    w.k.change_settings(&w.admin, change(1, &[(PACKED, Some(json!(8)))]), false)
+        .await
+        .unwrap();
+    // The other tenant sees its own (untouched) document and version.
+    let d = w.k.settings(&other_admin).await.unwrap();
+    assert_eq!(d.version, 0);
+    assert!(
+        d.items.iter().all(|i| i.source != SettingSource::Tenant),
+        "no tenant value leaks across"
+    );
+    // A write there with the first tenant's version is stale there; with its own it changes only itself.
+    let e =
+        w.k.change_settings(
+            &other_admin,
+            change(2, &[(ZONE, Some(json!("Asia/Tokyo")))]),
+            false,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refusals(e)[0].params.get("current"),
+        Some(&json!(0)),
+        "the other tenant's own version"
+    );
+    let d =
+        w.k.change_settings(
+            &other_admin,
+            change(0, &[(ZONE, Some(json!("Asia/Tokyo")))]),
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(d.version, 1);
+    let mine = w.k.settings(&w.admin).await.unwrap();
+    assert_eq!(
+        (mine.version, &item(&mine, ZONE).value),
+        (2, &json!("Europe/Paris"))
+    );
+    // The first tenant's admin, aimed at the other tenant, is nobody there: refused, nothing read or written.
+    let stray = RequestCtx::user(other, w.admin.actor);
+    assert_eq!(
+        w.k.settings(&stray).await.unwrap_err(),
+        PortError::Forbidden
+    );
+    assert_eq!(
+        w.k.change_settings(&stray, change(1, &[(ZONE, None)]), false)
+            .await
+            .unwrap_err(),
+        PortError::Forbidden
+    );
+    assert_eq!(
+        (
+            w.stored(w.tenant).await,
+            w.stored(other).await,
+            w.trail(other).await
+        ),
+        (2, 1, 1)
+    );
+    // Each tenant holds exactly one version row, its own.
+    assert_eq!(
+        (
+            w.db.count(w.tenant, "config_versions").await,
+            w.db.count(other, "config_versions").await
+        ),
+        (1, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_change_waits_for_a_concurrent_one_on_the_version_row_and_is_then_stale() {
+    let Some(w) = world().await else { return };
+    w.k.change_settings(&w.admin, change(0, &[(PACKED, Some(json!(50)))]), false)
+        .await
+        .unwrap();
+    // Another writer holds the tenant's version row (as a concurrent change does between its check and commit).
+    let (owner, conn) = tokio_postgres::connect(&w.db.owner_url(), tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(conn);
+    owner.batch_execute("BEGIN").await.unwrap();
+    owner
+        .query(
+            "SELECT version FROM config_versions WHERE tenant_id = $1 FOR UPDATE",
+            &[&w.tenant.0],
+        )
+        .await
+        .unwrap();
+    let (k, ctx) = (w.k.clone(), w.admin);
+    let pending = tokio::spawn(async move {
+        k.change_settings(&ctx, change(1, &[(PACKED, Some(json!(60)))]), false)
+            .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    owner
+        .execute(
+            "UPDATE config_versions SET version = 2 WHERE tenant_id = $1",
+            &[&w.tenant.0],
+        )
+        .await
+        .unwrap();
+    owner.batch_execute("COMMIT").await.unwrap();
+    let e = refused(
+        pending.await.unwrap(),
+        "the change computed from version 1 must not land over the concurrent one",
+    );
+    assert_eq!(
+        refusals(e),
+        vec![
+            Reason::new("record.stale")
+                .with("entity", "settings")
+                .with("expected", 1)
+                .with("current", 2)
+        ],
+        "the change computed from version 1 must not land over the concurrent one"
+    );
+    let d = w.k.settings(&w.admin).await.unwrap();
+    assert_eq!(&item(&d, PACKED).value, &json!(50));
+}

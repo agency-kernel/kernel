@@ -65,6 +65,10 @@ reasons:
   - { code: config.unknown_time_zone, status: 422, params: [key] }
   - { code: config.unknown_flow, status: 422, params: [key, value] }
   - { code: config.unknown_org_unit, status: 404, params: [unit] }
+  # Agency settings (PATCH /v1/settings): a key a tenant may not set (unknown keys answer the same), and an int
+  # value outside the effective bounds (a `ceiling` key's maximum is the platform value at most).
+  - { code: config.not_tenant_scoped, status: 422, params: [key] }
+  - { code: config.out_of_range, status: 422, params: [key, min, max] }
   # The closed targeting vocabulary (ADR 011, H10): unknown dimension or value, two equally specific values for one
   # context, a key that spells a target, a value targeting a dimension its key does not declare.
   - { code: config.unknown_target, status: 422, params: [dimension, value] }

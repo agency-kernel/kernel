@@ -344,3 +344,26 @@ when { resource.tenant == principal.tenant };
 @id("automation-reminders-membership")
 permit (principal in Role::"system_reminders", action == Action::"view", resource is Membership)
 when { resource.tenant == principal.tenant };
+
+// Agency settings (docs/ui-directory-settings-api.md §2): the kernel entity `Settings` is the tenant's settings
+// document. Staff see it; the roles the declared key `admin.roles` lists (the kernel passes them as
+// `resource.editors`) see and change it. Families and system principals other than the timer get nothing.
+@id("coordinator-sees-settings")
+permit (principal in Role::"coordinator", action == Action::"view", resource is Settings)
+when { resource.tenant == principal.tenant };
+
+@id("manager-sees-settings")
+permit (principal in Role::"manager", action == Action::"view", resource is Settings)
+when { resource.tenant == principal.tenant };
+
+@id("remote-coordinator-sees-settings")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Settings)
+when { resource.tenant == principal.tenant };
+
+@id("tutor-sees-settings")
+permit (principal in Role::"tutor", action == Action::"view", resource is Settings)
+when { resource.tenant == principal.tenant };
+
+@id("admins-edit-settings")
+permit (principal, action in [Action::"view", Action::"edit"], resource is Settings)
+when { resource.tenant == principal.tenant && principal in resource.editors };

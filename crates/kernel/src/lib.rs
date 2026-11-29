@@ -39,6 +39,7 @@ mod refs;
 mod replay;
 pub mod schema;
 mod session;
+mod settings;
 mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
@@ -61,6 +62,7 @@ pub use lease::Stop;
 pub use messaging::{DispatchReport, Dispatcher};
 pub use migrate::MigrateReport;
 pub use replay::Once;
+pub use settings::{SETTINGS_ENTITY, SettingItem, SettingSource, SettingsChange, SettingsDoc};
 pub use views::{SavedView, ViewChange};
 
 // Crate-internal names other modules reach as `crate::...` (the split keeps their paths).

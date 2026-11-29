@@ -15,6 +15,7 @@ pub mod records;
 pub mod reports;
 pub mod role;
 pub mod role_check;
+pub mod settings;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod worker;
@@ -266,7 +267,8 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(bulk::routes())
         .merge(history::routes())
         .merge(matching::routes())
-        .merge(reports::routes());
+        .merge(reports::routes())
+        .merge(settings::routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());
     // Routes of a module that is off for the caller's tenant answer like unknown ones (gap 4).

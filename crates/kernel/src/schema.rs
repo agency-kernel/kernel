@@ -163,6 +163,14 @@ pub fn cedar_schema(c: &Catalog) -> String {
         }
         out.push_str("};\n");
     }
+    // The tenant's agency settings (docs/ui-directory-settings-api.md §2): not a record, one per tenant;
+    // `editors` are the roles the declared key `admin.roles` lists (the kernel fills it).
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n  editors: Set<Role>,\n}};",
+        crate::access::SETTINGS
+    );
+    types.push(crate::access::SETTINGS);
     let _ = write!(
         out,
         "action \"view\", \"edit\", \"create\" appliesTo {{\n  principal: [User],\n  resource: [{}],\n  context: {{ now: Long }},\n}};\n",

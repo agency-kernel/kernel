@@ -115,8 +115,12 @@ entity ReportScore {
   site: OrgUnit,
   tenant: Tenant,
 };
+entity Settings {
+  tenant: Tenant,
+  editors: Set<Role>,
+};
 action "view", "edit", "create" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Period, Series, Occurrence, Participation, Report, Learner, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore],
+  resource: [OrgUnitRecord, Membership, Delegation, Period, Series, Occurrence, Participation, Report, Learner, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
   context: { now: Long },
 };
