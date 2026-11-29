@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use kernel_api::{
     ConfigKey, DateTime, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId,
-    Records, RequestCtx, RoomRequest, Settings, Utc, Uuid, Value, VideoRooms, read, settings,
+    Records, RequestCtx, RoomRequest, Settings, Utc, Uuid, Value, VideoRooms, Write, read,
+    settings,
 };
 use manifest::{Blueprint, Manifest};
 
@@ -38,6 +39,9 @@ pub struct Slot(pub &'static str);
 pub(crate) const SEAL: Slot = Slot("seal");
 /// The command that calls off one occurrence of a series.
 pub(crate) const VOID_ONE: Slot = Slot("void_one");
+/// The command that moves one occurrence to a new slot: a series edit runs it on an occurrence that has children
+/// (a joint session), so its blueprint's command cascade moves each child with its own guards, trail and messages.
+pub(crate) const MOVE_ONE: Slot = Slot("move_one");
 
 /// What a slot is bound to: the table of the bound entity and the command name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +173,37 @@ pub struct Occurrences<R, V, S> {
     video: V,
     settings: S,
     blueprint: Arc<Blueprint>,
+    /// A preview (`?dry_run=true`): the same unit of work with every check, rolled back (`Records::dry_run`).
+    run: Run,
+}
+
+/// How a module write ends: committed, or run with every check and rolled back (a preview). A preview gives the
+/// answer the write would give, refusals included (a conflict lists the clashes the caller may see and counts the
+/// others, exactly as the write does), and writes, plans and sends nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Run {
+    #[default]
+    Commit,
+    Preview,
+}
+
+impl Run {
+    pub fn preview(dry_run: bool) -> Self {
+        if dry_run { Run::Preview } else { Run::Commit }
+    }
+
+    /// Runs `writes` as one unit of work, or previews them.
+    pub(crate) async fn writes<R: Records>(
+        self,
+        records: &R,
+        ctx: &RequestCtx,
+        writes: Vec<Write>,
+    ) -> PortResult<Vec<Record>> {
+        match self {
+            Run::Commit => records.batch(ctx, writes).await,
+            Run::Preview => records.dry_run(ctx, writes).await,
+        }
+    }
 }
 
 impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
@@ -179,7 +214,13 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             video,
             settings,
             blueprint,
+            run: Run::Commit,
         }
+    }
+
+    /// The same module with its writes previewed (or committed).
+    pub fn with_run(self, run: Run) -> Self {
+        Self { run, ..self }
     }
 
     /// Occurrences starting before `before`, latest first. Only what the caller may see is returned.
@@ -189,6 +230,21 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         before: DateTime<Utc>,
         limit: u32,
     ) -> PortResult<Vec<Occurrence>> {
+        Ok(self
+            .list_rows(ctx, before, limit)
+            .await?
+            .into_iter()
+            .map(|(o, _)| o)
+            .collect())
+    }
+
+    /// [`Occurrences::list`] with each stored row (for the kernel's row flags).
+    pub async fn list_rows(
+        &self,
+        ctx: &RequestCtx,
+        before: DateTime<Utc>,
+        limit: u32,
+    ) -> PortResult<Vec<(Occurrence, Record)>> {
         let q = ListQuery::default()
             .filter("starts_at", Op::Lt, Value::Time(before))
             .order("starts_at", Dir::Desc)
@@ -196,8 +252,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         self.records
             .list(ctx, ENTITY, q)
             .await?
-            .iter()
-            .map(Occurrence::from_record)
+            .into_iter()
+            .map(|r| Ok((Occurrence::from_record(&r)?, r)))
             .collect()
     }
 
@@ -224,7 +280,8 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
         let id = Uuid::now_v7();
         let mut data = serde_json::json!({});
-        if new.online {
+        // A preview opens no room: the capability is an outside effect a rollback cannot undo.
+        if new.online && self.run == Run::Commit {
             let room = self
                 .video
                 .open_room(
@@ -265,7 +322,22 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         if let Some(p) = new.parent_id {
             r.insert("parent_id".into(), Value::Uuid(p));
         }
-        match self.records.create(ctx, ENTITY, r).await {
+        let created = match self.run {
+            Run::Commit => self.records.create(ctx, ENTITY, r).await,
+            Run::Preview => self
+                .run
+                .writes(
+                    &self.records,
+                    ctx,
+                    vec![Write::Create {
+                        entity: ENTITY.into(),
+                        fields: r,
+                    }],
+                )
+                .await
+                .and_then(|v| v.into_iter().next().ok_or(PortError::NotFound)),
+        };
+        match created {
             Ok(rec) => Occurrence::from_record(&rec),
             Err(e) => {
                 // Do not leave a room behind for an occurrence that was refused.
@@ -317,6 +389,15 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         }
         if let Some(v) = patch.version {
             r.insert(manifest::VERSION.into(), Value::Int(v));
+        }
+        if self.run == Run::Preview {
+            let w = Write::Update {
+                entity: ENTITY.into(),
+                id,
+                fields: r,
+            };
+            let out = self.run.writes(&self.records, ctx, vec![w]).await?;
+            return Occurrence::from_record(out.first().ok_or(PortError::NotFound)?);
         }
         Occurrence::from_record(&self.records.update(ctx, ENTITY, id, r).await?)
     }

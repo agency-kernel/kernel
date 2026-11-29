@@ -326,6 +326,33 @@ impl Kernel {
         })
     }
 
+    /// Action flags of visible records of one entity (rows a module route listed), computed exactly like a list
+    /// row's, in one read-only session: one answer per row, in `rows` order.
+    pub async fn records_permits(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        rows: &[Record],
+    ) -> PortResult<Vec<BTreeMap<String, bool>>> {
+        let t = self.exposed(entity)?;
+        if rows.is_empty() {
+            return Ok(vec![]);
+        }
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.module_gate(&s.tx, ctx.tenant, t).await?;
+            let out = self.permits_of(&s, ctx, t, rows).await?;
+            if out.len() != rows.len() {
+                return Err(KernelError::Config(format!(
+                    "{entity}: a row without its id"
+                )));
+            }
+            Ok(out)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
     /// Action flags of one visible record (detail views), computed exactly like a list row's.
     pub async fn record_permits(
         &self,

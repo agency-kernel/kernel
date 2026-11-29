@@ -658,10 +658,14 @@ mod tests {
         let got = preview_routes(ROUTE_REGISTRY);
         let want: BTreeSet<(String, String)> = [
             ("POST", "/v1/commands/{entity}/{id}/{command}"),
+            ("POST", "/v1/occurrences"),
+            ("POST", "/v1/occurrences/{id}/edit"),
             ("POST", "/v1/records/{entity}"),
             ("PATCH", "/v1/records/{entity}/{id}"),
             ("POST", "/v1/records/{entity}/{id}/{command}"),
             ("PATCH", "/v1/settings"),
+            ("POST", "/v1/series"),
+            ("POST", "/v1/series/{id}/extend"),
         ]
         .map(|(m, p)| (m.to_string(), p.to_string()))
         .into();

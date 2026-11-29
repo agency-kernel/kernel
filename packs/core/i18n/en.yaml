@@ -27,6 +27,7 @@ config.occurrence.join_window_minutes: "Minutes before the start when an occurre
 config.occurrence.overrun_grace_minutes: "Minutes after the end before an occurrence's outcome is settled"
 config.occurrence.related_read_max: "Most related records read for one rule of an occurrence"
 config.occurrence.late_alert_minutes: "Minutes after the start before a late provider is reported"
+config.series.group_kinds: "Session kinds that hold child sessions: a series edit moves them with the move command"
 config.series.max_occurrences: "Most sessions one series may generate"
 config.series.monthly_short_month: "Monthly series on a day a month lacks: skip or use the last day"
 config.calendar.closed_days: "Closed days (holidays) of this unit, added to those it inherits"
