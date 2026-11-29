@@ -47,14 +47,19 @@ pub(crate) fn lock_keys(t: &Table, tenant: TenantId, keys: &[(&str, Uuid)]) -> B
 }
 
 /// Whether this write can change what the record occupies: a create, or an update that sets the range, an `over`
-/// field or the lifecycle field (a reactivation).
+/// field, the lifecycle field (a reactivation) or the group field (leaving or joining a group changes who it may
+/// share its slot with).
 fn touches(t: &Table, c: &Conflicts, written: Option<&BTreeSet<String>>) -> bool {
     let Some(w) = written else {
         return true;
     };
     let state = t.lifecycle.as_ref().map(|l| l.field.as_str());
     w.iter().any(|f| {
-        f == c.starts || f == c.ends || c.over.contains(&f.as_str()) || Some(f.as_str()) == state
+        f == c.starts
+            || f == c.ends
+            || c.over.contains(&f.as_str())
+            || Some(f.as_str()) == state
+            || c.group == Some(f.as_str())
     })
 }
 
@@ -277,7 +282,13 @@ mod tests {
         assert!(touches(&t, &c, None), "a create always checks");
         let w = |f: &[&str]| f.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
         assert!(!touches(&t, &c, Some(&w(&["title"]))));
-        for f in ["starts_at", "ends_at", "classroom_id", "status"] {
+        for f in [
+            "starts_at",
+            "ends_at",
+            "classroom_id",
+            "status",
+            "parent_id",
+        ] {
             assert!(touches(&t, &c, Some(&w(&[f]))), "{f}");
         }
     }

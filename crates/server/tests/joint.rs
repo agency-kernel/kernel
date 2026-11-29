@@ -755,9 +755,13 @@ async fn children_share_the_room_never_a_person_and_attaching_needs_edit() {
                          "title": "Sneaky", "starts_at": START, "ends_at": END, "parent_id": j.parent });
     let (st, out) = w.call("POST", "/v1/occurrences", &tok, Some(attach)).await;
     assert_eq!(
-        (st.as_u16(), out["code"].clone()),
-        (404, json!("field.ref_not_found")),
-        "an attach without edit on the joint session is accepted: {out}"
+        (
+            st.as_u16(),
+            out["code"].clone(),
+            out["params"]["field"].clone()
+        ),
+        (404, json!("field.ref_not_found"), json!("parent_id")),
+        "an attach without edit on the joint session is accepted, or refused on another field: {out}"
     );
     w.done().await;
 }

@@ -294,7 +294,10 @@ only, so a tutor never sees a sibling). T4 and the sibling scope probe: `crates/
 merge with step 4: a joint session and its children share their slot (conflict `group`, opc-6), and automations skip
 the joint session itself (new versions). Left: the dissociation cascade (T7), nested rows in the calendar block
 (step 14), group members filling the conflict lookup's related-read page, and people of the joint session who are on
-no child losing its reminders.
+no child losing its reminders. Follow-ups since: a series edit moves a joint session by `move` (ps-4); the conflict lookup never lets a
+group's own members fill its page (ps-3); a child keeps its group's slot (`occurrence.not_in_group_slot`) and
+leaving a group is checked for conflicts (s8-1, s8-2); a cascade's `command.related_too_many` counts only what the
+caller sees (s8-3). Still open: reminders for joint people on no child, and the T7 dissociation cascade (ps-6).
 
 **Step 9 status (built, branch `feat/lifecycle-variants`).** One entity, several lifecycles (ADR 018 amendment):
 a blueprint's `variants` are chosen through `applies_when` by fields fixed at creation (`variants.by`; a new

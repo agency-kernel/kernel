@@ -1,0 +1,12 @@
+# Findings: feat/step8-followups
+
+Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at merge. Same columns as the tables
+there. Step 8 review nits (lessons opc-1 to opc-8). Tests in `crates/server/tests/planning_server.rs` and
+`crates/server/tests/joint.rs`; mutations in `tests/mutations.d/planning-server.yaml`.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| s8-1 | A child could change time without leaving its joint session (any writer of its times that kept `parent_id`), so a group's members no longer shared its slot while the conflict exemption still treated them as one | A child keeps its group's slot: a record rule (`occurrence.not_in_group_slot`, on setting `parent_id` or the times) refuses a child whose slot differs from its joint session's; the joint move and the series edit move both together, a child moved on its own leaves the group | `a_child_keeps_its_group_slot_and_leaving_the_group_is_checked`, the joint tests; mutation `group-slot-rule` | 018 | enforced (tier 1) |
+| s8-2 | The conflict check ran only when a write set the range, an `over` field or the state: a child dropping `parent_id` in place kept the room its session and siblings hold, unchecked | Setting the conflict rule's `group` field changes who a record may share its slot with, so it runs the check too | `keys_skip_nulls_and_writes_that_move_nothing` (unit), `a_child_keeps_its_group_slot_and_leaving_the_group_is_checked`; mutation `conflict-touches-group` | 018 | enforced (tier 1) |
+| s8-3 | A cascade's `command.related_too_many` counted every linked record read as the kernel, so a refusal told the caller that more records existed than they could see | Past the limit, the count is of the linked records the caller sees: more than the limit is "too many"; fewer means a hidden one is linked, refused as any hidden one is (`cascade.refused`, naming no record) | `related_too_many_counts_only_what_the_caller_sees`; mutation `cascade-too-many-visible` | 018, 024 | enforced (tier 1) |
+| s8-4 | A provider moving their own child of a joint session they cannot see gets 403 `access.forbidden`: the move's `set` of `parent_id` reads the parent, and a hidden related record refuses the write generically | Wanted: a clear answer (a hidden-relation reason) or a move that detaches without reading the parent; both need the records lane's code (`lifecycle.rs`) or a design for the cascade case | — | 018 | open (raised with the orchestrator) |

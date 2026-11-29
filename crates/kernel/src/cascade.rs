@@ -99,7 +99,11 @@ impl Kernel {
                     .filter(|(k, _)| cmd.inputs.iter().any(|i| &i.name == *k))
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
-                for r in self.linked(s, ctx, target, rel, w.rec).await? {
+                for r in self
+                    .linked(s, ctx, target, rel, w.rec)
+                    .await
+                    .map_err(|e| hidden(c, e))?
+                {
                     if !state_in(target, &r, &cmd.from)? {
                         continue;
                     }
@@ -130,7 +134,11 @@ impl Kernel {
             if set.is_empty() {
                 continue;
             }
-            for r in self.linked(s, ctx, target, rel, w.rec).await? {
+            for r in self
+                .linked(s, ctx, target, rel, w.rec)
+                .await
+                .map_err(|e| hidden(c, e))?
+            {
                 if !c.in_states.is_empty() && !state_in(target, &r, &c.in_states)? {
                     continue;
                 }
@@ -209,7 +217,8 @@ impl Kernel {
     }
 
     /// The records of a many relation of `rec`, read as the kernel (a cascade never skips a record because the
-    /// writer cannot see it: it refuses instead), at most the related-read limit (more refuse the write).
+    /// writer cannot see it: it refuses instead), at most the related-read limit: more refuse the write with
+    /// `command.related_too_many` when the caller sees more than the limit, and as a hidden record otherwise.
     async fn linked(
         &self,
         s: &Session,
@@ -236,6 +245,26 @@ impl Kernel {
             )?)
             .await?;
         if rows.len() > max as usize {
+            // Past the limit: counted on what the caller sees, so the answer never tells how many records they may
+            // not see. Fewer visible than the limit means a hidden one is linked: refused as any hidden one is.
+            let view = self.residual(s, ctx, target, "view")?;
+            let visible = match &view {
+                Residual::Never => 0,
+                _ => {
+                    s.tx.query(&query::select_list(
+                        target,
+                        ctx.tenant,
+                        &q,
+                        &view,
+                        self.limits.list,
+                    )?)
+                    .await?
+                    .len()
+                }
+            };
+            if visible <= max as usize {
+                return Err(KernelError::Forbidden);
+            }
             return Err(KernelError::Refused(
                 refused("command.related_too_many")
                     .with("relation", rel.to)
