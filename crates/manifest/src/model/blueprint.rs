@@ -34,6 +34,10 @@ pub struct Field {
     /// the kernel checks that the caller can see the target, else `field.ref_not_found` (404).
     #[serde(rename = "ref")]
     pub ref_to: Option<String>,
+    /// A reference whose target the writer must be able to change, not only see (attaching a record to a group
+    /// is a change of that group): else `field.ref_not_found` (404), the same answer as a target it cannot see.
+    #[serde(default)]
+    pub ref_edit: bool,
 }
 
 impl Field {
@@ -283,6 +287,13 @@ pub struct ConflictDecl {
     /// Lifecycle states whose records take no slot.
     #[serde(default)]
     pub ignore_states: Vec<String>,
+    /// A reference to the same entity naming a record's group (a joint session's children point at it): a record
+    /// never conflicts with its group or with the records whose group it is (they share the slot by design).
+    pub group: Option<String>,
+    /// `over` fields two records of one group may share (a room); on every other `over` field two members of a
+    /// group conflict like any two records (two children with one provider or one beneficiary at once).
+    #[serde(default)]
+    pub group_shares: Vec<String>,
     /// Declared reason code with status 409.
     pub refused: String,
 }
@@ -417,6 +428,10 @@ pub struct Blueprint {
     pub relations: BTreeMap<String, RelationDecl>,
     #[serde(default)]
     pub locks: Vec<LockDecl>,
+    /// What a write does to the records a relation links (planning step 8): commands run on them, fields copied
+    /// to them, their derived status computed again. In the write's unit of work (`CascadeDecl`).
+    #[serde(default)]
+    pub cascades: Vec<CascadeDecl>,
     /// Record rules: predicates every create, update and command must leave true (end after start, a report on an
     /// occurrence of the same beneficiary), checked by the kernel on the written row for every writer.
     #[serde(default)]

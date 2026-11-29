@@ -65,3 +65,35 @@ mutations:
     run: cargo test -p server --all-features --test conflicts t3a_series_and_edits
     fails_with: "nothing kept"
     needs: [db]
+
+  # Planning step 8 with step 4: a joint session and its children share their slot, room and people (conflict
+  # `group`); without the exclusion a joint session's children are refused against their own session.
+  - id: conflict-group-shares-the-slot
+    rule: opc-6
+    file: crates/kernel/src/conflicts.rs
+    search: "                if same_group(t, c, f, rec, &r) {\n                    continue;\n                }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically -- --test-threads=4
+    fails_with: "POST /v1/occurrences: 409"
+    needs: [db]
+
+  # The group is only the group: a stranger booking the joint session's room for its slot is still refused.
+  - id: conflict-group-is-not-everyone
+    rule: opc-6
+    file: crates/kernel/src/conflicts.rs
+    search: "    (ga.is_some() && ga == ib)\n        || (gb.is_some() && gb == ia)\n        || (ga.is_some() && ga == gb && c.group_shares.contains(&f))\n"
+    replace: "    ga.is_some() || gb.is_some() || ga == gb\n"
+    run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically -- --test-threads=4
+    fails_with: "a stranger in the joint session's room"
+    needs: [db]
+
+  # Review of #83 (round 3): two children of one group share only `group_shares` (the room); on a provider or a
+  # beneficiary they conflict like any two records.
+  - id: conflict-group-shares-only-the-room
+    rule: opc-8
+    file: crates/kernel/src/conflicts.rs
+    search: "        || (ga.is_some() && ga == gb && c.group_shares.contains(&f))\n"
+    replace: "        || (ga.is_some() && ga == gb)\n"
+    run: cargo test -p server --all-features --test joint children_share_the_room_never_a_person_and_attaching_needs_edit -- --test-threads=4
+    fails_with: "a sibling with .* is accepted"
+    needs: [db]

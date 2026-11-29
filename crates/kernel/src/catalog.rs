@@ -140,6 +140,9 @@ pub struct Conflicts {
     pub ends: &'static str,
     pub over: Vec<&'static str>,
     pub ignore_states: Vec<String>,
+    /// Same-entity reference naming a record's group (`ConflictDecl::group`, `group_shares`).
+    pub group: Option<&'static str>,
+    pub group_shares: Vec<&'static str>,
     pub refused: String,
 }
 
@@ -167,6 +170,8 @@ pub struct Table {
     pub commands: BTreeMap<String, CommandDecl>,
     /// Records guards and locks may read (blueprint `relations`), by name.
     pub relations: BTreeMap<String, Relation>,
+    /// What a write of a record does to the records its relations link (blueprint `cascades`, planning step 8).
+    pub cascades: Vec<manifest::CascadeDecl>,
     /// Field locks (blueprint), enforced on every update and command.
     pub locks: Vec<LockDecl>,
     /// Value rules per field (blueprint), checked on every write.
@@ -182,6 +187,8 @@ pub struct Table {
     pub list: manifest::ListDecl,
     /// Reference fields → target table: checked on every write against the caller's view of the target.
     pub refs: BTreeMap<&'static str, String>,
+    /// Reference fields whose target the writer must be able to change (`ref_edit`), not only see.
+    pub ref_edit: Vec<&'static str>,
     /// Fields a plain update may set (`None`: any writable field).
     pub update_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
@@ -379,6 +386,7 @@ fn internal(
         variants: None,
         commands: BTreeMap::new(),
         relations: BTreeMap::new(),
+        cascades: vec![],
         locks: vec![],
         record_rules: vec![],
         rule_dependents: vec![],
@@ -386,6 +394,7 @@ fn internal(
         rules: BTreeMap::new(),
         list: manifest::ListDecl::default(),
         refs: BTreeMap::new(),
+        ref_edit: vec![],
         update_fields: None,
         create_fields: None,
         display: None,
@@ -897,6 +906,7 @@ impl Catalog {
                         ))
                     })
                     .collect(),
+                cascades: b.cascades.clone(),
                 locks: b.locks.clone(),
                 record_rules: b
                     .rules
@@ -913,6 +923,8 @@ impl Catalog {
                     ends: intern(&c.ends),
                     over: c.over.iter().map(|o| intern(o)).collect(),
                     ignore_states: c.ignore_states.clone(),
+                    group: c.group.as_deref().map(intern),
+                    group_shares: c.group_shares.iter().map(|s| intern(s)).collect(),
                     refused: c.refused.clone(),
                 }),
                 rules: b
@@ -928,6 +940,12 @@ impl Catalog {
                     .filter_map(|f| {
                         Some((intern(&f.name), table_of(f.ref_to.as_deref()?)?.to_string()))
                     })
+                    .collect(),
+                ref_edit: b
+                    .fields
+                    .iter()
+                    .filter(|f| f.ref_edit)
+                    .map(|f| intern(&f.name))
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),

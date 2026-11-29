@@ -7,6 +7,7 @@
 //! adds the tenant predicate and the caller's access filter to every call and checks every state change against
 //! the blueprint's lifecycle. State names, rules and offsets come from the blueprint and declared config.
 pub mod derived;
+pub mod groups;
 pub mod periods;
 pub mod recurrence;
 pub mod reports;
@@ -89,6 +90,11 @@ pub struct Occurrence {
     pub overridden: bool,
     /// May take place on a closed day of its site's calendar.
     pub closed_day_allowed: bool,
+    /// The blueprint's kind, as stored (fixed at creation; with the delivery mode it chooses the lifecycle variant).
+    pub kind: Option<String>,
+    /// The joint session this occurrence is one provider's part of (planning step 8).
+    pub parent_id: Option<Uuid>,
+    pub classroom_id: Option<Uuid>,
     /// The kernel's version of the row: an update says which version it was computed from (GT13).
     pub version: i64,
 }
@@ -116,6 +122,9 @@ impl Occurrence {
             time_zone: read::opt_text(r, "time_zone")?,
             overridden: matches!(r.get("overridden"), Some(Value::Bool(true))),
             closed_day_allowed: matches!(r.get("closed_day_allowed"), Some(Value::Bool(true))),
+            kind: read::opt_text(r, "kind")?,
+            parent_id: read::opt_uuid(r, "parent_id")?,
+            classroom_id: read::opt_uuid(r, "classroom_id")?,
             version: read::int(r, manifest::VERSION)?,
         })
     }
@@ -136,6 +145,10 @@ pub struct NewOccurrence {
     pub online: bool,
     /// Take place even on a closed day of the site's calendar (otherwise refused with `occurrence.closed_day`).
     pub allow_closed_day: bool,
+    /// The blueprint's kind (its default when `None`).
+    pub kind: Option<String>,
+    /// The joint session this occurrence is one provider's part of: the caller must see it (`ref`).
+    pub parent_id: Option<Uuid>,
 }
 
 /// Fields that may change. `None` leaves a field as it is.
@@ -246,6 +259,12 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             "closed_day_allowed".into(),
             Value::Bool(new.allow_closed_day),
         );
+        if let Some(k) = new.kind {
+            r.insert("kind".into(), Value::Text(k));
+        }
+        if let Some(p) = new.parent_id {
+            r.insert("parent_id".into(), Value::Uuid(p));
+        }
         match self.records.create(ctx, ENTITY, r).await {
             Ok(rec) => Occurrence::from_record(&rec),
             Err(e) => {

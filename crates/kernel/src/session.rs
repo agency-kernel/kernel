@@ -51,6 +51,8 @@ pub(crate) struct Session {
     pub(crate) depth: i64,
     /// A read-write transaction (writes lock what they read; a read-only one, row flags of a list, may not).
     pub(crate) write: bool,
+    /// Set while a write's cascades run: cascaded writes do not cascade again (`cascade.rs`).
+    pub(crate) cascading: std::sync::atomic::AtomicBool,
 }
 
 impl Kernel {
@@ -95,6 +97,7 @@ impl Kernel {
                 engine,
                 depth: 0,
                 write,
+                cascading: Default::default(),
             }),
             Err(e) => {
                 let _ = tx.rollback().await;

@@ -5,8 +5,19 @@ mutations:
   - id: ref-org-reach
     rule: S64
     file: crates/kernel/src/refs.rs
-    search: '            let view = self.residual(s, ctx, tt, "view")?;'
-    replace: '            let view = self.residual(s, ctx, tt, "view").map(|_| Residual::Always)?;'
+    search: '            let view = self.residual(s, ctx, tt, action)?;'
+    replace: '            let view = self.residual(s, ctx, tt, action).map(|_| Residual::Always)?;'
     run: cargo test -p server --all-features --test records org_reach_is_not_found
     fails_with: "create, site"
+    needs: [db]
+
+  # Review of #83 (round 3): a `ref_edit` reference links only a target the writer may change; attaching to a joint
+  # session the writer can only see is refused like a target it cannot see.
+  - id: ref-edit-needs-edit
+    rule: opc-8
+    file: crates/kernel/src/refs.rs
+    search: "            let action = if t.ref_edit.contains(f) {\n                \"edit\"\n            } else {\n                \"view\"\n            };\n"
+    replace: "            let action = \"view\";\n"
+    run: cargo test -p server --all-features --test joint children_share_the_room_never_a_person_and_attaching_needs_edit -- --test-threads=4
+    fails_with: "an attach without edit on the joint session is accepted"
     needs: [db]

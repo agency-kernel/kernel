@@ -36,10 +36,15 @@ fields:
   - { name: delivery_mode, type: text, default: in_person, label: field.occurrence.delivery_mode, rules: { options: [in_person, remote] } }
   # Fixed at creation, with `delivery_mode`: together they choose the lifecycle variant (`variants`), never a copy
   # of the entity per kind or mode (GD18). An update or a command that names either is refused (`field.immutable`).
-  - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting, field_event] } }
+  - { name: kind, type: text, default: tutorial, label: field.occurrence.kind, rules: { options: [tutorial, meeting, field_event, joint] } }
+  # Parent/child (planning step 8): a joint session (kind `joint`) is the parent occurrence of one slot, with one child
+  # occurrence per provider. A child moved on its own leaves its group (the move command clears this field). Attaching
+  # to a joint session changes it, so the writer must be able to change that session, not only see it (`ref_edit`).
+  - { name: parent_id, type: uuid, nullable: true, label: field.occurrence.parent, ref: occurrence, ref_edit: true }
 indexes:
   - { name: occ_tenant_starts, columns: [tenant_id, starts_at DESC] }
   - { name: occ_series_key, columns: [tenant_id, series_id, original_start], unique: true }
+  - { name: occ_parent, columns: [tenant_id, parent_id] }
   # Overlap lookups of the conflict rule (step 4), one per `conflicts.over` field.
   - { name: occ_classroom_starts, columns: [tenant_id, classroom_id, starts_at] }
   - { name: occ_provider_starts, columns: [tenant_id, provider_id, starts_at] }
@@ -142,6 +147,30 @@ variants:
             when: "now >= ends_at"
           - state: in_progress
             when: "now >= opens_at"
+    # Joint session, in either mode (the parent of one child occurrence per provider): its status follows its children,
+    # derived again whenever a child is created, changes state or leaves (cascade `rederive` below) and at its own
+    # instants. Cancelled once every child is; done or missed once none is still open; under way with one child.
+    - applies_when: { kind: joint }
+      transitions:
+        - { from: planned, to: in_progress, by: [timer] }
+        - { from: planned, to: done, by: [timer] }
+        - { from: in_progress, to: done, by: [timer] }
+        - { from: planned, to: missed, by: [timer] }
+        - { from: in_progress, to: missed, by: [timer] }
+        - { from: planned, to: cancelled, by: [timer] }
+        - { from: in_progress, to: cancelled, by: [timer] }
+      derived:
+        applies_in: [planned, in_progress]
+        at: [starts_at, closes_at]
+        rules:
+          - state: cancelled
+            when: "related.children.size() > 0 && related.children.all(c, c.status == 'cancelled')"
+          - state: done
+            when: "related.children.exists(c, c.status == 'done') && related.children.all(c, c.status != 'planned' && c.status != 'in_progress')"
+          - state: missed
+            when: "related.children.size() > 0 && related.children.all(c, c.status != 'planned' && c.status != 'in_progress')"
+          - state: in_progress
+            when: "related.children.exists(c, c.status == 'in_progress')"
     # Field event, in either mode: attendance read through the `attendance` relation, settled after the grace.
     - applies_when: { kind: field_event }
       transitions:
@@ -167,6 +196,21 @@ instants:
 # Records derived rules and guards may read as `related.<name>`.
 relations:
   attendance: { entity: participation, on: id, to: occurrence_id, many: true }
+  children: { entity: occurrence, on: id, to: parent_id, many: true }
+  parent: { entity: occurrence, on: parent_id }
+# What a write of an occurrence does to its group or its children, in the same unit of work (planning step 8):
+# cancelling a group cancels its open children (each with the group's reason, its own messages and trail); moving
+# a group moves its planned children by the move command (guards, trail and messages per child); any other write of
+# a group's slot or room (a series edit) is copied to its planned children as fields: no move guard and no move
+# message runs for them then, as for the group itself; a child created, changing state or leaving has its group's
+# status derived again.
+cascades:
+  - { relation: children, command: cancel, run: cancel }
+  # A joint move moves each planned child by the move command itself (its guards, its trail, its messages: every
+  # child's people are told once); the child follows the group, so it stays attached (the move's `parent_id` below).
+  - { relation: children, command: move, run: move }
+  - { relation: children, fields: [starts_at, ends_at, classroom_id], in: [planned] }
+  - { relation: parent, rederive: true }
 commands:
   # Cancel is allowed until the occurrence is over (in progress included); the roster freezes with it. A reason
   # from the list is required, and a detail when the reason is "other". The state lags the clock until the
@@ -224,17 +268,29 @@ commands:
       starts_at: inputs.starts_at
       ends_at: inputs.ends_at
       overridden: "true"
+      # A child moved on its own leaves its group (its siblings and the group keep their slot); a child moved to its
+      # group's slot (the joint move's cascade, the group already moved) stays in it.
+      parent_id: "record.parent_id != null && related.parent.starts_at == inputs.starts_at && related.parent.ends_at == inputs.ends_at ? record.parent_id : null"
 # Record rules hold on every create, update and command, whoever writes (a module route, a batch, a flow).
 rules:
   - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }
+  # A child belongs to a joint session, and a joint session to none (one level, no cycle); checked when the link is
+  # set (the create, by a writer who may change the joint session: `ref_edit` above).
+  - { require: "record.parent_id == null || (record.kind != 'joint' && related.parent.kind == 'joint')", refused: occurrence.not_in_joint, on_set: [parent_id] }
+  # ... and only while that joint session is planned (not under way, over or cancelled).
+  - { require: "record.parent_id == null || related.parent.status == 'planned'", refused: occurrence.parent_not_planned, on_set: [parent_id] }
 # Double booking (step 4): a room, a provider or a beneficiary is in one live session at a time. Checked by the
-# kernel for every writer; the refusal lists the conflicting sessions the caller may see and counts the others.
+# kernel for every writer; the refusal lists the conflicting sessions the caller may see and counts the others. A
+# joint session and its own children share their slot, room and people (`group`, planning step 8); two children of
+# one joint session share only the room (`group_shares`): one provider or one beneficiary in two of them conflicts.
 conflicts:
   starts: starts_at
   ends: ends_at
   over: [classroom_id, provider_id, beneficiary_id]
   ignore_states: [cancelled, archived]
   refused: occurrence.conflict
+  group: parent_id
+  group_shares: [classroom_id]
 # Who takes which participation role (a substitute delivers in the provider role).
 participants:
   provider: [provider_id, substitute_id]
@@ -267,7 +323,7 @@ timers:
   - id: provider_late
     field: starts_at
     offset_key: occurrence.late_alert_minutes
-    when: "status in ['planned', 'in_progress'] && !participations.exists(p, p.role == 'provider' && p.joined && p.joined_at <= deadline)"
+    when: "kind != 'joint' && status in ['planned', 'in_progress'] && !participations.exists(p, p.role == 'provider' && p.joined && p.joined_at <= deadline)"
     # Each entry is one flow step (`provider_late.<id>`): sent once per (recipient, channel, occurrence, instant).
     # `payload` maps the template's typed variables to fields (checked against messaging.yaml at load).
     notify:

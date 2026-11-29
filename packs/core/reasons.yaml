@@ -55,6 +55,7 @@ reasons:
   - { code: command.replay_mismatch, status: 422 }
   - { code: command.replay_key_invalid, status: 422, params: [max] }
   - { code: command.related_too_many, status: 409, params: [relation, max] }
+  - { code: cascade.refused, status: 409, params: [relation, command] }
   - { code: write.contended, status: 409, retryable: true, rerun_cures: true }
   - { code: field.below_min, status: 422, params: [field, min] }
   - { code: field.above_max, status: 422, params: [field, max] }
@@ -100,6 +101,8 @@ reasons:
   - { code: occurrence.already_started, status: 409, params: [command] }
   - { code: occurrence.move_to_past, status: 409, params: [command] }
   - { code: occurrence.same_slot, status: 409, params: [command] }
+  - { code: occurrence.not_in_joint, status: 422 }
+  - { code: occurrence.parent_not_planned, status: 422 }
   - { code: occurrence.cancelled, status: 409 }
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }
