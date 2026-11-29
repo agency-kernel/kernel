@@ -130,10 +130,16 @@ fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
     })
 }
 
+/// Whether the api role signs in with the identity provider (always, except testkit builds without
+/// `AP_OIDC_ISSUER`, which use dev tokens).
+fn signs_in_with_idp() -> bool {
+    !cfg!(feature = "testkit") || std::env::var("AP_OIDC_ISSUER").is_ok()
+}
+
 /// The api role's sign-in: the identity provider, or (testkit builds without `AP_OIDC_ISSUER`) dev tokens.
 fn sign_in(kernel: &Kernel) -> Auth {
     #[cfg(feature = "testkit")]
-    if std::env::var("AP_OIDC_ISSUER").is_err() {
+    if !signs_in_with_idp() {
         eprintln!("sign-in: dev tokens (testkit build, AP_OIDC_ISSUER unset)");
         return server::DevAuth::generate().into();
     }
@@ -152,6 +158,11 @@ fn refuse(e: kernel::KernelError) -> ! {
 async fn api() {
     // Without the edge's origin secret configured, the api would serve requests that bypassed the edge.
     let origin = OriginCheck::from_env().unwrap_or_else(|e| exit(format!("origin: {e}")));
+    // Without a valid client-address header, invitation redeems would share one limit window: stop before the
+    // database, like the origin check (read again with the rest of sign-in below).
+    if signs_in_with_idp() {
+        server::auth::address_header_from_env().unwrap_or_else(|e| exit(format!("sign-in: {e}")));
+    }
     let state = state(sign_in);
     // Listen at once (`/livez`); every other route waits for the role check, retried until the database answers.
     let role = RoleCheck::new();
@@ -166,10 +177,8 @@ async fn api() {
         .await
         .unwrap_or_else(|e| panic!("bind {addr}: {e}"));
     eprintln!("listening on {addr}");
-    // The peer address: the redeem limit's fallback when the edge sets no client-address header.
-    let app =
-        served(state, origin, role).into_make_service_with_connect_info::<std::net::SocketAddr>();
-    if let Err(e) = axum::serve(listener, app).await {
+    // No peer address is read: the redeem limit keys on the edge's client-address header only (`auth.rs`).
+    if let Err(e) = axum::serve(listener, served(state, origin, role)).await {
         eprintln!("server: {e}");
     }
 }

@@ -109,8 +109,8 @@ struct W {
     tutor: Uuid,
     parent: Uuid,
     staff: String,
-    /// The client address the requests come from (the edge's header).
-    address: Mutex<String>,
+    /// The client-address header lines the requests carry (the edge's header); none sends no header.
+    address: Mutex<Vec<String>>,
 }
 
 const ADDRESS_HEADER: &str = "x-client-address";
@@ -119,6 +119,7 @@ async fn world() -> Option<W> {
     world_with(RedeemLimits {
         per_subject: 50,
         per_address: 500,
+        keys_max: 10_000,
     })
     .await
 }
@@ -148,7 +149,7 @@ async fn world_with(limits: RedeemLimits) -> Option<W> {
         cfg,
         format!("{base}/userinfo"),
         limits,
-        Some(ADDRESS_HEADER.into()),
+        Some(ADDRESS_HEADER),
     )
     .unwrap();
 
@@ -197,7 +198,7 @@ async fn world_with(limits: RedeemLimits) -> Option<W> {
         tutor,
         parent,
         staff: TRUSTED.token("staff-1"),
-        address: Mutex::new("192.0.2.1".into()),
+        address: Mutex::new(vec!["192.0.2.1".into()]),
     })
 }
 
@@ -213,8 +214,10 @@ impl W {
         let mut b = Request::builder()
             .method(method)
             .uri(path)
-            .header("authorization", format!("Bearer {tok}"))
-            .header(ADDRESS_HEADER, self.address.lock().unwrap().clone());
+            .header("authorization", format!("Bearer {tok}"));
+        for line in self.address.lock().unwrap().iter() {
+            b = b.header(ADDRESS_HEADER, line.as_str());
+        }
         if let Some(t) = tenant {
             b = b.header("x-tenant", t.0.to_string());
         }
@@ -312,18 +315,27 @@ async fn an_invited_tutor_signs_in_once_and_only_in_their_tenant() {
         (StatusCode::BAD_REQUEST, "auth.tenant_missing".into()),
         "a request without a tenant refused"
     );
-    // Invitation reuse, by the same subject and by another one: a used invitation is refused before the provider
-    // is asked, with the answer of an unknown tenant (two redeems racing get `identity.invitation_not_open` from the
-    // kernel's lifecycle; tests::identity covers that).
+    // Invitation reuse, by the same subject and by another one with the invited email: the state is told only after
+    // the email check. Someone with another email learns nothing about the state.
     for sub in ["tutor-1", "tutor-2"] {
         w.user(sub, "tutor@example.test", true);
         let (st, j) = w.redeem(inv, &TRUSTED.token(sub), w.a).await;
         assert_eq!(
             (st, j["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("identity.not_member")),
+            (StatusCode::CONFLICT, Some("identity.invitation_not_open")),
             "invitation reuse refused"
         );
     }
+    w.user("stranger", "someone@example.test", true);
+    let (st, j) = w.redeem(inv, &TRUSTED.token("stranger"), w.a).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::FORBIDDEN,
+            Some("identity.invitation_email_mismatch")
+        ),
+        "a used invitation tells someone else only that the email differs"
+    );
     assert_eq!(w.db.count(w.a, "account_links").await, 2);
 }
 
@@ -416,6 +428,7 @@ async fn redeem_attempts_are_limited_and_the_provider_is_asked_only_for_an_open_
     let Some(w) = world_with(RedeemLimits {
         per_subject: 3,
         per_address: 100,
+        keys_max: 10_000,
     })
     .await
     else {
@@ -464,6 +477,7 @@ async fn redeem_attempts_are_limited_per_client_address() {
     let Some(w) = world_with(RedeemLimits {
         per_subject: 100,
         per_address: 3,
+        keys_max: 10_000,
     })
     .await
     else {
@@ -481,7 +495,7 @@ async fn redeem_attempts_are_limited_per_client_address() {
         (StatusCode::TOO_MANY_REQUESTS, Some("address")),
         "redeem attempts per client address limited"
     );
-    *w.address.lock().unwrap() = "192.0.2.2".into();
+    *w.address.lock().unwrap() = vec!["192.0.2.2".into()];
     let (st, _) = w.redeem(Uuid::new_v4(), &TRUSTED.token("s9"), w.a).await;
     assert_eq!(
         st,
@@ -550,4 +564,81 @@ fn invitations_belong_to_no_module() {
         m.module_of_name("invitation").is_none() && m.module_of_name("invitations").is_none(),
         "invitations are owned by a module: gate the redeem route by it"
     );
+}
+
+#[tokio::test]
+async fn only_the_last_client_address_value_counts() {
+    let Some(w) = world_with(RedeemLimits {
+        per_subject: 100,
+        per_address: 3,
+        keys_max: 10_000,
+    })
+    .await
+    else {
+        return;
+    };
+    // The client varies the first values of an appending header; the edge appends the real address last.
+    for i in 0..3 {
+        *w.address.lock().unwrap() = vec![format!("198.51.100.{i}, 192.0.2.9")];
+        let (st, _) = w
+            .redeem(Uuid::new_v4(), &TRUSTED.token(&format!("a{i}")), w.a)
+            .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    *w.address.lock().unwrap() = vec!["198.51.100.77, 192.0.2.9".into()];
+    let (st, j) = w.redeem(Uuid::new_v4(), &TRUSTED.token("a9"), w.a).await;
+    assert_eq!(
+        (st, j["params"]["scope"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("address")),
+        "a client-chosen first value does not escape the limit"
+    );
+}
+
+#[tokio::test]
+async fn only_the_last_line_of_the_client_address_header_counts() {
+    let Some(w) = world_with(RedeemLimits {
+        per_subject: 100,
+        per_address: 3,
+        keys_max: 10_000,
+    })
+    .await
+    else {
+        return;
+    };
+    // The client sends header lines of its own before the edge's; only the last line, last value counts.
+    for i in 0..3 {
+        *w.address.lock().unwrap() = vec![
+            format!("198.51.100.{i}"),
+            format!("203.0.113.{i}, 198.51.100.200"),
+            "192.0.2.9".into(),
+        ];
+        let (st, _) = w
+            .redeem(Uuid::new_v4(), &TRUSTED.token(&format!("l{i}")), w.a)
+            .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    *w.address.lock().unwrap() = vec!["198.51.100.77".into(), "192.0.2.9".into()];
+    let (st, j) = w.redeem(Uuid::new_v4(), &TRUSTED.token("l9"), w.a).await;
+    assert_eq!(
+        (st, j["params"]["scope"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("address")),
+        "client-chosen earlier lines do not escape the limit"
+    );
+}
+
+#[tokio::test]
+async fn a_redeem_without_a_client_address_is_refused_not_pooled() {
+    let Some(w) = world().await else { return };
+    for lines in [vec![], vec![String::new()], vec!["192.0.2.3, ".into()]] {
+        *w.address.lock().unwrap() = lines.clone();
+        let (st, j) = w.redeem(Uuid::new_v4(), &w.staff, w.a).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("edge.client_address_missing")
+            ),
+            "{lines:?}: no client address is refused, never one shared window"
+        );
+    }
 }

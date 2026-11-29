@@ -44,6 +44,15 @@ with a read-only credential kept in the app spec (`registry_credentials`); GHCR 
 environment, so keep that credential read-only and out of GitHub. The workflow refuses to roll out when the spec lacks one of the three
 components. Third-party actions are not used, so none need pinning.
 
+The `api` component also needs `AP_CLIENT_ADDRESS_HEADER` (`config/env.yaml`): the header in which the edge passes
+the client's address, which keys the invitation redeem limit. With Cloudflare in front of App Platform, set it to
+`CF-Connecting-IP`: Cloudflare sets that header to the address that connected to it, replacing any value the client
+sent, and the origin check (`AP_ORIGIN_HEADER`) refuses requests that did not come through Cloudflare. Do **not** use
+`X-Forwarded-For` on that topology: the client may send its own values, and with two proxies in the path its last value is
+whatever the last proxy appended, which need not be the client's address. The `api` does not start when the variable is missing,
+empty or not a header name, and refuses a redeem that arrives without the header (`edge.client_address_missing`,
+503, logged) rather than putting every such client in one limit window.
+
 `crates/fitness/tests/deploy_gate.rs` (part of `cargo test`) fails if `deploy.yml` gets any trigger besides
 `workflow_dispatch`, or a job with an `environment:` loses its `DEPLOY_ENABLED` and `main` condition.
 
