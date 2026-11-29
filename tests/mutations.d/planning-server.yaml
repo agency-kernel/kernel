@@ -145,3 +145,33 @@ mutations:
     run: cargo test -p server --all-features --test planning_server a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions
     fails_with: "not a fixed number"
     needs: [db]
+
+  # Step 8 review: setting the group field runs the conflict check (a child leaving its group in place).
+  - id: conflict-touches-group
+    rule: s8-2
+    file: crates/kernel/src/conflicts.rs
+    search: "            || c.group == Some(f.as_str())\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server a_child_keeps_its_group_slot_and_leaving_the_group_is_checked
+    fails_with: "a child left its group in place unchecked"
+    needs: [db]
+
+  # Step 8 review: a child keeps its joint session's slot.
+  - id: group-slot-rule
+    rule: s8-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.parent_id == null || (record.starts_at == related.parent.starts_at && record.ends_at == related.parent.ends_at)\", refused: occurrence.not_in_group_slot"
+    replace: "  - { require: \"true\", refused: occurrence.not_in_group_slot"
+    run: cargo test -p server --all-features --test planning_server a_child_keeps_its_group_slot_and_leaving_the_group_is_checked
+    fails_with: "occurrence.not_in_group_slot"
+    needs: [db]
+
+  # Step 8 review: "too many" counts only what the caller sees.
+  - id: cascade-too-many-visible
+    rule: s8-3
+    file: crates/kernel/src/cascade.rs
+    search: "            if visible <= max as usize {"
+    replace: "            if false && visible <= max as usize {"
+    run: cargo test -p server --all-features --test planning_server related_too_many_counts_only_what_the_caller_sees
+    fails_with: "past the limit only with a hidden child"
+    needs: [db]

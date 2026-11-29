@@ -1821,3 +1821,185 @@ async fn records_by_ids_pages_a_long_id_list_and_hides_what_the_caller_may_not_s
     assert_eq!(all.len(), 2, "the network coordinator sees both");
     w.done().await;
 }
+
+impl W {
+    /// A joint session at site A in a new room, with one child per `kids` entry (site, people): (session, children).
+    async fn joint_with(&self, kids: &[Uuid], at: (&str, &str)) -> (J, Vec<J>) {
+        let room = self.room(self.site_a, "Hall").await;
+        let lead = self.people(self.site_a).await;
+        let mut p = W::occ_body(self.site_a, lead, Some(room), at.0, at.1);
+        p["kind"] = json!("joint");
+        let parent = self.occ_ok(p).await;
+        let mut children = vec![];
+        for site in kids {
+            let who = self.people(*site).await;
+            let mut c = W::occ_body(*site, who, Some(room), at.0, at.1);
+            c["parent_id"] = parent["id"].clone();
+            children.push(self.occ_ok(c).await);
+        }
+        (parent, children)
+    }
+
+    /// The network coordinator's write of `fields` on an occurrence through the kernel (the path flows and batches
+    /// take; the records edge refuses occurrence writes as module-only).
+    async fn kernel_update(
+        &self,
+        id: &J,
+        version: i64,
+        fields: &[(&str, Value)],
+    ) -> Result<J, kernel_api::PortError> {
+        let mut rec: kernel_api::Record = fields
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
+        rec.insert("version".into(), Value::Int(version));
+        let ctx = kernel_api::RequestCtx::user(self.tenant, ActorId(self.admin_id));
+        kernel_api::Records::update(
+            self.s.kernel.as_ref(),
+            &ctx,
+            "occurrences",
+            kernel_api::RecordId(uuid(id)),
+            rec,
+        )
+        .await
+        .map(|r| json!(r.get("version").map(|v| format!("{v:?}"))))
+    }
+}
+
+fn refusal_code(r: &Result<J, kernel_api::PortError>) -> String {
+    match r {
+        Err(kernel_api::PortError::Refused(x) | kernel_api::PortError::Invalid(x)) => {
+            x.code.clone()
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+/// Step 8 review: a child keeps its joint session's slot (a write of its times that keeps `parent_id` is refused
+/// with `occurrence.not_in_group_slot`, a child created at another slot too), and leaving the group is a change of
+/// what it occupies: a child that drops `parent_id` without moving is checked for conflicts like any write (it would
+/// keep the room its siblings and the session hold).
+#[tokio::test]
+async fn a_child_keeps_its_group_slot_and_leaving_the_group_is_checked() {
+    let Some(w) = world().await else { return };
+    let at = ("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z");
+    let (parent, kids) = w.joint_with(&[w.site_a, w.site_a], at).await;
+    let b = &kids[1];
+    let r = w
+        .kernel_update(
+            &b["id"],
+            1,
+            &[
+                (
+                    "starts_at",
+                    Value::Time("2026-12-09T16:30:00Z".parse().unwrap()),
+                ),
+                (
+                    "ends_at",
+                    Value::Time("2026-12-09T17:30:00Z".parse().unwrap()),
+                ),
+            ],
+        )
+        .await;
+    assert_eq!(refusal_code(&r), "occurrence.not_in_group_slot", "{r:?}");
+    // Created at another slot, with the group named: refused the same way.
+    let who = w.people(w.site_a).await;
+    let mut c = W::occ_body(
+        w.site_a,
+        who,
+        None,
+        "2026-12-09T16:30:00Z",
+        "2026-12-09T17:30:00Z",
+    );
+    c["parent_id"] = parent["id"].clone();
+    let (st, j) = w
+        .req("POST", "/v1/occurrences", &w.admin.clone(), Some(c))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("occurrence.not_in_group_slot")
+        ),
+        "{j}"
+    );
+    // Leaving the group in place: the room is then double-booked with the session and the sibling.
+    let r = w
+        .kernel_update(&b["id"], 1, &[("parent_id", Value::Null)])
+        .await;
+    assert_eq!(
+        refusal_code(&r),
+        CONFLICT,
+        "a child left its group in place unchecked: {r:?}"
+    );
+    // The joint move still moves the group and its children together.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!(
+                "/v1/commands/occurrences/{}/move",
+                parent["id"].as_str().unwrap()
+            ),
+            &w.admin.clone(),
+            Some(mv("2026-12-10T16:00:00Z", "2026-12-10T17:00:00Z")),
+        )
+        .await;
+    assert!(st.is_success(), "{j}");
+    for k in &kids {
+        let o = w.get(&k["id"]).await;
+        assert_eq!(
+            (o["starts_at"].as_str(), o["parent_id"].clone()),
+            (Some("2026-12-10T16:00:00Z"), parent["id"].clone()),
+            "{o}"
+        );
+    }
+    w.done().await;
+}
+
+/// Step 8 review: a cascade's `command.related_too_many` counts only the linked records the caller sees, so it never
+/// tells how many they may not see. With the limit at 2, a site-A coordinator cancelling a joint session with two
+/// visible children and one at site B gets the hidden-record refusal (as with one visible and one hidden child),
+/// never "too many"; the network coordinator, who sees all three, gets "too many".
+#[tokio::test]
+async fn related_too_many_counts_only_what_the_caller_sees() {
+    let Some(w) = world_on(pack_with_config("command.related_max: 2")).await else {
+        return;
+    };
+    let cancel = |id: &J| format!("/v1/commands/occurrences/{}/cancel", id.as_str().unwrap());
+    let why = json!({ "inputs": { "reason": "site_closed" } });
+    let (p3, _) = w
+        .joint_with(
+            &[w.site_a, w.site_a, w.site_b],
+            ("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z"),
+        )
+        .await;
+    let (p2, _) = w
+        .joint_with(
+            &[w.site_a, w.site_b],
+            ("2026-12-10T16:00:00Z", "2026-12-10T17:00:00Z"),
+        )
+        .await;
+    let coord = w.coord_a.clone();
+    let (st3, j3) = w
+        .req("POST", &cancel(&p3["id"]), &coord, Some(why.clone()))
+        .await;
+    let (st2, j2) = w
+        .req("POST", &cancel(&p2["id"]), &coord, Some(why.clone()))
+        .await;
+    assert_eq!(st2, StatusCode::CONFLICT, "{j2}");
+    assert_eq!(j2["code"], json!("cascade.refused"), "{j2}");
+    assert_eq!(
+        (st3, &j3),
+        (st2, &j2),
+        "past the limit only with a hidden child: the hidden-record answer, not a count"
+    );
+    let (st, j) = w
+        .req("POST", &cancel(&p3["id"]), &w.admin.clone(), Some(why))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("command.related_too_many")),
+        "{j}"
+    );
+    w.done().await;
+}

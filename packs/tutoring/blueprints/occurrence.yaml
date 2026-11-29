@@ -279,6 +279,10 @@ rules:
   - { require: "record.parent_id == null || (record.kind != 'joint' && related.parent.kind == 'joint')", refused: occurrence.not_in_joint, on_set: [parent_id] }
   # ... and only while that joint session is planned (not under way, over or cancelled).
   - { require: "record.parent_id == null || related.parent.status == 'planned'", refused: occurrence.parent_not_planned, on_set: [parent_id] }
+  # ... and it keeps its joint session's slot: a child that changes time without leaving its group (a write of its
+  # times that keeps `parent_id`) is refused; the joint move and the series edit move the group and its children
+  # together, and a child moved on its own leaves the group (the move's `parent_id`).
+  - { require: "record.parent_id == null || (record.starts_at == related.parent.starts_at && record.ends_at == related.parent.ends_at)", refused: occurrence.not_in_group_slot, on_set: [parent_id, starts_at, ends_at] }
 # Double booking (step 4): a room, a provider or a beneficiary is in one live session at a time. Checked by the
 # kernel for every writer; the refusal lists the conflicting sessions the caller may see and counts the others. A
 # joint session and its own children share their slot, room and people (`group`, planning step 8); two children of
