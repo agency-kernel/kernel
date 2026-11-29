@@ -44,13 +44,17 @@ test('every core string the web renderer asks for by key reaches the documents',
   // `ctx.s('family.key'` and `ctx.s(`family.${x}`` (the family is what the compiler filters on)
   const families = new Set<string>();
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.tsx'))) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/ctx\.s\(\s*['`]([a-z_]+)\./g)) families.add(m[1]);
-  const { bundle } = bundleFor(TENANT);
-  const doc = compileScreen(bundle, { roles: ['coordinator'], size: 'expanded', client, locale: 'en', route: 'page.settings' }).doc as any;
-  const shipped = new Set(Object.keys(doc.strings).map((k) => k.split('.')[0]));
+  // over every tenant, role and page: some families (`command.<id>`) ship only where the document names one
+  const shipped = new Set<string>();
+  for (const tenant of ['oakridge-tutoring', 'northwind-care', 'brightpath', 'lumen-learning']) {
+    const { bundle } = bundleFor(tenant);
+    for (const role of bundle.files.tenant.roles)
+      for (const route of Object.keys(bundle.pages)) {
+        const doc = compileScreen(bundle, { roles: [role], size: 'expanded', client, locale: 'en', route }).doc as any;
+        for (const k of Object.keys(doc.strings ?? {})) shipped.add(k.split('.')[0]);
+      }
+  }
   const declared = new Set(Object.keys(core.i18n.en).map((k) => k.split('.')[0]));
-  // Known gap, not this block's: `command.<id>` labels are asked for at run time (create button, mock form submit) but
-  // resolved only at compile time for actions, so those fall back. Listed for a follow-up; a new family fails here.
-  const KNOWN = new Set(['command']);
-  const missing = [...families].filter((f) => declared.has(f) && !shipped.has(f) && !KNOWN.has(f));
+  const missing = [...families].filter((f) => declared.has(f) && !shipped.has(f));
   assert.deepEqual(missing, [], `string families the renderer reads but the compiler does not ship: ${missing.join(', ')}`);
 });

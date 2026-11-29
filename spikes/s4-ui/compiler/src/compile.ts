@@ -549,8 +549,22 @@ export const DOWNGRADERS: Record<string, (p: any) => any> = {
 };
 
 /** Runtime strings a renderer may need (fixed key families, resolved for the locale). */
-function runtimeStrings(all: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(all).filter(([k]) => /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action)\./.test(k)));
+/** Every command a node tree names, by key, wherever it sits (block props, create buttons, drag sources). */
+function commandsOf(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => commandsOf(x, out));
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) typeof x === 'string' && k === 'command' ? out.add(x) : commandsOf(x, out);
+  return out;
+}
+
+/** Strings the renderer asks for by key at run time: fixed families, plus the label of each command the pruned
+ * document still names (never one a role may not run). */
+function runtimeStrings(all: Record<string, string>, root: DocNode): Record<string, string> {
+  const commands = commandsOf(root);
+  return Object.fromEntries(
+    Object.entries(all).filter(
+      ([k]) => /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action)\./.test(k) || (k.startsWith('command.') && commands.has(k.slice('command.'.length))),
+    ),
+  );
 }
 
 export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = {}): { doc: ScreenDoc | UpdateRequiredDoc; compiler: Compiler | null } {
@@ -593,7 +607,7 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
     data,
     root,
     fallbacks: c.fallbacks,
-    strings: runtimeStrings(strings),
+    strings: runtimeStrings(strings, root),
   };
   return { doc, compiler: c };
 }
