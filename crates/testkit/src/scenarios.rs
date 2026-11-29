@@ -56,6 +56,8 @@ pub async fn family_with_child<R: Records>(
     site: Uuid,
 ) -> PortResult<(Uuid, Uuid)> {
     let (parent, child) = (Uuid::new_v4(), Uuid::new_v4());
+    // The child is known to the agency (a learner membership at the site) before anyone gets authority over them.
+    grant(records, admin, child, site, "learner", &[], &[]).await?;
     grant(records, admin, parent, site, "parent", &[], &[child]).await?;
     Ok((parent, child))
 }
