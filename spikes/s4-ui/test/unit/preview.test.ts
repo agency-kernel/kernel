@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
-import { createPreview, createRecordsApi, formFieldMeta, refusalParams, visibleErrors, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type WriteOutcome } from '@s4/runtime';
+import { createPreview, createRecordsApi, formFieldMeta, formKey, refusalParams, visibleErrors, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type WriteOutcome } from '@s4/runtime';
 
 // An entity of no pack: the logic is generic, so the test names nothing a pack declares.
 const META: EntityMeta = {
@@ -127,6 +127,12 @@ test('previews are debounced and only the latest answer counts', async () => {
     pv.schedule('z');
     mock.timers.tick(1000);
     assert.equal(calls.length, 3, 'nothing after dispose');
+    // mounted again (StrictMode in development unmounts and remounts once): previews run again
+    pv.resume();
+    pv.schedule('again');
+    mock.timers.tick(1000);
+    assert.equal(calls.length, 4, 'resume re-arms what dispose stopped');
+    assert.equal(calls[3].body, 'again');
   } finally {
     mock.timers.reset();
   }
@@ -155,6 +161,19 @@ test('an answer older than the latest edit is dropped, even while that edit stil
   } finally {
     mock.timers.reset();
   }
+});
+
+test('a form state belongs to one record, one set of command args, one command', () => {
+  const edit = { entity: 'thing', mode: 'edit', command: 'thing.update', args: { id: 'params.id' }, record: { query: 'q.thing.one', args: { id: 'params.id' } } };
+  const create = { entity: 'note', mode: 'create', command: 'note.add', args: { thing: 'params.id' } };
+  const at = (id: string) => ({ params: { id } });
+  assert.notEqual(formKey(edit, at('a')), formKey(edit, at('b')), 'another record');
+  // a create form has no record: what it writes to is in its command args (a note on thing A, then on thing B)
+  assert.notEqual(formKey(create, at('a')), formKey(create, at('b')), 'a create form on another target');
+  assert.notEqual(formKey(edit, at('a')), formKey({ ...edit, command: 'thing.close' }, at('a')), 'another command');
+  assert.notEqual(formKey(create, at('a')), formKey({ ...create, entity: 'other', command: 'other.add' }, at('a')), 'another entity');
+  assert.notEqual(formKey(edit, at('a')), formKey({ ...edit, mode: 'create' }, at('a')), 'another mode');
+  assert.equal(formKey(edit, at('a')), formKey({ ...edit }, { params: { id: 'a' }, other: 1 }), 'the same form on the same record keeps its state');
 });
 
 test('the records API previews with ?dry_run=true and reads the would-be record', async () => {

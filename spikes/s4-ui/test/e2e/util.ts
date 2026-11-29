@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test';
 
 export const WEB = 'http://localhost:47301';
 export const NATIVE = 'http://localhost:47302';
+/** The web renderer on the dev server (development React: StrictMode runs effects twice). */
+export const DEV = 'http://localhost:47304';
 export const WIDTHS = [360, 700, 1000, 1400, 1800] as const;
 export const SIZE_OF: Record<number, string> = { 320: 'compact', 360: 'compact', 700: 'medium', 1000: 'expanded', 1400: 'large', 1800: 'xlarge' };
 

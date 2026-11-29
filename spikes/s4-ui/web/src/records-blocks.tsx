@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { createPreview, DEFAULT_SPANS, formFieldMeta, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
@@ -436,8 +436,7 @@ function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; 
 export const RecordsForm = (props: NodeProps) => {
   // One form state per record: the same drawer moved to another record (a link, back/forward) starts afresh, so no
   // edit, changed field or preview of one record is ever saved on another.
-  const of = JSON.stringify(evalArgs(props.node.props.record?.args, props.ctx.scope) ?? null);
-  return <RecordForm key={of} {...props} />;
+  return <RecordForm key={formKey(props.node.props, props.ctx.scope)} {...props} />;
 };
 
 const RecordForm = ({ node, ctx }: NodeProps) => {
@@ -488,7 +487,18 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
       }),
     [p.command, ctx.api],
   );
-  useEffect(() => () => preview.dispose(), [preview]);
+  // Armed while mounted. React's StrictMode (development) mounts, unmounts and mounts again with the same memoized
+  // preview, so mounting re-arms what unmounting stopped.
+  useEffect(() => {
+    preview.resume();
+    return () => preview.dispose();
+  }, [preview]);
+  // Gone (another record, another page): an answer still on its way acts on nothing, the page above included.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   // Changes made before the record, its flags or the metadata arrived are previewed once they have.
   useEffect(() => {
     if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
@@ -516,15 +526,25 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     setSubmitted(true);
     setState('pending');
     const sent = latest.current.values;
-    const r = await api(ctx).command(p.command, evalArgs(p.args, ctx.scope), bodyOf(sent));
-    // An edit made while the write was on its way has its own preview: the write's answer is not about it.
-    if (latest.current.values === sent) {
+    const r = await api(ctx).command(p.command, evalArgs(p.args, scope.current), bodyOf(sent));
+    if (gone.current) return;
+    const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    if (!editedSince) {
       setOutcome(r);
       setState(r.ok ? 'ok' : 'refused');
     }
     if (!r.ok) return;
     ctx.refresh?.(); // lists and counts on the page show the write (finding B25)
-    if (p.on_success) ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
+    if (p.on_success && !editedSince) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
+    // The form stays: an edit made while the write was on its way is not saved yet, or there is no next page. It takes
+    // the record's new version, so the next save is checked against what is now stored, not refused as stale.
+    const cur = latest.current;
+    if (p.mode !== 'create' && r.record?.version !== undefined) {
+      cur.values = { ...cur.values, version: r.record.version };
+      setValues(cur.values);
+    }
+    // The later edit is previewed again with that version: an answer about the old one (a conflict) is replaced.
+    if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   const title = p.title ?? '';
   return (
