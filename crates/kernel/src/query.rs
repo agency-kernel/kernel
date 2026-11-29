@@ -655,6 +655,27 @@ pub(crate) fn select_by_id_masked(
     Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
 }
 
+/// `select_by_id_masked` for several ids at once (`id = ANY(...)`): the rows of `ids` the access lets through, in
+/// no particular order.
+pub(crate) fn select_by_ids_masked(
+    t: &Table,
+    tenant: TenantId,
+    ids: &[Uuid],
+    access: &Residual,
+    masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let cols = projection(t, masks, &mut b)?;
+    let ph = b.bind(Param::UuidArray(ids.to_vec()));
+    let w = where_clause(
+        t,
+        &mut b,
+        vec![format!("{} = ANY({ph})", t.id_column)],
+        access,
+    )?;
+    Ok(b.finish(format!("SELECT {cols} FROM {} {w}", t.name)))
+}
+
 /// Current row, locked for this transaction (lifecycle checks before a change).
 pub(crate) fn select_by_id_for_update(
     t: &Table,

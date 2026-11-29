@@ -134,8 +134,8 @@ mutations:
   - id: field-mask-can-create-unique
     rule: S66
     file: crates/kernel/src/browse.rs
-    search: '                && (crate::masks::unique_internal_columns(t).is_empty()'
-    replace: '                && (true'
+    search: '            && (crate::masks::unique_internal_columns(t).is_empty()'
+    replace: '            && (true'
     run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
     fails_with: "manager's page create flag where every create is refused"
     needs: [db]

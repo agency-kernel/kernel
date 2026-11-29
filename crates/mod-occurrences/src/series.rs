@@ -5,7 +5,7 @@
 //! them. Each generated occurrence gets the series' roster of participants. Regeneration is keyed by (series id, original start), unique in the database, so it only ever adds
 //! the missing future occurrences, under concurrent saves too. Edits apply to this one, this and following (the
 //! series is split; following occurrences keep their ids and move to the new series), or all.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeDelta, Utc};
@@ -646,18 +646,14 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 Write::Deliver(_) | Write::Timer(_) => false,
             })
             .collect();
-        // An update right after the bound move of the same record is that move's follow-up (written from the
-        // version the move leaves): when the move is refused, the follow-up meets the old version, and its
-        // `record.stale` would only blur the move's own answer.
-        let follow_ups: BTreeSet<usize> = writes
-            .windows(2)
+        // The record each write changes: a later write of a record whose earlier write was refused meets the version
+        // that write would have left (the update after a joint session's move, the edit after the starting row's
+        // check), and its `record.stale` would only blur that refusal.
+        let follow_ups: BTreeMap<usize, Uuid> = writes
+            .iter()
             .enumerate()
-            .filter_map(|(i, w)| match (&w[0], &w[1]) {
-                (Write::Command { id: a, command, .. }, Write::Update { id: b, .. })
-                    if a == b && *command == self.move_one.command =>
-                {
-                    Some(i + 1)
-                }
+            .filter_map(|(i, w)| match w {
+                Write::Update { id, .. } | Write::Command { id, .. } => Some((i, id.0)),
                 _ => None,
             })
             .collect();
@@ -748,12 +744,6 @@ impl<R: Records, S: Settings> Planner<R, S> {
         }
     }
 
-    /// The instant after which an occurrence of `s` may still be edited on its own ("this"), as the edit computes it
-    /// now: for the row flag `can["occurrences.edit"]`.
-    pub async fn edit_floor(&self, ctx: &RequestCtx, s: &Series) -> PortResult<DateTime<Utc>> {
-        self.retro_floor(ctx, s, self.clock.now(ctx.tenant)).await
-    }
-
     /// The tenant's clock now.
     pub fn now(&self, ctx: &RequestCtx) -> DateTime<Utc> {
         self.clock.now(ctx.tenant)
@@ -768,12 +758,14 @@ impl<R: Records, S: Settings> Planner<R, S> {
         s: &Series,
         now: DateTime<Utc>,
     ) -> PortResult<DateTime<Utc>> {
-        let days = settings::int_at(&self.settings, ctx, RETRO_DAYS, s.site_id).await?;
+        let days = self.retro_days(ctx, s.site_id).await?;
         let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
-        let tz = recurrence::zone(&s.time_zone)?;
-        let today = recurrence::local(now, tz).date();
-        let from = recurrence::day_start(today - TimeDelta::days(days.max(0)), tz);
-        Ok(from.max(period.start_instant()?))
+        retro_floor_at(days, &period, &s.time_zone, now)
+    }
+
+    /// `series.retro_edit_days` at `site` (for [`retro_floor_at`]).
+    pub async fn retro_days(&self, ctx: &RequestCtx, site: Uuid) -> PortResult<i64> {
+        settings::int_at(&self.settings, ctx, RETRO_DAYS, site).await
     }
 
     /// The occurrence kinds that are groups (`series.group_kinds`, a joint session): an edit that changes the slot of
@@ -877,14 +869,16 @@ impl<R: Records, S: Settings> Planner<R, S> {
             return Err(past(floor));
         }
         // A series-wide edit starts from a row the caller may change, as the row flag says: the same check as a
-        // write of the row itself (access, state, locks), run and rolled back, so "this and following" or "all"
-        // from a row the caller may not edit is refused with that write's answer even where the edit itself would
-        // write nothing to the row (a title from a past row).
-        if scope != EditScope::This {
+        // write of the row itself (access, state, locks), run and rolled back on its own (`Records::dry_run`), so
+        // "this and following" or "all" from a row the caller may not edit is refused with that write's answer even
+        // where the edit would write nothing to the row (a title from a past row). Never a write of the edit's own
+        // unit of work: a kept no-op update would add a history entry, bump the row's version and re-plan its timers.
+        let probe = (scope != EditScope::This).then(|| {
             let same = Record::from([("title".to_string(), Value::Text(o.title.clone()))]);
-            self.records
-                .dry_run(ctx, vec![update(crate::ENTITY, o.id, o.version, same)])
-                .await?;
+            update(crate::ENTITY, o.id, o.version, same)
+        });
+        if let Some(p) = probe {
+            self.records.dry_run(ctx, vec![p]).await?;
         }
         let title = |r: &mut Record| {
             if let Some(t) = &change.title {
@@ -1202,22 +1196,42 @@ impl<R: Records, S: Settings> Planner<R, S> {
     }
 }
 
-/// `e` without the `record.stale` of each follow-up (`follow_ups`, by write position) whose move (the write
-/// before it) was refused too: the move's refusal is the answer.
-fn without_follow_ups(e: PortError, follow_ups: &BTreeSet<usize>) -> PortError {
+/// How far back an occurrence may still be edited on its own, from what the floor depends on: the site's
+/// `series.retro_edit_days`, the period and the series' zone (the start of the local day that many days before
+/// today, never before the period's start). Pure, so a page of rows computes it once per (site, period, zone).
+pub fn retro_floor_at(
+    days: i64,
+    period: &Period,
+    zone: &str,
+    now: DateTime<Utc>,
+) -> PortResult<DateTime<Utc>> {
+    let tz = recurrence::zone(zone)?;
+    let today = recurrence::local(now, tz).date();
+    let from = recurrence::day_start(today - TimeDelta::days(days.max(0)), tz);
+    Ok(from.max(period.start_instant()?))
+}
+
+/// `e` without each `record.stale` of a write (`records`: the record each write changes, by position) whose record
+/// an earlier refused write of the same unit of work changes: that refusal is the answer.
+fn without_follow_ups(e: PortError, records: &BTreeMap<usize, Uuid>) -> PortError {
     let (refused, r) = match e {
         PortError::Refused(r) => (true, r),
         PortError::Invalid(r) => (false, r),
         other => return other,
     };
     let all = r.each();
-    let at = |x: &Reason| x.params.get("write").and_then(|w| w.as_u64());
-    let failed: BTreeSet<u64> = all.iter().filter_map(at).collect();
+    let at = |x: &Reason| {
+        x.params
+            .get("write")
+            .and_then(|w| w.as_u64())
+            .and_then(|w| usize::try_from(w).ok())
+    };
+    let failed: BTreeSet<usize> = all.iter().filter_map(at).collect();
     let kept = all.into_iter().filter(|x| {
-        let follow = at(x).is_some_and(|w| {
-            follow_ups.contains(&(w as usize)) && w > 0 && failed.contains(&(w - 1))
-        });
-        !(follow && x.code == "record.stale")
+        let earlier = at(x)
+            .zip(at(x).and_then(|w| records.get(&w)))
+            .is_some_and(|(w, id)| failed.iter().any(|f| *f < w && records.get(f) == Some(id)));
+        !(earlier && x.code == "record.stale")
     });
     match Reason::gather(kept) {
         Some(r) if refused => PortError::Refused(r),
