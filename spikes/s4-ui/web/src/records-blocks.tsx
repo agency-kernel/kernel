@@ -61,6 +61,13 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
   const opts = useBinding({}, ctx, {}, open && a.input ? a.input.query : undefined).res.rows;
   const why = enabled ? null : unavailable(ctx, meta, row);
   const whyId = `why-${a.command}-${row.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+  // a form on a route (a call's dialog): the server decides the row when the form posts
+  if (a.kind === 'route')
+    return (
+      <a className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>
+        {a.label}
+      </a>
+    );
   if (a.form)
     return (
       <span className="row-action">
@@ -312,7 +319,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const row = useBinding(p, ctx).res.rows[0];
   if (!row || !p.query) return null;
   const v = (f: any) => display(meta, fieldOf(f), getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
-  const acts = node.actions.map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
+  const acts = node.actions.map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
       {p.title && <h2>{v(p.title)}</h2>}

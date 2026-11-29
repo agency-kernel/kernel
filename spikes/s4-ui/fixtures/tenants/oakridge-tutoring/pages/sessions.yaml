@@ -1,5 +1,6 @@
 # Planning: the sessions list with typed filters; a session opens in a drawer (details and history tabs); cancel and
-# move ask their inputs in a dialog drawer each. Every label, state, option and refusal comes from the pack.
+# move ask their inputs in a dialog drawer each, and so does the series edit (this session, this and the following
+# ones, or all of them), which posts to the scheduling module's edit route (`occurrences.edit`). Every label, state, option and refusal comes from the pack.
 format: ui/1
 id: page.sessions
 route: /sessions
@@ -35,6 +36,7 @@ layout:
         row_actions:
           - { command: occurrence.move, form: { route: page.sessions, args: { move: row.id } }, label: { t: title.move } }
           - { command: occurrence.cancel, form: { route: page.sessions, args: { cancel: row.id } }, label: { t: title.cancel } }
+          - { call: occurrences.edit, form: { route: page.sessions, args: { edit: row.id } }, label: { t: title.edit_series } }
         collapse: cards
     - type: region
       id: record
@@ -60,6 +62,7 @@ layout:
                   actions:
                     - { command: occurrence.move, form: { route: page.sessions, args: { move: params.id } }, label: { t: title.move } }
                     - { command: occurrence.cancel, form: { route: page.sessions, args: { cancel: params.id } }, label: { t: title.cancel } }
+                    - { call: occurrences.edit, form: { route: page.sessions, args: { edit: params.id } }, label: { t: title.edit_series } }
             - id: history
               label: { t: tab.history }
               children:
@@ -102,3 +105,15 @@ layout:
             layout:
               - { columns: { compact: 1, medium: 2 }, fields: [starts_at, ends_at] }
               - { fields: [reason, { field: detail, widget: textarea }] }
+    - type: region
+      id: series_editor
+      label: { t: title.edit_series }
+      drawer: { open_on: edit, close: { route: page.sessions } }
+      children:
+        - type: block
+          id: series_form
+          block: route-form@1
+          props:
+            call: occurrences.edit
+            args: { id: params.edit }
+            title: { t: title.edit_series }

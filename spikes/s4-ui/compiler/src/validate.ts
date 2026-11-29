@@ -41,6 +41,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   const routes = new Set<string>([...Object.keys(b.pages), ...Object.keys(f.screens.routes ?? {})]);
   const hosts = new Set<string>(f.tenant.link_hosts ?? []);
   const plugins = new Set<string>(f.tenant.plugins ?? []);
+  // A module route the tenant may post to: declared in the core list and mounted by the server (routes manifest).
+  const calls = new Set<string>(f.tenant.calls ?? []);
+  for (const c of calls)
+    if (!core.calls?.[c]?.declared) out.push({ code: 'ui.call.undeclared_route', params: { call: c, route: core.calls?.[c] ? `${core.calls[c].method} ${core.calls[c].path}` : '' } });
   for (const m of f.tenant.modules ?? []) if (!(m in (core.modules ?? {}))) out.push({ code: 'ui.module.unknown', params: { module: String(m) } });
   for (const [block, decl] of Object.entries<any>(f.tenant.plugin_blocks ?? {})) {
     try {
@@ -100,6 +104,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (k === 'query' && !(y in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: where, query: y } });
         if (k === 'route' && !routes.has(y)) out.push({ code: 'ui.ref.unknown_route', params: { node: where, route: y } });
         if (k === 'plugin' && !plugins.has(y)) out.push({ code: 'ui.ref.unknown_plugin', params: { node: where, plugin: y } });
+        if (k === 'call' && !calls.has(y)) out.push({ code: 'ui.ref.unknown_call', params: { node: where, call: y } });
         if (k === 'source' && !(pageData && y in pageData)) out.push({ code: 'ui.ref.unknown_source', params: { node: where, source: y } });
       }
     };
@@ -271,6 +276,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         zodIssues(`pages/${pid}#${where}`, schema, props, out);
         refs(where, props, page.data);
         if (core.blocks[blockRef]?.bound_to_targets) controls(where, blockRef, props);
+        // A route form lays out only inputs the route takes.
+        if (blockRef === 'route-form@1' && typeof props.call === 'string') {
+          const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));
+          for (const i of props.inputs ?? []) if (!names.has(i)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(i) } });
+        }
         let fields: string[] | null = null;
         if (props.query && props.query in queries) fields = queries[props.query].fields;
         if (props.source && page.data?.[props.source]) fields = queries[page.data[props.source].query]?.fields ?? null;

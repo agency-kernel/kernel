@@ -116,6 +116,8 @@ a { color: var(--color-link); }
 .settings-item .btn { align-self: flex-start; }
 .settings-source { font-size: var(--font-size-small); color: var(--color-text-muted); }
 .settings-notice { color: var(--color-text-muted); }
+.ff-choice { display: flex; gap: var(--space-2); align-items: center; }
+fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .settings-moved { font-size: var(--font-size-small); padding-left: var(--space-2); border-left: 3px solid var(--color-status-warning); }
 .date-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .date-list li { display: flex; gap: var(--space-2); align-items: center; }

@@ -4,7 +4,7 @@
 import type { ReasonCode } from '@s4/schema';
 
 export type CedarFixture = {
-  roles: Record<string, { queries: string[]; commands: string[]; plugins?: string[]; attributes: { capabilities: string[]; org_units?: string[] } }>;
+  roles: Record<string, { queries: string[]; commands: string[]; plugins?: string[]; calls?: string[]; attributes: { capabilities: string[]; org_units?: string[] } }>;
 };
 export type TenantData = {
   tenant: string;
@@ -29,9 +29,9 @@ export function principalFor(cedar: CedarFixture, roles: string[]): Principal {
 }
 
 /** Mock Cedar: "can this principal run <action> for any resource?" (TPE answer, S2). */
-export type DecisionKind = 'query' | 'command' | 'plugin';
+export type DecisionKind = 'query' | 'command' | 'plugin' | 'call';
 export function decide(cedar: CedarFixture, roles: string[], kind: DecisionKind, id: string): boolean {
-  const list = (r: string) => (kind === 'query' ? cedar.roles[r]?.queries : kind === 'command' ? cedar.roles[r]?.commands : cedar.roles[r]?.plugins);
+  const list = (r: string) => (kind === 'query' ? cedar.roles[r]?.queries : kind === 'command' ? cedar.roles[r]?.commands : kind === 'call' ? cedar.roles[r]?.calls : cedar.roles[r]?.plugins);
   return roles.some((r) => list(r)?.includes(id));
 }
 

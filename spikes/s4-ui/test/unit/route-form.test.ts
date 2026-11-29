@@ -1,0 +1,150 @@
+// Forms posting to a declared module route (route-form@1, call actions): the series edit dialog on the sessions page.
+// A call is sent only to whom may make it (Cedar, like a command), only when the tenant declares it and the kernel's
+// routes manifest mounts it, and never while its entity's module is off; its route, input and labels reach only the
+// documents that still name it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildBundle, compileScreen, loadCalls, loadTenant, ROUTES, validateBundle } from '@s4/compiler';
+import { bodyOf, callPath, createRecordsApi, shownInputs } from '@s4/runtime';
+import { bundleFor, core } from './helpers.ts';
+
+const TENANT = 'oakridge-tutoring';
+const CALL = 'occurrences.edit';
+const client = core.clients.find((c) => c.id === 'web-1')!;
+const sessions = (roles: string[], mutate?: Parameters<typeof bundleFor>[1]) => {
+  const { bundle } = bundleFor(TENANT, mutate);
+  return compileScreen(bundle, { roles, size: 'expanded', client, locale: 'en', route: 'page.sessions' }).doc as any;
+};
+/** Every block id and every action naming the call, wherever they sit. */
+const found = (doc: any) => {
+  const out = { forms: [] as string[], actions: 0 };
+  const visit = (v: any) => {
+    if (Array.isArray(v)) return v.forEach(visit);
+    if (!v || typeof v !== 'object') return;
+    if (v.type === 'block' && v.block === 'route-form@1') out.forms.push(v.id);
+    if (v.kind === 'route' && v.call === CALL) out.actions++;
+    Object.values(v).forEach(visit);
+  };
+  visit(doc.root);
+  return out;
+};
+const callStrings = (doc: any) => Object.keys(doc.strings ?? {}).filter((k) => k.startsWith('call.'));
+
+test('the series edit reaches whom may edit occurrences, with its route, input and labels', () => {
+  for (const role of ['coordinator', 'tutor']) {
+    const doc = sessions([role]);
+    const f = found(doc);
+    assert.deepEqual(f.forms, ['series_form'], `${role}: the form`);
+    assert.equal(f.actions, 2, `${role}: a button on each row of the list and on the detail`);
+    assert.equal(doc.calls[CALL].method, 'POST');
+    assert.equal(doc.calls[CALL].path, '/v1/occurrences/{id}/edit');
+    assert.deepEqual(doc.calls[CALL].input.map((i: any) => i.name), ['scope', 'date', 'local_time', 'duration_minutes', 'title']);
+    assert.equal(doc.calls[CALL].at['occurrence.closed_day'], 'date');
+    assert.equal(doc.strings['call.occurrences.edit.scope.following'], 'This and the following sessions');
+  }
+});
+
+test('a role Cedar does not let make the call gets no form, no button, no route and no label', () => {
+  const noTutor = (f: any) => {
+    f.cedar.roles.tutor.calls = [];
+  };
+  const doc = sessions(['tutor'], noTutor);
+  assert.deepEqual(found(doc), { forms: [], actions: 0 });
+  assert.deepEqual(doc.calls, {});
+  assert.deepEqual(callStrings(doc), []);
+  // the rest of the page is still there for them
+  assert.ok(JSON.stringify(doc.root).includes('q.sessions.list'));
+  // a manager (no occurrence policy) never gets the page's sessions, nor the call
+  const { bundle } = bundleFor(TENANT);
+  for (const route of Object.keys(bundle.pages)) {
+    const d = compileScreen(bundle, { roles: ['manager'], size: 'expanded', client, locale: 'en', route }).doc as any;
+    if (d.kind !== 'screen') continue;
+    assert.deepEqual(found(d), { forms: [], actions: 0 }, route);
+    assert.deepEqual(d.calls, {}, route);
+  }
+});
+
+test('a call the tenant does not declare is refused at validation and never sent', () => {
+  const { bundle, errors } = bundleFor(TENANT, (f: any) => {
+    f.tenant.calls = [];
+  });
+  assert.ok(errors.some((e) => e.code === 'ui.ref.unknown_call' && e.params.call === CALL), JSON.stringify(errors));
+  const doc = compileScreen(bundle, { roles: ['coordinator'], size: 'expanded', client, locale: 'en', route: 'page.sessions' }).doc as any;
+  assert.deepEqual(found(doc), { forms: [], actions: 0 });
+});
+
+test('a call the routes manifest does not mount is refused at validation and never sent', () => {
+  // the core list names a route the server does not declare
+  const dir = mkdtempSync(join(tmpdir(), 'calls-'));
+  writeFileSync(join(dir, 'calls.yaml'), `${CALL}:\n  method: POST\n  path: /v1/occurrences/{id}/rewrite\n  input: [{ name: scope, type: choice, options: [this] }]\n`);
+  const calls = loadCalls(join(dir, 'calls.yaml'));
+  assert.equal(calls[CALL].declared, false);
+  const { bundle } = buildBundle({ ...core, calls }, structuredClone(loadTenant(TENANT)));
+  assert.ok(validateBundle(bundle).some((e) => e.code === 'ui.call.undeclared_route' && e.params.call === CALL));
+  const doc = compileScreen(bundle, { roles: ['coordinator'], size: 'expanded', client, locale: 'en', route: 'page.sessions' }).doc as any;
+  assert.deepEqual(found(doc), { forms: [], actions: 0 });
+});
+
+test('every core call is a route the kernel mounts, with the action and entity Cedar decides', () => {
+  const calls = loadCalls(undefined, ROUTES);
+  assert.ok(Object.keys(calls).length > 0);
+  for (const [id, c] of Object.entries(calls)) assert.ok(c.declared, `${id}: ${c.method} ${c.path} is in crates/server/routes.yaml`);
+  assert.deepEqual([calls[CALL].action, calls[CALL].entity], ['edit', 'occurrence']);
+});
+
+test('with the module providing its entity off, the call is never sent', () => {
+  const doc = sessions(['coordinator'], (f: any) => {
+    f.tenant.modules = (f.tenant.modules ?? []).filter((m: string) => m !== 'scheduling');
+  });
+  assert.deepEqual(doc.calls ?? {}, {});
+  assert.equal(found(doc).actions, 0);
+});
+
+test('a route form lays out only inputs the route takes', () => {
+  const { errors } = bundleFor(TENANT, (f: any) => {
+    f.pages['page.sessions'].layout.children.at(-1).children[0].props.inputs = ['scope', 'cancel'];
+  });
+  assert.ok(errors.some((e) => e.code === 'ui.call.unknown_input' && e.params.input === 'cancel'), JSON.stringify(errors));
+});
+
+test('the form shows the day only for this session, and sends typed values, leaving emptied ones out', () => {
+  const decl = core.calls[CALL];
+  const names = (v: Record<string, string>) => shownInputs(decl, undefined, v).map((i) => i.name);
+  assert.deepEqual(names({ scope: 'this' }), ['scope', 'date', 'local_time', 'duration_minutes', 'title']);
+  assert.deepEqual(names({ scope: 'following' }), ['scope', 'local_time', 'duration_minutes', 'title']);
+  assert.deepEqual(names({ scope: 'all' }), ['scope', 'local_time', 'duration_minutes', 'title']);
+  assert.deepEqual(shownInputs(decl, ['title', 'scope'], { scope: 'this' }).map((i) => i.name), ['title', 'scope']);
+  // a day typed under "this", then the scope widened: the day is no longer shown, so it is not sent
+  const values = { scope: 'following', date: '2026-12-10', local_time: '16:00', duration_minutes: '90', title: ' ' };
+  assert.deepEqual(bodyOf(shownInputs(decl, undefined, values), values), { scope: 'following', local_time: '16:00:00', duration_minutes: 90 });
+});
+
+test('a path argument is one plain id segment, or the call is not made', async () => {
+  const path = '/v1/occurrences/{id}/edit';
+  assert.equal(callPath(path, { id: 'o3' }), '/v1/occurrences/o3/edit');
+  assert.equal(callPath(path, { id: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b' }), '/v1/occurrences/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/edit');
+  for (const id of ['', '.', '..', 'a/b', '%2e%2e', '..%2f', 'a?b', 'a#b', ' o3'] as const) assert.equal(callPath(path, { id }), null, JSON.stringify(id));
+  assert.equal(callPath(path, {}), null);
+  // the API makes no request for such an argument
+  const urls: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (u: string) => (urls.push(String(u)), new Response('{"items":[]}', { status: 200 }))) as any;
+  try {
+    const { bundle } = bundleFor(TENANT);
+    const t = { tenant: TENANT, commands: bundle.files.tenant.commands, cedar: bundle.files.cedar, queries: bundle.files.tenant.queries };
+    const api = createRecordsApi(t, ['coordinator'], 'http://api.test', 't');
+    const decl = core.calls[CALL];
+    for (const id of ['..', '.', '']) assert.deepEqual(await api.call(CALL, decl, { id }, { scope: 'this' }), { ok: false, status: 0, errors: [{ code: 'record.not_found', params: {} }] });
+    assert.deepEqual(urls, []);
+    assert.equal((await api.call(CALL, decl, { id: 'o3' }, { scope: 'this' })).ok, true);
+    assert.deepEqual(urls, ['http://api.test/v1/occurrences/o3/edit']);
+    // a role Cedar refuses makes no request either
+    assert.equal((await createRecordsApi(t, ['manager'], 'http://api.test', 't').call(CALL, decl, { id: 'o3' }, {})).ok, false);
+    assert.equal(urls.length, 1);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

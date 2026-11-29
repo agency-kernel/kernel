@@ -182,3 +182,24 @@ settings.option.tenant.week_starts_on.thursday: Jeudi
 settings.option.tenant.week_starts_on.friday: Vendredi
 settings.option.tenant.week_starts_on.saturday: Samedi
 settings.option.tenant.week_starts_on.sunday: Dimanche
+call.occurrences.edit: Modifier la série
+call.occurrences.edit.scope: Appliquer à
+call.occurrences.edit.scope.this: Cette séance seulement
+call.occurrences.edit.scope.following: Cette séance et les suivantes
+call.occurrences.edit.scope.all: Toutes les séances de la série
+call.occurrences.edit.date: Déplacer au jour
+call.occurrences.edit.local_time: Heure de début
+call.occurrences.edit.duration_minutes: Durée (minutes)
+call.occurrences.edit.title: Titre
+call.occurrences.edit.saved: "Séances modifiées : {count}."
+reason.access.forbidden: "Vous ne pouvez pas faire cela."
+reason.record.not_found: "Cet enregistrement n'existe plus."
+reason.series.not_in_series: "Cette séance ne fait pas partie d'une série."
+reason.series.scope_this_only: "Seule cette séance peut être modifiée."
+reason.series.edit_past: "Les séances avant le {earliest} ne peuvent plus être modifiées."
+reason.series.edit_scope: "Portée de modification inconnue : {scope}."
+reason.series.duration_range: "La durée doit être comprise entre {min} et {max} minutes."
+reason.series.start_nonexistent: "Cette heure de début n'existe pas ce jour-là (changement d'heure)."
+reason.occurrence.closed_day: "Le {day} est un jour de fermeture."
+reason.occurrence.conflict: "La salle, l'intervenant ou l'élève est déjà pris à cette heure ({hidden} masqués)."
+reason.record.title_length: "Le titre est trop long ({max} caractères au plus)."

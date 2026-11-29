@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { SIZE_CLASSES, type ClientManifest, type ScreenDoc } from '@s4/schema';
 import { compileScreen, listTenants, type Bundle, type CompileOptions } from '@s4/compiler';
 import { bundleFor, core } from './helpers.ts';
-import { allowed, moduleMap, ORACLE, type Oracle } from './oracle.ts';
+import { allowed, CALL_ENTITY, moduleMap, ORACLE, type Oracle } from './oracle.ts';
 
 const MODULES = moduleMap();
 
@@ -41,7 +41,7 @@ const CLIENTS: ClientManifest[] = [
   { ...core.clients[0], id: 'web-1-plugins', blocks: [...core.clients[0].blocks, PLUGIN_BLOCK] },
 ];
 
-const REF_KEYS = new Set(['command', 'query', 'source', 'route', 'plugin']);
+const REF_KEYS = new Set(['command', 'query', 'source', 'route', 'plugin', 'call']);
 type Ref = { kind: string; id: string; where: string };
 /** Every reference anywhere in the document, found by key, whatever block or primitive holds it. */
 export function refsOf(doc: ScreenDoc): Ref[] {
@@ -57,6 +57,8 @@ export function refsOf(doc: ScreenDoc): Ref[] {
   visit(doc.root, 'root');
   visit(doc.nav, 'nav');
   visit(doc.data, 'data');
+  // the module routes the document carries (how to post to each) are references too
+  for (const id of Object.keys(doc.calls ?? {})) out.push({ kind: 'call', id, where: `calls.${id}` });
   return out;
 }
 
@@ -134,12 +136,21 @@ function run(b: Bundle, oracle: Oracle, label: string, opts: CompileOptions = {}
             } else if (ref.kind === 'query') ok = allowed(oracle.queries, ref.id, rs) && !queryOff(ref.id);
             else if (ref.kind === 'command') ok = allowed(oracle.commands, ref.id, rs) && !offModule(MODULES.entity[ref.id.split('.')[0]]);
             else if (ref.kind === 'plugin') ok = allowed(oracle.plugins, ref.id, rs);
+            else if (ref.kind === 'call') ok = allowed(oracle.calls, ref.id, rs) && !offModule(MODULES.entity[CALL_ENTITY[ref.id]]);
             else {
               const page = pageOf(ref.id);
               ok = !!page && allowed(oracle.pages, page, rs);
               id = `${ref.id}→${page}`;
             }
             if (!ok) r.violations.push(`${label} [${rs}] ${client.id}@${size} ${route}: ${ref.kind} ${id} at ${ref.where}`);
+          }
+          // labels name what they label: a command's or a call's string only reaches whom may run or make it
+          for (const key of Object.keys(doc.strings ?? {})) {
+            const m = /^(command|call)\.([a-z_]+\.[a-z_]+)(\.|$)/.exec(key);
+            if (!m) continue;
+            const [, kind, sid] = m;
+            const ok = kind === 'command' ? allowed(oracle.commands, sid, rs) && !offModule(MODULES.entity[sid.split('.')[0]]) : allowed(oracle.calls, sid, rs) && !offModule(MODULES.entity[CALL_ENTITY[sid]]);
+            if (!ok) r.violations.push(`${label} [${rs}] ${client.id}@${size} ${route}: string ${key} of a ${kind} not allowed`);
           }
           for (const { block, where } of blocksOf(doc))
             if (offModule(MODULES.block[block] ?? MODULES.block[block.split('@')[0]])) r.violations.push(`${label} [${rs}] ${client.id}@${size} ${route}: block ${block} of an off module at ${where}`);
@@ -162,6 +173,7 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
   const qs = Object.keys(f.tenant.queries);
   const cs: string[] = f.tenant.commands;
   const ps: string[] = f.tenant.plugins ?? [];
+  const ks: string[] = f.tenant.calls ?? [];
   const field = (q: string) => f.tenant.queries[q].fields[0];
   const hide = { show_if: 'false' };
   const ext: Oracle = structuredClone(oracle);
@@ -184,6 +196,7 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
   const targets = [...evilPages, 'page.evil_home', ...Object.keys(oracle.pages)];
   const cmdActions = (list: string[]) => list.map((c, i) => ({ command: c, args: { id: 'row.id' }, on_success: { route: targets[i % targets.length] } }));
   const pluginActions = ps.map((p) => ({ plugin: p, label: 'x' }));
+  const callActions = ks.map((c, i) => ({ call: c, form: { route: targets[i % targets.length], args: { edit: 'row.id' } }, label: 'x' }));
   const table = (id: string, q: string, block = 'table@2') => ({
     type: 'block',
     id,
@@ -193,11 +206,11 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
       columns: [field(q)],
       collapse: 'cards',
       row_action: { route: targets[0] },
-      row_actions: cmdActions(cs.slice(0, 4)),
+      row_actions: [...cmdActions(cs.slice(0, 3)), ...callActions.slice(0, 1)],
       empty: { label: 'x', action: { command: cs[cs.length - 1] } },
       ...(block === 'table@2' ? { drag_source: { drop_on: 'x', command: cs[1 % cs.length] } } : {}),
     },
-    actions: [...cmdActions(cs.slice(4, 8)), ...pluginActions].slice(0, 6),
+    actions: [...cmdActions(cs.slice(4, 8)), ...pluginActions, ...callActions].slice(0, 6),
   });
   const entity = Object.keys(core.entities)[0];
   let k = 0;
@@ -218,6 +231,8 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
     for (const c of chunks(cs, 4)) nodes.push({ type: 'block', id: id('map'), block: 'map@1', props: { query: qs[0], point: field(qs[0]), label: field(qs[0]) }, fallback: { block: 'table@1', props: { ...table('x', qs[0], 'table@1').props, row_actions: cmdActions(c) } } });
     // forms bound to every command
     for (const c of cs) nodes.push({ type: 'block', id: id('form'), block: 'form@2', props: { entity, mode: 'create', command: c, layout: [{ fields: [Object.keys(core.entities[entity])[0]] }] } });
+    // forms posting to every module route the tenant declares, and to one it does not
+    for (const c of [...ks, 'occurrences.undeclared']) nodes.push({ type: 'block', id: id('rf'), block: 'route-form@1', props: { call: c, args: { id: 'params.id' }, on_success: { route: targets[0] } }, actions: callActions });
     // tiles routing to every page
     for (const t of targets) nodes.push({ type: 'block', id: id('tile'), block: 'tile@1', props: { query: qs[0], label: 'x', value: field(qs[0]), route: { route: t } } });
     // the declared plugin block, and an undeclared one
@@ -253,7 +268,7 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
     p.layout = { type: 'stack', id: 'evil_root', children: [p.layout, a, { type: 'region', id: id('reg'), label: 'x', children: bnodes }] };
   }
   f.navigation.items.push(...targets.map((t, i) => ({ id: `evil_nav_${i}`, label: 'x', icon: 'help', route: t, ...(i % 2 ? hide : {}) })));
-  f.navigation.quick_actions = [...(f.navigation.quick_actions ?? []), ...cs.map((c) => ({ command: c, ...hide })), ...pluginActions];
+  f.navigation.quick_actions = [...(f.navigation.quick_actions ?? []), ...cs.map((c) => ({ command: c, ...hide })), ...pluginActions, ...callActions];
   return { bundle: b, oracle: ext };
 }
 
@@ -325,11 +340,12 @@ for (const t of listTenants()) {
   });
 }
 
-test('oracle covers every query, command and plugin the tenants declare', () => {
+test('oracle covers every query, command, plugin and module route the tenants declare', () => {
   for (const t of listTenants()) {
     const { bundle } = bundleFor(t);
     for (const q of Object.keys(bundle.files.tenant.queries)) assert.ok(q in ORACLE[t].queries, `${t}: ${q}`);
     for (const c of bundle.files.tenant.commands) assert.ok(c in ORACLE[t].commands, `${t}: ${c}`);
     for (const p of bundle.files.tenant.plugins ?? []) assert.ok(p in ORACLE[t].plugins, `${t}: ${p}`);
+    for (const c of bundle.files.tenant.calls ?? []) assert.ok(c in ORACLE[t].calls && c in CALL_ENTITY, `${t}: ${c}`);
   }
 });

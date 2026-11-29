@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import type { ClientManifest } from '@s4/schema';
+import type { CallInput, ClientManifest } from '@s4/schema';
 import type { CedarFixture } from '@s4/runtime';
 
 export const FIXTURES = new URL('../../fixtures/', import.meta.url).pathname;
@@ -21,7 +21,30 @@ export type Core = {
   records: Record<string, RecordContract>;
   /** Module manifests read from the packs (`packs/<pack>/modules/*.yaml`): one source with the kernel. */
   modules: Record<string, ModuleDecl>;
+  /** Module routes a screen may post to: `fixtures/core/calls.yaml` joined with the routes manifest. */
+  calls: Record<string, CallDecl>;
 };
+
+/**
+ * A declared module route: method, path and input from `fixtures/core/calls.yaml`; action and entity from the kernel's
+ * routes manifest (`crates/server/routes.yaml`), matched by method and path. `declared: false` when the manifest has no
+ * such route (the validator refuses it and the compiler never sends it).
+ */
+export type CallDecl = { method: string; path: string; input: CallInput[]; at: Record<string, string>; action: string | null; entity: string | null; declared: boolean };
+
+/** The kernel's route registry: every route the server mounts, with the action and entity it needs. */
+export const ROUTES = new URL('../../../../crates/server/routes.yaml', import.meta.url).pathname;
+
+export function loadCalls(file = join(FIXTURES, 'core', 'calls.yaml'), routes = ROUTES): Record<string, CallDecl> {
+  const decls: Record<string, any> = existsSync(file) ? (y(file) ?? {}) : {};
+  const reg: any[] = existsSync(routes) ? (y(routes)?.routes ?? []) : [];
+  const out: Record<string, CallDecl> = {};
+  for (const [id, d] of Object.entries(decls)) {
+    const r = reg.find((x) => x.method === d.method && x.path === d.path);
+    out[id] = { method: String(d.method), path: String(d.path), input: d.input ?? [], at: d.at ?? {}, action: r?.action ?? null, entity: r?.entity ?? null, declared: !!r && !!r.action && !!r.entity };
+  }
+  return out;
+}
 
 /** A blueprint field as far as lists care: its type, closed list, nullability and reference target. */
 export type RecordField = { options: string[]; type: string; nullable: boolean; ref: string | null };
@@ -123,6 +146,7 @@ export function loadCore(dir = join(FIXTURES, 'core')): Core {
     i18n: { en: y(join(dir, 'i18n.en.yaml')), fr: y(join(dir, 'i18n.fr.yaml')) },
     records: loadRecordContracts(),
     modules: loadModules(),
+    calls: loadCalls(join(dir, 'calls.yaml')),
   };
 }
 
