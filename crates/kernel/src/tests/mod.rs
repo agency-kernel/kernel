@@ -20,6 +20,7 @@ mod module_wall;
 mod org_scope;
 mod placement_routing;
 mod pool_leak;
+mod reach;
 mod refusals;
 mod residual_render;
 mod row_flags;

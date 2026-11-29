@@ -9,7 +9,8 @@ use crate::error::refused;
 use crate::{Kernel, KernelError, db, query, text_of};
 
 /// Columns of the `memberships` blueprint the kernel reads to know a principal (a core contract).
-pub(crate) const MEMBERSHIP_COLUMNS: [&str; 4] = ["actor_id", "role", "scope", "children"];
+pub(crate) const MEMBERSHIP_COLUMNS: [&str; 5] =
+    ["actor_id", "org_unit_id", "role", "scope", "children"];
 /// Delegations (acting for someone without being their guardian), a core contract like `memberships`:
 /// `actor_id`, `subject_id` and a nullable `until`. A pack without the table allows guardians only.
 pub(crate) const DELEGATIONS: &str = "delegations";
@@ -44,6 +45,7 @@ impl Kernel {
                     .ok_or_else(|| KernelError::Config(format!("{DELEGATIONS}.{c} is required")))?;
             }
         }
+        self.check_role_order()?;
         self.directory = None;
         Ok(self)
     }

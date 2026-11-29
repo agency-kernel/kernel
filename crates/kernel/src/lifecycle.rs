@@ -397,6 +397,11 @@ impl Kernel {
         self.check_refs(s, ctx, t, &fields).await?;
         fields.insert(lc.field.clone(), Value::Text(cmd.to.clone()));
         command::check_locks(&t.locks, &command::changed(&cur, &fields), &env)?;
+        // A membership a user changes by command is within their reach before and after (kernel `reach`).
+        self.check_membership_write(s, ctx, t, &cur).await?;
+        let mut after = cur.clone();
+        after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
