@@ -58,6 +58,24 @@ fn touches(t: &Table, c: &Conflicts, written: Option<&BTreeSet<String>>) -> bool
     })
 }
 
+/// Whether two records may share field `f` as one group (`Conflicts::group`): a record and its group share every
+/// `over` field (they are one slot by design); two records of one group share only `group_shares` (a room), and
+/// conflict on the rest (one provider, one beneficiary) like any two records.
+fn same_group(t: &Table, c: &Conflicts, f: &'static str, a: &Record, b: &Record) -> bool {
+    let Some(g) = c.group else {
+        return false;
+    };
+    let uuid = |r: &Record, f: &str| match r.get(f) {
+        Some(Value::Uuid(u)) => Some(*u),
+        _ => None,
+    };
+    let (ga, gb) = (uuid(a, g), uuid(b, g));
+    let (ia, ib) = (uuid(a, t.id_column), uuid(b, t.id_column));
+    (ga.is_some() && ga == ib)
+        || (gb.is_some() && gb == ia)
+        || (ga.is_some() && ga == gb && c.group_shares.contains(&f))
+}
+
 fn time(rec: &Record, f: &str) -> Option<Value> {
     match rec.get(f) {
         Some(v @ Value::Time(_)) => Some(v.clone()),
@@ -144,6 +162,10 @@ impl Kernel {
                     .as_ref()
                     .and_then(|l| crate::records::text_of(&r, &l.field));
                 if st.is_some_and(|st| c.ignore_states.contains(&st)) {
+                    continue;
+                }
+                // One group shares its slot: a joint session and its children, or two children of it.
+                if same_group(t, c, f, rec, &r) {
                     continue;
                 }
                 found = true;

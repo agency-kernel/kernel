@@ -768,6 +768,25 @@ impl Kernel {
         at: DateTime<Utc>,
         depth: i64,
     ) -> Result<bool, KernelError> {
+        let key = timer_key(kind, record, at);
+        self.insert_timer_job_keyed(tx, tenant, kind, table, record, at, depth, &key)
+            .await
+    }
+
+    /// [`Self::insert_timer_job`] under a key of the caller's (a job that must run even when one for the same
+    /// instant already ran, such as a derivation a related record's change asks for).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn insert_timer_job_keyed(
+        &self,
+        tx: &crate::db::tx::TenantTx,
+        tenant: TenantId,
+        kind: &str,
+        table: &str,
+        record: Uuid,
+        at: DateTime<Utc>,
+        depth: i64,
+        key: &str,
+    ) -> Result<bool, KernelError> {
         let jobs = self.internal(JOBS)?;
         let text = |v: &str| Value::Text(v.to_string());
         let event = JobEvent {
@@ -778,7 +797,7 @@ impl Kernel {
             ("kind".to_string(), text(JobKind::Timer.as_str())),
             ("flow".to_string(), text(kind)),
             ("version".to_string(), Value::Int(0)),
-            ("job_key".to_string(), text(&timer_key(kind, record, at))),
+            ("job_key".to_string(), text(key)),
             ("entity".to_string(), text(table)),
             ("record_id".to_string(), Value::Uuid(record)),
             ("spec".to_string(), Value::Json(serde_json::json!({}))),

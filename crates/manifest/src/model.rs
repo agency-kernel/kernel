@@ -11,6 +11,7 @@ use crate::ui::Ui;
 
 mod automations;
 mod blueprint;
+mod cascade;
 mod config;
 mod files;
 mod matching;
@@ -19,6 +20,7 @@ mod variants;
 
 pub use automations::*;
 pub use blueprint::*;
+pub use cascade::*;
 pub use config::*;
 pub use files::*;
 pub use matching::*;

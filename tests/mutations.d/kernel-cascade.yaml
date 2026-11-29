@@ -1,0 +1,74 @@
+# Mutation checks of area `kernel-cascade` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Planning step 8 (occurrence parent/child; lessons opc-*): cascades run in the triggering write's unit of work.
+  - id: cascade-command-runs
+    rule: opc-1
+    file: crates/kernel/src/cascade.rs
+    search: "                    if !state_in(target, &r, &cmd.from)? {\n                        continue;\n                    }"
+    replace: "                    if !state_in(target, &r, &cmd.from)? || target.name == t.name {\n                        continue;\n                    }"
+    run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically
+    fails_with: 'cascade\.refused'
+    needs: [db]
+
+  # A related record the writer may not see refuses the whole write; it is never skipped.
+  - id: cascade-reads-as-kernel
+    rule: opc-2
+    file: crates/kernel/src/cascade.rs
+    search: "                &Residual::Always,"
+    replace: "                &self.residual(s, ctx, target, \"view\")?,"
+    run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically
+    fails_with: 'cascade\.refused'
+    needs: [db]
+
+  # A derivation a related record's change asks for is never swallowed by one that already ran in the same second.
+  - id: cascade-rederive-per-write
+    rule: opc-3
+    file: crates/kernel/src/cascade.rs
+    search: "                let job_key = format!(\"rd/{kind}/{id}/{write}\");"
+    replace: "                let job_key = crate::automations::timer_key(&kind, *id, now);"
+    run: cargo test -p server --all-features --test joint joint_status_follows_its_children
+    fails_with: 'right: "cancelled"'
+    needs: [db]
+
+  # Review of #83 (F3): a command cascade runs only on related records in the run command's `from` states; without
+  # the filter a joint cancel tries to cancel a child already cancelled, and the whole write is refused.
+  - id: cascade-command-from-states
+    rule: opc-1
+    file: crates/kernel/src/cascade.rs
+    search: "                    if !state_in(target, &r, &cmd.from)? {\n                        continue;\n                    }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test joint cascades_leave_children_out_of_their_states_alone -- --test-threads=4
+    fails_with: "a cancelled child does not refuse the cascade|a cascade wrote a child that is not planned|/move: 409"
+    needs: [db]
+
+  # Review of #83 (F3): a field cascade writes only related records in its `in` states; without the filter a joint
+  # move rewrites a cancelled child's slot.
+  - id: cascade-fields-in-states
+    rule: opc-1
+    file: crates/kernel/src/cascade.rs
+    search: "                if !c.in_states.is_empty() && !state_in(target, &r, &c.in_states)? {\n"
+    replace: "                if false {\n"
+    run: cargo test -p server --all-features --test joint cascades_leave_children_out_of_their_states_alone -- --test-threads=4
+    fails_with: "a cascade wrote a child that is not planned"
+    needs: [db]
+
+  # Review of #83 (F3): a child that leaves its joint session re-derives the one it left (the old key).
+  - id: cascade-rederive-old-key
+    rule: opc-4
+    file: crates/kernel/src/cascade.rs
+    search: "            keys.push(w.before.and_then(|b| b.get(rel.on)));\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test joint the_former_joint_session_rederives_after_a_child_leaves -- --test-threads=4
+    fails_with: "the session a child left was not derived again"
+    needs: [db]
+
+  # Review of #83 (F3): cascades are one level deep; a cascaded write runs no cascade of its own.
+  - id: cascade-one-level
+    rule: opc-1
+    file: crates/kernel/src/cascade.rs
+    search: "        if s.cascading.swap(true, Ordering::SeqCst) {\n            return Ok(());\n        }\n"
+    replace: "        s.cascading.store(true, Ordering::SeqCst);\n"
+    run: cargo test -p kernel --all-features --lib tests::commands::a_cascade_reaches_one_level_only -- --test-threads=4
+    fails_with: "a cascade went more than one level deep"
+    needs: [db]

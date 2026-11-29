@@ -79,6 +79,7 @@ pub(crate) fn occ_json(o: &Occurrence) -> J {
         "local_start": local(o.starts_at, o.time_zone.as_deref()),
         "series_id": o.series_id, "original_start": o.original_start.map(rfc), "overridden": o.overridden,
         "closed_day_allowed": o.closed_day_allowed, "video_join_url": o.video_join_url,
+        "kind": o.kind, "parent_id": o.parent_id, "classroom_id": o.classroom_id, "version": o.version,
     })
 }
 
@@ -138,6 +139,9 @@ mod adapter_video_none {
 pub struct ListParams {
     before: Option<DateTime<Utc>>,
     limit: Option<u32>,
+    /// Joint sessions with their children nested under them (`children`), planning step 8.
+    #[serde(default)]
+    nested: bool,
 }
 
 async fn page(s: &Shared, c: &kernel_api::RequestCtx, asked: Option<u32>) -> Result<u32, Problem> {
@@ -158,6 +162,17 @@ async fn list_occurrences(
         .before
         .unwrap_or_else(|| s.clock.now(c.tenant) + chrono::TimeDelta::days(3650));
     let v = occurrences(&s).list(&c, before, limit).await?;
+    if p.nested {
+        let items: Vec<J> = mod_occurrences::groups::nest(v)
+            .iter()
+            .map(|n| {
+                let mut row = occ_json(&n.row);
+                row["children"] = n.children.iter().map(occ_json).collect();
+                row
+            })
+            .collect();
+        return Ok(Json(json!({ "items": items })));
+    }
     Ok(Json(
         json!({ "items": v.iter().map(occ_json).collect::<Vec<_>>() }),
     ))
@@ -179,6 +194,11 @@ pub struct CreateOccurrence {
     /// Take place even on a closed day of the site's calendar.
     #[serde(default)]
     allow_closed_day: bool,
+    /// `joint` for the parent of one child occurrence per provider (planning step 8); the blueprint's default kind
+    /// otherwise.
+    kind: Option<String>,
+    /// The joint session this occurrence is one provider's part of.
+    parent_id: Option<Uuid>,
     /// The room (a classroom) it takes.
     classroom_id: Option<Uuid>,
 }
@@ -203,6 +223,8 @@ async fn create_occurrence(
                 ends_at: b.ends_at,
                 online: false,
                 allow_closed_day: b.allow_closed_day,
+                kind: b.kind,
+                parent_id: b.parent_id,
             },
         )
         .await?;

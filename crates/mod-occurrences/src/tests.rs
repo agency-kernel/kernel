@@ -177,6 +177,8 @@ fn new_occ(online: bool, start: DateTime<Utc>) -> NewOccurrence {
         ends_at: start + TimeDelta::hours(1),
         online,
         allow_closed_day: false,
+        kind: None,
+        parent_id: None,
     }
 }
 
