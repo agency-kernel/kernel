@@ -1684,7 +1684,7 @@ async fn a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions() {
 /// Planning perf review (MUST): the check that a series-wide edit starts from a row the caller may change is run and
 /// rolled back on its own, never kept in the edit: an "all" title from a past row leaves that row exactly as it was
 /// (same version, so a reader holding it is not told it went stale; same history, no update by the caller; same
-/// title, since a past row does not follow the rule).
+/// title, since a past row does not follow the rule; same jobs and deliveries, no timer re-planned).
 #[tokio::test]
 async fn a_series_wide_edit_from_a_past_row_leaves_that_row_untouched() {
     let Some(w) = world().await else { return };
@@ -1721,6 +1721,7 @@ async fn a_series_wide_edit_from_a_past_row_leaves_that_row_untouched() {
         }
     };
     let (row, trail) = (w.get(&json!(occ[0])).await, history(occ[0]).await);
+    let ledger = w.ledger().await;
     let (st, j) = w
         .req(
             "POST",
@@ -1744,6 +1745,13 @@ async fn a_series_wide_edit_from_a_past_row_leaves_that_row_untouched() {
         history(occ[0]).await,
         trail,
         "no history entry for the starting row"
+    );
+    // The rows ahead are renamed: a title moves no timer and sends nothing, so jobs and deliveries stay as they were
+    // too (a kept write of the starting row re-plans its timers).
+    assert_eq!(
+        w.ledger().await,
+        ledger,
+        "no job re-planned, no message queued"
     );
     assert_eq!(
         w.get(&json!(occ[2])).await["title"],

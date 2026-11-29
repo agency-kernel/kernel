@@ -647,8 +647,8 @@ impl<R: Records, S: Settings> Planner<R, S> {
             })
             .collect();
         // The record each write changes: a later write of a record whose earlier write was refused meets the version
-        // that write would have left (the update after a joint session's move, the edit after the starting row's
-        // check), and its `record.stale` would only blur that refusal.
+        // that write would have left (the update after a joint session's move), and its `record.stale` would only
+        // blur that refusal. (The starting row's check is not in this unit of work: it runs and rolls back first.)
         let follow_ups: BTreeMap<usize, Uuid> = writes
             .iter()
             .enumerate()

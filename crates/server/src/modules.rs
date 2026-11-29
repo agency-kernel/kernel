@@ -103,8 +103,9 @@ pub(crate) struct EditFlags<'a> {
 /// A series as one caller sees it for the edit flag: may they edit it, and the retro floor of its occurrences.
 type SeriesFlag = (bool, Option<DateTime<Utc>>);
 
-/// Series a page's flags read at once: all of them, in one read (the kernel pages long id lists itself). A smaller
-/// value is one read per that many series (the transaction-count test fails at 1).
+/// Series a page's flags read at once: all of them, in one read (the kernel pages long id lists itself). It exists
+/// only as the hook of mutation `flags-series-one-read`, which sets it to 1 (one read per series) to prove the
+/// transaction-count test fails; nothing else should change it.
 const SERIES_PER_READ: usize = usize::MAX;
 
 /// What a series' retro floor depends on besides the clock: its site (the retro days), its period and its zone.
