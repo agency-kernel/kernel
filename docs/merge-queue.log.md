@@ -54,3 +54,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 18:17 | `approved/fix/planning-perf-nits/d6b078c68551` | 1 | landed | main is now 4f17360d7fc2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46293234181 |
 | 2026-11-29 19:01 | `approved/fix/ui-directory-followups/67c34978f26a` | 1 | landed | main is now 7f23d195f4c9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46297441193 |
 | 2026-11-29 19:23 | `approved/feat/step8-followups/67322576a833` | 1 | landed | main is now a2c914a8cfb2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46299426130 |
+| 2026-11-29 19:37 | `approved/fix/role-scope-nits-2/d244f038e2ed` | 1 | landed | main is now 94e6a69571d1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46300720025 |
