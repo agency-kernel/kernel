@@ -629,7 +629,12 @@ async fn only_the_last_line_of_the_client_address_header_counts() {
 #[tokio::test]
 async fn a_redeem_without_a_client_address_is_refused_not_pooled() {
     let Some(w) = world().await else { return };
-    for lines in [vec![], vec![String::new()], vec!["192.0.2.3, ".into()]] {
+    for lines in [
+        vec![],
+        vec![String::new()],
+        vec!["192.0.2.3, ".into()],
+        vec!["192.0.2.3, unknown".into()],
+    ] {
         *w.address.lock().unwrap() = lines.clone();
         let (st, j) = w.redeem(Uuid::new_v4(), &w.staff, w.a).await;
         assert_eq!(
