@@ -1,0 +1,56 @@
+# Mutation checks of the sign-in nits, round 3 (lesson signin-9): the refusal log line written where redeem refuses,
+# the client-address header name logged at start-up, and the `Bearer` scheme in any letter case (format and rules:
+# README.md here).
+format: mutations/1
+mutations:
+  - id: signin-refusal-logged
+    rule: signin-9
+    file: crates/server/src/auth.rs
+    search: "            (self.log)(&refusal_log(e));\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test signin a_refused_redeem_logs_its_code_and_nothing_else
+    fails_with: "one code-only line per refusal"
+    needs: [db]
+
+  - id: signin-startup-logs-address-header
+    rule: signin-9
+    file: crates/server/src/main.rs
+    search: "        eprintln!(\"sign-in: client address from header {h}\");\n"
+    replace: "        let _ = &h;\n"
+    run: cargo test -p server --all-features --test startup the_api_role_does_not_start_without_a_client_address_header
+    fails_with: "the header name is logged once"
+
+  - id: signin-bearer-any-case
+    rule: signin-9
+    file: crates/server/src/oidc.rs
+    search: "    scheme.eq_ignore_ascii_case(\"bearer\").then_some(token)"
+    replace: "    (scheme == \"Bearer\").then_some(token)"
+    run: cargo test -p server --all-features --lib oidc::tests::bearer_scheme_table
+    fails_with: "scheme of Some\\(\"bearer abc\"\\)"
+
+  # Review of kernel#42 (lesson signin-10).
+  - id: signin-userinfo-gets-bearer
+    rule: signin-10
+    file: crates/server/src/auth.rs
+    search: "        let email = self.verified_email(&format!(\"Bearer {token}\"), &id).await?;"
+    replace: "        let email = self.verified_email(header(h, \"authorization\").unwrap_or_default(), &id).await?;"
+    run: cargo test -p server --all-features --test signin a_valid_token_signs_in_whatever_the_schemes_letter_case
+    fails_with: "a redeem sent with a lower-case scheme"
+    needs: [db]
+
+  - id: signin-dev-scheme-any-case
+    rule: signin-10
+    file: crates/server/src/auth.rs
+    search: "                crate::oidc::bearer(header).ok_or_else(|| unauthorised(\"auth.missing_token\"))?;"
+    replace: "                header.and_then(|h| h.strip_prefix(\"Bearer \")).ok_or_else(|| unauthorised(\"auth.missing_token\"))?;"
+    run: cargo test -p server --all-features --lib auth::tests::dev_tokens_take_the_scheme_in_any_letter_case
+    fails_with: "dev token with scheme bearer"
+
+  - id: signin-bad-id-logged
+    rule: signin-10
+    file: crates/server/src/auth.rs
+    search: "        let invitation = crate::records::bad_id(invitation).map_err(|p| p.0)?.0;\n"
+    replace: "        let invitation = Uuid::parse_str(invitation).unwrap_or_default();\n"
+    run: cargo test -p server --all-features --test signin a_refused_redeem_logs_its_code_and_nothing_else
+    fails_with: "a path id that is no uuid"
+    needs: [db]

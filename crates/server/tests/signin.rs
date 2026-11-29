@@ -73,20 +73,25 @@ struct Idp {
     refused: Mutex<BTreeSet<String>>,
 }
 
-/// The subject of the bearer token (the local provider trusts its own tokens; the platform verifies them).
-fn sub_of(h: &HeaderMap) -> String {
-    let t = h["authorization"]
+/// The subject of the bearer token (the local provider trusts its own tokens; the platform verifies them). Strict
+/// like a provider may be: exactly `Bearer <token>`, anything else (another spelling of the scheme included) is
+/// `None`, answered 401, so a test sees what the platform forwards.
+fn sub_of(h: &HeaderMap) -> Option<String> {
+    let t = h
+        .get("authorization")?
         .to_str()
-        .unwrap()
-        .trim_start_matches("Bearer ");
-    let payload = t.split('.').nth(1).unwrap();
-    let c: J = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
-    c["sub"].as_str().unwrap().to_string()
+        .ok()?
+        .strip_prefix("Bearer ")?;
+    let payload = t.split('.').nth(1)?;
+    let c: J = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+    Some(c["sub"].as_str()?.to_string())
 }
 
 async fn userinfo(State(i): State<Arc<Idp>>, h: HeaderMap) -> (StatusCode, String) {
     i.calls.fetch_add(1, Ordering::SeqCst);
-    let sub = sub_of(&h);
+    let Some(sub) = sub_of(&h) else {
+        return (StatusCode::UNAUTHORIZED, String::new());
+    };
     if i.refused.lock().unwrap().contains(&sub) {
         return (StatusCode::UNAUTHORIZED, String::new());
     }
@@ -111,6 +116,8 @@ struct W {
     staff: String,
     /// The client-address header lines the requests carry (the edge's header); none sends no header.
     address: Mutex<Vec<String>>,
+    /// What sign-in logged (`SignIn::with_log`), line by line.
+    logs: Arc<Mutex<Vec<String>>>,
 }
 
 const ADDRESS_HEADER: &str = "x-client-address";
@@ -152,6 +159,9 @@ async fn world_with(limits: RedeemLimits) -> Option<W> {
         Some(ADDRESS_HEADER),
     )
     .unwrap();
+    let logs = Arc::new(Mutex::new(Vec::new()));
+    let sink = logs.clone();
+    let sign_in = sign_in.with_log(Arc::new(move |l: &str| sink.lock().unwrap().push(l.into())));
 
     let (a, b) = (TenantId(Uuid::new_v4()), TenantId(Uuid::new_v4()));
     db.add_tenant(a, false).await;
@@ -199,6 +209,7 @@ async fn world_with(limits: RedeemLimits) -> Option<W> {
         parent,
         staff: TRUSTED.token("staff-1"),
         address: Mutex::new(vec!["192.0.2.1".into()]),
+        logs,
     })
 }
 
@@ -211,10 +222,23 @@ impl W {
         tenant: Option<TenantId>,
         body: Option<J>,
     ) -> (StatusCode, J) {
+        self.req_as(method, path, &format!("Bearer {tok}"), tenant, body)
+            .await
+    }
+
+    /// A request with the whole `Authorization` value as given (another spelling of the scheme).
+    async fn req_as(
+        &self,
+        method: &str,
+        path: &str,
+        authorization: &str,
+        tenant: Option<TenantId>,
+        body: Option<J>,
+    ) -> (StatusCode, J) {
         let mut b = Request::builder()
             .method(method)
             .uri(path)
-            .header("authorization", format!("Bearer {tok}"));
+            .header("authorization", authorization);
         for line in self.address.lock().unwrap().iter() {
             b = b.header(ADDRESS_HEADER, line.as_str());
         }
@@ -646,4 +670,102 @@ async fn a_redeem_without_a_client_address_is_refused_not_pooled() {
             "{lines:?}: no client address is refused, never one shared window"
         );
     }
+}
+
+/// A refused redeem logs one line with its reason code and nothing else; a redeem that works logs nothing
+/// (lesson signin-9: the log line is checked where it is written, not only how it is formatted).
+#[tokio::test]
+async fn a_refused_redeem_logs_its_code_and_nothing_else() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.tutor, "tutor@example.test").await;
+    w.user("stranger", "someone@example.test", true);
+    let stranger = TRUSTED.token("stranger");
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/sign-in/invitations/not-a-uuid/redeem",
+            &stranger,
+            Some(w.a),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("field.wrong_type")),
+        "a path id that is no uuid"
+    );
+    let (st, _) = w.redeem(inv, &stranger, w.a).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let forged = format!("{stranger}x");
+    let (st, _) = w.redeem(inv, &forged, w.a).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    *w.address.lock().unwrap() = vec!["198.51.100.77, unknown".into()];
+    let (st, _) = w.redeem(inv, &stranger, w.a).await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    *w.address.lock().unwrap() = vec!["192.0.2.1".into()];
+    w.user("tutor-1", "tutor@example.test", true);
+    let (st, j) = w.redeem(inv, &TRUSTED.token("tutor-1"), w.a).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    let logs = w.logs.lock().unwrap().clone();
+    assert_eq!(
+        logs,
+        [
+            "sign-in refused: field.wrong_type",
+            "sign-in refused: identity.invitation_email_mismatch",
+            "sign-in refused: auth.invalid_token",
+            "sign-in refused: edge.client_address_missing",
+        ],
+        "one code-only line per refusal, none for the redeem that worked"
+    );
+    for l in &logs {
+        for secret in [
+            stranger.as_str(),
+            "someone@example.test",
+            "tutor@example.test",
+            "stranger",
+            "198.51.100.77",
+            "not-a-uuid",
+            ADDRESS_HEADER,
+        ] {
+            assert!(!l.contains(secret), "{l:?} names {secret:?}");
+        }
+    }
+}
+
+/// The `Bearer` scheme in any letter case, end to end with a valid token: the redeem works (the provider's userinfo,
+/// strict about `Bearer `, gets the token under that spelling) and so does a request after it (lesson signin-10).
+#[tokio::test]
+async fn a_valid_token_signs_in_whatever_the_schemes_letter_case() {
+    let Some(w) = world().await else { return };
+    let inv = w.invite(w.tutor, "tutor@example.test").await;
+    let tok = TRUSTED.token("tutor-1");
+    w.user("tutor-1", "tutor@example.test", true);
+    let (st, j) = w
+        .req_as(
+            "POST",
+            &format!("/v1/sign-in/invitations/{inv}/redeem"),
+            &format!("bearer {tok}"),
+            Some(w.a),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["actor"].as_str()),
+        (StatusCode::OK, Some(w.tutor.to_string().as_str())),
+        "a redeem sent with a lower-case scheme: {j}"
+    );
+    for scheme in ["bearer", "BEARER", "Bearer", "bEaReR"] {
+        let (st, j) = w
+            .req_as(
+                "GET",
+                "/v1/occurrences",
+                &format!("{scheme} {tok}"),
+                Some(w.a),
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{scheme}: {j}");
+    }
+    assert!(w.logs.lock().unwrap().is_empty(), "nothing was refused");
 }

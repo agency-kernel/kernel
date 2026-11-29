@@ -221,4 +221,11 @@ fn the_api_role_does_not_start_without_a_client_address_header() {
         err.contains("set DATABASE_URL"),
         "a valid name goes on to the next step: {err}"
     );
+    // The configured name (not a value) is logged once at start-up (lesson signin-9).
+    assert_eq!(
+        err.matches("sign-in: client address from header cf-connecting-ip")
+            .count(),
+        1,
+        "the header name is logged once: {err}"
+    );
 }

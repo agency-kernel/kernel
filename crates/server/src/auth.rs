@@ -274,7 +274,12 @@ pub struct SignIn {
     address_header: Option<HeaderName>,
     subjects: Windows,
     addresses: Windows,
+    /// Where refusals are logged: standard error, or a test's sink (`with_log`).
+    log: LogSink,
 }
+
+/// Where sign-in writes its log lines (one line per call).
+pub type LogSink = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
 
 #[derive(Deserialize)]
 struct UserInfo {
@@ -331,7 +336,14 @@ impl SignIn {
             address_header,
             subjects: Windows::default(),
             addresses: Windows::default(),
+            log: std::sync::Arc::new(|line: &str| eprintln!("{line}")),
         })
+    }
+
+    /// Logs to `sink` instead of standard error (tests read what a refusal logs).
+    pub fn with_log(mut self, sink: LogSink) -> Self {
+        self.log = sink;
+        self
     }
 
     /// From the declared environment variables and platform config (`setting` reads one key).
@@ -361,17 +373,18 @@ impl SignIn {
         )
     }
 
-    /// The provider's verified email of the token's subject, if it has one.
+    /// The provider's verified email of the token's subject, if it has one; `authorization` is the header sent to the
+    /// provider's userinfo endpoint.
     async fn verified_email(
         &self,
-        auth: Option<&str>,
+        authorization: &str,
         id: &IdpIdentity,
     ) -> Result<Option<String>, PortError> {
         let unavailable = || PortError::Unavailable(Reason::new("auth.idp_unavailable"));
         let r = self
             .http
             .get(&self.userinfo_url)
-            .header("authorization", auth.unwrap_or_default())
+            .header("authorization", authorization)
             .send()
             .await
             .map_err(|_| unavailable())?;
@@ -398,16 +411,17 @@ impl SignIn {
         &self,
         kernel: &Kernel,
         h: &HeaderMap,
-        invitation: Uuid,
+        invitation: &str,
     ) -> Result<ActorId, PortError> {
         let r = self.redeem_checked(kernel, h, invitation).await;
         if let Err(e) = &r {
-            eprintln!("{}", refusal_log(e));
+            (self.log)(&refusal_log(e));
         }
         r
     }
 
-    /// The redeem itself. Cheap checks first:
+    /// The redeem itself. The invitation id from the path is parsed first (`field.wrong_type`, logged like every other
+    /// refusal). Cheap checks next:
     /// the client address's and the subject's attempts, the tenant, the token, then that the invitation exists in that
     /// tenant (answered like an unknown tenant otherwise); only then the provider's userinfo. Its state is judged after
     /// the email, so someone who is not the invitee learns only `identity.invitation_email_mismatch`.
@@ -415,8 +429,9 @@ impl SignIn {
         &self,
         kernel: &Kernel,
         h: &HeaderMap,
-        invitation: Uuid,
+        invitation: &str,
     ) -> Result<ActorId, PortError> {
+        let invitation = crate::records::bad_id(invitation).map_err(|p| p.0)?.0;
         let now = std::time::Instant::now();
         if let Some(name) = &self.address_header {
             let Some(address) = client_address(h, name) else {
@@ -429,8 +444,10 @@ impl SignIn {
                 .map_err(|wait| redeem_limited("address", wait))?;
         }
         let tenant = tenant_of(h)?;
-        let auth = header(h, "authorization");
-        let id = self.verifier.verify(auth).await?;
+        // Parsed once: the token verified here is the one the provider's userinfo gets.
+        let token = crate::oidc::bearer(header(h, "authorization"))
+            .ok_or_else(|| PortError::Invalid(Reason::new("auth.missing_token")))?;
+        let id = self.verifier.verify_token(token).await?;
         self.subjects
             .take(
                 format!("{}\u{0}{}", id.issuer, id.subject),
@@ -440,7 +457,8 @@ impl SignIn {
             )
             .map_err(|wait| redeem_limited("subject", wait))?;
         kernel.invitation_exists(tenant, invitation).await?;
-        let email = self.verified_email(auth, &id).await?;
+        // The provider gets the token under the scheme's usual spelling, whatever letter case the client sent.
+        let email = self.verified_email(&format!("Bearer {token}"), &id).await?;
         Ok(kernel
             .accept_invitation(
                 tenant,
@@ -514,9 +532,8 @@ mod dev {
             acting_for: Option<&str>,
         ) -> Result<RequestCtx, PortError> {
             let unauthorised = |code: &str| PortError::Invalid(Reason::new(code));
-            let token = header
-                .and_then(|h| h.strip_prefix("Bearer "))
-                .ok_or_else(|| unauthorised("auth.missing_token"))?;
+            let token =
+                crate::oidc::bearer(header).ok_or_else(|| unauthorised("auth.missing_token"))?;
             let mut v = Validation::new(Algorithm::HS256);
             v.set_issuer(&[ISSUER]);
             v.set_required_spec_claims(&["exp", "iss", "sub"]);
@@ -777,5 +794,28 @@ mod tests {
         for (e, code) in cases {
             assert_eq!(refusal_log(&e), format!("sign-in refused: {code}"), "{e:?}");
         }
+    }
+
+    /// Dev tokens take the scheme in any letter case too (one parser, `oidc::bearer`; lesson signin-10).
+    #[cfg(feature = "testkit")]
+    #[test]
+    fn dev_tokens_take_the_scheme_in_any_letter_case() {
+        let (t, a) = (TenantId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
+        let auth = Auth::from(DevAuth::generate());
+        let tok = auth.issue(t, a, 60).unwrap();
+        for scheme in ["Bearer", "bearer", "BEARER"] {
+            let c = auth.verify_dev(Some(&format!("{scheme} {tok}")), None);
+            assert_eq!(
+                c.map(|c| (c.tenant, c.actor)).map_err(|e| e.reason().code),
+                Ok((t, a)),
+                "dev token with scheme {scheme}"
+            );
+        }
+        assert_eq!(
+            auth.verify_dev(Some(&format!("Basic {tok}")), None)
+                .map_err(|e| e.reason().code)
+                .err(),
+            Some("auth.missing_token".to_string())
+        );
     }
 }
