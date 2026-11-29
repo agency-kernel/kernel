@@ -77,6 +77,14 @@ fn pack_with(edits: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
 }
 
 async fn world_on(m: &'static manifest::Manifest) -> Option<W> {
+    world_counting(m, false).await.map(|(w, _)| w)
+}
+
+/// A world whose kernel reaches Postgres through a transaction counter when `count` is set (see [`TxCounter`]).
+async fn world_counting(
+    m: &'static manifest::Manifest,
+    count: bool,
+) -> Option<(W, Option<TxCounter>)> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -95,13 +103,35 @@ async fn world_on(m: &'static manifest::Manifest) -> Option<W> {
         .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
+    let counter = if count {
+        Some(TxCounter::start(&db.app_url()).await)
+    } else {
+        None
+    };
+    let base = match &counter {
+        None => db.kernel_on(clock.clone(), m),
+        Some(c) => kernel::Kernel::new(
+            kernel::KernelConfig {
+                shared_url: c.url.clone(),
+                databases: BTreeMap::new(),
+                pool_size: 4,
+                placement_ttl: std::time::Duration::from_secs(60),
+            },
+            kernel::Catalog::from_manifest(m),
+            kernel::AccessEngine::from_manifest(m).expect("policies"),
+            Arc::new(kernel::StaticDirectory::default()),
+            clock.clone(),
+        )
+        .expect("kernel")
+        .with_manifest(m)
+        .roles_from_tenant_data()
+        .expect("memberships blueprint"),
+    };
     let s = Arc::new(AppState {
         kernel: Arc::new(
             server::edge::widest_rates(m)
                 .into_iter()
-                .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
-                    k.with_platform_setting(key, v).unwrap()
-                }),
+                .fold(base, |k, (key, v)| k.with_platform_setting(key, v).unwrap()),
         ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
@@ -130,7 +160,7 @@ async fn world_on(m: &'static manifest::Manifest) -> Option<W> {
         Some(json!({ "set": "2026-12-01T10:00:00Z" })),
     )
     .await;
-    Some(w)
+    Some((w, counter))
 }
 
 fn uuid(j: &J) -> Uuid {
@@ -1608,28 +1638,101 @@ async fn no_scope_and_no_edit_from_a_row_the_caller_may_not_edit() {
     w.done().await;
 }
 
-impl W {
-    /// Transactions the test database has run so far (committed and rolled back), once every connection's pending
-    /// statistics are in: Postgres flushes a backend's counters at most once a second and an idle backend's after
-    /// its idle interval, so this waits that out first.
-    async fn transactions(&self) -> i64 {
-        tokio::time::sleep(std::time::Duration::from_secs(11)).await;
-        self.db
-            .scalar(
-                "SELECT (xact_commit + xact_rollback)::bigint FROM pg_stat_database \
-                 WHERE datname = current_database()",
-            )
-            .await
+/// Counts the transactions a kernel opens: a TCP proxy between the kernel's pool and Postgres that counts each
+/// simple query starting with `BEGIN` the client sends (the kernel opens every unit of work with one, `db/tx.rs`).
+/// Only this kernel's connections pass through it, and the count is exact the moment a request returns: nothing
+/// other tests or other connections do reaches it, and no statistics have to be flushed first.
+struct TxCounter {
+    /// The app role's URL through the proxy.
+    url: String,
+    begins: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl TxCounter {
+    async fn start(app_url: &str) -> Self {
+        let at = app_url.find('@').expect("user@host in the URL");
+        let slash = at + app_url[at..].find('/').expect("/database in the URL");
+        let upstream = app_url[at + 1..slash].to_string();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let begins = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = begins.clone();
+        tokio::spawn(async move {
+            while let Ok((client, _)) = listener.accept().await {
+                let (upstream, counted) = (upstream.clone(), counted.clone());
+                tokio::spawn(async move {
+                    let Ok(server) = tokio::net::TcpStream::connect(&upstream).await else {
+                        return;
+                    };
+                    // Every message is forwarded as it comes: no waiting to fill a segment.
+                    let _ = (client.set_nodelay(true), server.set_nodelay(true));
+                    let (mut cr, mut cw) = client.into_split();
+                    let (mut sr, mut sw) = server.into_split();
+                    tokio::spawn(async move {
+                        let _ = tokio::io::copy(&mut sr, &mut cw).await;
+                    });
+                    let _ = Self::pump(&mut cr, &mut sw, &counted).await;
+                });
+            }
+        });
+        Self {
+            url: format!("{}127.0.0.1:{port}{}", &app_url[..=at], &app_url[slash..]),
+            begins,
+        }
+    }
+
+    /// Forwards the client's messages, counting `BEGIN` queries: the untyped start-up messages first (an SSL or
+    /// GSS request, then the start-up message), then typed ones (one type byte, a length, the body). Each message
+    /// goes on in one write, on a socket that sends at once.
+    async fn pump(
+        r: &mut tokio::net::tcp::OwnedReadHalf,
+        w: &mut tokio::net::tcp::OwnedWriteHalf,
+        begins: &std::sync::atomic::AtomicUsize,
+    ) -> std::io::Result<()> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut r = tokio::io::BufReader::with_capacity(64 * 1024, r);
+        loop {
+            let mut len = [0u8; 4];
+            r.read_exact(&mut len).await?;
+            let mut msg = len.to_vec();
+            msg.resize((u32::from_be_bytes(len) as usize).max(4), 0);
+            r.read_exact(&mut msg[4..]).await?;
+            w.write_all(&msg).await?;
+            let code = msg
+                .get(4..8)
+                .map(|c| u32::from_be_bytes(c.try_into().unwrap()));
+            if !matches!(code, Some(80877103 | 80877104)) {
+                break;
+            }
+        }
+        loop {
+            let mut head = [0u8; 5];
+            r.read_exact(&mut head).await?;
+            let n = u32::from_be_bytes(head[1..5].try_into().unwrap()) as usize;
+            let mut msg = head.to_vec();
+            msg.resize(1 + n.max(4), 0);
+            r.read_exact(&mut msg[5..]).await?;
+            if head[0] == b'Q' && msg.len() >= 10 && msg[5..10].eq_ignore_ascii_case(b"BEGIN") {
+                begins.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            w.write_all(&msg).await?;
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.begins.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 
 /// Planning perf (ps-9 follow-ups): the edit flags of a 200-row list over 50 series cost a fixed number of
 /// transactions, not one or more per row or per series: the occurrences' flags in one read, the series read by id
 /// in one, their flags in one, their periods in one, the retro days once per site, the create rule once. Measured
-/// on the test database's own transaction count around the one request.
+/// as the transactions the kernel opens for the one request (`TxCounter`: a proxy counting its `BEGIN`s).
 #[tokio::test]
 async fn a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions() {
-    let Some(w) = world().await else { return };
+    let Some((w, Some(tx))) = world_counting(manifest::tutoring(), true).await else {
+        return;
+    };
     // Two sites, each with its own period: two retro floors (site, period, zone) to compute, each once.
     let places = [
         (
@@ -1653,11 +1756,11 @@ async fn a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions() {
         let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
         assert_eq!(st, StatusCode::CREATED, "series {i}: {j}");
     }
-    let before = w.transactions().await;
+    let before = tx.count();
     let (st, list) = w
         .req("GET", "/v1/occurrences?limit=200", &w.admin.clone(), None)
         .await;
-    let spent = w.transactions().await - before;
+    let spent = tx.count() - before;
     assert_eq!(st, StatusCode::OK, "{list}");
     let items = list["items"].as_array().unwrap();
     assert_eq!(items.len(), 200, "a 200-row list");
@@ -1673,7 +1776,7 @@ async fn a_200_row_list_reads_its_flags_in_a_fixed_number_of_transactions() {
         "every future row offers every scope"
     );
     eprintln!("a 200-row list over 50 series: {spent} transactions");
-    // The stats read itself is one; the request's own reads (token, settings, list, flags) are a fixed few.
+    // The request's own reads (token, settings, list, flags) are a fixed few.
     assert!(
         spent <= 20,
         "the list's flags cost {spent} transactions for 50 series: not a fixed number"
