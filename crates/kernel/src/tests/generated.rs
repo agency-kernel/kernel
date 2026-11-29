@@ -1,7 +1,9 @@
-//! The generated migration and Cedar schema are committed; this fails when they drift from the blueprints.
-//! `KERNEL_WRITE_GENERATED=1 cargo test -p kernel generated` rewrites them.
+//! The generated tenant schema and Cedar schema are committed; this fails when they drift from the blueprints.
+//! `KERNEL_WRITE_GENERATED=1 cargo test -p kernel generated` (tools/regen.sh) rewrites them.
 use crate::catalog::Catalog;
-use crate::schema::{cedar_schema, closed_values_ts, migration_sql};
+use crate::schema::{cedar_schema, closed_values_ts};
+
+use super::migration_schema::{SCHEMA_FILE, newest, schema_body, schema_drift, schema_file};
 
 fn check(rel: &str, want: String) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
@@ -19,12 +21,24 @@ fn check(rel: &str, want: String) {
     );
 }
 
+/// The tenant schema the blueprints generate (not a migration: 0002 is frozen). A change with no new migration
+/// fails here, before any database test, and is never written (`schema changed: add migrations/NNNN_<name>.sql`);
+/// with a new migration the file is rewritten and `tests::migration_schema` checks that the migrations give it.
 #[test]
-fn generated_migration_is_current() {
-    check(
-        "migrations/0002_tenant_tables.sql",
-        migration_sql(&Catalog::from_manifest(manifest::tutoring())),
-    );
+fn generated_tenant_schema_is_current() {
+    let body = schema_body(&Catalog::from_manifest(manifest::tutoring()));
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(SCHEMA_FILE);
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    match schema_drift(&have, &body, newest()) {
+        Ok(()) => {}
+        Err(e) if e.starts_with("schema changed") => panic!("{e}"),
+        Err(e) => {
+            if std::env::var("KERNEL_WRITE_GENERATED").as_deref() != Ok("1") {
+                panic!("{e}");
+            }
+            check(SCHEMA_FILE, schema_file(&body, newest()));
+        }
+    }
 }
 
 #[test]

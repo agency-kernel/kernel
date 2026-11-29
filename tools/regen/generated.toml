@@ -27,8 +27,8 @@
 # A generator must prove it ran (regen.py): a `cargo test` run must report at least one passed test (a renamed test
 # matches nothing and cargo still exits 0), and every output without a glob must exist afterwards.
 #
-# Not generated (hand-written, must conflict loudly, resolved by hand and reviewed): SQL migrations other than
-# 0002_tenant_tables.sql, crates/server/routes.yaml, crates/fitness/allow.yaml, Cedar policies (*.cedar),
+# Not generated (hand-written, must conflict loudly, resolved by hand and reviewed): every SQL migration (0002 was
+# generated before the first deployed database and is frozen like the others), crates/server/routes.yaml, crates/fitness/allow.yaml, Cedar policies (*.cedar),
 # config/env.yaml, tests/mutations.yaml. No `.gitattributes` merge driver is set for any file.
 
 [[generator]]
@@ -62,15 +62,25 @@ name = "kernel-catalog"
 run = ["cargo", "test", "-q", "-p", "kernel", "--lib", "tests::generated::"]
 env = { KERNEL_WRITE_GENERATED = "1" }
 outputs = [
-  "crates/kernel/migrations/0002_tenant_tables.sql",
+  "crates/kernel/generated/tenant_tables.sql",
   "packs/tutoring/access/schema.cedarschema",
   "packs/tutoring/generated/closed-values.ts",
   "packs/tutoring/generated/filter-operators.json",
 ]
 from = "the tutoring pack's blueprints through the kernel catalog (crates/kernel/src/schema.rs, filter.rs)"
-# 0002 holds the RLS policies: regenerating it from the blueprints is the only safe merge. Its diff is still a
-# tier-1 change and is reviewed as one.
+# tenant_tables.sql is the tenant schema the blueprints want (RLS policies included), NOT a migration: a change to it
+# needs a new migration (the generator refuses to write it otherwise: "schema changed: add migrations/NNNN_<name>.sql")
+# and kernel tests::migration_schema checks the migrations give it. Its diff is a tier-1 change.
 after_merge = "regenerate"
+scope = "root"
+
+[[generator]]
+name = "kernel-migrations-lock"
+run = ["cargo", "test", "-q", "-p", "kernel", "--lib", "tests::migration_lock::"]
+env = { KERNEL_WRITE_GENERATED = "1" }
+outputs = ["crates/kernel/generated/migrations.lock"]
+from = "crates/kernel/migrations/*.sql (each versioned migration's SHA-256, written once: GO2, a landed migration never changes)"
+after_merge = "append"
 scope = "root"
 
 [[generator]]

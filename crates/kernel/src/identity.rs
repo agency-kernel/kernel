@@ -36,8 +36,8 @@ pub(crate) const INVITATION_COLUMNS: [&str; 4] = ["actor_id", "org_unit_id", "em
 const LINKS: &str = "account_links";
 
 /// The accounts table: platform data, not a tenant table (no `tenant_id`, no RLS; allow-listed in
-/// `crates/fitness/allow.yaml` `platform_tables`). Emitted by `kernel::schema` at the top of the generated tenant-table
-/// migration, so it follows the pre-deploy rule that schema changes regenerate `0002`.
+/// `crates/fitness/allow.yaml` `platform_tables`). Emitted by `kernel::schema` at the top of the generated tenant schema
+/// (`generated/tenant_tables.sql`), so a change to it is a new migration like any schema change.
 pub(crate) const ACCOUNTS_SQL: &str = r#"-- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
 -- this table says only that the subject exists, never where. The app role reads it and adds an account when a

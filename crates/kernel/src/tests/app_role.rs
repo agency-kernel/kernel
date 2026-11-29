@@ -242,3 +242,155 @@ async fn rls_is_forced_on_every_tenant_table_in_every_schema() {
         bad.join("\n  ")
     );
 }
+
+/// The functions the app role may execute (PUBLIC by default for every function): the tenant context, the fail-closed
+/// predicate, and two owner-side helpers that run as the caller (`SECURITY INVOKER`), so the app role gains nothing
+/// by calling them. A new function the app role can execute is a tier-1 decision: list it here.
+const APP_EXECUTE: &[&str] = &[
+    "current_tenant()",
+    "tenant_ctx(uuid,boolean)",
+    "kernel_protect(regclass)",
+    "kernel_create_tenant_schema(text)",
+];
+
+/// What the app role can reach around the tenant policy, in every user schema: a policy other than the exact
+/// fail-closed one (name, permissive, every role, every command, `tenant_id = current_tenant()` in USING and WITH
+/// CHECK), any privilege on a view or materialized view (a view runs as its owner, past RLS), a `SECURITY DEFINER`
+/// function, EXECUTE on a function not in [`APP_EXECUTE`], and table privileges other than exactly the ones the app
+/// needs (no TRUNCATE, which ignores RLS; no grant option; no column grant).
+async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
+    let user = "n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\\_%'";
+    let q = |sql: String| async move {
+        c.query(sql.as_str(), &[])
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.get::<_, String>(0))
+            .collect::<Vec<_>>()
+    };
+    let mut out = q(format!(
+        "SELECT 'policy ' || n.nspname || '.' || t.relname || ': ' || p.polname || ' permissive=' || p.polpermissive
+                || ' roles=' || p.polroles::text || ' cmd=' || p.polcmd::text
+                || ' using=' || coalesce(pg_get_expr(p.polqual, p.polrelid), '-')
+                || ' check=' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')
+         FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+         WHERE {user} AND NOT (p.polname = 'tenant_isolation' AND p.polpermissive AND p.polroles = '{{0}}'
+           AND p.polcmd = '*' AND pg_get_expr(p.polqual, p.polrelid) = '(tenant_id = current_tenant())'
+           AND pg_get_expr(p.polwithcheck, p.polrelid) = '(tenant_id = current_tenant())')"
+    ))
+    .await;
+    // Exactly these table privileges (effective: direct, through PUBLIC or a role it belongs to): S/I/U/D on a
+    // tenant table, SELECT on tenants and kernel_migrations, SELECT/INSERT on accounts, nothing elsewhere (a
+    // partition is reached only through its parent, under the parent's policy). TRUNCATE
+    // ignores RLS; REFERENCES and TRIGGER are not the app's business.
+    out.extend(
+        q(format!(
+            "SELECT 'privileges of the app role on ' || n.nspname || '.' || c.relname || ': ' || x.have
+                    || ' (want: ' || x.want || ')'
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             CROSS JOIN LATERAL (SELECT
+               coalesce((SELECT string_agg(p, ',' ORDER BY p) FROM unnest(ARRAY['DELETE', 'INSERT', 'REFERENCES',
+                 'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE']) p
+                 WHERE has_table_privilege('kernel_app', c.oid, p)), '-') AS have,
+               CASE WHEN n.nspname = 'public' AND c.relname IN ('tenants', 'kernel_migrations') THEN 'SELECT'
+                    WHEN n.nspname = 'public' AND c.relname = 'accounts' THEN 'INSERT,SELECT'
+                    WHEN c.relkind IN ('r', 'p') AND NOT c.relispartition AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                      AND a.attname = 'tenant_id' AND NOT a.attisdropped) THEN 'DELETE,INSERT,SELECT,UPDATE'
+                    ELSE '-' END AS want) x
+             WHERE {user} AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND x.have <> x.want"
+        ))
+        .await,
+    );
+    out.extend(
+        q(format!(
+            "SELECT 'grant option for the app role on ' || n.nspname || '.' || c.relname || ': ' || x.privilege_type
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             CROSS JOIN LATERAL aclexplode(c.relacl) x
+             WHERE {user} AND x.is_grantable AND x.grantee IN (0, 'kernel_app'::regrole)"
+        ))
+        .await,
+    );
+    out.extend(
+        q(format!(
+            "SELECT 'column grant to the app role on ' || n.nspname || '.' || c.relname || '.' || a.attname || ': '
+                    || x.privilege_type
+             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+             CROSS JOIN LATERAL aclexplode(a.attacl) x
+             WHERE {user} AND a.attacl IS NOT NULL AND x.grantee IN (0, 'kernel_app'::regrole)"
+        ))
+        .await,
+    );
+    out.extend(
+        q(format!(
+            "SELECT 'view the app role reaches: ' || n.nspname || '.' || c.relname
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE {user} AND c.relkind IN ('v', 'm')
+               AND has_table_privilege('kernel_app', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')"
+        ))
+        .await,
+    );
+    out.extend(
+        q(format!(
+            "SELECT CASE WHEN p.prosecdef THEN 'SECURITY DEFINER function: ' ELSE 'unlisted function the app role executes: ' END
+                    || n.nspname || '.' || p.oid::regprocedure::text
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE {user} AND (p.prosecdef OR (has_function_privilege('kernel_app', p.oid, 'EXECUTE')
+               AND NOT (p.oid::regprocedure::text = ANY ($1))))"
+        ).replace("$1", &format!("ARRAY[{}]", APP_EXECUTE.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>().join(", "))))
+        .await,
+    );
+    out
+}
+
+/// The app role reaches tenant rows only through the exact tenant policy: no other policy, view, `SECURITY DEFINER`
+/// function or unlisted function, in public and in a placement (the schema-level twin of
+/// `tests::migration_schema`, on the database as migrated). Planted cases prove each query reports.
+#[tokio::test]
+async fn the_app_role_reaches_rows_only_through_the_exact_tenant_policy() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    admin
+        .batch_execute("SELECT kernel_create_tenant_schema('t_wall_probe')")
+        .await
+        .unwrap();
+    let clean = wall_problems(&admin).await;
+    admin
+        .batch_execute(
+            "CREATE POLICY open_rows ON t_wall_probe.jobs USING (true);
+             DROP POLICY tenant_isolation ON trail;
+             CREATE POLICY tenant_isolation ON trail USING (tenant_id = current_tenant()) WITH CHECK (true);
+             CREATE VIEW jobs_all AS SELECT * FROM jobs; GRANT SELECT ON jobs_all TO kernel_app;
+             CREATE FUNCTION peek() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS $$ SELECT count(*) FROM jobs $$;
+             REVOKE EXECUTE ON FUNCTION peek() FROM PUBLIC;
+             CREATE FUNCTION helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;
+             GRANT TRUNCATE ON jobs TO kernel_app;
+             GRANT UPDATE (name) ON tenants TO kernel_app;
+             GRANT SELECT ON t_wall_probe.trail TO kernel_app WITH GRANT OPTION;",
+        )
+        .await
+        .unwrap();
+    let planted = wall_problems(&admin).await;
+    db.drop_all(&[]).await;
+    assert!(
+        clean.is_empty(),
+        "the app role reaches rows around the tenant policy:\n  {}",
+        clean.join("\n  ")
+    );
+    for want in [
+        "policy t_wall_probe.jobs: open_rows",
+        "policy public.trail: tenant_isolation",
+        "view the app role reaches: public.jobs_all",
+        "SECURITY DEFINER function: public.peek()",
+        "unlisted function the app role executes: public.helper()",
+        "privileges of the app role on public.jobs: DELETE,INSERT,SELECT,TRUNCATE,UPDATE",
+        "column grant to the app role on public.tenants.name: UPDATE",
+        "grant option for the app role on t_wall_probe.trail: SELECT",
+    ] {
+        assert!(
+            planted.iter().any(|p| p.starts_with(want)),
+            "planted {want:?} not reported: {planted:?}"
+        );
+    }
+}

@@ -7,6 +7,12 @@
 //! database), stops the run (GO2: applied migrations are immutable). The placement upgrade, last in the list, is
 //! repeatable: it runs on every deploy and its record is refreshed.
 //!
+//! Every migration is frozen once it lands, 0002 included (it was generated from the blueprints before the first
+//! deployed database). The blueprints' tenant schema is generated into `generated/tenant_tables.sql`, which is not a
+//! migration: a schema change is a new migration numbered after the newest and below the placement upgrade
+//! (`tests::migration_schema` checks the migrations give that schema, `tests::migration_lock` that a landed
+//! migration's text never changes, before any deploy does).
+//!
 //! The app role only reads `kernel_migrations`: [`expected_version_in`] is ready when every migration of this build
 //! is recorded with its checksum. Newer records are fine (expand → migrate → contract: during a rolling deploy the
 //! old image runs on the new schema).
@@ -63,7 +69,7 @@ pub fn migration_sql() -> String {
 /// The record of what ran (`kernel_migrations`), created by the owner before the first migration, so it cannot
 /// live in one. Platform data (no tenant, `crates/fitness/allow.yaml` `platform_tables`); the app role reads it for
 /// readiness only. Its own file, so the GT1 migration scan reads it like a migration.
-const TRACKING: &str = include_str!("migrate_ledger.sql");
+pub(crate) const TRACKING: &str = include_str!("migrate_ledger.sql");
 
 /// One runner at a time per database (two pre-deploy jobs, a retried one): the second waits, then finds the work
 /// done. A fixed key of this runner's own.

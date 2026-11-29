@@ -140,7 +140,7 @@ fn i18n() -> Vec<String> {
 #[test]
 fn h7_database_api_type_and_ui_options_equal_the_blueprints() {
     let pack = root().join("packs/tutoring");
-    let sql = read(&root().join("crates/kernel/migrations/0002_tenant_tables.sql"));
+    let sql = read(&root().join("crates/kernel/generated/tenant_tables.sql"));
     let ts = read(&pack.join("generated/closed-values.ts"));
     let (lists, _) = declared(&pack);
     assert!(lists.len() >= 4, "closed lists were not read: {lists:?}");
@@ -155,7 +155,7 @@ fn h7_database_api_type_and_ui_options_equal_the_blueprints() {
 #[test]
 fn h7_drift_is_reported_on_broken_artefacts() {
     let pack = root().join("packs/tutoring");
-    let sql = read(&root().join("crates/kernel/migrations/0002_tenant_tables.sql"));
+    let sql = read(&root().join("crates/kernel/generated/tenant_tables.sql"));
     let ts = read(&pack.join("generated/closed-values.ts"));
     // The database constraint lost a value, the API type gained one, an option label points nowhere.
     let sql_bad = sql.replacen("'draft', 'signed'", "'draft'", 1);

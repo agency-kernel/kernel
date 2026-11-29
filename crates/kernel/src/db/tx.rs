@@ -16,8 +16,9 @@ use crate::{DbResult, KernelError};
 /// Tenant context, set by the database (migration 0001, `tenant_ctx`). `app.tenant_at` is this transaction's start
 /// time: `current_tenant()` only trusts `app.tenant_id` when the stamp matches, so a value surviving from an earlier
 /// transaction counts as NULL. The schema comes from the live placement read after the move lock, never from the
-/// application's cache.
-pub(crate) const SET_CONTEXT: &str = "SELECT tenant_ctx($1, $2)";
+/// application's cache. Schema-qualified: the app role's search_path (`"$user"` first) must never pick another
+/// schema's `tenant_ctx`.
+pub(crate) const SET_CONTEXT: &str = "SELECT public.tenant_ctx($1, $2)";
 const SAVEPOINT: &str = "SAVEPOINT kernel_shadow";
 const ROLLBACK_TO_SAVEPOINT: &str = "ROLLBACK TO SAVEPOINT kernel_shadow";
 

@@ -17,6 +17,8 @@ mod isolation;
 mod lint_kernel_sql;
 mod messaging;
 mod migrate;
+mod migration_lock;
+mod migration_schema;
 mod module_e2e;
 mod module_wall;
 mod org_scope;

@@ -1,0 +1,7 @@
+# <migration> <sha256>: written once when a migration is added, never edited (GO2). Appended by tools/regen.sh.
+0001_kernel.sql 70ae19806006dc664928ffa6fe7f57e39f572eb3b7e94eab7484a4b42f6cdc55
+0002_tenant_tables.sql 0be663a33bc3c602e47fe63026ab4c8ca448564e8ba5e489f04710df7c4a17a4
+0003_messaging.sql 22b973d386685086d2c3f79912e884f7e78b8cd9afcebce11efc3f1df3baf735
+0004_automations.sql 027d953d0beead477cb553a905217b8a47cdff6e92e93aea4f1eaf1b9f721054
+0005_jobs_follow_ups.sql 504acf315b64de6030bd5b9dce8aae7bf69b2e5693e451e8119166df80603c35
+0006_bulk_jobs.sql 3e9f2a79f96555f24d6760f45b581616916efe0f77a541e2b2c1ae92e36febde
