@@ -8,7 +8,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { WEB } from './util';
+import { DEV, WEB } from './util';
 
 const PACKS = new URL('../../../../packs/', import.meta.url).pathname;
 
@@ -46,11 +46,18 @@ const SECTION = { id: 's1', occurrence_id: 'o1', site_id: 'site-a', author_id: '
 const SECTION_2 = { ...SECTION, id: 's2', summary: 'Fractions review', homework: null, version: 7 };
 const SCORE = { id: 'sc1', section_id: 's1', score: null, attitude: null, comment: 'Reads well', version: 3, _can: { edit: true } };
 
-/** Mock the records API; returns the bodies of the real (non-dry-run) writes. */
-async function mockApi(page: Page) {
+/**
+ * Mock the records API; returns the bodies of the real (non-dry-run) writes. `holdWrites`: previews and saves wait
+ * until `releaseWrites()`, and `inflight` counts the ones waiting.
+ */
+async function mockApi(page: Page, opts: { holdWrites?: boolean } = {}) {
   const saved: Record<string, any>[] = [];
+  const previewed: Record<string, any>[] = [];
   let release!: () => void;
   const landed = new Promise<void>((ok) => (release = ok));
+  let releaseWrites!: () => void;
+  const writesGate = new Promise<void>((ok) => (releaseWrites = ok));
+  const inflight = { previews: 0, saves: 0 };
   let previews = 0;
   const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/v1/**', async (route) => {
@@ -60,8 +67,14 @@ async function mockApi(page: Page) {
     if (route.request().method() !== 'GET') {
       const body = JSON.parse(route.request().postData() || '{}');
       const rec = (rows[entity] ?? []).find((r) => r.id === id) ?? {};
-      if (u.searchParams.get('dry_run')) {
-        if (previews++ === 0) await new Promise((r) => setTimeout(r, 1500)); // the first preview answers late
+      const dry = !!u.searchParams.get('dry_run');
+      if (opts.holdWrites) {
+        inflight[dry ? 'previews' : 'saves']++;
+        await writesGate;
+      }
+      if (dry) {
+        previewed.push({ ...body, _id: id });
+        if (previews++ === 0 && !opts.holdWrites) await new Promise((r) => setTimeout(r, 1500)); // the first preview answers late
         return json(route, { record: { ...rec, ...body, version: 4 } });
       }
       saved.push({ ...body, _id: id });
@@ -79,7 +92,7 @@ async function mockApi(page: Page) {
     const items = (rows[entity] ?? []).filter((r) => [...u.searchParams].every(([k, v]) => !k.startsWith('f.') || String(r[k.slice(2)]) === v));
     return json(route, { items, total: items.length, can: { create: false } });
   });
-  return { saved, release };
+  return { saved, previewed, release, releaseWrites, inflight };
 }
 
 /**
@@ -105,8 +118,8 @@ async function throttle(page: Page) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
 }
 
-const open = (page: Page, args: string) =>
-  page.goto(`${WEB}/?tenant=oakridge-tutoring&roles=tutor&client=web-1&locale=en&token=t#/page.report?id=s1${args}`);
+const open = (page: Page, args: string, base = WEB) =>
+  page.goto(`${base}/?tenant=oakridge-tutoring&roles=tutor&client=web-1&locale=en&token=t#/page.report?id=s1${args}`);
 
 test.describe('a form keeps every edit when the first preview answers late', () => {
   test.describe.configure({ retries: 0 });
@@ -158,4 +171,65 @@ test('a form switched to another record without closing starts from that record'
   await form.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => saved.length, { timeout: 30_000 }).toBe(1);
   expect(saved[0]).toEqual({ _id: 's2', summary: 'Fractions review', progress: null, homework: null, next_steps: 'Word problems', version: 7 });
+});
+
+test('a save and a preview of one record still on their way when the drawer moves to another', async ({ page }) => {
+  const { saved, release, releaseWrites, inflight } = await mockApi(page, { holdWrites: true });
+  release();
+  await open(page, '&write=s1');
+  const form = page.getByRole('dialog', { name: 'Write the report' });
+  await expect(form.getByLabel('Homework')).toHaveValue('Page 12');
+  await form.getByLabel('Summary').fill('Reading aloud');
+  await expect.poll(() => inflight.previews).toBe(1);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => inflight.saves).toBe(1);
+  await page.evaluate(() => (location.hash = '#/page.report?id=s1&write=s2'));
+  await expect(form.getByLabel('Summary')).toHaveValue('Fractions review');
+  await form.getByLabel('Next steps').fill('Word problems');
+  // the first record's preview and save answer now, after the move
+  releaseWrites();
+  await expect.poll(() => saved.length).toBe(1);
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).hash).toContain('write=s2'); // the old save does not take the user elsewhere
+  await expect(form.getByLabel('Next steps')).toHaveValue('Word problems');
+  await expect(form.getByLabel('Summary')).toHaveValue('Fractions review');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved.length).toBe(2);
+  expect(saved[1]).toEqual({ _id: 's2', summary: 'Fractions review', progress: null, homework: null, next_steps: 'Word problems', version: 7 });
+});
+
+test('an edit made while the save is on its way stays, and the next save carries the new version', async ({ page }) => {
+  const { saved, previewed, release, releaseWrites, inflight } = await mockApi(page, { holdWrites: true });
+  release();
+  await open(page, '&write=s1');
+  const form = page.getByRole('dialog', { name: 'Write the report' });
+  await expect(form.getByLabel('Homework')).toHaveValue('Page 12');
+  await form.getByLabel('Summary').fill('Reading aloud');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => inflight.saves).toBe(1);
+  await form.getByLabel('Next steps').fill('Word problems');
+  releaseWrites();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({ _id: 's1', summary: 'Reading aloud', version: 3 });
+  await page.waitForTimeout(500);
+  // the save answered, but not about what the form now holds: it stays open with the later edit, previewed again
+  // with the new version (an answer about the old version, a conflict, would otherwise stay shown)
+  await expect(form.getByLabel('Next steps')).toHaveValue('Word problems');
+  await expect.poll(() => previewed.some((b) => b.version === 4 && b.next_steps === 'Word problems')).toBe(true);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved.length).toBe(2);
+  expect(saved[1]).toMatchObject({ _id: 's1', summary: 'Reading aloud', next_steps: 'Word problems', version: 4 });
+});
+
+test('under StrictMode (development React) the form previews and saves', async ({ page }) => {
+  const { saved, release } = await mockApi(page);
+  release();
+  await open(page, '&write=s1', DEV);
+  const form = page.getByRole('dialog', { name: 'Write the report' });
+  await expect(form.getByLabel('Homework')).toHaveValue('Page 12', { timeout: 30_000 });
+  await form.getByLabel('Summary').fill('Reading aloud');
+  await expect(page.locator('form[data-node=write_form]')).toHaveAttribute('data-preview', 'ok', { timeout: 10_000 });
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  await expect(page).toHaveURL(/#\/page\.report\?id=s1$/); // the save answered and the drawer closed
 });

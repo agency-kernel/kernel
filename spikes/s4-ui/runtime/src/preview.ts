@@ -4,6 +4,7 @@
 // come from the server, so the screen can never disagree with the write. Generic for every records form.
 import type { ReasonCode } from '@s4/schema';
 import type { EntityMeta, FieldMeta } from './records.ts';
+import { evalArgs } from './core.ts';
 
 /** Wait after the last change before previewing (a UI timing, not a rule: the server decides validity). */
 export const PREVIEW_DEBOUNCE_MS = 350;
@@ -90,7 +91,8 @@ export type PreviewState = 'idle' | 'pending' | 'ok' | 'refused';
 
 /** Debounced, latest-wins previews: `schedule` restarts the wait; only the answer about the latest edit is
  *  reported, so a slow early answer never overwrites a later one, nor stands for an edit still waiting to be sent.
- *  `supersede` drops whatever is in flight (a submit is about to answer instead). */
+ *  `supersede` drops whatever is in flight (a submit is about to answer instead). `dispose` stops it on unmount and
+ *  `resume` re-arms it on mount. */
 export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>; onState: (s: PreviewState, out: WriteOutcome | null) => void; delay?: number }) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
@@ -121,5 +123,15 @@ export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>
       disposed = true;
       clearTimeout(timer);
     },
+    /** Mounted again (React's StrictMode unmounts and remounts every component once in development). */
+    resume() {
+      disposed = false;
+    },
   };
+}
+
+/** What one form state belongs to: the record it edits, the target its command writes to (a create form has no
+ *  record, only args), the command, entity and mode. A form rendered for anything else starts afresh. */
+export function formKey(p: Record<string, any>, scope: Record<string, unknown>): string {
+  return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
 }
