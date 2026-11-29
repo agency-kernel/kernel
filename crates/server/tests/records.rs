@@ -22,8 +22,8 @@ struct W {
     site_b: Uuid,
     manager: String,
     coord_a: String,
-    /// The coordinator acting as themself (the pack's settings admin role).
-    coord_ctx: RequestCtx,
+    /// A coordinator of the whole network: tenant values are set by tenant-wide admins only.
+    admin_ctx: RequestCtx,
     /// A manager of another tenant, and a site of that tenant.
     other_manager: String,
     other_site: Uuid,
@@ -55,6 +55,9 @@ async fn world_with(overlay: &[(&str, J)]) -> Option<W> {
     db.bootstrap_member(tenant, ActorId(m), net, "manager", &[])
         .await;
     db.bootstrap_member(tenant, ActorId(c), site_a, "coordinator", &[site_a])
+        .await;
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
         .await;
     let other = TenantId(Uuid::new_v4());
     db.add_tenant(other, true).await;
@@ -92,7 +95,7 @@ async fn world_with(overlay: &[(&str, J)]) -> Option<W> {
         site_b,
         manager,
         coord_a,
-        coord_ctx: RequestCtx::user(tenant, ActorId(c)),
+        admin_ctx: RequestCtx::user(tenant, ActorId(admin)),
         other_manager,
         other_site,
     })
@@ -795,7 +798,7 @@ async fn list_and_export_limits_are_config() {
         .await;
     assert_eq!(r["items"].as_array().unwrap().len(), 3);
     w.s.kernel
-        .set_tenant_setting(&w.coord_ctx, "api.page_size_max", json!(1))
+        .set_tenant_setting(&w.admin_ctx, "api.page_size_max", json!(1))
         .await
         .unwrap();
     let (_, r, _) = w
@@ -1744,7 +1747,7 @@ async fn relative_dates_follow_the_tenant_zone_across_dst() {
     let Some(w) = world().await else { return };
     let m = w.manager.clone();
     w.s.kernel
-        .set_tenant_setting(&w.coord_ctx, "tenant.time_zone", json!("Europe/Paris"))
+        .set_tenant_setting(&w.admin_ctx, "tenant.time_zone", json!("Europe/Paris"))
         .await
         .unwrap();
     let at = |s: &str| {
@@ -1802,7 +1805,7 @@ async fn relative_dates_follow_the_tenant_zone_across_dst() {
     );
     // The same instants in UTC would be another week: the zone is what decides.
     w.s.kernel
-        .set_tenant_setting(&w.coord_ctx, "tenant.time_zone", json!("UTC"))
+        .set_tenant_setting(&w.admin_ctx, "tenant.time_zone", json!("UTC"))
         .await
         .unwrap();
     assert_eq!(names(week).await, ["After", "Last"]);

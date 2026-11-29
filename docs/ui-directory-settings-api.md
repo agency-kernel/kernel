@@ -73,8 +73,11 @@ As built (`crates/kernel/src/settings.rs`, `crates/server/src/settings.rs`):
   key's `max` is its most dates. A `secret` key answers `null` for both values.
 - Access: the Cedar entity `Settings` (id: the tenant) has `tenant` and `editors` (the roles `admin.roles` lists,
   filled by the kernel). The tutoring pack's policies `<role>-sees-settings` (coordinator, manager, remote
-  coordinator, tutor) and `admins-edit-settings` (`principal in resource.editors`). `can_edit` is that one decision,
-  the same on every item. Routes are in the `kernel` section of `routes.yaml`.
+  coordinator; tutors get no settings view, since tenant keys can hold addresses or party ids) and
+  `admins-edit-settings` (`principal in resource.editors`). `can_edit` is what a change would be allowed, the same on every item: that decision and a tenant-wide
+  admin (so a site's coordinator, who holds the admin role, reads the settings with `can_edit: false`).
+  A change (and `Kernel::set_tenant_setting`) also needs a tenant-wide admin: one admin-role membership managing
+  every org unit, not while acting for someone else (`access.not_admin` otherwise). Routes are in the `kernel` section of `routes.yaml`.
 - Labels resolve from the pack's label catalogue; only English exists today, so every caller gets English.
 
 Planned UI shape: a `settings@1` block that renders the items with the existing form widgets, chosen by `type`

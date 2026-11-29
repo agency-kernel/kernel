@@ -89,7 +89,7 @@ const PATH: &str = "/v1/settings";
 #[tokio::test]
 async fn the_document_has_the_documented_shape_and_changes_answer_typed_refusals() {
     let Some(w) = world().await else { return };
-    let (_, admin, tutor, _) = w.tenant().await;
+    let (_, admin, tutor, parent) = w.tenant().await;
     let (st, d) = w.call("GET", PATH, &admin, None).await;
     assert_eq!(st, 200, "{d}");
     assert_eq!(d["version"], json!(0));
@@ -106,14 +106,30 @@ async fn the_document_has_the_documented_shape_and_changes_answer_typed_refusals
                 "value": "UTC", "source": "platform", "default": "UTC", "min": null, "max": null,
                 "options": [], "can_edit": true })
     );
-    let (st, d) = w.call("GET", PATH, &tutor, None).await;
-    assert_eq!(st, 200, "{d}");
-    assert!(
-        d["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|i| i["can_edit"] == false)
+    // Tutors get no settings view: the same answer, status and body, as a family's GET and as a tutor's change of
+    // a key that does not exist (nothing tells them settings exist).
+    let tutor_get = w.call("GET", PATH, &tutor, None).await;
+    assert_eq!(
+        tutor_get.0, 403,
+        "a tutor sees no settings: {}",
+        tutor_get.1
+    );
+    assert_eq!(
+        tutor_get,
+        w.call("GET", PATH, &parent, None).await,
+        "a tutor's GET answers like a family's"
+    );
+    let unknown = w
+        .call(
+            "PATCH",
+            PATH,
+            &tutor,
+            Some(json!({ "version": 0, "values": { "no.such_key": 1 } })),
+        )
+        .await;
+    assert_eq!(
+        tutor_get, unknown,
+        "a tutor's GET answers like an unknown key"
     );
 
     // Dry run: the would-be document, marked, nothing written.

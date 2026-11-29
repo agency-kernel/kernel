@@ -14,8 +14,73 @@ mutations:
   - id: publish-no-person-literal
     rule: wall-1
     file: crates/kernel/src/policies.rs
-    search: "            if names_a_person(source)? {"
+    search: "            if names_a_person(&refs) {"
     replace: "            if false {"
     run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
     fails_with: "a policy naming a person by id refused"
     needs: [db]
+
+  # Settings and nits (lesson wall-2): namespaced person types, tenant values by tenant-wide admins only.
+  - id: publish-person-namespaced
+    rule: wall-2
+    file: crates/kernel/src/policies.rs
+    search: "    t == name || t.strip_suffix(name).is_some_and(|ns| ns.ends_with(\"::\"))"
+    replace: "    t == name"
+    run: cargo test -p kernel --all-features --lib policies::tests::a_person_is_found_bare_or_namespaced_and_nothing_else_counts
+    fails_with: "a namespaced person type is a person"
+
+  - id: settings-tenant-wide-only
+    rule: wall-2
+    file: crates/kernel/src/config.rs
+    search: "            self.require_tenant_wide(&s, ctx).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_sets_a_tenant_value
+    fails_with: "a site coordinator setting a tenant value refused"
+    needs: [db]
+
+  - id: reach-tenant-wide-empty-scope
+    rule: wall-2
+    file: crates/kernel/src/reach.rs
+    search: "            if scope.is_empty() {\n                continue;"
+    replace: "            if false {\n                continue;"
+    run: cargo test -p kernel --all-features --lib tests::reach::tenant_wide_needs_one_membership_over_every_root
+    fails_with: "an admin membership with an empty scope refused"
+    needs: [db]
+
+  # Settings follow-ups (lesson wall-3): the document's change, the setter's lock order, tutors' view.
+  - id: settings-patch-tenant-wide
+    rule: wall-3
+    file: crates/kernel/src/settings.rs
+    search: "        self.require_tenant_wide(s, ctx).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::settings::only_a_tenant_wide_admin_changes_the_settings_document
+    fails_with: "a site coordinator changing a tenant key refused"
+    needs: [db]
+
+  - id: settings-set-version-first
+    rule: wall-3
+    file: crates/kernel/src/config.rs
+    search: "            self.settings_version(&s.tx, ctx.tenant, true).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::settings::setting_a_tenant_value_locks_the_version_row_first
+    fails_with: "the value row is free while the setter waits for the version row|the setter lands once the version row is free"
+    needs: [db]
+
+  - id: settings-tutor-no-view
+    rule: wall-3
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-sees-settings\")"
+    replace: "@id(\"tutor-sees-settings\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is Settings)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-sees-settings\")"
+    run: cargo test -p kernel --all-features --lib tests::settings::staff_view_admin_roles_edit_and_everyone_else_gets_nothing
+    fails_with: "a tutor sees no settings"
+    needs: [db]
+
+  - id: settings-can-edit-tenant-wide
+    rule: wall-3
+    file: crates/kernel/src/settings.rs
+    search: "            && match self.require_tenant_wide(s, ctx).await {"
+    replace: "            && match Ok::<(), KernelError>(()) {"
+    run: cargo test -p kernel --all-features --lib tests::settings::only_a_tenant_wide_admin_changes_the_settings_document
+    fails_with: "a site coordinator is not offered an edit"
+    needs: [db]
+

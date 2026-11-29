@@ -141,5 +141,5 @@ mutations:
     search: "when { resource.tenant == principal.tenant && principal in resource.editors };"
     replace: "when { resource.tenant == principal.tenant };"
     run: cargo test -p kernel --all-features --lib tests::settings::staff_view_admin_roles_edit_and_everyone_else_gets_nothing
-    fails_with: "a tutor edits nothing"
+    fails_with: "a family sees nothing|a tutor edits nothing"
     needs: [db]

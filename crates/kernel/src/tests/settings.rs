@@ -101,6 +101,35 @@ impl World {
     }
 }
 
+/// Waits until `n` backends of this test's database wait on a lock (polled from `pg_stat_activity`, at most 10 s),
+/// so a concurrency test acts once its writers are really held, not after a guessed sleep. Polled on a connection of
+/// its own outside any transaction: inside one, `pg_stat_activity` is a snapshot taken at its first read.
+async fn waiting_on_locks(db: &TestDb, n: i64) {
+    let (c, conn) = tokio_postgres::connect(&db.owner_url(), tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(conn);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let waiting: i64 = c
+            .query_one(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        if waiting >= n {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{n} writer(s) waiting on a lock within 10 s (saw {waiting})"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 /// The refusal of `r`; a change or read that went through fails with `why` (the assertion a mutation looks for).
 fn refused(r: kernel_api::PortResult<SettingsDoc>, why: &str) -> PortError {
     match r {
@@ -175,15 +204,16 @@ async fn the_document_lists_every_tenant_key_in_registry_order_with_its_source_a
 #[tokio::test]
 async fn staff_view_admin_roles_edit_and_everyone_else_gets_nothing() {
     let Some(w) = world().await else { return };
-    let d =
-        w.k.settings(&w.tutor)
-            .await
-            .expect("staff see the settings");
-    assert!(d.items.iter().all(|i| !i.can_edit), "a tutor edits nothing");
     assert_eq!(
         refused(w.k.settings(&w.parent).await, "a family sees nothing"),
         PortError::Forbidden,
         "a family sees nothing"
+    );
+    // Tutors get no settings view (tenant keys can hold addresses or party ids): the same answer as a family's.
+    assert_eq!(
+        refused(w.k.settings(&w.tutor).await, "a tutor sees no settings"),
+        PortError::Forbidden,
+        "a tutor sees no settings"
     );
     for who in [&w.tutor, &w.parent] {
         for dry in [false, true] {
@@ -191,7 +221,8 @@ async fn staff_view_admin_roles_edit_and_everyone_else_gets_nothing() {
                 w.k.change_settings(who, change(0, &[(PACKED, Some(json!(50)))]), dry)
                     .await
                     .unwrap_err(),
-                PortError::Forbidden
+                PortError::Forbidden,
+                "a tutor edits nothing, nor a family"
             );
         }
     }
@@ -539,4 +570,161 @@ async fn a_change_waits_for_a_concurrent_one_on_the_version_row_and_is_then_stal
     );
     let d = w.k.settings(&w.admin).await.unwrap();
     assert_eq!(&item(&d, PACKED).value, &json!(50));
+}
+
+/// The settings document's change holds for every org unit: only a tenant-wide admin makes it. A site's
+/// coordinator holds the admin role (Cedar `edit`) but manages one site: refused, nothing written.
+#[tokio::test]
+async fn only_a_tenant_wide_admin_changes_the_settings_document() {
+    let Some(w) = world().await else { return };
+    let tenant = TenantId(Uuid::new_v4());
+    w.db.add_tenant(tenant, true).await;
+    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(tenant, &[(net, None), (site, Some(net))])
+        .await;
+    let (n, c) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
+    w.db.bootstrap_member(tenant, n, net, "coordinator", &[net])
+        .await;
+    w.db.bootstrap_member(tenant, c, site, "coordinator", &[site])
+        .await;
+    let (net_coord, site_coord) = (RequestCtx::user(tenant, n), RequestCtx::user(tenant, c));
+    // The document tells each what they may do: the site coordinator edits nothing, the network coordinator all.
+    let site_view =
+        w.k.settings(&site_coord)
+            .await
+            .expect("a site coordinator sees the settings");
+    assert!(
+        site_view.items.iter().all(|i| !i.can_edit),
+        "a site coordinator is not offered an edit"
+    );
+    let net_view = w.k.settings(&net_coord).await.unwrap();
+    assert!(
+        net_view.items.iter().all(|i| i.can_edit),
+        "the network coordinator is offered every edit"
+    );
+    for dry in [true, false] {
+        let e = refused(
+            w.k.change_settings(&site_coord, change(0, &[(PACKED, Some(json!(50)))]), dry)
+                .await,
+            "a site coordinator changing a tenant key refused",
+        );
+        assert_eq!(
+            refusals(e),
+            vec![Reason::new("access.not_admin")],
+            "a site coordinator changing a tenant key refused"
+        );
+    }
+    assert_eq!(w.stored(tenant).await, 0);
+    let d =
+        w.k.change_settings(&net_coord, change(0, &[(PACKED, Some(json!(50)))]), false)
+            .await
+            .expect("the network coordinator changes it");
+    assert_eq!((d.version, &item(&d, PACKED).value), (1, &json!(50)));
+}
+
+/// Two first writes of a tenant with no version row yet both take the insert-ignore path (held at the insert by
+/// an uncommitted row until both wait there): exactly one lands, the other is stale or contended, never a 500 or
+/// a lost update; the version ends at 1 with the winner's value.
+#[tokio::test]
+async fn two_first_writes_without_a_version_row_land_once() {
+    let Some(w) = world().await else { return };
+    assert_eq!(
+        w.db.count(w.tenant, "config_versions").await,
+        0,
+        "no version row yet"
+    );
+    // An uncommitted version row holds both writers at their insert (the unique key waits for this transaction).
+    let (owner, conn) = tokio_postgres::connect(&w.db.owner_url(), tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(conn);
+    owner.batch_execute("BEGIN").await.unwrap();
+    owner
+        .execute(
+            "INSERT INTO config_versions (tenant_id, id, version) VALUES ($1, $2, 0)",
+            &[&w.tenant.0, &Uuid::new_v4()],
+        )
+        .await
+        .unwrap();
+    let write = |v: i64| {
+        let (k, ctx) = (w.k.clone(), w.admin);
+        tokio::spawn(async move {
+            k.change_settings(&ctx, change(0, &[(PACKED, Some(json!(v)))]), false)
+                .await
+        })
+    };
+    let (a, b) = (write(40), write(60));
+    waiting_on_locks(&w.db, 2).await;
+    assert!(
+        !a.is_finished() && !b.is_finished(),
+        "both writers wait at the version row's insert"
+    );
+    owner.batch_execute("ROLLBACK").await.unwrap();
+    let results = [(40, a.await.unwrap()), (60, b.await.unwrap())];
+    let won: Vec<i64> = results
+        .iter()
+        .filter(|(_, r)| r.is_ok())
+        .map(|(v, _)| *v)
+        .collect();
+    assert_eq!(won.len(), 1, "exactly one first write lands: {results:?}");
+    for (_, r) in &results {
+        if let Err(e) = r {
+            let codes: Vec<String> = refusals(e.clone()).into_iter().map(|r| r.code).collect();
+            assert!(
+                codes == ["record.stale"] || codes == ["write.contended"],
+                "the other is stale or contended, never another answer: {codes:?}"
+            );
+        }
+    }
+    let d = w.k.settings(&w.admin).await.unwrap();
+    assert_eq!(
+        (d.version, &item(&d, PACKED).value),
+        (1, &json!(won[0])),
+        "version 1 with the winner's value"
+    );
+}
+
+/// `set_tenant_setting` locks the version row before the value row, the settings document's order: a writer
+/// holding the version row and then taking the value row (what a document change does) never deadlocks with it.
+#[tokio::test]
+async fn setting_a_tenant_value_locks_the_version_row_first() {
+    let Some(w) = world().await else { return };
+    w.k.set_tenant_setting(&w.admin, PACKED, json!(50))
+        .await
+        .unwrap();
+    let (owner, conn) = tokio_postgres::connect(&w.db.owner_url(), tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(conn);
+    owner
+        .batch_execute("BEGIN; SET LOCAL lock_timeout = '5s'")
+        .await
+        .unwrap();
+    owner
+        .query(
+            "SELECT version FROM config_versions WHERE tenant_id = $1 FOR UPDATE",
+            &[&w.tenant.0],
+        )
+        .await
+        .unwrap();
+    let (k, ctx) = (w.k.clone(), w.admin);
+    let pending = tokio::spawn(async move { k.set_tenant_setting(&ctx, PACKED, json!(60)).await });
+    waiting_on_locks(&w.db, 1).await;
+    // The document change's second lock: the value row. Free, since the setter waits at the version row.
+    let value_lock = owner
+        .query(
+            "SELECT value FROM config_values WHERE tenant_id = $1 AND key = $2 FOR UPDATE",
+            &[&w.tenant.0, &PACKED],
+        )
+        .await;
+    assert!(
+        value_lock.is_ok(),
+        "the value row is free while the setter waits for the version row: {value_lock:?}"
+    );
+    owner.batch_execute("COMMIT").await.unwrap();
+    assert_eq!(
+        pending.await.unwrap(),
+        Ok(()),
+        "the setter lands once the version row is free"
+    );
 }

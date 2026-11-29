@@ -25,8 +25,8 @@ struct W {
     manager2: String,
     coord_a: String,
     manager2_id: Uuid,
-    /// The coordinator acting as themself (the pack's settings admin role).
-    coord_ctx: RequestCtx,
+    /// A coordinator of the whole network: tenant values are set by tenant-wide admins only.
+    admin_ctx: RequestCtx,
     other_manager: String,
     other_site: Uuid,
     _db: TestDb,
@@ -49,6 +49,9 @@ async fn world(platform: &[(&str, J)]) -> Option<W> {
     db.bootstrap_member(tenant, ActorId(m2), net, "manager", &[])
         .await;
     db.bootstrap_member(tenant, ActorId(c), site_a, "coordinator", &[site_a])
+        .await;
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
         .await;
     let other = TenantId(Uuid::new_v4());
     db.add_tenant(other, true).await;
@@ -88,7 +91,7 @@ async fn world(platform: &[(&str, J)]) -> Option<W> {
         manager2,
         coord_a,
         manager2_id: m2,
-        coord_ctx: RequestCtx::user(tenant, ActorId(c)),
+        admin_ctx: RequestCtx::user(tenant, ActorId(admin)),
         other_manager,
         other_site,
         _db: db,
@@ -325,7 +328,7 @@ async fn a_tenant_lowers_its_limits_and_cannot_raise_them() {
         return;
     };
     let k = &w.s.kernel;
-    k.set_tenant_setting(&w.coord_ctx, "edge.write_burst", json!(1))
+    k.set_tenant_setting(&w.admin_ctx, "edge.write_burst", json!(1))
         .await
         .unwrap();
     let a = w.create(&w.manager, w.site_a, "Abel").await;
@@ -336,7 +339,7 @@ async fn a_tenant_lowers_its_limits_and_cannot_raise_them() {
         "actor",
     );
     // Within the declared max but above the platform value: held to the platform value.
-    k.set_tenant_setting(&w.coord_ctx, "edge.write_burst", json!(50))
+    k.set_tenant_setting(&w.admin_ctx, "edge.write_burst", json!(50))
         .await
         .unwrap();
     for last in ["Cole", "Dunn"] {
@@ -402,7 +405,7 @@ async fn bodies_over_the_limit_are_refused_before_the_handler() {
     );
     // A tenant lowers it.
     w.s.kernel
-        .set_tenant_setting(&w.coord_ctx, "edge.body_max_bytes", json!(1024))
+        .set_tenant_setting(&w.admin_ctx, "edge.body_max_bytes", json!(1024))
         .await
         .unwrap();
     too_large(
