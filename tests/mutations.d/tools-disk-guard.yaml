@@ -1,0 +1,36 @@
+# Mutation checks of area `tools-disk-guard` (format and rules: tests/mutations.d/README.md): the lane disk guard
+# (tools/lanes/disk.sh, run by tools/lanes/check.sh) and scripts/mutate.sh removing its scratch builds. Each is
+# guarded by a case of tools/lanes/selftest.sh (fake df and docker, a fixture mutation registry; seconds, no cargo).
+format: mutations/1
+mutations:
+  - id: disk-guard-threshold
+    rule: tools-disk-guard-1
+    file: tools/lanes/disk.sh
+    search: "  if [ \"$avail\" -lt $((MIN_GB * 1048576)) ]; then"
+    replace: "  if false; then"
+    run: tools/lanes/selftest.sh
+    fails_with: "FAIL  low disk: exit 3"
+
+  - id: disk-guard-stops-early
+    rule: tools-disk-guard-1
+    file: tools/lanes/check.sh
+    search: "      exit 3\n"
+    replace: "      :\n"
+    run: tools/lanes/selftest.sh
+    fails_with: "FAIL  low disk: nothing built"
+
+  - id: disk-guard-postgres-tmpfs
+    rule: tools-disk-guard-1
+    file: tools/lanes/disk.sh
+    search: "        if [ \"$avail\" -lt $((MIN_PG_GB * 1048576)) ]; then"
+    replace: "        if false; then"
+    run: tools/lanes/selftest.sh
+    fails_with: "FAIL  a full Postgres tmpfs: exit 3"
+
+  - id: mutate-scratch-builds-removed
+    rule: tools-disk-guard-2
+    file: scripts/mutate.sh
+    search: "    trap 'rm -rf \"$SCRATCH/repo\" \"$SCRATCH/target\" \"$SCRATCH\"/j*/repo \"$SCRATCH\"/j*/target' EXIT\n"
+    replace: "    :\n"
+    run: tools/lanes/selftest.sh
+    fails_with: "FAIL  mutate --jobs 1: a given MUTATE_SCRATCH loses its builds"

@@ -14,7 +14,8 @@
 #   --check  only check that every selected entry's file exists and its search text occurs exactly once there
 #            (seconds, no build): run it after moving code.
 # Env: MUTATE_LIST (a registry directory or one file; default tests/mutations.d); KERNEL_TEST_DB for `needs: [db]` entries (an admin URL to a throwaway Postgres 17);
-#      MUTATE_SCRATCH (scratch dir, default a temp dir), MUTATE_TARGET_DIR (cargo target, default in the scratch;
+#      MUTATE_SCRATCH (scratch dir, default a temp dir removed at the end; a given one keeps its logs, and its builds
+#      too only with MUTATE_TARGET_DIR), MUTATE_TARGET_DIR (cargo target, default in the scratch;
 #      with --jobs N > 1 each job uses <dir>/jN).
 # Exit 0 only if every selected mutation was caught.
 set -euo pipefail
@@ -116,12 +117,22 @@ for m in "${ENTRIES[@]}"; do
   fi
 done
 
+# Scratch builds are removed when the run ends, however it ends (a full disk once killed a lane's linker): a temporary
+# scratch goes whole; a caller's MUTATE_SCRATCH keeps its logs and loses its repo copies and target dirs, unless
+# MUTATE_TARGET_DIR is set too (warm builds on purpose: the caller owns both and keeps them). A temporary scratch is
+# named mutate-scratch.* so tools/lanes/disk.sh can name one a killed run (SIGKILL) left behind.
 if [[ -n "${MUTATE_SCRATCH:-}" ]]; then
   SCRATCH="$MUTATE_SCRATCH"  # kept: the caller owns it (logs stay for reading)
+  if [[ -z "${MUTATE_TARGET_DIR:-}" ]]; then
+    trap 'rm -rf "$SCRATCH/repo" "$SCRATCH/target" "$SCRATCH"/j*/repo "$SCRATCH"/j*/target' EXIT
+  fi
 else
-  SCRATCH="$(mktemp -d)"
+  SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/mutate-scratch.XXXXXX")"
   trap 'rm -rf "$SCRATCH"' EXIT
 fi
+# Interrupted or terminated: exit, so the EXIT trap above still cleans up.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$SCRATCH"
 echo "[mutate] scratch copy: $SCRATCH"
 rm -rf "$SCRATCH/res" "$SCRATCH/out"; mkdir -p "$SCRATCH/res" "$SCRATCH/out"

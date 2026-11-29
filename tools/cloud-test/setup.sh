@@ -6,6 +6,8 @@
 #   eval "$(tools/cloud-test/setup.sh pg ui)"    # also `npm ci` in spikes/s4-ui
 #   tools/cloud-test/setup.sh compose=spikes/s3-offline   # pre-pull a compose project's registry images
 #   tools/cloud-test/setup.sh down               # remove the container
+#   eval "$(tools/cloud-test/setup.sh reset)"    # recreate Postgres empty (and PgBouncer if it ran): frees its tmpfs
+#                                                # when test databases filled it (tools/lanes/disk.sh says so)
 #
 # Logs go to stderr, so stdout is only the export lines.
 # Overrides: CLOUD_PG_PORT (55433), CLOUD_PG_NAME (ap-cloud-pg), CLOUD_PG_DURABLE=1 (keep fsync and a disk data dir).
@@ -151,6 +153,15 @@ ensure_ui() {
 
 [ $# -gt 0 ] || set -- pg
 if [ "$1" = down ]; then docker rm -f "$NAME" "$PGB_NAME" >/dev/null 2>&1 || true; log "removed $NAME $PGB_NAME"; exit 0; fi
+if [ "$1" = reset ]; then
+  # Every test database goes with the container; a full tmpfs cannot even answer DROP DATABASE, so recreate it.
+  shift
+  ensure_docker
+  had_pgb=$(docker container inspect -f '{{.State.Status}}' "$PGB_NAME" 2>/dev/null || true)
+  docker rm -f "$NAME" "$PGB_NAME" >/dev/null 2>&1 || true
+  log "reset: removed $NAME $PGB_NAME"
+  if [ "$had_pgb" = running ]; then set -- pg pgbouncer "$@"; else set -- pg "$@"; fi
+fi
 
 UI_ENV=""
 t=$(now)
@@ -160,7 +171,7 @@ for part in "$@"; do
     compose=*) ensure_docker; ensure_compose_images "${part#compose=}" ;;
     pgbouncer) ensure_docker; ensure_pgbouncer ;;
     ui) ensure_ui ;;
-    *) log "unknown part: $part (pg, pgbouncer, ui, compose=<dir>, down)"; exit 2 ;;
+    *) log "unknown part: $part (pg, pgbouncer, ui, compose=<dir>, down, reset)"; exit 2 ;;
   esac
 done
 log "ready in $(since "$t") s"

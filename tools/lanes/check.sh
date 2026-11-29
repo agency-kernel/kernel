@@ -16,15 +16,20 @@
 # A step that cannot run (no database, no main ref) is a FAIL, never a skip. Tests run --no-fail-fast: every failing
 # binary is in the log, not only the first. Runs on bash 3.2 (macOS): no associative arrays, no empty-array expansion.
 # A run that stops before its verdict (a bug in this script) exits 70, never 0. Self-test: tools/lanes/selftest.sh.
+# disk (tools/lanes/disk.sh) runs before the first step that builds or tests: below its thresholds the run stops
+# there with exit 3, printing what to delete and what each frees, and builds nothing.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-D warnings" # ci.yml's env: a warning fails the build here as there
 
-ORDER="fmt clippy-default clippy selftests regen contract test-default test mutate leak"
+ORDER="disk fmt clippy-default clippy selftests regen contract test-default test mutate leak"
+# Steps that build or test: before the first of them, the disk step runs (also when steps are named).
+HEAVY="clippy-default clippy selftests regen test-default test"
 
 # The command of step $1; exit status 1 for an unknown step.
 cmd_for() {
   case "$1" in
+    disk) echo 'tools/lanes/disk.sh' ;;
     fmt) echo 'cargo fmt --all --check' ;;
     clippy-default) echo 'cargo clippy --workspace --all-targets -- -D warnings' ;;
     clippy) echo 'cargo clippy --workspace --all-targets --all-features -- -D warnings' ;;
@@ -49,13 +54,18 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --logs) LOGS="${2:?--logs needs a directory}"; shift ;;
     --list) for s in $ORDER; do printf '%-15s %s\n' "$s" "$(cmd_for "$s")"; done; VERDICT=list; exit 0 ;;
-    -h|--help) sed -n '2,18p' "$0"; VERDICT=help; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; VERDICT=help; exit 0 ;;
     *) cmd_for "$1" > /dev/null || { echo "check.sh: unknown step '$1' (steps: $ORDER)" >&2; VERDICT=usage; exit 64; }
        STEPS="$STEPS $1" ;;
   esac
   shift
 done
 [ -n "$STEPS" ] || STEPS="$ORDER"
+# Named steps that build or test get the disk step first, once.
+case " $STEPS " in
+  *" disk "*) ;;
+  *) for s in $STEPS; do case " $HEAVY " in *" $s "*) STEPS="disk $STEPS"; break ;; esac; done ;;
+esac
 LOGS="${LOGS:-$(git rev-parse --git-dir)/check-logs/$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$LOGS" || exit 1
 
@@ -78,6 +88,13 @@ for s in $STEPS; do
     printf 'FAIL  %-15s %5ss  %s  (exit %s)\n' "$s" "$secs" "$log" "$code"
     nfailed=$((nfailed + 1))
     failed="$failed $s"
+    if [ "$s" = disk ]; then
+      # Too little space: building now would end in a full disk mid-run. Stop before any build, with the list.
+      sed -e '1,2d' -e '/^\[check.sh\] exit /d' "$log"
+      VERDICT=fail
+      echo "check.sh: stopped before building: free space first (exit 3); nothing else ran"
+      exit 3
+    fi
   fi
 done
 if [ "$nfailed" -gt 0 ]; then
