@@ -14,8 +14,6 @@ pub(crate) enum Expr<'a> {
     Lit(&'a Value),
     /// `{"Var": "principal" | "action" | "resource" | "context"}`.
     Var(&'a str),
-    /// `{"Slot": "?principal"}` (templates) and `{"Unknown": {...}}` (partial evaluation): no children.
-    Opaque,
     /// `!`, `neg`, `isEmpty`: one operand (`arg`). No analysis tells them apart, so the operator is not kept.
     Unary(Box<Expr<'a>>),
     /// `==`, `!=`, `in`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `+`, `-`, `*`, `contains`, `containsAll`, `containsAny`,
@@ -87,7 +85,9 @@ pub(crate) fn parse(e: &Value) -> Result<Expr<'_>, String> {
                 .filter(|s| matches!(*s, "principal" | "action" | "resource" | "context"))
                 .ok_or_else(|| format!("unknown variable {v}"))?,
         ),
-        "Slot" | "Unknown" => Expr::Opaque,
+        // A template slot or a partial-evaluation unknown has no business in a stored policy's condition: refused,
+        // so every condition this module accepts is fully known (fail closed, literally).
+        "Slot" | "Unknown" => return Err(format!("`{k}` is not allowed in a policy condition")),
         _ if UNARY.contains(&k) => Expr::Unary(sub(object(v)?, "arg")?),
         _ if BINARY.contains(&k) => {
             let m = object(v)?;
@@ -140,7 +140,7 @@ impl<'a> Expr<'a> {
     /// The node's sub-expressions, in order. A record contributes its field values, never its field names.
     pub(crate) fn children(&self) -> Vec<&Expr<'a>> {
         match self {
-            Expr::Lit(_) | Expr::Var(_) | Expr::Opaque => vec![],
+            Expr::Lit(_) | Expr::Var(_) => vec![],
             Expr::Unary(a) | Expr::Attr(a, _) | Expr::Has(a, _) | Expr::Like(a) => vec![a],
             Expr::Binary(_, l, r) => vec![l, r],
             Expr::Is(l, within) => std::iter::once(&**l).chain(within.as_deref()).collect(),
@@ -222,6 +222,8 @@ mod tests {
             json!({}),
             json!({".": {"left": {"Var": "principal"}}}),
             json!({"Set": {"Var": "principal"}}),
+            json!({"Slot": "?principal"}),
+            json!({"Unknown": {"name": "resource"}}),
             json!("principal"),
         ] {
             assert!(parse(&bad).is_err(), "accepted {bad}");
