@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cedar_policy::PolicySet;
 use serde_json::Value;
 
+use super::expr::{self, Expr};
 use crate::KernelError;
 use crate::catalog::Catalog;
 
@@ -38,23 +39,22 @@ pub(crate) fn internal_attrs(cat: &Catalog) -> InternalAttrs {
     out
 }
 
-/// The resource attributes `e` reads (`resource.a`, `resource has a`).
-fn resource_reads(e: &Value, out: &mut BTreeSet<String>) {
+/// The resource attribute `e` reads directly (`resource.a`, `resource has a`), if it is such a read.
+fn resource_read<'a>(e: &Expr<'a>) -> Option<&'a str> {
     match e {
-        Value::Object(o) => {
-            for k in [".", "has"] {
-                if let Some(x) = o.get(k)
-                    && x["left"]["Var"].as_str() == Some("resource")
-                    && let Some(a) = x["attr"].as_str()
-                {
-                    out.insert(a.to_string());
-                }
-            }
-            o.values().for_each(|v| resource_reads(v, out));
-        }
-        Value::Array(a) => a.iter().for_each(|v| resource_reads(v, out)),
-        _ => {}
+        Expr::Attr(l, a) | Expr::Has(l, a) if l.is_var("resource") => Some(a),
+        _ => None,
     }
+}
+
+/// The resource attributes `e` reads anywhere (walked by node kind: a record field named like a node is a field).
+fn resource_reads(e: &Expr, out: &mut BTreeSet<String>) {
+    if let Some(a) = resource_read(e) {
+        out.insert(a.to_string());
+    }
+    e.children()
+        .into_iter()
+        .for_each(|c| resource_reads(c, out));
 }
 
 /// The actions a policy names (`None`: every action).
@@ -83,29 +83,21 @@ fn actions(p: &Value) -> Option<BTreeSet<String>> {
 
 /// The first internal attribute `e` reads outside the forms that bind the record to the caller (as `role`).
 fn unbound_read<'a>(
-    e: &Value,
+    e: &Expr,
     internal: &'a BTreeSet<String>,
     role: Option<&str>,
 ) -> Option<&'a String> {
     if super::roles::bound_leaf(e, role) {
         return None;
     }
-    match e {
-        Value::Object(o) => {
-            for k in [".", "has"] {
-                if let Some(x) = o.get(k)
-                    && x["left"]["Var"].as_str() == Some("resource")
-                    && let Some(a) = x["attr"].as_str()
-                    && let Some(hit) = internal.iter().find(|i| i.as_str() == a)
-                {
-                    return Some(hit);
-                }
-            }
-            o.values().find_map(|v| unbound_read(v, internal, role))
-        }
-        Value::Array(a) => a.iter().find_map(|v| unbound_read(v, internal, role)),
-        _ => None,
+    if let Some(a) = resource_read(e)
+        && let Some(hit) = internal.iter().find(|i| i.as_str() == a)
+    {
+        return Some(hit);
     }
+    e.children()
+        .into_iter()
+        .find_map(|c| unbound_read(c, internal, role))
 }
 
 /// See the module.
@@ -135,8 +127,13 @@ pub(crate) fn check_internal_reads(
         if attrs.is_empty() {
             continue;
         }
+        // An unknown shape refuses the set (fail closed), never walked around.
+        let conditions = expr::conditions(p)
+            .map_err(|e| KernelError::Config(format!("cedar policy {id}: {e}")))?;
         let mut reads = BTreeSet::new();
-        resource_reads(&p["conditions"], &mut reads);
+        for (_, b) in &conditions {
+            resource_reads(b, &mut reads);
+        }
         let Some(attr) = attrs.iter().find(|a| reads.contains(*a)) else {
             continue;
         };
@@ -150,7 +147,11 @@ pub(crate) fn check_internal_reads(
             return refuse("in a forbid");
         }
         if grants_internal(p) {
-            if unbound_read(&p["conditions"], &attrs, super::roles::head_role(p)).is_some() {
+            let role = super::roles::head_role(p);
+            if conditions
+                .iter()
+                .any(|(_, b)| unbound_read(b, &attrs, role).is_some())
+            {
                 return refuse(
                     "in a view_internal grant other than as the caller's own (== principal, a role's scope or children)",
                 );

@@ -21,41 +21,49 @@ use std::collections::BTreeSet;
 use cedar_policy::PolicySet;
 use serde_json::Value;
 
+use super::expr::{self, Conditions, Expr};
 use crate::KernelError;
 
 const ROLE: &str = "Role";
 
-/// The role a policy's head binds (`principal in Role::"x"`, also `principal is User in Role::"x"`), if any.
-pub(crate) fn head_role(p: &Value) -> Option<&str> {
+/// The role a policy's head binds (`principal in Role::"x"`, also `principal is User in Role::"x"`), `None` for a
+/// head that binds no role (`principal`, `principal == ...`, `principal is User`, `principal in` a non-role). A head
+/// shape this module does not know (a template slot) is an error: fail closed.
+pub(crate) fn head(p: &Value) -> Result<Option<&str>, String> {
     let pr = &p["principal"];
     let ent = match pr["op"].as_str() {
+        Some("All") | Some("==") => return Ok(None),
         Some("in") => &pr["entity"],
-        Some("is") => &pr["in"]["entity"],
-        _ => return None,
+        Some("is") => match pr.get("in") {
+            None => return Ok(None),
+            Some(within) => &within["entity"],
+        },
+        other => return Err(format!("unknown principal head {other:?}")),
     };
-    (ent["type"].as_str() == Some(ROLE))
+    if !ent.is_object() {
+        return Err(format!("a principal head without an entity: {pr}"));
+    }
+    Ok((ent["type"].as_str() == Some(ROLE))
         .then(|| ent["id"].as_str())
-        .flatten()
+        .flatten())
 }
 
-/// The role a literal names (`Role::"x"` as a Cedar JSON expression), if it is one.
-fn role_literal(e: &Value) -> Option<&str> {
-    let ent = &e["Value"]["__entity"];
-    (ent["type"].as_str() == Some(ROLE))
-        .then(|| ent["id"].as_str())
-        .flatten()
+/// [`head`], with an unknown head as no role (for analyses that run after `check_role_attrs` refused it).
+pub(crate) fn head_role(p: &Value) -> Option<&str> {
+    head(p).ok().flatten()
 }
 
-fn is_principal(x: &Value) -> bool {
-    x["Var"].as_str() == Some("principal")
+/// The role a literal names (`Role::"x"`), if it is one.
+fn role_literal<'a>(e: &Expr<'a>) -> Option<&'a str> {
+    match e {
+        Expr::Lit(v) if v["__entity"]["type"].as_str() == Some(ROLE) => {
+            v["__entity"]["id"].as_str()
+        }
+        _ => None,
+    }
 }
 
-/// Whether `x` is an attribute of the resource (`resource.a`).
-fn is_resource_attr(x: &Value) -> bool {
-    x["."]["left"]["Var"].as_str() == Some("resource")
-}
-
-/// Whether a literal value holds a role entity anywhere (`Role::"x"`, or one inside a record or set literal).
+/// Whether a literal value holds a role entity anywhere (`Role::"x"`, or one inside a record or set value).
 fn holds_role(v: &Value) -> bool {
     match v {
         Value::Object(o) => {
@@ -69,49 +77,42 @@ fn holds_role(v: &Value) -> bool {
 }
 
 /// The role literals of a `principal in` right side: one literal, or a set of them. `None` for anything else.
-fn principal_in_roles(right: &Value) -> Option<Vec<&str>> {
-    match right.get("Set").and_then(Value::as_array) {
-        Some(items) => items.iter().map(role_literal).collect(),
-        None => role_literal(right).map(|r| vec![r]),
+fn principal_in_roles<'a>(right: &Expr<'a>) -> Option<Vec<&'a str>> {
+    match right {
+        Expr::Set(items) => items.iter().map(role_literal).collect(),
+        other => role_literal(other).map(|r| vec![r]),
     }
 }
 
-/// The first place a policy body uses a role literal other than (a) `principal in Role::"x"` (one literal or a set
-/// of them) or (b) the left side of `.scope`, `.children` or `has` for the head's own role. Returns the role and
-/// what it was used for (`attr` for a read of another role's attribute, else `None`).
-fn misused_role<'a>(e: &'a Value, head: Option<&str>) -> Option<(&'a str, Option<&'a str>)> {
+/// A role test: `principal in X` or `principal is User in X`, with its `X`.
+fn role_test<'b, 'a>(e: &'b Expr<'a>) -> Option<&'b Expr<'a>> {
     match e {
-        Value::Object(o) => {
-            if o.len() == 1
-                && let Some((k, v)) = o.iter().next()
-            {
-                match k.as_str() {
-                    "." | "has" => {
-                        if let Some(role) = role_literal(&v["left"]) {
-                            let attr = v["attr"].as_str().unwrap_or_default();
-                            let own = Some(role) == head && matches!(attr, "scope" | "children");
-                            return (!own).then_some((role, Some(attr)));
-                        }
-                    }
-                    "in" if is_principal(&v["left"]) => {
-                        if principal_in_roles(&v["right"]).is_some() {
-                            return None;
-                        }
-                    }
-                    "Value" => {
-                        if holds_role(v) {
-                            return Some((role_literal(e).unwrap_or("?"), None));
-                        }
-                        return None;
-                    }
-                    _ => {}
-                }
-            }
-            o.values().find_map(|x| misused_role(x, head))
-        }
-        Value::Array(a) => a.iter().find_map(|x| misused_role(x, head)),
+        Expr::Binary("in", l, r) if l.is_principal() => Some(r),
+        Expr::Is(l, Some(r)) if l.is_principal() => Some(r),
         _ => None,
     }
+}
+
+/// The first place a policy body uses a role literal other than (a) `principal in Role::"x"` or
+/// `principal is User in Role::"x"` (one literal or a set of them) or (b) the left side of `.scope`, `.children` or
+/// `has` for the head's own role. Returns the role and what it was used for (`attr` for a read of another role's
+/// attribute, else `None`).
+fn misused_role<'a>(e: &Expr<'a>, head: Option<&str>) -> Option<(&'a str, Option<&'a str>)> {
+    match e {
+        Expr::Attr(l, attr) | Expr::Has(l, attr) => {
+            if let Some(role) = role_literal(l) {
+                let own = Some(role) == head && matches!(*attr, "scope" | "children");
+                return (!own).then_some((role, Some(attr)));
+            }
+        }
+        Expr::Lit(v) => return holds_role(v).then(|| (role_literal(e).unwrap_or("?"), None)),
+        _ => {
+            if role_test(e).is_some_and(|r| principal_in_roles(r).is_some()) {
+                return None;
+            }
+        }
+    }
+    e.children().into_iter().find_map(|c| misused_role(c, head))
 }
 
 fn policies_json(set: &PolicySet) -> Result<Vec<(String, Value)>, KernelError> {
@@ -124,13 +125,20 @@ fn policies_json(set: &PolicySet) -> Result<Vec<(String, Value)>, KernelError> {
         .collect()
 }
 
+/// A policy's head and parsed conditions; an unknown shape refuses the set (fail closed).
+fn parsed<'a>(id: &str, p: &'a Value) -> Result<(Option<&'a str>, Conditions<'a>), KernelError> {
+    let bad = |e: String| KernelError::Config(format!("cedar policy {id}: {e}"));
+    Ok((head(p).map_err(bad)?, expr::conditions(p).map_err(bad)?))
+}
+
 /// Refuses a set where a policy uses a role literal anywhere but `principal in Role::"x"` or a read of its own head
-/// role's `scope` or `children` (see the module). A literal tucked into a record, a set or an `if` and read from
-/// there (`{r: Role::"tutor"}.r.scope`) is refused like a direct read.
+/// role's `scope` or `children` (see the module), or where a head or condition has a shape this module does not
+/// know. A literal tucked into a record, a set or an `if` and read from there (`{r: Role::"tutor"}.r.scope`) is
+/// refused like a direct read.
 pub(crate) fn check_role_attrs(set: &PolicySet) -> Result<(), KernelError> {
     for (id, p) in policies_json(set)? {
-        let head = head_role(&p);
-        match misused_role(&p["conditions"], head) {
+        let (head, conditions) = parsed(&id, &p)?;
+        match conditions.iter().find_map(|(_, b)| misused_role(b, head)) {
             None => {}
             Some((role, Some(attr))) => {
                 return Err(KernelError::Config(format!(
@@ -152,14 +160,11 @@ pub(crate) fn check_role_attrs(set: &PolicySet) -> Result<(), KernelError> {
 /// Whether `e` (a boolean condition) only holds for records bound to the caller (as `role`, when the head binds
 /// one): a resource attribute inside the role's scope, one of the role's children named by a resource attribute,
 /// or a resource attribute equal to the principal. Unknown shapes count as unbounded.
-fn bounded(e: &Value, role: Option<&str>) -> bool {
-    let Some((k, v)) = e.as_object().and_then(|o| o.iter().next()) else {
-        return false;
-    };
-    match k.as_str() {
-        "&&" => bounded(&v["left"], role) || bounded(&v["right"], role),
-        "||" => bounded(&v["left"], role) && bounded(&v["right"], role),
-        "if-then-else" => bounded(&v["then"], role) && bounded(&v["else"], role),
+fn bounded(e: &Expr, role: Option<&str>) -> bool {
+    match e {
+        Expr::Binary("&&", l, r) => bounded(l, role) || bounded(r, role),
+        Expr::Binary("||", l, r) => bounded(l, role) && bounded(r, role),
+        Expr::If(_, t, f) => bounded(t, role) && bounded(f, role),
         _ => bound_leaf(e, role),
     }
 }
@@ -168,106 +173,89 @@ fn bounded(e: &Value, role: Option<&str>) -> bool {
 /// inside the role's own scope, one of the role's own children named by a resource attribute, or a resource
 /// attribute equal to the principal. Also used by the field-mask policy check (`access::internal`): an internal
 /// attribute read only in these forms tells the caller nothing but whether the record is theirs.
-pub(crate) fn bound_leaf(e: &Value, role: Option<&str>) -> bool {
-    let Some((k, v)) = e.as_object().and_then(|o| o.iter().next()) else {
-        return false;
+pub(crate) fn bound_leaf(e: &Expr, role: Option<&str>) -> bool {
+    let own = |x: &Expr, attr: &str| {
+        role.is_some() && matches!(x, Expr::Attr(l, a) if *a == attr && role_literal(l) == role)
     };
-    let own = |x: &Value, attr: &str| {
-        role.is_some()
-            && x["."]["attr"].as_str() == Some(attr)
-            && role_literal(&x["."]["left"]) == role
-    };
-    match k.as_str() {
-        "in" => is_resource_attr(&v["left"]) && own(&v["right"], "scope"),
-        "contains" => own(&v["left"], "children") && is_resource_attr(&v["right"]),
-        "==" => {
-            (is_principal(&v["left"]) && is_resource_attr(&v["right"]))
-                || (is_principal(&v["right"]) && is_resource_attr(&v["left"]))
+    match e {
+        Expr::Binary("in", l, r) => l.resource_attr().is_some() && own(r, "scope"),
+        Expr::Binary("contains", l, r) => own(l, "children") && r.resource_attr().is_some(),
+        Expr::Binary("==", l, r) => {
+            (l.is_principal() && r.resource_attr().is_some())
+                || (r.is_principal() && l.resource_attr().is_some())
         }
         _ => false,
     }
 }
 
 /// What a body with no role in its head says about roles: the roles it requires positively
-/// (`principal in Role::"x"`, reached from the top through `&&` and `||` only), and whether it tests roles in any
-/// other way (negated, in an `unless` or an `if` condition, under another operator, or `principal in` something
-/// that is not a role literal), which could grant to roles it does not name.
+/// (`principal in Role::"x"` or `principal is User in Role::"x"`, reached from the top through `&&` and `||` only),
+/// and whether it tests roles in any other way (negated, in an `unless` or an `if` condition, under another
+/// operator, inside a record or set, or `principal in` something that is not a role literal), which could grant to
+/// roles it does not name.
 #[derive(Default)]
 struct RoleTests<'a> {
     required: BTreeSet<&'a str>,
     other: bool,
 }
 
-fn role_tests<'a>(e: &'a Value, positive: bool, out: &mut RoleTests<'a>) {
-    match e {
-        Value::Object(o) => {
-            if o.len() == 1
-                && let Some((k, v)) = o.iter().next()
-            {
-                match k.as_str() {
-                    "&&" | "||" => {
-                        role_tests(&v["left"], positive, out);
-                        role_tests(&v["right"], positive, out);
-                        return;
-                    }
-                    "in" if is_principal(&v["left"]) => {
-                        match principal_in_roles(&v["right"]) {
-                            Some(roles) if positive => out.required.extend(roles),
-                            _ => out.other = true,
-                        }
-                        return;
-                    }
-                    _ => {}
-                }
-            }
-            o.values().for_each(|x| role_tests(x, false, out));
+fn role_tests<'a>(e: &Expr<'a>, positive: bool, out: &mut RoleTests<'a>) {
+    if let Expr::Binary("&&" | "||", l, r) = e {
+        role_tests(l, positive, out);
+        role_tests(r, positive, out);
+        return;
+    }
+    if let Some(within) = role_test(e) {
+        match principal_in_roles(within) {
+            Some(roles) if positive => out.required.extend(roles),
+            _ => out.other = true,
         }
-        Value::Array(a) => a.iter().for_each(|x| role_tests(x, false, out)),
-        _ => {}
+        return;
+    }
+    for c in e.children() {
+        role_tests(c, false, out);
     }
 }
 
-/// Whether a policy tests roles anywhere: its head binds one, or its conditions hold a role literal or ask
-/// `principal in` something (a role literal or role data).
-fn tests_a_role(p: &Value) -> bool {
-    fn in_principal(e: &Value) -> bool {
-        match e {
-            Value::Object(o) => {
-                (o.len() == 1 && o.get("in").is_some_and(|v| is_principal(&v["left"])))
-                    || o.values().any(in_principal)
-            }
-            Value::Array(a) => a.iter().any(in_principal),
-            _ => false,
-        }
-    }
-    head_role(p).is_some() || holds_role(&p["conditions"]) || in_principal(&p["conditions"])
+/// Whether a policy tests roles anywhere: its head binds one, or its conditions hold a role literal or a role test
+/// (`principal in` or `principal is User in` anything: a role literal or role data).
+fn tests_a_role(head: Option<&str>, conditions: &[(bool, Expr)]) -> bool {
+    head.is_some()
+        || conditions.iter().any(|(_, b)| {
+            b.any(&|n| role_test(n).is_some() || matches!(n, Expr::Lit(v) if holds_role(v)))
+        })
 }
 
-/// Whether a condition reads anything about the caller beyond what every member has alike: an attribute of the
-/// principal other than `tenant`, or of the context other than `now` (or the context as a whole). The baseline
-/// rule below holds only while that is all a role-free body can tell members apart by.
-fn reads_caller_beyond_baseline(e: &Value) -> bool {
+/// Whether a role-free condition reads anything about the caller beyond what every member has alike. The principal
+/// may stand only where it says nothing but who the caller is: `principal.tenant` (and `principal has tenant`), a
+/// direct operand of `==` or `!=`, a direct operand (or a direct item of a set operand) of `contains`,
+/// `containsAll` or `containsAny`, the right side of `in` (`resource.x in principal`), and `principal is User`. The
+/// context may stand only as `context.now`. Anywhere else, however it is wrapped (a record, a set, an `if`, an
+/// extension call, another operator) and read from there, it reads the caller. The walk goes by node kind
+/// (`expr::Expr`), so a record field named like a node is a field. A role test (`principal in X`,
+/// `principal is User in X`) is charged by `role_tests` before this guard is consulted; met here, its principal
+/// counts as a read (fail closed). The baseline rule rests on the user entity holding only `tenant` and the context
+/// only `now` (pinned by `the_principal_and_context_carry_only_tenant_and_now`).
+fn reads_caller_beyond_baseline(e: &Expr) -> bool {
+    let reads = |x: &Expr| reads_caller_beyond_baseline(x);
+    let identity_operand = |x: &Expr| !x.is_principal() && reads(x);
     match e {
-        Value::Object(o) => {
-            if o.len() == 1
-                && let Some((k, v)) = o.iter().next()
-            {
-                if k == "." || k == "has" {
-                    let attr = v["attr"].as_str().unwrap_or_default();
-                    match v["left"]["Var"].as_str() {
-                        Some("principal") => return attr != "tenant",
-                        Some("context") => return attr != "now",
-                        _ => {}
-                    }
-                }
-                if k == "Var" && v.as_str() == Some("context") {
-                    return true;
-                }
-            }
-            o.values().any(reads_caller_beyond_baseline)
+        Expr::Attr(l, a) | Expr::Has(l, a) => match &**l {
+            Expr::Var("principal") => *a != "tenant",
+            Expr::Var("context") => *a != "now",
+            other => reads(other),
+        },
+        Expr::Binary("==" | "!=", l, r) => identity_operand(l) || identity_operand(r),
+        Expr::Binary("contains" | "containsAll" | "containsAny", l, r) => {
+            [l, r].into_iter().any(|x| match &**x {
+                Expr::Set(items) => items.iter().any(identity_operand),
+                other => identity_operand(other),
+            })
         }
-        Value::Array(a) => a.iter().any(reads_caller_beyond_baseline),
-        _ => false,
+        Expr::Binary("in", l, r) if r.is_principal() => reads(l),
+        Expr::Is(l, None) if l.is_principal() => false,
+        Expr::Var(v) => matches!(*v, "principal" | "context"),
+        _ => e.children().into_iter().any(reads),
     }
 }
 
@@ -284,7 +272,7 @@ fn resource_types(p: &Value) -> Option<BTreeSet<&str>> {
 
 /// The roles whose permits reach records of a `located` entity type (one with an org-unit attribute) without a
 /// bound to the role's scope, children or the principal (see the module). `ranked` are the roles anyone may hand
-/// out (`access.role_order`).
+/// out (`access.role_order`). A head or condition of unknown shape is an error (fail closed).
 ///
 /// A permit whose head binds a role charges that role. A permit whose head binds none (`principal`, or
 /// `principal is User`) charges the roles its body requires; if the body tests roles any other way, every ranked
@@ -302,10 +290,14 @@ pub(crate) fn unit_unlimited_roles(
     ranked: &[String],
 ) -> Result<BTreeSet<String>, KernelError> {
     let policies = policies_json(set)?;
+    let parsed: Vec<(&Value, Option<&str>, Conditions)> = policies
+        .iter()
+        .map(|(id, p)| parsed(id, p).map(|(h, c)| (p, h, c)))
+        .collect::<Result<_, _>>()?;
     // Where a role-testing forbid can apply: some types, or every type.
     let (mut role_forbid_types, mut role_forbid_everywhere) = (BTreeSet::new(), false);
-    for (_, p) in &policies {
-        if p["effect"].as_str() == Some("permit") || !tests_a_role(p) {
+    for (p, head, conditions) in &parsed {
+        if p["effect"].as_str() == Some("permit") || !tests_a_role(*head, conditions) {
             continue;
         }
         match resource_types(p) {
@@ -314,7 +306,7 @@ pub(crate) fn unit_unlimited_roles(
         }
     }
     let mut out = BTreeSet::new();
-    for (_, p) in &policies {
+    for (p, head, conditions) in &parsed {
         if p["effect"].as_str() != Some("permit") {
             continue;
         }
@@ -327,12 +319,9 @@ pub(crate) fn unit_unlimited_roles(
         if !reaches_located {
             continue;
         }
-        let conditions: Vec<&Value> = p["conditions"].as_array().into_iter().flatten().collect();
-        let head = head_role(p);
         let bounded_by_a_when = conditions
             .iter()
-            .filter(|c| c["kind"].as_str() == Some("when"))
-            .any(|c| bounded(&c["body"], head));
+            .any(|(when, b)| *when && bounded(b, *head));
         if bounded_by_a_when {
             continue;
         }
@@ -341,8 +330,8 @@ pub(crate) fn unit_unlimited_roles(
             continue;
         }
         let mut tests = RoleTests::default();
-        for c in &conditions {
-            role_tests(&c["body"], c["kind"].as_str() == Some("when"), &mut tests);
+        for (when, b) in conditions {
+            role_tests(b, *when, &mut tests);
         }
         if tests.other {
             out.extend(ranked.iter().cloned());
@@ -357,7 +346,7 @@ pub(crate) fn unit_unlimited_roles(
                 };
             let tells_members_apart = conditions
                 .iter()
-                .any(|c| reads_caller_beyond_baseline(&c["body"]));
+                .any(|(_, b)| reads_caller_beyond_baseline(b));
             if narrowed_by_role || tells_members_apart {
                 out.extend(ranked.iter().cloned());
             }
@@ -625,5 +614,273 @@ mod tests {
             names(&[]),
             "tenant and now only"
         );
+    }
+
+    /// The guard sees the caller through every wrapper the policy JSON allows (review of rsp-5, round 3; identity
+    /// spellings from the kernel#43 review): a role-free body reading the principal or the context anywhere but
+    /// `principal.tenant`, an identity test (a direct operand of `==`, `!=`, `contains*`, the right of `in`),
+    /// `principal is User` and `context.now` charges every ranked role. One case per wrapper; Cedar has no `let`.
+    #[test]
+    fn the_guard_sees_the_caller_through_every_wrapper() {
+        let all = names(&["coordinator", "learner", "tutor"]);
+        for (shape, body) in [
+            ("record", r#"{p: principal}.p.level == 1"#),
+            ("record has", r#"{p: principal} has p"#),
+            (
+                "if",
+                r#"(if true then principal else principal).level == 1"#,
+            ),
+            (
+                "if condition",
+                r#"if principal.level == 1 then true else false"#,
+            ),
+            ("set", r#"[principal] == [resource.owner]"#),
+            (
+                "set item beside an attribute",
+                r#"[principal, principal.level].contains(resource.owner)"#,
+            ),
+            ("set of an attribute", r#"[principal.level].contains(1)"#),
+            (
+                "call argument",
+                r#"ip("1.2.3.4").isInRange(ip(principal.addr))"#,
+            ),
+            ("tag", r#"principal.hasTag("k")"#),
+            ("tag value", r#"principal.getTag("k") == "v""#),
+            ("operator other than an identity test", r#"principal < 1"#),
+            ("is on a wrapped principal", r#"{p: principal}.p is User"#),
+            ("context attribute", r#"context.channel == "kiosk""#),
+            ("like", r#"principal.name like "a*""#),
+            ("negation", r#"!(principal.level == 1)"#),
+            (
+                "context in a record",
+                r#"{c: context}.c.channel == "kiosk""#,
+            ),
+            (
+                "context in an if",
+                r#"(if true then context else context).now > 0"#,
+            ),
+            ("context whole", r#"context == {now: 1}"#),
+        ] {
+            assert_eq!(
+                unlimited(&format!(
+                    r#"permit (principal, action, resource is Occurrence) when {{ {body} }};"#
+                )),
+                all,
+                "reads the caller through a {shape}: {body}"
+            );
+        }
+        for body in [
+            r#"resource.tenant == principal.tenant"#,
+            r#"principal has tenant"#,
+            r#"principal == resource.owner || resource.owner == principal"#,
+            // Identity tests in other spellings (S1): they say only who the caller is.
+            r#"principal != resource.owner"#,
+            r#"resource.members.contains(principal)"#,
+            r#"[principal].contains(resource.owner)"#,
+            r#"resource.members.containsAny([principal])"#,
+            r#"resource.owner in principal"#,
+            r#"principal is User"#,
+            r#"context.now > 0"#,
+            r#"if resource.status == "open" then context.now > 0 else false"#,
+        ] {
+            assert_eq!(
+                unlimited(&format!(
+                    r#"permit (principal, action, resource is Occurrence) when {{ {body} }};"#
+                )),
+                names(&[]),
+                "reads only who the caller is: {body}"
+            );
+        }
+    }
+
+    /// `principal is User in X` tests roles exactly like `principal in X` (review of rsp-5, round 3): a role literal
+    /// there is allowed, required roles are charged, role data charges every ranked role, and a forbid using it
+    /// narrows a baseline.
+    #[test]
+    fn is_with_in_is_a_role_test() {
+        let all = names(&["coordinator", "learner", "tutor"]);
+        check_role_attrs(&set(
+            r#"permit (principal, action, resource) when { principal is User in Role::"tutor" };"#,
+        ))
+        .expect("is-in: a role literal there is allowed");
+        assert_eq!(
+            unlimited(
+                r#"permit (principal, action, resource is Occurrence) when { principal is User in Role::"tutor" };"#
+            ),
+            names(&["tutor"]),
+            "is-in: a required role"
+        );
+        assert_eq!(
+            unlimited(
+                r#"permit (principal, action, resource is Occurrence) when { principal is User in resource.owner };"#
+            ),
+            all,
+            "is-in: role data"
+        );
+        assert_eq!(
+            unlimited(
+                r#"permit (principal, action, resource is Occurrence) when { !(principal is User in Role::"tutor") };"#
+            ),
+            all,
+            "is-in: negated"
+        );
+        assert_eq!(
+            unlimited(
+                r#"permit (principal, action == Action::"view", resource is Occurrence) when { resource.tenant == principal.tenant };
+                   forbid (principal, action == Action::"view", resource is Occurrence) unless { principal is User in Role::"tutor" };"#
+            ),
+            all,
+            "is-in: a forbid narrowing a baseline"
+        );
+        // Role data, no role literal: only the is-in test itself shows the forbid tests a role.
+        assert_eq!(
+            unlimited(
+                r#"permit (principal, action == Action::"view", resource is Occurrence) when { resource.tenant == principal.tenant };
+                   forbid (principal, action == Action::"view", resource is Occurrence) unless { principal is User in resource.owner };"#
+            ),
+            all,
+            "is-in: a forbid on role data narrowing a baseline"
+        );
+    }
+
+    /// The baseline rule rests on the user entity holding only `tenant` and the context only `now`: pinned on the
+    /// generated schema, so a new principal or context attribute fails here before it widens anything.
+    #[test]
+    fn the_principal_and_context_carry_only_tenant_and_now() {
+        let schema = crate::schema::cedar_schema(&crate::catalog::Catalog::builtin());
+        let user = schema
+            .split("entity User in [Role] {")
+            .nth(1)
+            .and_then(|r| r.split("};").next())
+            .expect("the User entity");
+        let attrs: Vec<&str> = user
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or_default().trim())
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(attrs, ["tenant: Tenant,"], "the User attributes");
+        assert!(
+            schema.contains("context: { now: Long },"),
+            "the action context: {schema}"
+        );
+        assert_eq!(
+            schema.matches("context:").count(),
+            1,
+            "one context: {schema}"
+        );
+    }
+
+    /// Every node kind's name, used as a record field (kernel#43 review, M1): a raw walk read such a record's map as
+    /// that node and skipped it. The walk goes by node kind, so the field's value is walked like any other.
+    const NODE_NAMES: [&str; 29] = [
+        "Var",
+        ".",
+        "has",
+        "==",
+        "!=",
+        "&&",
+        "||",
+        "in",
+        "is",
+        "!",
+        "neg",
+        "like",
+        "if-then-else",
+        "Set",
+        "Record",
+        "Value",
+        "Slot",
+        "Unknown",
+        "contains",
+        "containsAll",
+        "containsAny",
+        "getTag",
+        "hasTag",
+        "isEmpty",
+        "<",
+        "+",
+        "ip",
+        "left",
+        "arg",
+    ];
+
+    /// The exploit: a role test hidden in a record field named like a node is still a role test (here, under a
+    /// record, one that could pass for roles it does not name: every ranked role), never nothing.
+    #[test]
+    fn a_role_test_in_a_record_field_named_like_a_node_is_charged() {
+        let all = names(&["coordinator", "learner", "tutor"]);
+        for k in NODE_NAMES {
+            let src = format!(
+                r#"permit (principal, action, resource is Occurrence) when {{ {{"{k}": principal in Role::"tutor"}}["{k}"] }};"#
+            );
+            check_role_attrs(&set(&src)).unwrap_or_else(|e| panic!("{src}: {e}"));
+            assert_eq!(unlimited(&src), all, "a role test in record field {k}");
+        }
+    }
+
+    /// The guard bypass: the principal or the context in a record field named like a node, read from there, reads
+    /// the caller.
+    #[test]
+    fn the_caller_in_a_record_field_named_like_a_node_is_read() {
+        let all = names(&["coordinator", "learner", "tutor"]);
+        for k in NODE_NAMES {
+            for (what, body) in [
+                (
+                    "principal",
+                    format!(r#"{{"{k}": principal}}["{k}"].level == 1"#),
+                ),
+                (
+                    "context",
+                    format!(r#"{{"{k}": context}}["{k}"].channel == "kiosk""#),
+                ),
+            ] {
+                assert_eq!(
+                    unlimited(&format!(
+                        r#"permit (principal, action, resource is Occurrence) when {{ {body} }};"#
+                    )),
+                    all,
+                    "the {what} in record field {k} reads the caller"
+                );
+            }
+        }
+    }
+
+    /// The review's repro on the real pack: strict validation and the role-literal check accept the policy, and the
+    /// pack's unit-limit derivation charges tutor for it (it reads every classroom tenant-wide), for `&&` and `||`.
+    /// On classrooms: no role-testing forbid applies there, so nothing but the role test itself charges a role (on
+    /// sessions the pack's coordinator forbid would charge every role anyway and hide a miss).
+    #[test]
+    fn the_record_exploit_on_the_pack_charges_the_role() {
+        let engine = crate::access::AccessEngine::builtin().unwrap();
+        let pack = &manifest::tutoring().policies;
+        let cat = crate::catalog::Catalog::builtin();
+        let located: BTreeSet<&str> = cat
+            .tables()
+            .filter_map(|t| t.access.as_ref())
+            .filter(|a| !a.closures.is_empty())
+            .map(|a| a.entity_type)
+            .collect();
+        let ranked = [
+            "learner",
+            "parent",
+            "tutor",
+            "referent",
+            "remote_coordinator",
+            "coordinator",
+            "manager",
+        ]
+        .map(String::from);
+        for k in ["&&", "||"] {
+            let src = format!(
+                "{pack}\n@id(\"probe\")\npermit (principal, action == Action::\"view\", resource is Classroom)\n\
+                 when {{ {{\"{k}\": principal in Role::\"tutor\"}}[\"{k}\"] }};\n"
+            );
+            let e = engine.with_policies(&src).expect("the repro validates");
+            let got = unit_unlimited_roles(&e.policies, &located, &ranked).unwrap();
+            assert!(
+                got.contains("tutor"),
+                "the record exploit with {k} charges tutor: {got:?}"
+            );
+        }
     }
 }

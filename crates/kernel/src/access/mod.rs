@@ -5,6 +5,7 @@
 //! One renderer, public: `Residual::to_sql` writes a residual into a query the kernel does not build (through an
 //! `SqlTarget` that maps attributes to that query's columns), `Residual::to_text` shows it as readable text. The
 //! kernel's own builders use the same renderer, so there is no second translator to drift (guard GR5).
+mod expr;
 mod internal;
 mod render;
 mod roles;
