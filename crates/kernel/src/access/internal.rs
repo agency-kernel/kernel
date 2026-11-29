@@ -81,7 +81,10 @@ fn actions(p: &Value) -> Option<BTreeSet<String>> {
     }
 }
 
-/// The first internal attribute `e` reads outside the forms that bind the record to the caller (as `role`).
+/// The first internal attribute `e` reads outside the forms that bind the record to the caller (as `role`). A
+/// binding form is accepted at any depth (lesson rsp-9): whatever wraps it (`!`, `if`, `||`), the condition still
+/// turns only on whether the record is the caller's own, never on the hidden value itself, so it reveals nothing the
+/// caller does not already know.
 fn unbound_read<'a>(
     e: &Expr,
     internal: &'a BTreeSet<String>,

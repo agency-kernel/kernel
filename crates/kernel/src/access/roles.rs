@@ -637,7 +637,11 @@ mod tests {
                 r#"if principal.level == 1 then true else false"#,
             ),
             ("set", r#"[principal].isEmpty()"#),
-            ("set compared by size", r#"[principal] < [resource.owner]"#),
+            // A set nested in a set operand is no direct item: well typed, and it still reads the caller.
+            (
+                "set in a set",
+                r#"[[principal]].contains([resource.owner])"#,
+            ),
             (
                 "set item beside an attribute",
                 r#"[principal, principal.level].contains(resource.owner)"#,
