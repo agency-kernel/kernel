@@ -130,6 +130,13 @@ reasons:
   - { code: auth.bad_subject, status: 403 }
   - { code: membership.beyond_reach, status: 403 }
   - { code: auth.idp_unavailable, status: 503, retryable: true }
+  - { code: identity.unknown_account, status: 403 }
+  - { code: identity.not_member, status: 403 }
+  - { code: identity.invitation_not_open, status: 409 }
+  - { code: identity.invitation_expired, status: 409 }
+  - { code: identity.invitation_email_mismatch, status: 403 }
+  - { code: identity.already_linked, status: 409 }
+  - { code: identity.invitee_out_of_scope, status: 403 }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
   - { code: test_api.unknown_scenario, status: 422, params: [name] }

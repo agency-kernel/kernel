@@ -500,6 +500,36 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 unique: true,
             }],
         ),
+        // Sign-in links (ADR 006, 018, kernel `identity`): which global account signs in as which person (Party, the
+        // `actor_id` of memberships) in this tenant. One person per account and one account per person per tenant.
+        // Written only by an accepted invitation; never exposed to the records API.
+        internal(
+            "account_links",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("account_id", Uuid, false),
+                col("actor_id", Uuid, false),
+                Column {
+                    default: Some("now()"),
+                    ..col("linked_at", Timestamptz, false)
+                },
+            ],
+            vec!["tenant_id", "id"],
+            vec![
+                Index {
+                    name: "account_links_account",
+                    columns: vec!["tenant_id", "account_id"],
+                    unique: true,
+                },
+                Index {
+                    name: "account_links_actor",
+                    columns: vec!["tenant_id", "actor_id"],
+                    unique: true,
+                },
+            ],
+        ),
         // Contact points (ADR 006): the only addresses messaging uses. Login identifiers never are. A point is usable
         // when verified, not opted out, and its `purposes` (text list) holds the step's purpose; `preferred` first.
         internal(

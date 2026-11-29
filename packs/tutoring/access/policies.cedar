@@ -33,6 +33,16 @@ when { resource.tenant == principal.tenant && resource.org_unit in principal.sco
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Delegation)
 when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
 
+// Invitations to sign in (ADR 006): coordinators invite and withdraw in their scope; the kernel redeems one at sign-in
+// as the identity callback (`system_webhook`), and only through the module-only `redeem` command.
+@id("coordinator-invitations")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Invitation)
+when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };
+
+@id("signin-accepts-invitations")
+permit (principal in Role::"system_webhook", action in [Action::"view", Action::"edit"], resource is Invitation)
+when { resource.tenant == principal.tenant };
+
 // Everyone in the agency sees its periods (they label lists and bound series).
 @id("members-see-periods")
 permit (principal, action == Action::"view", resource is Period)

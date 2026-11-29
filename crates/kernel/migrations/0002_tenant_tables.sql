@@ -3,6 +3,20 @@
 -- Pre-release: 0002 is regenerated from the blueprints until the first deployed database; after that, schema
 -- changes go in new migrations.
 
+-- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
+-- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
+-- this table says only that the subject exists, never where. The app role reads it and adds an account when a
+-- subject is first linked to a person; it never changes or removes one.
+CREATE TABLE IF NOT EXISTS accounts (
+  id uuid PRIMARY KEY,
+  issuer text NOT NULL CHECK (issuer <> ''),
+  subject text NOT NULL CHECK (subject <> ''),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (issuer, subject)
+);
+REVOKE ALL ON accounts FROM kernel_app;
+GRANT SELECT, INSERT ON accounts TO kernel_app;
+
 CREATE TABLE IF NOT EXISTS org_closure (
   tenant_id uuid NOT NULL,
   ancestor uuid NOT NULL,
@@ -58,6 +72,18 @@ CREATE TABLE IF NOT EXISTS org_unit_config_values (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS org_unit_config_values_key ON org_unit_config_values (tenant_id, key, org_unit_id);
 SELECT kernel_protect('org_unit_config_values');
+
+CREATE TABLE IF NOT EXISTS account_links (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  account_id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  linked_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS account_links_account ON account_links (tenant_id, account_id);
+CREATE UNIQUE INDEX IF NOT EXISTS account_links_actor ON account_links (tenant_id, actor_id);
+SELECT kernel_protect('account_links');
 
 CREATE TABLE IF NOT EXISTS contact_points (
   tenant_id uuid NOT NULL,
@@ -213,6 +239,22 @@ CREATE TABLE IF NOT EXISTS delegations (
 );
 CREATE INDEX IF NOT EXISTS delegations_pair ON delegations (tenant_id, actor_id, subject_id);
 SELECT kernel_protect('delegations');
+
+CREATE TABLE IF NOT EXISTS invitations (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  org_unit_id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  email text NOT NULL,
+  expires_at timestamptz,
+  status text NOT NULL,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT invitations_status_values CHECK (status IN ('draft', 'open', 'redeemed', 'withdrawn')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS invitations_actor ON invitations (tenant_id, actor_id);
+SELECT kernel_protect('invitations');
 
 CREATE TABLE IF NOT EXISTS periods (
   tenant_id uuid NOT NULL,
@@ -613,6 +655,13 @@ BEGIN
     PERFORM kernel_protect(format('%I.org_unit_config_values', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS org_unit_config_values_key ON %I.org_unit_config_values (tenant_id, key, org_unit_id)', s);
+  IF to_regclass(format('%I.account_links', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.account_links (LIKE public.account_links INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.account_links ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.account_links', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS account_links_account ON %I.account_links (tenant_id, account_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS account_links_actor ON %I.account_links (tenant_id, actor_id)', s);
   IF to_regclass(format('%I.contact_points', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.contact_points (LIKE public.contact_points INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.contact_points ADD PRIMARY KEY (tenant_id, id)', s);
@@ -671,6 +720,12 @@ BEGIN
     PERFORM kernel_protect(format('%I.delegations', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS delegations_pair ON %I.delegations (tenant_id, actor_id, subject_id)', s);
+  IF to_regclass(format('%I.invitations', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.invitations (LIKE public.invitations INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.invitations ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.invitations', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS invitations_actor ON %I.invitations (tenant_id, actor_id)', s);
   IF to_regclass(format('%I.periods', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.periods (LIKE public.periods INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.periods ADD PRIMARY KEY (tenant_id, id)', s);
@@ -775,7 +830,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

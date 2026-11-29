@@ -10,6 +10,7 @@ mod filters;
 mod fixtures;
 mod generated;
 mod harness;
+mod identity;
 mod integrity;
 mod isolation;
 mod lint_kernel_sql;

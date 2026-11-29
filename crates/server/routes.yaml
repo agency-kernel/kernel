@@ -57,6 +57,8 @@ routes:
       engagement.end_pair: { inputs: { end_kind: completed } }
       engagement.pause: {}
       engagement.resume: {}
+      invitation.invite: { inputs: { valid_hours: 24 } }
+      invitation.withdraw: {}
       learner.archive: {}
       learner.assign_group: {}
       learner.reactivate: {}

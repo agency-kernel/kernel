@@ -79,6 +79,9 @@ pub fn migration_sql(c: &Catalog) -> String {
          -- Pre-release: 0002 is regenerated from the blueprints until the first deployed database; after that, schema\n\
          -- changes go in new migrations.\n\n",
     );
+    // Platform data the kernel itself owns (not a tenant table): sign-in accounts.
+    out.push_str(crate::identity::ACCOUNTS_SQL);
+    out.push('\n');
     for t in c.tables() {
         create_table(t, &mut out);
     }

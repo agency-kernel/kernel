@@ -1,0 +1,198 @@
+# Mutation checks of sign-in identity (kernel `identity`, ADR 006) and of the invitation contract it runs
+# (`packs/tutoring/blueprints/invitation.yaml`, its Cedar policy). One file for the feature, so this branch edits
+# no other area's file (format and rules: tests/mutations.d/README.md). Each run is the protection's own test in
+# `crates/kernel/src/tests/identity.rs`.
+format: mutations/1
+mutations:
+  - id: identity-unknown-account
+    rule: id-1
+    file: crates/kernel/src/identity.rs
+    search: "            .ok_or_else(|| refusal(\"identity.unknown_account\"))?;\n        let tx"
+    replace: "            .unwrap_or_default();\n        let tx"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_accepted_invitation_links_the_account_and_sign_in_maps_it_in_its_tenant_only
+    fails_with: "unknown subject refused"
+    needs: [db]
+
+  - id: identity-membership-required
+    rule: id-1
+    file: crates/kernel/src/identity.rs
+    search: "            if !members"
+    replace: "            if false && !members"
+    run: cargo test -p kernel --all-features --lib tests::identity::a_linked_person_without_a_membership_is_not_a_member
+    fails_with: "a person without a membership refused"
+    needs: [db]
+
+  - id: identity-email-match
+    rule: id-2
+    file: crates/kernel/src/identity.rs
+    search: ".is_some_and(|(given, invited)| same_email(&invited, given))"
+    replace: ".is_some_and(|_| true)"
+    run: cargo test -p kernel --all-features --lib tests::identity::only_the_invited_verified_email_links
+    fails_with: "another email refused"
+    needs: [db]
+
+  - id: identity-one-link
+    rule: id-2
+    file: crates/kernel/src/identity.rs
+    search: "                        return Err(refusal(\"identity.already_linked\"));"
+    replace: "                        return Ok(ActorId(actor));"
+    run: cargo test -p kernel --all-features --lib tests::identity::one_person_per_account_and_one_account_per_person_in_a_tenant
+    fails_with: "one person per account"
+    needs: [db]
+
+  - id: invitation-single-use
+    rule: id-2
+    file: packs/tutoring/blueprints/invitation.yaml
+    search: "    from: [open]\n    to: redeemed\n"
+    replace: "    from: [open, redeemed, withdrawn]\n    to: redeemed\n"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_invitation_is_used_once
+    fails_with: "invitation reuse refused"
+    needs: [db]
+
+  - id: invitation-expiry
+    rule: id-2
+    file: packs/tutoring/blueprints/invitation.yaml
+    search: "\"record.expires_at != null && now < record.expires_at\""
+    replace: "\"record.expires_at != null\""
+    run: cargo test -p kernel --all-features --lib tests::identity::an_expired_invitation_is_refused_and_stays_open
+    fails_with: "expired invitation refused"
+    needs: [db]
+
+  - id: invitation-redeem-by-signin-only
+    rule: id-2
+    file: packs/tutoring/blueprints/invitation.yaml
+    search: "    by: [webhook]\n"
+    replace: "    by: [webhook, user]\n"
+    run: cargo test -p kernel --all-features --lib tests::identity::staff_invite_through_the_pack_command_and_the_invitation_expires_from_its_input
+    fails_with: "a user cannot accept for someone"
+    needs: [db]
+
+  - id: invitation-staff-only
+    rule: id-2
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Invitation)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Invitation)"
+    run: cargo test -p kernel --all-features --lib tests::identity::staff_invite_through_the_pack_command_and_the_invitation_expires_from_its_input
+    fails_with: "a tutor sees no invitation"
+    needs: [db]
+
+  # Review of onboarding 2/3 (lesson id-3): the invitee within the inviter's reach, uniform refusals.
+  - id: invitee-inside-unit
+    rule: id-3
+    file: crates/kernel/src/identity.rs
+    search: "        if inside == 0 || rows.is_empty() || rows.len() as u64 >= u64::from(self.limits.memberships)"
+    replace: "        if rows.is_empty() || rows.len() as u64 >= u64::from(self.limits.memberships)"
+    run: cargo test -p kernel --all-features --lib tests::identity::only_a_person_in_the_inviters_reach_can_be_invited_or_redeemed
+    fails_with: "outside the invitation's unit refused"
+    needs: [db]
+
+  - id: invitee-within-scope
+    rule: id-3
+    file: crates/kernel/src/identity.rs
+    search: "                all = self.reaches_via(tx, tenant, &g, m).await?;"
+    replace: "                all = true;"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_invitee_above_the_inviters_role_or_scope_is_refused_wherever_seated
+    fails_with: "inviting a manager seated at the inviter's site refused"
+    needs: [db]
+
+  - id: invitee-checked-on-create
+    rule: id-3
+    file: crates/kernel/src/records.rs
+    search: "        self.check_new_invitation(s, ctx, t, &fields).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::identity::only_a_person_in_the_inviters_reach_can_be_invited_or_redeemed
+    fails_with: "inviting the director refused"
+    needs: [db]
+
+  - id: invitation-not-found-uniform
+    rule: id-3
+    file: crates/kernel/src/identity.rs
+    search: "                        None => return Err(refusal(\"identity.not_member\")),"
+    replace: "                        None => return Err(refusal(\"record.not_found\")),"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_unknown_or_invisible_invitation_answers_like_an_unknown_tenant
+    fails_with: "answers exactly like an unknown tenant"
+    needs: [db]
+
+  - id: invitee-without-membership
+    rule: id-3
+    file: crates/kernel/src/identity.rs
+    search: "        if inside == 0 || rows.is_empty() || rows.len() as u64 >= u64::from(self.limits.memberships)"
+    replace: "        if false"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_inviter_and_the_invitee_are_judged_again_at_redeem
+    fails_with: "a person without a membership refused"
+    needs: [db]
+
+  # Review round 3 (lesson id-6): authority no membership role shows.
+  - id: invitee-delegations
+    rule: id-6
+    file: crates/kernel/src/identity.rs
+    search: "        if let Some(dt) = self.catalog.table(DELEGATIONS)"
+    replace: "        if let Some(dt) = self.catalog.table(DELEGATIONS).filter(|_| false)"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_invitees_children_delegations_and_membership_count_are_checked
+    fails_with: "a person holding a delegation refused"
+    needs: [db]
+
+  - id: invitee-read-cap
+    rule: id-6
+    file: crates/kernel/src/identity.rs
+    search: " || rows.len() as u64 >= u64::from(self.limits.memberships)"
+    replace: " || false"
+    run: cargo test -p kernel --all-features --lib tests::identity::an_invitees_children_delegations_and_membership_count_are_checked
+    fails_with: "a person past the membership read cap refused"
+    needs: [db]
+
+  # Review round 4 (lesson id-7): records naming the person, system-only memberships.
+  - id: invitee-record-references
+    rule: id-7
+    file: crates/kernel/src/identity.rs
+    search: ".records_inside(tx, tenant, &[actor], &uuids(g.get(\"scope\")))"
+    replace: ".records_inside(tx, tenant, &[], &uuids(g.get(\"scope\")))"
+    run: cargo test -p kernel --all-features --lib tests::identity::records_naming_the_invitee_must_be_in_the_inviters_reach
+    fails_with: "a provider of another site's session refused"
+    needs: [db]
+
+  - id: invitee-person-fields-derived
+    rule: id-7
+    file: crates/kernel/src/reach.rs
+    search: "const PERSON_TYPE: &str = \"User\";"
+    replace: "const PERSON_TYPE: &str = \"Nobody\";"
+    run: cargo test -p kernel --all-features --lib tests::identity::records_naming_the_invitee_must_be_in_the_inviters_reach
+    fails_with: "a provider of another site's session refused"
+    needs: [db]
+
+  - id: sign-in-ignores-system-roles
+    rule: id-7
+    file: crates/kernel/src/identity.rs
+    search: ".is_some_and(|r| !r.starts_with(SYSTEM_ROLE_PREFIX))"
+    replace: ".is_some_and(|_| true)"
+    run: cargo test -p kernel --all-features --lib tests::identity::a_person_with_only_system_roles_is_not_a_member
+    fails_with: "a person holding only system roles is not a member"
+    needs: [db]
+
+  # Review round 5 (lesson id-8): children's records, the redeem-time recheck, the creator as inviter.
+  - id: invitee-children-records
+    rule: id-8
+    file: crates/kernel/src/reach.rs
+    search: "            if !self.records_inside(tx, tenant, &children, &scope).await? {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::identity::records_naming_the_invitees_children_or_without_a_unit_are_judged_too
+    fails_with: "a parent of a child named on another site's records refused"
+    needs: [db]
+
+  - id: invitee-rechecked-at-redeem
+    rule: id-8
+    file: crates/kernel/src/identity.rs
+    search: "                    self.check_invitee(&s.tx, tenant, creator, unit, actor)\n                        .await?;"
+    replace: "                    let _ = (creator, unit);"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_inviter_and_the_invitee_are_judged_again_at_redeem
+    fails_with: "a membership added after the invitation refused"
+    needs: [db]
+
+  - id: invitee-judged-against-the-creator
+    rule: id-8
+    file: crates/kernel/src/identity.rs
+    search: "                    self.check_invitee(&s.tx, tenant, creator, unit, actor)"
+    replace: "                    self.check_invitee(&s.tx, tenant, actor, unit, actor)"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_inviter_and_the_invitee_are_judged_again_at_redeem
+    fails_with: "an inviter who lost their memberships no longer vouches"
+    needs: [db]
