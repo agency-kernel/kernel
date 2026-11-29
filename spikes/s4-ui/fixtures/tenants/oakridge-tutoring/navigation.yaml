@@ -7,3 +7,4 @@ items:
   - { id: calendar, label: { t: nav.calendar }, icon: calendar, route: page.calendar }
   - { id: learners, label: { t: nav.learners }, icon: users, route: page.learners }
   - { id: cohorts, label: { t: nav.cohorts }, icon: users, route: page.cohorts }
+  - { id: settings, label: { t: nav.settings }, icon: settings, route: page.settings }

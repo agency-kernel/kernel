@@ -13,3 +13,5 @@ filter-bar@1:  { bound_to_targets: true }
 saved-views@1: { bound_to_targets: true }
 # The history of one record (trail entries), labelled from the entity metadata.
 history@1:     {}
+# The agency's settings (effective value of each config key the tenant may set).
+settings@1:    {}

@@ -143,3 +143,30 @@ calendar.next: Next
 calendar.today: Today
 calendar.more: Not every item in this range is shown.
 calendar.empty: No items in this range.
+settings.title: Settings
+settings.source.platform: Platform default
+settings.source.pack: Programme default
+settings.source.tenant: Set by the agency
+settings.source.changed: Changed, not saved
+settings.source.default: Back to the default when saved
+settings.default: "Default: {value}"
+settings.reset: Use the default
+settings.undo: Undo
+settings.saved: Saved.
+settings.conflict: The settings were changed by someone else. They are shown as now stored, with your changes on top; review and save again.
+reason.config.out_of_range: "{key} must be between {min} and {max}."
+reason.config.not_tenant_scoped: "{key} cannot be set by the agency."
+reason.config.bad_value: "{key}: this value is not accepted."
+reason.config.unknown_time_zone: "{key}: not a known time zone."
+settings.moved: "Changed by someone else: now {value}"
+settings.option.series.closed_day_policy.skip: Skip the day
+settings.option.series.closed_day_policy.allow: Allow a session on it
+settings.option.series.monthly_short_month.skip: Skip the month
+settings.option.series.monthly_short_month.last_day: Use the last day of the month
+settings.option.tenant.week_starts_on.monday: Monday
+settings.option.tenant.week_starts_on.tuesday: Tuesday
+settings.option.tenant.week_starts_on.wednesday: Wednesday
+settings.option.tenant.week_starts_on.thursday: Thursday
+settings.option.tenant.week_starts_on.friday: Friday
+settings.option.tenant.week_starts_on.saturday: Saturday
+settings.option.tenant.week_starts_on.sunday: Sunday

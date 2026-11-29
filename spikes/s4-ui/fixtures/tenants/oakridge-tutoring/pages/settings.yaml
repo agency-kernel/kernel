@@ -1,0 +1,16 @@
+# The agency's settings: every config key the agency may set, its value and where it comes from. Staff read them;
+# which keys a person may change, the bounds and the options all come from the settings API.
+format: ui/1
+id: page.settings
+route: /settings
+title: { t: title.settings }
+layout:
+  type: stack
+  id: root
+  children:
+    - type: block
+      id: settings
+      block: settings@1
+      props:
+        query: q.settings
+        title: { t: title.settings }

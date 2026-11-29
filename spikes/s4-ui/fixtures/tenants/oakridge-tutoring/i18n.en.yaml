@@ -49,3 +49,5 @@ confirm.hand_in: "Hand in this section? It can no longer be changed unless it is
 confirm.approve: "Validate this section?"
 nav.calendar: Calendar
 title.calendar: Calendar
+nav.settings: Settings
+title.settings: Agency settings

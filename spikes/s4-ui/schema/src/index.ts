@@ -243,6 +243,15 @@ export const HistoryProps = z
     actions: z.array(z.string()).max(20).optional(),
   })
   .strict();
+/** The agency's settings: every config key the tenant may set, its effective value, where it comes from (platform,
+ * pack, agency) and whether this person may change it, as the settings API serves it. `query` is a tenant query of
+ * kind `settings`: it is what Cedar decides, so a page with this block is linked only to whom may read the settings. */
+export const SettingsProps = z
+  .object({
+    query: QueryRef,
+    title: Label.optional(),
+  })
+  .strict();
 export const NoticeProps = z.object({ label: Label, tone: z.enum(['info', 'warning']).optional(), reason: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).optional() }).strict();
 export const MapProps = z.object({ ...Binding, point: z.string(), label: z.string() }).strict();
 
@@ -259,6 +268,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'filter-bar@1': FilterBarProps,
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
+  'settings@1': SettingsProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */
@@ -480,7 +490,7 @@ export const Tenant = z
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,
-      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history']).optional(), args: Args.optional() }).strict(),
+      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings']).optional(), args: Args.optional() }).strict(),
     ),
     /** Where data comes from: the spike's mock API or the kernel's generic records API. */
     api: z.enum(['mock', 'records']).optional(),

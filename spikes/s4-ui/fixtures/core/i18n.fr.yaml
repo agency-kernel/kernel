@@ -142,3 +142,30 @@ calendar.next: Suivant
 calendar.today: Aujourd'hui
 calendar.more: Tous les éléments de cette période ne sont pas affichés.
 calendar.empty: Aucun élément sur cette période.
+settings.title: Paramètres
+settings.source.platform: Valeur de la plateforme
+settings.source.pack: Valeur du programme
+settings.source.tenant: Fixé par l'agence
+settings.source.changed: Modifié, non enregistré
+settings.source.default: Valeur par défaut à l'enregistrement
+settings.default: "Par défaut : {value}"
+settings.reset: Revenir à la valeur par défaut
+settings.undo: Annuler
+settings.saved: Enregistré.
+settings.conflict: Les paramètres ont été modifiés par quelqu'un d'autre. Ils sont affichés tels qu'enregistrés, avec vos modifications par-dessus ; vérifiez puis enregistrez à nouveau.
+reason.config.out_of_range: "{key} doit être compris entre {min} et {max}."
+reason.config.not_tenant_scoped: "{key} ne peut pas être fixé par l'agence."
+reason.config.bad_value: "{key} : cette valeur n'est pas acceptée."
+reason.config.unknown_time_zone: "{key} : fuseau horaire inconnu."
+settings.moved: "Modifié par quelqu'un d'autre : désormais {value}"
+settings.option.series.closed_day_policy.skip: Sauter le jour
+settings.option.series.closed_day_policy.allow: Autoriser une séance
+settings.option.series.monthly_short_month.skip: Sauter le mois
+settings.option.series.monthly_short_month.last_day: Prendre le dernier jour du mois
+settings.option.tenant.week_starts_on.monday: Lundi
+settings.option.tenant.week_starts_on.tuesday: Mardi
+settings.option.tenant.week_starts_on.wednesday: Mercredi
+settings.option.tenant.week_starts_on.thursday: Jeudi
+settings.option.tenant.week_starts_on.friday: Vendredi
+settings.option.tenant.week_starts_on.saturday: Samedi
+settings.option.tenant.week_starts_on.sunday: Dimanche
