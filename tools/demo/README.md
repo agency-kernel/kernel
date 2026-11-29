@@ -1,0 +1,59 @@
+# Demo machine
+
+Runs the platform on one machine for a live demo, with nothing reaching the internet: a seeded API, a page showing the
+mail and SMS the platform "sent", fake video rooms that mark presence, a one-command reset and an offline check.
+Generic: everything shown comes from the seed specs you pass.
+
+| File | What |
+|---|---|
+| `demo.sh` | `reset [spec.json...]`: fresh database, seed, start the API and the pages, warm up. `stop`, `status`. |
+| `pages.py` | The local pages (standard library Python): `/messages`, `/video`, `/video/join`, and the outbox pump. |
+| `offline.sh` | Watches the running demo's connections; `--self-test` shows it catches an outside one. |
+| `LAPTOP.md` | The two ways to set up the demo laptop, measured, and which steps need the owner's password. |
+
+## One command
+
+```sh
+tools/demo/demo.sh reset                                   # the planning cut and the session reports
+tools/demo/demo.sh reset path/to/a.json path/to/b.json     # your own seed specs
+```
+
+It needs a Postgres server and a superuser URL (`DEMO_DB`, default `KERNEL_TEST_DB`, else
+`postgres://localhost/postgres`), `psql`, `curl` and `python3`. It builds the server's `seeded` example with cargo,
+or uses a prebuilt one (`DEMO_BIN`). Each reset:
+
+1. stops the previous run and drops the database it created;
+2. starts the seeded API: a new throw-away database, migrated, the specs seeded through the real routes
+   (`crates/server/tests/seed/mod.rs` describes the spec format), the API on `127.0.0.1:8090`;
+3. warms up with one read per seeded member, then starts the pages on `127.0.0.1:8091`.
+
+Every member's token and every key's id land in `target/demo/seeded.json`; logs are in `target/demo/*.log`.
+
+## The pages
+
+- **Messages** (`http://127.0.0.1:8091/messages`): every mail and SMS the capture channels took instead of sending,
+  per tenant, newest first, refreshed every 3 s. The seeded API runs no worker, so the pages run due timers and send
+  queued messages every `DEMO_PUMP` seconds (5), as the worker role would; the page also has a button for it.
+- **Video** (`/video`): each tenant's sessions with a join link per participant. The link opens a fake video room
+  (`/video/join`); its Join button marks presence through the provider webhook the platform already normalises
+  (`POST /test/webhooks/joined`). A refusal (not a participant, session closed) shows its reason code.
+
+## Offline
+
+`demo.sh` starts the API and the pages with every HTTP(S) proxy variable pointing at a closed local port and
+`NO_PROXY` for loopback: an HTTP client that tried the internet would fail and show it in the logs. During a run:
+
+```sh
+tools/demo/offline.sh 120    # two minutes of watching; exit 1 on any connection outside loopback
+```
+
+It samples the sockets of the API and the pages, so it can miss a very short connection. The final check is the
+rehearsal with Wi-Fi off: the demo must work exactly as with it on, and `offline.sh` must report nothing.
+
+## Limits
+
+- The seeded API serves the built-in tutoring pack: a tenant on an external pack directory is not served yet
+  (packs/README.md, "Not yet"). Seed specs can use only what that pack declares.
+- Dev tokens are made at start-up: a reset invalidates every token from the previous run (the pages re-read
+  `target/demo/seeded.json` when they restart, which `reset` does).
+- Captured messages live in the API's memory: a reset empties them.

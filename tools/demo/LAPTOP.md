@@ -1,0 +1,82 @@
+# The demo laptop: two ways to set it up
+
+For the owner's decision by 4 Dec. Both run `tools/demo/demo.sh` on a Mac with a local Postgres and no internet
+during the demo. They differ in where the server binary is built.
+
+- **A. Build on the laptop:** Homebrew, Postgres and Rust on the laptop; `demo.sh reset` builds the server there.
+- **B. Bring a binary:** a release binary built on another Mac (or a macOS CI runner), a local Postgres, and
+  `DEMO_BIN=path/to/seeded tools/demo/demo.sh reset`. No Rust on the laptop.
+
+## What was measured, and where
+
+Measured in a cloud Linux container (4 vCPU, x86_64), 29 Nov 2026, on kernel main 5e6c95b. Not a Mac: build times on
+an Apple-silicon laptop will differ (likely faster per core, but with fewer or more cores), and Homebrew, Postgres and
+Command Line Tools sizes cannot be measured here. Those cells say **to measure** and the commands to do it are below.
+
+| Step | A (build on laptop) | B (bring a binary) |
+|---|---|---|
+| Rust toolchain (rustup, one stable toolchain) | 624 MB on disk (measured) | not needed |
+| Crates downloaded by the first build | 515 MB (measured, `~/.cargo/registry`) | not needed |
+| Cold release build of the server's `seeded` example | **260 s** (measured, 4 vCPU); target dir **1.1 GB** | done elsewhere |
+| Rebuild after a change to one file | 13 s (measured) | done elsewhere |
+| The binary itself | 40 MB in `target/release/examples/` | 40 MB to copy (measured) |
+| Postgres server and client | to measure (Homebrew `postgresql@17`) | to measure (Postgres.app or Homebrew) |
+| Command Line Tools (git, python3) | to measure; needed for Homebrew and for `python3` | to measure; needed for `python3` (see below) |
+| `demo.sh reset` with a built binary (planning cut and reports seeds) | 2 s (measured) | 2 s (measured) |
+| First `demo.sh reset` when it also builds (dev profile) | 145 s (measured) | does not apply |
+| Network needed for setup | Homebrew, Postgres, rustup, ~515 MB of crates | Postgres, the binary, the repository |
+| Network needed during the demo | none (`tools/demo/offline.sh` checks) | none |
+
+## Steps that need the owner's password
+
+From how each installer works on macOS. Each line still needs confirming on the laptop itself: mark it there.
+
+| Step | A | B | Password? |
+|---|---|---|---|
+| Xcode Command Line Tools (`xcode-select --install`, or the prompt `/usr/bin/python3` shows) | yes | yes, for `python3` and `git` | yes: macOS installs it as an administrator |
+| Homebrew (the install script) | yes | only if Postgres comes from Homebrew | yes: `sudo` to create `/opt/homebrew`; the account must be an administrator |
+| `brew install postgresql@17` and `brew services start postgresql@17` | yes | if Homebrew | no |
+| Postgres.app (download, drag to Applications, start) | no | alternative to Homebrew | only if the account is not an administrator; its command-line tools setup writes `/etc/paths.d`, which asks |
+| rustup (`curl https://sh.rustup.rs`) | yes | no | no: installs into the home directory |
+| `cargo build` / `demo.sh reset` | yes | no | no |
+| The binary: copied from another machine | no | yes | no. A file downloaded by a browser is quarantined: `xattr -d com.apple.quarantine seeded` (no password) |
+| Getting the repository (seeds, `tools/demo`) | `git clone` | `git clone` or a zip | no |
+
+So **both options ask for the password at least once**, for the Command Line Tools: `pages.py` and `demo.sh`'s
+warm-up need `python3`, which a fresh Mac does not have without them. Option A also asks for it for Homebrew. Option
+B asks only once if Postgres comes from Postgres.app on an administrator account.
+
+## Building the binary for B
+
+B needs a macOS build of the `seeded` example for the laptop's processor (Apple silicon: `aarch64-apple-darwin`).
+Building that on Linux is not practical (it needs Apple's SDK). Two free ways:
+
+- another Mac with Rust: `cargo build --release -p server --features testkit --example seeded`, then copy
+  `target/release/examples/seeded`;
+- a GitHub Actions macOS runner, which is free for this public repository. That needs a small manual workflow, not in
+  this branch (`.github/` is outside the demo lane): ask for one if B is chosen.
+
+The binary is a testkit build: it has dev tokens and the test API, and it must never serve real data. It is for the
+demo laptop only.
+
+## To measure on the laptop
+
+Run each step with `/usr/bin/time -l` (seconds and peak memory) and note the disk before and after with `df -h /`.
+For example:
+
+```sh
+/usr/bin/time -l brew install postgresql@17
+du -sh "$(brew --prefix)"                               # Homebrew and everything in it
+du -sh /Library/Developer/CommandLineTools              # the Command Line Tools
+/usr/bin/time -l cargo build --release -p server --features testkit --example seeded
+du -sh target ~/.rustup ~/.cargo
+/usr/bin/time -l tools/demo/demo.sh reset
+tools/demo/offline.sh 120                               # with Wi-Fi off, during a full rehearsal
+```
+
+## Recommendation
+
+**B**, if a binary can be built on another Mac or a CI runner before the demo. The laptop then never compiles, so it
+needs no Rust and about 2 GB less disk, a change to the code cannot break the laptop's setup on the day, and the
+setup has one password prompt instead of two. **A** is better if the code will still change in the days before the
+demo: each change is a 13 s rebuild on the laptop, instead of a new binary to build and copy.
