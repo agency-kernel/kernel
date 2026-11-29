@@ -1,0 +1,443 @@
+//! Agency settings (docs/ui-directory-settings-api.md §2): the effective value of every declared config key a
+//! tenant may set (`scopes` holds `tenant`), read and changed as one document with a version.
+//!
+//! Access is a Cedar decision on the kernel entity `Settings` (the tenant): `view` to read, `edit` to change; its
+//! `editors` attribute is the declared `admin.roles` list. A change runs as one unit of work: every per-key refusal
+//! at once (`config.not_tenant_scoped`, `config.out_of_range`, `config.bad_value`, ...), then the version compared
+//! on the tenant's version row locked `FOR UPDATE` (409 `record.stale`), then the writes, one trail entry each.
+//! `null` removes the tenant value (the pack or platform value applies again). Every read and write goes through
+//! the tenant-bound query builder in the caller's tenant transaction, so RLS holds underneath.
+use std::collections::BTreeMap;
+
+use kernel_api::{Dir, ListQuery, PortResult, Reason, Record, RequestCtx, TenantId, Value};
+use manifest::{KeyDecl, KeyType, Scope};
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::db::tx::TenantTx;
+use crate::error::refused;
+use crate::session::{CONTENDED_RETRIES, unit};
+use crate::{ADMIN_ROLES, Kernel, KernelError, Session, db, query};
+
+/// The kernel table of the tenant's settings version (one row per tenant).
+const VERSIONS: &str = "config_versions";
+/// The kernel table of tenant config values.
+const VALUES: &str = "config_values";
+/// The `entity` of a settings refusal `record.stale` (the records' shape, not a blueprint).
+pub const SETTINGS_ENTITY: &str = "settings";
+/// Trail actions of a settings change: a tenant value set, or removed.
+const SET: &str = "settings.set";
+const UNSET: &str = "settings.unset";
+
+/// Which layer a key's effective value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingSource {
+    Platform,
+    Pack,
+    Tenant,
+}
+
+impl SettingSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SettingSource::Platform => "platform",
+            SettingSource::Pack => "pack",
+            SettingSource::Tenant => "tenant",
+        }
+    }
+}
+
+/// One key of the settings document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingItem {
+    pub key: String,
+    /// The key's declared type (`int`, `time_zone`, ...).
+    pub ty: &'static str,
+    /// The i18n key of its label (the edge resolves it in the caller's locale).
+    pub label: String,
+    pub value: serde_json::Value,
+    pub source: SettingSource,
+    /// What the key falls back to without a tenant value: the pack value, else the platform value, else the
+    /// declared default.
+    pub default: serde_json::Value,
+    /// Effective bounds of a tenant value: the declared ones, the maximum lowered to the platform value for a
+    /// `ceiling` key.
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub options: Vec<String>,
+    pub can_edit: bool,
+}
+
+/// Every tenant-settable key in registry order, and the version of the tenant's values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsDoc {
+    pub items: Vec<SettingItem>,
+    pub version: i64,
+}
+
+/// A change of the tenant's settings: the version it was computed from, and per key the new value (`None`:
+/// remove the tenant value).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SettingsChange {
+    pub version: i64,
+    pub values: BTreeMap<String, Option<serde_json::Value>>,
+}
+
+impl Kernel {
+    /// The declared keys a tenant may set, in registry order.
+    fn tenant_keys(&self) -> Result<Vec<&KeyDecl>, KernelError> {
+        let cfg = self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
+        Ok(cfg
+            .registry
+            .iter()
+            .filter(|d| d.scopes.contains(&Scope::Tenant))
+            .collect())
+    }
+
+    /// The Cedar decision on the tenant's `Settings` for this session's principal.
+    fn settings_allowed(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        action: &str,
+    ) -> Result<bool, KernelError> {
+        let editors: Vec<String> = self
+            .base_setting(ADMIN_ROLES.0)?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(String::from))
+            .collect();
+        Ok(s.engine.settings_allowed(
+            ctx.tenant,
+            ctx.actor,
+            &s.principal,
+            &editors,
+            action,
+            self.clock.now(ctx.tenant).timestamp(),
+        ))
+    }
+
+    /// Effective bounds of a tenant value of `d`: a `ceiling` int key's maximum is the platform value at most.
+    pub(crate) fn tenant_bounds(
+        &self,
+        d: &KeyDecl,
+    ) -> Result<(Option<i64>, Option<i64>), KernelError> {
+        let mut max = d.max;
+        if d.ceiling
+            && d.ty == KeyType::Int
+            && let Some(top) = self.ceiling_of(&d.key)?.as_i64()
+        {
+            max = Some(max.map_or(top, |m| m.min(top)));
+        }
+        Ok((d.min, max))
+    }
+
+    /// The refusal a tenant value `v` of `key` gets, if any.
+    pub(crate) fn tenant_value_refusal(
+        &self,
+        key: &str,
+        v: &serde_json::Value,
+    ) -> Result<Option<Reason>, KernelError> {
+        let Some(d) = self.tenant_keys()?.into_iter().find(|d| d.key == key) else {
+            // Unknown and declared-but-not-tenant keys answer the same.
+            return Ok(Some(
+                Reason::new("config.not_tenant_scoped").with("key", key),
+            ));
+        };
+        let (min, max) = self.tenant_bounds(d)?;
+        if d.ty == KeyType::Int
+            && let Some(x) = v.as_i64()
+            && (min.is_some_and(|lo| x < lo) || max.is_some_and(|hi| x > hi))
+        {
+            return Ok(Some(
+                Reason::new("config.out_of_range")
+                    .with("key", key)
+                    .with("min", min)
+                    .with("max", max),
+            ));
+        }
+        if !d.accepts(v) {
+            let code = match (d.ty, v.as_str()) {
+                (KeyType::TimeZone, Some(_)) => "config.unknown_time_zone",
+                _ => "config.bad_value",
+            };
+            return Ok(Some(Reason::new(code).with("key", key)));
+        }
+        let deep = match d.ty {
+            KeyType::ModuleSet => self.check_module_set(v),
+            KeyType::FlowSet => self.check_flow_set(key, v),
+            _ => Ok(()),
+        };
+        match deep {
+            Ok(()) => Ok(None),
+            Err(KernelError::Invalid(r) | KernelError::Refused(r)) => Ok(Some(r)),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The tenant's settings version, `(row id, version)`; no row yet is version 0. `lock`: the row is locked
+    /// for this transaction (created first if missing, so two first writers serialize on it too).
+    async fn settings_version(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        lock: bool,
+    ) -> Result<(Option<Uuid>, i64), KernelError> {
+        let t = self.internal(VERSIONS)?;
+        if lock {
+            let rec = Record::from([("version".to_string(), Value::Int(0))]);
+            tx.query(&query::ignoring_duplicates(
+                query::insert(t, tenant, &rec)?.0,
+            ))
+            .await?;
+        }
+        let mut q = query::select_list(
+            t,
+            tenant,
+            &ListQuery::default().limit(1),
+            &Residual::Always,
+            self.limits.list,
+        )?;
+        if lock {
+            q.sql.push_str(" FOR UPDATE");
+        }
+        let rows = tx.query(&q).await?;
+        let Some(row) = rows.first() else {
+            return Ok((None, 0));
+        };
+        let r = db::decode(t, row)?;
+        match (r.get("id"), r.get("version")) {
+            (Some(Value::Uuid(id)), Some(Value::Int(v))) => Ok((Some(*id), *v)),
+            _ => Err(KernelError::Db("settings version".into())),
+        }
+    }
+
+    /// One more on the tenant's settings version (any writer of a tenant value calls it once per unit of work).
+    pub(crate) async fn bump_settings_version(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+    ) -> Result<i64, KernelError> {
+        let (id, v) = self.settings_version(tx, tenant, true).await?;
+        let id = id.ok_or_else(|| KernelError::Db("settings version row".into()))?;
+        let next = v + 1;
+        let set = Record::from([("version".to_string(), Value::Int(next))]);
+        let t = self.internal(VERSIONS)?;
+        tx.query(&query::update(t, tenant, id, &set, &Residual::Always)?)
+            .await?;
+        Ok(next)
+    }
+
+    /// Writes (`Some`) or removes (`None`) the tenant value of `key`, with a trail entry and what depends on the
+    /// value brought up to it. Whether anything changed (a value equal to the stored one writes nothing).
+    pub(crate) async fn put_tenant_value(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        key: &str,
+        value: Option<serde_json::Value>,
+    ) -> Result<bool, KernelError> {
+        let t = self.internal(VALUES)?;
+        let old = self.tenant_value(&s.tx, ctx.tenant, key).await?;
+        let (id, action) = match (&old, &value) {
+            (None, None) => return Ok(false),
+            (Some((_, o)), Some(v)) if o == v => return Ok(false),
+            (Some((id, _)), None) => {
+                s.tx.query(&query::delete_by_id(t, ctx.tenant, *id)?)
+                    .await?;
+                (*id, UNSET)
+            }
+            (Some((id, _)), Some(v)) => {
+                let set = Record::from([("value".to_string(), Value::Json(v.clone()))]);
+                s.tx.query(&query::update(t, ctx.tenant, *id, &set, &Residual::Always)?)
+                    .await?;
+                (*id, SET)
+            }
+            (None, Some(v)) => {
+                let rec = Record::from([
+                    ("key".to_string(), Value::Text(key.to_string())),
+                    ("value".to_string(), Value::Json(v.clone())),
+                ]);
+                let (b, id) = query::insert(t, ctx.tenant, &rec)?;
+                s.tx.query(&b).await?;
+                (id, SET)
+            }
+        };
+        let inputs = Record::from([
+            ("key".to_string(), Value::Text(key.to_string())),
+            (
+                "from".to_string(),
+                Value::Json(old.map(|(_, o)| o).unwrap_or(serde_json::Value::Null)),
+            ),
+            (
+                "to".to_string(),
+                Value::Json(value.unwrap_or(serde_json::Value::Null)),
+            ),
+        ]);
+        self.trail(&s.tx, ctx, t, id, action, None, None, Some(&inputs))
+            .await?;
+        // What depends on the value is brought up to it in the same transaction (automations: zone).
+        self.on_tenant_setting(s, ctx, key).await?;
+        Ok(true)
+    }
+
+    /// The document as this session sees it (the caller's view was checked).
+    async fn settings_doc(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+    ) -> Result<SettingsDoc, KernelError> {
+        let keys = self.tenant_keys()?;
+        let t = self.internal(VALUES)?;
+        // Only tenant-scoped keys are ever stored, one row each: the whole set fits one bounded read.
+        if keys.len() >= self.limits.list.max as usize {
+            return Err(KernelError::Config(
+                "more tenant keys than one list reads".into(),
+            ));
+        }
+        let q = ListQuery::default()
+            .order("key", Dir::Asc)
+            .limit(self.limits.list.max);
+        let mut stored: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+        for row in
+            s.tx.query(&query::select_list(
+                t,
+                ctx.tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?
+        {
+            let r = db::decode(t, &row)?;
+            if let (Some(Value::Text(k)), Some(Value::Json(v))) = (r.get("key"), r.get("value")) {
+                stored.insert(k.clone(), v.clone());
+            }
+        }
+        let cfg = self
+            .config
+            .as_ref()
+            .ok_or_else(|| KernelError::Config("no manifest: settings are off".into()))?;
+        let can_edit = self.settings_allowed(s, ctx, "edit")?;
+        let mut items = vec![];
+        for d in keys {
+            let base = self.base_setting(&d.key)?;
+            let (value, source) = match stored.get(&d.key) {
+                Some(v) => (
+                    d.capped(v.clone(), &self.ceiling_of(&d.key)?),
+                    SettingSource::Tenant,
+                ),
+                None if cfg.pack.contains_key(&d.key) => (base.clone(), SettingSource::Pack),
+                None => (base.clone(), SettingSource::Platform),
+            };
+            let (min, max) = self.tenant_bounds(d)?;
+            // A secret key's value is never answered (none is tenant-scoped today; the rule holds for any).
+            let hide = |v: serde_json::Value| if d.secret { serde_json::Value::Null } else { v };
+            items.push(SettingItem {
+                key: d.key.clone(),
+                ty: d.ty.as_str(),
+                label: d.label.clone(),
+                value: hide(value),
+                source,
+                default: hide(base),
+                min,
+                max,
+                options: d.allowed.clone(),
+                can_edit,
+            });
+        }
+        let (_, version) = self.settings_version(&s.tx, ctx.tenant, false).await?;
+        Ok(SettingsDoc { items, version })
+    }
+
+    /// `GET /v1/settings`: the caller must be allowed to view the tenant's settings.
+    pub async fn settings(&self, ctx: &RequestCtx) -> PortResult<SettingsDoc> {
+        Ok(self.k_settings(ctx).await?)
+    }
+
+    pub(crate) async fn k_settings(&self, ctx: &RequestCtx) -> Result<SettingsDoc, KernelError> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            if !self.settings_allowed(&s, ctx, "view")? {
+                return Err(KernelError::Forbidden);
+            }
+            self.settings_doc(&s, ctx).await
+        }
+        .await;
+        self.finish(s, r).await
+    }
+
+    /// `PATCH /v1/settings`: one unit of work; `dry_run` runs it and rolls it back, answering the document the
+    /// change would give or exactly the refusal it would get.
+    pub async fn change_settings(
+        &self,
+        ctx: &RequestCtx,
+        change: SettingsChange,
+        dry_run: bool,
+    ) -> PortResult<SettingsDoc> {
+        Ok(self.k_change_settings(ctx, &change, dry_run).await?)
+    }
+
+    pub(crate) async fn k_change_settings(
+        &self,
+        ctx: &RequestCtx,
+        change: &SettingsChange,
+        dry_run: bool,
+    ) -> Result<SettingsDoc, KernelError> {
+        unit!(self, ctx, !dry_run, |s| {
+            self.change_settings_in(s, ctx, change).await
+        })
+    }
+
+    async fn change_settings_in(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        change: &SettingsChange,
+    ) -> Result<SettingsDoc, KernelError> {
+        // Access first: nothing about the tenant's values or version is told to a caller who may not edit.
+        if !self.settings_allowed(s, ctx, "edit")? {
+            return Err(KernelError::Forbidden);
+        }
+        if change.values.is_empty() {
+            return Err(KernelError::Invalid(Reason::new(
+                "record.nothing_to_change",
+            )));
+        }
+        let mut refusals = vec![];
+        for (k, v) in &change.values {
+            match v {
+                Some(v) => refusals.extend(self.tenant_value_refusal(k, v)?),
+                // Removing needs the key to be tenant-scoped too.
+                None if !self.tenant_keys()?.iter().any(|d| &d.key == k) => {
+                    refusals.push(Reason::new("config.not_tenant_scoped").with("key", k.as_str()));
+                }
+                None => {}
+            }
+        }
+        if let Some(r) = Reason::gather(refusals) {
+            return Err(KernelError::Invalid(r));
+        }
+        let (_, current) = self.settings_version(&s.tx, ctx.tenant, true).await?;
+        if current != change.version {
+            return Err(KernelError::Refused(
+                refused("record.stale")
+                    .with("entity", SETTINGS_ENTITY)
+                    .with("expected", change.version)
+                    .with("current", current),
+            ));
+        }
+        let mut changed = false;
+        for (k, v) in &change.values {
+            changed |= self.put_tenant_value(s, ctx, k, v.clone()).await?;
+        }
+        if changed {
+            self.bump_settings_version(&s.tx, ctx.tenant).await?;
+        }
+        self.settings_doc(s, ctx).await
+    }
+}

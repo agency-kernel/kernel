@@ -443,7 +443,7 @@ async fn dry_run_is_a_preview_only_where_the_handler_honours_it() {
     let reg: serde_yaml_ng::Value =
         serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
     let (mut previews, mut writes) = (0, 0);
-    for section in ["routes", "generic_api", "test_api"] {
+    for section in ["routes", "generic_api", "kernel", "test_api"] {
         for r in reg[section].as_sequence().unwrap() {
             let method = r["method"].as_str().unwrap();
             if method == "GET" {
@@ -457,6 +457,8 @@ async fn dry_run_is_a_preview_only_where_the_handler_honours_it() {
                 .replace("{command}", "archive")
                 .replace("{name}", "probe");
             let body = match (method, path.as_str()) {
+                // A kernel resource's write: its declared probe body.
+                _ if section == "kernel" => serde_json::to_value(&r["probe_body"]).unwrap(),
                 ("POST", "/v1/records/learner") => W::learner_body(w.site_a, "Draft"),
                 ("PATCH", _) => json!({ "last_name": "Draft" }),
                 _ => json!({}),

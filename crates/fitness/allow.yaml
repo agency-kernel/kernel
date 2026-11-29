@@ -56,7 +56,7 @@ allow:
   - { rule: H1, file: crates/manifest/src/model/config.rs, what: org_unit, reason: "the config scope level org_unit (ADR 011, 024: Scope::as_str, the registry's spelling), core, not the pack entity" }
   - { rule: H1, file: crates/kernel-api/src/lib.rs, what: org_unit, reason: "the targeting dimension org_unit of the closed applies_when vocabulary (ADR 011, H10), core, not the pack entity" }
   - { rule: H1, file: crates/manifest/src/validate.rs, what: org_unit, reason: "REF_TYPES: the core Cedar reference types an access attribute may name (ADR 004)" }
-  - { rule: H1, file: crates/kernel/src/access/mod.rs, what: parents, max: 4, reason: "Cedar entity JSON field `parents` (the entity hierarchy in Cedar's wire format), not the role `parent`" }
+  - { rule: H1, file: crates/kernel/src/access/mod.rs, what: parents, max: 5, reason: "Cedar entity JSON field `parents` (the entity hierarchy in Cedar's wire format), not the role `parent`" }
   # H1: the occurrences module's binding to the blueprints it implements (debt H4: entity and table constants, its
   # timer kinds and the errors naming a missing blueprint). The commands it runs are bound in its module manifest
   # (packs/tutoring/modules/scheduling.yaml `bindings`) and are no longer allowed here.
@@ -76,6 +76,8 @@ allow:
   # H9: kernel internals typed by their own declarations.
   - { rule: H9, file: crates/kernel/migrations/0002_tenant_tables.sql, what: config_values.value, reason: "kernel internal: a config value is typed by its key's declared type (registry), checked by set_config" }
   - { rule: H9, file: crates/kernel/migrations/0002_tenant_tables.sql, what: org_unit_config_values.value, reason: "kernel internal: an org-unit config value is typed by its key's declared type (registry), checked by set_org_unit_setting (KeyDecl::accepts)" }
+  - { rule: H9, file: crates/kernel/src/settings.rs, what: "pub value: serde_json::Value,", reason: "a settings item's effective value: typed by its key's declared type (the item's `ty`), checked by KeyDecl::accepts on every write" }
+  - { rule: H9, file: crates/kernel/src/settings.rs, what: "pub default: serde_json::Value,", reason: "a settings item's fallback value (pack, platform or declared default): typed by its key's declared type, checked at load" }
   - { rule: H9, file: crates/manifest/src/model/config.rs, what: "pub default: Json,", reason: "kernel internal: a key's default is checked against its declared KeyType at load (KeyDecl::accepts)" }
   - { rule: H9, file: crates/manifest/src/targets.rs, what: "pub value: Json,", reason: "a targeted pack value of a declared key (config.yaml targeted:), checked against the key's declared KeyType at load (KeyDecl::accepts) like the default" }
   - { rule: H9, file: crates/kernel-api/src/lib.rs, what: "pub params: serde_json::Value,", max: 2, reason: "message template parameters (DeliveryIntent and Message): rendered into the declared template, whose variables the manifest types (messaging.yaml)" }

@@ -94,6 +94,13 @@ generic_api:
   # caller who sent it, while they may view the entity.
   - { method: POST, path: "/v1/bulk/{entity}/{command}", command: "{command}", entity: "{entity}" }
   - { method: GET, path: "/v1/bulk/{entity}/jobs/{id}", action: view, entity: "{entity}" }
+# Kernel resources that are not records: the action is checked on a kernel entity type of the Cedar schema
+# (`resource`), not on a pack entity. Agency settings (docs/ui-directory-settings-api.md §2): the tenant's
+# `Settings`, view to read, edit to change (`probe_body` is a valid change: the probes reach the access check).
+# `crates/server/tests/settings.rs` probes every entry here for a role without the action and from another tenant.
+kernel:
+  - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
+  - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate
 # (`crates/server/src/health.rs`). Only `kind: health` entries go here, and they answer no tenant data.
 health:

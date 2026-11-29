@@ -231,14 +231,14 @@ fn pairs(m: &serde_yaml_ng::Value, skip: &[&str]) -> String {
     v.join(" ")
 }
 
-/// The routes a client calls (`crates/server/routes.yaml`, lists `routes` and `generic_api`; the test API is not
+/// The routes a client calls (`crates/server/routes.yaml`, lists `routes`, `generic_api` and `kernel`; the test API is not
 /// part of the contract), one sorted line each: method, path, then action, command, entity, kind, preview. Probe
 /// bodies are test data and left out.
 pub fn routes(routes_yaml: &str) -> Result<Vec<String>, String> {
     let y: serde_yaml_ng::Value =
         serde_yaml_ng::from_str(routes_yaml).map_err(|e| e.to_string())?;
     let mut out = vec![];
-    for list in ["routes", "generic_api"] {
+    for list in ["routes", "generic_api", "kernel"] {
         for r in y[list].as_sequence().into_iter().flatten() {
             let (Some(m), Some(p)) = (r["method"].as_str(), r["path"].as_str()) else {
                 return Err(format!(

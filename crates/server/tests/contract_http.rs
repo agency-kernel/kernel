@@ -218,6 +218,61 @@ async fn contract_v1_http_envelopes_are_unchanged_or_bumped() {
             .all(|c| c.starts_with('"') && c.ends_with('"'));
     out.insert("records.export_csv", status_and(st, json!({ "header_cells_quoted": quoted, "line_end": if csv.contains("\r\n") { "crlf" } else { "lf" } })));
 
+    // Agency settings (docs/ui-directory-settings-api.md §2): the document, a change and its preview, read and
+    // written by the pack's admin role. Each item's `value` and `default` take the key's declared type, so they fold
+    // to one `value` entry (the registry decides them, not the contract); the rest is merged over the items.
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
+        .await;
+    let admin_tok = s.auth.issue(tenant, ActorId(admin), 3600).unwrap();
+    let settings_call = |method: &'static str, path: &'static str, body: Option<J>| {
+        let s = s.clone();
+        let tok = admin_tok.clone();
+        async move {
+            let b = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", format!("Bearer {tok}"));
+            let req = match body {
+                Some(j) => b
+                    .header("content-type", "application/json")
+                    .body(Body::from(j.to_string()))
+                    .unwrap(),
+                None => b.body(Body::empty()).unwrap(),
+            };
+            let resp = app(s).oneshot(req).await.unwrap();
+            let st = resp.status().as_u16();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            (st, serde_json::from_slice::<J>(&bytes).unwrap())
+        }
+    };
+    let settings_doc = |b: &J| {
+        let mut env = shape(b);
+        env["items"] = json!([b["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                let mut x = shape(i);
+                x["value"] = json!("value");
+                x["default"] = json!("value");
+                x
+            })
+            .reduce(|p, q| merge(&p, &q))]);
+        env
+    };
+    let (st, b) = settings_call("GET", "/v1/settings", None).await;
+    assert_eq!(st, 200, "{b}");
+    out.insert("settings.get", status_and(st, settings_doc(&b)));
+    let change =
+        json!({ "version": b["version"], "values": { "tenant.week_starts_on": "sunday" } });
+    let (st, b) = settings_call("PATCH", "/v1/settings?dry_run=true", Some(change.clone())).await;
+    assert_eq!(st, 200, "{b}");
+    out.insert("settings.patch.dry_run", status_and(st, settings_doc(&b)));
+    let (st, b) = settings_call("PATCH", "/v1/settings", Some(change)).await;
+    assert_eq!(st, 200, "{b}");
+    out.insert("settings.patch", status_and(st, settings_doc(&b)));
+
     let text = serde_json::to_string_pretty(&out).unwrap() + "\n";
     if let Ok(p) = std::env::var("CONTRACT_DUMP") {
         std::fs::write(p, &text).unwrap();

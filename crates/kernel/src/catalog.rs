@@ -458,6 +458,19 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 unique: true,
             }],
         ),
+        // The version of a tenant's settings (its `config_values`): one row per tenant, one more on every change
+        // of a tenant value. `PATCH /v1/settings` compares it on the row locked `FOR UPDATE` (409 when stale).
+        internal(
+            "config_versions",
+            "id",
+            vec![t(), col("id", Uuid, false), col("version", Int8, false)],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "config_versions_tenant",
+                columns: vec!["tenant_id"],
+                unique: true,
+            }],
+        ),
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
         // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
         // index are unchanged.

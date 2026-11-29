@@ -1,0 +1,265 @@
+//! `/v1/settings` over HTTP (docs/ui-directory-settings-api.md §2): the documented JSON shape with labels resolved,
+//! the refusal statuses (422 per key, 409 stale, 403), the dry-run marker, and probes generated from the `kernel`
+//! section of `routes.yaml`: every route there is refused to a role without its action and to another tenant's
+//! token, and none of them writes anything.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::Request;
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, app};
+use tower::ServiceExt;
+
+struct W {
+    db: TestDb,
+    s: Arc<AppState>,
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, tok: &str, body: Option<J>) -> (u16, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// A tenant with a coordinator (the pack's admin role), a tutor and a parent: their tokens.
+    async fn tenant(&self) -> (TenantId, String, String, String) {
+        let tenant = TenantId(Uuid::new_v4());
+        self.db.add_tenant(tenant, true).await;
+        let net = Uuid::new_v4();
+        self.db
+            .add_org_named(tenant, &[(net, None, "Network")])
+            .await;
+        let mut toks = vec![];
+        for (role, scope) in [
+            ("coordinator", vec![net]),
+            ("tutor", vec![]),
+            ("parent", vec![]),
+        ] {
+            let a = ActorId(Uuid::new_v4());
+            self.db.bootstrap_member(tenant, a, net, role, &scope).await;
+            toks.push(self.s.auth.issue(tenant, a, 3600).unwrap());
+        }
+        let p = toks.pop().unwrap();
+        let t = toks.pop().unwrap();
+        let c = toks.pop().unwrap();
+        (tenant, c, t, p)
+    }
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate(),
+        edge: Default::default(),
+        test_clock,
+    });
+    Some(W { db, s })
+}
+
+const PATH: &str = "/v1/settings";
+
+#[tokio::test]
+async fn the_document_has_the_documented_shape_and_changes_answer_typed_refusals() {
+    let Some(w) = world().await else { return };
+    let (_, admin, tutor, _) = w.tenant().await;
+    let (st, d) = w.call("GET", PATH, &admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(d["version"], json!(0));
+    let zone = d["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == "tenant.time_zone")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        zone,
+        json!({ "key": "tenant.time_zone", "type": "time_zone", "label": "Default time zone",
+                "value": "UTC", "source": "platform", "default": "UTC", "min": null, "max": null,
+                "options": [], "can_edit": true })
+    );
+    let (st, d) = w.call("GET", PATH, &tutor, None).await;
+    assert_eq!(st, 200, "{d}");
+    assert!(
+        d["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["can_edit"] == false)
+    );
+
+    // Dry run: the would-be document, marked, nothing written.
+    let body = json!({ "version": 0, "values": { "tenant.time_zone": "Europe/Paris" } });
+    let (st, d) = w
+        .call(
+            "PATCH",
+            &format!("{PATH}?dry_run=true"),
+            &admin,
+            Some(body.clone()),
+        )
+        .await;
+    assert_eq!(
+        (st, &d["dry_run"], &d["version"]),
+        (200, &json!(true), &json!(1)),
+        "{d}"
+    );
+    let (_, d) = w.call("GET", PATH, &admin, None).await;
+    assert_eq!(d["version"], json!(0));
+
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(body.clone())).await;
+    assert_eq!((st, &d["version"]), (200, &json!(1)), "{d}");
+    assert!(d.get("dry_run").is_none());
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(body)).await;
+    assert_eq!((st, d["code"].as_str()), (409, Some("record.stale")), "{d}");
+    assert_eq!(
+        d["params"],
+        json!({ "entity": "settings", "expected": 0, "current": 1 })
+    );
+
+    let (st, d) = w
+        .call(
+            "PATCH",
+            PATH,
+            &admin,
+            Some(json!({ "version": 1, "values": { "series.max_occurrences": 0, "admin.roles": ["tutor"] } })),
+        )
+        .await;
+    assert_eq!(st, 422, "{d}");
+    let codes: Vec<(&str, u64)> = d["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["code"].as_str().unwrap(), e["status"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(
+        codes,
+        vec![
+            ("config.not_tenant_scoped", 422),
+            ("config.out_of_range", 422)
+        ]
+    );
+    // Malformed bodies: no version, an unknown body key.
+    let (st, d) = w
+        .call("PATCH", PATH, &admin, Some(json!({ "values": {} })))
+        .await;
+    assert_eq!(
+        (st, d["code"].as_str()),
+        (422, Some("record.version_required")),
+        "{d}"
+    );
+    let (st, d) = w
+        .call(
+            "PATCH",
+            PATH,
+            &admin,
+            Some(json!({ "version": 1, "values": {}, "x": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (st, d["code"].as_str()),
+        (422, Some("field.unknown")),
+        "{d}"
+    );
+}
+
+/// Every route of the `kernel` section, with its probe body: refused (403) to a parent of the same tenant and to
+/// the admin of another tenant aimed at this one's data, and writing nothing in either tenant.
+#[tokio::test]
+async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
+    let Some(w) = world().await else { return };
+    let (a, a_admin, _, a_parent) = w.tenant().await;
+    let (b, b_admin, _, _) = w.tenant().await;
+    // Tenant A has a value and a version; B has none.
+    let (st, d) = w
+        .call(
+            "PATCH",
+            PATH,
+            &a_admin,
+            Some(json!({ "version": 0, "values": { "tenant.time_zone": "Europe/Paris" } })),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let reg: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
+    let routes = reg["kernel"].as_sequence().unwrap();
+    assert!(!routes.is_empty());
+    for r in routes {
+        let method = r["method"].as_str().unwrap();
+        let path = r["path"].as_str().unwrap();
+        let body =
+            (!r["probe_body"].is_null()).then(|| serde_json::to_value(&r["probe_body"]).unwrap());
+        let (st, d) = w.call(method, path, &a_parent, body.clone()).await;
+        assert_eq!(st, 403, "{method} {path} as a parent: {d}");
+        if method != "GET" {
+            let (st, d) = w
+                .call(
+                    method,
+                    &format!("{path}?dry_run=true"),
+                    &a_parent,
+                    body.clone(),
+                )
+                .await;
+            assert_eq!(st, 403, "{method} {path} preview as a parent: {d}");
+        }
+        // B's admin only ever reaches B: B's own document, never A's value or version.
+        let (st, d) = w.call(method, path, &b_admin, body.clone()).await;
+        if method == "GET" {
+            assert_eq!((st, &d["version"]), (200, &json!(0)), "{d}");
+            assert!(
+                d["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|i| i["source"] != "tenant"),
+                "A's value read from B: {d}"
+            );
+        }
+    }
+    // A is exactly as its admin left it; B's probe write (its own tenant, version 0) is its own and only its own.
+    let (_, d) = w.call("GET", PATH, &a_admin, None).await;
+    let zone = |d: &J| {
+        d["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == "tenant.time_zone")
+            .unwrap()["value"]
+            .clone()
+    };
+    assert_eq!(
+        (&d["version"], zone(&d)),
+        (&json!(1), json!("Europe/Paris"))
+    );
+    assert_eq!(w.db.count(a, "config_values").await, 1);
+    assert!(w.db.count(b, "config_values").await <= 1);
+    let (_, d) = w.call("GET", PATH, &b_admin, None).await;
+    assert_eq!(zone(&d), json!("UTC"), "A's value never reaches B");
+}

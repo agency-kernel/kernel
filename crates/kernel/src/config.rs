@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use kernel_api::targets::Targets;
 use kernel_api::{
-    ConfigKey, ListQuery, Op, PortResult, Reason, Record, RequestCtx, Settings, TenantId, Value,
+    ConfigKey, ListQuery, Op, PortResult, Reason, RequestCtx, Settings, TenantId, Value,
 };
 use manifest::{KeyDecl, Scope};
 use uuid::Uuid;
@@ -213,21 +213,11 @@ impl Kernel {
         let s = self.open(ctx, true).await?;
         let r = async {
             self.require_admin(&s)?;
-            let t = self.internal("config_values")?;
-            let set = Record::from([("value".to_string(), Value::Json(value.clone()))]);
-            match self.tenant_value(&s.tx, ctx.tenant, key).await? {
-                Some((id, _)) => {
-                    s.tx.query(&query::update(t, ctx.tenant, id, &set, &Residual::Always)?)
-                        .await?;
-                }
-                None => {
-                    let mut rec = set.clone();
-                    rec.insert("key".into(), Value::Text(key.to_string()));
-                    s.tx.query(&query::insert(t, ctx.tenant, &rec)?.0).await?;
-                }
+            // The same write as the settings document's (trail entry, dependents brought up to the value), and
+            // the tenant's settings version moves, so a settings form opened before is stale.
+            if self.put_tenant_value(&s, ctx, key, Some(value)).await? {
+                self.bump_settings_version(&s.tx, ctx.tenant).await?;
             }
-            // What depends on the value is brought up to it in the same transaction (automations: zone).
-            self.on_tenant_setting(&s, ctx, key).await?;
             Ok(())
         }
         .await;
