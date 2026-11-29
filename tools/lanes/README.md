@@ -44,6 +44,16 @@ what pull request CI runs, and the only build without `testkit`, so production s
 `--all-features` on Postgres (`cargo test --workspace --all-features`, what the queue's merge run adds). Running
 only the second once hid a red main for hours.
 
+Before the first step that builds or tests, the `disk` step (`tools/lanes/disk.sh`) checks free space: at least
+`LANE_MIN_FREE_GB` (10) on the filesystems of the repository, the cargo target dir and `TMPDIR`, and
+`LANE_MIN_PG_FREE_GB` (2) on the cloud-test Postgres data dir when it runs on tmpfs. Below either, the run stops
+there with exit 3 and builds nothing: two lane runs died of a full disk, one in the middle of linking. It lists what
+to delete and what each frees, biggest first: `cargo clean`, `target/debug/incremental`, a mutation scratch a
+killed run left (`$TMPDIR/mutate-scratch.*`), a spike's `target`, and `tools/cloud-test/setup.sh reset`, which
+recreates the Postgres container empty (a full tmpfs cannot even drop a database). Nothing is deleted for you;
+`tools/lanes/disk.sh --report` prints the list at any time. `scripts/mutate.sh` removes its own scratch builds when
+it ends, also when it is interrupted.
+
 Each step's whole output is in its own log; the terminal shows one PASS or FAIL line per step. Read a failing
 step's whole log: never judge a run by a filtered tail (`| tail`, `| grep`), which once hid real failures.
 
