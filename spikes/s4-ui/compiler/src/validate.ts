@@ -305,6 +305,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // The directory block lists a directory query, nothing else (a records list has its own blocks).
         if (blockRef === 'directory@1' && typeof props.query === 'string' && props.query in queries && queries[props.query].kind !== 'directory')
           out.push({ code: 'ui.query.wrong_kind', params: { node: where, query: props.query, kind: 'directory' } });
+        // ...and lists a person by their id and name: a query that leaves either out would list nobody
+        if (blockRef === 'directory@1' && queries[props.query]?.kind === 'directory')
+          for (const need of ['id', 'display_name']) if (!(queries[props.query].fields ?? []).includes(need)) out.push({ code: 'ui.query.missing_field', params: { node: where, query: props.query, field: need } });
         // A route form lays out only inputs the route takes.
         if (blockRef === 'route-form@1' && typeof props.call === 'string') {
           const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));

@@ -6,7 +6,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { addDirectoryPage, DIRECTORY_PAGE_ID } from '../directory';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { addSessionCreate } from '../session-create';
 import { fixtureAnswer, PEOPLE_ENTITY, queryOfUrl } from '../people-fixture';
 import { core } from '../unit/helpers';
@@ -20,7 +20,11 @@ const json = (route: Route, status: number, body: unknown) => route.fulfill({ st
 const occ = (id: string, title: string, starts_at: string, ends_at: string) => ({ id, title, starts_at, ends_at, status: 'planned', time_zone: 'Europe/Paris', version: 1, _can: {} });
 
 /** Every page of oakridge with the dialog and the directory page added, for `roles`; the records API mocked. */
-async function setUp(page: Page, roles: string[], rows: Record<string, any[]> = {}, people: { none?: boolean; extraTutors?: number } = {}) {
+/** How the people route answers: nobody; `extra` generated people of a kind after the fixture's own; `hold` awaited
+ *  before answering a read that searches (a slow server). */
+type People = { none?: boolean; extra?: { kind: string; n: number }; hold?: () => Promise<void> };
+
+async function setUp(page: Page, roles: string[], rows: Record<string, any[]> = {}, people: People = {}) {
   const files: any = addDirectoryPage(addSessionCreate(structuredClone(loadTenant(TENANT)), { roles: ['coordinator'] }), roles.filter((r) => r === 'coordinator'));
   const { bundle } = buildBundle(core, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
@@ -33,7 +37,7 @@ async function setUp(page: Page, roles: string[], rows: Record<string, any[]> = 
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const asked: string[] = [];
-  await page.route('**/v1/**', (route) => {
+  await page.route('**/v1/**', async (route) => {
     const u = new URL(route.request().url());
     asked.push(`${u.pathname}${u.search}`);
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
@@ -41,11 +45,14 @@ async function setUp(page: Page, roles: string[], rows: Record<string, any[]> = 
     if (kind === 'views') return json(route, 200, { items: [] });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     if (kind === 'records' && entity === PEOPLE_ENTITY && !id) {
+      if (people.hold && u.searchParams.get('q')) await people.hold();
       if (people.none) return json(route, 200, { items: [], total: 0, can: {} });
       const a = fixtureAnswer(queryOfUrl(entity, u.searchParams))!;
-      // more tutors than a page holds, after the fixture's own
-      const extra = Array.from({ length: u.searchParams.get('f.kind') === 'tutor' ? (people.extraTutors ?? 0) : 0 }, (_, i) => ({ id: `00000000-0000-4000-8000-0000000e${String(i).padStart(4, '0')}`, display_name: `Zed Extra ${String(i).padStart(2, '0')}`, kind: 'tutor', site_label: null }));
-      if (!extra.length) return json(route, 200, a);
+      // more people of a kind than a page holds, after the fixture's own, searched like them
+      const kind = u.searchParams.get('f.kind');
+      const text = (u.searchParams.get('q') ?? '').toLowerCase();
+      const extra = Array.from({ length: people.extra && kind === people.extra.kind ? people.extra.n : 0 }, (_, i) => ({ id: `00000000-0000-4000-8000-0000000e${String(i).padStart(4, '0')}`, display_name: `Zed Extra ${String(i).padStart(2, '0')}`, kind, site_label: null })).filter((x) => x.display_name.toLowerCase().includes(text));
+      if (!people.extra || kind !== people.extra.kind) return json(route, 200, a);
       const off = Number(u.searchParams.get('offset') ?? 0);
       const lim = Number(u.searchParams.get('limit') ?? 20);
       const all = [...fixtureAnswer({ ...queryOfUrl(entity, u.searchParams), offset: 0, limit: 1000 })!.items, ...extra];
@@ -144,8 +151,16 @@ test('a session past midnight shows on every day it spans, its start time on the
   await expect(cal.locator('[data-row="late"]')).toHaveCount(0);
 });
 
+/** The newest modification time of the files under `dir`. */
+const newest = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((m, e) => Math.max(m, e.isDirectory() ? newest(`${dir}/${e.name}`) : statSync(`${dir}/${e.name}`).mtimeMs), 0);
+
 test('the build ships no fixture people: every person shown came from the route', async ({ page }) => {
-  const dir = new URL('../../out/web/assets/', import.meta.url).pathname;
+  // the scan reads the built bundle: one older than its sources would prove nothing about them
+  const root = new URL('../../', import.meta.url).pathname;
+  const built = `${root}out/web/index.html`;
+  const sources = Math.max(...['web/src', 'runtime/src', 'schema/src'].map((d) => newest(root + d)));
+  if (!existsSync(built) || statSync(built).mtimeMs < sources) throw new Error('out/web is missing or older than web/src, runtime/src or schema/src: run `npm run build:web` before the e2e tests');
+  const dir = `${root}out/web/assets/`;
   const bundle = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(dir + f, 'utf8')).join('\n');
   for (const name of ['Ada Example', 'Edda Test', 'Finn Learner']) expect(bundle.includes(name), name).toBe(false);
   // with the route answering nobody, the picker and the directory say so, unsearched
@@ -171,8 +186,19 @@ test('Enter in a picker\'s search box searches; it never submits the create form
   await expect(f.locator('.ff-error, [data-refusals]')).toHaveCount(0);
 });
 
-test('"More" reads the next page while one follows, and is hidden while a new search loads', async ({ page }) => {
-  await setUp(page, ['coordinator'], {}, { extraTutors: 25 });
+/** A gate a test closes to keep the people route's searching reads pending, and opens to let them answer. */
+function gate() {
+  let open: () => void = () => {};
+  let wait: Promise<void> = Promise.resolve();
+  return {
+    hold: () => wait,
+    close: () => (wait = new Promise<void>((ok) => (open = ok))),
+    open: () => open(),
+  };
+}
+
+test('"More" reads the next page while one follows; a new search starts at its first page, read once', async ({ page }) => {
+  const { asked } = await setUp(page, ['coordinator'], {}, { extra: { kind: 'tutor', n: 25 } });
   await open(page, 'coordinator', 'page.sessions?new=1');
   const tutor = page.getByRole('form', { name: 'New session' }).locator('[data-input="provider_id"]');
   // 3 fixture tutors and 25 more: a first page of 20, then the rest
@@ -181,8 +207,33 @@ test('"More" reads the next page while one follows, and is hidden while a new se
   await more.click();
   await expect(tutor.locator('option')).toHaveCount(29);
   await expect(more).toHaveCount(0);
-  // a new search starts again at its first page
+  // a new search starts again at its first page, and only that page is read for it (never the larger one first)
   await tutor.getByRole('searchbox').fill('zed');
   await expect(tutor.locator('option')).toHaveCount(21);
   await expect(more).toBeVisible();
+  const zed = asked.filter((p) => p.startsWith(`/v1/records/${PEOPLE_ENTITY}?`) && p.includes('q=zed'));
+  expect(zed.map((p) => new URLSearchParams(p.split('?')[1]).get('limit'))).toEqual(['21']);
 });
+
+for (const where of ['picker', 'directory'] as const) {
+  test(`${where}: "More" is hidden while the search is typed and while its read is pending`, async ({ page }) => {
+    const g = gate();
+    await setUp(page, ['coordinator'], {}, { extra: { kind: where === 'picker' ? 'tutor' : 'staff', n: 25 }, hold: g.hold });
+    await open(page, 'coordinator', where === 'picker' ? 'page.sessions?new=1' : DIRECTORY_PAGE_ID);
+    const box = where === 'picker' ? page.getByRole('form', { name: 'New session' }).locator('[data-input="provider_id"]') : page.locator('[data-node="staff"]');
+    const more = box.locator('.picker-more');
+    await expect(more).toBeVisible();
+    g.close();
+    await box.getByRole('searchbox').fill('zed');
+    // within the debounce (read at once, not retried: the pending read would hide it a moment later anyway), the
+    // "More" shown would page the previous search
+    expect(await more.count()).toBe(0);
+    // past it, the new search's read is pending: still nothing to page
+    await page.waitForTimeout(600);
+    await expect(box).toHaveAttribute('aria-busy', 'true');
+    await expect(more).toHaveCount(0);
+    g.open();
+    await expect(more).toBeVisible();
+    await expect(box).not.toHaveAttribute('aria-busy', 'true');
+  });
+}

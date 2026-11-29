@@ -1,26 +1,15 @@
 // The staff directory (`directory@1`): a read-only list of the people a directory query answers, with a search box.
 // `query` is a tenant query of kind `directory` (Cedar decides it like any query, so a page with this block is linked
-// only to whom may read the directory); its `kind` argument fixes who is listed (staff, tutors). The block shows only
+// only to whom may read the directory); its fixed filters say who is listed (staff, tutors). The block shows only
 // what the answer holds: a name, a kind and a site per person, a page at a time, never a count of anyone else; a
 // refusal reads the same whether the directory is unknown, hidden or out of reach.
-import { useEffect, useState } from 'react';
-import { DIRECTORY_PAGE, interpolate } from '@s4/runtime';
+import { interpolate } from '@s4/runtime';
 import { useBinding, type NodeProps } from '@s4/runtime/host';
-import { MoreOrNarrow } from './route-form-block.tsx';
-
-const SEARCH_DEBOUNCE_MS = 250;
+import { MoreOrNarrow, useDirectorySearch } from './route-form-block.tsx';
 
 export function DirectoryBlock({ node, ctx }: NodeProps) {
   const p = node.props;
-  const [text, setText] = useState('');
-  const [q, setQ] = useState('');
-  const [limit, setLimit] = useState(DIRECTORY_PAGE);
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [text]);
-  // a new search starts at its first page; a "More" asked meanwhile for the same search is kept
-  useEffect(() => setLimit(DIRECTORY_PAGE), [q]);
+  const { text, setText, q, limit, setLimit, settled } = useDirectorySearch();
   const { res, loading } = useBinding(p, ctx, { q, limit: String(limit) });
   const title = p.title ?? ctx.s('directory.title', 'Directory');
   const people = res.error ? [] : res.rows.filter((r) => r.id && r.display_name);
@@ -49,7 +38,7 @@ export function DirectoryBlock({ node, ctx }: NodeProps) {
           </p>
         )
       )}
-      {res.more && !res.error && !loading && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}
+      {res.more && !res.error && !loading && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}
     </section>
   );
 }

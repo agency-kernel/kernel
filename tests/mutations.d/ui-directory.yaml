@@ -110,7 +110,7 @@ mutations:
     search: "    previews.supersede();\n    setPreview({ state: 'idle', answer: null });\n    setSaving(true);"
     replace: "    previews.supersede();\n    setSaving(true);"
     dir: spikes/s4-ui
-    run: npm run -s build:web && npx playwright test -c test/playwright.config.ts --trace off session-create -g "series preview"
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off session-create -g "series preview"
     fails_with: "✘ .*series preview: how many sessions"
 
   # An end at midnight closes the day before.
@@ -132,3 +132,53 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/directory.test.ts
     fails_with: "(✖|not ok [0-9]+ -) the calendar reads from two days before its window"
+
+  # Browser checks run through test/e2e/serial.mjs: the Playwright config serves on fixed ports, and two entries run at
+  # a time. kernel#44 follow-up: "More" pages only the search on screen: hidden while its read is pending, and while a new
+  # search is still being typed.
+  - id: ui-picker-more-hidden-loading
+    rule: ud-2
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "      {res.more && !res.error && !loading && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
+    replace: "      {res.more && !res.error && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off directory -g "is hidden while the search is typed"
+    fails_with: "✘ .*picker: \"More\" is hidden while the search is typed"
+
+  - id: ui-directory-more-hidden-loading
+    rule: ud-2
+    file: spikes/s4-ui/web/src/directory-block.tsx
+    search: "      {res.more && !res.error && !loading && settled && <MoreOrNarrow"
+    replace: "      {res.more && !res.error && settled && <MoreOrNarrow"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off directory -g "is hidden while the search is typed"
+    fails_with: "✘ .*directory: \"More\" is hidden while the search is typed"
+
+  - id: ui-picker-more-settled
+    rule: ud-2
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "      {res.more && !res.error && !loading && settled && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
+    replace: "      {res.more && !res.error && !loading && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off directory -g "is hidden while the search is typed"
+    fails_with: "✘ .*picker: \"More\" is hidden while the search is typed"
+
+  # A new search and its first page are set together: no larger read of the new search after a "More".
+  - id: ui-search-first-page-together
+    rule: ud-2
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "r.q === text.trim() ? r : { q: text.trim(), limit: DIRECTORY_PAGE }"
+    replace: "r.q === text.trim() ? r : { ...r, q: text.trim() }"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off directory -g "a new search starts at its first page"
+    fails_with: "✘ .*a new search starts at its first page, read once"
+
+  # The directory block lists a query that declares a person's id and name.
+  - id: ui-directory-missing-field
+    rule: ud-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (!(queries[props.query].fields ?? []).includes(need))"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the directory block lists a query that declares a person's id and name"
