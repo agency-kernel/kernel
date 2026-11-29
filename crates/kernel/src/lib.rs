@@ -35,6 +35,7 @@ pub mod placement;
 mod policies;
 mod principal;
 mod query;
+mod reach;
 mod records;
 mod refs;
 mod replay;

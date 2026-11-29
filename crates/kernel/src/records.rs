@@ -320,6 +320,8 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         self.check_refs(s, ctx, t, &fields).await?;
+        // A membership a user creates is within their reach: role rank and scope (kernel `reach`).
+        self.check_membership_write(s, ctx, t, &fields).await?;
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
         self.trail(&s.tx, ctx, t, id, "create", None, state.clone(), None)
@@ -472,6 +474,11 @@ impl Kernel {
                 .await?;
             command::check_locks(&t.locks, &changed, &env)?;
         }
+        // A membership a user changes is within their reach before and after the change (kernel `reach`).
+        self.check_membership_write(s, ctx, t, &cur).await?;
+        let mut after = cur.clone();
+        after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;

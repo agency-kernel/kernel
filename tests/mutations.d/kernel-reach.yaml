@@ -1,0 +1,93 @@
+# Mutation checks of who may hand out a role (kernel `reach`, ADR 004; format and rules: tests/mutations.d/README.md).
+# Each run is the protection's own test in `crates/kernel/src/tests/reach.rs`.
+format: mutations/1
+mutations:
+  - id: reach-role-rank
+    rule: reach-1
+    file: crates/kernel/src/reach.rs
+    search: "            if own < rank {"
+    replace: "            if own < rank && false {"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_coordinator_grants_roles_up_to_their_own_inside_their_scope
+    fails_with: "a manager seated at the coordinator's own site refused"
+    needs: [db]
+
+  - id: reach-unranked-role
+    rule: reach-1
+    file: crates/kernel/src/reach.rs
+    search: "            .flatten()\n        else {\n            return Err(beyond());\n        };"
+    replace: "            .flatten()\n            .or(Some(0))\n        else {\n            return Err(beyond());\n        };"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_coordinator_grants_roles_up_to_their_own_inside_their_scope
+    fails_with: "an unranked role refused"
+    needs: [db]
+
+  - id: reach-scope
+    rule: reach-1
+    file: crates/kernel/src/reach.rs
+    search: "            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) == 0 {"
+    replace: "            if true {"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_coordinator_grants_roles_up_to_their_own_inside_their_scope
+    fails_with: "scope reaches beyond the coordinator's refused"
+    needs: [db]
+
+  - id: reach-org-unit
+    rule: reach-1
+    file: crates/kernel/src/reach.rs
+    search: "            Some(Value::Uuid(u)) => units.push(*u),"
+    replace: "            Some(Value::Uuid(_)) => {}"
+    run: cargo test -p kernel --all-features --lib tests::reach::rank_and_scope_come_from_one_membership
+    fails_with: "a unit only a lower-ranked membership manages refused"
+    needs: [db]
+
+  - id: reach-duplicate-order
+    rule: reach-1
+    file: crates/kernel/src/reach.rs
+    search: "            if !seen.insert(r.to_string()) {"
+    replace: "            if !seen.insert(r.to_string()) && false {"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_role_order_listing_a_role_twice_stops_the_kernel
+    fails_with: "a duplicate role in the order refused at load"
+    needs: [db]
+
+  - id: reach-on-create
+    rule: reach-1
+    file: crates/kernel/src/records.rs
+    search: "        self.check_membership_write(s, ctx, t, &fields).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_coordinator_grants_roles_up_to_their_own_inside_their_scope
+    fails_with: "a manager seated at the coordinator's own site refused"
+    needs: [db]
+
+  - id: reach-on-update-after
+    rule: reach-1
+    file: crates/kernel/src/records.rs
+    search: "        self.check_membership_write(s, ctx, t, &after).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::an_update_stays_within_reach_before_and_after
+    fails_with: "promoting a membership above the coordinator's rank refused"
+    needs: [db]
+
+  - id: reach-on-update-before
+    rule: reach-1
+    file: crates/kernel/src/records.rs
+    search: "        self.check_membership_write(s, ctx, t, &cur).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::an_update_stays_within_reach_before_and_after
+    fails_with: "changing a membership above the coordinator's rank refused"
+    needs: [db]
+
+  - id: reach-on-command
+    rule: reach-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.check_membership_write(s, ctx, t, &after).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_command_on_a_membership_stays_within_reach
+    fails_with: "a command promoting above the writer's rank refused"
+    needs: [db]
+
+  - id: reach-on-command-before
+    rule: reach-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.check_membership_write(s, ctx, t, &cur).await?;\n"
+    replace: "\n"
+    run: cargo test -p kernel --all-features --lib tests::reach::a_command_on_a_membership_stays_within_reach
+    fails_with: "a command on a membership above the writer's rank refused"
+    needs: [db]

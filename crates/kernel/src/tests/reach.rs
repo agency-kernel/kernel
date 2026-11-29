@@ -1,0 +1,331 @@
+//! Who may hand out a role (kernel `reach`, ADR 004): a user writes a membership only with a role at or below their
+//! own highest one (`access.role_order`) and only inside their scope, on create and on update (before and after).
+//! Each refusal is checked against an allowed write on the same data (GQ1).
+use std::sync::Arc;
+
+use kernel_api::{PortError, Record, RecordId, Records, RequestCtx, Value};
+use tokio_postgres::Client;
+use uuid::Uuid;
+
+use super::fixtures::*;
+use super::harness::TestDb;
+use crate::{Kernel, StaticDirectory};
+
+struct World {
+    db: TestDb,
+    admin: Client,
+    k: Kernel,
+    t: TenantFx,
+    /// The coordinator of one site, and the network's coordinator.
+    site_coord: RequestCtx,
+    net_coord: RequestCtx,
+    site: Uuid,
+    other_site: Uuid,
+}
+
+async fn seat(
+    admin: &Client,
+    t: &TenantFx,
+    actor: Uuid,
+    unit: Uuid,
+    role: &str,
+    scope: &[Uuid],
+) -> Uuid {
+    let id = Uuid::new_v4();
+    let scope = serde_json::json!(scope.iter().map(|u| u.to_string()).collect::<Vec<_>>());
+    admin
+        .execute(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope) VALUES ($1, $2, $3, $4, $5, $6)",
+            &[&t.id.0, &id, &actor, &unit, &role, &scope],
+        )
+        .await
+        .unwrap();
+    id
+}
+
+async fn world() -> Option<World> {
+    let db = TestDb::new().await?;
+    let admin = db.admin().await;
+    let t = seed_tenant(&admin, "public").await;
+    add_tenant(&admin, t.id.0, "shared", None, None).await;
+    let (site, other_site) = (t.org.sites[0][0], t.org.sites[1][0]);
+    let (sc, nc) = (Uuid::new_v4(), Uuid::new_v4());
+    seat(&admin, &t, sc, site, "coordinator", &[site]).await;
+    seat(&admin, &t, nc, t.org.net, "coordinator", &[t.org.net]).await;
+    let k = db
+        .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
+        .roles_from_tenant_data()
+        .unwrap();
+    Some(World {
+        site_coord: ctx(t.id, sc),
+        net_coord: ctx(t.id, nc),
+        db,
+        admin,
+        k,
+        t,
+        site,
+        other_site,
+    })
+}
+
+fn membership(unit: Uuid, role: &str, scope: &[Uuid]) -> Record {
+    Record::from([
+        ("actor_id".into(), Value::Uuid(Uuid::new_v4())),
+        ("org_unit_id".into(), Value::Uuid(unit)),
+        ("role".into(), Value::Text(role.into())),
+        (
+            "scope".into(),
+            Value::Json(serde_json::json!(
+                scope.iter().map(|u| u.to_string()).collect::<Vec<_>>()
+            )),
+        ),
+    ])
+}
+
+async fn create(w: &World, c: &RequestCtx, m: Record) -> Result<Record, PortError> {
+    w.k.create(c, "memberships", m).await
+}
+
+fn code(r: Result<Record, PortError>) -> String {
+    match r {
+        Ok(_) => "created".into(),
+        Err(e) => e.reason().code,
+    }
+}
+
+#[tokio::test]
+async fn a_coordinator_grants_roles_up_to_their_own_inside_their_scope() {
+    let Some(w) = world().await else { return };
+    // Allowed: a tutor of the site, a coordinator of the site (the same rank) by the network's coordinator.
+    assert_eq!(
+        code(create(&w, &w.site_coord, membership(w.site, "tutor", &[])).await),
+        "created"
+    );
+    assert_eq!(
+        code(
+            create(
+                &w,
+                &w.net_coord,
+                membership(w.site, "coordinator", &[w.site])
+            )
+            .await
+        ),
+        "created"
+    );
+    // Refused: a role above the coordinator's, a site membership managing the whole network, an unlisted role.
+    assert_eq!(
+        code(create(&w, &w.site_coord, membership(w.site, "manager", &[])).await),
+        "membership.beyond_reach",
+        "a manager seated at the coordinator's own site refused"
+    );
+    assert_eq!(
+        code(
+            create(
+                &w,
+                &w.site_coord,
+                membership(w.site, "coordinator", &[w.t.org.net])
+            )
+            .await
+        ),
+        "membership.beyond_reach",
+        "a membership whose scope reaches beyond the coordinator's refused"
+    );
+    assert_eq!(
+        code(create(&w, &w.net_coord, membership(w.site, "night_nurse", &[])).await),
+        "membership.beyond_reach",
+        "an unranked role refused"
+    );
+    // Another site is outside the site coordinator's scope.
+    assert!(
+        create(&w, &w.site_coord, membership(w.other_site, "tutor", &[]))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn an_update_stays_within_reach_before_and_after() {
+    let Some(w) = world().await else { return };
+    let tutor =
+        w.k.create(
+            &w.site_coord,
+            "memberships",
+            membership(w.site, "tutor", &[]),
+        )
+        .await
+        .unwrap();
+    let id = match tutor.get("id") {
+        Some(Value::Uuid(u)) => *u,
+        o => panic!("id {o:?}"),
+    };
+    let version = tutor.get("version").cloned().unwrap();
+    let promote = Record::from([
+        ("role".into(), Value::Text("manager".into())),
+        ("version".into(), version.clone()),
+    ]);
+    let r =
+        w.k.update(&w.site_coord, "memberships", RecordId(id), promote)
+            .await;
+    assert_eq!(
+        code(r),
+        "membership.beyond_reach",
+        "promoting a membership above the coordinator's rank refused"
+    );
+    // A manager's membership at the site: the coordinator may not change it at all.
+    let director = seat(
+        &w.admin,
+        &w.t,
+        Uuid::new_v4(),
+        w.site,
+        "manager",
+        &[w.t.org.net],
+    )
+    .await;
+    let v: i64 = w
+        .admin
+        .query_one(
+            "SELECT version FROM memberships WHERE id = $1",
+            &[&director],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let demote = Record::from([
+        ("role".into(), Value::Text("tutor".into())),
+        ("scope".into(), Value::Json(serde_json::json!([]))),
+        ("version".into(), Value::Int(v)),
+    ]);
+    assert_eq!(
+        code(
+            w.k.update(&w.site_coord, "memberships", RecordId(director), demote)
+                .await
+        ),
+        "membership.beyond_reach",
+        "changing a membership above the coordinator's rank refused"
+    );
+    // Allowed on the same data: the tutor's own membership edited within reach.
+    let keep = Record::from([
+        ("role".into(), Value::Text("referent".into())),
+        ("version".into(), version),
+    ]);
+    assert_eq!(
+        code(
+            w.k.update(&w.site_coord, "memberships", RecordId(id), keep)
+                .await
+        ),
+        "created"
+    );
+}
+
+/// A coordinator of one site who is also a tutor across the network: two memberships, two ranks, two scopes.
+async fn two_hats(w: &World) -> (RequestCtx, Uuid) {
+    let u = Uuid::new_v4();
+    let own = seat(&w.admin, &w.t, u, w.site, "coordinator", &[w.site]).await;
+    seat(&w.admin, &w.t, u, w.t.org.net, "tutor", &[w.t.org.net]).await;
+    (ctx(w.t.id, u), own)
+}
+
+#[tokio::test]
+async fn rank_and_scope_come_from_one_membership() {
+    let Some(w) = world().await else { return };
+    let (c, own) = two_hats(&w).await;
+    // Allowed on the same data: what the coordinator membership alone reaches.
+    assert_eq!(
+        code(create(&w, &c, membership(w.site, "tutor", &[])).await),
+        "created"
+    );
+    // The coordinator's rank with the tutor's network scope: refused.
+    assert_eq!(
+        code(
+            create(
+                &w,
+                &c,
+                membership(w.t.org.net, "coordinator", &[w.t.org.net])
+            )
+            .await
+        ),
+        "membership.beyond_reach",
+        "one membership's rank with another's scope refused on create"
+    );
+    // Cedar allows it (the union of scopes holds the other site); only the tutor membership manages that site.
+    assert_eq!(
+        code(create(&w, &c, membership(w.other_site, "coordinator", &[])).await),
+        "membership.beyond_reach",
+        "a unit only a lower-ranked membership manages refused"
+    );
+    // Self-promotion: the writer's own site membership widened to the network.
+    let v: i64 = w
+        .admin
+        .query_one("SELECT version FROM memberships WHERE id = $1", &[&own])
+        .await
+        .unwrap()
+        .get(0);
+    let widen = Record::from([
+        (
+            "scope".into(),
+            Value::Json(serde_json::json!([w.t.org.net.to_string()])),
+        ),
+        ("version".into(), Value::Int(v)),
+    ]);
+    assert_eq!(
+        code(w.k.update(&c, "memberships", RecordId(own), widen).await),
+        "membership.beyond_reach",
+        "self-promotion through another membership's scope refused"
+    );
+}
+
+#[tokio::test]
+async fn a_command_on_a_membership_stays_within_reach() {
+    let Some(w) = world().await else { return };
+    // A pack whose memberships move by command (tutoring has none today): role as the lifecycle field.
+    const MEMBERSHIP: &str = "packs/tutoring/blueprints/membership.yaml";
+    let m = super::commands::pack_with(&[(
+        MEMBERSHIP,
+        "access:\n  entity_type: Membership",
+        "lifecycle:\n  field: role\n  initial: tutor\n  states:\n    - { id: tutor, label: field.membership.role }\n    - { id: coordinator, label: field.membership.role }\n    - { id: manager, label: field.membership.role }\n  transitions: []\ncommands:\n  appoint: { label: field.membership.role, from: [tutor], to: coordinator, by: [user] }\n  promote: { label: field.membership.role, from: [tutor], to: manager, by: [user] }\n  hand_over: { label: field.membership.role, from: [coordinator], to: tutor, by: [user] }\n  step_down: { label: field.membership.role, from: [manager], to: tutor, by: [user] }\naccess:\n  entity_type: Membership",
+    )]);
+    let k =
+        w.db.kernel_for(Arc::new(StaticDirectory::default()), NOW, m)
+            .roles_from_tenant_data()
+            .unwrap();
+    let tutor = seat(&w.admin, &w.t, Uuid::new_v4(), w.site, "tutor", &[]).await;
+    let peer = seat(&w.admin, &w.t, Uuid::new_v4(), w.site, "coordinator", &[]).await;
+    let run = |id: Uuid, name: &'static str| {
+        k.command(
+            &w.site_coord,
+            "memberships",
+            RecordId(id),
+            name,
+            Record::new(),
+            Record::new(),
+        )
+    };
+    assert_eq!(
+        code(run(tutor, "promote").await),
+        "membership.beyond_reach",
+        "a command promoting above the writer's rank refused"
+    );
+    assert_eq!(code(run(peer, "hand_over").await), "created");
+    // A manager seated at the coordinator's site stepped down to tutor: the result would be within reach, the
+    // membership as it stands is not (refused by the before check alone).
+    let manager = seat(&w.admin, &w.t, Uuid::new_v4(), w.site, "manager", &[]).await;
+    assert_eq!(
+        code(run(manager, "step_down").await),
+        "membership.beyond_reach",
+        "a command on a membership above the writer's rank refused"
+    );
+}
+
+#[tokio::test]
+async fn a_role_order_listing_a_role_twice_stops_the_kernel() {
+    let Some(w) = world().await else { return };
+    let m = super::commands::pack_with(&[(
+        "packs/tutoring/config.yaml",
+        "access.role_order: [learner, parent, tutor,",
+        "access.role_order: [learner, parent, tutor, learner,",
+    )]);
+    let r =
+        w.db.kernel_for(Arc::new(StaticDirectory::default()), NOW, m)
+            .roles_from_tenant_data();
+    assert!(r.is_err(), "a duplicate role in the order refused at load");
+}

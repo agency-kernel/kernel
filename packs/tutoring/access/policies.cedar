@@ -23,6 +23,8 @@ when { resource.tenant == principal.tenant && resource.site in principal.scope }
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is Report)
 when { resource.tenant == principal.tenant && resource.site in principal.scope };
 
+// The kernel also holds every membership a user writes to the writer's reach: a role at or below their own
+// (`access.role_order`) and a scope inside theirs (kernel `reach`). Cedar sees one role at a time and cannot rank them.
 @id("coordinator-memberships")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Membership)
 when { resource.tenant == principal.tenant && resource.org_unit in principal.scope };

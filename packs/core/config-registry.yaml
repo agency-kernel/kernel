@@ -114,6 +114,16 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.admin.roles
+  # Role rank for handing out memberships (kernel `reach`, ADR 004): lowest first. A user may write a membership
+  # only with a role at or below their own highest one, and only inside their scope. An unlisted role is handed
+  # out by nobody. Platform and pack only: a tenant cannot reorder it.
+  - key: access.role_order
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.access.role_order
   - key: test_api.roles
     owner: server
     type: text_list
