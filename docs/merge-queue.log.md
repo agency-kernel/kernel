@@ -29,3 +29,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 05:48 | `approved/fix/oakridge-command-labels/051b9caf44ce` | 1 | landed | main is now 54156b592629; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46230272722 |
 | 2026-11-29 06:20 | `approved/fix/policy-publish-wall/c09627e43724` | 1 | landed | main is now 2e3e9da8bc96; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46232512814 |
 | 2026-11-29 06:55 | `approved/fix/identity-followups/9cba6a67d9bf` | 1 | landed | main is now 19a8581c7b3c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46235176805 |
+| 2026-11-29 07:32 | `approved/fix/signin-walls/4541c770abe7` | 1 | landed | main is now a6f6cce1efc0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46237852901 |
