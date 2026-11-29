@@ -6,8 +6,9 @@ import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
+import { DIRECTORY_REFUSED, peopleDirectory, routeTransport, type DirectoryTransport } from './people.ts';
 
-export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings'; fields: string[]; args?: Record<string, string> };
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory'; fields: string[]; args?: Record<string, string> };
 export type RecordsTenant = { tenant: string; commands: string[]; cedar: CedarFixture; queries: Record<string, QueryDecl> };
 export type FieldMeta = {
   name: string;
@@ -77,7 +78,11 @@ export type ViewInput = { name?: string; role?: string | null; definition?: Save
  * everything else is ignored by lists. */
 const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter']);
 
-export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string) {
+/** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture). */
+export type RecordsApiOptions = { directoryTransport?: DirectoryTransport };
+
+export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
+  const directory = opts.directoryTransport ?? routeTransport;
   const metas = new Map<string, Promise<EntityMeta>>();
   const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
@@ -148,8 +153,22 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (fields?.length) p.set('fields', fields.join(','));
       return { url: `${base}/v1/records/${q.entity}/export.csv?${p}`, headers: { authorization: `Bearer ${token}` } };
     },
-    async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number }> {
+    async query(id: string, args: Record<string, string> = {}): Promise<QueryResult & { total?: number; more?: boolean }> {
       const q = t.queries[id];
+      // The people directory: one refusal for whatever goes wrong, and no count, only whether another page follows.
+      if (q?.kind === 'directory') {
+        if (!decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: DIRECTORY_REFUSED };
+        // the reader asks for text and a page; the query's own filters and sort win over anything asked
+        const fixed = Object.fromEntries(Object.entries(q.args ?? {}).filter(([k]) => k !== 'limit'));
+        const a: Record<string, string> = { ...(q.args ?? {}), ...args };
+        for (const [k, v] of Object.entries(fixed)) a[k] = v;
+        const filters = Object.fromEntries(Object.entries(a).flatMap(([k, v]) => (k.startsWith('f.') ? [[k.slice(2), v]] : [])));
+        const r = await peopleDirectory(base, token, { entity: q.entity, filters, sort: a.sort, q: a.q, offset: Number(a.offset ?? 0), limit: Number(a.limit ?? 0) || undefined }, directory);
+        if (!r.ok) return { rows: [], can: {}, error: r.error };
+        // each person as the query declares it: a column it does not name never reaches a block
+        const rows = r.page.items.map((x) => ({ ...Object.fromEntries(q.fields.filter((f) => f in x).map((f) => [f, (x as Record<string, unknown>)[f]])), can: {} }) as Row);
+        return { rows, can: {}, more: r.page.more };
+      }
       if (!q || !decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };
       const all = { ...(q.args ?? {}), ...args };
       const kind = q.kind ?? 'list';

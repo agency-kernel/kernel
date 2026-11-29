@@ -1,0 +1,137 @@
+{
+ "_comment": "Test fixture of the people directory (kernel#36: GET /v1/records/<entity>, the generic records list over the people blueprint). Read only by tests (test/people-fixture.ts), never bundled: unit tests inject it as the records API's directory transport, browser tests serve it on the route. The list's total and a hidden count are what a server might add; the UI never shows a count.",
+ "entity": "individual",
+ "items": [
+  {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "first_name": "Ada",
+   "last_name": "Example",
+   "display_name": "Ada Example",
+   "kind": "tutor",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000a002",
+   "first_name": "Bram",
+   "last_name": "Sample",
+   "display_name": "Bram Sample",
+   "kind": "tutor",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000a003",
+   "first_name": "Cleo",
+   "last_name": "Placeholder",
+   "display_name": "Cleo Placeholder",
+   "kind": "tutor",
+   "site_id": "00000000-0000-4000-8000-000000000002",
+   "site_label": "South site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000a009",
+   "first_name": "Ivo",
+   "last_name": "Former",
+   "display_name": "Ivo Former",
+   "kind": "tutor",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "archived",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000d001",
+   "first_name": "Dev",
+   "last_name": "Fictional",
+   "display_name": "Dev Fictional",
+   "kind": "staff",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000d002",
+   "first_name": "Edda",
+   "last_name": "Test",
+   "display_name": "Edda Test",
+   "kind": "staff",
+   "site_id": null,
+   "site_label": null,
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "first_name": "Finn",
+   "last_name": "Learner",
+   "display_name": "Finn Learner",
+   "kind": "learner",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000b002",
+   "first_name": "Gia",
+   "last_name": "Learner",
+   "display_name": "Gia Learner",
+   "kind": "learner",
+   "site_id": "00000000-0000-4000-8000-000000000002",
+   "site_label": "South site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000b003",
+   "first_name": "Hal",
+   "last_name": "Learner",
+   "display_name": "Hal Learner",
+   "kind": "learner",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-00000000c001",
+   "first_name": "Gus",
+   "last_name": "Guardian",
+   "display_name": "Gus Guardian",
+   "kind": "guardian",
+   "site_id": "00000000-0000-4000-8000-000000000001",
+   "site_label": "North site",
+   "status": "active",
+   "_can": {
+    "edit": false
+   }
+  }
+ ],
+ "hidden": 4
+}

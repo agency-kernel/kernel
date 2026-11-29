@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { buildBundle, FIXTURES, loadCore, loadTenant, loadYaml, validateBundle, type Bundle } from '@s4/compiler';
 import type { ReasonCode } from '@s4/schema';
 
-export const core = loadCore();
+import { withPeopleContract } from '../people-fixture.ts';
+
+/** The core fixtures, with the people list contract until the pack serves it (test/people-fixture.ts). */
+export const core = withPeopleContract(loadCore());
 
 export function bundleFor(name: string, mutate?: (files: ReturnType<typeof loadTenant>) => void): { bundle: Bundle; errors: ReasonCode[] } {
   const files = structuredClone(loadTenant(name));

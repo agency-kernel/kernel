@@ -1,0 +1,134 @@
+# Mutation checks of branch ui-directory (spikes/s4-ui: the people directory, its pickers and page, calendar spans;
+# format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/ui-directory.md.
+format: mutations/1
+mutations:
+  # A directory query's own filters win over what the reader asks: a tutor picker lists active tutors (a person's kind
+  # narrows the list; it is not access, which is Cedar's and the server's residual).
+  - id: ui-directory-kind-wins
+    rule: ud-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        for (const [k, v] of Object.entries(fixed)) a[k] = v;"
+    replace: "        // the query's filters no longer fixed"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the records API reads the directory through its transport"
+
+  # Only the people on the page and whether another follows: a total or a hidden count never reaches a block.
+  - id: ui-directory-no-counts
+    rule: ud-2
+    file: spikes/s4-ui/runtime/src/people.ts
+    search: "  return { items: rows.slice(0, limit).flatMap((x) => personOf(x) ?? []), more: rows.length > limit };"
+    replace: "  return { ...(raw as any), items: rows.slice(0, limit).flatMap((x) => personOf(x) ?? []), more: rows.length > limit };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the adapter keeps only the people on the page"
+
+  # Cedar's no reads like every other refusal of the directory (unknown, hidden, unreachable).
+  - id: ui-directory-one-refusal
+    rule: ud-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        if (!decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: DIRECTORY_REFUSED };"
+    replace: "        if (!decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) every refusal of the directory reads the same"
+
+  # A form's sources are lazy only inside a drawer; on the page they load with it and count in its budget.
+  - id: ui-sources-lazy-only-in-drawer
+    rule: ud-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      const inDrawer = drawer || (x.type === 'region' && !!x.drawer);"
+    replace: "      const inDrawer = true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a form's sources load lazily only inside a drawer"
+
+  # A source's value and label columns are columns of its query.
+  - id: ui-source-columns-checked
+    rule: ud-3
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (cols) for (const col of [src.value, src.label]) if (!cols.includes(col))"
+    replace: "            if (false) for (const col of [src.value, src.label]) if (!cols.includes(col))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a source's columns are columns of its query"
+
+  # An item past midnight covers every wall day it runs into.
+  - id: ui-calendar-span-days
+    rule: ud-4
+    file: spikes/s4-ui/runtime/src/calendar.ts
+    search: "  if (end && (end.day > start.day || (end.day === start.day && end.time > start.time))) {"
+    replace: "  if (false) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) an item past midnight covers each wall day it runs into"
+
+  # A build reads the server's route: no fixture is the default, nor bundled.
+  - id: ui-directory-route-default
+    rule: ud-5
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "  const directory = opts.directoryTransport ?? routeTransport;"
+    replace: "  const directory = opts.directoryTransport ?? (async () => ({ items: [] }));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a build reads the server's route"
+
+  # Whether another page follows comes from the extra row, never from a total (which may count hidden people).
+  - id: ui-directory-more-not-from-total
+    rule: ud-2
+    file: spikes/s4-ui/runtime/src/people.ts
+    search: "  return { items: rows.slice(0, limit).flatMap((x) => personOf(x) ?? []), more: rows.length > limit };"
+    replace: "  return { items: rows.slice(0, limit).flatMap((x) => personOf(x) ?? []), more: rows.length > limit || Number((raw as any)?.total) > limit };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) whether another page follows comes from one row more than the page"
+
+  # A person reaches a block with the columns its query declares, no other.
+  - id: ui-directory-fields-projected
+    rule: ud-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "q.fields.filter((f) => f in x).map((f) => [f, (x as Record<string, unknown>)[f]])"
+    replace: "Object.keys(x).map((f) => [f, (x as Record<string, unknown>)[f]])"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a person reaches a block only with the columns the query declares"
+
+  # The directory block lists a directory query only.
+  - id: ui-directory-block-wrong-kind
+    rule: ud-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "props.query in queries && queries[props.query].kind !== 'directory')"
+    replace: "props.query in queries && false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the validator keeps directory queries"
+
+  # kernel#31 nit: a submit's answer stands in for the preview, which goes back to idle.
+  - id: ui-submit-resets-preview
+    rule: ud-3
+    file: spikes/s4-ui/web/src/route-form-block.tsx
+    search: "    previews.supersede();\n    setPreview({ state: 'idle', answer: null });\n    setSaving(true);"
+    replace: "    previews.supersede();\n    setSaving(true);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && npx playwright test -c test/playwright.config.ts --trace off session-create -g "series preview"
+    fails_with: "✘ .*series preview: how many sessions"
+
+  # An end at midnight closes the day before.
+  - id: ui-calendar-midnight-rule
+    rule: ud-4
+    file: spikes/s4-ui/runtime/src/calendar.ts
+    search: "    to = end.day > start.day && end.time === '00:00' ? isoDay(dayMs(end.day) - DAY) : end.day;"
+    replace: "    to = end.day;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) an end at midnight closes the day before"
+
+  # The calendar reads two days before its window, for an item that starts the evening before.
+  - id: ui-calendar-read-margin
+    rule: ud-4
+    file: spikes/s4-ui/runtime/src/calendar.ts
+    search: "export const READ_DAYS_BEFORE = 2;"
+    replace: "export const READ_DAYS_BEFORE = 1;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/directory.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the calendar reads from two days before its window"

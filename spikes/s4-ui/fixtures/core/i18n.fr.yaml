@@ -245,3 +245,17 @@ reason.series.frequency_unsupported: "Une série se répète au plus chaque jour
 reason.series.after_period_end: "La série ne peut pas dépasser la fin de la période ({period_end})."
 reason.series.before_period_start: "La série ne peut pas commencer avant la période ({period_start})."
 reason.series.no_occurrence: "La série n'a aucune séance : toutes les dates sont fermées ou hors période."
+# L'annuaire et ses sélecteurs : un refus se lit de la même façon quelle qu'en soit la cause.
+reason.directory.unavailable: "Cette liste ne peut pas être affichée."
+directory.title: Annuaire
+directory.search: Rechercher par nom
+directory.empty: Personne à afficher.
+directory.kind.tutor: Tuteur
+directory.kind.staff: Équipe
+directory.kind.learner: Élève
+directory.kind.guardian: Responsable légal
+picker.search: "Rechercher : {label}"
+picker.more: Plus
+picker.none: Aucun résultat.
+picker.narrow: Saisissez davantage du nom pour réduire la liste.
+calendar.continued: "suite"

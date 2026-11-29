@@ -30,10 +30,10 @@ const blocks = (doc: any) => {
   visit(doc.root);
   return out;
 };
-/** The routes manifest with `preview: true` on the given routes (what the server lane will add). */
+/** The routes manifest with `preview: true` on the given POST routes and on no other write. */
 function routesWithPreview(paths: string[]) {
   const reg = parse(readFileSync(ROUTES, 'utf8'));
-  for (const r of reg.routes) if (r.method === 'POST' && paths.includes(r.path)) r.preview = true;
+  for (const r of reg.routes) if (r.method !== 'GET') r.preview = r.method === 'POST' && paths.includes(r.path);
   const dir = mkdtempSync(join(tmpdir(), 'routes-'));
   writeFileSync(join(dir, 'routes.yaml'), stringify(reg));
   return join(dir, 'routes.yaml');
@@ -45,7 +45,7 @@ test('the create dialog reaches whom may create, with both routes, the pickers a
   const b = blocks(doc);
   assert.equal(b.session_form.props.call, 'occurrences.create');
   assert.equal(b.new_series_form.props.call, 'series.create');
-  assert.deepEqual(Object.keys(b.session_form.props.sources).sort(), ['classroom_id', 'site_id']);
+  assert.deepEqual(Object.keys(b.session_form.props.sources).sort(), ['beneficiary_id', 'classroom_id', 'provider_id', 'site_id']);
   assert.equal(b.list.props.create.call, 'occurrences.create');
   assert.equal(doc.calls['occurrences.create'].path, '/v1/occurrences');
   assert.equal(doc.calls['series.create'].path, '/v1/series');
@@ -93,12 +93,17 @@ test('a source is refused unless it feeds a reference input of the call, from a 
   assert.ok(errs((f) => (formOf(f).props.sources.site_id = { ...src, query: 'q.rooms.everything' })).some((e) => e.code === 'ui.ref.unknown_query'));
 });
 
-test('no route previews until the routes manifest says so, and then only that one', () => {
-  for (const [id, c] of Object.entries(loadCalls(undefined, ROUTES))) assert.equal(c.preview, false, `${id}: crates/server/routes.yaml marks no preview yet`);
+test('a route previews exactly when the routes manifest says so', () => {
+  // the manifest as shipped: each call previews as its route declares (the server lane marks the creates and the edit)
+  const reg = parse(readFileSync(ROUTES, 'utf8'));
+  const declared = (path: string) => reg.routes.find((r: any) => r.method === 'POST' && r.path === path)?.preview === true;
+  for (const [id, c] of Object.entries(loadCalls(undefined, ROUTES))) assert.equal(c.preview, declared(c.path), `${id}: as crates/server/routes.yaml declares`);
+  // one flag, one route: the others stay off
   const calls = loadCalls(undefined, routesWithPreview(['/v1/series']));
   assert.equal(calls['series.create'].preview, true);
   assert.equal(calls['occurrences.create'].preview, false);
   assert.equal(calls['occurrences.edit'].preview, false);
+  for (const [id, c] of Object.entries(loadCalls(undefined, routesWithPreview([])))) assert.equal(c.preview, false, `${id}: no flag, no preview`);
 });
 
 test('a dry run is never sent to a route that does not preview; to one that does, only with the flag', async () => {
@@ -109,7 +114,8 @@ test('a dry run is never sent to a route that does not preview; to one that does
     const { bundle } = bundleFor(TENANT, (f) => addSessionCreate(f));
     const t = { tenant: TENANT, commands: bundle.files.tenant.commands, cedar: bundle.files.cedar, queries: bundle.files.tenant.queries };
     const api = createRecordsApi(t, ['coordinator'], 'http://api.test', 't');
-    const decl = { ...core.calls['series.create'] } as any;
+    // the call as a manifest without the flag declares it
+    const decl = { ...core.calls['series.create'], preview: false } as any;
     assert.deepEqual(await api.call('series.create', decl, {}, { title: 'x' }, { dryRun: true }), { ok: false, status: 0, errors: [{ code: 'ui.call.no_preview', params: {} }] });
     assert.deepEqual(sent, [], 'nothing reaches a route that would create for real');
     assert.equal((await api.call('series.create', { ...decl, preview: true }, {}, { title: 'x' }, { dryRun: true })).ok, true);

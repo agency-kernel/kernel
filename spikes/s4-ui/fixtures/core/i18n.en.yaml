@@ -246,3 +246,17 @@ reason.series.frequency_unsupported: "A series repeats at most daily."
 reason.series.after_period_end: "The series cannot go past the end of the period ({period_end})."
 reason.series.before_period_start: "The series cannot start before the period ({period_start})."
 reason.series.no_occurrence: "The series has no session: every date is closed or outside its period."
+# The people directory and its pickers: a refusal reads the same whatever its cause.
+reason.directory.unavailable: "This list cannot be shown."
+directory.title: Directory
+directory.search: Search by name
+directory.empty: Nobody to show.
+directory.kind.tutor: Tutor
+directory.kind.staff: Staff
+directory.kind.learner: Learner
+directory.kind.guardian: Guardian
+picker.search: "Search: {label}"
+picker.more: More
+picker.none: No match.
+picker.narrow: Type more of the name to narrow the list.
+calendar.continued: "continued"

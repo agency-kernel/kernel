@@ -9,7 +9,7 @@
 // (how many, the last one's start) and what it would clash with (the clashes the caller may see, linked, and a count
 // of the others, of which nothing else is shown).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bodyOf, complete, conflictsOf, createPreview, evalArgs, formatValue, interpolate, shownInputs, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { bodyOf, complete, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, formatValue, interpolate, shownInputs, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
 
@@ -106,7 +106,9 @@ function RouteForm({ node, ctx }: NodeProps) {
   const submit = async () => {
     if (saving) return;
     const mine = ++seq.current;
+    // the submit's answer stands in for the preview's: drop the one in flight and what it showed
     previews.supersede();
+    setPreview({ state: 'idle', answer: null });
     setSaving(true);
     setSubmitted(null);
     const r = await (ctx.api as RecordsApi).call(id, decl, evalArgs(p.args, ctx.scope), bodyOf(inputs, values));
@@ -170,7 +172,89 @@ function RouteForm({ node, ctx }: NodeProps) {
   );
 }
 
-function Input({ ctx, call, input: i, source, formId, label, value, set, errors }: { ctx: RenderCtx; call: string; input: CallInput; source?: { query: string; value: string; label: string }; formId: string; label: string; value: string; set: (v: string) => void; errors?: string[] }) {
+type Source = { query: string; value: string; label: string };
+type InputProps = { ctx: RenderCtx; call: string; input: CallInput; source?: Source; formId: string; label: string; value: string; set: (v: string) => void; errors?: string[] };
+
+/** A source read from the people directory is searched as the user types; any other source lists its rows. */
+const isDirectory = (ctx: RenderCtx, source?: Source) => !!source && ctx.api.kind === 'records' && (ctx.api as RecordsApi).queries[source.query]?.kind === 'directory';
+
+function Input(props: InputProps) {
+  return props.input.type === 'ref' && isDirectory(props.ctx, props.source) ? <DirectoryPicker {...props} source={props.source!} /> : <PlainInput {...props} />;
+}
+
+/** Wait after the last keystroke before asking the directory (a UI timing only). */
+const SEARCH_DEBOUNCE_MS = 250;
+
+/**
+ * A reference picked from the people directory: a search box and the people the server answers for it, a page at a
+ * time ("More" while another page follows; Enter in the search box searches, it never submits the form). Shows only
+ * what the answer holds: no count, no "and N others", and a
+ * refusal reads the same whatever its cause. The person chosen stays chosen (and shown) when a later search no longer
+ * lists them.
+ */
+function DirectoryPicker({ ctx, input: i, source, formId, label, value, set, errors }: InputProps & { source: Source }) {
+  const id = `${formId}-${i.name}`;
+  const [text, setText] = useState('');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(DIRECTORY_PAGE);
+  const [chosen, setChosen] = useState<{ value: string; label: string } | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setQ(text.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [text]);
+  // a new search starts at its first page; a "More" asked meanwhile for the same search is kept
+  useEffect(() => setLimit(DIRECTORY_PAGE), [q]);
+  const { res, loading } = useBinding({}, ctx, { q, limit: String(limit) }, source.query);
+  const options = res.error ? [] : res.rows.map((r) => ({ value: String(r[source.value] ?? ''), label: String(r[source.label] ?? ''), site: r.site ? String(r.site) : '' })).filter((o) => o.value && o.label);
+  const keep = value && chosen?.value === value && !options.some((o) => o.value === value) ? chosen : null;
+  const described = [errors?.length ? `${id}-err` : '', res.error ? `${id}-refused` : ''].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="ff picker" data-input={i.name} data-picker="directory" aria-busy={loading || undefined}>
+      <label htmlFor={id} className="ff-label">
+        {label}
+      </label>
+      <input type="search" id={`${id}-q`} className="picker-search" aria-label={interpolate(ctx.s('picker.search', 'Search: {label}'), { label })} aria-controls={id} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
+      <select
+        id={id}
+        value={value}
+        required={i.required}
+        aria-invalid={errors?.length ? true : undefined}
+        aria-describedby={described}
+        onChange={(e) => {
+          const o = options.find((x) => x.value === e.target.value);
+          setChosen(o ? { value: o.value, label: o.label } : null);
+          set(e.target.value);
+        }}
+      >
+        <option value="">{ctx.s('form.choose', '—')}</option>
+        {keep && <option value={keep.value}>{keep.label}</option>}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.site ? `${o.label} · ${o.site}` : o.label}
+          </option>
+        ))}
+      </select>
+      {res.more && !res.error && !loading && <MoreOrNarrow ctx={ctx} limit={limit} setLimit={setLimit} />}
+      {res.error && (
+        <span id={`${id}-refused`} className="meta" role="status" data-refused>
+          {interpolate(ctx.s(`reason.${res.error.code}`, res.error.code), res.error.params)}
+        </span>
+      )}
+      {!loading && !res.error && options.length === 0 && (
+        <span className="meta" role="status" data-none>
+          {q ? ctx.s('picker.none', 'No match.') : ctx.s('directory.empty', 'Nobody to show.')}
+        </span>
+      )}
+      {errors?.length ? (
+        <span id={`${id}-err`} className="ff-error" role="alert">
+          {errors.join(' ')}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function PlainInput({ ctx, call, input: i, source, formId, label, value, set, errors }: InputProps) {
   const id = `${formId}-${i.name}`;
   // a reference picks from its source's rows (none when the page gives no source, or Cedar removed it)
   const rows = useBinding({}, ctx, {}, i.type === 'ref' ? source?.query : undefined).res.rows;
@@ -220,5 +304,20 @@ function Input({ ctx, call, input: i, source, formId, label, value, set, errors 
       <input id={id} type={type} step={i.type === 'int' ? 1 : undefined} value={value} required={i.required} aria-invalid={errors?.length ? true : undefined} aria-describedby={described} onChange={(e) => set(e.target.value)} />
       {err}
     </div>
+  );
+}
+
+/** The next page while one follows, up to the most one read returns; past that, a hint to narrow the search. */
+export function MoreOrNarrow({ ctx, limit, setLimit }: { ctx: RenderCtx; limit: number; setLimit: (f: (l: number) => number) => void }) {
+  if (limit >= DIRECTORY_MAX_PAGE)
+    return (
+      <span className="meta" data-narrow>
+        {ctx.s('picker.narrow', 'Type more of the name to narrow the list.')}
+      </span>
+    );
+  return (
+    <button type="button" className="btn picker-more" onClick={() => setLimit((l) => Math.min(l + DIRECTORY_PAGE, DIRECTORY_MAX_PAGE))}>
+      {ctx.s('picker.more', 'More')}
+    </button>
   );
 }
