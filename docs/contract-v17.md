@@ -60,8 +60,10 @@ kernel#42).
 replaces any value the client sent, and the origin check (`edge.origin_refused`) refuses requests that did not come
 through it. Never `X-Forwarded-For`. The address is the last comma-separated value of the header's last line; it must
 parse as an IP address, else the request is refused (`edge.client_address_missing`), never trusted or pooled: missing,
-empty, blank, a hostname, `unknown`, an address with a port or in brackets, a CIDR block. An IPv4-mapped IPv6 address
-counts as its IPv4 address; other IPv6 addresses are limited per /64. There is no fallback to the peer address.
+empty, blank, a hostname, `unknown`, an address with a port or in brackets, an IPv6 address with a zone id, an IPv4
+address with leading zeros (`010.0.0.1`), a CIDR block. An IPv4-mapped IPv6 address counts as its IPv4 address; other
+IPv6 addresses are limited per /64, whatever their spelling (upper case or fully expanded is the same address as the
+compressed form). There is no fallback to the peer address.
 
 **Logs.** A refused redeem logs one line, `sign-in refused: <code>`, a path id that is not a uuid included: never the
 token, the email, the subject, a header value or the reason's parameters. A build without the identity provider logs
