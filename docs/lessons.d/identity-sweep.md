@@ -16,5 +16,3 @@ Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at m
   after row stays fully checked. Both call sites must change together, the update (`crates/kernel/src/records.rs`,
   `s_update`) and the command (`crates/kernel/src/lifecycle.rs`), or the two paths disagree. `records.rs` belongs to
   the planning-perf lane, so neither is changed here.
-- **`check_new_invitation` before the Cedar create condition** (records nit): in `crates/kernel/src/records.rs`, same
-  owner. Not changed here.
