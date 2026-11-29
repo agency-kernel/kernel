@@ -116,8 +116,11 @@ locks:
 update:
   fields: [summary, progress, homework, next_steps]
 list:
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at]
-  sort: [due_at, submitted_at, validated_at]
+  # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
+  # by them (ADR 004 field masks).
+  search: [summary, returned_reason]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason]
+  sort: [due_at, submitted_at, validated_at, returned_at]
   default_sort: due_at
 access:
   entity_type: ReportSection
@@ -127,3 +130,7 @@ access:
     author: { field: author_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
+  # Staff identity and internal review: shown only where `view_internal` is permitted (staff, the module's
+  # principals). A family reading their child's validated section sees its text, never who wrote it or why it was
+  # returned (ADR 004 field masks).
+  internal: [author_id, returned_reason, returned_at]

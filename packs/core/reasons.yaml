@@ -10,6 +10,7 @@ reasons:
   - { code: field.missing, status: 422, params: [field] }
   - { code: field.tenant_implicit, status: 422 }
   - { code: field.kernel_owned, status: 422, params: [field] }
+  - { code: field.hidden, status: 403, params: [field] }
   - { code: field.wrong_type, status: 422, params: [field] }
   - { code: field.null_not_allowed, status: 422, params: [field] }
   - { code: field.schema_mismatch, status: 422, params: [field, path] }

@@ -18,7 +18,7 @@ use kernel_api::{Reason, Value};
 use serde_json::{Map, Value as J, json};
 
 use crate::KernelError;
-use crate::access::Residual;
+use crate::access::{Residual, render};
 use crate::catalog::{SqlType, Table};
 use crate::db::Param;
 use crate::query::{Binder, like_pattern, visible_ids};
@@ -398,6 +398,9 @@ pub(crate) struct Leaf {
     operand: Operand,
     /// Target table of a reference field: values match only targets the caller can see.
     target: Option<String>,
+    /// An internal field (`access.internal`): the term matches only rows whose internal fields the caller may see
+    /// (`view_internal`), as the field itself reads null to anyone else (ADR 004 field masks).
+    internal: bool,
     test: Test,
 }
 
@@ -542,6 +545,7 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
             Kind::Ref(target) => Some(target),
             _ => None,
         },
+        internal: t.internal.contains(&o.sql()),
         test,
     })
 }
@@ -799,6 +803,8 @@ pub(crate) struct Compiled<'a> {
     pub plan: Plan,
     pub targets: BTreeMap<String, (&'a Table, Residual)>,
     pub calendar: Option<Calendar>,
+    /// The caller's `view_internal` on the filtered table, for terms on internal fields.
+    pub internal_view: Residual,
 }
 
 fn param(v: &Value) -> Result<Param, KernelError> {
@@ -870,6 +876,20 @@ impl Compiled<'_> {
     }
 
     fn leaf(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
+        let cond = self.term(l, b)?;
+        if !l.internal {
+            return Ok(cond);
+        }
+        // Fail closed: a term on an internal field renders only with the caller's `view_internal`.
+        Ok(match &self.internal_view {
+            Residual::Always => cond,
+            // The term stays (its values are bound and must keep their types), never true.
+            Residual::Never => format!("({cond} AND false)"),
+            Residual::Conditional(r) => format!("({cond} AND ({}))", render(r, b)?),
+        })
+    }
+
+    fn term(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
         let col = l.operand.sql();
         Ok(match &l.test {
             Test::Eq(v) => {

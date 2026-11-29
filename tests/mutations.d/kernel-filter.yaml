@@ -64,3 +64,13 @@ mutations:
     run: cargo test -p server --all-features --test records filters_on_hidden_references_reveal_nothing
     fails_with: "a shared view gave its reader a hidden id"
     needs: [db]
+
+  # ADR 004 field masks: a filter term on an internal field matches only where the caller may see it.
+  - id: field-mask-filter
+    rule: S66
+    file: crates/kernel/src/filter.rs
+    search: "        if !l.internal {"
+    replace: "        if true {"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent filters by a masked field"
+    needs: [db]

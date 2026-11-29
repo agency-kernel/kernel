@@ -101,4 +101,24 @@ mutations:
     replace: "            let view = Residual::Always;\n            if view != Residual::Never {"
     run: cargo test -p kernel --all-features --lib row_flags::a_lock_over_hidden_records_tells_nothing_about_them
     fails_with: "a hidden related record changes the tutor's flags"
+
+  # ADR 004 field masks: a command that sets or checks a hidden field is refused before its state, guards or locks read it.
+  - id: field-hidden-command
+    rule: S66
+    file: crates/kernel/src/lifecycle.rs
+    search: 'crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;'
+    replace: 'let _ = touched;'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: 'manager runs send_back'
+    needs: [db]
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): a command whose guards read a related record's internal field the caller
+  # may not see is refused before they read it.
+  - id: field-hidden-related-command
+    rule: S66
+    file: crates/kernel/src/lifecycle.rs
+    search: '            crate::masks::refuse_hidden(false, hidden)?;'
+    replace: '            let _ = hidden;'
+    run: cargo test -p server --all-features --test reports a_command_reading_a_related_hidden_field_is_refused_and_off
+    fails_with: "manager runs a command whose guard reads a related hidden field"
     needs: [db]

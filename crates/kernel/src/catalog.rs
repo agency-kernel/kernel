@@ -197,6 +197,8 @@ pub struct Table {
     pub display: Option<String>,
     /// Reference label columns of this table (H8), set by the kernel from the target's display.
     pub labels: Vec<LabelCol>,
+    /// Fields shown only to readers Cedar permits `view_internal` on the row (blueprint `access.internal`).
+    pub internal: Vec<&'static str>,
     /// Label columns of other tables that copy this table's display: rewritten when a record here changes.
     pub label_dependents: Vec<LabelDependent>,
     /// Counts of related records (read model), computed per request under the caller's view of the related table.
@@ -399,6 +401,7 @@ fn internal(
         create_fields: None,
         display: None,
         labels: vec![],
+        internal: vec![],
         label_dependents: vec![],
         counts: vec![],
     }
@@ -978,6 +981,11 @@ impl Catalog {
                     .map(|f| intern(&f.name))
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),
+                internal: b
+                    .access
+                    .as_ref()
+                    .map(|a| a.internal.iter().map(|f| intern(f)).collect())
+                    .unwrap_or_default(),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),
                 display: b.display.clone(),
                 labels: b

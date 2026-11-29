@@ -45,8 +45,8 @@ mutations:
   - id: row-flag-edit-locks
     rule: GA5
     file: crates/kernel/src/browse.rs
-    search: "!can_edit || read_only || self.update_ok(s, ctx, t, row, &mut rel).await?;"
-    replace: "true;"
+    search: "!edit_off && self.update_ok(s, ctx, t, row, &mut rel).await?;"
+    replace: "!edit_off;"
     run: cargo test -p server --all-features --test reports row_flags_equal_outcomes_across_the_report_lifecycle
     fails_with: "`edit` flag on report_section is true"
     needs: [db]
@@ -76,4 +76,66 @@ mutations:
     replace: "        let guards: Vec<&str> = t\n            .commands\n            .values()\n            .flat_map(|c| c.guards.iter())"
     run: cargo test -p kernel --all-features --lib row_flags::a_guard_over_hidden_records_tells_nothing_about_them
     fails_with: "a_guard_over_hidden_records_tells_nothing_about_them"
+
+  # ADR 004 field masks: a command's flag is false where the write path refuses it as field.hidden.
+  - id: field-mask-flags
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: 'c.by.contains(&cause) && subject_ok && !hidden && {'
+    replace: 'c.by.contains(&cause) && subject_ok && {'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: 'manager''s flag'
+    needs: [db]
+
+  # ADR 004 field masks with row flags (review of agency-kernel/kernel#14): `edit` is off where a lock or rule reads an internal field
+  # the caller may not see, decided before any lock reads the masked (null) row.
+  - id: field-mask-flags-lock
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "edit_unique || (!internal_ok && edit_hidden) ||"
+    replace: "edit_unique ||"
+    run: cargo test -p server --all-features --test reports flags_and_writes_agree_where_checks_read_a_hidden_field
+    fails_with: "manager's edit flag where a lock reads a hidden field"
+    needs: [db]
+
+  # The same through a relation: `edit` is off where the checks read a related record's hidden internal field.
+  - id: field-mask-flags-related-edit
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "                !rh.is_empty()\n"
+    replace: "                rh.is_empty() && false\n"
+    run: cargo test -p server --all-features --test reports flags_and_writes_agree_where_checks_read_a_hidden_field
+    fails_with: "manager's score flag where the rule reads a hidden field"
+    needs: [db]
+
+  # And a command's flag is off where its guards read a related record's hidden internal field.
+  - id: field-mask-flags-related-command
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "                        rh.is_empty()\n"
+    replace: "                        rh.is_empty() || true\n"
+    run: cargo test -p server --all-features --test reports a_command_reading_a_related_hidden_field_is_refused_and_off
+    fails_with: "manager's reopen flag where the guard reads a related hidden field"
+    needs: [db]
+
+  # A command writing a column of a unique index that names an internal field is off for a caller without
+  # `view_internal` on every row, as the write is refused.
+  - id: field-mask-flags-unique
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "                let hidden = writes.iter().any(|w| unique_off.contains(w))\n"
+    replace: "                let hidden = false\n"
+    run: cargo test -p server --all-features --test reports a_unique_index_naming_a_hidden_field_answers_alike
+    fails_with: "coordinator's reopen flag"
+    needs: [db]
+
+  # ADR 004 field masks (third review of agency-kernel/kernel#14): the page's `create` flag is off where every create
+  # writes a unique index naming an internal field the caller may not see on every row.
+  - id: field-mask-can-create-unique
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: '                && (crate::masks::unique_internal_columns(t).is_empty()'
+    replace: '                && (true'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: "manager's page create flag where every create is refused"
     needs: [db]

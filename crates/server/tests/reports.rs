@@ -38,6 +38,10 @@ fn uuid(j: &J) -> Uuid {
     Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
 }
 
+fn tutor_id(w: &W) -> J {
+    json!(w.id["tutor"].to_string())
+}
+
 fn code(j: &J) -> &str {
     j["code"].as_str().unwrap_or("")
 }
@@ -51,26 +55,25 @@ const PEOPLE: [&str; 11] = [
 
 /// The tutoring pack without the occurrence's overlap rule (step 4): these tests are about reports, and their
 /// sessions book one tutor and child several times at once. The rule is tested in `conflicts.rs`.
-fn without_conflicts() -> &'static manifest::Manifest {
+/// `extra` patches more files: (path, text, replacement), each text present exactly where named.
+fn without_conflicts(extra: &[(&str, &str, &str)]) -> &'static manifest::Manifest {
     let src = manifest::tutoring_sources();
     let occ = "packs/tutoring/blueprints/occurrence.yaml";
     let block = "conflicts:\n  starts: starts_at\n  ends: ends_at\n  over: [classroom_id, provider_id, beneficiary_id]\n  ignore_states: [cancelled, archived]\n  refused: occurrence.conflict\n  group: parent_id\n  group_shares: [classroom_id]\n";
+    let mut patches = vec![(occ, block, "")];
+    patches.extend_from_slice(extra);
     let patched: Vec<(&str, String)> = src
         .files
         .iter()
         .map(|(p, t)| {
-            assert!(
-                *p != occ || t.contains(block),
-                "{occ} has no conflicts block"
-            );
-            (
-                *p,
-                if *p == occ {
-                    t.replacen(block, "", 1)
-                } else {
-                    t.to_string()
-                },
-            )
+            let mut t = t.to_string();
+            for (path, from, to) in &patches {
+                if p == path {
+                    assert!(t.contains(from), "{path} has no {from:?}");
+                    t = t.replacen(from, to, 1);
+                }
+            }
+            (*p, t)
         })
         .collect();
     let m = manifest::Manifest::from_sources(&manifest::Sources {
@@ -81,6 +84,10 @@ fn without_conflicts() -> &'static manifest::Manifest {
 }
 
 async fn world() -> Option<W> {
+    world_on(without_conflicts(&[])).await
+}
+
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -131,7 +138,6 @@ async fn world() -> Option<W> {
     .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = without_conflicts();
     let s = Arc::new(AppState {
         // Reports, not the edge: rate keys at their widest (the P7 probe previews many writes per actor).
         kernel: Arc::new(
@@ -186,6 +192,19 @@ impl W {
         let st = resp.status();
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// A GET answered as text (CSV exports).
+    async fn text(&self, path: &str, who: &str) -> (StatusCode, String) {
+        let req = Request::builder()
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, String::from_utf8_lossy(&bytes).into_owned())
     }
 
     async fn ok(&self, method: &str, path: &str, who: &str, body: Option<J>) -> J {
@@ -789,7 +808,11 @@ async fn who_reads_and_corrects_sections() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|r| w.key_of(uuid(&r["author_id"])))
+                // A reader without `view_internal` (a parent) gets the author masked.
+                .map(|r| match r["author_id"].as_str() {
+                    Some(_) => w.key_of(uuid(&r["author_id"])),
+                    None => "(masked)".into(),
+                })
                 .collect();
             v.sort();
             v
@@ -872,16 +895,21 @@ async fn who_reads_and_corrects_sections() {
             .await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{who} creates a section: {j}");
     }
-    // Families read no section of their child either, even validated (until author and review fields can be masked
-    // per reader); the section names the child it is about, for that permit.
+    // Families read their child's section once it is validated, never before
+    // (families_read_validated_sections_without_internal_fields covers the rest).
     assert_eq!(a["beneficiary_id"], json!(w.id["child"]), "{a}");
     w.complete(&a, "tutor").await;
     w.command(&a["id"], "hand_in", "tutor", json!({})).await;
+    assert!(ids("parent").await.is_empty(), "handed in");
     assert_eq!(
         w.command(&a["id"], "approve", "coord_a", json!({})).await.0,
         StatusCode::OK
     );
-    assert!(ids("parent").await.is_empty());
+    assert_eq!(
+        ids("parent").await,
+        ["(masked)"],
+        "validated, author masked"
+    );
 
     // The daily report counts only what its reader may see.
     let sites = |j: &J| -> BTreeMap<String, J> {
@@ -914,7 +942,13 @@ async fn who_reads_and_corrects_sections() {
             .await,
     );
     assert_eq!(t.keys().collect::<Vec<_>>(), [&sb], "tutor_b digest sites");
-    for who in ["parent", "child", "referent"] {
+    // The parent's digest holds only what they read: their child's site, with the validated section alone.
+    let p = sites(&w.ok("GET", "/v1/report-digest", "parent", None).await);
+    assert_eq!(p.keys().collect::<Vec<_>>(), [&sa], "parent digest sites");
+    for k in ["overdue", "due_today", "returned", "awaiting_validation"] {
+        assert_eq!(p[&sa][k], 0, "parent digest {k}: {}", p[&sa]);
+    }
+    for who in ["child", "referent"] {
         assert!(
             sites(&w.ok("GET", "/v1/report-digest", who, None).await).is_empty(),
             "{who}"
@@ -1611,5 +1645,1281 @@ async fn row_flags_equal_outcomes_across_the_report_lifecycle() {
         0,
         "every flag off under the whole-record lock"
     );
+    w.done().await;
+}
+
+/// Family access with field masks (ADR 004): a parent reads the validated section of their own child's session,
+/// its text and progress, but never its internal fields (who wrote it, why and when it was returned), in any read
+/// path: the record, the list, a filter or sort on a masked field, the CSV export and the history (no command
+/// inputs). Staff read all of it on the same rows first (GQ1). Before validation, after a reopen, another child's
+/// section and score rows: nothing.
+#[tokio::test]
+async fn families_read_validated_sections_without_internal_fields() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let mut sec = vec![];
+    for child in ["child", "child2", "child"] {
+        let (_, rep) = w
+            .session(
+                w.site_a,
+                "tutor",
+                child,
+                &[("tutor", "provider"), (child, "beneficiary")],
+                "2026-11-04T16:00:00Z",
+            )
+            .await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let s = w.sections(rep, "tutor").await["tutor"].clone();
+        w.complete(&s, "tutor").await;
+        sec.push(s);
+    }
+    let (own, other, own2) = (sec[0].clone(), sec[1].clone(), sec[2].clone());
+    let run = |s: &J, command: &'static str, who: &'static str, inputs: J| {
+        let w = &w;
+        let id = s["id"].clone();
+        async move {
+            let (st, j) = w.command(&id, command, who, inputs).await;
+            assert_eq!(st, StatusCode::OK, "{command}: {j}");
+        }
+    };
+    // Own child's section: handed in, returned with a reason, handed in again, validated. The other: validated.
+    run(&own, "hand_in", "tutor", json!({})).await;
+    assert_eq!(
+        w.get("report_section", &own["id"], "parent").await.0,
+        StatusCode::NOT_FOUND,
+        "handed in"
+    );
+    run(
+        &own,
+        "send_back",
+        "coord_a",
+        json!({ "reason": "other", "detail": "Name the chapters" }),
+    )
+    .await;
+    run(&own, "hand_in", "tutor", json!({})).await;
+    run(&own, "approve", "coord_a", json!({})).await;
+    run(&other, "hand_in", "tutor", json!({})).await;
+    run(&other, "approve", "coord_a", json!({})).await;
+    // A second validated section of their child, never returned.
+    run(&own2, "hand_in", "tutor", json!({})).await;
+    run(&own2, "approve", "coord_a", json!({})).await;
+    let tutor = w.id["tutor"].to_string();
+
+    // The record: staff see the internal fields, the parent the text without them.
+    let (_, staff) = w.get("report_section", &own["id"], "coord_a").await;
+    assert_eq!(
+        (&staff["author_id"], &staff["returned_reason"]),
+        (&json!(tutor), &json!("other")),
+        "{staff}"
+    );
+    assert!(staff["returned_at"].is_string(), "{staff}");
+    let (st, mine) = w.get("report_section", &own["id"], "parent").await;
+    assert_eq!(st, StatusCode::OK, "{mine}");
+    assert_eq!(
+        (&mine["status"], &mine["summary"], &mine["progress"]),
+        (&json!("validated"), &json!("Fractions"), &json!("on_track")),
+        "{mine}"
+    );
+    for f in ["author_id", "returned_reason", "returned_at"] {
+        assert_eq!(mine[f], J::Null, "parent reads {f}: {mine}");
+    }
+    // The list: only their child's section, masked the same way.
+    let list = |q: &'static str, who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/report_section?limit=100{q}"),
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who} {q}: {j}");
+            j["items"].as_array().unwrap().clone()
+        }
+    };
+    let items = list("", "parent").await;
+    assert_eq!(items.len(), 2, "parent lists sections: {items:?}");
+    for i in &items {
+        assert_eq!(i["author_id"], J::Null, "{items:?}");
+    }
+    // A filter on a masked field reveals nothing (staff first: the same filter finds both sections). Sorting reads
+    // the masked output column, and none of the internal fields is a declared sort key.
+    let by_author = format!("&f.author_id={tutor}");
+    let by_author: &'static str = Box::leak(by_author.into_boxed_str());
+    assert_eq!(list(by_author, "coord_a").await.len(), 3);
+    assert!(
+        list(by_author, "parent").await.is_empty(),
+        "parent filters by a masked field"
+    );
+    // A typed filter and a search reach the masked field the same way: staff find the returned section, the
+    // parent nothing.
+    let typed = "&filter=%7B%22field%22%3A%22returned_reason%22%2C%22op%22%3A%22eq%22%2C%22value%22%3A%22other%22%7D";
+    assert_eq!(list(typed, "coord_a").await.len(), 1, "staff typed filter");
+    assert!(
+        list(typed, "parent").await.is_empty(),
+        "parent typed filter on a masked field"
+    );
+    assert_eq!(list("&q=other", "coord_a").await.len(), 1, "staff search");
+    assert!(
+        list("&q=other", "parent").await.is_empty(),
+        "parent searches a masked field"
+    );
+    // Sorting by a masked field: staff see the returned section move with the direction; for the parent every
+    // value is null, so both directions give the same order (the hidden value orders nothing).
+    let order = |q: &'static str, who: &'static str| {
+        let list = &list;
+        async move {
+            list(q, who)
+                .await
+                .iter()
+                .map(|r| r["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    let (up, down) = (
+        order("&sort=returned_at", "coord_a").await,
+        order("&sort=-returned_at", "coord_a").await,
+    );
+    assert_eq!(up.first().map(String::as_str), own["id"].as_str(), "{up:?}");
+    assert_ne!(up.first(), down.first(), "staff sort by returned_at");
+    assert_eq!(
+        order("&sort=returned_at", "parent").await,
+        order("&sort=-returned_at", "parent").await,
+        "parent sorts by a masked field"
+    );
+    // Counts: totals and grouped counts under a filter on, or grouped by, a masked field count nothing hidden.
+    let count = |q: &'static str, who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/report_section/count?{q}"),
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who} {q}: {j}");
+            j
+        }
+    };
+    assert_eq!(
+        count("f.returned_reason=other", "coord_a").await["total"],
+        1
+    );
+    assert_eq!(
+        count("f.returned_reason=other", "parent").await["total"],
+        0,
+        "parent counts by a masked field"
+    );
+    assert_eq!(
+        count("by=returned_reason", "coord_a").await["by"]["returned_reason"],
+        json!({ "": 2, "other": 1 })
+    );
+    assert_eq!(
+        count("by=returned_reason", "parent").await["by"]["returned_reason"],
+        json!({ "": 2 }),
+        "parent groups by a masked field"
+    );
+    // The export: the staff export names the author, the parent's holds the row without it.
+    let (st, csv) = w
+        .text(
+            "/v1/records/report_section/export.csv?fields=status,author_id",
+            "coord_a",
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(csv.contains(&tutor), "{csv}");
+    let (st, csv) = w
+        .text(
+            "/v1/records/report_section/export.csv?fields=status,author_id",
+            "parent",
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(
+        csv.contains("validated") && !csv.contains(&tutor),
+        "parent exports a masked field: {csv}"
+    );
+    // The history: staff see the return, its reason and detail. The parent reads the section returned, then
+    // validated, without the return: neither its entry nor its time (the hidden `returned_at`), nor any input.
+    let path = format!("/v1/history/report_section/{}", own["id"].as_str().unwrap());
+    let (_, h) = w.call("GET", &path, "coord_a", None).await;
+    let returned = |h: &J| {
+        h["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["action"] == "send_back")
+            .cloned()
+            .unwrap_or_else(|| panic!("no send_back entry: {h}"))
+    };
+    assert_eq!(returned(&h)["inputs"]["detail"], "Name the chapters", "{h}");
+    let parent_history = || {
+        let (w, path) = (&w, &path);
+        async move {
+            let (st, h) = w.call("GET", path, "parent", None).await;
+            assert_eq!(st, StatusCode::OK, "{h}");
+            h["items"].as_array().unwrap().clone()
+        }
+    };
+    let ph = parent_history().await;
+    let actions: Vec<&str> = ph.iter().map(|e| e["action"].as_str().unwrap()).collect();
+    assert!(
+        !actions.contains(&"send_back"),
+        "parent reads the return in the history: {actions:?}"
+    );
+    assert!(actions.contains(&"approve"), "{actions:?}");
+    for e in &ph {
+        assert_eq!(e["inputs"], J::Null, "parent reads history inputs: {e}");
+    }
+    // Every other entry is there, the same (its time, its states): only the return is left out.
+    let ids = |items: &[J]| -> Vec<J> { items.iter().map(|e| e["id"].clone()).collect() };
+    let staff_items: Vec<J> = h["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["action"] != "send_back")
+        .cloned()
+        .collect();
+    assert_eq!(ids(&ph), ids(&staff_items), "parent's history entries");
+    for (p, st) in ph.iter().zip(&staff_items) {
+        assert_eq!(
+            (&p["at"], &p["from_state"], &p["to_state"]),
+            (&st["at"], &st["from_state"], &st["to_state"]),
+            "{p} {st}"
+        );
+    }
+    // Another child's validated section, score rows, another tenant: nothing.
+    assert_eq!(
+        w.get("report_section", &other["id"], "parent").await.0,
+        StatusCode::NOT_FOUND,
+        "another child's validated section"
+    );
+    let (st, j) = w
+        .call("GET", "/v1/records/report_score?limit=100", "parent", None)
+        .await;
+    assert_eq!(
+        (st, j["items"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(0)),
+        "{j}"
+    );
+    assert_eq!(
+        w.get("report_section", &own["id"], "other").await.0,
+        StatusCode::NOT_FOUND
+    );
+    // Reopened for a correction: hidden from the parent again.
+    run(
+        &own,
+        "reopen",
+        "coord_a",
+        json!({ "detail": "Fix the dates" }),
+    )
+    .await;
+    assert_eq!(
+        w.get("report_section", &own["id"], "parent").await.0,
+        StatusCode::NOT_FOUND,
+        "reopened section hidden from the parent"
+    );
+    // Corrected and validated again: the reopening (it sets the internal reason) is not in the parent's history.
+    run(&own, "hand_in", "tutor", json!({})).await;
+    run(&own, "approve", "coord_a", json!({})).await;
+    let actions: Vec<String> = parent_history()
+        .await
+        .iter()
+        .map(|e| e["action"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        !actions.iter().any(|a| a == "reopen" || a == "send_back"),
+        "parent reads a return or a reopening in the history: {actions:?}"
+    );
+    w.done().await;
+}
+
+/// Field masks on writes (ADR 004): in a tenant whose managers may view, edit and create sections but
+/// `view_internal` only validated ones (a conditional grant; none of these sections is validated), a write that
+/// sets or checks an internal field is refused (`field.hidden`) with the same answer whether the field holds a
+/// value or not; a write of visible fields goes through and its answer, preview included, masks the internal
+/// fields; the action flags say the same; the digest counts nothing it cannot show. A coordinator (who may
+/// `view_internal`) does each of these first on the same rows (GQ1).
+#[tokio::test]
+async fn staff_without_view_internal_learn_nothing_from_a_write() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)\nwhen { resource.tenant == principal.tenant };",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is ReportSection)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-validated-internal\")\npermit (principal in Role::\"manager\", action == Action::\"view_internal\", resource is ReportSection)\nwhen { resource.tenant == principal.tenant && resource.status == \"validated\" };\n\n@id(\"manager-occurrences-probe\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-reports-probe\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Report)\nwhen { resource.tenant == principal.tenant };",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "update:\n  fields: [summary, progress, homework, next_steps]",
+            "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "    subject_only: true\n    subject_field: author_id\n",
+            "    subject_only: true\n    subject_field: author_id\n    inputs:\n      - { name: note, type: text, max: 500, label: input.report_section.reopen.detail }\n",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let mut sec = vec![];
+    for child in ["child", "child2"] {
+        let (_, rep) = w
+            .session(
+                w.site_a,
+                "tutor",
+                child,
+                &[("tutor", "provider"), (child, "beneficiary")],
+                "2026-11-04T16:00:00Z",
+            )
+            .await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let s = w.sections(rep, "tutor").await["tutor"].clone();
+        w.complete(&s, "tutor").await;
+        sec.push(s);
+    }
+    // Both drafts: `a` was returned with a reason (internal fields set), `b` never (they are null).
+    let (a, b) = (sec[0].clone(), sec[1].clone());
+    assert_eq!(
+        w.command(&a["id"], "hand_in", "tutor", json!({})).await.0,
+        StatusCode::OK
+    );
+    let (st, j) = w
+        .command(
+            &a["id"],
+            "send_back",
+            "coord_a",
+            json!({ "reason": "incomplete" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["returned_reason"], "incomplete",
+        "coordinator's answer: {j}"
+    );
+    let (_, staff) = w.get("report_section", &b["id"], "coord_a").await;
+    assert_eq!(staff["returned_reason"], J::Null, "{staff}");
+
+    // A plain update of an internal field: the coordinator may; the manager is refused, the same on both rows.
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &a["id"],
+            "coord_a",
+            json!({ "returned_reason": "inaccurate" }),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["returned_reason"]),
+        (StatusCode::OK, &json!("inaccurate")),
+        "{j}"
+    );
+    let refused = |id: J, body: J| {
+        let w = &w;
+        async move { w.patch("report_section", &id, "manager", body).await }
+    };
+    let (sa, ja) = refused(a["id"].clone(), json!({ "returned_reason": "other" })).await;
+    let (sb, jb) = refused(b["id"].clone(), json!({ "returned_reason": "other" })).await;
+    assert_eq!(
+        (sa, code(&ja)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "manager updates an internal field: {ja}"
+    );
+    assert_eq!(
+        (sa, &ja),
+        (sb, &jb),
+        "an update answer varies with a hidden value"
+    );
+    // Commands that set or check an internal field (a reason, the author's four-eyes guard, the author as
+    // subject): refused alike on both rows, before their state or guard is read.
+    for (c, inputs) in [
+        (
+            "send_back",
+            json!({ "reason": "other", "detail": "Name the chapters" }),
+        ),
+        ("approve", json!({})),
+        ("reopen", json!({ "detail": "Fix the dates" })),
+        ("hand_in", json!({})),
+    ] {
+        let (sa, ja) = w.command(&a["id"], c, "manager", inputs.clone()).await;
+        let (sb, jb) = w.command(&b["id"], c, "manager", inputs).await;
+        assert_eq!(
+            (sa, code(&ja)),
+            (StatusCode::FORBIDDEN, "field.hidden"),
+            "manager runs {c}: {ja}"
+        );
+        assert_eq!(
+            (sa, &ja),
+            (sb, &jb),
+            "{c}: a command answer varies with a hidden value"
+        );
+    }
+    // A create that names an internal field: refused, and where the row would duplicate one (a unique index names
+    // the author) the same refusal, never `record.duplicate` (it would tell who wrote the existing section).
+    let (_, full) = w.get("report_section", &a["id"], "coord_a").await;
+    let mut create = json!({});
+    for f in [
+        "report_id",
+        "occurrence_id",
+        "site_id",
+        "author_id",
+        "beneficiary_id",
+        "role",
+        "due_at",
+    ] {
+        create[f] = full[f].clone();
+    }
+    let (st, dup) = w
+        .call(
+            "POST",
+            "/v1/records/report_section",
+            "manager",
+            Some(create.clone()),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&dup)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "manager creates a duplicate: {dup}"
+    );
+    create["author_id"] = json!(w.id["tutor2"].to_string());
+    let (st, fresh) = w
+        .call(
+            "POST",
+            "/v1/records/report_section",
+            "manager",
+            Some(create),
+        )
+        .await;
+    assert_eq!(
+        (st, &fresh),
+        (StatusCode::FORBIDDEN, &dup),
+        "a create answer varies with a hidden value"
+    );
+
+    // The page's `create` flag follows the refusal: a create writes the unique index naming the author.
+    let (st, j) = w
+        .call("GET", "/v1/records/report_section?limit=1", "manager", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["can"]["create"], false,
+        "manager's page create flag where every create is refused"
+    );
+
+    // A write of visible fields goes through; its answer and its preview mask the internal fields.
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &a["id"],
+            "manager",
+            json!({ "summary": "Decimals" }),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["summary"]),
+        (StatusCode::OK, &json!("Decimals")),
+        "{j}"
+    );
+    for f in ["author_id", "returned_reason", "returned_at"] {
+        assert_eq!(j[f], J::Null, "manager's update answer shows {f}: {j}");
+    }
+    let preview = |who: &'static str| {
+        let w = &w;
+        let id = a["id"].clone();
+        async move {
+            let (_, cur) = w.get("report_section", &id, who).await;
+            let (st, j) = w
+                .call(
+                    "PATCH",
+                    &format!(
+                        "/v1/records/report_section/{}?dry_run=true",
+                        id.as_str().unwrap()
+                    ),
+                    who,
+                    Some(json!({ "summary": "Percentages", "version": cur["version"] })),
+                )
+                .await;
+            assert_eq!(
+                (st, &j["dry_run"]),
+                (StatusCode::OK, &json!(true)),
+                "{who}: {j}"
+            );
+            j["record"].clone()
+        }
+    };
+    let tutor = json!(w.id["tutor"].to_string());
+    assert_eq!(preview("coord_a").await["author_id"], tutor);
+    let p = preview("manager").await;
+    assert_eq!(p["summary"], "Percentages", "{p}");
+    for f in ["author_id", "returned_reason", "returned_at"] {
+        assert_eq!(p[f], J::Null, "manager's preview shows {f}: {p}");
+    }
+
+    // The digest counts the returned draft for the coordinator, never for the manager (it reads the masked field).
+    let returned = |who: &'static str| {
+        let w = &w;
+        async move {
+            let j = w
+                .ok("GET", "/v1/report-digest?day=2026-11-04", who, None)
+                .await;
+            j["sites"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["site_id"] == json!(w.site_a.to_string()))
+                .map(|s| s["returned"].clone())
+                .unwrap_or_else(|| panic!("{who}: no site A in {j}"))
+        }
+    };
+    assert_eq!(returned("coord_a").await, 1);
+    assert_eq!(
+        returned("manager").await,
+        0,
+        "the digest counts a masked field"
+    );
+
+    // The flags say what the write path does: on a handed-in section the coordinator may send it back, the
+    // manager may edit its visible fields but run none of its commands (each reads an internal field).
+    assert_eq!(
+        w.command(&b["id"], "hand_in", "tutor", json!({ "note": "Ready" }))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    // The history: the coordinator reads the hand-in's note and the return of `a`; the manager, who may not see
+    // these rows' internal fields, reads the hand-in without its input and no return at all.
+    let history = |s: &J, who: &'static str| {
+        let w = &w;
+        let path = format!("/v1/history/report_section/{}", s["id"].as_str().unwrap());
+        async move {
+            let (st, h) = w.call("GET", &path, who, None).await;
+            assert_eq!(st, StatusCode::OK, "{h}");
+            h["items"].as_array().unwrap().clone()
+        }
+    };
+    let handed = |items: &[J]| {
+        items
+            .iter()
+            .find(|e| e["action"] == "hand_in")
+            .cloned()
+            .unwrap_or_else(|| panic!("no hand_in entry: {items:?}"))
+    };
+    assert_eq!(
+        handed(&history(&b, "coord_a").await)["inputs"]["note"],
+        "Ready"
+    );
+    assert_eq!(
+        handed(&history(&b, "manager").await)["inputs"],
+        J::Null,
+        "manager reads history inputs"
+    );
+    let actions = |items: Vec<J>| -> Vec<String> {
+        items
+            .iter()
+            .map(|e| e["action"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(actions(history(&a, "coord_a").await).contains(&"send_back".to_string()));
+    assert!(
+        !actions(history(&a, "manager").await).contains(&"send_back".to_string()),
+        "manager reads the return in the history"
+    );
+    let can = |who: &'static str| {
+        let w = &w;
+        let id = b["id"].clone();
+        async move {
+            let (st, j) = w.get("report_section", &id, who).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["_can"].clone()
+        }
+    };
+    assert_eq!(can("coord_a").await["send_back"], true);
+    let m = can("manager").await;
+    assert_eq!(m["edit"], true, "{m}");
+    for c in ["send_back", "approve", "reopen", "hand_in"] {
+        assert_eq!(m[c], false, "manager's flag {c}: {m}");
+    }
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/report_section?limit=100",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let row = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == b["id"])
+        .cloned()
+        .unwrap();
+    assert_eq!(row["_can"], m, "list and detail flags differ");
+    w.done().await;
+}
+
+/// Field masks and row flags (ADR 004, GA5): for a role that may edit sections and score rows but never
+/// `view_internal` a section, a lock that reads an internal field and a score row's rule that reads its section's
+/// author are refusals `field.hidden`, the same on every row, and so are the flags: `edit` is off on every row in
+/// the list and the detail, never computed from the masked (null) value. A coordinator, who may see the fields,
+/// gets the lock's real answer on the same rows: off where it holds, on where it does not (GQ1).
+#[tokio::test]
+async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"], resource is ReportSection)",
+        ),
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action == Action::\"view\", resource is ReportScore)",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is ReportScore)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-participations-probe\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Participation)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-reports-probe\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Report)",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "locks:\n",
+            "locks:\n  - { when: \"record.returned_reason != null\", refused: report_section.locked }\n",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let mut sec = vec![];
+    for child in ["child", "child2"] {
+        let (_, rep) = w
+            .session(
+                w.site_a,
+                "tutor",
+                child,
+                &[("tutor", "provider"), (child, "beneficiary")],
+                "2026-11-04T16:00:00Z",
+            )
+            .await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let s = w.sections(rep, "tutor").await["tutor"].clone();
+        w.complete(&s, "tutor").await;
+        sec.push(s);
+    }
+    // `a` returned with a reason (the lock holds on it), `b` never returned (it does not); both drafts.
+    let (a, b) = (sec[0].clone(), sec[1].clone());
+    assert_eq!(
+        w.command(&a["id"], "hand_in", "tutor", json!({})).await.0,
+        StatusCode::OK
+    );
+    let (st, j) = w
+        .command(
+            &a["id"],
+            "send_back",
+            "coord_a",
+            json!({ "reason": "incomplete" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let can = |s: &J, who: &'static str| {
+        let w = &w;
+        let id = s["id"].clone();
+        async move {
+            let (st, j) = w.get("report_section", &id, who).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["_can"].clone()
+        }
+    };
+    // The coordinator: the lock's own answer.
+    assert_eq!(
+        can(&a, "coord_a").await["edit"],
+        false,
+        "coordinator, lock holds"
+    );
+    assert_eq!(
+        can(&b, "coord_a").await["edit"],
+        true,
+        "coordinator, lock does not hold"
+    );
+    // The manager: off on both rows, in the detail and the list, and the write refused alike.
+    for s in [&a, &b] {
+        assert_eq!(
+            can(s, "manager").await["edit"],
+            false,
+            "manager's edit flag where a lock reads a hidden field"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/report_section?limit=100",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for r in j["items"].as_array().unwrap() {
+        assert_eq!(r["_can"]["edit"], false, "manager's list flag: {r}");
+    }
+    let (sa, ja) = w
+        .patch(
+            "report_section",
+            &a["id"],
+            "manager",
+            json!({ "summary": "Decimals" }),
+        )
+        .await;
+    let (sb, jb) = w
+        .patch(
+            "report_section",
+            &b["id"],
+            "manager",
+            json!({ "summary": "Decimals" }),
+        )
+        .await;
+    assert_eq!(
+        (sa, code(&ja)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "manager's update under a lock reading a hidden field: {ja}"
+    );
+    assert_eq!(
+        (sa, &ja),
+        (sb, &jb),
+        "an update answer varies with a hidden value"
+    );
+
+    // A score row's rule reads its section's author (`related.section.author_id`, an internal field there): the
+    // coordinator may write the row; the manager is refused `field.hidden` and its flag is off.
+    let score = w.scores(&b, "coord_a").await[0].clone();
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &score["id"],
+            "coord_a",
+            json!({ "comment": "Good" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "coordinator writes a score row: {j}");
+    let (st, j) = w.get("report_score", &score["id"], "manager").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["_can"]["edit"], false,
+        "manager's score flag where the rule reads a hidden field: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &score["id"],
+            "manager",
+            json!({ "comment": "Fine" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "manager writes a score row whose rule reads a hidden field: {j}"
+    );
+    // A create of a score row is decided the same way, on the new row before its rule reads the section: the
+    // section of `a` with the participation of `b`'s row (a fresh pair, every reference visible to the manager).
+    let mut row = w.scores(&a, "coord_a").await[0].clone();
+    row["participation_id"] = score["participation_id"].clone();
+    let mut create = json!({});
+    for f in [
+        "section_id",
+        "report_id",
+        "participation_id",
+        "site_id",
+        "author_id",
+        "beneficiary_id",
+    ] {
+        create[f] = row[f].clone();
+    }
+    let (st, j) = w
+        .call("POST", "/v1/records/report_score", "manager", Some(create))
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "manager creates a score row whose rule reads a hidden field: {j}"
+    );
+    w.done().await;
+}
+
+/// Field masks through a relation (ADR 004): a command whose guard reads related records' internal fields (here a
+/// probe: score comments internal, read by the section's `reopen`) is refused `field.hidden` for a caller who may
+/// see the section's internal fields but not the score rows', and its flag is off; a coordinator who may see both
+/// runs it, and its flag is on (GQ1).
+#[tokio::test]
+async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is ReportScore)",
+            "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"view_internal\"], resource is ReportScore)",
+        ),
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is ReportScore)",
+            "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\", Action::\"view_internal\"], resource is ReportScore)",
+        ),
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"view_internal\"], resource is ReportSection)",
+        ),
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action == Action::\"view\", resource is ReportScore)",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"create\"], resource is ReportScore)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-participations-probe\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Participation)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-reports-probe\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Report)",
+        ),
+        (
+            "packs/tutoring/blueprints/report_score.yaml",
+            "    beneficiary: { field: beneficiary_id, ref: User }\n",
+            "    beneficiary: { field: beneficiary_id, ref: User }\n  internal: [comment]\n",
+        ),
+        (
+            "packs/tutoring/blueprints/report_score.yaml",
+            "  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]\n",
+            "  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id, comment]\n",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "      - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }\n    guards:\n",
+            "      - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }\n    guards:\n      - { require: \"related.scores.all(s, s.comment == null || s.comment != '')\", refused: report_section.incomplete }\n",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let (_, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[("tutor", "provider"), ("child", "beneficiary")],
+            "2026-11-04T16:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+    let s = w.sections(rep, "tutor").await["tutor"].clone();
+    w.complete(&s, "tutor").await;
+    for (cmd, who) in [("hand_in", "tutor"), ("approve", "coord_a")] {
+        let (st, j) = w.command(&s["id"], cmd, who, json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{cmd}: {j}");
+    }
+    let can = |who: &'static str| {
+        let w = &w;
+        let id = s["id"].clone();
+        async move {
+            let (st, j) = w.get("report_section", &id, who).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["_can"].clone()
+        }
+    };
+    assert_eq!(
+        can("coord_a").await["reopen"],
+        true,
+        "coordinator's reopen flag"
+    );
+    assert_eq!(
+        can("manager").await["reopen"],
+        false,
+        "manager's reopen flag where the guard reads a related hidden field"
+    );
+    let (st, j) = w
+        .command(
+            &s["id"],
+            "reopen",
+            "manager",
+            json!({ "detail": "Fix the dates" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (
+            StatusCode::FORBIDDEN,
+            "field.hidden",
+            &json!("scores.comment")
+        ),
+        "manager runs a command whose guard reads a related hidden field: {j}"
+    );
+    let (st, j) = w
+        .command(
+            &s["id"],
+            "reopen",
+            "coord_a",
+            json!({ "detail": "Fix the dates" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "coordinator reopens: {j}");
+    // A create that sets an internal field (a score row's comment) by a caller who may not `view_internal` the new
+    // row is refused on that row, before its rules read it: the section of `s` with another session's
+    // participation (a fresh pair, every reference visible to the manager).
+    let other = complete_sections(&w, &["child2"]).await.remove(0);
+    let theirs = w.scores(&other, "coord_a").await[0].clone();
+    let mut create = json!({ "comment": "Seen" });
+    let row = w.scores(&s, "coord_a").await[0].clone();
+    for f in [
+        "section_id",
+        "report_id",
+        "site_id",
+        "author_id",
+        "beneficiary_id",
+    ] {
+        create[f] = row[f].clone();
+    }
+    create["participation_id"] = theirs["participation_id"].clone();
+    let (st, j) = w
+        .call("POST", "/v1/records/report_score", "manager", Some(create))
+        .await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (StatusCode::FORBIDDEN, "field.hidden", &json!("comment")),
+        "manager creates a row setting a hidden field: {j}"
+    );
+    w.done().await;
+}
+
+/// Opens one section per child given (each its own session with the tutor), every one complete, as the tutor.
+async fn complete_sections(w: &W, children: &[&'static str]) -> Vec<J> {
+    let mut out = vec![];
+    for child in children {
+        let (_, rep) = w
+            .session(
+                w.site_a,
+                "tutor",
+                child,
+                &[("tutor", "provider"), (child, "beneficiary")],
+                "2026-11-04T16:00:00Z",
+            )
+            .await;
+        assert_eq!(w.open(rep, "tutor").await.0, StatusCode::OK);
+        let s = w.sections(rep, "tutor").await["tutor"].clone();
+        w.complete(&s, "tutor").await;
+        out.push(s);
+    }
+    out
+}
+
+/// Field masks and unique indexes (ADR 004): whether a write meets a duplicate on a unique index naming an internal
+/// field would tell what that field holds on another row. A caller who may not `view_internal` every row (a
+/// coordinator, scoped to their site) is refused `field.hidden` before the statement, with or without a duplicate,
+/// for an update and a command alike, and the command's flag is off; a manager, who may see every row, gets the
+/// honest answers on the same rows: the write, or `record.duplicate` (GQ1). The index is a probe (one reason per
+/// child).
+#[tokio::test]
+async fn a_unique_index_naming_a_hidden_field_answers_alike() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\", Action::\"view_internal\"], resource is ReportSection)",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "update:\n  fields: [summary, progress, homework, next_steps]",
+            "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "indexes:\n",
+            "indexes:\n  - { name: report_sections_reason_probe, columns: [tenant_id, beneficiary_id, returned_reason], unique: true }\n",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    // The probe index is in the patched pack's catalog; the test database gets it here (the generated migration
+    // holds the pack's own indexes only).
+    w.db.exec(
+        "CREATE UNIQUE INDEX report_sections_reason_probe ON report_sections (tenant_id, beneficiary_id, returned_reason)",
+    )
+    .await;
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let sec = complete_sections(&w, &["child", "child"]).await;
+    let (a, c) = (sec[0].clone(), sec[1].clone());
+    // `a` returned by the manager (reason `incomplete`); `c` validated. Both of the same child.
+    for (s, cmd, who, inputs) in [
+        (&a, "hand_in", "tutor", json!({})),
+        (
+            &a,
+            "send_back",
+            "manager",
+            json!({ "reason": "incomplete" }),
+        ),
+        (&c, "hand_in", "tutor", json!({})),
+        (&c, "approve", "manager", json!({})),
+    ] {
+        let (st, j) = w.command(&s["id"], cmd, who, inputs).await;
+        assert_eq!(st, StatusCode::OK, "{cmd} by {who}: {j}");
+    }
+    let (_, cv) = w.get("report_section", &c["id"], "coord_a").await;
+    assert_eq!(
+        cv["author_id"],
+        tutor_id(&w),
+        "coordinator sees c's author: {cv}"
+    );
+    // The coordinator: the same refusal whether the value meets `a`'s hidden one or not.
+    let mut answers = vec![];
+    for reason in ["incomplete", "other"] {
+        answers.push(
+            w.patch(
+                "report_section",
+                &c["id"],
+                "coord_a",
+                json!({ "returned_reason": reason }),
+            )
+            .await,
+        );
+    }
+    assert_eq!(
+        (answers[0].0, code(&answers[0].1)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "coordinator's update meets a duplicate on a hidden field: {:?}",
+        answers[0]
+    );
+    assert_eq!(
+        answers[0], answers[1],
+        "an update answer tells whether a hidden value is taken"
+    );
+    let (st, j) = w
+        .command(
+            &c["id"],
+            "reopen",
+            "coord_a",
+            json!({ "detail": "Fix the dates" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::FORBIDDEN, "field.hidden"),
+        "coordinator's command writes a unique index naming a hidden field: {j}"
+    );
+    let flags = |who: &'static str| {
+        let w = &w;
+        let id = c["id"].clone();
+        async move { w.get("report_section", &id, who).await.1["_can"].clone() }
+    };
+    assert_eq!(
+        flags("coord_a").await["reopen"],
+        false,
+        "coordinator's reopen flag"
+    );
+    assert_eq!(
+        flags("manager").await["reopen"],
+        true,
+        "manager's reopen flag"
+    );
+    // The page's `create` flag says the same: a create writes every column of the unique index.
+    let can_create = |who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("GET", "/v1/records/report_section?limit=1", who, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["can"]["create"].clone()
+        }
+    };
+    assert_eq!(can_create("manager").await, true, "manager's create flag");
+    // The manager: the honest answers.
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &c["id"],
+            "manager",
+            json!({ "returned_reason": "incomplete" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "record.duplicate"),
+        "{j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &c["id"],
+            "manager",
+            json!({ "returned_reason": "other" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.done().await;
+}
+
+/// Field masks in the history (ADR 004): a command whose caller `fields` may set an internal field (a probe:
+/// `approve` takes the reason) is left out of the history of a reader without `view_internal`, with every entry
+/// of its transaction (here an automation's run entry, written with it). Staff read both; the parent reads the
+/// rest (GQ1).
+#[tokio::test]
+async fn history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transaction() {
+    let man = without_conflicts(&[(
+        "packs/tutoring/blueprints/report_section.yaml",
+        "    label: command.report_section.approve\n",
+        "    label: command.report_section.approve\n    fields: [returned_reason]\n",
+    )]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let s = complete_sections(&w, &["child"]).await.remove(0);
+    for (cmd, who) in [("hand_in", "tutor"), ("approve", "coord_a")] {
+        let (st, j) = w.command(&s["id"], cmd, who, json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{cmd}: {j}");
+    }
+    // An automation's run entry in the approval's transaction (same time), as the runner writes it.
+    w.db.exec(&format!(
+        "INSERT INTO trail (tenant_id, id, entity, record_id, action, actor_id, subject_id, cause, at) \
+         SELECT tenant_id, gen_random_uuid(), entity, record_id, 'automation.probe@v1', actor_id, subject_id, 'timer', at \
+         FROM trail WHERE record_id = '{}' AND action = 'approve'",
+        s["id"].as_str().unwrap()
+    ))
+    .await;
+    let actions = |who: &'static str| {
+        let w = &w;
+        let path = format!("/v1/history/report_section/{}", s["id"].as_str().unwrap());
+        async move {
+            let (st, h) = w.call("GET", &path, who, None).await;
+            assert_eq!(st, StatusCode::OK, "{h}");
+            h["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["action"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    let staff = actions("coord_a").await;
+    for a in ["approve", "automation.probe@v1", "hand_in"] {
+        assert!(
+            staff.iter().any(|x| x == a),
+            "staff history lacks {a}: {staff:?}"
+        );
+    }
+    let parent = actions("parent").await;
+    assert!(parent.iter().any(|x| x == "hand_in"), "{parent:?}");
+    assert!(
+        !parent.iter().any(|x| x == "approve"),
+        "parent reads a command whose fields may set a hidden field: {parent:?}"
+    );
+    assert!(
+        !parent.iter().any(|x| x == "automation.probe@v1"),
+        "parent reads an entry of a hidden write's transaction: {parent:?}"
+    );
+    w.done().await;
+}
+
+/// Field masks and related records (ADR 004): a write whose new row points a relation at a record the caller
+/// cannot see answers exactly as one pointing at no record: the related record's internal fields are never looked
+/// up past the caller's view (a probe: a score row may move to another section, read with the caller's rights).
+#[tokio::test]
+async fn a_relation_to_an_invisible_record_answers_like_a_missing_one() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/blueprints/report_score.yaml",
+            "  section: { entity: report_section, on: section_id, read: kernel }\n",
+            "  section: { entity: report_section, on: section_id }\n",
+        ),
+        (
+            "packs/tutoring/blueprints/report_score.yaml",
+            "update:\n  fields: [score, attitude, comment]",
+            "update:\n  fields: [score, attitude, comment, section_id]",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let own = complete_sections(&w, &["child"]).await.remove(0);
+    // A section of site B, which the site A coordinator cannot see.
+    let (_, rep_b) = w
+        .session(
+            w.site_b,
+            "tutor_b",
+            "child2",
+            &[("tutor_b", "provider"), ("child2", "beneficiary")],
+            "2026-11-04T16:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(rep_b, "tutor_b").await.0, StatusCode::OK);
+    let other = w.sections(rep_b, "tutor_b").await["tutor_b"].clone();
+    assert_eq!(
+        w.get("report_section", &other["id"], "coord_a").await.0,
+        StatusCode::NOT_FOUND,
+        "the coordinator sees a site B section"
+    );
+    let score = w.scores(&own, "coord_a").await[0].clone();
+    let mut answers = vec![];
+    for target in [other["id"].clone(), json!(Uuid::new_v4().to_string())] {
+        answers.push(
+            w.patch(
+                "report_score",
+                &score["id"],
+                "coord_a",
+                json!({ "section_id": target }),
+            )
+            .await,
+        );
+    }
+    assert_eq!(
+        answers[0], answers[1],
+        "a relation to an invisible record answers unlike one to no record"
+    );
+    assert_eq!(answers[0].0, StatusCode::NOT_FOUND, "{:?}", answers[0]);
+    w.done().await;
+}
+
+/// Field masks through a relation read with the kernel's rights (ADR 004): a score row's rule reads its section
+/// (`read: kernel`, a fixed parent link) whether the writer sees it or not. A role that edits score rows but cannot
+/// see sections at all (a probe: the manager) is refused `field.hidden` where the rule reads the section's author, and
+/// its flag is off; a coordinator who may see the section writes the row (GQ1).
+#[tokio::test]
+async fn a_kernel_read_relation_hides_its_records_internal_fields_from_who_cannot_see_them() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)",
+            "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Report)",
+        ),
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action == Action::\"view\", resource is ReportScore)",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"], resource is ReportScore)",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let s = complete_sections(&w, &["child"]).await.remove(0);
+    assert_eq!(
+        w.get("report_section", &s["id"], "manager").await.0,
+        StatusCode::NOT_FOUND,
+        "the manager sees the section"
+    );
+    let score = w.scores(&s, "coord_a").await[0].clone();
+    let (st, j) = w.get("report_score", &score["id"], "manager").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["_can"]["edit"], false,
+        "manager's score flag where the rule reads an unseen section's author: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &score["id"],
+            "manager",
+            json!({ "comment": "Fine" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (
+            StatusCode::FORBIDDEN,
+            "field.hidden",
+            &json!("section.author_id")
+        ),
+        "manager writes a score row whose section they cannot see: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &score["id"],
+            "coord_a",
+            json!({ "comment": "Good" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "coordinator writes the score row: {j}");
     w.done().await;
 }

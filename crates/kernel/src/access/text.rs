@@ -72,3 +72,32 @@ impl Residual {
         }
     }
 }
+
+impl Residual {
+    /// Does this residual hold on every row of `tenant` (`Always`, or a grant that names the tenant only, alone or
+    /// in a disjunction)? Any other condition is not decided here: false (fail closed). Used where an answer must
+    /// not depend on rows the caller's grant might not cover (ADR 004 field masks: unique indexes).
+    pub fn covers_tenant(&self, tenant: &str) -> bool {
+        fn every_row(c: &Cond, tenant: &str) -> bool {
+            let is_tenant =
+                |o: &Operand| matches!(o, Operand::Ent(ty, id) if ty == "Tenant" && id == tenant);
+            let is_col = |o: &Operand| matches!(o, Operand::Attr(a) if a.column == "tenant_id");
+            match c {
+                Cond::Applies(x) => every_row(x, tenant),
+                Cond::Or(a, b) => every_row(a, tenant) || every_row(b, tenant),
+                Cond::And(a, b) => every_row(a, tenant) && every_row(b, tenant),
+                Cond::Cmp {
+                    op: CmpOp::Eq,
+                    l,
+                    r,
+                } => (is_col(l) && is_tenant(r)) || (is_tenant(l) && is_col(r)),
+                _ => false,
+            }
+        }
+        match self {
+            Residual::Always => true,
+            Residual::Never => false,
+            Residual::Conditional(c) => every_row(c, tenant),
+        }
+    }
+}

@@ -238,6 +238,115 @@ pub fn selected(src: &str, root: &str) -> BTreeSet<String> {
     out
 }
 
+/// Variables the expression reads by bare name (`field`, an instant, `related`), comprehension variables
+/// included (an over-approximation: a name shadowed by a comprehension variable still counts).
+pub fn idents(src: &str) -> BTreeSet<String> {
+    fn walk(e: &IdedExpr, out: &mut BTreeSet<String>) {
+        match &e.expr {
+            Expr::Ident(n) => {
+                out.insert(n.clone());
+            }
+            Expr::Select(s) => walk(&s.operand, out),
+            Expr::Call(c) => {
+                if let Some(t) = &c.target {
+                    walk(t, out);
+                }
+                c.args.iter().for_each(|a| walk(a, out));
+            }
+            Expr::Comprehension(c) => {
+                for x in [
+                    &c.iter_range,
+                    &c.accu_init,
+                    &c.loop_cond,
+                    &c.loop_step,
+                    &c.result,
+                ] {
+                    walk(x, out);
+                }
+            }
+            Expr::List(l) => l.elements.iter().for_each(|x| walk(x, out)),
+            Expr::Map(m) => {
+                for en in &m.entries {
+                    if let EntryExpr::MapEntry(me) = &en.expr {
+                        walk(&me.key, out);
+                        walk(&me.value, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    if let Ok(e) = parse(src) {
+        walk(&e, &mut out);
+    }
+    out
+}
+
+/// What the expression reads through the variable `root`, one level down: `(x, Some(f))` for each `root.x.f`, and
+/// `(x, None)` where `root.x` is used whole (a comprehension over it, a comparison, an argument), so every field of
+/// `x` may be read (ADR 004 field masks count the internal fields read through a relation).
+pub fn selected_paths(src: &str, root: &str) -> BTreeSet<(String, Option<String>)> {
+    fn is_root(e: &IdedExpr, root: &str) -> Option<String> {
+        match &e.expr {
+            Expr::Select(s) => match &s.operand.expr {
+                Expr::Ident(n) if n == root => Some(s.field.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn walk(e: &IdedExpr, root: &str, out: &mut BTreeSet<(String, Option<String>)>) {
+        if let Some(x) = is_root(e, root) {
+            out.insert((x, None));
+            return;
+        }
+        match &e.expr {
+            Expr::Select(s) => {
+                if let Some(x) = is_root(&s.operand, root) {
+                    out.insert((x, Some(s.field.clone())));
+                } else {
+                    walk(&s.operand, root, out);
+                }
+            }
+            Expr::Call(c) => {
+                if let Some(t) = &c.target {
+                    walk(t, root, out);
+                }
+                for a in &c.args {
+                    walk(a, root, out);
+                }
+            }
+            Expr::Comprehension(c) => {
+                for x in [
+                    &c.iter_range,
+                    &c.accu_init,
+                    &c.loop_cond,
+                    &c.loop_step,
+                    &c.result,
+                ] {
+                    walk(x, root, out);
+                }
+            }
+            Expr::List(l) => l.elements.iter().for_each(|x| walk(x, root, out)),
+            Expr::Map(m) => {
+                for en in &m.entries {
+                    if let EntryExpr::MapEntry(me) = &en.expr {
+                        walk(&me.key, root, out);
+                        walk(&me.value, root, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    if let Ok(e) = parse(src) {
+        walk(&e, root, &mut out);
+    }
+    out
+}
+
 /// Can values of these two types be compared for equality?
 fn comparable(a: &Ty, b: &Ty) -> bool {
     match (a, b) {

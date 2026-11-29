@@ -255,6 +255,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                                 NOW,
                             )
                             .unwrap(),
+                        internal: false,
                     }
                 })
                 .collect();
@@ -311,6 +312,109 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         labelled += 1;
     }
     assert!(labelled >= 2, "label builders linted on {labelled} tables");
+    // Internal fields (ADR 004 field masks) masked on the row itself, under every principal's `view_internal`:
+    // projection, search, filter, grouping and sorting.
+    let mut masked = 0;
+    let mut both = 0;
+    for bt in cat.tables().filter(|bt| !bt.internal.is_empty()) {
+        for p in principals() {
+            let view = eng
+                .residual(
+                    bt.access.as_ref().unwrap(),
+                    tenant,
+                    actor,
+                    &p,
+                    "view_internal",
+                    NOW,
+                )
+                .unwrap();
+            let masks: Vec<query::LabelMask> = bt
+                .internal
+                .iter()
+                .map(|c| query::LabelMask {
+                    column: c,
+                    of: bt.id_column,
+                    target: bt,
+                    view: view.clone(),
+                    internal: true,
+                })
+                .collect();
+            let text = bt
+                .internal
+                .iter()
+                .find(|c| {
+                    bt.column(c)
+                        .is_some_and(|c| c.ty == crate::catalog::SqlType::Text)
+                })
+                .copied()
+                .expect("a text internal field");
+            let mut lq = ListQuery::default()
+                .filter(text, Op::Eq, Value::Text("x".into()))
+                .order(text, Dir::Desc);
+            lq.search = Some((vec![text.to_string()], "x".into()));
+            let lim = crate::Limits::declared().list;
+            // Under Always and under the principal's own `view` residual: a conditional view combined with a
+            // conditional `view_internal` puts both residuals' parameters in one statement.
+            let seen = eng
+                .residual(bt.access.as_ref().unwrap(), tenant, actor, &p, "view", NOW)
+                .unwrap();
+            if matches!(seen, Residual::Conditional(_)) && matches!(view, Residual::Conditional(_))
+            {
+                both += 1;
+            }
+            for v in [Residual::Always, seen] {
+                if v == Residual::Never {
+                    continue;
+                }
+                sqls.push(
+                    query::select_list_with(bt, tenant, &lq, None, &v, lim, &[], &masks)
+                        .unwrap()
+                        .sql,
+                );
+                sqls.push(
+                    query::count_grouped(bt, tenant, &lq, None, &v, text, &[], &masks)
+                        .unwrap()
+                        .sql,
+                );
+                sqls.push(
+                    query::select_by_id_masked(bt, tenant, id, &v, &masks)
+                        .unwrap()
+                        .sql,
+                );
+                // The typed filter's leaf on the internal field, ANDed with the caller's `view_internal`, inside
+                // the view residual.
+                let f =
+                    crate::filter::parse(&serde_json::json!({ "field": text, "op": "is_empty" }))
+                        .unwrap();
+                let c = crate::filter::Compiled {
+                    plan: crate::filter::check(bt, &f, &crate::Limits::declared().filter).unwrap(),
+                    targets: Default::default(),
+                    calendar: None,
+                    internal_view: view.clone(),
+                };
+                sqls.push(
+                    query::select_list_with(
+                        bt,
+                        tenant,
+                        &ListQuery::default(),
+                        Some(&c),
+                        &v,
+                        lim,
+                        &[],
+                        &masks,
+                    )
+                    .unwrap()
+                    .sql,
+                );
+            }
+        }
+        masked += 1;
+    }
+    assert!(masked >= 1, "internal masks linted on {masked} tables");
+    assert!(
+        both >= 1,
+        "a conditional view with a conditional view_internal linted {both} times"
+    );
     // Reference checks (`ref:` fields): internal targets such as the org closure are read under Always.
     let closure = cat.table("org_closure").unwrap();
     sqls.push(

@@ -312,19 +312,23 @@ when { resource.tenant == principal.tenant && resource.party == principal };
 // Report sections and their score rows (planning step 13, reporting module). Coordinators read and correct the
 // sections of their sites; managers read every section (oversight and the daily report: they have no rights on
 // reports, which a section's rule reads); a tutor reads and writes their own. Nobody validates, returns or reopens their own section (a
-// blueprint guard, four eyes), so staff validate even though an author may edit their section. Families see none
-// of it yet: a section carries its child (`beneficiary`), but a parent may read one only once its author and review
-// fields (author, returned reason and time) can be masked per reader. Sections and score rows are opened by the module as the flow principal, from the report's participations.
+// blueprint guard, four eyes), so staff validate even though an author may edit their section. Staff and the
+// module's principals also `view_internal` (who wrote it, why it was returned). A parent reads a validated section
+// of a child they have legal authority for, without those fields (no `view_internal`), and no score row yet. Sections and score rows are opened by the module as the flow principal, from the report's participations.
 @id("coordinator-report-sections")
-permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportSection)
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-report-scores")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit"], resource is ReportScore)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
+@id("parent-children-report-sections")
+permit (principal in Role::"parent", action == Action::"view", resource is ReportSection)
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status == "validated" };
+
 @id("manager-report-sections")
-permit (principal in Role::"manager", action == Action::"view", resource is ReportSection)
+permit (principal in Role::"manager", action in [Action::"view", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant };
 
 @id("manager-report-scores")
@@ -332,7 +336,7 @@ permit (principal in Role::"manager", action == Action::"view", resource is Repo
 when { resource.tenant == principal.tenant };
 
 @id("tutor-own-report-sections")
-permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is ReportSection)
+permit (principal in Role::"tutor", action in [Action::"view", Action::"edit", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant && resource.author == principal };
 
 @id("tutor-own-report-scores")
@@ -340,7 +344,7 @@ permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], 
 when { resource.tenant == principal.tenant && resource.author == principal };
 
 @id("system-flow-reportsection")
-permit (principal in Role::"system_flow", action in [Action::"view", Action::"create"], resource is ReportSection)
+permit (principal in Role::"system_flow", action in [Action::"view", Action::"create", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant };
 
 @id("system-flow-reportscore")
@@ -357,7 +361,7 @@ when { resource.tenant == principal.tenant };
 
 // The reminders principal reads the sections it reminds about, and staff memberships for the daily report.
 @id("automation-reminders-reportsection")
-permit (principal in Role::"system_reminders", action == Action::"view", resource is ReportSection)
+permit (principal in Role::"system_reminders", action in [Action::"view", Action::"view_internal"], resource is ReportSection)
 when { resource.tenant == principal.tenant };
 
 @id("automation-reminders-membership")

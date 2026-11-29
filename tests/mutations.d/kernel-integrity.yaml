@@ -114,3 +114,46 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::refusals::subjects_batches_and_dependents_answer_every_refusal
     fails_with: "fewer than its own and its dependent's rule refusals"
     needs: [db]
+
+  # ADR 004 field masks: a unique index naming an internal field never answers a create for a caller who may not see it.
+  - id: field-hidden-create-duplicate
+    rule: S66
+    file: crates/kernel/src/integrity.rs
+    search: '        self.refuse_unique_internal(s, ctx, t, t.columns.iter().map(|c| c.name))?;'
+    replace: '        let _ = ();'
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: 'manager creates a duplicate'
+    needs: [db]
+
+  # ADR 004 field masks: a create that sets an internal field the caller may not see on the new row is refused.
+  - id: field-hidden-create-row
+    rule: S66
+    file: crates/kernel/src/integrity.rs
+    search: 'crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id).await?, touched)?;'
+    replace: 'let _ = touched;'
+    run: cargo test -p server --all-features --test reports a_command_reading_a_related_hidden_field_is_refused_and_off
+    fails_with: 'manager creates a row setting a hidden field'
+    needs: [db]
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): an update or command writing a column of a unique index that names an
+  # internal field is refused `field.hidden` before the statement, duplicate or not, for a caller without
+  # `view_internal` on every row (whether it meets a duplicate would tell the hidden value).
+  - id: field-hidden-update-duplicate
+    rule: S66
+    file: crates/kernel/src/integrity.rs
+    search: '        self.refuse_unique_internal(s, ctx, t, fields.keys().map(String::as_str))?;'
+    replace: '        let _ = ();'
+    run: cargo test -p server --all-features --test reports a_unique_index_naming_a_hidden_field_answers_alike
+    fails_with: "coordinator's update meets a duplicate on a hidden field"
+    needs: [db]
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): a create whose rules read a related record's internal field the caller
+  # may not see is refused on the new row, before the rules read it.
+  - id: field-hidden-related-create
+    rule: S66
+    file: crates/kernel/src/integrity.rs
+    search: '        crate::masks::refuse_hidden(false, hidden)?;'
+    replace: '        let _ = hidden;'
+    run: cargo test -p server --all-features --test reports flags_and_writes_agree_where_checks_read_a_hidden_field
+    fails_with: "manager creates a score row whose rule reads a hidden field"
+    needs: [db]

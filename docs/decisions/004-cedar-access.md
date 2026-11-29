@@ -80,6 +80,54 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   generated value cannot be masked per reader. Counts of related records are counted under the caller's view of
   the related entity.
 
+- **Field masks (amendment, 29 Nov 2026).** A blueprint may declare fields internal (`access.internal`), such as
+  staff identity or an internal review note on a record a family may read. A reader sees them only where Cedar
+  permits the fourth kernel action, `view_internal`, on that record. One rule throughout: an
+  answer never varies with data the caller cannot see.
+  - *Reads.* Everywhere else they read as null, in every read path: the record, lists, CSV exports, previews and a
+    write's answer, a module's read as its principal, and reports built on those reads (the daily digest counts no
+    returned section it cannot show). The projection renders `CASE WHEN <view_internal on the row> THEN field END`
+    on the row itself; search, plain and typed filters, grouped counts and sorts read the same masked value, so a
+    term on a hidden field matches nothing and a sort on it orders nothing. The record's history then shows no
+    command inputs (a return's reason and detail are that same review), no entry of a write that may set an
+    internal field (a return's time is the hidden `returned_at`) and no entry of the same transaction (an
+    automation's run entry after its command); the page is counted after that filter.
+  - *Writes.* A write by a caller without `view_internal` on the record is refused (`field.hidden`, 403) when it
+    sets an internal field or one of its checks reads one (a guard, a lock, a record rule, a command's subject
+    field or `set`, a relation keyed by it, a dependent's rule reading it through a relation where the write
+    changes what that rule reads), right after the record is found visible and before any check reads the stored
+    value: the same answer whatever the field holds. Checks that read a related record's internal field
+    (`related.<rel>.<field>`) are refused the same way where the caller may see that record but not
+    `view_internal` it: through a relation read with the caller's rights, a record they cannot see is not found
+    there, as everywhere; through one read with the kernel's rights, every linked record counts. A create is
+    decided on the inserted row, before its rules. A write of a column of a unique index naming an internal field
+    is refused `field.hidden` before the statement, duplicate or not, for a caller whose `view_internal` grant
+    does not cover every row of the tenant (whether it meets a duplicate would tell the hidden value), on a
+    create, an update and a command. The action flags (`_can`) follow the same rule, decided before any lock or
+    guard reads the masked row: where the write would answer `field.hidden`, the flag is off on every row.
+  - *Kernel reads.* The kernel's own reads (the write path's current row and returned row, rules, guards, label
+    cascades, automations) see the stored values; only the caller's answer is masked. `view_internal` is granted
+    to staff and to the module principals that read those fields. Fail closed: a new role sees no internal field
+    until a policy grants it.
+  - *Not internal.* The lifecycle field, a variant field, a field of the display template and a field a computed
+    column reads cannot be internal (each is shown or stored in answers no mask can reach), checked at load; nor a
+    field an overlap rule reads (it answers from other rows' values), a message payload carries (the loader
+    cannot prove the recipient's `view_internal`), a reference label's `of`, another entity's count `by` or a
+    relation's `to` key on its target (each would show which record a hidden reference points at). An
+    automation's run is on its record's trail: one whose trigger follows an internal field (an instant from it, a
+    change of it, of any field or of a field a write that may set it also writes, a command or a state reached by
+    such a write) or whose condition or
+    fan-out filter reads one (or whose condition reads the changed fields) is refused at load, and so is a cascade that
+    follows such a write onto related records (a command cascade, a copied field, a rederive) or writes a hidden field
+    of its target (a `run` that sets or checks one there, a copy onto one). What the kernel computes and shows every
+    reader reads none either: a derived state's rule or `at`, an instant, a timer, a participation; nor does a
+    command's `set` copy one into a visible field.
+  - *Policies.* A policy whose condition reads a resource attribute mapped to an internal field is refused, at load
+    and at a tenant's publish: a permit for `view`, `edit` or `create` unless the same head is granted
+    `view_internal` under the same condition (the tutor's own sections: view, edit and view_internal on
+    `resource.author == principal`); any forbid; a `view_internal` grant reading it other than as the caller's own
+    (`== principal`, a role's own scope or children).
+
 ## How it is enforced or revisited
 
 Policy tests and analyzer in CI; cross-tenant tests generated per endpoint; decision logs for allow and deny.

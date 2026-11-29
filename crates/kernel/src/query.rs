@@ -55,28 +55,51 @@ impl Binder {
 }
 
 /// A stored reference label as one reader may see it: the label of a target the reader can view, else null
-/// (lesson S66: a copy never shows more than its source would).
+/// (lesson S66: a copy never shows more than its source would). Or an internal field (`access.internal`, ADR 004
+/// field masks) as one reader may see it: shown where the reader may `view_internal` the row itself, else null.
 pub(crate) struct LabelMask<'a> {
     pub column: &'static str,
     pub of: &'static str,
     pub target: &'a Table,
-    /// The reader's view of the target.
+    /// The reader's view of the target (`view_internal` of the row itself for an internal field).
     pub view: Residual,
+    /// An internal field of the row: `view` is rendered on the row itself, not through a target.
+    pub internal: bool,
 }
 
 /// `CASE WHEN EXISTS (target row of `of` under the reader's view) THEN label END`. A label without a mask reads
-/// as null, so a read path that forgets the masks shows no label rather than a hidden one.
+/// as null, so a read path that forgets the masks shows no label rather than a hidden one. An internal field
+/// (`access.internal`) reads `CASE WHEN <the reader's view_internal on this row> THEN field END`, rendered on the
+/// row itself (in a `RETURNING` too: on the row as written); without a mask it is a kernel read (the write path's
+/// current row, rules, guards) and reads as stored. Every caller-facing read takes [`Kernel::label_masks`].
 fn label_expr(
     t: &Table,
     col: &str,
     masks: &[LabelMask],
     b: &mut Binder,
 ) -> Result<String, KernelError> {
-    let Some(m) = masks.iter().find(|m| m.column == col) else {
-        return Ok("NULL::text".into());
+    let label = is_label(t, col);
+    // Hidden: null, typed as the column (an internal field keeps its own type in a write's answer).
+    let hidden = if label {
+        "NULL::text".to_string()
+    } else {
+        format!("(CASE WHEN false THEN {}.{col} END)", t.name)
     };
+    let Some(m) = masks.iter().find(|m| m.column == col) else {
+        return Ok(if label { hidden } else { col.to_string() });
+    };
+    if m.internal {
+        return Ok(match &m.view {
+            Residual::Never => hidden,
+            Residual::Always => format!("{}.{col}", t.name),
+            Residual::Conditional(r) => {
+                t.access.as_ref().ok_or(KernelError::Forbidden)?;
+                format!("(CASE WHEN ({}) THEN {}.{col} END)", render(r, b)?, t.name)
+            }
+        });
+    }
     let access = match &m.view {
-        Residual::Never => return Ok("NULL::text".into()),
+        Residual::Never => return Ok(hidden),
         Residual::Always => String::new(),
         Residual::Conditional(r) => {
             m.target.access.as_ref().ok_or(KernelError::Forbidden)?;
@@ -98,11 +121,16 @@ fn is_label(t: &Table, col: &str) -> bool {
     t.labels.iter().any(|l| l.column == col)
 }
 
-/// The output columns, in catalog order, with every reference label masked for the reader.
+/// A column read through a mask: a reference label, or an internal field.
+fn is_masked(t: &Table, col: &str) -> bool {
+    is_label(t, col) || t.internal.contains(&col)
+}
+
+/// The output columns, in catalog order, with every reference label and internal field masked for the reader.
 fn projection(t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, KernelError> {
     let mut out = vec![];
     for c in &t.columns {
-        if is_label(t, c.name) {
+        if is_masked(t, c.name) {
             out.push(format!(
                 "{} AS {}",
                 label_expr(t, c.name, masks, b)?,
@@ -115,14 +143,14 @@ fn projection(t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, 
     Ok(out.join(", "))
 }
 
-/// A readable column inside a condition: a label is its masked expression.
+/// A readable column inside a condition: a label or an internal field is its masked expression.
 fn cond_col(
     t: &Table,
     col: &str,
     masks: &[LabelMask],
     b: &mut Binder,
 ) -> Result<String, KernelError> {
-    if is_label(t, col) {
+    if is_masked(t, col) {
         label_expr(t, col, masks, b)
     } else {
         Ok(col.to_string())

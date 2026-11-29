@@ -124,7 +124,7 @@ entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
 };
-action "view", "edit", "create" appliesTo {
+action "view", "edit", "create", "view_internal" appliesTo {
   principal: [User],
   resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
   context: { now: Long },

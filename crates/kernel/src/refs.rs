@@ -10,12 +10,13 @@ use crate::{Kernel, KernelError, Session, db, query};
 
 impl Kernel {
     /// The reader's masks for `t`'s reference labels: each label shows only when its target is in the reader's
-    /// view, exactly as the target itself would (a stored copy never widens what the source shows).
+    /// view, exactly as the target itself would (a stored copy never widens what the source shows). With them, the
+    /// masks of `t`'s internal fields: each shows only where the reader may `view_internal` the row (ADR 004).
     pub(crate) fn label_masks<'a>(
         &'a self,
         s: &Session,
         ctx: &RequestCtx,
-        t: &Table,
+        t: &'a Table,
     ) -> Result<Vec<query::LabelMask<'a>>, KernelError> {
         let mut out = vec![];
         for l in &t.labels {
@@ -27,9 +28,37 @@ impl Kernel {
                 of: l.of,
                 target,
                 view: self.residual(s, ctx, target, "view")?,
+                internal: false,
             });
         }
+        // Internal fields: their own row under the reader's `view_internal` (one answer for all of them).
+        if !t.internal.is_empty() {
+            let view = self.residual(s, ctx, t, "view_internal")?;
+            for col in &t.internal {
+                out.push(query::LabelMask {
+                    column: col,
+                    of: t.id_column,
+                    target: t,
+                    view: view.clone(),
+                    internal: true,
+                });
+            }
+        }
         Ok(out)
+    }
+
+    /// The masks of a write's returned row: the labels only. The row a write returns feeds its rules, conflicts,
+    /// label cascades and automations, which read the stored internal fields; the caller's answer is masked after
+    /// them ([`Kernel::mask_answer`]).
+    pub(crate) fn write_masks<'a>(
+        &'a self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &'a Table,
+    ) -> Result<Vec<query::LabelMask<'a>>, KernelError> {
+        let mut m = self.label_masks(s, ctx, t)?;
+        m.retain(|m| !m.internal);
+        Ok(m)
     }
 
     /// Every reference field being written points at a record the caller can see; anything else is

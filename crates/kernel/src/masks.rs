@@ -1,0 +1,589 @@
+//! Field masks (ADR 004 amendment): a blueprint's internal fields (`access.internal`) are shown only where Cedar
+//! permits `view_internal` on the record. Reads mask them in SQL (`query::label_expr`, through
+//! [`Kernel::label_masks`]); this module holds the rest: a write's answer, the write refusal and the fields a write
+//! touches. One rule throughout: an answer never varies with data the caller cannot see. A caller who may not see
+//! a record's internal fields learns nothing of what they hold, from a read, a flag, a refusal or a preview.
+use std::collections::BTreeSet;
+
+use kernel_api::{Reason, Record, RequestCtx, Value};
+use manifest::CommandDecl;
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::catalog::Table;
+use crate::{Kernel, KernelError, Session, query};
+
+/// The internal fields of `t` that the expressions read: as `record.<field>`, or as the key of a relation they
+/// read (`related.<rel>` follows the field: which record it finds tells what the field holds).
+fn record_reads<'a>(t: &Table, srcs: impl Iterator<Item = &'a str>) -> BTreeSet<&'static str> {
+    let mut read: BTreeSet<String> = BTreeSet::new();
+    for src in srcs {
+        read.extend(manifest::cel::selected(src, "record"));
+        for rel in manifest::cel::selected(src, "related") {
+            if let Some(r) = t.relations.get(&rel) {
+                read.insert(r.on.to_string());
+            }
+        }
+    }
+    t.internal
+        .iter()
+        .copied()
+        .filter(|f| read.contains(*f))
+        .collect()
+}
+
+/// The internal fields among `keys`.
+fn among<'a>(t: &Table, keys: impl Iterator<Item = &'a str>) -> BTreeSet<&'static str> {
+    let keys: BTreeSet<&str> = keys.collect();
+    t.internal
+        .iter()
+        .copied()
+        .filter(|f| keys.contains(f))
+        .collect()
+}
+
+/// What every write of `t` checks on the row: its record rules and its overlap rule.
+fn row_checks(t: &Table) -> BTreeSet<&'static str> {
+    let mut out = record_reads(t, t.record_rules.iter().map(|r| r.require.as_str()));
+    if let Some(c) = &t.conflicts {
+        out.extend(among(
+            t,
+            [c.starts, c.ends].into_iter().chain(c.over.iter().copied()),
+        ));
+    }
+    out
+}
+
+/// The internal fields a create of `fields` sets or checks.
+pub(crate) fn create_touches(t: &Table, fields: &Record) -> BTreeSet<&'static str> {
+    if t.internal.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut out = among(t, fields.keys().map(String::as_str));
+    out.extend(row_checks(t));
+    out
+}
+
+/// The internal fields a plain update of `fields` sets or checks (its locks and the row's rules). With no field
+/// given, what any plain update checks (the `edit` flag).
+pub(crate) fn update_touches(t: &Table, fields: &Record) -> BTreeSet<&'static str> {
+    if t.internal.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut out = among(t, fields.keys().map(String::as_str));
+    out.extend(record_reads(t, t.locks.iter().map(|l| l.when.as_str())));
+    out.extend(row_checks(t));
+    out
+}
+
+/// The internal fields a command sets (the caller's `fields`, its declared `set`) or checks (its subject field,
+/// guards, `set` expressions, the locks and the row's rules).
+pub(crate) fn command_touches(
+    t: &Table,
+    c: &CommandDecl,
+    fields: &Record,
+) -> BTreeSet<&'static str> {
+    if t.internal.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut out = update_touches(t, fields);
+    out.extend(among(t, c.set.keys().map(String::as_str)));
+    out.extend(among(t, c.subject_field.iter().map(String::as_str)));
+    out.extend(record_reads(
+        t,
+        c.guards
+            .iter()
+            .map(|g| g.require.as_str())
+            .chain(c.set.values().map(String::as_str)),
+    ));
+    out
+}
+
+/// The trail actions that may set an internal field of `t`: each command whose `set` or caller `fields` name one, and
+/// `update` when
+/// the update list names one (or is open: `None`). A reader without `view_internal` sees none of their history entries.
+pub(crate) fn actions_setting_internal(t: &Table) -> BTreeSet<&str> {
+    let mut out = BTreeSet::new();
+    if t.internal.is_empty() {
+        return out;
+    }
+    for (name, c) in &t.commands {
+        let sets = c.set.keys().chain(c.fields.iter()).map(String::as_str);
+        if !among(t, sets).is_empty() {
+            out.insert(name.as_str());
+        }
+    }
+    let update_sets = match &t.update_fields {
+        Some(fs) => !among(t, fs.iter().map(String::as_str)).is_empty(),
+        None => true,
+    };
+    if update_sets {
+        out.insert("update");
+    }
+    out
+}
+
+/// The fields a command writes: the caller's `fields`, its `set` and the lifecycle field.
+pub(crate) fn command_writes<'a>(
+    t: &'a Table,
+    c: &'a CommandDecl,
+    fields: &'a Record,
+) -> BTreeSet<&'a str> {
+    fields
+        .keys()
+        .chain(c.set.keys())
+        .map(String::as_str)
+        .chain(t.lifecycle.as_ref().map(|l| l.field.as_str()))
+        .collect()
+}
+
+/// The fields a plain update may write: its declared list, or every column.
+pub(crate) fn update_writes(t: &Table) -> BTreeSet<&str> {
+    match &t.update_fields {
+        Some(fs) => fs.iter().map(String::as_str).collect(),
+        None => t.columns.iter().map(|c| c.name).collect(),
+    }
+}
+
+/// The expressions a plain update checks: its locks and the row's rules.
+pub(crate) fn update_srcs(t: &Table) -> Vec<&str> {
+    t.locks
+        .iter()
+        .map(|l| l.when.as_str())
+        .chain(t.record_rules.iter().map(|r| r.require.as_str()))
+        .collect()
+}
+
+/// The expressions a command checks: its guards and `set` expressions, the locks and the row's rules.
+pub(crate) fn command_srcs<'a>(t: &'a Table, c: &'a CommandDecl) -> Vec<&'a str> {
+    let mut out = update_srcs(t);
+    out.extend(c.guards.iter().map(|g| g.require.as_str()));
+    out.extend(c.set.values().map(String::as_str));
+    out
+}
+
+/// The expressions a create checks: the row's rules.
+pub(crate) fn create_srcs(t: &Table) -> Vec<&str> {
+    t.record_rules.iter().map(|r| r.require.as_str()).collect()
+}
+
+/// The internal fields of unique indexes that name one of `written` and an internal field: a duplicate on such an
+/// index tells what the internal field holds on another row.
+pub(crate) fn unique_internal<'a>(
+    t: &Table,
+    written: impl Iterator<Item = &'a str>,
+) -> BTreeSet<&'static str> {
+    let written: BTreeSet<&str> = written.collect();
+    let mut out = BTreeSet::new();
+    for ix in t.indexes.iter().filter(|ix| ix.unique) {
+        let cols: Vec<&str> = ix
+            .columns
+            .iter()
+            .map(|c| c.trim_end_matches(" DESC"))
+            .collect();
+        let internal: Vec<&'static str> = t
+            .internal
+            .iter()
+            .copied()
+            .filter(|f| cols.contains(f))
+            .collect();
+        if !internal.is_empty() && cols.iter().any(|c| written.contains(c)) {
+            out.extend(internal);
+        }
+    }
+    out
+}
+
+/// The columns of unique indexes that name an internal field (the tenant column aside): whether a write of one meets
+/// a duplicate tells what the internal field holds on another row.
+pub(crate) fn unique_internal_columns(t: &Table) -> BTreeSet<&'static str> {
+    let mut out = BTreeSet::new();
+    for ix in t.indexes.iter().filter(|ix| ix.unique) {
+        let cols: Vec<&'static str> = ix
+            .columns
+            .iter()
+            .map(|c| c.trim_end_matches(" DESC"))
+            .collect();
+        if cols.iter().any(|c| t.internal.contains(c)) {
+            out.extend(cols.into_iter().filter(|c| *c != "tenant_id"));
+        }
+    }
+    out
+}
+
+/// The internal fields of `t` that the invariant rules of its dependents read through their relation to it, where
+/// the write sets a field those rules read there (or the relation's key): such a write has the rules checked again
+/// on the dependents' rows, answering from the internal fields. A write that changes none of what they read leaves
+/// them holding, whatever the fields hold. `written`: the fields the write sets.
+pub(crate) fn dependent_reads(
+    cat: &crate::catalog::Catalog,
+    t: &Table,
+    written: &BTreeSet<&str>,
+) -> Result<BTreeSet<&'static str>, KernelError> {
+    let mut out = BTreeSet::new();
+    if t.internal.is_empty() {
+        return Ok(out);
+    }
+    for d in &t.rule_dependents {
+        let dt = cat
+            .table(d.table)
+            .ok_or_else(|| KernelError::Config(format!("no table {}", d.table)))?;
+        for r in dt.record_rules.iter().filter(|r| r.invariant()) {
+            let mut read: BTreeSet<&str> = BTreeSet::from([d.to]);
+            let mut whole = false;
+            let paths = manifest::cel::selected_paths(&r.require, "related");
+            for (name, field) in &paths {
+                if *name != d.relation {
+                    continue;
+                }
+                match field {
+                    Some(f) => {
+                        read.insert(f.as_str());
+                    }
+                    None => whole = true,
+                }
+            }
+            if !(whole || written.iter().any(|w| read.contains(w))) {
+                continue;
+            }
+            out.extend(
+                t.internal
+                    .iter()
+                    .copied()
+                    .filter(|i| whole || read.contains(i)),
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// A write by a caller who may not see the record's internal fields (`shown` false) is refused (`field.hidden`,
+/// 403) when it sets one of them or one of its checks reads one: the same answer whatever they hold, given before
+/// any check that reads them (no lock, guard or rule answers from a hidden value).
+pub(crate) fn refuse_hidden<S: Into<String>>(
+    shown: bool,
+    touched: impl IntoIterator<Item = S>,
+) -> Result<(), KernelError> {
+    if shown {
+        return Ok(());
+    }
+    match Reason::gather(
+        touched
+            .into_iter()
+            .map(|f| Reason::new("field.hidden").with("field", f.into()))
+            .collect::<Vec<_>>(),
+    ) {
+        Some(r) => Err(KernelError::Refused(r)),
+        None => Ok(()),
+    }
+}
+
+impl Kernel {
+    /// May the caller see the internal fields of record `id` (`view_internal` on it)? Always, for a table without
+    /// any. One answer per record: it never depends on what the fields hold.
+    pub(crate) async fn internal_shown(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<bool, KernelError> {
+        Ok(self
+            .internal_shown_of(s, ctx, t, &[id])
+            .await?
+            .contains(&id))
+    }
+
+    /// The records among `ids` whose internal fields the caller may see (all of them for a table without any).
+    pub(crate) async fn internal_shown_of(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        ids: &[Uuid],
+    ) -> Result<BTreeSet<Uuid>, KernelError> {
+        if t.internal.is_empty() {
+            return Ok(ids.iter().copied().collect());
+        }
+        Ok(match self.residual(s, ctx, t, "view_internal")? {
+            Residual::Always => ids.iter().copied().collect(),
+            Residual::Never => BTreeSet::new(),
+            r => {
+                s.tx.query(&query::ids_matching(t, ctx.tenant, ids, &r)?)
+                    .await?
+                    .iter()
+                    .map(|row| row.get::<_, Uuid>(0))
+                    .collect()
+            }
+        })
+    }
+
+    /// The internal fields of related records that `srcs` read (`related.<rel>.<field>`, or a relation used whole;
+    /// a relation's own key `to` is never internal, checked at load) on `row`, where the caller may not
+    /// `view_internal` a record the check reads: each as `<rel>.<field>`. A write whose checks read one is refused
+    /// `field.hidden` before they run, and its flag is off: the answer depends on the caller's grants, never on what
+    /// the fields hold. Through a relation read with the caller's rights, a record they cannot see is "not found"
+    /// here as everywhere (the relation's own read refuses it, the same as a missing one); through one read with the
+    /// kernel's rights (`read: kernel`, a fixed parent link), every linked record counts (ADR 004 field masks).
+    pub(crate) async fn related_hidden(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        row: &Record,
+        srcs: Vec<&str>,
+    ) -> Result<BTreeSet<String>, KernelError> {
+        let mut out = BTreeSet::new();
+        if t.relations.is_empty() {
+            return Ok(out);
+        }
+        let mut read: std::collections::BTreeMap<String, BTreeSet<&'static str>> =
+            Default::default();
+        for (name, field) in srcs
+            .iter()
+            .flat_map(|src| manifest::cel::selected_paths(src, "related"))
+        {
+            let Some(rel) = t.relations.get(&name) else {
+                continue;
+            };
+            let target = self.internal(rel.table)?;
+            let fields: Vec<&'static str> = match &field {
+                Some(f) => target.internal.iter().copied().filter(|i| i == f).collect(),
+                None => target.internal.clone(),
+            };
+            if !fields.is_empty() {
+                read.entry(name).or_default().extend(fields);
+            }
+        }
+        for (name, fields) in read {
+            let rel = &t.relations[&name];
+            let target = self.internal(rel.table)?;
+            // Which related records the checks read: under the caller's view for a relation read with the
+            // caller's rights (one they cannot see is not found, and the relation's own read refuses it), every
+            // record for one read with the kernel's rights (`read: kernel`): the check reads it whether the caller
+            // sees it or not, so its internal fields are hidden from a caller who cannot see it either.
+            let lookup = if rel.kernel_read {
+                Residual::Always
+            } else {
+                match &target.access {
+                    Some(_) => self.residual(s, ctx, target, "view")?,
+                    None => Residual::Never,
+                }
+            };
+            let shown = if lookup == Residual::Never
+                || self.residual(s, ctx, target, "view_internal")? == Residual::Always
+            {
+                true
+            } else {
+                let key = row.get(rel.on).cloned().unwrap_or(Value::Null);
+                let mut ids = vec![];
+                if key != Value::Null {
+                    let q = kernel_api::ListQuery::default()
+                        .filter(rel.to, kernel_api::Op::Eq, key)
+                        .limit(self.limits.related + 1);
+                    for r in
+                        s.tx.query(&query::select_list(
+                            target,
+                            ctx.tenant,
+                            &q,
+                            &lookup,
+                            self.limits.list,
+                        )?)
+                        .await?
+                        .iter()
+                    {
+                        if let Some(Value::Uuid(id)) =
+                            crate::db::decode(target, r)?.get(target.id_column)
+                        {
+                            ids.push(*id);
+                        }
+                    }
+                }
+                let seen = self.internal_shown_of(s, ctx, target, &ids).await?;
+                ids.iter().all(|id| seen.contains(id))
+            };
+            if shown {
+                continue;
+            }
+            out.extend(fields.into_iter().map(|f| format!("{name}.{f}")));
+        }
+        Ok(out)
+    }
+
+    /// May the caller `view_internal` every row of `t` in their tenant? Decided from the grant alone.
+    pub(crate) fn internal_everywhere(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<bool, KernelError> {
+        if t.internal.is_empty() {
+            return Ok(true);
+        }
+        Ok(match self.residual(s, ctx, t, "view_internal")? {
+            Residual::Always => true,
+            Residual::Never => false,
+            r => r.covers_tenant(&ctx.tenant.0.to_string()),
+        })
+    }
+
+    /// A write of a column of a unique index that names an internal field: whether it meets a duplicate tells what
+    /// that field holds on another row, so a caller who may not `view_internal` every row of `t` is refused
+    /// `field.hidden` before the statement runs, duplicate or not (`written`: the columns the write sets).
+    pub(crate) fn refuse_unique_internal<'a>(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        written: impl Iterator<Item = &'a str>,
+    ) -> Result<(), KernelError> {
+        let fields = unique_internal(t, written);
+        if fields.is_empty() {
+            return Ok(());
+        }
+        refuse_hidden(self.internal_everywhere(s, ctx, t)?, fields)
+    }
+
+    /// See [`dependent_reads`].
+    pub(crate) fn dependent_reads(
+        &self,
+        t: &Table,
+        written: &BTreeSet<&str>,
+    ) -> Result<BTreeSet<&'static str>, KernelError> {
+        dependent_reads(&self.catalog, t, written)
+    }
+
+    /// A write's answer as its caller may read it: the internal fields null unless they may `view_internal` the
+    /// row as written (create, update, command, their previews and a unit of work's results).
+    pub(crate) async fn mask_answer(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        mut rec: Record,
+    ) -> Result<Record, KernelError> {
+        if t.internal.is_empty() {
+            return Ok(rec);
+        }
+        let shown = match rec.get(t.id_column) {
+            Some(Value::Uuid(id)) => self.internal_shown(s, ctx, t, *id).await?,
+            _ => false,
+        };
+        if !shown {
+            for f in &t.internal {
+                if let Some(v) = rec.get_mut(*f) {
+                    *v = Value::Null;
+                }
+            }
+        }
+        Ok(rec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::Catalog;
+
+    fn written<'a>(fs: &[&'a str]) -> BTreeSet<&'a str> {
+        fs.iter().copied().collect()
+    }
+
+    /// A score row's rule reads its section's report, site and author: a section write that sets one of them has
+    /// the rule checked again, reading the author (internal); a write of the text does not.
+    #[test]
+    fn dependent_rules_count_where_the_write_changes_what_they_read() {
+        let cat = Catalog::builtin();
+        let t = cat.table("report_sections").unwrap();
+        assert_eq!(
+            dependent_reads(&cat, t, &written(&["report_id"])).unwrap(),
+            BTreeSet::from(["author_id"])
+        );
+        assert_eq!(
+            dependent_reads(&cat, t, &written(&["author_id"])).unwrap(),
+            BTreeSet::from(["author_id"])
+        );
+        assert!(
+            dependent_reads(&cat, t, &written(&["summary", "status"]))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// A check reading `related.<rel>` reads which record the relation's key finds: an internal key is an
+    /// internal read (a patched pack: a section's report link made internal; its rule reads `related.report`).
+    #[test]
+    fn a_relation_keyed_by_an_internal_field_is_an_internal_read() {
+        let src = manifest::tutoring_sources();
+        const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+        let files: Vec<(&str, String)> = src
+            .files
+            .iter()
+            .map(|(p, text)| {
+                let mut text = text.to_string();
+                if *p == SECTION {
+                    text = text.replacen(
+                        "  internal: [author_id, returned_reason, returned_at]\n",
+                        "  internal: [author_id, returned_reason, returned_at, report_id]\n",
+                        1,
+                    );
+                }
+                (*p, text)
+            })
+            .collect();
+        let m = manifest::Manifest::from_sources(&manifest::Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+        .expect("patched pack");
+        let cat = Catalog::from_manifest(&m);
+        let t = cat.table("report_sections").unwrap();
+        assert!(
+            update_touches(t, &Record::new()).contains("report_id"),
+            "a lock or rule through an internal key is not counted"
+        );
+    }
+
+    /// A grant naming the tenant only (the module's principal, a manager) covers every row of the tenant; a scoped
+    /// one (a coordinator's sites) does not, nor does another tenant's.
+    #[test]
+    fn a_grant_naming_the_tenant_only_covers_every_row() {
+        use crate::access::{AccessEngine, PrincipalInfo};
+        use kernel_api::{ActorId, TenantId};
+        let cat = Catalog::builtin();
+        let eng = AccessEngine::builtin().unwrap();
+        let t = cat.table("report_sections").unwrap();
+        let tenant = TenantId(uuid::Uuid::new_v4());
+        let grant = |roles: &[&str], scope: Vec<uuid::Uuid>| {
+            let p = PrincipalInfo {
+                roles: roles.iter().map(|s| s.to_string()).collect(),
+                scopes: roles
+                    .iter()
+                    .map(|r| (r.to_string(), scope.clone()))
+                    .collect(),
+                children: Default::default(),
+            };
+            eng.residual(
+                t.access.as_ref().unwrap(),
+                tenant,
+                ActorId(uuid::Uuid::new_v4()),
+                &p,
+                "view_internal",
+                0,
+            )
+            .unwrap()
+        };
+        let me = tenant.0.to_string();
+        for roles in [&["system_flow"][..], &["manager"][..]] {
+            assert!(
+                grant(roles, vec![]).covers_tenant(&me),
+                "a tenant-wide grant does not cover every row: {roles:?}"
+            );
+        }
+        let scoped = grant(&["coordinator"], vec![uuid::Uuid::new_v4()]);
+        assert!(!scoped.covers_tenant(&me), "a site grant covers the tenant");
+        assert!(
+            !grant(&["manager"], vec![]).covers_tenant(&uuid::Uuid::new_v4().to_string()),
+            "a grant covers another tenant"
+        );
+    }
+}

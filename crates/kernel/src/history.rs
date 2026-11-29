@@ -70,13 +70,51 @@ impl Kernel {
             let t = self.exposed(entity)?;
             let tt = self.internal("trail")?;
             let max = limit.clamp(1, self.limits.list.max);
-            let q = query::select_trail(tt, ctx.tenant, t.name, id.0, max.saturating_add(1))?;
-            let rows = s.tx.query(&q).await?;
-            let truncated = rows.len() > max as usize;
+            // A reader who may not see the record's internal fields (ADR 004 field masks) sees no command inputs
+            // either: a return's reason and detail are the internal review those fields hold.
+            let inputs_shown = self.internal_shown(&s, ctx, t, id.0).await?;
+            // Nor the entries of writes that may set an internal field (a return's time is the hidden
+            // `returned_at`, a reopening tells the hidden reason), nor any entry written in the same transaction
+            // as one (it carries the same time: an automation's run entry after its command, for one).
+            let hidden = if inputs_shown {
+                Default::default()
+            } else {
+                crate::masks::actions_setting_internal(t)
+            };
+            // The page and `truncated` count the entries the reader sees: read more rows until the page fills.
+            let cap = self.limits.list.max.saturating_mul(16).max(max + 1);
+            let mut fetch = max.saturating_add(1);
+            let (rows, more) = loop {
+                let q = query::select_trail(tt, ctx.tenant, t.name, id.0, fetch)?;
+                let raw = s.tx.query(&q).await?;
+                let more = raw.len() >= fetch as usize;
+                let mut all = vec![];
+                for row in &raw {
+                    all.push(entry(&db::decode(tt, row)?, ctx.actor.0)?);
+                }
+                let hidden_at: std::collections::BTreeSet<DateTime<Utc>> = all
+                    .iter()
+                    .filter(|e| hidden.contains(e.action.as_str()))
+                    .map(|e| e.at)
+                    .collect();
+                // With more rows unread, the oldest time read may have more entries of its transaction there.
+                let cut = if more { all.last().map(|e| e.at) } else { None };
+                let seen: Vec<HistoryEntry> = all
+                    .into_iter()
+                    .filter(|e| !hidden_at.contains(&e.at))
+                    .filter(|e| hidden.is_empty() || Some(e.at) != cut)
+                    .collect();
+                if seen.len() > max as usize || !more || fetch >= cap {
+                    break (seen, more);
+                }
+                fetch = fetch.saturating_mul(4).min(cap);
+            };
+            let truncated = rows.len() > max as usize || more;
             let mut entries = vec![];
-            for row in rows.iter().take(max as usize) {
-                let mut e = entry(&db::decode(tt, row)?, ctx.actor.0)?;
-                if let Some(inputs) = e.inputs.take() {
+            for mut e in rows.into_iter().take(max as usize) {
+                if let Some(inputs) = e.inputs.take()
+                    && inputs_shown
+                {
                     e.inputs = Some(self.visible_inputs(&s, ctx, t, inputs).await?);
                 }
                 entries.push(e);

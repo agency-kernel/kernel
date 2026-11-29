@@ -27,8 +27,8 @@ mutations:
   - id: history-clamped-to-page-size
     rule: hist-3
     file: crates/kernel/src/history.rs
-    search: "rows.iter().take(max as usize)"
-    replace: "rows.iter()"
+    search: "rows.into_iter().take(max as usize)"
+    replace: "rows.into_iter()"
     run: cargo test -p server --all-features --test history history_is_clamped_by_the_tenants_page_size -- --test-threads=4
     needs: [db]
     fails_with: "history not clamped to the page size"
@@ -54,3 +54,35 @@ mutations:
     run: cargo test -p server --all-features --test history history_leaves_out_nested_inputs_such_as_a_shadow_log -- --test-threads=4
     needs: [db]
     fails_with: "history carries a nested"
+
+  # ADR 004 field masks: a reader who may not see a record's internal fields sees no command inputs in its history.
+  - id: field-mask-history-inputs
+    rule: S66
+    file: crates/kernel/src/history.rs
+    search: "                    && inputs_shown"
+    replace: "                    && true"
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: "manager reads history inputs"
+    needs: [db]
+
+  # ADR 004 field masks (review of agency-kernel/kernel#14): a reader without `view_internal` sees no entry of a write that sets an
+  # internal field (a return's time is the hidden `returned_at`; a reopening tells the hidden reason).
+  - id: field-mask-history-entries
+    rule: S66
+    file: crates/kernel/src/history.rs
+    search: "                    .filter(|e| hidden.contains(e.action.as_str()))"
+    replace: "                    .filter(|_| false)"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent reads the return in the history"
+    needs: [db]
+
+  # Every entry written in the same transaction as a hidden one (the same time: an automation's run entry) is left
+  # out too.
+  - id: field-mask-history-transaction
+    rule: S66
+    file: crates/kernel/src/history.rs
+    search: "                    .filter(|e| !hidden_at.contains(&e.at))"
+    replace: "                    .filter(|e| !hidden.contains(e.action.as_str()))"
+    run: cargo test -p server --all-features --test reports history_leaves_out_writes_that_may_set_a_hidden_field_and_their_transaction
+    fails_with: "parent reads an entry of a hidden write's transaction"
+    needs: [db]

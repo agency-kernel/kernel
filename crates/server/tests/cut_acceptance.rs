@@ -351,8 +351,8 @@ async fn p4_providers_act_on_their_own_sessions_only() {
 }
 
 /// The reports scenario (`tests/seed/reports.json`, for the reports screens and their live tests): one past session
-/// with its section written, handed in and validated, one with its section opened as a draft. Staff read both;
-/// families read neither yet.
+/// with its section written, handed in and validated, one with its section opened as a draft. Staff read both; the
+/// family of the validated one reads it without its internal fields.
 #[tokio::test]
 async fn the_reports_scenario_seeds_a_draft_and_a_validated_section() {
     let Some((db, s)) = seed::world().await else {
@@ -369,11 +369,18 @@ async fn the_reports_scenario_seeds_a_draft_and_a_validated_section() {
     assert_eq!((st, &done["status"]), (200, &json!("validated")), "{done}");
     let (st, draft) = get(section("section_draft.0"), "tutor").await;
     assert_eq!((st, &draft["status"]), (200, &json!("draft")), "{draft}");
-    // Families read no section yet, validated or not (a parent permit waits for per-reader field masks).
+    // The family of the validated section reads it, without its internal fields (who wrote it, why it was
+    // returned); the other family reads neither, and nobody's family reads the draft.
+    let (st, j) = get(section("section_done.0"), "parent").await;
+    assert_eq!(
+        (st, &j["summary"], &j["author_id"]),
+        (200, &json!("Fractions and decimals"), &J::Null),
+        "{j}"
+    );
     for (k, who) in [
-        ("section_done.0", "parent"),
         ("section_done.0", "parent2"),
         ("section_draft.0", "parent2"),
+        ("section_draft.0", "parent"),
     ] {
         assert_eq!(get(section(k), who).await.0, 404, "{who} on {k}");
     }

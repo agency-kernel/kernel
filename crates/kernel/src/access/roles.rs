@@ -26,7 +26,7 @@ use crate::KernelError;
 const ROLE: &str = "Role";
 
 /// The role a policy's head binds (`principal in Role::"x"`, also `principal is User in Role::"x"`), if any.
-fn head_role(p: &Value) -> Option<&str> {
+pub(crate) fn head_role(p: &Value) -> Option<&str> {
     let pr = &p["principal"];
     let ent = match pr["op"].as_str() {
         Some("in") => &pr["entity"],
@@ -156,21 +156,34 @@ fn bounded(e: &Value, role: Option<&str>) -> bool {
     let Some((k, v)) = e.as_object().and_then(|o| o.iter().next()) else {
         return false;
     };
+    match k.as_str() {
+        "&&" => bounded(&v["left"], role) || bounded(&v["right"], role),
+        "||" => bounded(&v["left"], role) && bounded(&v["right"], role),
+        "if-then-else" => bounded(&v["then"], role) && bounded(&v["else"], role),
+        _ => bound_leaf(e, role),
+    }
+}
+
+/// Whether `e` is one of the leaf conditions that bind a record to the caller (as `role`): a resource attribute
+/// inside the role's own scope, one of the role's own children named by a resource attribute, or a resource
+/// attribute equal to the principal. Also used by the field-mask policy check (`access::internal`): an internal
+/// attribute read only in these forms tells the caller nothing but whether the record is theirs.
+pub(crate) fn bound_leaf(e: &Value, role: Option<&str>) -> bool {
+    let Some((k, v)) = e.as_object().and_then(|o| o.iter().next()) else {
+        return false;
+    };
     let own = |x: &Value, attr: &str| {
         role.is_some()
             && x["."]["attr"].as_str() == Some(attr)
             && role_literal(&x["."]["left"]) == role
     };
     match k.as_str() {
-        "&&" => bounded(&v["left"], role) || bounded(&v["right"], role),
-        "||" => bounded(&v["left"], role) && bounded(&v["right"], role),
         "in" => is_resource_attr(&v["left"]) && own(&v["right"], "scope"),
         "contains" => own(&v["left"], "children") && is_resource_attr(&v["right"]),
         "==" => {
             (is_principal(&v["left"]) && is_resource_attr(&v["right"]))
                 || (is_principal(&v["right"]) && is_resource_attr(&v["left"]))
         }
-        "if-then-else" => bounded(&v["then"], role) && bounded(&v["else"], role),
         _ => false,
     }
 }
