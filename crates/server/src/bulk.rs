@@ -110,10 +110,11 @@ fn job_json(j: &BulkJob) -> J {
 async fn submit(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, cmd)): Path<(String, String)>,
     Json(body): Json<J>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = blueprint(&s, &e)?;
     s.edge_command(&b.table, &cmd)?;
     let items = items_of(&body)?;
@@ -128,9 +129,10 @@ async fn submit(
 async fn status(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, id)): Path<(String, String)>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = blueprint(&s, &e)?;
     let id = Uuid::parse_str(&id).map_err(|_| Problem(PortError::NotFound))?;
     let job = s.kernel.bulk_status(&c, &b.table, id).await?;

@@ -119,6 +119,20 @@ adding an `[[api_only]]` entry for it.
 
 The review of each branch and the deployment configuration remain the controls for these.
 
+## Implementation: sign-in in the platform (28 Nov 2026)
+
+- The api role verifies the identity provider's access tokens itself (`crates/server/src/oidc.rs`: RS256 against
+  the published key set, declared issuer and audience; no ID tokens) and maps the subject to an Account, the
+  Account to the tenant's Party, the Party to its memberships (`crates/kernel/src/identity.rs`). The tenant is the
+  one the client names (`X-Tenant`), checked against that mapping, never taken on its word.
+- First sign-in is an invitation: staff send it with a pack command; it is redeemed once, before it expires, by the
+  account whose verified email (the provider's userinfo) is the invited one.
+- **Interim, against amendment 3:** until the kernel-signed session token and its exchange exist, every request
+  carries the upstream access token and is mapped again. Revocation therefore follows the upstream token's lifetime
+  and the key cache, and each request costs one mapping read. The exchange replaces this without changing the
+  mapping.
+- Dev tokens (HS256, a key made at start-up) exist only in `testkit` builds.
+
 ## How it is enforced or revisited
 
 Login flows covered by E2E on golden tenants. API-only use: licence gate check 5 (amendment of 27 Nov 2026).

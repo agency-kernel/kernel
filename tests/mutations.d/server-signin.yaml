@@ -1,0 +1,86 @@
+# Mutation checks of sign-in at the edge, `crates/server/src/auth.rs` (ADR 006; format and rules:
+# tests/mutations.d/README.md). Each run is the protection's own test in `crates/server/tests/signin.rs`, against a
+# local identity provider (no live provider).
+format: mutations/1
+mutations:
+  - id: signin-maps-through-the-kernel
+    rule: signin-1
+    file: crates/server/src/auth.rs
+    search: "                let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await?;"
+    replace: "                let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await.unwrap_or(ActorId(Uuid::from_u128(1)));"
+    run: cargo test -p server --all-features --test signin an_invited_tutor_signs_in_once_and_only_in_their_tenant
+    fails_with: "unknown subject refused"
+    needs: [db]
+
+  - id: signin-tenant-required
+    rule: signin-1
+    file: crates/server/src/auth.rs
+    search: "        .map(TenantId)\n        .ok_or_else("
+    replace: "        .map(TenantId)\n        .or(Some(TenantId(Uuid::nil())))\n        .ok_or_else("
+    run: cargo test -p server --all-features --test signin an_invited_tutor_signs_in_once_and_only_in_their_tenant
+    fails_with: "a request without a tenant refused"
+    needs: [db]
+
+  - id: signin-userinfo-subject
+    rule: signin-2
+    file: crates/server/src/auth.rs
+    search: "        if info.sub != id.subject {"
+    replace: "        if info.sub != id.subject && false {"
+    run: cargo test -p server --all-features --test signin an_expired_invitation_or_an_unverified_email_links_nobody
+    fails_with: "userinfo of another subject refused"
+    needs: [db]
+
+  - id: signin-verified-email-only
+    rule: signin-2
+    file: crates/server/src/auth.rs
+    search: "        Ok(info.email.filter(|_| verified))"
+    replace: "        Ok(info.email)"
+    run: cargo test -p server --all-features --test signin an_expired_invitation_or_an_unverified_email_links_nobody
+    fails_with: "unverified email refused"
+    needs: [db]
+
+  # Review of sign-in (lesson signin-4): redeem limited by subject and address, the invitation looked up first.
+  - id: signin-redeem-subject-limit
+    rule: signin-4
+    file: crates/server/src/auth.rs
+    search: "                self.limits.per_subject,"
+    replace: "                u32::MAX,"
+    run: cargo test -p server --all-features --test signin redeem_attempts_are_limited_and_the_provider_is_asked_only_for_an_open_invitation
+    fails_with: "redeem attempts per subject limited"
+    needs: [db]
+
+  - id: signin-redeem-address-limit
+    rule: signin-4
+    file: crates/server/src/auth.rs
+    search: ".take(format!(\"address:{address}\"), self.limits.per_address, now)"
+    replace: ".take(format!(\"address:{address}\"), u32::MAX, now)"
+    run: cargo test -p server --all-features --test signin redeem_attempts_are_limited_per_client_address
+    fails_with: "redeem attempts per client address limited"
+    needs: [db]
+
+  - id: signin-invitation-before-userinfo
+    rule: signin-4
+    file: crates/server/src/auth.rs
+    search: "        kernel.invitation_open(tenant, invitation).await?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test signin redeem_attempts_are_limited_and_the_provider_is_asked_only_for_an_open_invitation
+    fails_with: "the provider is not asked about a made-up invitation"
+    needs: [db]
+
+  - id: signin-text-false-unverified
+    rule: signin-4
+    file: crates/server/src/auth.rs
+    search: "            Some(Flag::Text(s)) => s.eq_ignore_ascii_case(\"true\"),"
+    replace: "            Some(Flag::Text(_)) => true,"
+    run: cargo test -p server --all-features --test signin the_providers_answers_are_read_strictly
+    fails_with: "a text false is unverified"
+    needs: [db]
+
+  - id: signin-userinfo-401
+    rule: signin-4
+    file: crates/server/src/auth.rs
+    search: "        if matches!(r.status().as_u16(), 401 | 403) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test signin the_providers_answers_are_read_strictly
+    fails_with: "a 401 from userinfo is an invalid token"
+    needs: [db]

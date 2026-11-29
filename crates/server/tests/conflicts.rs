@@ -70,7 +70,7 @@ async fn world() -> Option<W> {
         clock,
         manifest: m,
         occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
-        auth: DevAuth::generate(),
+        auth: DevAuth::generate().into(),
         edge: Default::default(),
         test_clock,
     });

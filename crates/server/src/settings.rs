@@ -47,8 +47,12 @@ fn doc_json(s: &Shared, d: &SettingsDoc) -> J {
     json!({ "items": items, "version": d.version })
 }
 
-async fn read(State(s): State<Shared>, h: HeaderMap) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+async fn read(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let d = s.kernel.settings(&c).await?;
     Ok(Json(doc_json(&s, &d)))
 }
@@ -97,10 +101,11 @@ fn change_of(body: J) -> Result<SettingsChange, Problem> {
 async fn change(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Query(p): Query<BTreeMap<String, String>>,
     Json(body): Json<J>,
 ) -> Result<Json<J>, Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let dry = dry_run_of(&p)?;
     let change = change_of(body)?;
     let d = s.kernel.change_settings(&c, change, dry).await?;

@@ -154,9 +154,10 @@ async fn page(s: &Shared, c: &kernel_api::RequestCtx, asked: Option<u32>) -> Res
 async fn list_occurrences(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Query(p): Query<ListParams>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let limit = page(&s, &c, p.limit).await?;
     let before = p
         .before
@@ -178,8 +179,13 @@ async fn list_occurrences(
     ))
 }
 
-async fn occurrence(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
-    let c = ctx(&s, &h)?;
+async fn occurrence(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     Ok(Json(occ_json(&occurrences(&s).detail(&c, id(&i)?).await?)))
 }
 
@@ -206,9 +212,10 @@ pub struct CreateOccurrence {
 async fn create_occurrence(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Json(b): Json<CreateOccurrence>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let o = occurrences(&s)
         .create(
             &c,
@@ -245,10 +252,11 @@ pub struct EditBody {
 async fn edit_occurrence(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
     Json(b): Json<EditBody>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let scope = EditScope::parse(&b.scope).ok_or_else(|| bad("series.edit_scope", "scope"))?;
     let changed = s
         .planner()?
@@ -270,8 +278,13 @@ async fn edit_occurrence(
     ))
 }
 
-async fn occurrence_report(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
-    let c = ctx(&s, &h)?;
+async fn occurrence_report(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     match s.reports()?.of_occurrence(&c, id(&i)?).await? {
         Some(r) => Ok(Json(report_json(&r))),
         None => Err(Problem(PortError::NotFound)),
@@ -283,8 +296,13 @@ pub struct SeriesParams {
     limit: Option<u32>,
 }
 
-async fn list_series(State(s): State<Shared>, h: HeaderMap, Query(p): Query<SeriesParams>) -> Res {
-    let c = ctx(&s, &h)?;
+async fn list_series(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<SeriesParams>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let limit = page(&s, &c, p.limit).await?;
     let v = s.planner()?.list(&c, limit).await?;
     Ok(Json(
@@ -292,8 +310,13 @@ async fn list_series(State(s): State<Shared>, h: HeaderMap, Query(p): Query<Seri
     ))
 }
 
-async fn series(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
-    let c = ctx(&s, &h)?;
+async fn series(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     Ok(Json(series_json(&s.planner()?.get(&c, id(&i)?).await?)))
 }
 
@@ -345,10 +368,11 @@ pub struct ExtendBody {
 async fn extend_series(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
     Json(b): Json<ExtendBody>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let added = s.planner()?.extend(&c, id(&i)?, b.until_on).await?;
     Ok(Json(
         json!({ "items": added.iter().map(occ_json).collect::<Vec<_>>() }),
@@ -358,9 +382,10 @@ async fn extend_series(
 async fn create_series(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Json(b): Json<CreateSeries>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let (se, occ) = s
         .planner()?
         .create(
@@ -412,8 +437,12 @@ async fn create_series(
     ))
 }
 
-async fn list_periods(State(s): State<Shared>, h: HeaderMap) -> Res {
-    let c = ctx(&s, &h)?;
+async fn list_periods(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let v = s.periods().list(&c).await?;
     Ok(Json(
         json!({ "items": v.iter().map(period_json).collect::<Vec<_>>() }),
@@ -435,9 +464,10 @@ pub struct CreatePeriod {
 async fn create_period(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Json(b): Json<CreatePeriod>,
 ) -> Result<(StatusCode, Json<J>), Problem> {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let p = s
         .periods()
         .create(
@@ -456,8 +486,13 @@ async fn create_period(
     Ok((StatusCode::CREATED, Json(period_json(&p))))
 }
 
-async fn sign_report(State(s): State<Shared>, h: HeaderMap, Path(i): Path<String>) -> Res {
-    let c = ctx(&s, &h)?;
+async fn sign_report(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     Ok(Json(report_json(&s.reports()?.sign(&c, id(&i)?).await?)))
 }
 
@@ -492,11 +527,12 @@ pub struct CommandBody {
 async fn run_command(
     State(s): State<Shared>,
     h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((entity, i, command)): Path<(String, String, String)>,
     Query(p): Query<std::collections::BTreeMap<String, String>>,
     Json(b): Json<CommandBody>,
 ) -> Res {
-    let c = ctx(&s, &h)?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let dry_run = crate::records::dry_run_of(&p)?;
     s.edge_command(&entity, &command)?;
     let rid = id(&i)?;

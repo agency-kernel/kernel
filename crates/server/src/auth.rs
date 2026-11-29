@@ -1,79 +1,430 @@
-//! Dev JWT auth. HS256 with a key generated at start-up (or by the test); the token's `tenant` claim is the
-//! tenant, `sub` the actor. An identity provider (ADR 006) replaces this; the edge contract stays: a verified
-//! token gives tenant and actor, never a request parameter.
-use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
+//! Sign-in at the edge (ADR 006). A request carries the identity provider's access token
+//! (`Authorization: Bearer`) and the tenant it acts in (`X-Tenant`); the token is verified (`oidc`) and the
+//! kernel maps its subject to the tenant's person (`Kernel::sign_in`: account, link, membership). The tenant is a
+//! choice the client makes and the server checks: a token of a person who is not a member there is
+//! `identity.not_member`, never another tenant's data (guard GT4). `X-Acting-For` names the subject when the user
+//! acts for someone; the kernel checks it on every request.
+//!
+//! An invitation is redeemed with the same token and tenant at `POST /v1/sign-in/invitations/{id}/redeem`: the
+//! provider's userinfo endpoint gives the verified email the kernel compares with the invited one.
+//!
+//! `DevAuth` (HS256, a key made at start-up, tenant and actor in the token) exists only with the `testkit` feature:
+//! tests and the seeded demo. A production build has no other way in than the identity provider.
+use axum::http::HeaderMap;
+use kernel::Kernel;
 use kernel_api::{ActorId, PortError, Reason, RequestCtx, SYSTEM_ACTOR, TenantId, Uuid};
-use rand::RngCore;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-const ISSUER: &str = "agency-platform-dev";
+use crate::oidc::{IdpIdentity, OidcConfig, OidcVerifier};
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Claims {
-    pub sub: Uuid,
-    pub tenant: Uuid,
-    pub iss: String,
-    pub exp: i64,
+fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    h.get(name).and_then(|v| v.to_str().ok())
 }
 
-pub struct DevAuth {
-    enc: EncodingKey,
-    dec: DecodingKey,
+fn tenant_of(h: &HeaderMap) -> Result<TenantId, PortError> {
+    header(h, "x-tenant")
+        .and_then(|t| Uuid::parse_str(t.trim()).ok())
+        .map(TenantId)
+        .ok_or_else(|| PortError::Invalid(Reason::new("auth.tenant_missing")))
 }
 
-impl DevAuth {
-    /// A fresh random key: tokens from earlier runs are worthless.
-    pub fn generate() -> Self {
-        let mut key = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut key);
-        Self {
-            enc: EncodingKey::from_secret(&key),
-            dec: DecodingKey::from_secret(&key),
-        }
+/// The context of a verified actor, acting for themself or for the subject the header names.
+fn acting(
+    tenant: TenantId,
+    actor: ActorId,
+    acting_for: Option<&str>,
+) -> Result<RequestCtx, PortError> {
+    // The system principal is never a user.
+    if actor == SYSTEM_ACTOR {
+        return Err(PortError::Invalid(Reason::new("auth.invalid_token")));
+    }
+    let subject = match acting_for {
+        Some(s) => ActorId(
+            Uuid::parse_str(s).map_err(|_| PortError::Invalid(Reason::new("auth.bad_subject")))?,
+        ),
+        None => actor,
+    };
+    Ok(RequestCtx::on_behalf(tenant, actor, subject))
+}
+
+/// How requests sign in.
+pub enum Auth {
+    /// The identity provider (every production build's api role).
+    Oidc(Box<SignIn>),
+    /// Nobody signs in: the worker and migrate roles serve no requests.
+    Closed,
+    /// Dev tokens: tests and the seeded demo only.
+    #[cfg(feature = "testkit")]
+    Dev(DevAuth),
+}
+
+impl Auth {
+    /// The request's context: verified token, checked tenant membership, optional acting-for subject.
+    pub async fn verify(&self, kernel: &Kernel, h: &HeaderMap) -> Result<RequestCtx, PortError> {
+        self.verify_as(kernel, h, header(h, "x-acting-for")).await
     }
 
+    /// The verified caller acting for themself (the edge limits key on the caller, not on whom they act for).
+    pub async fn caller(&self, kernel: &Kernel, h: &HeaderMap) -> Result<RequestCtx, PortError> {
+        self.verify_as(kernel, h, None).await
+    }
+
+    async fn verify_as(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+        acting_for: Option<&str>,
+    ) -> Result<RequestCtx, PortError> {
+        match self {
+            Auth::Oidc(s) => {
+                let id = s.verifier.verify(header(h, "authorization")).await?;
+                let tenant = tenant_of(h)?;
+                let actor = kernel.sign_in(tenant, &id.issuer, &id.subject).await?;
+                acting(tenant, actor, acting_for)
+            }
+            Auth::Closed => Err(PortError::Invalid(Reason::new("auth.missing_token"))),
+            #[cfg(feature = "testkit")]
+            Auth::Dev(d) => d.verify(header(h, "authorization"), acting_for),
+        }
+    }
+}
+
+#[cfg(feature = "testkit")]
+impl Auth {
+    /// A dev token (tests and the test API): refused while the server signs in with the identity provider.
     pub fn issue(
         &self,
         tenant: TenantId,
         actor: ActorId,
         ttl_seconds: i64,
     ) -> Result<String, PortError> {
-        let c = Claims {
-            sub: actor.0,
-            tenant: tenant.0,
-            iss: ISSUER.into(),
-            exp: chrono::Utc::now().timestamp() + ttl_seconds,
-        };
-        jsonwebtoken::encode(&Header::new(Algorithm::HS256), &c, &self.enc)
-            .map_err(|e| PortError::Internal(e.to_string()))
+        match self {
+            Auth::Dev(d) => d.issue(tenant, actor, ttl_seconds),
+            _ => Err(PortError::Refused(Reason::new(
+                "test_api.production_tenant",
+            ))),
+        }
     }
 
-    /// Verifies `Authorization: Bearer <jwt>` and builds the request context. `acting_for` is the subject when
-    /// the user acts on someone's behalf.
-    pub fn verify(
+    /// The context of a dev token (tests that need one without a request).
+    pub fn verify_dev(
         &self,
         header: Option<&str>,
         acting_for: Option<&str>,
     ) -> Result<RequestCtx, PortError> {
-        let unauthorised = |code: &str| PortError::Invalid(Reason::new(code));
-        let token = header
-            .and_then(|h| h.strip_prefix("Bearer "))
-            .ok_or_else(|| unauthorised("auth.missing_token"))?;
-        let mut v = Validation::new(Algorithm::HS256);
-        v.set_issuer(&[ISSUER]);
-        v.set_required_spec_claims(&["exp", "iss", "sub"]);
-        let c = jsonwebtoken::decode::<Claims>(token, &self.dec, &v)
-            .map_err(|_| unauthorised("auth.invalid_token"))?
-            .claims;
-        let actor = ActorId(c.sub);
-        // The system principal is never a user.
-        if actor == SYSTEM_ACTOR {
-            return Err(unauthorised("auth.invalid_token"));
+        match self {
+            Auth::Dev(d) => d.verify(header, acting_for),
+            _ => Err(PortError::Invalid(Reason::new("auth.invalid_token"))),
         }
-        let subject = match acting_for {
-            Some(s) => ActorId(Uuid::parse_str(s).map_err(|_| unauthorised("auth.bad_subject"))?),
-            None => actor,
+    }
+}
+
+#[cfg(feature = "testkit")]
+impl From<DevAuth> for Auth {
+    fn from(d: DevAuth) -> Self {
+        Auth::Dev(d)
+    }
+}
+
+/// The verified caller of one request, computed once by the edge (`crate::edge`) and read by the module gate and the
+/// handler from the request's extensions: sign-in runs once per request.
+#[derive(Clone)]
+pub struct SignedIn(pub Result<RequestCtx, PortError>);
+
+impl SignedIn {
+    /// The handler's context: the caller, acting for the subject the request names (checked by the kernel).
+    pub fn with_acting_for(&self, h: &HeaderMap) -> Result<RequestCtx, PortError> {
+        let c = self.0.clone()?;
+        acting(c.tenant, c.actor, header(h, "x-acting-for"))
+    }
+}
+
+/// Redeem attempts allowed per minute: by the signed-in subject and by the client address. A redeemer is nobody
+/// in the tenant yet, so the edge's per-member limits do not hold them (review of sign-in, lesson signin-4).
+#[derive(Debug, Clone, Copy)]
+pub struct RedeemLimits {
+    pub per_subject: u32,
+    pub per_address: u32,
+}
+
+pub const REDEEM_PER_SUBJECT: kernel_api::ConfigKey =
+    kernel_api::ConfigKey("identity.redeem_per_minute_subject");
+pub const REDEEM_PER_ADDRESS: kernel_api::ConfigKey =
+    kernel_api::ConfigKey("identity.redeem_per_minute_address");
+const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Fixed one-minute windows per key; old windows are dropped as the map grows.
+#[derive(Default)]
+struct Windows(std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>);
+
+impl Windows {
+    /// Counts one attempt for `key`; the refusal says how many seconds until its window ends.
+    fn take(&self, key: String, max: u32, now: std::time::Instant) -> Result<(), u64> {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if m.len() > 10_000 {
+            m.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
+        }
+        let e = m.entry(key).or_insert((now, 0));
+        if now.duration_since(e.0) >= WINDOW {
+            *e = (now, 0);
+        }
+        if e.1 >= max {
+            return Err((WINDOW - now.duration_since(e.0)).as_secs().max(1));
+        }
+        e.1 += 1;
+        Ok(())
+    }
+}
+
+fn redeem_limited(scope: &str, retry_after: u64) -> PortError {
+    PortError::Refused(
+        Reason::new("edge.rate_limited")
+            .with("class", "write")
+            .with("scope", scope)
+            .with("retry_after", retry_after),
+    )
+}
+
+/// The identity provider: token verification and the userinfo endpoint for invitations.
+pub struct SignIn {
+    pub verifier: OidcVerifier,
+    userinfo_url: String,
+    http: reqwest::Client,
+    limits: RedeemLimits,
+    /// The header the edge puts the client's address in; without it, the connection's peer address.
+    address_header: Option<String>,
+    windows: Windows,
+}
+
+#[derive(Deserialize)]
+struct UserInfo {
+    sub: String,
+    email: Option<String>,
+    /// A boolean, or (some providers) the text "true"/"false"; anything but true is unverified.
+    #[serde(default)]
+    email_verified: Option<Flag>,
+}
+
+/// `email_verified` as providers send it.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Flag {
+    Bool(bool),
+    Text(String),
+}
+
+impl UserInfo {
+    fn verified(&self) -> bool {
+        match &self.email_verified {
+            Some(Flag::Bool(b)) => *b,
+            Some(Flag::Text(s)) => s.eq_ignore_ascii_case("true"),
+            None => false,
+        }
+    }
+}
+
+impl SignIn {
+    /// `userinfo_url` must be HTTPS (HTTP to loopback only), like the key set URL.
+    pub fn new(
+        cfg: OidcConfig,
+        userinfo_url: String,
+        limits: RedeemLimits,
+        address_header: Option<String>,
+    ) -> Result<Self, String> {
+        OidcConfig {
+            jwks_url: userinfo_url.clone(),
+            ..cfg.clone()
+        }
+        .checked()
+        .map_err(|e| e.replace("AP_OIDC_JWKS_URL", "AP_OIDC_USERINFO_URL"))?;
+        let http = reqwest::Client::builder()
+            .timeout(cfg.fetch_timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| format!("http client: {e}"))?;
+        Ok(Self {
+            verifier: OidcVerifier::new(cfg)?,
+            userinfo_url,
+            http,
+            limits,
+            address_header: address_header.filter(|h| !h.trim().is_empty()),
+            windows: Windows::default(),
+        })
+    }
+
+    /// From the declared environment variables and platform config (`setting` reads one key).
+    pub fn from_env(
+        setting: impl Fn(kernel_api::ConfigKey) -> Result<serde_json::Value, PortError>,
+    ) -> Result<Self, String> {
+        let userinfo =
+            std::env::var("AP_OIDC_USERINFO_URL").map_err(|_| "set AP_OIDC_USERINFO_URL")?;
+        let n = |k: kernel_api::ConfigKey| {
+            setting(k)
+                .ok()
+                .and_then(|v| v.as_u64())
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or_else(|| format!("config key {} has no platform value", k.0))
         };
-        Ok(RequestCtx::on_behalf(TenantId(c.tenant), actor, subject))
+        let limits = RedeemLimits {
+            per_subject: n(REDEEM_PER_SUBJECT)?,
+            per_address: n(REDEEM_PER_ADDRESS)?,
+        };
+        let address_header = std::env::var("AP_CLIENT_ADDRESS_HEADER").ok();
+        Self::new(
+            OidcConfig::from_env(setting)?,
+            userinfo,
+            limits,
+            address_header,
+        )
+    }
+
+    /// The provider's verified email of the token's subject, if it has one.
+    async fn verified_email(
+        &self,
+        auth: Option<&str>,
+        id: &IdpIdentity,
+    ) -> Result<Option<String>, PortError> {
+        let unavailable = || PortError::Unavailable(Reason::new("auth.idp_unavailable"));
+        let r = self
+            .http
+            .get(&self.userinfo_url)
+            .header("authorization", auth.unwrap_or_default())
+            .send()
+            .await
+            .map_err(|_| unavailable())?;
+        // The provider refusing the token is the token's fault, not an outage.
+        if matches!(r.status().as_u16(), 401 | 403) {
+            return Err(PortError::Invalid(Reason::new("auth.invalid_token")));
+        }
+        if !r.status().is_success() {
+            return Err(unavailable());
+        }
+        let body = crate::oidc::read_capped(r, self.verifier.config().max_bytes).await?;
+        let info: UserInfo = serde_json::from_slice(&body).map_err(|_| unavailable())?;
+        // The answer must be about the token's subject: anything else is not this person's email.
+        if info.sub != id.subject {
+            return Err(PortError::Invalid(Reason::new("auth.invalid_token")));
+        }
+        let verified = info.verified();
+        Ok(info.email.filter(|_| verified))
+    }
+
+    /// Redeems an invitation for the signed-in subject; returns the person it now signs in as. Cheap checks first:
+    /// the client address's and the subject's attempts, the tenant, the token, then that the invitation is open in
+    /// that tenant (answered like an unknown tenant otherwise); only then the provider's userinfo.
+    pub async fn redeem(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+        peer: Option<std::net::SocketAddr>,
+        invitation: Uuid,
+    ) -> Result<ActorId, PortError> {
+        let now = std::time::Instant::now();
+        let address = self
+            .address_header
+            .as_deref()
+            .and_then(|n| header(h, n))
+            .map(|a| a.split(',').next().unwrap_or(a).trim().to_string())
+            .or_else(|| peer.map(|p| p.ip().to_string()))
+            .unwrap_or_default();
+        self.windows
+            .take(format!("address:{address}"), self.limits.per_address, now)
+            .map_err(|wait| redeem_limited("address", wait))?;
+        let tenant = tenant_of(h)?;
+        let auth = header(h, "authorization");
+        let id = self.verifier.verify(auth).await?;
+        self.windows
+            .take(
+                format!("subject:{}\u{0}{}", id.issuer, id.subject),
+                self.limits.per_subject,
+                now,
+            )
+            .map_err(|wait| redeem_limited("subject", wait))?;
+        kernel.invitation_open(tenant, invitation).await?;
+        let email = self.verified_email(auth, &id).await?;
+        Ok(kernel
+            .accept_invitation(
+                tenant,
+                invitation,
+                &id.issuer,
+                &id.subject,
+                email.as_deref(),
+            )
+            .await?)
+    }
+}
+
+#[cfg(feature = "testkit")]
+pub use dev::DevAuth;
+
+/// Dev JWT auth. HS256 with a key generated at start-up (or by the test); the token's `tenant` claim is the
+/// tenant, `sub` the actor.
+#[cfg(feature = "testkit")]
+mod dev {
+    use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
+    use kernel_api::{ActorId, PortError, Reason, RequestCtx, TenantId, Uuid};
+    use rand::RngCore;
+    use serde::{Deserialize, Serialize};
+
+    const ISSUER: &str = "agency-platform-dev";
+
+    #[derive(Debug, Serialize, Deserialize)]
+    pub struct Claims {
+        pub sub: Uuid,
+        pub tenant: Uuid,
+        pub iss: String,
+        pub exp: i64,
+    }
+
+    pub struct DevAuth {
+        enc: EncodingKey,
+        dec: DecodingKey,
+    }
+
+    impl DevAuth {
+        /// A fresh random key: tokens from earlier runs are worthless.
+        pub fn generate() -> Self {
+            let mut key = [0u8; 32];
+            rand::thread_rng().fill_bytes(&mut key);
+            Self {
+                enc: EncodingKey::from_secret(&key),
+                dec: DecodingKey::from_secret(&key),
+            }
+        }
+
+        pub fn issue(
+            &self,
+            tenant: TenantId,
+            actor: ActorId,
+            ttl_seconds: i64,
+        ) -> Result<String, PortError> {
+            let c = Claims {
+                sub: actor.0,
+                tenant: tenant.0,
+                iss: ISSUER.into(),
+                exp: chrono::Utc::now().timestamp() + ttl_seconds,
+            };
+            jsonwebtoken::encode(&Header::new(Algorithm::HS256), &c, &self.enc)
+                .map_err(|e| PortError::Internal(e.to_string()))
+        }
+
+        /// Verifies `Authorization: Bearer <jwt>` and builds the request context.
+        pub fn verify(
+            &self,
+            header: Option<&str>,
+            acting_for: Option<&str>,
+        ) -> Result<RequestCtx, PortError> {
+            let unauthorised = |code: &str| PortError::Invalid(Reason::new(code));
+            let token = header
+                .and_then(|h| h.strip_prefix("Bearer "))
+                .ok_or_else(|| unauthorised("auth.missing_token"))?;
+            let mut v = Validation::new(Algorithm::HS256);
+            v.set_issuer(&[ISSUER]);
+            v.set_required_spec_claims(&["exp", "iss", "sub"]);
+            let c = jsonwebtoken::decode::<Claims>(token, &self.dec, &v)
+                .map_err(|_| unauthorised("auth.invalid_token"))?
+                .claims;
+            super::acting(TenantId(c.tenant), ActorId(c.sub), acting_for)
+        }
     }
 }

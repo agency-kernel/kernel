@@ -78,9 +78,9 @@ mutations:
   - id: oidc-key-set-size
     rule: oidc-2
     file: crates/server/src/oidc.rs
-    search: "        if body.len() > self.cfg.max_bytes {"
-    replace: "        if body.len() > usize::MAX - 1 {"
-    run: cargo test -p server --all-features --test oidc a_broken_or_oversized_key_set_is_unavailable
+    search: "        if body.len() + chunk.len() > max {"
+    replace: "        if body.len() + chunk.len() > usize::MAX - 1 {"
+    run: cargo test -p server --all-features --test oidc an_oversized_answer_is_refused_while_it_is_read
     fails_with: "oversized key set refused"
 
   - id: oidc-cache-expiry
@@ -106,3 +106,28 @@ mutations:
     replace: "            \"http\" => {}"
     run: cargo test -p server --all-features --test oidc the_key_set_url_must_be_https_except_on_loopback
     fails_with: "must be refused"
+
+  # Should-fix items of the tier-1 review of the verifier (before it is on the request path).
+  - id: oidc-failure-backoff
+    rule: oidc-2
+    file: crates/server/src/oidc.rs
+    search: "            .is_some_and(|t| t.elapsed() < self.cfg.refetch)\n        {\n            return Err(unavailable());"
+    replace: "            .is_some_and(|_| false)\n        {\n            return Err(unavailable());"
+    run: cargo test -p server --all-features --test oidc a_failing_provider_is_not_asked_again_within_the_refetch_window
+    fails_with: "requests during the failure backoff cause no fetch"
+
+  - id: oidc-positive-access-token
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: "        if !(present(\"jti\") && present(\"client_id\")) {"
+    replace: "        if !(present(\"jti\") || !present(\"client_id\") || true) {"
+    run: cargo test -p server --all-features --test oidc other_algorithms_and_shapes_are_refused
+    fails_with: "token without jti refused"
+
+  - id: oidc-signing-keys-only
+    rule: oidc-1
+    file: crates/server/src/oidc.rs
+    search: ".is_some_and(|u| !matches!(u, jsonwebtoken::jwk::PublicKeyUse::Signature))"
+    replace: ".is_some_and(|_| false)"
+    run: cargo test -p server --all-features --test oidc a_key_published_for_encryption_is_not_used
+    fails_with: "encryption key not used"

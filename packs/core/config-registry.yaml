@@ -285,6 +285,26 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.identity.token_leeway_seconds
+  # Invitation redeems (crates/server/src/auth.rs): attempts per minute per signed-in subject and per client
+  # address. A redeemer is no member yet, so the edge's per-member limits do not apply.
+  - key: identity.redeem_per_minute_subject
+    owner: server
+    type: int
+    default: 5
+    min: 1
+    max: 120
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.redeem_per_minute_subject
+  - key: identity.redeem_per_minute_address
+    owner: server
+    type: int
+    default: 30
+    min: 1
+    max: 1000
+    scopes: [platform]
+    consumers: [server]
+    label: config.identity.redeem_per_minute_address
   - key: identity.jwks_max_bytes
     owner: server
     type: int

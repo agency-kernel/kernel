@@ -386,12 +386,10 @@ async fn admit(s: &Shared, req: Request) -> Result<Request, Refusal> {
     // The matched route (this layer runs after routing; the fallback has none).
     let route = req.extensions().get::<MatchedPath>().map(|p| p.as_str());
     let class = Class::of(req.method(), route, req.uri());
-    // The verified token only: an acting-for header does not change whose limit a request uses.
-    let token = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok());
-    let caller = s.auth.verify(token, None).ok();
+    // The verified caller only: an acting-for header does not change whose limit a request uses. Computed once:
+    // the module gate and the handler read it from the request (`SignedIn`).
+    let signed = s.auth.caller(&s.kernel, req.headers()).await;
+    let caller = signed.as_ref().ok().cloned();
     let limits = match &caller {
         Some(c) => Some(
             s.edge
@@ -432,7 +430,8 @@ async fn admit(s: &Shared, req: Request) -> Result<Request, Refusal> {
             .map_err(|(over, wait)| Box::new(rate_limited(class, over, wait)))?;
     }
     // A body without a declared length (or longer than declared) is read up to the limit and no further.
-    let (parts, body) = req.into_parts();
+    let (mut parts, body) = req.into_parts();
+    parts.extensions.insert(crate::auth::SignedIn(signed));
     let bytes = axum::body::to_bytes(body, body_max)
         .await
         .map_err(|_| Box::new(too_large(body_max)))?;

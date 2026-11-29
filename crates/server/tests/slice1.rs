@@ -64,7 +64,7 @@ async fn world_with(platform: &[(&str, J)]) -> Option<W> {
         clock,
         manifest: m,
         occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
-        auth: DevAuth::generate(),
+        auth: DevAuth::generate().into(),
         edge: Default::default(),
         test_clock,
     });
@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 28] = [
+    const UNPROBED: [(&str, &str); 29] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -626,6 +626,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/invitations/{id}/withdraw",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
+        ),
+        (
+            "/v1/sign-in/invitations/{id}/redeem",
+            "signs in with the identity provider's token, not a dev token: covered by signin.rs (another tenant's invitation, reuse, expiry)",
         ),
         (
             "/v1/commands/engagements/{id}/change_referent",
@@ -1150,7 +1154,7 @@ async fn config_overlay_resolution() {
     // The bootstrap coordinator is (admin.roles = [coordinator]).
     let boss =
         w.s.auth
-            .verify(Some(&format!("Bearer {}", w.admin)), None)
+            .verify_dev(Some(&format!("Bearer {}", w.admin)), None)
             .unwrap();
     k.set_tenant_setting(&boss, "tenant.time_zone", json!("Europe/Paris"))
         .await
@@ -1665,7 +1669,7 @@ impl W {
     fn boss(&self) -> RequestCtx {
         self.s
             .auth
-            .verify(Some(&format!("Bearer {}", self.admin)), None)
+            .verify_dev(Some(&format!("Bearer {}", self.admin)), None)
             .unwrap()
     }
 

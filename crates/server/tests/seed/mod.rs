@@ -80,7 +80,7 @@ pub async fn world() -> Option<(TestDb, Shared)> {
         clock,
         manifest: m,
         occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().expect("pack")),
-        auth: DevAuth::generate(),
+        auth: DevAuth::generate().into(),
         edge: Default::default(),
         test_clock,
     });

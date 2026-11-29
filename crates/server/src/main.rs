@@ -18,17 +18,20 @@
 //!   again until it does; meanwhile the worker runs no round and the api serves only its health probes
 //!   (`server::role_check`).
 //!
-//! Dev auth only: the JWT key is generated at start-up.
+//! Sign-in (ADR 006, `server::auth`): the api role verifies the identity provider's tokens (`AP_OIDC_*`, the
+//! `identity.*` config keys) and does not start without them. A `testkit` build without `AP_OIDC_ISSUER` uses dev
+//! tokens with a key generated at start-up (tests, the seeded demo); a production build has no dev tokens.
 use std::sync::Arc;
 use std::time::Duration;
 
 use adapter_channels::CaptureChannels;
 use kernel::{AccessEngine, Catalog, Kernel, KernelConfig, StaticDirectory, SystemClock};
 use kernel_api::Clock;
+use server::auth::{Auth, SignIn};
 use server::origin::OriginCheck;
 use server::role::Role;
 use server::role_check::{self, RoleCheck};
-use server::{AppState, DevAuth, served};
+use server::{AppState, served};
 
 /// Pause between two background rounds.
 const ROUND: Duration = Duration::from_secs(5);
@@ -76,7 +79,7 @@ async fn migrate() {
     }
 }
 
-fn state() -> Arc<AppState> {
+fn state(auth: impl FnOnce(&Kernel) -> Auth) -> Arc<AppState> {
     let url = std::env::var("DATABASE_URL")
         .unwrap_or_else(|_| exit("set DATABASE_URL to the app role's connection URL"));
     // The kernel serves the tutoring pack. External packs are validated above, so a broken one stops start-up;
@@ -109,6 +112,7 @@ fn state() -> Arc<AppState> {
     kernel
         .check_fanout_filters()
         .unwrap_or_else(|e| panic!("kernel: {e}"));
+    let auth = auth(&kernel);
     Arc::new(AppState {
         kernel: Arc::new(kernel),
         channels: Arc::new(CaptureChannels::new()),
@@ -119,11 +123,24 @@ fn state() -> Arc<AppState> {
                 .cloned()
                 .unwrap_or_else(|| panic!("pack")),
         ),
-        auth: DevAuth::generate(),
+        auth,
         edge: Default::default(),
         #[cfg(feature = "testkit")]
         test_clock,
     })
+}
+
+/// The api role's sign-in: the identity provider, or (testkit builds without `AP_OIDC_ISSUER`) dev tokens.
+fn sign_in(kernel: &Kernel) -> Auth {
+    #[cfg(feature = "testkit")]
+    if std::env::var("AP_OIDC_ISSUER").is_err() {
+        eprintln!("sign-in: dev tokens (testkit build, AP_OIDC_ISSUER unset)");
+        return server::DevAuth::generate().into();
+    }
+    let s = SignIn::from_env(|k| kernel.platform_setting(k))
+        .unwrap_or_else(|e| exit(format!("sign-in: {e}")));
+    eprintln!("sign-in: OIDC issuer {}", s.verifier.config().issuer);
+    Auth::Oidc(Box::new(s))
 }
 
 /// Stops start-up (exit code 2) when the database role is one RLS does not hold: a superuser, an owner, a
@@ -135,7 +152,7 @@ fn refuse(e: kernel::KernelError) -> ! {
 async fn api() {
     // Without the edge's origin secret configured, the api would serve requests that bypassed the edge.
     let origin = OriginCheck::from_env().unwrap_or_else(|e| exit(format!("origin: {e}")));
-    let state = state();
+    let state = state(sign_in);
     // Listen at once (`/livez`); every other route waits for the role check, retried until the database answers.
     let role = RoleCheck::new();
     let (check, kernel) = (role.clone(), state.kernel.clone());
@@ -149,14 +166,17 @@ async fn api() {
         .await
         .unwrap_or_else(|e| panic!("bind {addr}: {e}"));
     eprintln!("listening on {addr}");
-    if let Err(e) = axum::serve(listener, served(state, origin, role)).await {
+    // The peer address: the redeem limit's fallback when the edge sets no client-address header.
+    let app =
+        served(state, origin, role).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    if let Err(e) = axum::serve(listener, app).await {
         eprintln!("server: {e}");
     }
 }
 
 async fn worker() {
     let grace = server::worker::grace_from_env().unwrap_or_else(|e| exit(e));
-    let state = state();
+    let state = state(|_| Auth::Closed);
     // No round runs before the role check has passed; it is retried until the database answers. A stop meanwhile
     // has nothing to drain.
     let role = RoleCheck::new();
