@@ -65,6 +65,9 @@ fn start(packs_path: &std::ffi::OsStr) -> (Option<i32>, String) {
                 "AP_ORIGIN_SECRET",
                 "test-only-origin-secret-0123456789abcdef",
             )
+            // A build without testkit signs in with the identity provider, which needs the client-address
+            // header before the packs load (fix/signin-walls); set it so start-up reaches the database step.
+            .env("AP_CLIENT_ADDRESS_HEADER", "cf-connecting-ip")
             .env_remove("DATABASE_URL"),
     );
     (
