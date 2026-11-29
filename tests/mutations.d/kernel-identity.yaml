@@ -196,3 +196,40 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::identity::the_inviter_and_the_invitee_are_judged_again_at_redeem
     fails_with: "an inviter who lost their memberships no longer vouches"
     needs: [db]
+
+  # Follow-ups of the identity review (lesson id-9): system principals, a table without scope.
+  - id: invitee-not-a-system-principal
+    rule: id-9
+    file: crates/kernel/src/identity.rs
+    search: "        if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {\n            return Err(out());"
+    replace: "        if false {\n            return Err(out());"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_system_principal_is_never_invited_or_signed_in
+    fails_with: "the system principal is never invited"
+    needs: [db]
+
+  - id: sign-in-not-a-system-principal
+    rule: id-9
+    file: crates/kernel/src/identity.rs
+    search: "            if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {\n                return Err(refusal(\"identity.not_member\"));"
+    replace: "            if false {\n                return Err(refusal(\"identity.not_member\"));"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_system_principal_is_never_invited_or_signed_in
+    fails_with: "the system principal never signs in"
+    needs: [db]
+
+  - id: invitee-not-an-automation-principal
+    rule: id-9
+    file: crates/kernel/src/identity.rs
+    search: "        if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {\n            return Err(out());"
+    replace: "        if actor == SYSTEM_ACTOR.0 {\n            return Err(out());"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_system_principal_is_never_invited_or_signed_in
+    fails_with: "an automation principal is never invited"
+    needs: [db]
+
+  - id: sign-in-not-an-automation-principal
+    rule: id-9
+    file: crates/kernel/src/identity.rs
+    search: "            if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {\n                return Err(refusal(\"identity.not_member\"));"
+    replace: "            if actor == SYSTEM_ACTOR.0 {\n                return Err(refusal(\"identity.not_member\"));"
+    run: cargo test -p kernel --all-features --lib tests::identity::the_system_principal_is_never_invited_or_signed_in
+    fails_with: "an automation principal never signs in"
+    needs: [db]

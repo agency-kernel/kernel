@@ -212,11 +212,16 @@ impl Kernel {
                             "SELECT count(*) FROM {} r WHERE r.tenant_id = $1 AND r.{p} = ANY($2) AND ({outside})",
                             t.name
                         ),
-                        params: vec![
-                            Param::Uuid(tenant.0),
-                            Param::UuidArray(people.to_vec()),
-                            Param::UuidArray(scope.to_vec()),
-                        ],
+                        // The unscoped form has no `$3`: Postgres refuses a parameter the text does not use.
+                        params: if scopes.is_empty() {
+                            vec![Param::Uuid(tenant.0), Param::UuidArray(people.to_vec())]
+                        } else {
+                            vec![
+                                Param::Uuid(tenant.0),
+                                Param::UuidArray(people.to_vec()),
+                                Param::UuidArray(scope.to_vec()),
+                            ]
+                        },
                     })
                     .await?;
                 if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {

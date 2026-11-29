@@ -1118,3 +1118,109 @@ async fn records_naming_the_invitees_children_or_without_a_unit_are_judged_too()
         "a record naming the person without a unit refused"
     );
 }
+
+#[tokio::test]
+async fn a_record_naming_the_invitee_in_a_table_without_scope_refuses_cleanly() {
+    let Some(w) = world().await else { return };
+    // A pack whose availabilities name a person but have no scope attribute (no org-unit closure).
+    let m = super::commands::pack_with(&[(
+        "packs/tutoring/blueprints/availability.yaml",
+        "site: { field: site_id, ref: OrgUnit, closure: org_closure }",
+        "site: { field: site_id, ref: OrgUnit }",
+    )]);
+    let k = w
+        ._db
+        .kernel_for(Arc::new(StaticDirectory::default()), NOW, m)
+        .roles_from_tenant_data()
+        .unwrap();
+    let p = Uuid::new_v4();
+    member(&w.admin, &w.a, p, "tutor").await;
+    w.admin
+        .execute(
+            "INSERT INTO availabilities (tenant_id, id, site_id, party_id, start_minute, end_minute, valid_from, status)
+             VALUES ($1, $2, $3, $4, 540, 600, DATE '2026-01-01', 'active')",
+            &[&w.a.id.0, &Uuid::new_v4(), &w.a.org.sites[0][0], &p],
+        )
+        .await
+        .unwrap();
+    let inv = w
+        .invitation(w.a.id, p, "p@example.test", "open", NOW + 3600)
+        .await;
+    let r = k
+        .accept_invitation(w.a.id, inv, ISS, "u1", Some("p@example.test"))
+        .await
+        .map_err(code);
+    assert_eq!(
+        r,
+        Err("identity.invitee_out_of_scope".into()),
+        "a record in a table without scope refuses with the declared code"
+    );
+}
+
+#[tokio::test]
+async fn the_system_principal_is_never_invited_or_signed_in() {
+    let Some(w) = world().await else { return };
+    let sys = kernel_api::SYSTEM_ACTOR.0;
+    // Even with a membership row (never written by the kernel, forced here).
+    member(&w.admin, &w.a, sys, "tutor").await;
+    let inv = w
+        .invitation(w.a.id, sys, "s@example.test", "open", NOW + 3600)
+        .await;
+    assert_eq!(
+        w.accept(w.a.id, inv, "sys", Some("s@example.test")).await,
+        Err("identity.invitee_out_of_scope".into()),
+        "the system principal is never invited"
+    );
+    // A link to it, forced: sign-in still refuses.
+    let account = Uuid::new_v4();
+    w.admin
+        .execute(
+            "INSERT INTO accounts (id, issuer, subject) VALUES ($1, $2, 'sys-2')",
+            &[&account, &ISS],
+        )
+        .await
+        .unwrap();
+    w.admin
+        .execute(
+            "INSERT INTO account_links (tenant_id, id, account_id, actor_id) VALUES ($1, $2, $3, $4)",
+            &[&w.a.id.0, &Uuid::new_v4(), &account, &sys],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        w.sign_in(w.a.id, "sys-2").await,
+        Err("identity.not_member".into()),
+        "the system principal never signs in"
+    );
+    // An automation principal (a declared flow's actor) likewise, with a forced membership and link.
+    let flow = crate::automations::principal_actor("reminders").0;
+    member(&w.admin, &w.a, flow, "tutor").await;
+    let inv = w
+        .invitation(w.a.id, flow, "f@example.test", "open", NOW + 3600)
+        .await;
+    assert_eq!(
+        w.accept(w.a.id, inv, "flow", Some("f@example.test")).await,
+        Err("identity.invitee_out_of_scope".into()),
+        "an automation principal is never invited"
+    );
+    let account = Uuid::new_v4();
+    w.admin
+        .execute(
+            "INSERT INTO accounts (id, issuer, subject) VALUES ($1, $2, 'flow-2')",
+            &[&account, &ISS],
+        )
+        .await
+        .unwrap();
+    w.admin
+        .execute(
+            "INSERT INTO account_links (tenant_id, id, account_id, actor_id) VALUES ($1, $2, $3, $4)",
+            &[&w.a.id.0, &Uuid::new_v4(), &account, &flow],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        w.sign_in(w.a.id, "flow-2").await,
+        Err("identity.not_member".into()),
+        "an automation principal never signs in"
+    );
+}

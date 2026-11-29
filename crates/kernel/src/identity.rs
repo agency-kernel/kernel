@@ -14,7 +14,9 @@
 //!
 //! The caller verifies the token first (the server's OIDC verifier) and passes only what it proved: issuer,
 //! subject, and an email only when the provider says it is verified.
-use kernel_api::{ActorId, Cause, ListQuery, Op, Record, RecordId, RequestCtx, TenantId, Value};
+use kernel_api::{
+    ActorId, Cause, ListQuery, Op, Record, RecordId, RequestCtx, SYSTEM_ACTOR, TenantId, Value,
+};
 use uuid::Uuid;
 
 use crate::access::Residual;
@@ -221,6 +223,9 @@ impl Kernel {
                 .first()
                 .and_then(|l| uuid_of(l, "actor_id"))
                 .ok_or_else(|| refusal("identity.not_member"))?;
+            if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {
+                return Err(refusal("identity.not_member"));
+            }
             // Memberships have no end date yet (the blueprint has none): every row counts. When they get one, only
             // active rows may count here (lesson id-4).
             let members = self
@@ -255,6 +260,10 @@ impl Kernel {
         actor: Uuid,
     ) -> Result<(), KernelError> {
         let out = || refusal("identity.invitee_out_of_scope");
+        // The system principal and automation principals are never people (lesson id-9).
+        if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {
+            return Err(out());
+        }
         let inside = tx
             .query(&fixed(
                 tenant,

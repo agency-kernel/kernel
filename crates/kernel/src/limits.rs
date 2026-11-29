@@ -58,7 +58,8 @@ impl Limits {
         Self {
             related: related_max(get(RELATED_MAX), list.max).unwrap_or_else(|e| panic!("{e}")),
             list,
-            memberships: get(MEMBERSHIPS_READ_MAX),
+            memberships: under_list_max(MEMBERSHIPS_READ_MAX, get(MEMBERSHIPS_READ_MAX), list.max)
+                .unwrap_or_else(|e| panic!("{e}")),
             export_rows: get(EXPORT_ROWS_MAX),
             filter: filter::FilterLimits {
                 depth: get(FILTER_MAX_DEPTH),
@@ -74,6 +75,21 @@ impl Limits {
     /// The platform defaults (a kernel without a pack).
     pub(crate) fn declared() -> Self {
         Self::from_config(manifest::core_registry(), &BTreeMap::new())
+    }
+}
+
+/// A read cap the list query clamps to `list.max`: it must stay below it, or a read that hits the cap is
+/// indistinguishable from one that was clamped (the caller could not tell "more rows exist").
+pub(crate) fn under_list_max(key: ConfigKey, n: u32, cap: u32) -> Result<u32, String> {
+    if n > 0 && n < cap {
+        Ok(n)
+    } else {
+        Err(format!(
+            "{}: {n} is not between 1 and {} (below {})",
+            key.0,
+            cap.saturating_sub(1),
+            LIST_LIMIT_MAX.0
+        ))
     }
 }
 
@@ -93,5 +109,20 @@ pub(crate) fn related_max(n: u32, cap: u32) -> Result<u32, String> {
             cap.saturating_sub(1),
             LIST_LIMIT_MAX.0
         ))
+    }
+}
+
+#[cfg(test)]
+mod read_cap_tests {
+    use super::*;
+
+    #[test]
+    fn the_membership_read_cap_must_stay_below_the_list_maximum() {
+        assert_eq!(under_list_max(MEMBERSHIPS_READ_MAX, 200, 500), Ok(200));
+        assert!(
+            under_list_max(MEMBERSHIPS_READ_MAX, 500, 500).is_err(),
+            "a read cap equal to the list maximum refused"
+        );
+        assert!(under_list_max(MEMBERSHIPS_READ_MAX, 0, 500).is_err());
     }
 }
