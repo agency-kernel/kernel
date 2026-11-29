@@ -4,6 +4,10 @@
     tools/contract/bump.py            # needs KERNEL_TEST_DB (two of the bless tests use the database)
     tools/contract/bump.py --redo     # after a conflict in contracts/: take main's contracts, then bump again
     tools/contract/bump.py --check    # read-only, seconds: every frozen file matches its row, no version without one
+    tools/contract/bump.py --differs  # exit 0 when contracts/frozen.yaml differs from main's (regen's run_if)
+
+"Main" is kernel main as tools/mainref.py resolves it: origin/main by default; in a lane clone whose remote is the
+transport repository, KERNEL_MAIN_REF or KERNEL_MAIN_REMOTE, or the clone's only `<remote>/main`.
 
 What it does:
   1. Reads the newest version n of contracts/frozen.yaml (with --redo: main's, after dropping this branch's own
@@ -23,6 +27,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from mainref import NoMainRef, main_ref  # noqa: E402
 FILES = ("surface.txt", "http.json", "http-modules.json")
 # The tests that compare each file with the newest frozen version (and write v<n+1> under CONTRACT_BLESS=1).
 BLESS = (
@@ -102,12 +108,27 @@ def check(root: Path) -> list[str]:
     return wrong
 
 
-def own_versions(root: Path) -> list[int]:
-    """Versions this branch added on top of origin/main."""
-    main = subprocess.run(["git", "show", "origin/main:contracts/frozen.yaml"], cwd=root, capture_output=True,
+def main_frozen(root: Path, ref: str) -> str:
+    return subprocess.run(["git", "show", f"{ref}:contracts/frozen.yaml"], cwd=root, capture_output=True,
                           text=True, check=True).stdout
+
+
+def own_versions(root: Path, ref: str) -> list[int]:
+    """Versions this branch added on top of main (`ref`)."""
+    main = main_frozen(root, ref)
     mine = versions((root / "contracts/frozen.yaml").read_text())
     return [v for v in mine if v not in versions(main)]
+
+
+def differs(root: Path, env: dict | None = None) -> int:
+    """--differs: 0 when contracts/frozen.yaml differs from main's (regen then runs --redo), 1 when it is main's.
+    With no main ref: 0, so the redo runs, fetches main and stops loudly if that fails too (never a silent skip)."""
+    try:
+        ref = main_ref(root, env=env)
+    except NoMainRef as e:
+        print(f"bump.py --differs: {e}; assuming it differs", file=sys.stderr)
+        return 0
+    return 0 if main_frozen(root, ref) != (root / "contracts/frozen.yaml").read_text() else 1
 
 
 def take_notes(root: Path, own: list[int]) -> str:
@@ -129,9 +150,9 @@ def renumber(notes: str, n: int) -> str:
 
 def redo(root: Path) -> str:
     """Take main's contracts, keeping this branch's contract notes to renumber. Returns the notes."""
-    subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=root, check=True)
-    notes = take_notes(root, own_versions(root))
-    subprocess.run(["git", "checkout", "origin/main", "--", "contracts/"], cwd=root, check=True)
+    ref = main_ref(root, fetch=True)
+    notes = take_notes(root, own_versions(root, ref))
+    subprocess.run(["git", "checkout", ref, "--", "contracts/"], cwd=root, check=True)
     return notes
 
 
@@ -144,7 +165,13 @@ def main(argv: list[str]) -> int:
             print("contracts/ is not what bump.py froze: never edit a frozen file; on a conflict in contracts/ run "
                   "tools/contract/bump.py --redo", file=sys.stderr)
         return 1 if wrong else 0
-    notes = redo(ROOT) if "--redo" in argv else ""
+    if "--differs" in argv:
+        return differs(ROOT)
+    try:
+        notes = redo(ROOT) if "--redo" in argv else ""
+    except NoMainRef as e:
+        print(f"bump.py: {e}", file=sys.stderr)
+        return 2
     if notes:  # kept on disk too, in case the bump stops before writing the document
         (ROOT / ".git/contract-bump-notes.md").write_text(notes)
     n = max(versions((ROOT / "contracts/frozen.yaml").read_text()))
