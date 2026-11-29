@@ -1,42 +1,37 @@
-# Mutation checks of the role-scope guard (fix/role-scope-guard, lessons rsp-6 to rsp-8 in
-# docs/lessons.d/role-scope.md; format and rules: tests/mutations.d/README.md). A file of its own so this lane does
-# not edit the shared kernel-access.yaml while other lanes append there.
+# Mutation checks of the role-scope guard and the typed policy walk (fix/role-scope-guard, fix/role-scope-nits;
+# lessons rsp-6 to rsp-9 in docs/lessons.d/role-scope.md; format and rules: tests/mutations.d/README.md). The
+# earlier role-scope entries live in kernel-access.yaml, kernel-principal.yaml, kernel-reach.yaml and
+# pack-tutoring.yaml, which these branches also keep current when they move the code an entry searches.
 format: mutations/1
 mutations:
   # rsp-8: policy analyses walk the typed expression tree by node kind. A record contributes its field VALUES:
   # without them a role test or the caller hidden in a record field named like a node is never seen ...
-  - id: record-values-role-tests
+  - id: record-values
     rule: rsp-8
     file: crates/kernel/src/access/expr.rs
     search: "            Expr::Record(fields) => fields.iter().map(|(_, x)| x).collect(),\n"
     replace: "            Expr::Record(_) => vec![],\n"
-    run: cargo test -p kernel --all-features --lib access::roles::tests::a_role_test_in_a_record_field_named_like_a_node_is_charged
-    fails_with: "a role test in record field"
-
-  - id: record-values-guard
-    rule: rsp-8
-    file: crates/kernel/src/access/expr.rs
-    search: "            Expr::Record(fields) => fields.iter().map(|(_, x)| x).collect(),\n"
-    replace: "            Expr::Record(_) => vec![],\n"
-    run: cargo test -p kernel --all-features --lib access::roles::tests::the_caller_in_a_record_field_named_like_a_node_is_read
-    fails_with: "in record field [^ ]+ reads the caller"
-
-  - id: record-values-pack-exploit
-    rule: rsp-8
-    file: crates/kernel/src/access/expr.rs
-    search: "            Expr::Record(fields) => fields.iter().map(|(_, x)| x).collect(),\n"
-    replace: "            Expr::Record(_) => vec![],\n"
-    run: cargo test -p kernel --all-features --lib access::roles::tests::the_record_exploit_on_the_pack_charges_the_role
-    fails_with: "the record exploit with && charges tutor"
+    run: cargo test -p kernel --all-features --lib -- access::roles::tests::a_role_test_in_a_record_field_named_like_a_node_is_charged access::roles::tests::the_caller_in_a_record_field_named_like_a_node_is_read access::roles::tests::the_record_exploit_on_the_pack_charges_the_role
+    # All three guarding tests fail (the role-test exploit, the guard bypass, the pack repro): libtest's summary.
+    fails_with: "test result: FAILED\\. 0 passed; 3 failed"
 
   # ... and a shape the parser does not know is an error (the set is refused), never walked around.
   - id: unknown-shape-fails-closed
     rule: rsp-8
     file: crates/kernel/src/access/expr.rs
     search: "            None => return Err(format!(\"unknown expression `{k}`\")),\n"
-    replace: "            None => Expr::Opaque,\n"
+    replace: "            None => Expr::Lit(v),\n"
     run: cargo test -p kernel --all-features --lib access::expr::tests::unknown_shapes_are_errors
     fails_with: "accepted \\{\"Weird\""
+
+  # rsp-9: a template slot or a partial-evaluation unknown is refused in a stored policy's condition.
+  - id: slot-and-unknown-refused
+    rule: rsp-9
+    file: crates/kernel/src/access/expr.rs
+    search: "        \"Slot\" | \"Unknown\" => return Err(format!(\"`{k}` is not allowed in a policy condition\")),\n"
+    replace: "        \"Slot\" | \"Unknown\" => Expr::Lit(v),\n"
+    run: cargo test -p kernel --all-features --lib access::expr::tests::unknown_shapes_are_errors
+    fails_with: "accepted \\{\"Slot\""
 
   # rsp-6: the principal or the context anywhere but who-the-caller-is positions reads the caller, through any
   # wrapper (record, if, set, call argument, operator).
@@ -75,8 +70,8 @@ mutations:
   - id: guard-identity-test-filter
     rule: rsp-6
     file: crates/kernel/src/access/roles.rs
-    search: "        Expr::Binary(\"==\" | \"!=\", l, r) => identity_operand(l) || identity_operand(r),\n"
-    replace: "        Expr::Binary(\"==\" | \"!=\", l, r) => reads(l) || reads(r),\n"
+    search: "    let identity_operand = |x: &Expr| !x.is_principal() && reads(x);\n"
+    replace: "    let identity_operand = |x: &Expr| reads(x);\n"
     run: cargo test -p kernel --all-features --lib access::roles::tests::the_guard_sees_the_caller_through_every_wrapper
     fails_with: "reads only who the caller is"
 

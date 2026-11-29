@@ -228,8 +228,9 @@ fn tests_a_role(head: Option<&str>, conditions: &[(bool, Expr)]) -> bool {
 
 /// Whether a role-free condition reads anything about the caller beyond what every member has alike. The principal
 /// may stand only where it says nothing but who the caller is: `principal.tenant` (and `principal has tenant`), a
-/// direct operand of `==` or `!=`, a direct operand (or a direct item of a set operand) of `contains`,
-/// `containsAll` or `containsAny`, the right side of `in` (`resource.x in principal`), and `principal is User`. The
+/// direct operand (or a direct item of a set operand) of `==`, `!=`, `contains`, `containsAll` or `containsAny`
+/// (`[principal] == [resource.owner]` is the same identity test as `principal == resource.owner`), the right side
+/// of `in` (`resource.x in principal`), and `principal is User`. The
 /// context may stand only as `context.now`. Anywhere else, however it is wrapped (a record, a set, an `if`, an
 /// extension call, another operator) and read from there, it reads the caller. The walk goes by node kind
 /// (`expr::Expr`), so a record field named like a node is a field. A role test (`principal in X`,
@@ -245,8 +246,9 @@ fn reads_caller_beyond_baseline(e: &Expr) -> bool {
             Expr::Var("context") => *a != "now",
             other => reads(other),
         },
-        Expr::Binary("==" | "!=", l, r) => identity_operand(l) || identity_operand(r),
-        Expr::Binary("contains" | "containsAll" | "containsAny", l, r) => {
+        // A direct operand, or a direct item of a set operand: `principal == resource.owner`,
+        // `[principal] == [resource.owner]`, `resource.members.contains(principal)`, `[principal].contains(x)`.
+        Expr::Binary("==" | "!=" | "contains" | "containsAll" | "containsAny", l, r) => {
             [l, r].into_iter().any(|x| match &**x {
                 Expr::Set(items) => items.iter().any(identity_operand),
                 other => identity_operand(other),
@@ -634,7 +636,8 @@ mod tests {
                 "if condition",
                 r#"if principal.level == 1 then true else false"#,
             ),
-            ("set", r#"[principal] == [resource.owner]"#),
+            ("set", r#"[principal].isEmpty()"#),
+            ("set compared by size", r#"[principal] < [resource.owner]"#),
             (
                 "set item beside an attribute",
                 r#"[principal, principal.level].contains(resource.owner)"#,
@@ -677,6 +680,8 @@ mod tests {
             r#"principal != resource.owner"#,
             r#"resource.members.contains(principal)"#,
             r#"[principal].contains(resource.owner)"#,
+            r#"[principal] == [resource.owner]"#,
+            r#"[resource.owner] != [principal]"#,
             r#"resource.members.containsAny([principal])"#,
             r#"resource.owner in principal"#,
             r#"principal is User"#,
