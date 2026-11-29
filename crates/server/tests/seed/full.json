@@ -1,0 +1,29 @@
+{
+  "tenants": [
+    {
+      "key": "agency-full",
+      "org": [["net", null, "Network"], ["north", "net", "North site"], ["south", "net", "South site"]],
+      "members": [
+        { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
+        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "coord_north", "role": "coordinator", "unit": "north", "scope": ["north"] },
+        { "key": "tutor_a", "role": "tutor", "unit": "north" },
+        { "key": "tutor_b", "role": "tutor", "unit": "north" },
+        { "key": "tutor_c", "role": "tutor", "unit": "north" },
+        { "key": "child_1", "role": "learner", "unit": "north" },
+        { "key": "child_2", "role": "learner", "unit": "north" },
+        { "key": "child_3", "role": "learner", "unit": "north" },
+        { "key": "child_4", "role": "learner", "unit": "north" },
+        { "key": "parent_1", "role": "parent", "unit": "north", "children": ["child_1", "child_2"], "sms": "+15550201" }
+      ],
+      "steps": [
+        { "as": "admin", "path": "/test/clock", "body": { "set": "2026-10-01T08:00:00Z" } },
+        { "key": "year", "as": "admin", "path": "/v1/periods", "body": {
+          "org_unit_id": "@net", "kind": "school_year", "name": "2026-2027",
+          "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris",
+          "closed_days": ["2026-11-30"] } },
+        { "key": "svc", "as": "manager", "path": "/v1/records/service_type", "body": { "name": "Tutoring" } }
+      ]
+    }
+  ]
+}

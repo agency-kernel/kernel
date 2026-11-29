@@ -1,0 +1,24 @@
+# Mutation checks of the acceptance tests beyond the core cut (docs/planning-module.md §6, crates/server/tests/
+# acceptance_full.rs; lessons in docs/lessons.d/acceptance-full.md; format and rules: tests/mutations.d/README.md).
+# §6.2 asks every scope probe to fail when its policy condition is removed (GQ1, S13).
+format: mutations/1
+mutations:
+  # P6: a child reads only their own occurrences; without the beneficiary condition a child reads a sibling's.
+  - id: acceptance-p6-learner-own
+    rule: GQ1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant && resource.beneficiary == principal };"
+    replace: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test acceptance_full p6_a_child_never_reads_a_siblings_occurrence
+    fails_with: "a child reads a sibling's occurrence"
+    needs: [db]
+
+  # P4: deny by default: a tutor holding a create permit on occurrences could create a meeting.
+  - id: acceptance-p4-meeting-deny-by-default
+    rule: GQ1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"learner-own-occurrences\")\n"
+    replace: "@id(\"mutation-tutor-creates-occurrences\")\npermit (principal in Role::\"tutor\", action == Action::\"create\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"learner-own-occurrences\")\n"
+    run: cargo test -p server --all-features --test acceptance_full p4_only_staff_create_a_meeting
+    fails_with: "tutor_a creates a meeting"
+    needs: [db]
