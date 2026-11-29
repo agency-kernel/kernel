@@ -44,3 +44,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 15:11 | `approved/fix/signin-nits-3/ce3fdd5f2034` | 1 | landed | main is now b3766d1de52f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46276171474 |
 | 2026-11-29 15:23 | `approved/fix/role-scope-guard/8faa86255d3a` | 1 | landed | main is now 211876e00ccc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46277124219 |
 | 2026-11-29 15:42 | `approved/feat/planning-server/1ed9ef78a941` | 1 | landed | main is now 3abfeec4c886; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46278796102 |
+| 2026-11-29 15:55 | `approved/fix/signin-nits-4/43ae7830584c` | 1 | landed | main is now 3f1163c94f86; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46279994921 |
