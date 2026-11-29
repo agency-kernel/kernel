@@ -50,3 +50,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-29 16:43 | `approved/fix/remote-coordinator-reach/eff89cd30947` | 1 | landed | main is now 95929c2395ad; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46284522073 |
 | 2026-11-29 16:54 | `approved/fix/identity-sweep/ffe98ab7f2e4` | 1 | landed | main is now e90ebcbc975a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46285721090 |
 | 2026-11-29 17:32 | `approved/feat/ui-directory/9cbdab360051` | 1 | landed | main is now 5940c6e2aa80; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46289002496 |
+| 2026-11-29 17:45 | `approved/feat/planning-perf/be3e4330408c` | 1 | landed | main is now ea844bdeb1aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46290278713 |
