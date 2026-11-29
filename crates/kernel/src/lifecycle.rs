@@ -64,6 +64,16 @@ impl Table {
     }
 }
 
+/// A relation as row flags see it ([`Kernel::related_seen`]).
+#[derive(Clone)]
+pub(crate) enum Seen {
+    Value(cel_interpreter::Value),
+    /// A linked record the caller does not see: checks that need it are left to the write.
+    Unknown,
+    /// More visible records than the declared maximum: the write is refused whatever the rest holds.
+    TooMany,
+}
+
 impl Kernel {
     /// `related`: the relations `names` of `cur`, read in this transaction under the caller's view rule and
     /// locked `FOR SHARE` until commit (relations in name order, rows in id order: rule R2, see `unit!`), so the
@@ -81,75 +91,148 @@ impl Kernel {
     ) -> Result<cel_interpreter::Value, KernelError> {
         let mut out = HashMap::new();
         for name in names {
-            let rel = t
-                .relations
-                .get(name)
-                .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
-            let target = self.internal(rel.table)?;
-            let key = cur.get(rel.on).cloned().unwrap_or(Value::Null);
-            let max = if rel.many { self.limits.related } else { 1 };
-            let mut rows = vec![];
-            if key != Value::Null {
+            let v = self.related_one(s, ctx, t, cur, name, as_kernel).await?;
+            out.insert(name.clone(), v);
+        }
+        Ok(out.into())
+    }
+
+    /// One relation of `cur` as the caller reads it (see [`Kernel::related`]): `Forbidden` when a related record
+    /// is hidden from the caller, `command.related_too_many` past the declared maximum.
+    pub(crate) async fn related_one(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: &Record,
+        name: &String,
+        as_kernel: bool,
+    ) -> Result<cel_interpreter::Value, KernelError> {
+        let rel = t
+            .relations
+            .get(name)
+            .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
+        let target = self.internal(rel.table)?;
+        let key = cur.get(rel.on).cloned().unwrap_or(Value::Null);
+        let max = if rel.many { self.limits.related } else { 1 };
+        let mut rows = vec![];
+        if key != Value::Null {
+            let q = ListQuery::default()
+                .filter(rel.to, Op::Eq, key)
+                .order(target.id_column, Dir::Asc)
+                .limit(max + 1);
+            // A write locks the rows its checks read; a read-only session (row flags) reads them as they are.
+            let built =
+                query::select_list(target, ctx.tenant, &q, &Residual::Always, self.limits.list)?;
+            let built = if s.write {
+                query::for_share(built)
+            } else {
+                built
+            };
+            let all = s.tx.query(&built).await?;
+            if all.len() > max as usize {
+                return Err(KernelError::Refused(
+                    refused("command.related_too_many")
+                        .with("relation", name.as_str())
+                        .with("max", max),
+                ));
+            }
+            let view = match &target.access {
+                // A dependent's rule checked again on another record's write reads as the kernel (see
+                // `integrity::check_dependents`): integrity holds whoever writes.
+                _ if as_kernel => Residual::Always,
+                // A fixed link to a parent declared `read: kernel` (checked at load): the caller chose
+                // nothing, so the child is held to its parent whoever writes it.
+                _ if rel.kernel_read => Residual::Always,
+                Some(_) => self.residual(s, ctx, target, "view")?,
+                None => Residual::Never,
+            };
+            let existing = all.len();
+            let visible = match view {
+                Residual::Never => vec![],
+                Residual::Always => all,
+                Residual::Conditional(_) => {
+                    s.tx.query(&query::select_list(
+                        target,
+                        ctx.tenant,
+                        &q,
+                        &view,
+                        self.limits.list,
+                    )?)
+                    .await?
+                }
+            };
+            if visible.len() != existing {
+                return Err(KernelError::Forbidden);
+            }
+            for row in &visible {
+                rows.push(command::record_cel(target, &db::decode(target, row)?));
+            }
+        }
+        let v = if rel.many {
+            cel_interpreter::Value::List(Arc::new(rows))
+        } else {
+            rows.pop().unwrap_or(cel_interpreter::Value::Null)
+        };
+        Ok(v)
+    }
+
+    /// One relation of `cur` as the caller sees it, for row flags: only related records under the caller's own
+    /// view (never the kernel's rights, never a lock), so nothing the caller cannot see changes the answer.
+    /// `Unknown`: a single link whose key the caller sees but whose record they do not; `TooMany`: more visible
+    /// records than the declared maximum.
+    pub(crate) async fn related_seen(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: &Record,
+        name: &String,
+    ) -> Result<Seen, KernelError> {
+        let rel = t
+            .relations
+            .get(name)
+            .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
+        let target = self.internal(rel.table)?;
+        let key = cur.get(rel.on).cloned().unwrap_or(Value::Null);
+        let max = if rel.many { self.limits.related } else { 1 };
+        let mut rows = vec![];
+        if key != Value::Null {
+            let view = match &target.access {
+                Some(_) => self.residual(s, ctx, target, "view")?,
+                None => Residual::Never,
+            };
+            if view != Residual::Never {
                 let q = ListQuery::default()
                     .filter(rel.to, Op::Eq, key)
                     .order(target.id_column, Dir::Asc)
                     .limit(max + 1);
-                let all =
-                    s.tx.query(&query::for_share(query::select_list(
+                for row in
+                    s.tx.query(&query::select_list(
                         target,
                         ctx.tenant,
                         &q,
-                        &Residual::Always,
+                        &view,
                         self.limits.list,
-                    )?))
-                    .await?;
-                if all.len() > max as usize {
-                    return Err(KernelError::Refused(
-                        refused("command.related_too_many")
-                            .with("relation", name.as_str())
-                            .with("max", max),
-                    ));
-                }
-                let view = match &target.access {
-                    // A dependent's rule checked again on another record's write reads as the kernel (see
-                    // `integrity::check_dependents`): integrity holds whoever writes.
-                    _ if as_kernel => Residual::Always,
-                    // A fixed link to a parent declared `read: kernel` (checked at load): the caller chose
-                    // nothing, so the child is held to its parent whoever writes it.
-                    _ if rel.kernel_read => Residual::Always,
-                    Some(_) => self.residual(s, ctx, target, "view")?,
-                    None => Residual::Never,
-                };
-                let existing = all.len();
-                let visible = match view {
-                    Residual::Never => vec![],
-                    Residual::Always => all,
-                    Residual::Conditional(_) => {
-                        s.tx.query(&query::select_list(
-                            target,
-                            ctx.tenant,
-                            &q,
-                            &view,
-                            self.limits.list,
-                        )?)
-                        .await?
-                    }
-                };
-                if visible.len() != existing {
-                    return Err(KernelError::Forbidden);
-                }
-                for row in &visible {
+                    )?)
+                    .await?
+                    .iter()
+                {
                     rows.push(command::record_cel(target, &db::decode(target, row)?));
                 }
             }
-            let v = if rel.many {
-                cel_interpreter::Value::List(Arc::new(rows))
-            } else {
-                rows.pop().unwrap_or(cel_interpreter::Value::Null)
-            };
-            out.insert(name.clone(), v);
+            if rows.len() > max as usize {
+                return Ok(Seen::TooMany);
+            }
+            if !rel.many && rows.is_empty() {
+                return Ok(Seen::Unknown);
+            }
         }
-        Ok(out.into())
+        Ok(Seen::Value(if rel.many {
+            cel_interpreter::Value::List(Arc::new(rows))
+        } else {
+            rows.pop().unwrap_or(cel_interpreter::Value::Null)
+        }))
     }
 
     /// Lifecycle check of a change of `cur` to `to` (409 with `code` when the state does not allow it).
