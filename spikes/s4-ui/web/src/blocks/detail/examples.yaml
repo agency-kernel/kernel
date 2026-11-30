@@ -1,0 +1,22 @@
+# detail@1 catalogue cases (Phase 1 collapsible). A section may fold behind its heading: `collapsed: false` shows it
+# first and lets the reader fold it, `true` shows only the heading until unfolded. Without `collapsed`, as before.
+cases:
+  - id: sections
+    title: Two sections, always open
+    node:
+      type: block
+      id: profile
+      block: detail@1
+      props: { query: q.me.profile, variant: sections, sections: [ { label: Contact, fields: [display_name, phone] }, { label: Work, fields: [team] } ] }
+  - id: collapsible
+    title: The first section shown, the second folded
+    node:
+      type: block
+      id: profile
+      block: detail@1
+      props:
+        query: q.me.profile
+        variant: sections
+        sections:
+          - { label: Contact, fields: [display_name, phone], collapsed: false }
+          - { label: Work, fields: [team, { field: hours_week, format: hours }], collapsed: true }

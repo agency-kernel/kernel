@@ -1,0 +1,13 @@
+# Mutation checks of the mode switch (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/ui-mode-switch.md.
+format: mutations/1
+mutations:
+  # A mode-switch option whose route the principal may not open never reaches the document (the prop walk).
+  - id: ui-mode-switch-option-pruned
+    rule: ms-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && REF_KEYS.has(k) && !this.refAllowed(k as RefKind, x)) return DENY;"
+    replace: "      for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && REF_KEYS.has(k) && k !== 'route' && !this.refAllowed(k as RefKind, x)) return DENY;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/mode-switch.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) each option is pruned like a route"

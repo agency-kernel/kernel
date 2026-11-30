@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { CellFrame, Formatted, formatOptions } from './formats.tsx';
+import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { Icon } from './icons.tsx';
+import { DetailSection } from './sections.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -349,8 +351,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
       {p.title && <h2>{v(p.title)}</h2>}
       {(p.sections ?? []).map((s: any) => (
-        <section key={s.label} aria-label={s.label} className="detail-section">
-          <h3>{s.label}</h3>
+        <DetailSection key={s.label} label={s.label} collapsed={s.collapsed}>
           <div className="fields">
             {s.fields.map((f: any) => (
               <div key={fieldOf(f)} className="field">
@@ -359,7 +360,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
               </div>
             ))}
           </div>
-        </section>
+        </DetailSection>
       ))}
       {acts.length > 0 && <div className="row-actions">{acts}</div>}
     </div>
@@ -692,14 +693,17 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const row = useBinding(p, ctx).res.rows[0];
   const value = row ? getPath(row, p.value) : undefined;
+  const tone = tileTone('neutral', p.tone);
   const body = (
     <>
+      {p.icon ? <Icon name={p.icon} size={24} /> : null}
       <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
       <span className="tile-label">{p.label}</span>
+      {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
     </>
   );
   return (
-    <section aria-label={p.label} className="block tile tone-neutral" data-node={node.id} data-value={row ? String(value) : undefined}>
+    <section aria-label={p.label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined}>
       {p.route ? <a href={toHash(p.route.route, scopeArgs(p.route.args, ctx))}>{body}</a> : body}
     </section>
   );

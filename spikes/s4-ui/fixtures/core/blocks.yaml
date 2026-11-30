@@ -22,3 +22,5 @@ route-form@1:  {}
 directory@1:   {}
 # A page's title, subtitle, icon and main actions (Phase 1). Older clients get the update notice.
 page-header@1: {}
+# Modes of a page as explicit routes (Phase 1); options the principal may not open are dropped.
+mode-switch@1: {}

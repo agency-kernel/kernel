@@ -3,7 +3,7 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { formatHref, formatOf, formatValue, pillTone, toneCssVar, type FormatOptions } from '@s4/runtime';
+import { formatHref, formatOf, formatValue, pillTone, toneCssVar, toneOf, type FormatOptions } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
@@ -68,4 +68,14 @@ export function CellFrame({ icon, secondary, children }: { icon?: string; second
       {secondary !== undefined ? <span className="cell-secondary">{secondary}</span> : null}
     </span>
   );
+}
+
+/** A tile's accent (Phase 1 tiles): a threshold's tone when one holds, else the tile's own tone, else none. */
+export function tileTone(threshold: 'warning' | 'danger' | 'neutral', tone: unknown): string {
+  if (threshold !== 'neutral') return threshold;
+  return tone === undefined ? 'neutral' : toneOf(tone);
+}
+/** The tile's accent border, a tone token's colour; none for neutral. */
+export function tileAccent(tone: string): { borderLeft?: string } {
+  return tone === 'neutral' ? {} : { borderLeft: `4px solid ${toneCssVar(toneOf(tone))}` };
 }
