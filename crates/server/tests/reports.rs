@@ -569,6 +569,231 @@ async fn sections_per_participant_with_score_rows() {
     w.done().await;
 }
 
+/// KD3, D13: reports are on the generic records edge for reads. Each reader gets exactly the reports they may see
+/// (the site's coordinator, the author; another site's tutor none of ours), counts by status stay scoped, a hidden
+/// report answers like an unknown one, and the edge creates and updates none (the module drafts and the author
+/// signs). A section's list row counts its score rows as its reader sees them.
+#[tokio::test]
+async fn reports_are_read_on_the_records_edge_with_their_counts() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-10-24T17:00:00Z")).await;
+    let (_, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[
+                ("tutor", "provider"),
+                ("child", "beneficiary"),
+                ("child2", "beneficiary"),
+            ],
+            "2026-10-24T16:00:00Z",
+        )
+        .await;
+    let (_, rep_b) = w
+        .session(
+            w.site_b,
+            "tutor_b",
+            "child2",
+            &[("tutor_b", "provider"), ("child2", "beneficiary")],
+            "2026-10-24T16:30:00Z",
+        )
+        .await;
+    let ids = |j: &J| -> Vec<String> {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let list = |who: &str| {
+        let w = &w;
+        let who = who.to_string();
+        async move { w.ok("GET", "/v1/records/report", &who, None).await }
+    };
+    assert_eq!(
+        ids(&list("coord_a").await),
+        [rep.to_string()],
+        "the site's coordinator"
+    );
+    assert_eq!(ids(&list("tutor").await), [rep.to_string()], "the author");
+    assert_eq!(
+        ids(&list("tutor_b").await),
+        [rep_b.to_string()],
+        "another site's author"
+    );
+    assert!(
+        ids(&list("parent").await).is_empty(),
+        "a guardian sees no draft"
+    );
+    let count = w
+        .ok("GET", "/v1/records/report/count?by=status", "coord_a", None)
+        .await;
+    assert_eq!(
+        (&count["total"], &count["by"]["status"]["draft"]),
+        (&json!(1), &json!(1)),
+        "{count}"
+    );
+    // Hidden like unknown.
+    let (st_h, j_h) = w
+        .call(
+            "GET",
+            &format!("/v1/records/report/{rep_b}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    let (st_u, j_u) = w
+        .call(
+            "GET",
+            &format!("/v1/records/report/{}", Uuid::now_v7()),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert_eq!((st_h, &j_h), (st_u, &j_u), "a hidden report");
+    assert_eq!(st_h, StatusCode::NOT_FOUND);
+    // The edge writes no report.
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/report/{rep}"),
+            "coord_a",
+            Some(json!({ "summary": "x", "version": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "the edge updates no report: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/report",
+            "coord_a",
+            Some(json!({ "occurrence_id": Uuid::now_v7() })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "the edge creates no report: {j}"
+    );
+    // A section counts its score rows (one per pupil) for its readers.
+    assert_eq!(w.open(rep, "coord_a").await.0, StatusCode::OK);
+    let rows = w
+        .ok(
+            "GET",
+            &format!("/v1/records/report_section?f.report_id={rep}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    let counts: Vec<&J> = rows["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["score_count"])
+        .collect();
+    assert_eq!(counts, [&json!(2)], "{rows}");
+    // A guardian reads their child's report once signed, and nothing else: not another family's signed report,
+    // and another agency lists nothing.
+    w.ok("POST", &format!("/v1/reports/{rep}/sign"), "tutor", None)
+        .await;
+    w.ok(
+        "POST",
+        &format!("/v1/reports/{rep_b}/sign"),
+        "tutor_b",
+        None,
+    )
+    .await;
+    assert_eq!(
+        ids(&list("parent").await),
+        [rep.to_string()],
+        "the guardian's signed report"
+    );
+    let pc = w
+        .ok("GET", "/v1/records/report/count?by=status", "parent", None)
+        .await;
+    assert_eq!(pc["by"]["status"], json!({ "signed": 1 }), "{pc}");
+    let (st_g, j_g) = w
+        .call(
+            "GET",
+            &format!("/v1/records/report/{rep_b}"),
+            "parent",
+            None,
+        )
+        .await;
+    let (st_u, j_u) = w
+        .call(
+            "GET",
+            &format!("/v1/records/report/{}", Uuid::now_v7()),
+            "parent",
+            None,
+        )
+        .await;
+    assert_eq!((st_g, &j_g), (st_u, &j_u), "another family's signed report");
+    assert!(ids(&list("other").await).is_empty(), "another agency");
+    w.done().await;
+}
+
+/// KD3, D13 review: a section's score count is what its reader sees of the rows. In a pack where coordinators see
+/// sections but no score rows, the coordinator counts none of a section's two rows, its author both.
+#[tokio::test]
+async fn a_section_counts_only_the_score_rows_its_reader_sees() {
+    let m = without_conflicts(&[(
+        "packs/tutoring/access/policies.cedar",
+        "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is ReportScore)",
+        "permit (principal in Role::\"coordinator\", action == Action::\"edit\", resource is ReportScore)",
+    )]);
+    let Some(w) = world_on(m).await else { return };
+    w.clock(at("2026-10-24T17:00:00Z")).await;
+    let (_, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[
+                ("tutor", "provider"),
+                ("child", "beneficiary"),
+                ("child2", "beneficiary"),
+            ],
+            "2026-10-24T16:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(rep, "coord_a").await.0, StatusCode::OK);
+    let count = |who: &str| {
+        let w = &w;
+        let who = who.to_string();
+        async move {
+            let rows = w
+                .ok(
+                    "GET",
+                    &format!("/v1/records/report_section?f.report_id={rep}"),
+                    &who,
+                    None,
+                )
+                .await;
+            rows["items"][0]["score_count"].clone()
+        }
+    };
+    assert_eq!(count("tutor").await, json!(2), "the author");
+    assert_eq!(
+        count("coord_a").await,
+        json!(0),
+        "a reader who sees no score row"
+    );
+    w.done().await;
+}
+
 /// Opening needs the report visible (404 otherwise, as for a report that does not exist) and still a draft; a
 /// roster without a section role is refused with its code.
 #[tokio::test]

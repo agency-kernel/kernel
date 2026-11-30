@@ -155,6 +155,10 @@ list:
   filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason]
   sort: [due_at, submitted_at, validated_at, returned_at]
   default_sort: due_at
+# Its score rows (one per pupil to score) as its reader sees them: scoring progress on the reports list (D13).
+read_model:
+  counts:
+    - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
 access:
   entity_type: ReportSection
   attrs:

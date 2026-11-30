@@ -465,3 +465,43 @@ mutations:
     replace: "            if false {"
     run: cargo test -p manifest --lib tests::edge_fields_are_an_update_the_edge_offers
     fails_with: "should be refused"
+
+  # KD3 D13 (reports_are_read_on_the_records_edge_with_their_counts): reports are read on the edge, never written
+  # there ...
+  - id: report-edge-update-module-only
+    rule: kd3-5
+    file: packs/tutoring/blueprints/report.yaml
+    search: "update: { module_only: true }\n"
+    replace: "update: { fields: [summary] }\n"
+    run: cargo test -p server --all-features --test reports reports_are_read_on_the_records_edge_with_their_counts
+    fails_with: "the edge updates no report"
+    needs: [db]
+
+  - id: report-edge-create-module-only
+    rule: kd3-5
+    file: packs/tutoring/blueprints/report.yaml
+    search: "create: { module_only: true }\n"
+    replace: "create: { fields: [occurrence_id, site_id, author_id, beneficiary_id] }\n"
+    run: cargo test -p server --all-features --test reports reports_are_read_on_the_records_edge_with_their_counts
+    fails_with: "the edge creates no report"
+    needs: [db]
+
+  # ... a guardian reads their child's signed report only ...
+  - id: report-edge-guardian-signed-only
+    rule: kd3-5
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) && resource.status == \"signed\" };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test reports reports_are_read_on_the_records_edge_with_their_counts
+    fails_with: "a guardian sees no draft|the guardian's signed report|another family's signed report"
+    needs: [db]
+
+  # ... and a section counts the score rows its reader sees.
+  - id: report-section-score-count-under-view
+    rule: kd3-5
+    file: crates/kernel/src/browse.rs
+    search: "                    view: self.residual(&s, ctx, rel, \"view\")?,"
+    replace: "                    view: crate::access::Residual::Always,"
+    run: cargo test -p server --all-features --test reports a_section_counts_only_the_score_rows_its_reader_sees
+    fails_with: "a reader who sees no score row"
+    needs: [db]
