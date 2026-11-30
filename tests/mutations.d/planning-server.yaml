@@ -186,3 +186,33 @@ mutations:
     run: cargo test -p server --all-features --test planning_server records_a_cascade_leaves_alone_never_fill_its_limit
     fails_with: "the cascade leaves alone filled its limit"
     needs: [db]
+
+  # Demo lane A1, U4: network managers see every session of the agency...
+  - id: manager-sees-sessions
+    rule: a1-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-sees-occurrences\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Occurrence)\nwhen { resource.tenant == principal.tenant };\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server a_network_manager_sees_every_session_and_changes_none
+    fails_with: "the manager does not see session"
+    needs: [db]
+
+  # ... and their participants ...
+  - id: manager-sees-participations
+    rule: a1-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-sees-participations\")\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Participation)\nwhen { resource.tenant == principal.tenant };\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server a_network_manager_sees_every_session_and_changes_none
+    fails_with: "one participant per session of the series"
+    needs: [db]
+
+  # ... read-only: granting them edit lets a manager cancel a session.
+  - id: manager-sessions-read-only
+    rule: a1-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Occurrence)"
+    replace: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"], resource is Occurrence)"
+    run: cargo test -p server --all-features --test planning_server a_network_manager_sees_every_session_and_changes_none
+    fails_with: "a manager (edited|cancelled|created) a session"
+    needs: [db]
