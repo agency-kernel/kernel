@@ -447,3 +447,24 @@ when { resource.tenant == principal.tenant && resource.status == "complete" };
 permit (principal in Role::"coordinator", action == Action::"view", resource is SessionFeedback)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && resource.status == "complete" };
 // ---- end of session feedback ----
+
+// ---- begin: participation internal fields (demo lane A1, U8 follow-ups) ----
+// The staff note on attendance (`attendance_note`, internal in the blueprint) is read by the staff and system
+// principals who read participations: coordinators at their sites, managers, the presence webhooks and flows. A
+// learner reading their own row (`own-participations`) does not get it.
+@id("coordinator-participations-internal")
+permit (principal in Role::"coordinator", action == Action::"view_internal", resource is Participation)
+when { resource.site in Role::"coordinator".scope && resource.tenant == principal.tenant };
+
+@id("manager-participations-internal")
+permit (principal in Role::"manager", action == Action::"view_internal", resource is Participation)
+when { resource.tenant == principal.tenant };
+
+@id("system-webhook-participations-internal")
+permit (principal in Role::"system_webhook", action == Action::"view_internal", resource is Participation)
+when { resource.tenant == principal.tenant };
+
+@id("system-flow-participations-internal")
+permit (principal in Role::"system_flow", action == Action::"view_internal", resource is Participation)
+when { resource.tenant == principal.tenant };
+// ---- end: participation internal fields ----
