@@ -12,6 +12,7 @@
     "export:expo-web": "cd native && expo export --platform web --output-dir ../out/expo-web",
     "test:unit": "node --import tsx --test test/unit/*.test.ts",
     "check:assets": "tsx scripts/asset-names.ts",
+    "build:preview": "tsx scripts/build-preview.ts",
     "test:e2e": "playwright test -c test/playwright.config.ts",
     "build:app": "tsx scripts/build-app.ts",
     "test": "npm run compile && npm run test:unit && npm run build:web && npm run build:native-web && npm run test:e2e"

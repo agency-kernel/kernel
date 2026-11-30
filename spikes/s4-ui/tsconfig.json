@@ -13,5 +13,5 @@
     "types": ["node"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["schema/src", "schema/scripts", "runtime/src", "compiler/src", "web/src", "native/src", "native/App.tsx", "native/harness/*.tsx", "test/unit", "test/e2e"]
+  "include": ["schema/src", "schema/scripts", "scripts", "runtime/src", "compiler/src", "web/src", "native/src", "native/App.tsx", "native/harness/*.tsx", "test/unit", "test/e2e"]
 }
