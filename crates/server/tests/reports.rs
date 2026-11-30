@@ -2295,7 +2295,7 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         (StatusCode::OK, &json!("Decimals")),
         "{j}"
     );
-    for f in ["author_id", "returned_reason", "returned_at"] {
+    for f in HIDDEN_FROM_FAMILIES {
         assert_eq!(j[f], J::Null, "manager's update answer shows {f}: {j}");
     }
     let preview = |who: &'static str| {
@@ -2326,7 +2326,7 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
     assert_eq!(preview("coord_a").await["author_id"], tutor);
     let p = preview("manager").await;
     assert_eq!(p["advice_to_pupil"], "Percentages", "{p}");
-    for f in ["author_id", "returned_reason", "returned_at"] {
+    for f in HIDDEN_FROM_FAMILIES {
         assert_eq!(p[f], J::Null, "manager's preview shows {f}: {p}");
     }
 
@@ -3259,8 +3259,8 @@ async fn the_report_form_takes_ratings_and_activities_from_config() {
 
 /// Field masks and `requires` (review of kernel#63): a command whose only read of an internal field is a required
 /// field (a probe: `requires: [summary]`, the summary internal) is refused `field.hidden` to a caller who may not
-/// `view_internal` the section, with the same answer whatever the summary holds, and its flag is off; a coordinator
-/// who may see it runs it and sees the flag on (GQ1).
+/// `view_internal` the section, with the same answer whether the summary is written or empty (a draft probe, so the
+/// empty one is a real state), and its flag is off; a coordinator who may see it runs it and sees the flag on (GQ1).
 #[tokio::test]
 async fn a_required_hidden_field_is_refused_like_any_hidden_read() {
     let man = without_conflicts(&[
@@ -3272,7 +3272,7 @@ async fn a_required_hidden_field_is_refused_like_any_hidden_read() {
         (
             "packs/tutoring/blueprints/report_section.yaml",
             "  observe:\n",
-            "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n    requires: [summary]\n  observe:\n",
+            "  probe:\n    label: command.report_section.observe\n    from: [draft]\n    to: draft\n    by: [user]\n    requires: [summary]\n  observe:\n",
         ),
         (
             "packs/tutoring/modules/reporting.yaml",
@@ -3283,8 +3283,8 @@ async fn a_required_hidden_field_is_refused_like_any_hidden_read() {
     let Some(w) = world_on(man).await else { return };
     w.clock(at("2026-11-04T17:00:00Z")).await;
     let sec = complete_sections(&w, &["child", "child2"]).await;
-    // Two summaries, then both handed in.
-    for (s, summary) in sec.iter().zip(["Fractions", "Decimals and percentages"]) {
+    // Two drafts: one summary written, one empty.
+    for (s, summary) in sec.iter().zip([json!("Fractions"), J::Null]) {
         let (st, j) = w
             .patch(
                 "report_section",
@@ -3293,10 +3293,10 @@ async fn a_required_hidden_field_is_refused_like_any_hidden_read() {
                 json!({ "summary": summary }),
             )
             .await;
-        assert_eq!(st, StatusCode::OK, "{j}");
-        let (st, j) = w.command(&s["id"], "hand_in", "tutor", json!({})).await;
-        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!((st, &j["status"]), (StatusCode::OK, &json!("draft")), "{j}");
     }
+    let (_, j) = w.get("report_section", &sec[1]["id"], "coord_a").await;
+    assert_eq!(j["summary"], J::Null, "the second summary is empty: {j}");
     let flag = |s: &J, who: &'static str| {
         let w = &w;
         let id = s["id"].clone();

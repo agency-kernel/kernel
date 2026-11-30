@@ -15,3 +15,12 @@ overlays:
   - { page: page.learners, node: detail, applies_when: { programme: mentoring }, set: { fields: [first_name, last_name, mode, email, notes] } }
   # Both at once: the list's fields are set by both overlays above, so the combined case is declared.
   - { page: page.learners, node: list, applies_when: { programme: mentoring, platform: mobile }, set: { fields: [last_name, first_name, mode] } }
+  # Families read only what is written for them (the assessment is internal, ADR 004 field masks): the state, the
+  # dates and the three messages, never blank columns for what they cannot read; no forms, no score rows.
+  - { page: page.reports, node: list, applies_when: { audience: parent }, set: { fields: [due_at, status, validated_at] } }
+  - { page: page.reports, node: detail, applies_when: { audience: parent }, set: { fields: [status, validated_at, advice_to_pupil, message_to_pupil, message_to_parent] } }
+  - { page: page.reports, node: scores, applies_when: { audience: parent }, set: { hidden: true } }
+  - { page: page.reports, node: write_form, applies_when: { audience: parent }, set: { hidden: true } }
+  - { page: page.reports, node: send_back_form, applies_when: { audience: parent }, set: { hidden: true } }
+  - { page: page.reports, node: reopen_form, applies_when: { audience: parent }, set: { hidden: true } }
+

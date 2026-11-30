@@ -3509,3 +3509,60 @@ fn a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused() {
         "{e} does not refuse a cascade run requiring a hidden field"
     );
 }
+
+/// A family reads a validated report's messages and nothing it cannot see (ADR 004 field masks): the parent screen
+/// names no internal field, so no column stays blank, and offers none of the report's forms or score rows; staff
+/// keep the whole form.
+#[test]
+fn the_parent_report_screen_shows_only_what_families_read() {
+    let m = tutoring();
+    let internal = &m
+        .blueprints
+        .iter()
+        .find(|b| b.entity == "report_section")
+        .and_then(|b| b.access.as_ref())
+        .expect("report sections declare access")
+        .internal;
+    let roles = |r: &str| std::collections::BTreeSet::from([r.to_string()]);
+    fn walk<'a>(n: &'a ui::ResolvedNode, out: &mut Vec<&'a ui::ResolvedNode>) {
+        out.push(n);
+        n.children.iter().for_each(|c| walk(c, out));
+    }
+    let nodes = |r: &str| {
+        let p = m
+            .screen("route.reports", &Targets::default(), &roles(r))
+            .expect("resolves");
+        let mut out = Vec::new();
+        walk(&p.root, &mut out);
+        out.into_iter().cloned().collect::<Vec<_>>()
+    };
+    let parent = nodes("parent");
+    for n in &parent {
+        for f in &n.fields {
+            assert!(!internal.contains(f), "{}: {f} is internal", n.id);
+        }
+        assert!(n.block != "form", "{}: a form for a parent", n.id);
+    }
+    let detail =
+        |ns: &[ui::ResolvedNode]| ns.iter().find(|n| n.id == "detail").unwrap().fields.clone();
+    for f in ["advice_to_pupil", "message_to_pupil", "message_to_parent"] {
+        assert!(
+            detail(&parent).contains(&f.to_string()),
+            "parent detail lacks {f}"
+        );
+    }
+    assert!(
+        !parent.iter().any(|n| n.id == "scores"),
+        "score rows for a parent"
+    );
+    let tutor = nodes("tutor");
+    let form = tutor.iter().find(|n| n.id == "write_form").unwrap();
+    for f in [
+        "subject",
+        "rating_overall",
+        "activities",
+        "message_to_parent",
+    ] {
+        assert!(form.fields.contains(&f.to_string()), "tutor form lacks {f}");
+    }
+}
