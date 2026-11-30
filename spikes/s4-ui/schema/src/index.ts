@@ -3,6 +3,8 @@
 // here zod is the source and `scripts/emit-json-schema.ts` emits the JSON Schema.
 import { z } from 'zod';
 import { filterPanelProps } from './blocks/filter-panel.ts';
+import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './blocks/table-limits.ts';
+export * from './blocks/table-limits.ts';
 export * from './blocks/filter-panel.ts';
 import { pageHeaderProps } from './blocks/page-header.ts';
 
@@ -115,9 +117,11 @@ export const TableProps = z
   .object({
     ...Binding,
     title: Label.optional(),
-    columns: z.array(z.union([z.string(), Column])).min(1).max(12),
+    columns: z.array(z.union([z.string(), Column])).min(1).max(TABLE_MAX_COLUMNS),
     row_action: z.union([RouteAction, CommandAction]).optional(),
-    row_actions: z.array(z.union([CommandAction, CallAction])).max(4).optional(),
+    row_actions: z.array(z.union([CommandAction, CallAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),
+    /** Row actions shown inline (0–8, default 3); the rest go into the row's overflow menu (block B2). */
+    row_actions_inline: z.number().int().min(0).max(TABLE_MAX_ROW_ACTIONS).optional(),
     collapse: z.literal('cards').optional(),
     card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
     empty: z.object({ label: Label, action: CommandAction.optional() }).strict().optional(),

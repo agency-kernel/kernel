@@ -150,6 +150,8 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
   },
   email: { render: 'mailto', text: (v) => plain(v), example: 'sam@example.test' },
   phone: { render: 'tel', text: (v) => plain(v), example: '+1 555 0100' },
+  /** A position in a ranking (block B2): `#1`, `#2`…; a value that is not a whole number of at least 1 shows as plain text. */
+  rank: { render: 'text', text: (v) => { const n = num(v); return n !== null && Number.isInteger(n) && n >= 1 ? `#${n}` : plain(v); }, example: 1 },
 };
 
 /** The entry of a format name, or null for no format or an unknown one (then the value shows as plain text). */
