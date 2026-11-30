@@ -9,6 +9,7 @@ pub mod action_inputs;
 pub mod cel;
 pub mod expr;
 pub mod fanout;
+pub mod i18n;
 pub mod matching;
 mod model;
 pub mod modules;
@@ -67,6 +68,7 @@ impl Manifest {
         let mut reasons: Option<ReasonsFile> = None;
         let mut overlay: Option<OverlayFile> = None;
         let mut labels: BTreeMap<String, String> = BTreeMap::new();
+        let mut translations: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut policies = String::new();
         let mut schemas = BTreeMap::new();
         let mut messaging: Option<MessagingFile> = None;
@@ -79,14 +81,20 @@ impl Manifest {
             match parts.as_slice() {
                 ["packs", "core", "config-registry.yaml"] => registry = Some(yaml(path, text)?),
                 ["packs", "core", "reasons.yaml"] => reasons = Some(yaml(path, text)?),
-                ["packs", _, "i18n", "en.yaml"] => {
-                    let m: BTreeMap<String, String> = yaml(path, text)?;
-                    for (k, v) in m {
-                        if labels.insert(k.clone(), v).is_some() {
-                            return Err(err(path, format!("label {k} defined twice")));
-                        }
+                ["packs", _, "i18n", f] => match i18n::language_of_file(f) {
+                    Some(i18n::ENGLISH) => i18n::add(&mut labels, path, yaml(path, text)?)?,
+                    Some(lang) => i18n::add(
+                        translations.entry(lang.to_string()).or_default(),
+                        path,
+                        yaml(path, text)?,
+                    )?,
+                    None => {
+                        return Err(err(
+                            path,
+                            "unknown file: i18n files are <language>.yaml (BCP-47)",
+                        ));
                     }
-                }
+                },
                 ["packs", "core", ..] => return Err(err(path, "unknown core file")),
                 [_, _, "pack.yaml"] => pack = Some(yaml(path, text)?),
                 [_, _, "config.yaml"] => overlay = Some(yaml(path, text)?),
@@ -181,6 +189,7 @@ impl Manifest {
             pack_config: overlay.values,
             reasons: reasons.reasons,
             labels,
+            translations,
             policies,
             schemas,
             messaging: messaging.unwrap_or_default(),
@@ -197,6 +206,7 @@ impl Manifest {
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;
         validate::manifest(&m)?;
+        i18n::check(&m)?;
         Ok(m)
     }
 

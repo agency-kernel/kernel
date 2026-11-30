@@ -13,8 +13,10 @@ pub struct Manifest {
     /// Pack overlay values (ADR 011), validated against the registry.
     pub pack_config: BTreeMap<String, Json>,
     pub reasons: Vec<ReasonDecl>,
-    /// English labels by i18n key (core and pack).
+    /// English labels by i18n key (core and pack): the reference language (`i18n`).
     pub labels: BTreeMap<String, String>,
+    /// Other languages' labels by BCP-47 tag, then key (`i18n/<lang>.yaml`); a missing key reads English.
+    pub translations: BTreeMap<String, BTreeMap<String, String>>,
     /// The pack's default Cedar policies.
     pub policies: String,
     /// Declared shapes of `json` fields (`packs/<pack>/schemas.yaml`), by name (H9).

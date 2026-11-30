@@ -7,13 +7,20 @@ values, messaging, targets, UI and module manifests. Layout of one pack director
 <pack_id>/
   pack.yaml                 format pack/1, id (= the directory name), label, blueprints, modules
   blueprints/<entity>.yaml
-  i18n/en.yaml
+  i18n/en.yaml              English labels: the reference, every key the pack names has one
+  i18n/<lang>.yaml          other languages (BCP-47: fr, pt-BR, zh-Hant), optional and partial
   access/policies.cedar     config.yaml  messaging.yaml  schemas.yaml  targets.yaml  automations.yaml
   automations.lock          one line per automation version (ADR 008), required when the pack has automations
   modules/<id>.yaml  ui/screens.yaml  ui/overlays.yaml  ui/pages/<page>.yaml
 ```
 
 `core/` is not a pack: it holds the platform's registry, reason codes and their labels, shared by every pack.
+
+**Labels in other languages** (`crates/manifest/src/i18n.rs`): `i18n/<lang>.yaml` beside `en.yaml`, in a pack or in
+`core/`. Each key must have an English label and use the same `{placeholders}`; a key a language lacks reads English.
+Any other file name under `i18n/` is refused. `GET /v1/meta/{entity}?locale=<lang>` answers field, option, state and
+command labels and refusal texts in that language (`fr-CA` reads `fr`); no locale, or one the pack has no file for,
+reads English.
 
 ## In-repo and external packs
 

@@ -1,0 +1,46 @@
+# Mutation checks of labels in more than one language (lesson i18n-1): the i18n file names, the translation check,
+# the English fallback (crates/manifest/src/i18n.rs) and /v1/meta's locale (crates/server/src/records.rs). Format and
+# rules: README.md here.
+format: mutations/1
+mutations:
+  - id: i18n-file-names-checked
+    rule: i18n-1
+    file: crates/manifest/src/i18n.rs
+    search: "    let tag = name.strip_suffix(\".yaml\")?;\n    is_language_tag(tag).then_some(tag)"
+    replace: "    let tag = name.strip_suffix(\".yaml\")?;\n    Some(tag)"
+    run: cargo test -p manifest --lib i18n::tests::an_unknown_file_in_i18n_is_refused
+    fails_with: "not a language|upper-case language|underscore"
+
+  - id: i18n-translations-checked
+    rule: i18n-1
+    file: crates/manifest/src/lib.rs
+    search: "        i18n::check(&m)?;\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib i18n::tests::a_translation_must_match_an_english_label
+    fails_with: "called `Result::unwrap_err\\(\\)` on an `Ok` value"
+
+  - id: i18n-placeholders-kept
+    rule: i18n-1
+    file: crates/manifest/src/i18n.rs
+    search: "            if placeholders(v) != placeholders(en) {"
+    replace: "            if false && placeholders(v) != placeholders(en) {"
+    run: cargo test -p manifest --lib i18n::tests::a_translation_must_match_an_english_label
+    fails_with: "called `Result::unwrap_err\\(\\)` on an `Ok` value"
+
+  - id: i18n-english-fallback
+    rule: i18n-1
+    file: crates/manifest/src/i18n.rs
+    search: "            .or_else(|| self.labels.get(key))"
+    replace: "            .or_else(|| self.labels.get(key).filter(|_| locale.is_none_or(|l| l == ENGLISH)))"
+    run: cargo test -p server --all-features --test meta_locale
+    fails_with: "a missing French key falls back to English"
+    needs: [db]
+
+  - id: i18n-meta-reads-locale
+    rule: i18n-1
+    file: crates/server/src/records.rs
+    search: "            .label_in(k, locale)"
+    replace: "            .label_in(k, None)"
+    run: cargo test -p server --all-features --test meta_locale
+    fails_with: "the entity label in French"
+    needs: [db]
