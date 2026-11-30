@@ -7,7 +7,7 @@
 //! and checked when evaluated.
 use std::collections::{BTreeMap, BTreeSet};
 
-use cel_parser::ast::{EntryExpr, Expr, IdedExpr};
+use cel_parser::ast::{EntryExpr, Expr, IdedEntryExpr, IdedExpr};
 use cel_parser::reference::Val;
 
 use crate::model::{Blueprint, CommandDecl, FieldType, Manifest};
@@ -283,9 +283,10 @@ pub fn idents(src: &str) -> BTreeSet<String> {
     out
 }
 
-/// What the expression reads through the variable `root`, one level down: `(x, Some(f))` for each `root.x.f`, and
-/// `(x, None)` where `root.x` is used whole (a comprehension over it, a comparison, an argument), so every field of
-/// `x` may be read (ADR 004 field masks count the internal fields read through a relation).
+/// What the expression reads through the variable `root`, one level down: `(x, Some(f))` for each `root.x.f` (and for
+/// each `v.f` of a comprehension `root.x.exists(v, ...)`), and `(x, None)` where `root.x` (or `v`) is used whole (a
+/// comparison, an argument), so every field of `x` may be read (ADR 004 field masks count the internal fields read
+/// through a relation). Counting the records (`root.x.size()`) reads none of their fields.
 pub fn selected_paths(src: &str, root: &str) -> BTreeSet<(String, Option<String>)> {
     fn is_root(e: &IdedExpr, root: &str) -> Option<String> {
         match &e.expr {
@@ -294,6 +295,59 @@ pub fn selected_paths(src: &str, root: &str) -> BTreeSet<(String, Option<String>
                 _ => None,
             },
             _ => None,
+        }
+    }
+    /// The expressions inside a map or struct literal's entries (keys and values).
+    fn entry_parts(entries: &[IdedEntryExpr]) -> impl Iterator<Item = &IdedExpr> {
+        entries.iter().flat_map(|en| match &en.expr {
+            EntryExpr::MapEntry(me) => vec![&me.key, &me.value],
+            EntryExpr::StructField(sf) => vec![&sf.value],
+        })
+    }
+    /// The fields of loop variable `var` the expression selects (`var.f`), `None` where `var` is used whole. Every
+    /// kind of expression is matched by name (no catch-all): one this function does not know reads as `None`, the
+    /// whole element, so a new case can only over-count (lesson rsp-8: walkers fail closed).
+    fn var_fields(e: &IdedExpr, var: &str, out: &mut BTreeSet<Option<String>>) {
+        match &e.expr {
+            Expr::Ident(n) => {
+                if n == var {
+                    out.insert(None);
+                }
+            }
+            Expr::Literal(_) => {}
+            Expr::Unspecified => {
+                out.insert(None);
+            }
+            Expr::Select(s) => match &s.operand.expr {
+                Expr::Ident(n) if n == var => {
+                    out.insert(Some(s.field.clone()));
+                }
+                _ => var_fields(&s.operand, var, out),
+            },
+            Expr::Call(c) => {
+                if let Some(t) = &c.target {
+                    var_fields(t, var, out);
+                }
+                for a in &c.args {
+                    var_fields(a, var, out);
+                }
+            }
+            Expr::Comprehension(c) => {
+                // The range and the initial value see `var`; where the inner comprehension binds the same name, its
+                // loop and result read the inner element, not `var`.
+                var_fields(&c.iter_range, var, out);
+                var_fields(&c.accu_init, var, out);
+                let shadows =
+                    c.iter_var == var || c.iter_var2.as_deref() == Some(var) || c.accu_var == var;
+                if !shadows {
+                    for x in [&c.loop_cond, &c.loop_step, &c.result] {
+                        var_fields(x, var, out);
+                    }
+                }
+            }
+            Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),
+            Expr::Map(m) => entry_parts(&m.entries).for_each(|x| var_fields(x, var, out)),
+            Expr::Struct(st) => entry_parts(&st.entries).for_each(|x| var_fields(x, var, out)),
         }
     }
     fn walk(e: &IdedExpr, root: &str, out: &mut BTreeSet<(String, Option<String>)>) {
@@ -309,6 +363,14 @@ pub fn selected_paths(src: &str, root: &str) -> BTreeSet<(String, Option<String>
                     walk(&s.operand, root, out);
                 }
             }
+            // `root.x.size()` and `size(root.x)` count the records, reading none of their fields.
+            Expr::Call(c)
+                if c.func_name == "size"
+                    && match (&c.target, c.args.as_slice()) {
+                        (Some(t), []) => is_root(t, root).is_some(),
+                        (None, [a]) => is_root(a, root).is_some(),
+                        _ => false,
+                    } => {}
             Expr::Call(c) => {
                 if let Some(t) = &c.target {
                     walk(t, root, out);
@@ -318,26 +380,33 @@ pub fn selected_paths(src: &str, root: &str) -> BTreeSet<(String, Option<String>
                 }
             }
             Expr::Comprehension(c) => {
-                for x in [
-                    &c.iter_range,
-                    &c.accu_init,
-                    &c.loop_cond,
-                    &c.loop_step,
-                    &c.result,
-                ] {
+                // A comprehension over `root.x` (`root.x.exists(p, p.f == 1)`) reads, of each element, only the fields
+                // its loop variable selects; the variable used whole (or a second variable) reads every field.
+                let over = match (is_root(&c.iter_range, root), &c.iter_var2) {
+                    (Some(x), None) => Some(x),
+                    _ => None,
+                };
+                match over {
+                    Some(x) => {
+                        let mut fields = BTreeSet::new();
+                        for part in [&c.loop_cond, &c.loop_step, &c.result] {
+                            var_fields(part, &c.iter_var, &mut fields);
+                        }
+                        for f in fields {
+                            out.insert((x.clone(), f));
+                        }
+                    }
+                    None => walk(&c.iter_range, root, out),
+                }
+                for x in [&c.accu_init, &c.loop_cond, &c.loop_step, &c.result] {
                     walk(x, root, out);
                 }
             }
             Expr::List(l) => l.elements.iter().for_each(|x| walk(x, root, out)),
-            Expr::Map(m) => {
-                for en in &m.entries {
-                    if let EntryExpr::MapEntry(me) = &en.expr {
-                        walk(&me.key, root, out);
-                        walk(&me.value, root, out);
-                    }
-                }
-            }
-            _ => {}
+            Expr::Map(m) => entry_parts(&m.entries).for_each(|x| walk(x, root, out)),
+            Expr::Struct(st) => entry_parts(&st.entries).for_each(|x| walk(x, root, out)),
+            // No relation is read by a bare name or a literal (`root` alone has no relation to name).
+            Expr::Ident(_) | Expr::Literal(_) | Expr::Unspecified => {}
         }
     }
     let mut out = BTreeSet::new();

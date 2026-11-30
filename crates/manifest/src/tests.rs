@@ -2920,10 +2920,83 @@ fn selected_paths_name_the_fields_read_through_a_variable() {
         p,
         std::collections::BTreeSet::from([
             ("report".to_string(), Some("status".to_string())),
-            ("scores".to_string(), None),
+            // The comprehension reads `score` of each element (see the test below).
+            ("scores".to_string(), Some("score".to_string())),
             ("section".to_string(), Some("author_id".to_string())),
         ])
     );
+}
+
+/// ADR 004 field masks: a comprehension over a relation reads, of each element, only the fields its loop variable
+/// selects; counting the records reads none (a derived rule over `related.attendance` does not read an internal note).
+#[test]
+fn selected_paths_of_comprehensions_and_counts() {
+    assert_eq!(
+        crate::cel::selected_paths(
+            "related.scores.exists(s, s.score > 1 && s.kind == 'x')",
+            "related"
+        ),
+        std::collections::BTreeSet::from([
+            ("scores".to_string(), Some("kind".to_string())),
+            ("scores".to_string(), Some("score".to_string())),
+        ])
+    );
+    // The variable used whole (passed on, compared as a record) reads every field of its element.
+    assert_eq!(
+        crate::cel::selected_paths("related.scores.exists(s, s == record)", "related"),
+        std::collections::BTreeSet::from([("scores".to_string(), None)])
+    );
+    // Counting the records reads none of their fields.
+    assert!(
+        crate::cel::selected_paths(
+            "related.scores.size() > 0 && size(related.parts) == 0",
+            "related"
+        )
+        .is_empty()
+    );
+    // A two-variable comprehension stays whole too.
+    assert_eq!(
+        crate::cel::selected_paths("related.scores.all(i, s, s.score != null)", "related"),
+        std::collections::BTreeSet::from([("scores".to_string(), None)])
+    );
+}
+
+/// ... and never counts fewer than it reads: every way the loop variable leaves the comprehension whole (kept by a
+/// filter, mapped as is, indexed by name) reads every field (kernel#72 review, S1).
+#[test]
+fn selected_paths_never_undercount_a_comprehension() {
+    let whole = |x: &str| std::collections::BTreeSet::from([(x.to_string(), None)]);
+    let field =
+        |x: &str, f: &str| std::collections::BTreeSet::from([(x.to_string(), Some(f.to_string()))]);
+    let paths = |src: &str| crate::cel::selected_paths(src, "related");
+    // `filter` keeps the element itself (`accu + [v]`): whatever is read of it afterwards.
+    assert_eq!(paths("related.x.filter(v, true)[0].f == 1"), whole("x"));
+    assert!(paths("related.x.filter(v, v.g == 1).size() > 0").contains(&("x".to_string(), None)));
+    // `map` to the element is the element; to one of its fields, that field.
+    assert_eq!(paths("related.x.map(v, v).size() > 0"), whole("x"));
+    assert_eq!(
+        paths("related.x.map(v, v.f).exists(y, y == 1)"),
+        field("x", "f")
+    );
+    // Indexing by name reads a field the expression does not name.
+    assert_eq!(paths("related.x.exists(v, v['f'] == 1)"), whole("x"));
+    // `has` reads the presence of one field.
+    assert_eq!(paths("related.x.exists(v, has(v.f))"), field("x", "f"));
+    assert_eq!(paths("related.x.exists_one(v, v.f == 1)"), field("x", "f"));
+    // A nested comprehension binding the same name reads its own elements; the outer one's range still counts.
+    assert_eq!(
+        paths("related.x.exists(v, v.f == 1 && related.y.exists(v, v.g == 2))"),
+        std::collections::BTreeSet::from([
+            ("x".to_string(), Some("f".to_string())),
+            ("y".to_string(), Some("g".to_string())),
+        ])
+    );
+    assert_eq!(
+        paths("related.x.exists(v, [v].exists(v, v.g == 2))"),
+        whole("x")
+    );
+    // The element inside a map or struct literal is used whole.
+    assert_eq!(paths("related.x.exists(v, {'k': v}.k.f == 1)"), whole("x"));
 }
 
 /// ADR 004 field masks: a reference label and a count of another entity's records match by a reference field; when

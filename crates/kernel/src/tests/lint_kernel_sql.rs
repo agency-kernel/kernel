@@ -339,19 +339,18 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     internal: true,
                 })
                 .collect();
+            // A text internal field callers may filter on, for the filter, search, grouping and sort statements;
+            // a table with none (the participation's staff note is not filterable) still lints its masked
+            // projection and detail read.
             let text = bt
                 .internal
                 .iter()
                 .find(|c| {
                     bt.column(c)
                         .is_some_and(|c| c.ty == crate::catalog::SqlType::Text)
+                        && bt.list.filter.iter().any(|f| f == *c)
                 })
-                .copied()
-                .expect("a text internal field");
-            let mut lq = ListQuery::default()
-                .filter(text, Op::Eq, Value::Text("x".into()))
-                .order(text, Dir::Desc);
-            lq.search = Some((vec![text.to_string()], "x".into()));
+                .copied();
             let lim = crate::Limits::declared().list;
             // Under Always and under the principal's own `view` residual: a conditional view combined with a
             // conditional `view_internal` puts both residuals' parameters in one statement.
@@ -366,6 +365,33 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 if v == Residual::Never {
                     continue;
                 }
+                // The masked projection: a plain page and the detail read.
+                sqls.push(
+                    query::select_list_with(
+                        bt,
+                        tenant,
+                        &ListQuery::default(),
+                        None,
+                        &v,
+                        lim,
+                        &[],
+                        &masks,
+                    )
+                    .unwrap()
+                    .sql,
+                );
+                sqls.push(
+                    query::select_by_id_masked(bt, tenant, id, &v, &masks)
+                        .unwrap()
+                        .sql,
+                );
+                let Some(text) = text else {
+                    continue;
+                };
+                let mut lq = ListQuery::default()
+                    .filter(text, Op::Eq, Value::Text("x".into()))
+                    .order(text, Dir::Desc);
+                lq.search = Some((vec![text.to_string()], "x".into()));
                 sqls.push(
                     query::select_list_with(bt, tenant, &lq, None, &v, lim, &[], &masks)
                         .unwrap()
@@ -373,11 +399,6 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 );
                 sqls.push(
                     query::count_grouped(bt, tenant, &lq, None, &v, text, &[], &masks)
-                        .unwrap()
-                        .sql,
-                );
-                sqls.push(
-                    query::select_by_id_masked(bt, tenant, id, &v, &masks)
                         .unwrap()
                         .sql,
                 );
@@ -410,7 +431,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         }
         masked += 1;
     }
-    assert!(masked >= 1, "internal masks linted on {masked} tables");
+    assert!(masked >= 2, "internal masks linted on {masked} tables");
     assert!(
         both >= 1,
         "a conditional view with a conditional view_internal linted {both} times"

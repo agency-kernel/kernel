@@ -41,3 +41,7 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     party: { field: party_id, ref: User }
+  # The staff note on attendance is for staff and the module's principals only (`view_internal`, ADR 004 field
+  # masks), like a report section's review fields; a learner reading their own row sees their attendance and the
+  # absence reason, never the note.
+  internal: [attendance_note]

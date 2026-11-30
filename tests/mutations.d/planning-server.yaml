@@ -306,3 +306,62 @@ mutations:
     run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
     fails_with: "the edge offers no participant create"
     needs: [db]
+
+  # U8 follow-ups: a reason goes with an absence only ...
+  - id: participation-reason-needs-absence
+    rule: a1-3
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  - { require: \"record.absence_reason == null || record.attendance in ['absent_excused', 'absent_unexcused']\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
+    fails_with: "a reason without an absence"
+    needs: [db]
+
+  # ... and the staff note is internal: a learner reading their own row never reads it.
+  - id: participation-note-internal
+    rule: a1-3
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  internal: [attendance_note]\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
+    fails_with: "a learner reads the staff note"
+    needs: [db]
+
+  # Field masks count, of a comprehension over a relation, only the fields its variable selects; reading the
+  # relation whole instead refuses a derived rule over `related.attendance` once a participation field is internal.
+  - id: cel-comprehension-fields
+    rule: a1-3
+    file: crates/manifest/src/cel.rs
+    search: "                    (Some(x), None) => Some(x),"
+    replace: "                    (Some(_), None) => None::<String>,"
+    run: cargo test -p manifest --lib tests::selected_paths_of_comprehensions_and_counts
+    fails_with: "left == right"
+
+  # ... which staff read and write: the site coordinator's view_internal on participations.
+  - id: participation-note-staff-read
+    rule: a1-3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Participation)"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Report)"
+    run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
+    fails_with: "field.hidden|Staff only"
+    needs: [db]
+
+  # ... and counting a relation's records (`related.x.size()`) reads none of their fields.
+  - id: cel-size-reads-no-field
+    rule: a1-3
+    file: crates/manifest/src/cel.rs
+    search: "                if c.func_name == \"size\""
+    replace: "                if c.func_name == \"size_never\""
+    run: cargo test -p manifest --lib tests::selected_paths_of_comprehensions_and_counts
+    fails_with: "related.scores.size"
+
+  # ... and never fewer than it reads: the element kept in a list (`filter`'s `accu + [v]`, `map(v, v)`) is read
+  # whole (kernel#72 review, S1).
+  - id: cel-comprehension-list-whole
+    rule: a1-3
+    file: crates/manifest/src/cel.rs
+    search: "            Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),"
+    replace: "            Expr::List(_) => {}"
+    run: cargo test -p manifest --lib tests::selected_paths_never_undercount_a_comprehension
+    fails_with: "left == right"

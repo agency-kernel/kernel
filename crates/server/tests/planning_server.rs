@@ -2612,54 +2612,90 @@ async fn series_on_the_records_edge_answer_each_reader() {
     w.done().await;
 }
 
-/// Demo lane A1, U8: participants are on the generic records edge for reads. A site-A coordinator lists a session's
-/// participants; a site-B participant answers like one that does not exist; a manager sees them too; the edge writes
-/// none (create and plain update are module-only: presence comes from the join webhooks, GA6). The attendance rules
-/// hold for every writer: through the kernel, an absence needs its reason and a reason needs an absence.
+/// Demo lane A1, U8: participants are on the generic records edge for reads. The edge writes none (create and
+/// plain update are module-only: presence comes from the join webhooks, GA6). Every reader gets exactly their rows:
+/// site-A coordinator (site A's), tutor and learner (their own), parent, remote coordinator and another agency (none),
+/// manager (every site); a filter on a site-B session, the count and the export stay scoped. The staff note is
+/// internal: staff read it, a learner reading their own row reads their attendance and absence reason, never the
+/// note. The attendance rules hold for every writer (through the kernel).
 #[tokio::test]
 async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
     let Some(w) = world().await else { return };
-    let roster_series = |site: Uuid| {
-        let w = &w;
-        async move {
-            let period = w.period_at(site).await;
-            let (t, c) = w.people(site).await;
-            let mut b = W::series_body(site, period, (t, c), None, "2027-01-04T16:00:00Z");
-            b["roster"] = json!([{ "party_id": c, "role": "beneficiary" }]);
-            let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
-            assert_eq!(st, StatusCode::CREATED, "{j}");
-            (ids(&j["occurrences"]), c)
-        }
-    };
-    let (occ_a, child_a) = roster_series(w.site_a).await;
-    let (occ_b, _) = roster_series(w.site_b).await;
+    let tutor = w
+        .ok(
+            "POST",
+            "/test/scenarios/provider_ready",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let family = w
+        .ok(
+            "POST",
+            "/test/scenarios/family_with_child",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let (ta, child, parent) = (
+        uuid(&tutor["tutor"]),
+        uuid(&family["child"]),
+        uuid(&family["parent"]),
+    );
+    let period_a = w.period_at(w.site_a).await;
+    let mut b = W::series_body(
+        w.site_a,
+        period_a,
+        (ta, child),
+        None,
+        "2027-01-04T16:00:00Z",
+    );
+    b["roster"] = json!([{ "party_id": child, "role": "beneficiary" }, { "party_id": ta, "role": "provider" }]);
+    let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let occ_a = ids(&j["occurrences"]);
+    let period_b = w.period_at(w.site_b).await;
+    let (tb, cb) = w.people(w.site_b).await;
+    let mut b = W::series_body(w.site_b, period_b, (tb, cb), None, "2027-01-04T16:00:00Z");
+    b["roster"] = json!([{ "party_id": cb, "role": "beneficiary" }]);
+    let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let occ_b = ids(&j["occurrences"]);
     let coord = w.coord_a.clone();
-    let parts_of = |occ: Uuid, t: String| {
+    let get = |path: String, t: String| {
         let w = &w;
         async move {
-            let (st, j) = w
-                .req(
-                    "GET",
-                    &format!("/v1/records/participation?f.occurrence_id={occ}"),
-                    &t,
-                    None,
-                )
-                .await;
-            assert_eq!(st, StatusCode::OK, "{j}");
+            let (st, j) = w.req("GET", &path, &t, None).await;
+            assert_eq!(st, StatusCode::OK, "{path}: {j}");
             j
         }
     };
+    let parts_of = |occ: Uuid, t: String| {
+        get(
+            format!("/v1/records/participation?f.occurrence_id={occ}"),
+            t,
+        )
+    };
     let j = parts_of(occ_a[0], coord.clone()).await;
-    assert_eq!(j["total"], json!(1), "the session's participant: {j}");
+    assert_eq!(j["total"], json!(2), "the session's two participants: {j}");
     assert_eq!(
         j["can"]["create"],
         json!(false),
         "the edge offers no participant create: {j}"
     );
-    let p = j["items"][0].clone();
-    assert_eq!(p["party_id"], json!(child_a));
-    let pid = p["id"].as_str().unwrap().to_string();
-    let path = format!("/v1/records/participation/{pid}");
+    let row = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["party_id"] == json!(child))
+        .cloned()
+        .expect("the child's row");
+    // Until a1-4 no edge route writes a participation: this flag is the coordinator's edit right, which a1-4 either
+    // honours (an attendance route) or masks; pinned here so that change shows.
+    assert_eq!(
+        row["_can"]["edit"],
+        json!(true),
+        "the coordinator's row flag changed: see a1-4"
+    );
+    let path = format!("/v1/records/participation/{}", row["id"].as_str().unwrap());
     // The edge writes nothing: a plain update and a create are module-only.
     let (st, j) = w
         .req(
@@ -2693,11 +2729,159 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
         ),
         "{j}"
     );
-    // A site-B participant is hidden like a missing one.
+    // The attendance rules, through the kernel (the path modules and flows take).
+    let r = w
+        .participation_update(
+            &row["id"],
+            1,
+            &[("attendance", Value::Text("absent_unexcused".into()))],
+        )
+        .await;
+    assert_eq!(
+        refusal_code(&r),
+        "participation.absence_reason_required",
+        "an absence without its reason: {r:?}"
+    );
+    let r = w
+        .participation_update(
+            &row["id"],
+            1,
+            &[
+                ("attendance", Value::Text("present".into())),
+                ("absence_reason", Value::Text("illness".into())),
+            ],
+        )
+        .await;
+    assert_eq!(
+        refusal_code(&r),
+        "participation.reason_without_absence",
+        "a reason without an absence: {r:?}"
+    );
+    let r = w
+        .participation_update(
+            &row["id"],
+            1,
+            &[
+                ("attendance", Value::Text("absent_excused".into())),
+                ("absence_reason", Value::Text("illness".into())),
+                ("attendance_note", Value::Text("Staff only".into())),
+            ],
+        )
+        .await;
+    assert!(r.is_ok(), "an absence with its reason: {r:?}");
+    // The staff note: staff read it, the learner does not; the learner reads their attendance and reason.
+    let d = get(path.clone(), coord.clone()).await;
+    assert_eq!(d["attendance_note"], json!("Staff only"), "{d}");
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let mine = get("/v1/records/participation".into(), tok(child)).await;
+    let rows = mine["items"].as_array().unwrap();
+    assert!(
+        !rows.is_empty() && rows.iter().all(|r| r["party_id"] == json!(child)),
+        "the learner's own rows: {mine}"
+    );
+    let own = rows
+        .iter()
+        .find(|r| r["id"] == row["id"])
+        .expect("the noted row");
+    assert_eq!(
+        (&own["attendance"], &own["absence_reason"]),
+        (&json!("absent_excused"), &json!("illness")),
+        "{own}"
+    );
+    assert_eq!(
+        own["attendance_note"],
+        J::Null,
+        "a learner reads the staff note: {own}"
+    );
+    // Each reader's rows.
+    let tutor_rows = get("/v1/records/participation".into(), tok(ta)).await;
+    let tr = tutor_rows["items"].as_array().unwrap();
+    assert!(
+        !tr.is_empty() && tr.iter().all(|r| r["party_id"] == json!(ta)),
+        "the tutor's own rows: {tutor_rows}"
+    );
+    assert_eq!(
+        get("/v1/records/participation".into(), tok(parent)).await["total"],
+        json!(0),
+        "a parent"
+    );
+    let remote = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(remote),
+        w.site_a,
+        "remote_coordinator",
+        &[w.site_a],
+    )
+    .await;
+    assert_eq!(
+        get("/v1/records/participation".into(), tok(remote)).await["total"],
+        json!(0),
+        "a remote coordinator"
+    );
+    let manager = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(manager), w.site_a, "manager", &[])
+        .await;
+    assert_eq!(
+        parts_of(occ_b[0], tok(manager)).await["total"],
+        json!(1),
+        "a manager reads site B"
+    );
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let other_site = Uuid::new_v4();
+    w.db.add_org(other, &[(other_site, None)]).await;
+    let stranger = Uuid::new_v4();
+    w.db.bootstrap_member(
+        other,
+        ActorId(stranger),
+        other_site,
+        "coordinator",
+        &[other_site],
+    )
+    .await;
+    let stok = w.s.auth.issue(other, ActorId(stranger), 3600).unwrap();
+    assert_eq!(
+        get("/v1/records/participation".into(), stok).await["total"],
+        json!(0),
+        "another agency"
+    );
+    // Scoped for the site-A coordinator: a site-B session finds nothing; count and export hold site A's rows only.
+    assert_eq!(
+        parts_of(occ_b[0], coord.clone()).await["total"],
+        json!(0),
+        "a site-B session"
+    );
+    let all_a = get("/v1/records/participation".into(), coord.clone()).await["total"].clone();
+    let count = get(
+        "/v1/records/participation/count?by=attendance".into(),
+        coord.clone(),
+    )
+    .await;
+    assert_eq!(count["total"], all_a, "{count}");
+    assert_eq!(
+        count["by"]["attendance"]["absent_excused"],
+        json!(1),
+        "{count}"
+    );
+    let req = Request::builder()
+        .method("GET")
+        .uri("/v1/records/participation/export.csv")
+        .header("authorization", format!("Bearer {coord}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app(w.s.clone()).oneshot(req).await.unwrap();
+    let csv =
+        String::from_utf8_lossy(&resp.into_body().collect().await.unwrap().to_bytes()).to_string();
     let hidden = parts_of(occ_b[0], w.admin.clone()).await["items"][0]["id"]
         .as_str()
         .unwrap()
         .to_string();
+    assert!(
+        csv.contains(row["id"].as_str().unwrap()) && !csv.contains(&hidden),
+        "the site-A coordinator's export: {csv}"
+    );
+    // A site-B participant is hidden like a missing one.
     let (st_h, j_h) = w
         .req(
             "GET",
@@ -2720,51 +2904,6 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
         "hidden and unknown answer alike"
     );
     assert_eq!(st_h, StatusCode::NOT_FOUND);
-    // A manager sees the participant.
-    let manager = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(manager), w.site_a, "manager", &[])
-        .await;
-    let mtok = w.s.auth.issue(w.tenant, ActorId(manager), 3600).unwrap();
-    assert_eq!(parts_of(occ_a[0], mtok).await["total"], json!(1));
-    // The attendance rules, through the kernel (the path modules and flows take).
-    let r = w
-        .participation_update(
-            &p["id"],
-            1,
-            &[("attendance", Value::Text("absent_unexcused".into()))],
-        )
-        .await;
-    assert_eq!(
-        refusal_code(&r),
-        "participation.absence_reason_required",
-        "an absence without its reason: {r:?}"
-    );
-    let r = w
-        .participation_update(
-            &p["id"],
-            1,
-            &[
-                ("attendance", Value::Text("present".into())),
-                ("absence_reason", Value::Text("illness".into())),
-            ],
-        )
-        .await;
-    assert_eq!(
-        refusal_code(&r),
-        "participation.reason_without_absence",
-        "a reason without an absence: {r:?}"
-    );
-    let r = w
-        .participation_update(
-            &p["id"],
-            1,
-            &[
-                ("attendance", Value::Text("absent_excused".into())),
-                ("absence_reason", Value::Text("illness".into())),
-            ],
-        )
-        .await;
-    assert!(r.is_ok(), "an absence with its reason: {r:?}");
     w.done().await;
 }
 
