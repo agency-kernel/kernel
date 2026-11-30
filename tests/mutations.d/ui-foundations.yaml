@@ -41,3 +41,33 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/formats.test.ts
     fails_with: "(✖|not ok [0-9]+ -) tones are names mapped to colour tokens"
+
+  # An `order` that repeats an id is refused, never a copied nav item (review of PR 82, S1).
+  - id: ui-nav-order-no-repeat
+    rule: uf-2
+    file: spikes/s4-ui/compiler/src/overlay.ts
+    search: "      const repeated = ids.filter((id, k) => ids.indexOf(id) !== k);"
+    replace: "      const repeated: unknown[] = [];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/packs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) navigation patch refusals"
+
+  # A mailto link carries the address alone (review of PR 82, N3).
+  - id: ui-mailto-address-only
+    rule: uf-3
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "const EMAIL = /^[^\\s@<>()\"?&=,%]+@[^\\s@<>()\"?&=,%]+\\.[^\\s@<>()\"?&=,%]+$/;"
+    replace: "const EMAIL = /^[^\\s@<>()\"]+@[^\\s@<>()\"]+\\.[^\\s@<>()\"]+$/;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) an email or phone link carries the address alone"
+
+  # The safety net resets for the next record or a refresh (review of PR 82, S2).
+  - id: ui-safe-boundary-resets
+    rule: uf-4
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "    return now.every((x, i) => x === st.seen[i]) ? null : { failed: false, seen: now };"
+    replace: "    return now.length < 0 ? st : null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off fallback -g "a block that failed on one record"'
+    fails_with: "✘ .*a block that failed on one record draws again on the next"

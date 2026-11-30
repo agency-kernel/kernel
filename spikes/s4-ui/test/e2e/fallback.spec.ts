@@ -133,3 +133,31 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const) {
     await expect(page.getByRole('navigation').first()).toBeVisible();
   });
 }
+
+// The safety net is per record, not for the life of the screen: a block that could not draw one visit draws the next.
+for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'native-1.4']] as const) {
+  test(`(e) ${kind}: a block that failed on one record draws again on the next`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    // visit v1's start is a number the calendar cannot read; v2's is a normal instant
+    await page.route('**/data/northwind-care.json', async (route: any) => {
+      const res = await route.fetch();
+      const data = await res.json();
+      for (const r of data.rows['q.occurrence.one'] ?? []) if (r.id === 'v1') r.start = 0;
+      await route.fulfill({ response: res, json: data });
+    });
+    await tampered(page, (doc) => {
+      if (doc.page !== 'page.visit') return;
+      doc.root.children.push({ type: 'block', id: 'probe_cal', block: 'calendar@1', props: { source: 'visit', title: 'Probe', views: ['agenda'], event: { title: 'title', start: 'start', end: 'end' } }, actions: [] });
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    const ready = kind === 'native' ? '[data-testid="state-ready"]' : '.app[data-state="ready"]';
+    await page.goto(url(base, { tenant: 'northwind-care', roles: 'carer', route: 'page.visit', args: 'id=v1' }, client));
+    await page.locator(ready).waitFor({ timeout: 15_000 });
+    await expect(page.getByText('cannot be shown in this version')).toHaveCount(1);
+    await page.evaluate(() => (location.hash = '#/page.visit?id=v2'));
+    await expect(page.getByText('cannot be shown in this version')).toHaveCount(0);
+    await expect(page.getByText('Probe').first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}

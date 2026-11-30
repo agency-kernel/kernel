@@ -6,7 +6,7 @@
 export { ICON_NAMES, TONE_NAMES, FORMAT_NAMES, type IconName, type ToneName, type FormatName, type RegistryKind } from './names.ts';
 export { ICON_SHAPES, iconShape, type IconNode } from './icons.ts';
 export { TONE_TOKENS, toneOf, toneFor, toneCssVar, toneValue } from './tones.ts';
-export { FORMATS, formatOf, pillTone, type FormatEntry, type FormatOptions, type FormatRender } from './formats.ts';
+export { FORMATS, formatHref, formatOf, pillTone, type FormatEntry, type FormatOptions, type FormatRender } from './formats.ts';
 
 import { FORMAT_NAMES, ICON_NAMES, TONE_NAMES, type RegistryKind } from './names.ts';
 

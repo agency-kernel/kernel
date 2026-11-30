@@ -150,6 +150,11 @@ export function patchNavigation(base: any, tenant: any, errors: ReasonCode[]): a
         errors.push({ code: 'ui.ref.unknown_patch_target', params: { file, node: missing.map(String).join(',') || 'order' } });
         continue;
       }
+      const repeated = ids.filter((id, k) => ids.indexOf(id) !== k);
+      if (repeated.length) {
+        errors.push({ code: 'ui.patch.duplicate', params: { file, node: [...new Set(repeated.map(String))].join(',') } });
+        continue;
+      }
       const first = ids.map((id) => items[at(id)]);
       const rest = items.filter((i) => !ids.includes(i.id));
       items.splice(0, items.length, ...first, ...rest);

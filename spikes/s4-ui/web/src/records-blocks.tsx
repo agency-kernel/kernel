@@ -33,9 +33,9 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   return formatValue(v, format, locale, o);
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
-function Cell({ ctx, meta, row, field, format, tones, zone }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; format?: string; tones?: unknown; zone?: string }) {
+function Cell({ ctx, meta, row, field, format, tones, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; format?: string; tones?: unknown; zone?: string; inLink?: boolean }) {
   const v = getPath(row, field);
-  return <Formatted v={v} format={format} ctx={ctx} tones={tones} zone={zone} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone))} />;
+  return <Formatted v={v} format={format} ctx={ctx} tones={tones} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
 const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
@@ -181,7 +181,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   }, [viewCols, p.columns]);
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
-  const cell = (row: Row, c: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} tones={typeof c === 'string' ? undefined : c.tones} zone={zoneOf(p, row)} />;
+  const cell = (row: Row, c: any, inLink = false) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} tones={typeof c === 'string' ? undefined : c.tones} zone={zoneOf(p, row)} inLink={inLink} />;
   const cards = view === 'cards';
   const doExport = async () => {
     const e = api(ctx).exportUrl(p.query, extra, p.export?.fields ?? cols.map(fieldOf));
@@ -265,7 +265,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
               {res.rows.map((row) => (
                 <tr key={String(row.id)} data-row={String(row.id)}>
                   {cols.map((c, i) => (
-                    <td key={fieldOf(c)}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c)}</a> : cell(row, c)}</td>
+                    <td key={fieldOf(c)}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
                   ))}
                   {acts.length > 0 && <td>{actions(row)}</td>}
                 </tr>
