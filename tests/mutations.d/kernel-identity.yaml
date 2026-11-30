@@ -182,7 +182,7 @@ mutations:
   - id: invitee-rechecked-at-redeem
     rule: id-8
     file: crates/kernel/src/identity.rs
-    search: "                    self.check_invitee(&s.tx, tenant, creator, unit, actor)\n                        .await?;"
+    search: "                    self.check_invitee(&s.tx, tenant, creator, creator != created_for, unit, actor)\n                        .await?;"
     replace: "                    let _ = (creator, unit);"
     run: cargo test -p kernel --all-features --lib tests::identity::the_inviter_and_the_invitee_are_judged_again_at_redeem
     fails_with: "a membership added after the invitation refused"
@@ -191,8 +191,8 @@ mutations:
   - id: invitee-judged-against-the-creator
     rule: id-8
     file: crates/kernel/src/identity.rs
-    search: "                    self.check_invitee(&s.tx, tenant, creator, unit, actor)"
-    replace: "                    self.check_invitee(&s.tx, tenant, actor, unit, actor)"
+    search: "                    self.check_invitee(&s.tx, tenant, creator, creator != created_for, unit, actor)"
+    replace: "                    self.check_invitee(&s.tx, tenant, actor, creator != created_for, unit, actor)"
     run: cargo test -p kernel --all-features --lib tests::identity::the_inviter_and_the_invitee_are_judged_again_at_redeem
     fails_with: "an inviter who lost their memberships no longer vouches"
     needs: [db]
@@ -243,4 +243,24 @@ mutations:
     replace: "            if false {"
     run: cargo test -p server --all-features --test memberships_edge escalations_through_a_grant_are_refused
     fails_with: "a manager invites a network admin"
+    needs: [db]
+
+  # Review of the acting_for follow-up: an inviter acting for someone else never invites a tenant-wide admin ...
+  - id: invitee-admin-not-acting-for
+    rule: me-10
+    file: crates/kernel/src/identity.rs
+    search: "            if acting_for {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test memberships_edge an_inviter_acting_for_someone_never_invites_a_network_admin
+    fails_with: "an admin acting for a coordinator invites a network admin"
+    needs: [db]
+
+  # ... nor redeems one: the creator is judged at redeem as they acted at create (the trail's subject).
+  - id: invitee-admin-not-acting-for-at-redeem
+    rule: me-10
+    file: crates/kernel/src/identity.rs
+    search: "creator, creator != created_for, unit, actor)"
+    replace: "creator, false, unit, actor)"
+    run: cargo test -p server --all-features --test memberships_edge an_inviter_acting_for_someone_never_invites_a_network_admin
+    fails_with: "an invitation made acting for a coordinator redeems as a network admin"
     needs: [db]

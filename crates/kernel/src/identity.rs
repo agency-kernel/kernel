@@ -58,7 +58,7 @@ const INVITEE_INSIDE: &str = "SELECT count(*) FROM memberships m, org_closure c 
      WHERE m.tenant_id = $1 AND c.tenant_id = $1 AND m.actor_id = $2 AND c.descendant = m.org_unit_id \
      AND c.ancestor = $3";
 /// Who created the invitation (its trail entry for the invitation table).
-const INVITATION_CREATOR: &str = "SELECT actor_id FROM trail WHERE tenant_id = $1 AND record_id = $2 \
+const INVITATION_CREATOR: &str = "SELECT actor_id, subject_id FROM trail WHERE tenant_id = $1 AND record_id = $2 \
      AND entity = $3 AND action = 'create' ORDER BY at LIMIT 1";
 /// The account added in the redeem's own transaction, when the tenant's rows live in the shared database (shared
 /// or own-schema placement): a refused or lost redeem then leaves no account behind.
@@ -256,6 +256,9 @@ impl Kernel {
         tx: &TenantTx,
         tenant: TenantId,
         inviter: Uuid,
+        // The inviter acts for someone else (`actor != subject`): never tenant administration, as for
+        // `require_tenant_wide`.
+        acting_for: bool,
         org_unit: Uuid,
         actor: Uuid,
     ) -> Result<(), KernelError> {
@@ -314,6 +317,9 @@ impl Kernel {
             }
         }
         if admin_invitee {
+            if acting_for {
+                return Err(out());
+            }
             let mut admin_inviter = false;
             for g in self.memberships_of(tx, tenant, inviter).await? {
                 if self.tenant_wide_admin(tx, tenant, &g).await? {
@@ -354,8 +360,15 @@ impl Kernel {
         else {
             return Err(refusal("identity.invitee_out_of_scope"));
         };
-        self.check_invitee(&s.tx, ctx.tenant, ctx.actor.0, unit, actor)
-            .await
+        self.check_invitee(
+            &s.tx,
+            ctx.tenant,
+            ctx.actor.0,
+            ctx.actor != ctx.subject,
+            unit,
+            actor,
+        )
+        .await
     }
 
     /// Whether an invitation exists in `tenant` (visible to the sign-in callback): checked before the identity
@@ -450,7 +463,7 @@ impl Kernel {
                     let actor = uuid_of(&rec, "actor_id").ok_or_else(|| missing("actor_id"))?;
                     let unit =
                         uuid_of(&rec, "org_unit_id").ok_or_else(|| missing("org_unit_id"))?;
-                    let creator =
+                    let (creator, created_for) =
                         s.tx.query(&fixed(
                             tenant,
                             INVITATION_CREATOR,
@@ -458,10 +471,12 @@ impl Kernel {
                         ))
                         .await?
                         .first()
-                        .map(|r| r.get::<_, Uuid>(0))
+                        .map(|r| (r.get::<_, Uuid>(0), r.get::<_, Uuid>(1)))
                         .ok_or_else(|| refusal("identity.invitee_out_of_scope"))?;
                     // The creator's memberships today: one who left, or whose reach shrank, no longer vouches.
-                    self.check_invitee(&s.tx, tenant, creator, unit, actor)
+                    // Judged as the creator acted when they created it: acting for someone else (the trail's subject)
+                    // never vouches for a tenant-wide admin, at create or at redeem.
+                    self.check_invitee(&s.tx, tenant, creator, creator != created_for, unit, actor)
                         .await?;
                     self.s_command(
                         s,
