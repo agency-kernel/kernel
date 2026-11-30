@@ -1,0 +1,144 @@
+# Mutation checks of the people pickers' link (an individual names the user id pickers send; lessons in
+# docs/lessons.d/individual-actor.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The role goes with the kind: without the learner condition a learner individual links a tutor.
+  - id: individual-actor-member
+    rule: ia-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "(record.kind == 'learner' && m.role == 'learner')"
+    replace: "(record.kind == 'learner')"
+    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
+    fails_with: "a tutor for a learner individual"
+    needs: [db]
+
+  # Only memberships at the individual's site: a manager sees every tutor's membership, so without the site a tutor
+  # of another site links.
+  - id: individual-actor-site-only
+    rule: ia-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ", also: { org_unit_id: site_id }, read: visible }"
+    replace: ", read: visible }"
+    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
+    fails_with: "a tutor of another site"
+    needs: [db]
+
+  # Checked when the link, the site or the kind changes, not as an invariant (dropping on_set altogether is refused
+  # at load for a rule reading a visible relation: relation-visible-on-set).
+  - id: individual-actor-on-set-site
+    rule: ia-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "on_set: [actor_id, site_id, kind] }"
+    replace: "on_set: [actor_id, kind] }"
+    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
+    fails_with: "moved to site B with the same user"
+    needs: [db]
+
+  - id: individual-actor-on-set-kind
+    rule: ia-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "on_set: [actor_id, site_id, kind] }"
+    replace: "on_set: [actor_id, site_id] }"
+    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
+    fails_with: "a kind change keeps the rule"
+    needs: [db]
+
+  # `read: visible`: a hidden row neither refuses the write (no 403)...
+  - id: relation-visible-no-forbidden
+    rule: ia-3
+    file: crates/kernel/src/lifecycle.rs
+    search: "        if rel.visible && !as_kernel {"
+    replace: "        if false && rel.visible && !as_kernel {"
+    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
+    fails_with: "manager: family links answer alike"
+    needs: [db]
+
+  # ... nor counts: read under the kernel's rights, a hidden learner membership would let the manager link.
+  - id: relation-visible-only-counted
+    rule: ia-3
+    file: crates/kernel/src/lifecycle.rs
+    search: "                let built = query::select_list(target, ctx.tenant, &q, &view, self.limits.list)?;"
+    replace: "                let built = query::select_list(target, ctx.tenant, &q, &Residual::Always, self.limits.list)?;"
+    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
+    fails_with: "manager: family links answer alike"
+    needs: [db]
+
+  # The load check: a visible relation used other than in a positive exists is refused.
+  - id: relation-visible-positivity
+    rule: ia-3
+    file: crates/manifest/src/validate.rs
+    search: "            crate::visible::check(b, name).map_err(|e| err(f, e))?;"
+    replace: "            let _ = (b, name);"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "negated"
+
+  # The load check refuses a bare `related` (an index) while a blueprint has a visible relation...
+  - id: relation-visible-bare-related
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: '            Expr::Ident(n) if n == "related" && !parent_selects => {'
+    replace: '            Expr::Ident(n) if n == "never" && !parent_selects => {'
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "an index of related"
+
+  # ... exists_one ("exactly one visible" is not "exactly one")...
+  - id: relation-visible-no-exists-one
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "    matches!(&c.accu_init.expr, Expr::Literal(Val::Boolean(false)))"
+    replace: "    matches!(&c.accu_init.expr, Expr::Literal(Val::Boolean(false)) | Expr::Literal(Val::Int(0)))"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "exists_one"
+
+  # ... a rule without on_set (it would be a dependent's invariant, re-checked with the kernel's rights)...
+  - id: relation-visible-on-set
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "            if r.on_set.is_empty() {"
+    replace: "            if r.on_set.is_empty() && false {"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "a rule without on_set"
+
+  # ... a cascade's relation...
+  - id: relation-visible-cascade
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "    if b.cascades.iter().any(|c| c.relation == rel) {"
+    replace: "    if false {"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "a cascade's relation"
+
+  # ... and any expression other than a record rule (guard, set, lock, derived, input condition).
+  - id: relation-visible-rules-only
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "        if names(&e, rel).map_err(|e| at(format!(\"{where_}: {e}\")))? {"
+    replace: "        if names(&e, rel).map_err(|e| at(format!(\"{where_}: {e}\")))? && false {"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "a timer|a guard reading a visible relation"
+
+  # ... a timer (decided by the system timer, whoever wrote the record) and a derived rule...
+  - id: relation-visible-timers
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "        out.push((format!(\"timer {}\", t.id), t.when.as_str()));"
+    replace: "        let _ = t;"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "a timer"
+
+  - id: relation-visible-derived
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "            out.push((format!(\"derived {}\", r.state), r.when.as_str()));"
+    replace: "            let _ = r;"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "a derived rule"
+
+  # ... and an expression kind the walk does not list (fail closed).
+  - id: relation-visible-fail-closed
+    rule: ia-3
+    file: crates/manifest/src/visible.rs
+    search: "            _ => Err(\"an expression kind the check does not know\".into()),\n        }\n    }\n    go(e, false, f)"
+    replace: "            _ => Ok(()),\n        }\n    }\n    go(e, false, f)"
+    run: cargo test -p manifest --lib tests::a_visible_relation_is_only_asked_whether_a_seen_row_matches
+    fails_with: "a message literal in a guard"

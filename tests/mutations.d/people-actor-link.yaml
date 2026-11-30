@@ -85,3 +85,12 @@ mutations:
     run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
     fails_with: "a learner of the old site only"
     needs: [db]
+
+  # ... nor by an internal field of its target through `also`.
+  - id: relation-also-not-target-internal
+    rule: pal-3
+    file: crates/manifest/src/validate.rs
+    search: "            if !ok || internal(tf) || own_internal {"
+    replace: "            if !ok || own_internal {"
+    run: cargo test -p manifest --lib tests::a_relation_narrows_by_declared_fields_only
+    fails_with: "should be refused"

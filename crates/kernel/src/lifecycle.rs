@@ -115,6 +115,40 @@ impl Kernel {
         let target = self.internal(rel.table)?;
         let max = if rel.many { self.limits.related } else { 1 };
         let mut rows = vec![];
+        // `read: visible` (record rules asking whether a visible row exists, checked at load): only the rows the
+        // caller sees are read, locked and counted; a hidden row neither refuses the write nor counts, so the answer
+        // never depends on it (same answer for hidden and unknown).
+        if rel.visible && !as_kernel {
+            let view = match &target.access {
+                Some(_) => self.residual(s, ctx, target, "view")?,
+                None => Residual::Never,
+            };
+            if let (Some(q), false) = (rel.lookup(cur), view == Residual::Never) {
+                let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
+                let built = query::select_list(target, ctx.tenant, &q, &view, self.limits.list)?;
+                let built = if s.write {
+                    query::for_share(built)
+                } else {
+                    built
+                };
+                let seen = s.tx.query(&built).await?;
+                if seen.len() > max as usize {
+                    return Err(KernelError::Refused(
+                        refused("command.related_too_many")
+                            .with("relation", name.as_str())
+                            .with("max", max),
+                    ));
+                }
+                for row in &seen {
+                    rows.push(command::record_cel(target, &db::decode(target, row)?));
+                }
+            }
+            return Ok(if rel.many {
+                cel_interpreter::Value::List(Arc::new(rows))
+            } else {
+                rows.pop().unwrap_or(cel_interpreter::Value::Null)
+            });
+        }
         if let Some(q) = rel.lookup(cur) {
             let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
             // A write locks the rows its checks read; a read-only session (row flags) reads them as they are.

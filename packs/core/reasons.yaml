@@ -118,6 +118,7 @@ reasons:
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }
   - { code: learner.person_not_eligible, status: 422 }
+  - { code: individual.actor_not_member, status: 422 }
   - { code: engagement.same_referent, status: 409, params: [command] }
   - { code: period.ends_before_start, status: 422 }
   - { code: period.closed, status: 409 }

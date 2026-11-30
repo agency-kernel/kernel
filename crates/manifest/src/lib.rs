@@ -19,6 +19,7 @@ pub mod targets;
 pub mod ui;
 mod validate;
 mod variants;
+mod visible;
 pub use validate::{
     CLOSURES, FORMATS, KERNEL_COLUMNS, KERNEL_TABLES, LOCKED, REF_TYPES, VERSION, base_type,
     cel_parses, column_type, format_pattern,

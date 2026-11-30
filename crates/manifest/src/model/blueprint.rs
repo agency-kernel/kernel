@@ -348,6 +348,10 @@ pub enum RelationRead {
     #[default]
     Caller,
     Kernel,
+    /// Only the rows the writer sees, and a hidden row neither refuses the write nor counts: for record rules that
+    /// only ask whether a visible row exists (`related.<rel>.exists(...)`, checked at load), so the answer never
+    /// depends on a hidden row (same answer for hidden and unknown).
+    Visible,
 }
 
 fn id_field() -> String {

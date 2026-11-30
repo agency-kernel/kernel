@@ -3737,6 +3737,12 @@ fn a_relation_narrows_by_declared_fields_only() {
         "where attendance_note",
     );
     refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "  attendance: { entity: participation, on: id, to: occurrence_id, many: true }",
+        "  attendance: { entity: participation, on: id, to: occurrence_id, many: true, also: { attendance_note: title } }",
+        "also attendance_note: title",
+    );
+    refused(
         "packs/tutoring/blueprints/report_section.yaml",
         "  scores: { entity: report_score, on: id, to: section_id, many: true }",
         "  scores: { entity: report_score, on: id, to: section_id, many: true, also: { section_id: author_id } }",
@@ -3748,5 +3754,221 @@ fn a_relation_narrows_by_declared_fields_only() {
         "  children: { entity: occurrence, on: id, to: parent_id, many: true }",
         "  children: { entity: occurrence, on: id, to: parent_id, many: true, where: { kind: joint } }",
         "a cascade's relation takes no where or also",
+    );
+}
+
+/// `read: visible` (lesson ia-3): a relation the writer reads only partly is asked one question, whether a visible
+/// row matches. Every other use is refused at load, naming the relation: a negation, a size, a comparison, an
+/// `all`/`filter`, a ternary condition, a guard or another expression than a record rule, a cascade.
+#[test]
+fn a_visible_relation_is_only_asked_whether_a_seen_row_matches() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    let from = "related.site_memberships_seen.exists(m, ";
+    tutoring_with(IND, from, from).expect("the pack's own rule loads");
+    for (to, why) in [
+        ("!related.site_memberships_seen.exists(m, ", "negated"),
+        ("related.site_memberships_seen.all(m, ", "all"),
+        (
+            "related.site_memberships_seen.filter(m, m.role == 'x').size() > 0 || related.site_memberships_seen.exists(m, ",
+            "filter and size",
+        ),
+        (
+            "related.site_memberships_seen.size() == 0 || related.site_memberships_seen.exists(m, ",
+            "size",
+        ),
+        (
+            "(related.site_memberships_seen.exists(m, m.role == 'x') ? true : false) || related.site_memberships_seen.exists(m, ",
+            "ternary condition",
+        ),
+        (
+            "related.site_memberships_seen.exists(m, m.role == 'x') == false || related.site_memberships_seen.exists(m, ",
+            "comparison",
+        ),
+    ] {
+        let e = tutoring_with(IND, from, to).expect_err(why);
+        assert!(
+            e.to_string()
+                .contains("relation site_memberships_seen (read: visible)"),
+            "{why}: {e}"
+        );
+    }
+    // Not exists_one ("exactly one visible" is not "exactly one"); never a bare `related` (an index names a relation
+    // the check cannot see); a rule reading it has on_set.
+    for (to, why) in [
+        ("related.site_memberships_seen.exists_one(m, ", "exists_one"),
+        (
+            "related['site_memberships_seen'].exists(m, ",
+            "an index of related",
+        ),
+    ] {
+        let e = tutoring_with(IND, from, to).expect_err(why);
+        assert!(
+            e.to_string()
+                .contains("relation site_memberships_seen (read: visible)"),
+            "{why}: {e}"
+        );
+    }
+    let e = tutoring_with(
+        IND,
+        ", refused: individual.actor_not_member, on_set: [actor_id, site_id, kind] }",
+        ", refused: individual.actor_not_member }",
+    )
+    .expect_err("a rule without on_set");
+    assert!(e.to_string().contains("has no on_set"), "{e}");
+    // Inside a ternary branch is a positive position.
+    tutoring_with(
+        IND,
+        from,
+        "(record.kind == 'x' ? related.site_memberships_seen.exists(m, true) : false) || related.site_memberships_seen.exists(m, ",
+    )
+    .expect("a ternary branch");
+    // A cascade, a command's `set` and a lock are no record rules either.
+    const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    let e = tutoring_edited(
+        &[
+            (
+                OCC,
+                "  children: { entity: occurrence, on: id, to: parent_id, many: true }\n",
+                "  children: { entity: occurrence, on: id, to: parent_id, many: true }\n  children_seen: { entity: occurrence, on: id, to: parent_id, many: true, read: visible }\n",
+            ),
+            (
+                OCC,
+                "  - { relation: parent, rederive: true }\n",
+                "  - { relation: parent, rederive: true }\n  - { relation: children_seen, fields: [classroom_id], in: [planned] }\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a cascade's relation");
+    assert!(
+        e.to_string()
+            .contains("relation children_seen (read: visible): a cascade's relation"),
+        "{e}"
+    );
+    // A timer (decided by the system timer) and a derived rule are no record rules.
+    let seen_children = (
+        OCC,
+        "  children: { entity: occurrence, on: id, to: parent_id, many: true }\n",
+        "  children: { entity: occurrence, on: id, to: parent_id, many: true }\n  children_seen: { entity: occurrence, on: id, to: parent_id, many: true, read: visible }\n",
+    );
+    for (edit, why, needle) in [
+        (
+            (
+                OCC,
+                "kind != 'joint' && status in ['planned', 'in_progress'] && !participations",
+                "related.children_seen.exists(c, true) && kind != 'joint' && status in ['planned', 'in_progress'] && !participations",
+            ),
+            "a timer",
+            "relation children_seen (read: visible): read by timer provider_late",
+        ),
+        (
+            (
+                OCC,
+                "when: \"now >= closes_at\"\n",
+                "when: \"now >= closes_at && related.children_seen.exists(c, true)\"\n",
+            ),
+            "a derived rule",
+            "relation children_seen (read: visible): read by derived",
+        ),
+    ] {
+        let e = tutoring_edited(&[seen_children, edit], &[]).expect_err(why);
+        assert!(e.to_string().contains(needle), "{why}: {e}");
+    }
+    // Fail closed: an expression kind the walk does not list is refused (a message literal, an optional field).
+    for (to, why) in [
+        (
+            "google.protobuf.Int64Value{value: 1} == google.protobuf.Int64Value{value: 1} || related.site_memberships_seen.exists(m, ",
+            "a message literal",
+        ),
+        (
+            "related.?site_memberships_seen.hasValue() || related.site_memberships_seen.exists(m, ",
+            "an optional field",
+        ),
+    ] {
+        let e = tutoring_with(IND, from, to).expect_err(why);
+        assert!(
+            e.to_string()
+                .contains("relation site_memberships_seen (read: visible)"),
+            "{why}: {e}"
+        );
+    }
+    // A guard is no record rule.
+    const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
+    let e = tutoring_edited(
+        &[
+            (
+                LEARNER,
+                "relations:\n",
+                "relations:\n  seen: { entity: membership, on: person_id, to: actor_id, many: true, read: visible }\n",
+            ),
+            (
+                LEARNER,
+                "    from: [active]\n    to: archived\n    by: [user]\n",
+                "    from: [active]\n    to: archived\n    by: [user]\n    guards:\n      - { require: \"related.seen.exists(m, true)\", refused: engagement.same_referent }\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a guard reading a visible relation");
+    assert!(
+        e.to_string()
+            .contains("relation seen (read: visible): read by command archive guard"),
+        "{e}"
+    );
+    let seen = (
+        LEARNER,
+        "relations:\n",
+        "relations:\n  seen: { entity: membership, on: person_id, to: actor_id, many: true, read: visible }\n",
+    );
+    let e = tutoring_edited(
+        &[
+            seen,
+            (
+                LEARNER,
+                "    by: [user]\n    fields: [group_id]\n",
+                "    by: [user]\n    fields: [group_id]\n    set:\n      notes: \"related.seen.exists(m, true) ? 'x' : 'y'\"\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a set reading a visible relation");
+    assert!(
+        e.to_string()
+            .contains("relation seen (read: visible): read by command assign_group set notes"),
+        "{e}"
+    );
+    // Fail closed in every expression of the blueprint: a message literal in a guard.
+    let e = tutoring_edited(
+        &[
+            seen,
+            (
+                LEARNER,
+                "    from: [active]\n    to: archived\n    by: [user]\n",
+                "    from: [active]\n    to: archived\n    by: [user]\n    guards:\n      - { require: \"google.protobuf.Int64Value{value: 1} == google.protobuf.Int64Value{value: 1}\", refused: engagement.same_referent }\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a message literal in a guard");
+    assert!(
+        e.to_string().contains("relation seen (read: visible)"),
+        "a message literal in a guard: {e}"
+    );
+    let e = tutoring_edited(
+        &[
+            seen,
+            (
+                LEARNER,
+                "relations:\n",
+                "locks:\n  - { fields: [notes], when: \"related.seen.exists(m, true)\" }\nrelations:\n",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("a lock reading a visible relation");
+    assert!(
+        e.to_string()
+            .contains("relation seen (read: visible): read by lock"),
+        "{e}"
     );
 }
