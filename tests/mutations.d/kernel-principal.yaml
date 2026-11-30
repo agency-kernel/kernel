@@ -37,7 +37,7 @@ mutations:
     search: "                let scope = p.scopes.entry(role.clone()).or_default();\n"
     replace: "                let scope = p.scopes.entry(\"coordinator\".to_string()).or_default();\n"
     run: cargo test -p kernel --all-features --lib tests::role_scope::memberships_give_each_role_its_own_scope
-    fails_with: "coordinator of site A \\+ [a-z_]+ of the network lists site A's sessions only"
+    fails_with: "coordinator of site A \\+ [a-z_]+ of the network (lists site A's sessions only|changed site B's session)"
     needs: [db]
 
   # rsp-4 (fix/role-scope-followups): a membership's children go to its own role; system-role rows give none.

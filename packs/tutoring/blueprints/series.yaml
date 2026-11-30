@@ -3,6 +3,10 @@ format: blueprint/1
 entity: series
 table: series
 label: entity.series
+# Served by the generic records edge for reads and their metadata (demo lane A1, U5: the planning UI lists series and
+# shows one). Creates and plain updates stay the occurrences module's routes (`POST /v1/series`, the series edit and
+# extend routes): they generate and re-key the occurrences, so the edge refuses both and does not offer them.
+generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: site_id, type: uuid, label: field.common.site }
@@ -38,6 +42,13 @@ fields:
   - { name: classroom_id, type: uuid, nullable: true, label: field.occurrence.classroom, ref: classroom }
 indexes:
   - { name: series_tenant_starts, columns: [tenant_id, starts_at DESC] }
+list:
+  search: [title]
+  filter: [status, site_id, provider_id, beneficiary_id, period_id]
+  sort: [starts_at, title, status]
+  default_sort: starts_at
+create: { module_only: true }
+update: { module_only: true }
 lifecycle:
   field: status
   initial: active
