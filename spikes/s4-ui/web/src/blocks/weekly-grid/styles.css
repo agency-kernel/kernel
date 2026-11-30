@@ -1,0 +1,13 @@
+/* weekly-grid@1: tokens only. The table scrolls inside its block on a narrow screen, never the page. */
+.weekly-grid .wg-scroll { overflow-x: auto; max-width: 100%; }
+.weekly-grid table { border-collapse: collapse; width: 100%; table-layout: fixed; min-width: calc(var(--target-min-pointer) * 8); }
+.weekly-grid th { font-size: var(--font-size-small); font-weight: var(--font-weight-medium); color: var(--color-text-muted); padding: var(--space-1); text-align: center; }
+.weekly-grid tbody th { text-align: end; white-space: nowrap; width: calc(var(--space-8) * 2); }
+.weekly-grid .wg-minor { font-size: var(--font-size-caption); opacity: 0.7; }
+.weekly-grid td { padding: 0; border: 1px solid var(--color-surface-border); height: var(--space-6); }
+.weekly-grid td button, .weekly-grid td .wg-cell { display: block; width: 100%; height: 100%; min-height: var(--space-6); border: 0; padding: 0; background: transparent; cursor: pointer; }
+.weekly-grid td .wg-cell { cursor: default; }
+.weekly-grid td.wg-set { background: var(--color-brand-primary); }
+.weekly-grid td button[aria-pressed='true'] { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; background: var(--color-surface-raised); }
+.weekly-grid td.wg-set button[aria-pressed='true'] { background: transparent; }
+.weekly-grid .wg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }

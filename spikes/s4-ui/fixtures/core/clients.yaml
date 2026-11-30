@@ -1,7 +1,7 @@
 # Client capability manifests (one per build). The app version and platform come from the build;
 # tenant and programme never do (runtime context).
 - { id: web-1, platform: web, app_version: 1.0.0, ui_format: [1, 1],
-    blocks: [table@2, table@1, detail@1, form@2, form@1, tile@1, calendar@1, notice@1, filter-bar@1, filter-panel@1, saved-views@1, history@1, settings@1, route-form@1, directory@1, page-header@1, mode-switch@1], widgets: [signature-pad@1] }
+    blocks: [table@2, table@1, detail@1, form@2, form@1, tile@1, calendar@1, notice@1, filter-bar@1, filter-panel@1, bulk-bar@1, import@1, weekly-grid@1, saved-views@1, history@1, settings@1, route-form@1, directory@1, page-header@1, mode-switch@1], widgets: [signature-pad@1] }
 - { id: native-1.4, platform: ios, app_version: 1.4.0, ui_format: [1, 1],
     blocks: [table@2, table@1, detail@1, form@2, form@1, tile@1, calendar@1, notice@1, page-header@1, mode-switch@1], widgets: [signature-pad@1],
     native: [camera, location] }

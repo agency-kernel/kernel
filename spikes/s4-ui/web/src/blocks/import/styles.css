@@ -1,0 +1,11 @@
+/* import@1: tokens only. */
+.import-dialog { width: min(40rem, calc(100vw - 2 * var(--space-4))); max-height: calc(100vh - 2 * var(--space-6)); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); background: var(--color-surface-base); color: var(--color-text-default); padding: var(--space-4); box-shadow: var(--shadow-overlay); }
+.import-dialog::backdrop { background: var(--color-text-default); opacity: 0.4; }
+.import-dialog > * + * { margin-top: var(--space-3); }
+.import-file { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--font-size-small); color: var(--color-text-muted); }
+.import-check ul { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); color: var(--color-status-warning); }
+.import-results { width: 100%; border-collapse: collapse; }
+.import-results caption { text-align: start; font-weight: var(--font-weight-strong); margin-bottom: var(--space-2); }
+.import-results th, .import-results td { text-align: start; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--color-surface-border); overflow-wrap: anywhere; }
+.import-results tr[data-ok='no'] td { color: var(--color-status-danger); }
+.import-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }

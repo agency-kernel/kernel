@@ -1,0 +1,121 @@
+// import@1 (block B5) in the browser, against the planned bulk create contract (D18): the template is the export's
+// header row; a chosen CSV is parsed in the page; Import sends one bulk create job whose items are the rows; the job
+// is read until it settles and each row shows its result (added, or the server's reason at that row). Native
+// harness: the same flow with pasted text. The block is added to oakridge's learners page; the API is mocked.
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { core } from '../unit/helpers';
+import { blueprints, meta } from './blueprints';
+import { NATIVE, WEB } from './util';
+import { signIn } from '../sign-in';
+
+const TENANT = 'oakridge-tutoring';
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const CSV = 'Last name,First name,Level,Shoe size\r\nDoe,Jo,middle,41\r\n"Roe, Jr",Sam,kindergarten,\r\n';
+
+async function setUp(page: Page) {
+  const files: any = structuredClone(loadTenant(TENANT));
+  files.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'imp', block: 'import@1', props: { command: 'learner.create', fields: ['last_name', 'first_name', 'level'], values: { site_id: "'s1'" } } });
+  const { bundle, errors } = buildBundle(core, files);
+  expect(errors).toEqual([]);
+  const client = core.clients.find((c) => c.id === 'web-1')!;
+  const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api, queries: files.tenant.queries };
+  await page.route(`**/docs/${TENANT}/web-1/en/**/*.json`, (route) => {
+    const parts = new URL(route.request().url()).pathname.split('/');
+    const size = parts.pop()!.replace('.json', '');
+    const routeId = parts.pop()!;
+    return json(route, 200, compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: routeId }).doc);
+  });
+  await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
+  const sent: any[] = [];
+  let reads = 0;
+  await page.route('**/v1/**', async (route) => {
+    const u = new URL(route.request().url());
+    const [, kind, entity, id, jid] = u.pathname.split('/').filter(Boolean);
+    if (kind === 'bulk' && route.request().method() === 'POST') {
+      sent.push({ path: u.pathname, body: route.request().postDataJSON() });
+      return json(route, 202, { id: 'j1', entity, command: id, state: 'pending', total: 2, processed: 0, results: [] });
+    }
+    if (kind === 'bulk' && id === 'jobs' && jid === 'j1') {
+      reads++;
+      if (reads < 2) return json(route, 200, { id: 'j1', entity, command: 'create', state: 'running', total: 2, processed: 1, results: [{ item: 0, id: 'r1', outcome: 'ok' }] });
+      return json(route, 200, {
+        id: 'j1', entity, command: 'create', state: 'done', total: 2, processed: 2,
+        results: [{ item: 0, id: 'r1', outcome: 'ok' }, { item: 1, outcome: 'refused', code: 'filter.not_an_option', params: { field: 'level' }, errors: [] }],
+      });
+    }
+    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
+    if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
+    return json(route, 404, { code: 'record.not_found' });
+  });
+  return { sent };
+}
+
+async function open(page: Page, base: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  await signIn(page, 't');
+  await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+  return errors;
+}
+
+const EXPECTED_ITEMS = [
+  { fields: { site_id: 's1', last_name: 'Doe', first_name: 'Jo', level: 'middle' } },
+  { fields: { site_id: 's1', last_name: 'Roe, Jr', first_name: 'Sam', level: 'kindergarten' } },
+];
+
+test('web: template, file parsed in the page, one bulk create job, a result per row', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, WEB);
+  await page.getByRole('button', { name: 'Import from a file' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Import from a file' });
+  await expect(dlg).toBeVisible();
+  await dlg.getByRole('button', { name: 'Download the template' }).click();
+  expect(await page.evaluate(() => (globalThis as any).__lastTemplate)).toBe('Last name,First name,Level\r\n');
+  await dlg.getByLabel('CSV file').setInputFiles({ name: 'learners.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
+  await expect(dlg.getByRole('status')).toContainText('2 rows read.');
+  await expect(dlg.getByRole('status')).toContainText('Column "Shoe size" is not one of the template\'s');
+  expect(api.sent).toEqual([]); // nothing sent before Import
+  await dlg.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(dlg.getByRole('table')).toBeVisible({ timeout: 10_000 });
+  expect(api.sent).toEqual([{ path: '/v1/bulk/learner/create', body: { items: EXPECTED_ITEMS } }]);
+  await expect(dlg.getByRole('table').locator('caption')).toHaveText('1 added, 1 refused');
+  await expect(dlg.locator('tr[data-row="2"] td')).toHaveText('Added');
+  await expect(dlg.locator('tr[data-row="3"]')).toHaveAttribute('data-ok', 'no');
+  await dlg.getByRole('button', { name: 'Exit' }).click();
+  await expect(dlg).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('web: a file over 50 rows sends nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, WEB);
+  await page.getByRole('button', { name: 'Import from a file' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Import from a file' });
+  const big = `Last name,Level\n${Array.from({ length: 51 }, (_, i) => `n${i},middle`).join('\n')}`;
+  await dlg.getByLabel('CSV file').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.from(big) });
+  await expect(dlg.getByRole('status')).toContainText('The file has 51 rows; at most 50 can be imported at once.');
+  await expect(dlg.getByRole('button', { name: /^Import \d+ rows$/ })).toBeDisabled();
+  expect(api.sent).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('native: pasted CSV, the same job and per-row results', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, NATIVE);
+  const r = page.getByRole('region', { name: 'Import from a file' });
+  await r.getByLabel('CSV text').fill(CSV);
+  await r.getByRole('button', { name: 'Check' }).click();
+  await expect(r.getByRole('status')).toContainText('2 rows read.');
+  await r.getByRole('button', { name: 'Import 2 rows' }).click();
+  await expect(r.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 });
+  expect(api.sent[0].body).toEqual({ items: EXPECTED_ITEMS });
+  await expect(r.getByRole('listitem').first()).toHaveText('Row 2: Added');
+  expect(errors).toEqual([]);
+});

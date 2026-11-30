@@ -1,0 +1,26 @@
+# weekly-grid@1 catalogue cases (block B4). Rows are weekly windows of one list: a day (a field with a closed list of
+# days), a start and an end (int minutes after local midnight). One time zone: wall times as stored.
+cases:
+  - id: editable
+    title: A person's weekly windows, added and removed on the grid
+    node:
+      type: block
+      id: week
+      block: weekly-grid@1
+      props:
+        query: q.weekly.list
+        args: { f.party_id: params.party }
+        title: Weekly times
+        fields: { day: weekday, start: start_minute, end: end_minute }
+        days: [mon, tue, wed, thu, fri]
+        hours: { from: 8, to: 19 }
+        step: 30
+        create: { command: windows.create, values: { party_id: params.party, kind: "'available'", valid_from: today } }
+        remove: { command: windows.archive }
+  - id: read-only
+    title: No create or remove command (not configured, or not the reader's): a read-only grid
+    node:
+      type: block
+      id: week
+      block: weekly-grid@1
+      props: { query: q.weekly.list, fields: { day: weekday, start: start_minute, end: end_minute }, step: 60 }

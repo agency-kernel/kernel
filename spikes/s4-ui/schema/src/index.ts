@@ -6,6 +6,12 @@ import { filterPanelProps } from './blocks/filter-panel.ts';
 import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './blocks/table-limits.ts';
 export * from './blocks/table-limits.ts';
 import { modeSwitchProps } from './blocks/mode-switch.ts';
+import { bulkBarProps } from './blocks/bulk-bar.ts';
+export * from './blocks/bulk-bar.ts';
+import { importProps } from './blocks/import.ts';
+export * from './blocks/import.ts';
+import { weeklyGridProps } from './blocks/weekly-grid.ts';
+export * from './blocks/weekly-grid.ts';
 export * from './blocks/filter-panel.ts';
 import { pageHeaderProps } from './blocks/page-header.ts';
 
@@ -269,6 +275,12 @@ export const FilterBarProps = z
   .strict();
 /** Typed filter widgets over target tables (block B1): schema/src/blocks/filter-panel.ts. */
 export const FilterPanelProps = filterPanelProps({ Label, QueryRef, NodeId });
+/** Commands a table's selected rows take at once, as bulk jobs (block B3): schema/src/blocks/bulk-bar.ts. */
+export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
+/** Rows in from a CSV file through one bulk create job (block B5): schema/src/blocks/import.ts. */
+export const ImportProps = importProps({ Label, CommandRef, Args });
+/** Weekly time windows of a list as a days x times grid (block B4): schema/src/blocks/weekly-grid.ts. */
+export const WeeklyGridProps = weeklyGridProps({ Label, QueryRef, CommandRef, Args });
 /** Saved views of the target table's entity: apply one (filter, columns, sort), save the current state. */
 export const SavedViewsProps = z
   .object({
@@ -340,6 +352,9 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'map@1': MapProps,
   'filter-bar@1': FilterBarProps,
   'filter-panel@1': FilterPanelProps,
+  'bulk-bar@1': BulkBarProps,
+  'import@1': ImportProps,
+  'weekly-grid@1': WeeklyGridProps,
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,
