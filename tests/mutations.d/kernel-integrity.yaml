@@ -33,8 +33,8 @@ mutations:
   - id: record-rules-on-apply
     rule: gc-1
     file: crates/kernel/src/integrity.rs
-    search: "        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&written))\n            .await?;\n"
-    replace: "        let _ = (cur, written);\n"
+    search: "        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&changed))\n            .await?;\n"
+    replace: "        let _ = (cur, &changed);\n"
     run: cargo test -p kernel --all-features --lib -- tests::integrity tests::automations::a_flow_write_is_held_to_the_record_rules
     fails_with: 'right: "(occurrence\.ends_before_start|report\.occurrence_mismatch)"|a 409 rule is a conflict|the flow.s cancel was not held to the record rule'
     needs: [db]

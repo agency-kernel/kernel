@@ -18,11 +18,17 @@ fields:
   - { name: birth_date, type: date, nullable: true, label: field.learner.birth_date }
   - { name: group_id, type: uuid, nullable: true, label: field.learner.group, ref: cohort }
   - { name: notes, type: text, nullable: true, label: field.learner.notes, rules: { max_len: 2000 } }
+  # The person this record is about: the user id that sessions, series and pairs name as their beneficiary (the actor
+  # of a learner membership). Null until staff link it (records made before the link, or a learner not yet invited).
+  # Not unique on purpose: a duplicate refused on a record of another site would tell its writer that a record they
+  # cannot see names this person (GA17).
+  - { name: person_id, type: uuid, nullable: true, label: field.learner.person }
   - { name: status, type: text, label: field.common.status }
   - { name: created_at, type: timestamp, default: now, label: field.learner.created_at }
 indexes:
   - { name: learners_tenant_name, columns: [tenant_id, last_name, first_name] }
   - { name: learners_tenant_site, columns: [tenant_id, site_id] }
+  - { name: learners_person, columns: [tenant_id, person_id] }
 lifecycle:
   field: status
   initial: active
@@ -51,10 +57,19 @@ commands:
     by: [user]
 # A create sets these (the group only through assign_group, the status through the lifecycle).
 create:
-  fields: [first_name, last_name, site_id, level, mode, email, birth_date, notes]
+  fields: [first_name, last_name, site_id, level, mode, email, birth_date, notes, person_id]
 # A plain update changes these; the group changes only through assign_group, the status only through commands.
 update:
-  fields: [site_id, first_name, last_name, level, mode, email, birth_date, notes]
+  fields: [site_id, first_name, last_name, level, mode, email, birth_date, notes, person_id]
+# The linked person holds a learner membership at this record's site. The relation reads only those memberships
+# (`where`, `also`), which the site's coordinator sees in full, so the person's other roles and sites are never read
+# and never change the answer. Checked when the link or the site changes (`on_set`: both decide what the rule
+# reads). A consistency check, not a boundary: a
+# coordinator may give anyone a learner membership at their site, so the link says only "this site's staff said so".
+relations:
+  person_site_learner: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: learner }, also: { org_unit_id: site_id } }
+rules:
+  - { require: "record.person_id == null || related.person_site_learner.size() > 0", refused: learner.person_not_eligible, on_set: [person_id, site_id] }
 # Read model (H8): the site's and the group's labels, kept by the kernel, and the full name.
 read_model:
   labels:
@@ -74,3 +89,4 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     status: { field: status, kind: string }
+    person: { field: person_id, ref: User }

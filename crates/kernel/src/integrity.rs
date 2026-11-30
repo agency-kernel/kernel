@@ -249,10 +249,17 @@ impl Kernel {
         let rec = db::decode(t, &rows[0])?;
         self.cascade_labels(s, ctx, t, id, &rec, fields).await?;
         // Record rules hold on the row as stored, whichever path wrote it (GD15, steps 3b and 4).
-        // The fields this write sets (the caller's, a command's `set` ones and its lifecycle field) decide which
-        // `on_set` rules are checked.
+        // The fields this write sets (the caller's, a command's `set` ones and its lifecycle field).
         let written: BTreeSet<String> = fields.keys().cloned().collect();
-        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&written))
+        // `on_set` rules judge the moment a value is set: they run when this write changes one of their fields
+        // (the stored value before and after differ), not when a form sends back the value already there. What
+        // they checked then is not an invariant (a dependent's change never re-checks them either).
+        let changed: BTreeSet<String> = written
+            .iter()
+            .filter(|f| cur.get(f.as_str()) != rec.get(f.as_str()))
+            .cloned()
+            .collect();
+        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&changed))
             .await?;
         // Overlap rules (step 4) on the same row, in the same transaction.
         self.check_conflicts(s, ctx, t, &rec, Some(&written))
@@ -273,8 +280,8 @@ impl Kernel {
         rec: &Record,
         written: Option<&BTreeSet<String>>,
     ) -> Result<(), KernelError> {
-        // `written`: the fields this write set (`None` for a create). A rule with `on_set` is checked only when one
-        // of its fields is among them.
+        // `written`: the fields this write changed (`None` for a create). A rule with `on_set` is checked only when
+        // one of its fields is among them.
         let own: Vec<&RecordRule> = t
             .record_rules
             .iter()

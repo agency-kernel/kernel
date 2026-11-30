@@ -22,6 +22,7 @@ fn record_reads<'a>(t: &Table, srcs: impl Iterator<Item = &'a str>) -> BTreeSet<
         for rel in manifest::cel::selected(src, "related") {
             if let Some(r) = t.relations.get(&rel) {
                 read.insert(r.on.to_string());
+                read.extend(r.also.iter().map(|(_, own)| own.to_string()));
             }
         }
     }
@@ -377,12 +378,9 @@ impl Kernel {
             {
                 true
             } else {
-                let key = row.get(rel.on).cloned().unwrap_or(Value::Null);
                 let mut ids = vec![];
-                if key != Value::Null {
-                    let q = kernel_api::ListQuery::default()
-                        .filter(rel.to, kernel_api::Op::Eq, key)
-                        .limit(self.limits.related + 1);
+                if let Some(q) = rel.lookup(row) {
+                    let q = q.limit(self.limits.related + 1);
                     for r in
                         s.tx.query(&query::select_list(
                             target,

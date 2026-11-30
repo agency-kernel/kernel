@@ -1,0 +1,87 @@
+# Mutation checks of the people link (a learner record names the person it is about; lessons in
+# docs/lessons.d/people-actor-link.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The eligibility rule reads learner memberships: reading another role's, a tutor links as the learner a record is
+  # about.
+  - id: people-link-learner-role
+    rule: pal-1
+    file: packs/tutoring/blueprints/learner.yaml
+    search: "where: { role: learner }, "
+    replace: "where: { role: tutor }, "
+    run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
+    fails_with: "a tutor"
+    needs: [db]
+
+
+  # The relation helper applies `where`: without it the rule reads every membership of the person at the site, a
+  # tutor's included, and a tutor links.
+  - id: relation-where-applied
+    rule: pal-3
+    file: crates/kernel/src/catalog.rs
+    search: "            q = q.filter(tc, Op::Eq, Value::Text(lit.clone()));\n"
+    replace: "            let _ = (tc, lit);\n"
+    run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
+    fails_with: "a tutor"
+    needs: [db]
+
+  # The relation helper applies `also`: without it the rule reads the person's memberships at other sites, hidden
+  # from this coordinator, and a learner who also holds a role elsewhere cannot be linked (403).
+  - id: relation-also-applied
+    rule: pal-3
+    file: crates/kernel/src/catalog.rs
+    search: "            q = q.filter(tc, Op::Eq, present(own)?);\n"
+    replace: "            let _ = (tc, present(own)?);\n"
+    run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
+    fails_with: "a site-B learner|access.forbidden"
+    needs: [db]
+
+  # `on_set` rules run when the write changes one of their fields: with "present means run" a whole-form edit that
+  # sends the same person back is refused once the person has lost the role.
+  - id: on-set-runs-on-change-only
+    rule: pal-4
+    file: crates/kernel/src/integrity.rs
+    search: "        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&changed))\n"
+    replace: "        let _ = &changed;\n        self.check_record_rules(s, ctx, t, Some(cur), &rec, Some(&written))\n"
+    run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
+    fails_with: "an unchanged link on a whole-form edit"
+    needs: [db]
+
+  # The rule is about the moment the link is set: without `on_set` it is an invariant, re-checked on every write, and
+  # the same whole-form edit is refused.
+  - id: people-link-on-set
+    rule: pal-4
+    file: packs/tutoring/blueprints/learner.yaml
+    search: ", refused: learner.person_not_eligible, on_set: [person_id, site_id] }"
+    replace: ", refused: learner.person_not_eligible }"
+    run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
+    fails_with: "an unchanged link on a whole-form edit"
+    needs: [db]
+
+  # A relation never narrows by an internal field of its target, nor by an internal field of its own record.
+  - id: relation-where-not-internal
+    rule: pal-3
+    file: crates/manifest/src/validate.rs
+    search: "            if !ok || internal(tf) {"
+    replace: "            if !ok {"
+    run: cargo test -p manifest --lib tests::a_relation_narrows_by_declared_fields_only
+    fails_with: "should be refused"
+
+  - id: relation-also-not-own-internal
+    rule: pal-3
+    file: crates/manifest/src/validate.rs
+    search: "            if !ok || internal(tf) || own_internal {"
+    replace: "            if !ok || internal(tf) {"
+    run: cargo test -p manifest --lib tests::a_relation_narrows_by_declared_fields_only
+    fails_with: "should be refused"
+
+  # The site decides what the learner rule reads: without it in `on_set`, moving a linked record to a site where the
+  # person is no learner passes on a whole-form edit.
+  - id: people-link-on-set-site
+    rule: pal-4
+    file: packs/tutoring/blueprints/learner.yaml
+    search: "on_set: [person_id, site_id] }"
+    replace: "on_set: [person_id] }"
+    run: cargo test -p server --all-features --test records a_learner_record_links_the_person_it_is_about
+    fails_with: "a learner of the old site only"
+    needs: [db]

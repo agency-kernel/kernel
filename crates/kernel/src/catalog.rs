@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use kernel_api::{ListQuery, Op, Record, Value};
 use manifest::targets::{AppliesWhen, Dimension};
 use manifest::{AttrKind as BpAttr, CommandDecl, FieldType, Lifecycle, LockDecl, Manifest};
 
@@ -238,6 +239,27 @@ pub struct Relation {
     pub many: bool,
     /// Read with the kernel's rights for guards, locks and rules (`read: kernel`, a fixed parent link).
     pub kernel_read: bool,
+    /// Narrowing conditions (`where`): a target column equal to a text literal.
+    pub where_eq: Vec<(&'static str, String)>,
+    /// Narrowing conditions (`also`): a target column equal to a column of the reading record.
+    pub also: Vec<(&'static str, &'static str)>,
+}
+
+impl Relation {
+    /// The one lookup of the records this relation reaches from `rec`: `to` equal to `rec.on`, and every narrowing
+    /// condition. Every read of a relation (guards and rules, row flags, field masks, cascades) starts here, so they
+    /// all read the same rows. `None` when `on` or a narrowing field of `rec` is null: no record is related.
+    pub(crate) fn lookup(&self, rec: &Record) -> Option<ListQuery> {
+        let present = |c: &str| rec.get(c).filter(|v| **v != Value::Null).cloned();
+        let mut q = ListQuery::default().filter(self.to, Op::Eq, present(self.on)?);
+        for (tc, lit) in &self.where_eq {
+            q = q.filter(tc, Op::Eq, Value::Text(lit.clone()));
+        }
+        for (tc, own) in &self.also {
+            q = q.filter(tc, Op::Eq, present(own)?);
+        }
+        Some(q)
+    }
 }
 
 impl Table {
@@ -935,6 +957,12 @@ impl Catalog {
                                 to: intern(&r.to),
                                 many: r.many,
                                 kernel_read: r.read == manifest::RelationRead::Kernel,
+                                where_eq: r
+                                    .where_eq
+                                    .iter()
+                                    .map(|(k, v)| (intern(k), v.clone()))
+                                    .collect(),
+                                also: r.also.iter().map(|(k, v)| (intern(k), intern(v))).collect(),
                             },
                         ))
                     })

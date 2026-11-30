@@ -61,6 +61,7 @@ entity Report {
   tenant: Tenant,
 };
 entity Learner {
+  person?: User,
   site: OrgUnit,
   status: String,
   tenant: Tenant,
