@@ -1,0 +1,16 @@
+/* filter-panel@1: tokens only (no raw colours). */
+.filter-panel .fp-body { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: flex-end; }
+.filter-panel h2 .badge, .filter-panel summary .badge { margin-left: var(--space-2); font-weight: var(--font-weight-regular); }
+.filter-panel summary { cursor: pointer; min-height: var(--target-min-touch); display: flex; align-items: center; font-weight: var(--font-weight-strong); }
+.filter-panel details[open] summary, .filter-panel[open] summary { margin-bottom: var(--space-2); }
+.fp-field { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.fp-field legend, .fp-field > label { font-size: var(--font-size-small); color: var(--color-text-muted); padding: 0; margin-bottom: var(--space-1); }
+.fp-field select, .fp-field input { min-height: var(--control-height-md); font: inherit; }
+.fp-range { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.fp-range label { display: flex; flex-direction: column; font-size: var(--font-size-small); color: var(--color-text-muted); }
+.filter-panel .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.filter-panel .chip {
+  min-height: var(--target-min-pointer); min-width: var(--target-min-pointer); padding: 0 var(--space-3); font: inherit; cursor: pointer;
+  border-radius: var(--radius-pill); border: 1px solid var(--color-surface-border); background: var(--color-surface-base); color: var(--color-text-default);
+}
+.filter-panel .chip[aria-pressed='true'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); border-color: transparent; }

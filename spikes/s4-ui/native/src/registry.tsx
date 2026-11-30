@@ -5,6 +5,7 @@ import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type V
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, LAYOUT, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -559,6 +560,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'tile@1': Tile,
   'calendar@1': Calendar,
   'notice@1': Notice,
+  'filter-panel@1': NativeFilterPanel,
 };
 export function nativeRegistry(blocks: string[]): Registry {
   return {

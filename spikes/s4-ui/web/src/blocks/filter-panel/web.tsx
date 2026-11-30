@@ -1,0 +1,188 @@
+// `filter-panel@1` on the web: one widget per field (chips, a date range, preset spans, a reference picker, yes/no),
+// applied as soon as it changes, to the page state its target tables read. A widget whose kind does not fit the field
+// or whose operator the server does not serve for it renders nothing; so does an unknown kind.
+import { useEffect, useState } from 'react';
+import { interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
+import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { useEntityMeta } from './hooks.ts';
+import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, stateOf, targetQuery, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import './styles.css';
+
+export function presetLabel(ctx: RenderCtx, p: Preset): string {
+  if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
+  return interpolate(ctx.s(`filter.panel.${p.span}`, p.span === 'last_days' ? 'Last {n} days' : 'Next {n} days'), { n: String(p.n) });
+}
+
+type WidgetProps = { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; id: string };
+
+function Toggle({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="chip" aria-pressed={on} onClick={onClick}>
+      {label}
+    </button>
+  );
+}
+
+/** Chips and the reference picker list options from a query (its rows) or from the field's own closed list. */
+function useOptions(f: PanelField, ctx: RenderCtx) {
+  return useBinding({}, ctx, {}, f.query).res.rows as Row[];
+}
+
+function Widget({ f, v, set, ctx, id, meta }: WidgetProps & { meta: any }) {
+  const fm = shown(f, meta);
+  const rows = useOptions(f, ctx);
+  if (!fm) return null;
+  const name = f.label ?? fm.label ?? f.field;
+  switch (f.kind) {
+    case 'chips': {
+      const opts = optionsOf(f, fm, meta, rows);
+      if (!opts.length) return null;
+      const values = v.values ?? [];
+      return (
+        <fieldset className="fp-field" data-field={f.field} data-kind="chips">
+          <legend>{name}</legend>
+          <div className="chips">
+            {opts.map((o) => (
+              <Toggle key={o.value} on={values.includes(o.value)} label={o.label} onClick={() => set({ values: values.includes(o.value) ? values.filter((x) => x !== o.value) : [...values, o.value] })} />
+            ))}
+          </div>
+        </fieldset>
+      );
+    }
+    case 'ref': {
+      const opts = optionsOf(f, fm, meta, rows);
+      return (
+        <div className="fp-field" data-field={f.field} data-kind="ref">
+          <label htmlFor={id}>{name}</label>
+          <select id={id} value={v.value ?? ''} onChange={(e) => set({ value: e.target.value })}>
+            <option value="">{ctx.s('filter.any', 'Any')}</option>
+            {opts.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
+    case 'yes_no':
+      return (
+        <fieldset className="fp-field" data-field={f.field} data-kind="yes_no">
+          <legend>{name}</legend>
+          <div className="chips">
+            {(['', 'true', 'false'] as const).map((x) => (
+              <Toggle key={x} on={(v.value ?? '') === x} label={x === '' ? ctx.s('filter.any', 'Any') : x === 'true' ? ctx.s('filter.panel.yes', 'Yes') : ctx.s('filter.panel.no', 'No')} onClick={() => set({ value: x })} />
+            ))}
+          </div>
+        </fieldset>
+      );
+    case 'date_range':
+      return (
+        <fieldset className="fp-field" data-field={f.field} data-kind="date_range">
+          <legend>{name}</legend>
+          <span className="fp-range">
+            <label>
+              {ctx.s('filter.from', 'From')}
+              <input type="date" value={v.from ?? ''} max={v.to || undefined} onChange={(e) => set({ ...v, from: e.target.value })} />
+            </label>
+            <label>
+              {ctx.s('filter.to', 'To')}
+              <input type="date" value={v.to ?? ''} min={v.from || undefined} onChange={(e) => set({ ...v, to: e.target.value })} />
+            </label>
+          </span>
+        </fieldset>
+      );
+    case 'presets': {
+      const ps = presetsOf(f, meta);
+      if (!ps.length) return null;
+      return (
+        <fieldset className="fp-field" data-field={f.field} data-kind="presets">
+          <legend>{name}</legend>
+          <div className="chips">
+            {ps.map((p) => {
+              const k = presetKey(p);
+              return <Toggle key={k} on={v.preset === k} label={presetLabel(ctx, p)} onClick={() => set({ preset: v.preset === k ? '' : k })} />;
+            })}
+          </div>
+        </fieldset>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+function parse(s: string | undefined): unknown {
+  if (!s) return null;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+}
+
+export function FilterPanel({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const targets: string[] = p.targets ?? [];
+  const fields: PanelField[] = (p.fields ?? []).filter((f: any) => f && typeof f.field === 'string');
+  const meta = useEntityMeta(ctx, targetQuery(ctx.doc.root, targets[0]));
+  const current: string = ctx.state?.[stateKey.filter(targets[0])] ?? '';
+  const [state, setPanel] = useState<PanelState>({});
+  const [emitted, setEmitted] = useState('');
+  const [custom, setCustom] = useState(false);
+  // A filter set from outside (a saved view) shows in the widgets when it can; otherwise the panel says so.
+  useEffect(() => {
+    if (current === emitted) return;
+    setEmitted(current);
+    const s = stateOf(fields, parse(current));
+    setCustom(s === null);
+    if (s) setPanel(s);
+  }, [current]);
+  if (!targets.length || (ctx.api as RecordsApi).kind !== 'records') return null;
+  const typeOf = (name: string) => meta?.fields.find((x) => x.name === name)?.type ?? 'text';
+  const emit = (next: PanelState) => {
+    setPanel(next);
+    const f = filterOf(fields, next, typeOf);
+    const json = f ? JSON.stringify(f) : '';
+    setEmitted(json);
+    setCustom(false);
+    for (const t of targets) ctx.setState?.(stateKey.filter(t), json || null);
+  };
+  const title: string = p.title ?? ctx.s('filter.title', 'Filters');
+  const n = activeCount(fields, state, typeOf);
+  const body = (
+    <>
+      {fields.map((f, i) => (
+        <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} set={(v) => emit({ ...state, [f.field]: v })} />
+      ))}
+      {custom && <p role="status">{ctx.s('filter.panel.custom', 'A filter this panel cannot show is in use.')}</p>}
+      {(n > 0 || custom) && (
+        <button type="button" className="btn" onClick={() => emit({})}>
+          {ctx.s('filter.clear', 'Clear')}
+        </button>
+      )}
+    </>
+  );
+  const count = n > 0 ? interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(n) }) : '';
+  if (p.collapsible)
+    return (
+      <details className="block filter-panel" data-node={node.id} data-filter={current || undefined}>
+        <summary>
+          {title}
+          {count && <span className="badge">{count}</span>}
+        </summary>
+        <div role="group" aria-label={title} className="fp-body">
+          {body}
+        </div>
+      </details>
+    );
+  return (
+    <section className="block filter-panel" data-node={node.id} data-filter={current || undefined} aria-label={title}>
+      <h2>
+        {title}
+        {count && <span className="badge">{count}</span>}
+      </h2>
+      <div className="fp-body">{body}</div>
+    </section>
+  );
+}

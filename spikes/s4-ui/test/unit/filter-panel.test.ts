@@ -1,0 +1,145 @@
+// filter-panel@1 (block B1): each widget kind emits one operator of the records API's filter vocabulary
+// (docs/filters.md), the panel's state round-trips through the wire form, a widget shows only where the server serves
+// its operator, and the compiler binds the panel to its targets like the filter bar (no target the reader may see:
+// no panel; a denied option query: no field).
+process.env.TZ = 'Europe/Paris';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compileScreen, validateBundle, walkDoc } from '@s4/compiler';
+import { BLOCK_PROPS, FILTER_PANEL_MAX_FIELDS, type ScreenDoc } from '@s4/schema';
+import type { EntityMeta } from '@s4/runtime';
+import { filterOf, presetsOf, shown, stateOf, termOf, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
+import { bundleFor, core } from './helpers.ts';
+
+const F: PanelField[] = [
+  { field: 'level', kind: 'chips' },
+  { field: 'born', kind: 'date_range' },
+  { field: 'created', kind: 'date_range' },
+  { field: 'created', kind: 'presets', presets: ['today', { span: 'last_days', n: 7 }] },
+  { field: 'group_ref', kind: 'ref', query: 'q.groups' },
+  { field: 'active_flag', kind: 'yes_no' },
+  { field: 'n', kind: 'chips' },
+];
+const TYPES: Record<string, string> = { level: 'text', born: 'date', created: 'timestamp', group_ref: 'uuid', active_flag: 'bool', n: 'int' };
+const typeOf = (f: string) => TYPES[f] ?? 'text';
+
+test('each kind emits its one operator, typed by the field; empty widgets add nothing', () => {
+  assert.deepEqual(termOf(F[0], { values: ['a', 'b'] }, 'text'), { field: 'level', op: 'in', values: ['a', 'b'] });
+  assert.deepEqual(termOf(F[6], { values: ['3'] }, 'int'), { field: 'n', op: 'in', values: [3] });
+  assert.equal(termOf(F[0], { values: [] }, 'text'), null);
+  // a date range is inclusive on screen, `to` exclusive on the wire (the day after)
+  assert.deepEqual(termOf(F[1], { from: '2026-03-01', to: '2026-03-31' }, 'date'), { field: 'born', op: 'range', from: '2026-03-01', to: '2026-04-01' });
+  assert.deepEqual(termOf(F[1], { to: '2026-12-31' }, 'date'), { field: 'born', op: 'range', to: '2027-01-01' });
+  assert.equal(termOf(F[1], { from: 'not a day' }, 'date'), null);
+  // timestamps: local midnights (Paris), across the March daylight-saving change
+  assert.deepEqual(termOf(F[2], { from: '2026-03-28', to: '2026-03-29' }, 'timestamp'), { field: 'created', op: 'range', from: '2026-03-27T23:00:00.000Z', to: '2026-03-29T22:00:00.000Z' });
+  assert.deepEqual(termOf(F[3], { preset: 'today' }, 'timestamp'), { field: 'created', op: 'relative', span: 'today' });
+  assert.deepEqual(termOf(F[3], { preset: 'last_days:7' }, 'timestamp'), { field: 'created', op: 'relative', span: 'last_days', n: 7 });
+  assert.equal(termOf(F[3], { preset: '' }, 'timestamp'), null);
+  assert.deepEqual(termOf(F[4], { value: 'u1' }, 'uuid'), { field: 'group_ref', op: 'eq', value: 'u1' });
+  assert.deepEqual(termOf(F[5], { value: 'false' }, 'bool'), { field: 'active_flag', op: 'eq', value: false });
+  assert.equal(termOf(F[5], { value: '' }, 'bool'), null, 'Any is no term');
+  assert.equal(termOf({ field: 'x', kind: 'teleport' }, { value: 'y' }, 'text'), null, 'an unknown kind emits nothing');
+});
+
+test('the panel is an AND of its widgets, and a filter it wrote comes back into the same widgets', () => {
+  const state = { level: { values: ['a'] }, born: { from: '2026-01-01', to: '2026-01-31' }, created: { preset: 'last_days:7' }, group_ref: { value: 'u1' }, active_flag: { value: 'true' } };
+  const f = filterOf(F, state, typeOf) as any;
+  assert.equal(f.and.length, 5);
+  assert.deepEqual(stateOf(F, f), state);
+  assert.deepEqual(filterOf(F, stateOf(F, JSON.parse(JSON.stringify(f)))!, typeOf), f);
+  assert.equal(filterOf(F, {}, typeOf), null);
+  assert.deepEqual(stateOf(F, null), {});
+  // a timestamp range comes back to the days the inputs showed
+  const ts = filterOf(F, { created: { from: '2026-03-28', to: '2026-03-29' } }, typeOf);
+  assert.deepEqual(stateOf([F[2]], ts), { created: { from: '2026-03-28', to: '2026-03-29' } });
+});
+
+test('a filter the panel cannot show is reported (null), never half shown', () => {
+  assert.equal(stateOf(F, { or: [{ field: 'level', op: 'in', values: ['a'] }] }), null, 'OR groups');
+  assert.equal(stateOf(F, { field: 'level', op: 'not_in', values: ['a'] }), null, 'another operator');
+  assert.equal(stateOf(F, { field: 'notes', op: 'eq', value: 'x' }), null, 'a field the panel does not offer');
+  assert.equal(stateOf(F, { and: [{ field: 'level', op: 'in', values: ['a'] }, { field: 'level', op: 'in', values: ['b'] }] }), null, 'the same widget twice');
+  assert.equal(stateOf(F, { field: 'created', op: 'relative', span: 'this_month' }), null, 'a preset the field does not offer');
+  assert.equal(stateOf(F, { field: 'active_flag', op: 'eq', value: 'yes' }), null, 'a yes/no that is not a boolean');
+  assert.equal(stateOf(F, 'garbage'), null);
+});
+
+test('a widget shows only for a known kind on a fitting field whose operator the server serves', () => {
+  const meta = {
+    entity: 'e',
+    label: 'E',
+    states: [],
+    commands: {},
+    fields: Object.entries(TYPES).map(([name, type]) => ({ name, type, label: name, nullable: true, required: false, rules: {}, options: [] })),
+    list: { search: [], filter: [], sort: [], operators: { level: ['eq', 'in', 'not_in'], born: ['range', 'relative'], created: ['range', 'relative'], group_ref: ['eq', 'in'], active_flag: ['eq'] }, spans: ['today', 'this_week', 'last_days'] },
+  } as unknown as EntityMeta;
+  assert.deepEqual(
+    F.map((f) => !!shown(f, meta)),
+    [true, true, true, true, true, true, false],
+    'n serves no operator',
+  );
+  assert.equal(shown({ field: 'level', kind: 'yes_no' }, meta), null, 'yes/no on text');
+  assert.equal(shown({ field: 'born', kind: 'chips' }, meta), null, 'chips on a date');
+  assert.equal(shown({ field: 'level', kind: 'teleport' }, meta), null, 'unknown kind');
+  assert.equal(shown({ field: 'level', kind: 'chips' }, null), null, 'no meta yet');
+  assert.deepEqual(presetsOf({ field: 'created', kind: 'presets' }, meta), ['today', 'this_week'], 'defaults narrowed to served spans');
+  assert.deepEqual(presetsOf(F[3], meta), ['today', { span: 'last_days', n: 7 }]);
+});
+
+test('limits: a panel offers up to 20 fields, and a table up to 20 list filters', () => {
+  const field = (i: number) => ({ field: `f${i}`, kind: 'chips' });
+  const panel = (n: number) => ({ targets: ['list'], fields: Array.from({ length: n }, (_, i) => field(i)) });
+  assert.equal(FILTER_PANEL_MAX_FIELDS, 20);
+  assert.ok(BLOCK_PROPS['filter-panel@1'].safeParse(panel(20)).success);
+  assert.ok(!BLOCK_PROPS['filter-panel@1'].safeParse(panel(21)).success);
+  assert.ok(!BLOCK_PROPS['filter-panel@1'].safeParse({ targets: ['list'], fields: [{ field: 'a', kind: 'teleport' }] }).success, 'an unknown kind is refused at build');
+  const table = (n: number) => ({ query: 'q.list', columns: ['a'], filters: Array.from({ length: n }, (_, i) => ({ field: `f${i}` })) });
+  assert.ok(BLOCK_PROPS['table@2'].safeParse(table(20)).success);
+  assert.ok(!BLOCK_PROPS['table@2'].safeParse(table(21)).success);
+});
+
+const PANEL = {
+  type: 'block',
+  id: 'panel',
+  block: 'filter-panel@1',
+  props: {
+    targets: ['list'],
+    fields: [
+      { field: 'level', kind: 'chips' },
+      { field: 'birth_date', kind: 'date_range' },
+      { field: 'created_at', kind: 'presets' },
+      { field: 'group_id', kind: 'ref', query: 'q.cohorts.list', value: 'id', option_label: 'name' },
+    ],
+  },
+};
+const withPanel = (f: any) => f.pages['page.learners'].layout.children.unshift(structuredClone(PANEL));
+const docOf = (b: any, roles: string[], client = core.clients[0]) => compileScreen(b, { roles, size: 'large', client, locale: 'en', route: 'page.learners' }).doc as ScreenDoc;
+const blocks = (doc: ScreenDoc) => {
+  const out = new Map<string, any>();
+  walkDoc(doc.root, (n) => n.type === 'block' && out.set(n.id, n));
+  return out;
+};
+
+test('the panel is validated, sent with a target the reader may read, and a denied option query drops its field', () => {
+  const t = 'oakridge-tutoring';
+  const ok = bundleFor(t, withPanel);
+  assert.deepEqual(ok.errors, []);
+  const b = blocks(docOf(ok.bundle, ['manager'])).get('panel');
+  assert.deepEqual(b?.props.targets, ['list']);
+  assert.equal(b.props.fields.length, 4);
+  const noList = bundleFor(t, (f) => (withPanel(f), (f.cedar.roles.manager.queries = f.cedar.roles.manager.queries.filter((q: string) => q !== 'q.learners.list')))).bundle;
+  assert.ok(!blocks(docOf(noList, ['manager'])).has('panel'), 'no readable target: no panel');
+  const noOpts = bundleFor(t, (f) => (withPanel(f), (f.cedar.roles.manager.queries = f.cedar.roles.manager.queries.filter((q: string) => q !== 'q.cohorts.list')))).bundle;
+  const fields = blocks(docOf(noOpts, ['manager'])).get('panel').props.fields;
+  assert.deepEqual(
+    fields.map((f: any) => f.field),
+    ['level', 'birth_date', 'created_at'],
+  );
+  // the validator applies the filter contract: a field the list does not filter on is refused
+  const bad = bundleFor(t, (f) => (withPanel(f), f.pages['page.learners'].layout.children[0].props.fields.push({ field: 'notes', kind: 'chips' })));
+  assert.ok(bad.errors.some((e) => e.code === 'ui.filter.not_filterable' && e.params.field === 'notes'), JSON.stringify(bad.errors));
+  // a build without the block gets no panel (the update notice instead)
+  assert.ok(![...blocks(docOf(ok.bundle, ['manager'], core.clients[1])).values()].some((n) => n.block === 'filter-panel@1'));
+  assert.deepEqual(validateBundle(ok.bundle), []);
+});

@@ -1,0 +1,41 @@
+# filter-panel@1 catalogue cases (block B1). Each case is a block node over a records table `list` of the page.
+# Every widget emits one operator (docs/filters.md); a field the list does not serve that operator for shows nothing.
+cases:
+  - id: all-kinds
+    title: One widget of each kind
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        title: Find records
+        fields:
+          - { field: level, kind: chips }                       # in
+          - { field: birth_date, kind: date_range }             # range (to = the day after the last day shown)
+          - { field: created_at, kind: presets, presets: [today, this_week, { span: last_days, n: 30 }] }  # relative
+          - { field: group_id, kind: ref, query: q.cohorts.list, value: id, option_label: name }          # eq
+  - id: yes-no
+    title: A yes/no over a boolean field (Any, Yes, No)
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props: { targets: [list], fields: [ { field: is_flagged, kind: yes_no } ] }
+  - id: collapsible
+    title: Folded behind its title, with the count of active filters
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        collapsible: true
+        fields: [ { field: level, kind: chips }, { field: mode, kind: chips }, { field: status, kind: chips } ]
+  - id: fallback
+    title: An unknown kind renders nothing (the build refuses it; an older client skips it)
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props: { targets: [list], fields: [ { field: level, kind: chips }, { field: level, kind: slider } ] }
