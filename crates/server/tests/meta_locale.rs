@@ -118,8 +118,10 @@ async fn meta_answers_in_the_readers_language_and_falls_back_to_english() {
         "a missing French key falls back to English"
     );
     assert_eq!(fr["fields"][0]["label"], "Id");
-    // A regional reader reads its language.
-    assert_eq!(w.meta("?locale=fr-CA").await["label"], "Séance");
+    // A regional reader reads its language, and a tag in any case reads the same file.
+    for q in ["?locale=fr-CA", "?locale=FR", "?locale=fr-ca"] {
+        assert_eq!(w.meta(q).await["label"], "Séance", "{q:?}");
+    }
     // Without a locale, and for a locale the pack has no file for (or no locale at all), everything is English.
     for q in [
         "",
@@ -127,7 +129,8 @@ async fn meta_answers_in_the_readers_language_and_falls_back_to_english() {
         "?locale=de",
         "?locale=",
         "?locale=xx_YY",
-        "?locale=FR",
+        "?locale=fr_FR",
+        "?locale=..%2Ffr",
     ] {
         let en = w.meta(q).await;
         assert_eq!(en["label"], "Session", "{q:?} reads English");
