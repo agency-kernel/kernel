@@ -1,0 +1,13 @@
+# Mutation checks of the landing page (spikes/s4-ui compiler; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/fix-ui-landing-page.md.
+format: mutations/1
+mutations:
+  # A reader lands only on a page that shows them something they may read.
+  - id: ui-landing-readable
+    rule: lp-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "known(this.resolveRoute(rt)) && this.routeOk(rt));"
+    replace: "known(this.resolveRoute(rt)));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/landing.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a home the principal cannot read gives way to the first navigation item they can"

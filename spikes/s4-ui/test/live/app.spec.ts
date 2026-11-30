@@ -45,3 +45,17 @@ test('the build holds one tenant without rows or access answers; nothing else is
     expect(await r.json(), p).toMatchObject({ code: 'route.not_found' });
   }
 });
+
+test('with no route in the link, each reader lands on the first page they may read (G12)', async ({ page }) => {
+  // a coordinator's declared home (learners); a tutor reads no learners, so the first page they do read
+  for (const [role, who, lands] of [['coordinator', 'planner', 'page.learners'], ['tutor', 'tutor', 'page.sessions']] as const) {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('about:blank');
+    await page.goto(`${API}/app/?tenant=${T}&roles=${role}&client=web-1&locale=en#token=${seeded().tokens[who]}`);
+    await expect(page.locator('.app')).toHaveAttribute('data-state', 'ready');
+    await expect(page.locator('.app')).toHaveAttribute('data-page', lands);
+    expect(errors, role).toEqual([]);
+  }
+});
+
