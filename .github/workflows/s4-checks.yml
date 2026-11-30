@@ -1,5 +1,7 @@
-# Fast S4 renderer checks on every push that touches the renderer or the packs it scans: the TypeScript names scan
-# (H1, H6 / GA1) and the asset-name check (GO5a). About 2 minutes; the full S4 suite (Playwright) stays manual.
+# S4 renderer checks on every push that touches the renderer or the packs it scans: the TypeScript names scan
+# (H1, H6 / GA1) and the asset-name check (GO5a), about 2 minutes; and the UI security oracle
+# (test/unit/security.test.ts, lessons S5 and C75), one parallel job per fixture tenant and part of the file, because
+# the whole file takes over 25 minutes in one process (one tenant's parts alone take 10, 9 and 19 minutes). The full S4 suite (Playwright) stays manual.
 name: s4-checks
 
 # Branches are checked through their pull request only (a push to main runs it once more), so one push runs it once.
@@ -55,3 +57,67 @@ jobs:
         run: node --import tsx --test test/unit/fitness.test.ts test/unit/asset-names.test.ts
       - name: asset names across two builds (GO5a)
         run: npm run -s compile && npm run -s check:assets
+
+  # The fixture tenants (spikes/s4-ui/fixtures/tenants/*/, the same list as the compiler's listTenants) and the parts of
+  # the security file (its `PARTS`), both read from the tree under test: a new tenant or part gets its own jobs without
+  # editing this file.
+  tenants:
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+      parts: ${{ steps.list.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - id: list
+        # No tenant or no part is an error, never an empty (passing) matrix.
+        run: |
+          list=$(python3 -c 'import json, pathlib; print(json.dumps(sorted(p.name for p in pathlib.Path("fixtures/tenants").iterdir() if p.is_dir())))')
+          parts=$(python3 -c 'import json, re, pathlib; m = re.search(r"^const PARTS = \[([^\]]*)\] as const;$", pathlib.Path("test/unit/security.test.ts").read_text(), re.M); print(json.dumps(re.findall(r"\x27([a-z]+)\x27", m.group(1)) if m else []))')
+          echo "tenants: $list; parts: $parts"
+          [ "$list" != "[]" ] || { echo "no fixture tenant under spikes/s4-ui/fixtures/tenants" >&2; exit 1; }
+          [ "$parts" != "[]" ] || { echo "no 'const PARTS = [...] as const;' line in test/unit/security.test.ts" >&2; exit 1; }
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
+
+  # The UI security oracle for one tenant and one part (S4_SECURITY_TENANT, S4_SECURITY_PART: the file's tests of that
+  # part, for that tenant only). Every pair runs, whatever another one's result (fail-fast off); the workflow is red
+  # if any is. Longest pair measured: about 19 minutes (a local run, four at a time).
+  security:
+    needs: tenants
+    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        tenant: ${{ fromJSON(needs.tenants.outputs.list) }}
+        part: ${{ fromJSON(needs.tenants.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: spikes/s4-ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: UI security oracle (one tenant, one part)
+        env:
+          S4_SECURITY_TENANT: ${{ matrix.tenant }}
+          S4_SECURITY_PART: ${{ matrix.part }}
+        run: node --import tsx --test test/unit/security.test.ts

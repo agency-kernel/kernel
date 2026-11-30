@@ -21,6 +21,18 @@ import { allowed, CALL_ENTITY, moduleMap, ORACLE, type Oracle } from './oracle.t
 
 const MODULES = moduleMap();
 
+// CI runs this file in parallel jobs, one per tenant and part (.github/workflows/s4-checks.yml, job `security`, which
+// reads PARTS below): S4_SECURITY_TENANT keeps one tenant, S4_SECURITY_PART one part (each test names its part with
+// `inPart`). Unset (npm run test:unit): every tenant, every part. A value that names no tenant or part stops the
+// file: a typo must never pass as zero tests. A test without `inPart` runs in every job, never in none.
+const PARTS = ['oracle', 'adversarial', 'mutation', 'modules'] as const;
+const ONLY = process.env.S4_SECURITY_TENANT ?? '';
+if (ONLY && !listTenants().includes(ONLY)) throw new Error(`S4_SECURITY_TENANT=${ONLY}: no such tenant (have ${listTenants().join(', ')})`);
+const TENANTS = ONLY ? [ONLY] : listTenants();
+const PART = process.env.S4_SECURITY_PART ?? '';
+if (PART && !(PARTS as readonly string[]).includes(PART)) throw new Error(`S4_SECURITY_PART=${PART}: no such part (have ${PARTS.join(', ')})`);
+const inPart = (p: (typeof PARTS)[number]) => !PART || PART === p;
+
 const subsets = (xs: string[]) => Array.from({ length: 2 ** xs.length - 1 }, (_, m) => xs.filter((_, i) => (m + 1) & (1 << i)));
 const stripRules = (v: any): any => {
   if (Array.isArray(v)) return v.map(stripRules);
@@ -280,9 +292,9 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
 
 const summary = (r: Run) => `${r.docs} documents, ${r.refs} references (${Object.entries(r.byKind).map(([k, n]) => `${k} ${n}`).join(', ')})`;
 
-for (const t of listTenants()) {
+for (const t of TENANTS) {
   const oracle = ORACLE[t];
-  test(`${t}: every reference in every document is allowed by the oracle (rules kept and stripped)`, () => {
+  if (inPart('oracle')) test(`${t}: every reference in every document is allowed by the oracle (rules kept and stripped)`, () => {
     for (const [label, b] of [['rules', bundleFor(t).bundle], ['stripped', strip(bundleFor(t).bundle)]] as const) {
       const r = run(b, oracle, `${t}/${label}`);
       console.log(`SECURITY ${t} ${label}: ${summary(r)}, ${r.violations.length} violations`);
@@ -291,7 +303,7 @@ for (const t of listTenants()) {
     }
   });
 
-  test(`${t}: adversarial overlay (repeat, tabs, fallbacks, plugin blocks, variants, nav) exposes nothing beyond the oracle`, () => {
+  if (inPart('adversarial')) test(`${t}: adversarial overlay (repeat, tabs, fallbacks, plugin blocks, variants, nav) exposes nothing beyond the oracle`, () => {
     for (const label of ['rules', 'stripped'] as const) {
       const { bundle, oracle: ext } = adversarial(bundleFor(t).bundle, oracle, { stripped: label === 'stripped' });
       if (label === 'stripped') strip(bundle);
@@ -302,7 +314,7 @@ for (const t of listTenants()) {
     }
   });
 
-  test(`${t}: mutation check: with pruning disabled the security check goes red`, () => {
+  if (inPart('mutation')) test(`${t}: mutation check: with pruning disabled the security check goes red`, () => {
     const { bundle, oracle: ext } = adversarial(bundleFor(t).bundle, oracle, { stripped: true });
     strip(bundle);
     for (const m of ['allow_all', 'skip_prop_walk', 'skip_target_binding'] as const) {
@@ -325,9 +337,9 @@ const without = (b: Bundle, m: string): Bundle => {
   b.files.tenant.modules = (b.files.tenant.modules ?? []).filter((x: string) => x !== m);
   return b;
 };
-for (const t of listTenants()) {
+for (const t of TENANTS) {
   const oracle = ORACLE[t];
-  test(`${t}: with a module switched off, nothing it provides reaches any document (adversarial overlay, oracle)`, () => {
+  if (inPart('modules')) test(`${t}: with a module switched off, nothing it provides reaches any document (adversarial overlay, oracle)`, () => {
     const mods = usedModules(bundleFor(t).bundle);
     assert.ok(mods.length > 0, 'the tenant uses a module');
     for (const m of mods) {
@@ -346,8 +358,8 @@ for (const t of listTenants()) {
   });
 }
 
-test('oracle covers every query, command, plugin and module route the tenants declare', () => {
-  for (const t of listTenants()) {
+if (inPart('oracle')) test('oracle covers every query, command, plugin and module route the tenants declare', () => {
+  for (const t of TENANTS) {
     const { bundle } = bundleFor(t);
     for (const q of Object.keys(bundle.files.tenant.queries)) assert.ok(q in ORACLE[t].queries, `${t}: ${q}`);
     for (const c of bundle.files.tenant.commands) assert.ok(c in ORACLE[t].commands, `${t}: ${c}`);
