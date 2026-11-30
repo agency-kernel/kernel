@@ -85,3 +85,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 13:54 | `approved/feat/ku-b1-filter-panel/85db42164b8b` | 1 | landed | main is now db88ccf53288; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46429668089 |
 | 2026-11-30 14:04 | `approved/fix/ui-foundations-followups/fdcdd9c284f4` | 1 | landed | main is now 102a8b64ebaa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46432891756 |
 | 2026-11-30 14:15 | `approved/fix/people-actor-link/2b21203591fa` | 1 | landed | main is now bd68517a949a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46432891756 |
+| 2026-11-30 14:34 | `approved/local/messaging-lease-flake/83e9897eeb43` | 1 | landed | main is now 8789db70afec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46438047001 |
