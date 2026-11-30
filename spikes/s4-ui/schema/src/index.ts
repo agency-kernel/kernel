@@ -2,6 +2,8 @@
 // (output, what clients render). In production these types are generated from the Rust kernel types;
 // here zod is the source and `scripts/emit-json-schema.ts` emits the JSON Schema.
 import { z } from 'zod';
+import { filterPanelProps } from './blocks/filter-panel.ts';
+export * from './blocks/filter-panel.ts';
 
 export const SIZE_CLASSES = ['compact', 'medium', 'expanded', 'large', 'xlarge'] as const;
 export type SizeClass = (typeof SIZE_CLASSES)[number];
@@ -115,7 +117,7 @@ export const TableProps = z
     labels: z.record(z.string(), z.string()).optional(),
     /** Server-side list controls (records API): free-text search, filters, page size, export, list/cards toggle. */
     search: z.object({ label: Label.optional() }).strict().optional(),
-    filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(6).optional(),
+    filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
     page_size: z.number().int().min(5).max(100).optional(),
     export: z.object({ label: Label.optional(), fields: z.array(z.string()).optional() }).strict().optional(),
     view_toggle: z.boolean().optional(),
@@ -243,6 +245,8 @@ export const FilterBarProps = z
     groups: z.boolean().optional(),
   })
   .strict();
+/** Typed filter widgets over target tables (block B1): schema/src/blocks/filter-panel.ts. */
+export const FilterPanelProps = filterPanelProps({ Label, QueryRef, NodeId });
 /** Saved views of the target table's entity: apply one (filter, columns, sort), save the current state. */
 export const SavedViewsProps = z
   .object({
@@ -309,6 +313,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'notice@1': NoticeProps,
   'map@1': MapProps,
   'filter-bar@1': FilterBarProps,
+  'filter-panel@1': FilterPanelProps,
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,

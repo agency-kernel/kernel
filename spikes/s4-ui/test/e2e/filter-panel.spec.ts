@@ -1,0 +1,184 @@
+// filter-panel@1 (block B1) in the browser, web and native harness: each widget kind sends its one operator as the
+// list's `filter` argument the moment it changes, Clear sends none, a filter set elsewhere is reported rather than
+// half shown, and a kind or field the build does not know renders nothing (no error). The panel is added to oakridge's
+// learners page in the compiled bundle; the records API is mocked, its meta serving the kernel's operator table.
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { core } from '../unit/helpers';
+import { blueprints, meta } from './blueprints';
+import { NATIVE, WEB } from './util';
+import { signIn } from '../sign-in';
+
+test.use({ timezoneId: 'Europe/Paris', locale: 'en-GB' });
+
+const TENANT = 'oakridge-tutoring';
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const COHORTS = [
+  { id: '00000000-0000-4000-8000-0000000c0001', name: 'Tuesday group' },
+  { id: '00000000-0000-4000-8000-0000000c0002', name: 'Thursday group' },
+];
+const PANEL = {
+  type: 'block',
+  id: 'panel',
+  block: 'filter-panel@1',
+  props: {
+    targets: ['list'],
+    title: 'Find learners',
+    fields: [
+      { field: 'level', kind: 'chips' },
+      { field: 'birth_date', kind: 'date_range' },
+      { field: 'created_at', kind: 'presets', presets: ['today', { span: 'last_days', n: 7 }] },
+      { field: 'group_id', kind: 'ref', query: 'q.cohorts.list', value: 'id', option_label: 'name' },
+    ],
+  },
+};
+
+/** oakridge's learners page with the panel first; `doc` may alter the compiled document (what an older or newer
+ *  server would send). Returns the `filter` argument of every learner list read. */
+async function setUp(page: Page, doc: (d: any) => void = () => {}) {
+  const files: any = structuredClone(loadTenant(TENANT));
+  files.pages['page.learners'].layout.children.unshift(structuredClone(PANEL));
+  const { bundle, errors } = buildBundle(core, files);
+  expect(errors).toEqual([]);
+  const client = core.clients.find((c) => c.id === 'web-1')!;
+  const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
+  await page.route(`**/docs/${TENANT}/web-1/en/**/*.json`, (route) => {
+    const parts = new URL(route.request().url()).pathname.split('/');
+    const size = parts.pop()!.replace('.json', '');
+    const routeId = parts.pop()!;
+    const d = compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: routeId }).doc;
+    doc(d);
+    return json(route, 200, d);
+  });
+  await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
+  const filters: (string | null)[] = [];
+  await page.route('**/v1/**', async (route) => {
+    const u = new URL(route.request().url());
+    const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
+    if (kind === 'meta') {
+      if (!blueprints[entity]) return json(route, 404, {});
+      const m: any = meta(entity);
+      const ops = core.records?.[entity]?.operators ?? {};
+      return json(route, 200, { ...m, list: { ...m.list, operators: ops, spans: ['today', 'this_week', 'this_month', 'last_days', 'next_days'] } });
+    }
+    if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
+    if (kind === 'records' && entity === 'cohort' && !id) return json(route, 200, { items: COHORTS, total: COHORTS.length, can: {} });
+    if (kind === 'records' && entity === 'learner' && !id) {
+      filters.push(u.searchParams.get('filter'));
+      return json(route, 200, { items: [], total: 0, can: {} });
+    }
+    if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
+    return json(route, 404, { code: 'record.not_found' });
+  });
+  return { filters, last: () => JSON.parse(filters[filters.length - 1] ?? 'null') };
+}
+
+async function open(page: Page, base: string) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  await signIn(page, 't');
+  await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+  return errors;
+}
+
+test('web: each widget sends its operator as soon as it changes; Clear sends none', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.getByRole('group', { name: 'Level' })).toBeVisible();
+  await panel.getByRole('button', { name: 'middle' }).click();
+  await panel.getByRole('button', { name: 'high' }).click();
+  await expect.poll(api.last).toEqual({ field: 'level', op: 'in', values: ['middle', 'high'] });
+  await expect(panel.getByRole('button', { name: 'high' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
+  // a range of whole days: `to` goes out as the day after (exclusive)
+  const born = panel.getByRole('group', { name: 'Birth date' });
+  await born.getByLabel('From').fill('2015-01-01');
+  await born.getByLabel('To').fill('2015-12-31');
+  await expect.poll(api.last).toEqual({ and: [{ field: 'level', op: 'in', values: ['middle', 'high'] }, { field: 'birth_date', op: 'range', from: '2015-01-01', to: '2016-01-01' }] });
+  await panel.getByRole('button', { name: 'Last 7 days' }).click();
+  await panel.getByLabel('Group').selectOption({ label: 'Thursday group' });
+  await expect.poll(async () => (await api.last())?.and?.slice(2)).toEqual([
+    { field: 'created_at', op: 'relative', span: 'last_days', n: 7 },
+    { field: 'group_id', op: 'eq', value: COHORTS[1].id },
+  ]);
+  // pressing a preset again takes it off
+  await panel.getByRole('button', { name: 'Last 7 days' }).click();
+  await expect.poll(async () => (await api.last())?.and?.length).toBe(3);
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(api.last).toBe(null);
+  await expect(panel.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByRole('button', { name: 'Clear' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('web: a kind or field the build does not know renders nothing, and the rest of the panel works', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const api = await setUp(page, (d) => {
+    const visit = (n: any) => {
+      if (n?.id === 'panel') n.props.fields.push({ field: 'level', kind: 'slider' }, { field: 'shoe_size', kind: 'chips' }, { field: 'level', kind: 'yes_no' });
+      for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+    };
+    visit(d.root);
+  });
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.getByRole('group', { name: 'Level' })).toHaveCount(1);
+  await expect(panel.locator('[data-kind]')).toHaveCount(4);
+  await panel.getByRole('button', { name: 'adult' }).click();
+  await expect.poll(api.last).toEqual({ field: 'level', op: 'in', values: ['adult'] });
+  expect(errors).toEqual([]);
+});
+
+test('web: a filter the panel cannot show (OR groups from the filter bar) is reported, and Clear removes it', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, WEB);
+  const bar = page.getByRole('form', { name: 'Filters' });
+  // the bar's alternative (OR) term on level
+  await bar.getByRole('group', { name: 'Level' }).getByLabel('Level: Filters').selectOption('in');
+  await bar.getByRole('group', { name: 'Level' }).getByRole('checkbox', { name: 'primary' }).check();
+  await bar.locator('[data-or="0"]').click();
+  await bar.locator('[data-group="0"] .filter-term').nth(1).locator('select').nth(1).selectOption('in');
+  await bar.locator('[data-group="0"] .filter-term').nth(1).getByRole('checkbox', { name: 'adult' }).check();
+  await bar.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(async () => !!(await api.last())?.or).toBe(true);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.getByRole('status')).toHaveText('A filter this panel cannot show is in use.');
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(api.last).toBe(null);
+  await expect(panel.getByRole('status')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// Native tables read the page's preloaded bindings only (no live records list yet), so nothing on native consumes the
+// filter: this checks the widgets, their state and the fallback, not a request.
+test('native: the same widgets, pressed states and count; unknown kinds render nothing', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, (d) => {
+    const visit = (n: any) => {
+      if (n?.id === 'panel') n.props.fields.push({ field: 'level', kind: 'slider' });
+      for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+    };
+    visit(d.root);
+  });
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const level = panel.getByRole('group', { name: 'Level' });
+  await expect(level.getByRole('button')).toHaveText(['primary', 'middle', 'high', 'adult']);
+  await level.getByRole('button', { name: 'primary' }).click();
+  await expect(level.getByRole('button', { name: 'primary' })).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('group', { name: 'Group' }).getByRole('button', { name: 'Tuesday group' }).click();
+  await panel.getByLabel('Birth date: From').fill('2014-09-01');
+  await expect(panel.getByRole('heading', { name: /3 set/ })).toBeVisible();
+  await panel.getByRole('group', { name: 'Enrolled on' }).getByRole('button', { name: 'Last 7 days' }).click();
+  await expect(panel.getByRole('heading', { name: /4 set/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect(level.getByRole('button', { name: 'primary' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.getByRole('button', { name: 'Clear' })).toHaveCount(0);
+  await expect(panel.getByRole('group')).toHaveCount(4);
+  expect(errors).toEqual([]);
+});

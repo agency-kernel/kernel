@@ -1,0 +1,161 @@
+// `filter-panel@1` on native: the same widgets as the web renderer from the same logic, as toggle buttons (chips,
+// presets, yes/no, a reference's options) and two day inputs (`YYYY-MM-DD`) for a range. Applied on change.
+import { useEffect, useState, type ReactNode } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import { interpolate, stateKey, type Row } from '@s4/runtime';
+import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { useT } from '../../../../native/src/registry.tsx';
+import { useEntityMeta } from './hooks.ts';
+import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, stateOf, targetQuery, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+
+function presetLabel(ctx: RenderCtx, p: Preset): string {
+  if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
+  return interpolate(ctx.s(`filter.panel.${p.span}`, p.span === 'last_days' ? 'Last {n} days' : 'Next {n} days'), { n: String(p.n) });
+}
+
+function Chip({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
+  const th = useT();
+  return (
+    <Pressable
+      role="button"
+      aria-pressed={on}
+      onPress={onPress}
+      style={{
+        minHeight: th.control,
+        minWidth: 44,
+        paddingHorizontal: th.space(3),
+        borderRadius: parseFloat(th.t['radius.pill'] ?? '') || th.radius,
+        borderWidth: 1,
+        borderColor: on ? 'transparent' : th.c('surface.border'),
+        backgroundColor: on ? th.c('brand.primary') : th.c('surface.base'),
+        justifyContent: 'center',
+      }}
+    >
+      <Text style={{ color: on ? th.c('brand.onPrimary') : th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function Group({ name, field, kind, children }: { name: string; field: string; kind: string; children: ReactNode }) {
+  const th = useT();
+  return (
+    <View role="group" aria-label={name} testID={`fp-${field}-${kind}`} style={{ gap: th.space(1) }}>
+      <Text style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{name}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>{children}</View>
+    </View>
+  );
+}
+
+function Widget({ f, v, set, ctx, meta }: { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; meta: any }) {
+  const th = useT();
+  const rows = useBinding({}, ctx, {}, f.query).res.rows as Row[];
+  const fm = shown(f, meta);
+  if (!fm) return null;
+  const name = f.label ?? fm.label ?? f.field;
+  const input = { minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), color: th.c('text.default'), fontSize: th.font };
+  switch (f.kind) {
+    case 'chips': {
+      const opts = optionsOf(f, fm, meta, rows);
+      const values = v.values ?? [];
+      if (!opts.length) return null;
+      return (
+        <Group name={name} field={f.field} kind="chips">
+          {opts.map((o) => (
+            <Chip key={o.value} on={values.includes(o.value)} label={o.label} onPress={() => set({ values: values.includes(o.value) ? values.filter((x) => x !== o.value) : [...values, o.value] })} />
+          ))}
+        </Group>
+      );
+    }
+    case 'ref': {
+      const opts = optionsOf(f, fm, meta, rows);
+      if (!opts.length) return null;
+      return (
+        <Group name={name} field={f.field} kind="ref">
+          {opts.map((o) => (
+            <Chip key={o.value} on={v.value === o.value} label={o.label} onPress={() => set({ value: v.value === o.value ? '' : o.value })} />
+          ))}
+        </Group>
+      );
+    }
+    case 'yes_no':
+      return (
+        <Group name={name} field={f.field} kind="yes_no">
+          {(['', 'true', 'false'] as const).map((x) => (
+            <Chip key={x} on={(v.value ?? '') === x} label={x === '' ? ctx.s('filter.any', 'Any') : x === 'true' ? ctx.s('filter.panel.yes', 'Yes') : ctx.s('filter.panel.no', 'No')} onPress={() => set({ value: x })} />
+          ))}
+        </Group>
+      );
+    case 'date_range':
+      return (
+        <Group name={name} field={f.field} kind="date_range">
+          <TextInput aria-label={`${name}: ${ctx.s('filter.from', 'From')}`} placeholder="YYYY-MM-DD" value={v.from ?? ''} onChangeText={(x) => set({ ...v, from: x })} style={input} />
+          <TextInput aria-label={`${name}: ${ctx.s('filter.to', 'To')}`} placeholder="YYYY-MM-DD" value={v.to ?? ''} onChangeText={(x) => set({ ...v, to: x })} style={input} />
+        </Group>
+      );
+    case 'presets': {
+      const ps = presetsOf(f, meta);
+      if (!ps.length) return null;
+      return (
+        <Group name={name} field={f.field} kind="presets">
+          {ps.map((p) => {
+            const k = presetKey(p);
+            return <Chip key={k} on={v.preset === k} label={presetLabel(ctx, p)} onPress={() => set({ preset: v.preset === k ? '' : k })} />;
+          })}
+        </Group>
+      );
+    }
+    default:
+      return null;
+  }
+}
+
+export function NativeFilterPanel({ node, ctx }: NodeProps) {
+  const th = useT();
+  const p = node.props;
+  const targets: string[] = p.targets ?? [];
+  const fields: PanelField[] = (p.fields ?? []).filter((f: any) => f && typeof f.field === 'string');
+  const meta = useEntityMeta(ctx, targetQuery(ctx.doc.root, targets[0]));
+  const current: string = ctx.state?.[stateKey.filter(targets[0])] ?? '';
+  const [state, setPanel] = useState<PanelState>({});
+  const [emitted, setEmitted] = useState('');
+  const [custom, setCustom] = useState(false);
+  useEffect(() => {
+    if (current === emitted) return;
+    setEmitted(current);
+    let parsed: unknown = undefined;
+    try {
+      parsed = current ? JSON.parse(current) : null;
+    } catch {}
+    const s = stateOf(fields, parsed);
+    setCustom(s === null);
+    if (s) setPanel(s);
+  }, [current]);
+  if (!targets.length || (ctx.api as any).kind !== 'records') return null;
+  const typeOf = (name: string) => meta?.fields.find((x) => x.name === name)?.type ?? 'text';
+  // A typed day is applied once it is a whole day (or empty): a half-typed one would be no filter at all.
+  const whole = (v: PanelValue) => [v.from, v.to].every((d) => !d || /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const emit = (next: PanelState) => {
+    setPanel(next);
+    if (!Object.values(next).every(whole)) return;
+    const f = filterOf(fields, next, typeOf);
+    const json = f ? JSON.stringify(f) : '';
+    setEmitted(json);
+    setCustom(false);
+    for (const t of targets) ctx.setState?.(stateKey.filter(t), json || null);
+  };
+  const title: string = p.title ?? ctx.s('filter.title', 'Filters');
+  const n = activeCount(fields, state, typeOf);
+  return (
+    <View role="region" aria-label={title} style={{ gap: th.space(3), padding: th.space(4), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, backgroundColor: th.c('surface.raised') }}>
+      <Text role="heading" aria-level={2} style={{ color: th.c('text.default'), fontSize: th.font * 1.1, fontWeight: '700', fontFamily: th.family }}>
+        {title}
+        {n > 0 ? ` · ${interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(n) })}` : ''}
+      </Text>
+      {fields.map((f, i) => (
+        <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} set={(v) => emit({ ...state, [f.field]: v })} />
+      ))}
+      {custom && <Text role="status">{ctx.s('filter.panel.custom', 'A filter this panel cannot show is in use.')}</Text>}
+      {(n > 0 || custom) && <Chip on={false} label={ctx.s('filter.clear', 'Clear')} onPress={() => emit({})} />}
+    </View>
+  );
+}

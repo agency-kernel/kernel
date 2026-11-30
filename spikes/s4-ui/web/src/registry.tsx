@@ -5,6 +5,7 @@ import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate } from 
 import { Formatted, formatOptions } from './formats.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
+import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
@@ -501,6 +502,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'calendar@1': (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsCalendar {...props} /> : <Calendar {...props} />),
   'notice@1': Notice,
   'filter-bar@1': recordsOnly(FilterBar),
+  'filter-panel@1': recordsOnly(FilterPanel),
   'saved-views@1': recordsOnly(SavedViews),
   'history@1': recordsOnly(HistoryBlock),
   'settings@1': recordsOnly(SettingsBlock),
