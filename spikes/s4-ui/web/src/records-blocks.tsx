@@ -514,7 +514,10 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const meta = useMeta(ctx, undefined, p.entity);
   const src = useBinding({ query: p.record?.query, args: p.record?.args }, ctx).res.rows[0];
-  const [values, setValues] = useState<Record<string, any>>({});
+  // Values from the route or the row (`values`, G26): a field the form lays out starts with its value; any other is
+  // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
+  const given = evalArgs(p.values, ctx.scope);
+  const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
   /** Labels of references chosen in this form (until saved, the record's stored label is the old one). */
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -525,7 +528,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // The latest values and changed fields, kept in step with every edit as it happens. Handlers and effects read
   // these, never a render's copy: on a loaded host an edit can land between a render and its effects (the record
   // arriving, a Save click), and a render's copy would then miss it (finding: input lost under load).
-  const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: {}, touched: new Set(), labels: {} });
+  const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: { ...given }, touched: new Set(), labels: {} });
   useEffect(() => {
     if (src && loadedFor !== String(src.id)) {
       // What the user already changed wins over the record arriving after it.
@@ -544,7 +547,8 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
   // Policy reachable at all (compile time) and, when editing, this record's own flag from the API (state, rows).
   const enabled = p.command ? ctx.api.decide('command', p.command) && (p.mode === 'create' || src?.can?.[p.command] === true) : false;
-  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, all, v);
+  const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, [...all, ...Object.keys(fixed)], { ...v, ...fixed });
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
   const preview = useMemo(

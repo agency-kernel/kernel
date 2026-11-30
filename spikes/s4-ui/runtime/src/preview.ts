@@ -131,7 +131,8 @@ export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>
 }
 
 /** What one form state belongs to: the record it edits, the target its command writes to (a create form has no
- *  record, only args), the command, entity and mode. A form rendered for anything else starts afresh. */
+ *  record, only args), the values it is given (`values`: its parent, from the route or the row), the command, entity
+ *  and mode. A form rendered for anything else starts afresh. */
 export function formKey(p: Record<string, any>, scope: Record<string, unknown>): string {
-  return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
+  return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), evalArgs(p.values, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
 }
