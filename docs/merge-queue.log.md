@@ -68,3 +68,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 01:01 | `approved/feat/report-field-types/43ed3a9ba35c` | 1 | landed | main is now ed9e928034eb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46331027133 |
 | 2026-11-30 01:30 | `approved/feat/series-generic-edge/c0cbcc81a531` | 1 | landed | main is now c01971369a5d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46334004268 |
 | 2026-11-30 01:42 | `approved/fix/ui-renderer-g9-g10-g12/1fae28a65800` | 1 | landed | main is now 67aa66c787e4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46335411767 |
+| 2026-11-30 01:55 | `approved/feat/report-parent-view/5a751676f68f` | 1 | landed | main is now d4f8257663b9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46336476500 |
