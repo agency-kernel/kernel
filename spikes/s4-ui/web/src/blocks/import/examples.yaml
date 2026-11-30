@@ -1,0 +1,17 @@
+# import@1 catalogue cases (block B5). The template is the export's header row; rows go in through one bulk create
+# job (at most 50); each row shows its result.
+cases:
+  - id: people
+    title: Import people into the page's site
+    node:
+      type: block
+      id: imp
+      block: import@1
+      props: { command: person.create, fields: [last_name, first_name, level], values: { site_id: params.site } }
+  - id: small
+    title: A smaller limit
+    node:
+      type: block
+      id: imp
+      block: import@1
+      props: { command: person.create, fields: [last_name, first_name], max_rows: 10 }

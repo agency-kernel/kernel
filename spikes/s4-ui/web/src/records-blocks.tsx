@@ -8,6 +8,9 @@ import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
+import { SEGMENTED_WIDGET } from '@s4/schema';
+import { segmentedFits } from './blocks/segmented/logic.ts';
+import { Segmented } from './blocks/segmented/web.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -493,6 +496,8 @@ function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; 
       />
     );
   }
+  // B8: a short closed list as a segmented row when the field asks for it (else the select below).
+  if (f?.widget === SEGMENTED_WIDGET && segmentedFits(m?.options)) return <Segmented id={id} labelledBy={`${id}-label`} describedBy={common['aria-describedby']} invalid={!!err} options={m!.options} value={value} nullable={m!.nullable} onChange={set} />;
   if (m?.options.length)
     return (
       <select {...common} value={value ?? ''} onChange={(e) => set(e.target.value)}>
