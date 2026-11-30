@@ -96,3 +96,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 16:42 | `approved/feat/ui-cells/e171e443db08` | 1 | conflict | feat/ui-cells does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46462246285 |
 | 2026-11-30 18:33 | `approved/feat/ui-palette/5f6c95570d13` | 1 | landed | main is now 765489602e1a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46482753290 |
 | 2026-11-30 18:44 | `approved/fix/ui-app-followups/58b9798ebf2c` | 1 | landed | main is now 21a6c6b174bb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46482855129 |
+| 2026-11-30 18:55 | `approved/feat/ui-cells/de0d63d6a890` | 1 | landed | main is now 139041028d19; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46485655834 |
