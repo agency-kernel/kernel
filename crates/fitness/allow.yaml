@@ -98,6 +98,8 @@ allow:
   # H11: bounds of arithmetic, not business limits.
   - { rule: H11, file: crates/kernel/src/lease.rs, what: ".clamp(0, 30)", reason: "overflow guard of the retry backoff exponent (2^30 s, far above any max); the delay itself is capped by the declared max" }
   - { rule: H11, file: crates/server/src/origin.rs, what: "const MIN_SECRET_BYTES: usize = 32", reason: "security floor of the origin secret (ADR 027), not a business limit: a deploy setting can only be longer, never configured shorter" }
+  - { rule: H11, file: crates/server/src/ui.rs, what: "const MAX_FILES: usize = 10_000", reason: "start-up guard on the web app build read into memory (AP_UI_DIR): a directory set by mistake (a home or root folder) stops the read, far above any renderer build; not a business limit, read once before the server listens" }
+  - { rule: H11, file: crates/server/src/ui.rs, what: "const MAX_BYTES: u64 = 256", reason: "start-up guard on the web app build read into memory (AP_UI_DIR), with MAX_FILES: bounds the memory a mistaken directory could take; not a business limit" }
   # cw-1: write paths that are not record writes.
   - { rule: cw-1, file: crates/kernel/src/refs.rs, what: "cascade_labels: set_label", reason: "read-model copy of a referenced record's label (H8): writes kernel-owned label columns only (query::derived_field), which no record rule can read (rules see declared fields, manifest cel::record_fields) and which are not a change of the record (no version bump)" }
   - { rule: cw-1, file: crates/kernel/src/guardrails/lint.rs, what: "INSERT INTO {t}", reason: "the SQL lint's own finding message (R1 names the table it found), not SQL the kernel sends" }

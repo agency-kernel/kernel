@@ -19,6 +19,7 @@ pub mod settings;
 pub mod signin;
 #[cfg(feature = "testkit")]
 pub mod testapi;
+pub mod ui;
 pub mod worker;
 
 use std::sync::Arc;
@@ -273,7 +274,8 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(matching::routes())
         .merge(reports::routes())
         .merge(settings::routes())
-        .merge(signin::routes());
+        .merge(signin::routes())
+        .merge(ui::routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());
     // Routes of a module that is off for the caller's tenant answer like unknown ones (gap 4).

@@ -6,12 +6,16 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { addDirectoryPage, DIRECTORY_PAGE_ID } from '../directory';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { addSessionCreate } from '../session-create';
 import { fixtureAnswer, PEOPLE_ENTITY, queryOfUrl } from '../people-fixture';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
 import { DEV, WEB } from './util';
+import { signIn } from '../sign-in';
 
 test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
 
@@ -63,7 +67,7 @@ async function setUp(page: Page, roles: string[], rows: Record<string, any[]> = 
   });
   return { asked };
 }
-const open = (page: Page, roles: string, hash: string, base = WEB) => page.goto(`${base}/?tenant=${TENANT}&roles=${roles}&client=web-1&locale=en&token=t#/${hash}`);
+const open = (page: Page, roles: string, hash: string, base = WEB) => signIn(page, 't').then(() => page.goto(`${base}/?tenant=${TENANT}&roles=${roles}&client=web-1&locale=en#/${hash}`));
 
 test('the tutor picker searches the directory as the user types; the choice stays when a later search leaves it out', async ({ page }) => {
   for (const base of [WEB, DEV]) {
@@ -151,17 +155,15 @@ test('a session past midnight shows on every day it spans, its start time on the
   await expect(cal.locator('[data-row="late"]')).toHaveCount(0);
 });
 
-/** The newest modification time of the files under `dir`. */
-const newest = (dir: string): number => readdirSync(dir, { withFileTypes: true }).reduce((m, e) => Math.max(m, e.isDirectory() ? newest(`${dir}/${e.name}`) : statSync(`${dir}/${e.name}`).mtimeMs), 0);
-
 test('the build ships no fixture people: every person shown came from the route', async ({ page }) => {
-  // the scan reads the built bundle: one older than its sources would prove nothing about them
+  // a fresh build of its own: a stale out/web would prove nothing, and file times lie (the asset-name check edits
+  // and restores a source between its two builds)
   const root = new URL('../../', import.meta.url).pathname;
-  const built = `${root}out/web/index.html`;
-  const sources = Math.max(...['web/src', 'runtime/src', 'schema/src'].map((d) => newest(root + d)));
-  if (!existsSync(built) || statSync(built).mtimeMs < sources) throw new Error('out/web is missing or older than web/src, runtime/src or schema/src: run `npm run build:web` before the e2e tests');
-  const dir = `${root}out/web/assets/`;
-  const bundle = readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(dir + f, 'utf8')).join('\n');
+  const dir = `${mkdtempSync(join(tmpdir(), 's4-web-'))}/`;
+  const built = spawnSync('npx', ['vite', 'build', '-c', 'web/vite.config.ts', '--outDir', dir, '--emptyOutDir', '--logLevel', 'error'], { cwd: root, encoding: 'utf8' });
+  expect(built.status, built.stderr).toBe(0);
+  const bundle = readdirSync(`${dir}assets`).filter((f) => f.endsWith('.js')).map((f) => readFileSync(`${dir}assets/${f}`, 'utf8')).join('\n');
+  expect(bundle.length).toBeGreaterThan(1000);
   for (const name of ['Ada Example', 'Edda Test', 'Finn Learner']) expect(bundle.includes(name), name).toBe(false);
   // with the route answering nobody, the picker and the directory say so, unsearched
   await setUp(page, ['coordinator'], {}, { none: true });

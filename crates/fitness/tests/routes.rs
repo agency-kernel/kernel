@@ -95,7 +95,14 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         .map(|c| c[1].to_string())
         .filter(|t| t == "Settings")
         .collect();
-    for section in ["routes", "test_api", "generic_api", "health", "kernel"] {
+    for section in [
+        "routes",
+        "test_api",
+        "generic_api",
+        "health",
+        "kernel",
+        "ui",
+    ] {
         for r in reg[section].as_sequence().into_iter().flatten() {
             let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
             let key = (s("method"), s("path"));
@@ -113,6 +120,16 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                         && r["command"].is_null()
                         && r["guard"].is_null()
                         && !key.1.contains('{')
+                }
+                // The web app's static files: no action, only `kind: ui`, only GET under /app.
+                _ if section == "ui" => {
+                    s("kind") == "ui"
+                        && key.0 == "GET"
+                        && (key.1 == "/app" || key.1.starts_with("/app/"))
+                        && r["action"].is_null()
+                        && r["command"].is_null()
+                        && r["guard"].is_null()
+                        && r["entity"].is_null()
                 }
                 // Kernel resources: a declared action on a kernel entity type, no entity, command or guard.
                 _ if section == "kernel" => {

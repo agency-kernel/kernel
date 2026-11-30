@@ -1,7 +1,14 @@
-// Build every screen document of both example tenants into out/public (served to the renderers as the
-// "server" answer), plus theme files, mock data and stats.
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+// Build every screen document of every tenant into out/public (served to the renderers as the "server" answer),
+// plus theme files, mock data and stats. The tenants are the fixtures' unless `--tenants <dir>` names another
+// directory (one folder per tenant, as in fixtures/tenants): a private pack keeps its agencies' UI config, and their
+// wording, in its own repository and builds the app from there.
+//
+// `--product --tenant <name> --out <dir>` builds what the product app serves (`npm run build:app`): ONE tenant per
+// output directory (no other agency is listed or reachable from it), on the records API only (its data comes from
+// /v1 under the reader's token), and nothing the spike's tests need: no rows, no mock Cedar answers, no tenant index,
+// no tampered test documents, no stats.
+import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
@@ -9,7 +16,21 @@ import { FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
 import { compileTheme } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
-const OUT = join(FIXTURES, '..', 'out', 'public');
+const PRODUCT = process.argv.includes('--product');
+const arg = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+const TENANTS = resolve(arg('--tenants') ?? join(FIXTURES, 'tenants'));
+const OUT = resolve(arg('--out') ?? join(FIXTURES, '..', 'out', 'public'));
+const stop = (msg: string) => {
+  console.error(msg);
+  process.exit(2);
+};
+if (!existsSync(TENANTS)) stop(`--tenants: no directory ${TENANTS}`);
+const ONLY = arg('--tenant');
+if (PRODUCT && (!ONLY || !arg('--out'))) stop('--product builds one tenant: give --tenant <name> and --out <dir>');
+if (ONLY && !listTenants(TENANTS).includes(ONLY)) stop(`--tenant: no tenant ${ONLY} in ${TENANTS}`);
 const write = (p: string, v: unknown) => {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, JSON.stringify(v));
@@ -21,8 +42,9 @@ const stats: any = { tenants: {}, docs: 0, compile_ms_total: 0, max_gz: { bytes:
 const rows: any[] = [];
 let failed = false;
 
-for (const name of listTenants()) {
-  const files = loadTenant(name);
+for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
+  const files = loadTenant(name, join(TENANTS, name));
+  if (PRODUCT && files.tenant.api !== 'records') stop(`--product: ${name} does not read the records API (api: records)`);
   const t0 = performance.now();
   const { bundle, errors } = buildBundle(core, files);
   const errs = [...errors, ...validateBundle(bundle)];
@@ -56,7 +78,7 @@ for (const name of listTenants()) {
               if (sz.gz > stats.max_gz.bytes) stats.max_gz = { bytes: sz.gz, raw: sz.bytes, doc: `${name}/${client.id}/${locale}/${key}/${route}/${size}` };
               rows.push({ tenant: name, client: client.id, locale, roles: key, route, size, gz: sz.gz, bytes: sz.bytes, blocks, ms: +ms.toFixed(3) });
               // renderer safety-net fixture: a server newer than the client sends a block this build never heard of
-              if (client.id === 'web-1') {
+              if (client.id === 'web-1' && !PRODUCT) {
                 const tampered = structuredClone(doc);
                 let done = false;
                 walkDoc(tampered.root, (n) => {
@@ -77,7 +99,13 @@ for (const name of listTenants()) {
   for (const scheme of Object.keys(core.resolver.modifiers.scheme))
     for (const density of Object.keys(core.resolver.modifiers.density))
       write(join(OUT, 'theme', name, `${scheme}-${density}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme));
-  write(join(OUT, 'data', `${name}.json`), { tenant: name, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries });
+  // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
+  write(
+    join(OUT, 'data', `${name}.json`),
+    PRODUCT
+      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }
+      : { tenant: name, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries },
+  );
   const sorted = (a: number[]) => [...a].sort((x, y) => x - y);
   const pct = (a: number[], p: number) => sorted(a)[Math.min(a.length - 1, Math.floor(a.length * p))];
   stats.tenants[name] = {
@@ -96,9 +124,14 @@ for (const name of listTenants()) {
 }
 stats.compile_ms_total = +stats.compile_ms_total.toFixed(1);
 write(join(OUT, 'clients.json'), core.clients);
+if (PRODUCT) {
+  if (failed) process.exit(1);
+  console.log(`${stats.docs} documents of ${ONLY} in ${OUT}`);
+  process.exit(0);
+}
 // prop names each core block accepts (the fallback e2e test checks that a sent block carries only its own)
 write(join(OUT, 'blocks.json'), Object.fromEntries(Object.entries(BLOCK_PROPS).map(([k, v]) => [k, Object.keys((v as any).shape)])));
-write(join(OUT, 'index.json'), { tenants: listTenants(), clients: core.clients.map((c) => c.id) });
+write(join(OUT, 'index.json'), { tenants: listTenants(TENANTS), clients: core.clients.map((c) => c.id) });
 writeFileSync(join(OUT, '..', 'stats.json'), JSON.stringify(stats, null, 2));
 writeFileSync(join(OUT, '..', 'docs.tsv'), ['tenant\tclient\tlocale\troles\troute\tsize\tgz\tbytes\tblocks\tms', ...rows.map((r) => Object.values(r).join('\t'))].join('\n'));
 console.log(JSON.stringify(stats, null, 2));

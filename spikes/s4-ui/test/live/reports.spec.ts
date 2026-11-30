@@ -5,6 +5,7 @@
 // back office's (`tenant=` picks the screen config, the token picks the data).
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../sign-in';
 
 type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
 const DATA = 'agency-reports';
@@ -23,7 +24,8 @@ async function open(page: Page, who: string, role: string, route: string) {
     confirming.add(page);
     page.on('dialog', (d) => d.accept());
   }
-  await page.goto(`/?tenant=${UI}&roles=${role}&client=web-1&locale=en&token=${seeded().tokens[who]}#/${route}`);
+  await signIn(page, seeded().tokens[who]);
+  await page.goto(`/?tenant=${UI}&roles=${role}&client=web-1&locale=en#/${route}`);
   await page.locator('.app[data-state="ready"]').waitFor();
   return errors;
 }

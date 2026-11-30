@@ -25,7 +25,7 @@ function usePrefersDark(): boolean {
   return dark;
 }
 
-export type Selection = { tenant: string; roles: string[]; client: string; locale: string; scheme?: string; density?: string; token?: string; api_base?: string };
+export type Selection = { tenant: string; roles: string[]; client: string; locale: string; scheme?: string; density?: string; token?: string };
 /** The data door: the spike's synchronous mock, or the kernel's records API (asynchronous). */
 export type DataApi = MockApi | RecordsApi;
 export type Loc = { page: string; args: Record<string, string> };
@@ -165,7 +165,7 @@ export function useScreenHost(opts: {
       !tenantData
         ? null
         : (tenantData as any).api === 'records'
-          ? createRecordsApi(tenantData as any, sel.roles, sel.api_base ?? '', sel.token ?? '')
+          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '')
           : createMockApi(tenantData, sel.roles),
     [tenantData, sel.roles.join('+'), sel.token],
   );
@@ -279,7 +279,9 @@ export function memoryLocation(home: string) {
   };
 }
 
-/** The URL names the tenant and the role set: renderer code knows no agency and no role (rule H1). */
+/** The URL names the tenant and the role set: renderer code knows no agency and no role (rule H1). It never
+ *  carries the bearer token (GA25: no token in URLs, which servers, proxies and the browser history keep) nor
+ *  the API's address: the API is always the page's own origin. */
 export function readSelection(search: string): Selection {
   const p = new URLSearchParams(search);
   return {
@@ -289,9 +291,36 @@ export function readSelection(search: string): Selection {
     locale: p.get('locale') ?? 'en',
     scheme: p.get('scheme') ?? undefined,
     density: p.get('density') ?? undefined,
-    token: p.get('token') ?? undefined,
-    api_base: p.get('api') ?? undefined,
   };
+}
+
+/** Where the bearer token is kept for the tab's life (never in localStorage: it ends with the tab). */
+export const TOKEN_KEY = 's4.token';
+
+/**
+ * The bearer token of this tab. A sign-in hands it over in the URL fragment (`#token=<t>`, optionally
+ * `&to=<route>`: the hash route to open), which never reaches a server; it is kept in sessionStorage and removed from
+ * the address bar at once (history.replaceState), so it is in no history entry, bookmark or shared link. Later loads
+ * read it from sessionStorage.
+ */
+export function takeToken(w: { location: Location; history: History; sessionStorage: Storage }): string | undefined {
+  const m = /^#token=([^&]*)(?:&to=(.*))?$/.exec(w.location.hash);
+  if (m) {
+    const token = decodeURIComponent(m[1]);
+    try {
+      w.sessionStorage.setItem(TOKEN_KEY, token);
+    } catch {
+      // storage refused (a private window): the token lives in this page only
+    }
+    const to = m[2] ? `#${decodeURIComponent(m[2])}` : '';
+    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${to}`);
+    return token || undefined;
+  }
+  try {
+    return w.sessionStorage.getItem(TOKEN_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export const Frag = Fragment;

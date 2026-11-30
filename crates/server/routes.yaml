@@ -193,6 +193,13 @@ kernel:
 health:
   - { method: GET, path: "/livez", kind: health }
   - { method: GET, path: "/readyz", kind: health }
+# The product web app (`crates/server/src/ui.rs`): static files of the built renderer under /app/, from the
+# directory AP_UI_DIR names. No action: the files carry no tenant data (the app reads that from /v1 with the reader's
+# token). Only `kind: ui` entries go here, under /app.
+ui:
+  - { method: GET, path: "/app", kind: ui }
+  - { method: GET, path: "/app/", kind: ui }
+  - { method: GET, path: "/app/{*path}", kind: ui }
 test_api:
   - { method: POST, path: "/test/clock", guard: test_api.roles }
   - { method: POST, path: "/test/timers/run", guard: test_api.roles }

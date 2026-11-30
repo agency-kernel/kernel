@@ -3,13 +3,15 @@
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, routeTransport, type DirectoryTransport } from './people.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory'; fields: string[]; args?: Record<string, string> };
-export type RecordsTenant = { tenant: string; commands: string[]; cedar: CedarFixture; queries: Record<string, QueryDecl> };
+/** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
+ *  ships none, shows what the server compiled for the reader's roles, and lets the API refuse the rest. */
+export type RecordsTenant = { tenant: string; commands: string[]; cedar?: CedarFixture; queries: Record<string, QueryDecl> };
 export type FieldMeta = {
   name: string;
   type: string;
@@ -83,6 +85,9 @@ export type RecordsApiOptions = { directoryTransport?: DirectoryTransport };
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
+  // without mock answers the server is the only one to decide (the documents it compiled hold only what the roles
+  // may use; every request is checked again there)
+  const decide = (c: CedarFixture | undefined, r: string[], kind: 'query' | 'command' | 'call', id: string) => (c ? decideMock(c, r, kind, id) : true);
   const metas = new Map<string, Promise<EntityMeta>>();
   const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
@@ -119,7 +124,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   return {
     kind: 'records' as const,
     queries: t.queries,
-    principal: principalFor(t.cedar, roles),
+    principal: principalFor(t.cedar ?? { roles: {} }, roles),
     decide: (kind: 'query' | 'command' | 'call', id: string) => decide(t.cedar, roles, kind, id),
     /**
      * Posts to a declared module route (`call`, as the screen document describes it): the path's `{name}` placeholders

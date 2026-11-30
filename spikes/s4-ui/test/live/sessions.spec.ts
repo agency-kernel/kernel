@@ -2,6 +2,7 @@
 // dialogs, rendered from config by the web renderer against the real kernel API (§6.3 E3, E4a; scope probes).
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../sign-in';
 
 type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
 const T = 'oakridge-tutoring';
@@ -14,7 +15,10 @@ test.use({ timezoneId: 'UTC' });
 async function open(page: Page, who: string, role: string, args = '') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?tenant=${T}&roles=${role}&client=web-1&locale=en&token=${seeded().tokens[who]}#/page.sessions${args ? `?${args}` : ''}`);
+  // another reader on the same URL: a fresh load, so the page signs in again (a hash change would not reload)
+  await page.goto('about:blank');
+  await signIn(page, seeded().tokens[who]);
+  await page.goto(`/?tenant=${T}&roles=${role}&client=web-1&locale=en#/page.sessions${args ? `?${args}` : ''}`);
   await page.locator('.app[data-state="ready"]').waitFor();
   return errors;
 }

@@ -1,0 +1,33 @@
+# Mutation checks of the product app build and its sign-in hand-over (spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/feat-ui-product-app.md.
+format: mutations/1
+mutations:
+  # A product build holds no rows (nor mock access answers): the app reads its data from /v1.
+  - id: ui-product-no-rows
+    rule: pa-1
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries }"
+    replace: "      ? { tenant: name, commands: files.tenant.commands, api: 'records', queries: files.tenant.queries, rows: files.data }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a product build holds one tenant and nothing the server would not answer"
+
+  # The token never comes from the query string (GA25).
+  - id: ui-token-not-in-query
+    rule: pa-5
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    density: p.get('density') ?? undefined,\n  };"
+    replace: "    density: p.get('density') ?? undefined,\n    token: p.get('token') ?? undefined,\n  } as Selection;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the query string carries neither a token"
+
+  # The token handed over in the fragment leaves the address bar at once.
+  - id: ui-token-fragment-cleared
+    rule: pa-5
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${to}`);"
+    replace: "    void to;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the token comes in the fragment"

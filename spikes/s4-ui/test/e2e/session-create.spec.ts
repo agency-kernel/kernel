@@ -10,6 +10,7 @@ import { fixtureAnswer, PEOPLE_ENTITY, queryOfUrl } from '../people-fixture';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
 import { DEV, WEB } from './util';
+import { signIn } from '../sign-in';
 
 test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
 
@@ -81,7 +82,7 @@ async function setUp(page: Page, opts: { previewOn?: string[]; standIns?: boolea
   return { sent, posts: (path: string) => sent.filter((s) => s.path === path) };
 }
 
-const open = (page: Page, args = 'new=1', base = WEB) => page.goto(`${base}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en&token=t#/page.sessions?${args}`);
+const open = (page: Page, args = 'new=1', base = WEB) => signIn(page, 't').then(() => page.goto(`${base}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.sessions?${args}`));
 const form = (page: Page, name: string) => page.getByRole('form', { name });
 const pick = (f: ReturnType<typeof form>, name: string, value: string) => f.locator(`[data-input="${name}"] select`).selectOption(value);
 // people from the directory fixture (fixtures/directory/people.json), served on the people list's route

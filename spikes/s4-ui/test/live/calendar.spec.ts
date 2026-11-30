@@ -4,6 +4,7 @@
 // detail. Closed days are step 7, outside the cut.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../sign-in';
 
 type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
 const T = 'oakridge-tutoring';
@@ -16,7 +17,8 @@ test.use({ timezoneId: 'America/New_York', viewport: { width: 1400, height: 900 
 async function open(page: Page, day: string) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?tenant=${T}&roles=coordinator&client=web-1&locale=en&token=${seeded().tokens.planner}#/page.calendar?day=${day}`);
+  await signIn(page, seeded().tokens.planner);
+  await page.goto(`/?tenant=${T}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=${day}`);
   await page.locator('.app[data-state="ready"]').waitFor();
   return errors;
 }

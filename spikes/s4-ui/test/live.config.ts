@@ -19,7 +19,9 @@ export default defineConfig({
     {
       command: 'cargo run -q -p server --features testkit --example seeded -- spikes/s4-ui/test/live/seed.json crates/server/tests/seed/reports.json spikes/s4-ui/out/seeded.json',
       cwd: '../../..',
-      env: { LISTEN: '127.0.0.1:8090' },
+      // the server also serves the product app of the tutoring fixture under /app/ (crates/server/src/ui.rs), as in
+      // production: `npm run build:app -- --tenant oakridge-tutoring` first (test/live/app.spec.ts)
+      env: { LISTEN: '127.0.0.1:8090', AP_UI_DIR: new URL('../out/app/oakridge-tutoring', import.meta.url).pathname },
       url: 'http://127.0.0.1:8090/v1/meta/learner',
       timeout: 300_000,
       reuseExistingServer: false,

@@ -4,6 +4,7 @@
 // (409) read again with the person's changes kept.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { DEV, WEB } from './util';
+import { signIn } from '../sign-in';
 
 type Item = { key: string; type: string; label: string; value: unknown; source: string; default: unknown; min: number | null; max: number | null; options: string[]; can_edit: boolean };
 const ITEMS = (): Item[] => [
@@ -61,7 +62,7 @@ async function mockSettings(page: Page, opts: { holdDry?: boolean } = {}) {
   return { db, writes, saves: () => writes.filter((w) => !w.dry), dries: () => writes.filter((w) => w.dry), releaseDry };
 }
 
-const open = (page: Page, role = 'coordinator', base = WEB, token = 't') => page.goto(`${base}/?tenant=oakridge-tutoring&roles=${role}&client=web-1&locale=en&token=${token}#/page.settings`);
+const open = (page: Page, role = 'coordinator', base = WEB, token = 't') => signIn(page, token).then(() => page.goto(`${base}/?tenant=oakridge-tutoring&roles=${role}&client=web-1&locale=en#/page.settings`));
 const item = (page: Page, key: string) => page.locator(`[data-key="${key}"]`);
 
 test('each key with its widget, its source, and read-only where the API says so', async ({ page }) => {
