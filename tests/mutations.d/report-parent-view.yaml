@@ -78,3 +78,13 @@ mutations:
     replace: "                .all(|x| seen.insert(x.as_str()))\n"
     run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
     fails_with: "should be refused|does not mention"
+
+  # The parent's report screen (packs/tutoring/ui/overlays.yaml): without its detail overlay a parent's screen names
+  # the internal assessment, columns the parent can only read blank.
+  - id: report-parent-screen-detail
+    rule: rpvn-1
+    file: packs/tutoring/ui/overlays.yaml
+    search: "  - { page: page.reports, node: detail, applies_when: { audience: parent }, set: { fields: [status, validated_at, advice_to_pupil, message_to_pupil, message_to_parent] } }\n"
+    replace: "  # (mutated: no parent detail overlay)\n"
+    run: cargo test -p manifest --lib tests::the_parent_report_screen_shows_only_what_families_read
+    fails_with: "detail: subject is internal"

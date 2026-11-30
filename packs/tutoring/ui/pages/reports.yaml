@@ -12,9 +12,9 @@ root:
     - id: record
       block: tabs
       children:
-        - { id: detail, block: detail, fields: [summary, progress, homework, next_steps, status, due_at, submitted_at, validated_at, returned_reason, returned_at] }
+        - { id: detail, block: detail, fields: [subject, summary, progress, homework, next_steps, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, coordinator_observation, status, due_at, submitted_at, validated_at, returned_reason, returned_at] }
         - { id: scores, block: table }
         - { id: trail, block: history }
-    - { id: write_form, block: form, fields: [summary, progress, homework, next_steps] }
+    - { id: write_form, block: form, fields: [subject, summary, progress, homework, next_steps, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent] }
     - { id: send_back_form, block: form, fields: [] }
     - { id: reopen_form, block: form, fields: [] }
