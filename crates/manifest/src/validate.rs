@@ -683,14 +683,38 @@ fn blueprint(
         // An open list says nothing unless the write is a module's: a declaration that closes nothing is a mistake.
         if decl
             .as_ref()
-            .is_some_and(|u| u.fields.is_none() && !u.module_only)
+            .is_some_and(|u| u.fields.is_none() && !u.module_only && u.edge_fields.is_none())
         {
             return Err(err(
                 f,
-                format!("{what}: give `fields`, or `module_only: true`"),
+                format!("{what}: give `fields`, `edge_fields` or `module_only: true`"),
             ));
         }
-        for name in decl.iter().flat_map(|u| u.fields.iter().flatten()) {
+        // The edge's own list: an update the edge offers (not `module_only`), within `fields` where they are closed.
+        if let Some(u) = decl.as_ref().filter(|u| u.edge_fields.is_some()) {
+            if what == "create" || u.module_only {
+                return Err(err(
+                    f,
+                    format!(
+                        "{what}: `edge_fields` is an update the edge offers (not with module_only)"
+                    ),
+                ));
+            }
+            if let (Some(all), Some(edge)) = (&u.fields, &u.edge_fields)
+                && let Some(x) = edge.iter().find(|x| !all.contains(x))
+            {
+                return Err(err(f, format!("{what}: edge field {x} is not in `fields`")));
+            }
+            if u.edge_fields.as_ref().is_some_and(Vec::is_empty) {
+                return Err(err(f, format!("{what}: `edge_fields` names no field")));
+            }
+        }
+        for name in decl.iter().flat_map(|u| {
+            u.fields
+                .iter()
+                .flatten()
+                .chain(u.edge_fields.iter().flatten())
+        }) {
             match b.field(name) {
                 Some(fd)
                     if name != "id"

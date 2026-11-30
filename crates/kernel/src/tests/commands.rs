@@ -40,6 +40,10 @@ pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
         assert!(f.1.contains(from), "{path} does not contain {from:?}");
         f.1 = f.1.replacen(from, to, 1);
     }
+    // A patch adding `locks` to a blueprint that declares some (the occurrence's provider lock) adds to its list.
+    for (_, text) in &mut owned {
+        *text = merge_locks(text);
+    }
     let m = Manifest::from_sources(&Sources {
         files: owned
             .iter()
@@ -48,6 +52,41 @@ pub(super) fn pack_with(edits: &[(&str, &str, &str)]) -> &'static Manifest {
     })
     .unwrap_or_else(|e| panic!("patched pack: {e}"));
     Box::leak(Box::new(m))
+}
+
+/// One top-level `locks:` list: the items of every later `locks:` block (its indented lines) join the first.
+/// Relied on by the patches that add occurrence locks: `commands::related_pack`, `flags_followups::with_locks`,
+/// `refusals::every_guard_lock_and_rule_refusal_is_answered_at_once`, `row_flags::a_lock_over_hidden_records_tells_nothing_about_them`.
+fn merge_locks(text: &str) -> String {
+    let mut out: Vec<&str> = vec![];
+    let mut extra: Vec<&str> = vec![];
+    let (mut seen, mut moving) = (false, false);
+    for line in text.lines() {
+        if line == "locks:" {
+            moving = seen;
+            seen = true;
+            if moving {
+                continue;
+            }
+        } else if moving && !line.starts_with(' ') {
+            moving = false;
+        }
+        if moving {
+            extra.push(line);
+        } else {
+            out.push(line);
+        }
+    }
+    if extra.is_empty() {
+        return text.to_string();
+    }
+    let at = out
+        .iter()
+        .position(|l| *l == "locks:")
+        .expect("the first list")
+        + 1;
+    out.splice(at..at, extra);
+    out.join("\n") + "\n"
 }
 
 pub(super) struct World {

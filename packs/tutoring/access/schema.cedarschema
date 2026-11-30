@@ -50,6 +50,7 @@ entity Occurrence {
 };
 entity Participation {
   party: User,
+  provider?: User,
   site: OrgUnit,
   tenant: Tenant,
 };

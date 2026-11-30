@@ -271,6 +271,10 @@ commands:
       # A child moved on its own leaves its group (its siblings and the group keep their slot); a child moved to its
       # group's slot (the joint move's cascade, the group already moved) stays in it.
       parent_id: "record.parent_id != null && related.parent.starts_at == inputs.starts_at && related.parent.ends_at == inputs.ends_at ? record.parent_id : null"
+# The provider is fixed once the occurrence exists: its participations carry it as their access attribute (a1-4), so
+# the provider of a session never changes under them (a substitute is `substitute_id`). Every writer, every path.
+locks:
+  - { fields: [provider_id], when: "true" }
 # Record rules hold on every create, update and command, whoever writes (a module route, a batch, a flow).
 rules:
   - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }

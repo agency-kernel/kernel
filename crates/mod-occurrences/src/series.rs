@@ -1259,6 +1259,8 @@ fn with_roster(s: &Series, occurrences: Vec<Record>) -> Vec<Write> {
     let mut out = vec![];
     for o in occurrences {
         let id = o.get("id").cloned().unwrap_or(Value::Null);
+        // Each participation carries its session's provider (its access attribute, a1-4).
+        let provider = o.get("provider_id").cloned().unwrap_or(Value::Null);
         out.push(create_occurrence(o));
         for p in &s.roster {
             out.push(Write::Create {
@@ -1268,6 +1270,7 @@ fn with_roster(s: &Series, occurrences: Vec<Record>) -> Vec<Write> {
                     ("site_id".to_string(), Value::Uuid(s.site_id)),
                     ("party_id".to_string(), Value::Uuid(p.party_id)),
                     ("role".to_string(), Value::Text(p.role.clone())),
+                    ("provider_id".to_string(), provider.clone()),
                 ]),
             });
         }

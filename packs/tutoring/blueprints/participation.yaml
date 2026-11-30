@@ -4,10 +4,10 @@ entity: participation
 table: participations
 label: entity.participation
 partitioned: true
-# Served by the generic records edge for reads (demo lane A1, U8): the session screen lists its participants. Writes
-# stay the module's and the presence webhooks' (a series roster, a join): the edge refuses a create and a plain
-# update. Recording attendance on the edge waits for a way to close the edge's update to the attendance fields while
-# the presence writers keep `joined_at` and `left_at` (GA6: presence comes from join webhooks only).
+# Served by the generic records edge (demo lane A1): the session screen lists its participants (U8) and records their
+# attendance (a1-4). Creates stay the module's and the presence webhooks' (a series roster, a join); a plain update on
+# the edge sets the attendance fields only (`update.edge_fields`), while the module's join derivation keeps writing
+# `joined_at` and `left_at` (GA6: presence comes from join webhooks only).
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
@@ -23,6 +23,11 @@ fields:
   - { name: attendance, type: text, nullable: true, label: field.participation.attendance, rules: { options: [present, late, absent_excused, absent_unexcused] } }
   - { name: absence_reason, type: text, nullable: true, label: field.participation.absence_reason, rules: { options: [illness, family, transport, school, other] } }
   - { name: attendance_note, type: text, nullable: true, label: field.participation.attendance_note, rules: { max_len: 500 } }
+  # The session's provider, copied from it at create by every writer (a1-4, G18): the provider reads and records the
+  # attendance of the sessions they deliver. Null on a row written before it was copied (no provider access to it);
+  # set, it is the session's (record rule below). Neither changes later: a plain update does not name it, and the
+  # session's provider is locked.
+  - { name: provider_id, type: uuid, nullable: true, label: field.occurrence.provider }
 indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
 list:
@@ -30,17 +35,27 @@ list:
   sort: [role, attendance]
   default_sort: role
 create: { module_only: true }
-update: { module_only: true }
+# A plain update sets presence and attendance only: who takes part, in which session, and its provider are fixed at
+# create (the provider attribute cannot be rewritten). The edge sets the attendance only; presence is the join
+# derivation's.
+update:
+  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]
+  edge_fields: [attendance, absence_reason, attendance_note]
+relations:
+  occurrence: { entity: occurrence, on: occurrence_id }
 # An absence carries its reason; a reason goes with an absence only (every writer).
 rules:
   - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason] }
   - { require: "record.absence_reason == null || record.attendance in ['absent_excused', 'absent_unexcused']", refused: participation.reason_without_absence, on_set: [attendance, absence_reason] }
+  # The provider copied is the session's: the attribute grants the provider's reads and writes (G18, a1-4).
+  - { require: "record.provider_id == null || related.occurrence.provider_id == record.provider_id", refused: participation.provider_not_the_session, on_set: [occurrence_id, provider_id] }
 access:
   entity_type: Participation
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     party: { field: party_id, ref: User }
+    provider: { field: provider_id, ref: User }
   # The staff note on attendance is for staff and the module's principals only (`view_internal`, ADR 004 field
   # masks), like a report section's review fields; a learner reading their own row sees their attendance and the
   # absence reason, never the note.

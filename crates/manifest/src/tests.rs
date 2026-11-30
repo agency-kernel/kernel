@@ -2812,7 +2812,60 @@ fn a_write_declaration_closes_fields_or_is_module_only() {
         OCC,
         "update: { module_only: true }",
         "update: {}",
-        "update: give `fields`, or `module_only: true`",
+        "update: give `fields`, `edge_fields` or `module_only: true`",
+    );
+}
+
+/// Demo lane A1, a1-4: `update.edge_fields` is the generic edge's own update list. It goes with an update the edge
+/// offers (never a create, never `module_only`), names fields an update may set (within `fields` where they are
+/// closed), and is never empty. Participations: the edge sets the attendance, the module presence too.
+#[test]
+fn edge_fields_are_an_update_the_edge_offers() {
+    const PART: &str = "packs/tutoring/blueprints/participation.yaml";
+    let p = crate::tutoring().blueprint("participation").unwrap();
+    let u = p.update.as_ref().unwrap();
+    assert_eq!(
+        u.edge_list().unwrap(),
+        &["attendance", "absence_reason", "attendance_note"]
+    );
+    assert!(
+        !u.module_only
+            && u.fields
+                .as_ref()
+                .unwrap()
+                .contains(&"joined_at".to_string())
+    );
+    let from = "  edge_fields: [attendance, absence_reason, attendance_note]\n";
+    for (to, needle) in [
+        (
+            "  edge_fields: [attendance, party_id]\n",
+            "update: edge field party_id is not in `fields`",
+        ),
+        (
+            "  edge_fields: []\n",
+            "update: `edge_fields` names no field",
+        ),
+        (
+            "  edge_fields: [attendance]\n  module_only: true\n",
+            "update: `edge_fields` is an update the edge offers",
+        ),
+    ] {
+        refused(PART, from, to, needle);
+    }
+    // With no `fields`, the edge's own list alone declares the update; its fields are checked the same way.
+    let fields = "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n";
+    assert!(tutoring_with(PART, fields, "").is_ok());
+    refused(
+        PART,
+        &format!("{fields}{from}"),
+        "  edge_fields: [id]\n",
+        "update: id is unknown, the id, the lifecycle field, kernel-owned or a command's subject",
+    );
+    refused(
+        PART,
+        "create: { module_only: true }",
+        "create: { edge_fields: [attendance] }",
+        "create: `edge_fields` is an update the edge offers",
     );
 }
 

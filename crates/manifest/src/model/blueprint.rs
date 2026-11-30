@@ -499,6 +499,18 @@ pub struct UpdateDecl {
     /// a client cannot forge a proposal naming a provider who is not a candidate.
     #[serde(default)]
     pub module_only: bool,
+    /// Update only: the fields the generic records edge may set (a1-4). Modules, webhooks and flows write the
+    /// others through their own routes and checks (presence from joins); the edge refuses any other field
+    /// (`field.not_updatable`) and offers these as its update fields.
+    #[serde(default)]
+    pub edge_fields: Option<Vec<String>>,
+}
+
+impl UpdateDecl {
+    /// The fields a plain update on the generic records edge may set, where the blueprint closes them.
+    pub fn edge_list(&self) -> Option<&Vec<String>> {
+        self.edge_fields.as_ref().or(self.fields.as_ref())
+    }
 }
 
 impl Blueprint {

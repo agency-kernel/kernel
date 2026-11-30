@@ -468,3 +468,16 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_flow", action == Action::"view_internal", resource is Participation)
 when { resource.tenant == principal.tenant };
 // ---- end: participation internal fields ----
+
+// ---- begin: provider's participations (demo lane A1, a1-4 and G18) ----
+// The provider of a session (its `provider`, copied to each participation) reads every participation of the sessions
+// they deliver, records their attendance and reads the staff note on it: a volunteer tutor marks presence for the
+// pupils of their own sessions, and nobody else's. A substitute is not the session's provider here.
+@id("provider-session-participations")
+permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is Participation)
+when { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };
+
+@id("provider-session-participations-internal")
+permit (principal in Role::"tutor", action == Action::"view_internal", resource is Participation)
+when { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };
+// ---- end: provider's participations ----
