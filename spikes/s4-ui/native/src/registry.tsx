@@ -585,8 +585,16 @@ const ALL_BLOCKS: Registry['blocks'] = {
  * The fallback rule for a block that cannot draw what it was sent (a prop value of a shape it does not know): it
  * shows the safety net in its place and the rest of the screen still renders. Never an error screen.
  */
-class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, { failed: boolean }> {
-  state = { failed: false };
+class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, { failed: boolean; seen: unknown[] }> {
+  state = { failed: false, seen: Safe.inputs(this.props) };
+  /** What the block draws from: a new node, document or page data (another record, a refresh) is a fresh try. */
+  static inputs(p: { props: NodeProps }): unknown[] {
+    return [p.props.node, p.props.ctx.doc, p.props.ctx.data];
+  }
+  static getDerivedStateFromProps(p: { props: NodeProps }, st: { failed: boolean; seen: unknown[] }) {
+    const now = Safe.inputs(p);
+    return now.every((x, i) => x === st.seen[i]) ? null : { failed: false, seen: now };
+  }
   static getDerivedStateFromError() {
     return { failed: true };
   }

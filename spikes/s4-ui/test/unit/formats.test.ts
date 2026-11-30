@@ -2,7 +2,7 @@
 // formats and values, the tenant's declared currency, and tones that are names mapped to colour tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FORMAT_NAMES, FORMATS, formatOf, formatValue, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
+import { FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
 
 test('every format name has one entry with a catalogue example that formats to text', () => {
   assert.deepEqual(Object.keys(FORMATS).sort(), [...FORMAT_NAMES].sort());
@@ -69,4 +69,14 @@ test('tones are names mapped to colour tokens; values pick them only through a c
   assert.equal(pillTone('late', { tones: map }), 'danger');
   assert.equal(toneValue('success', { 'color.status.success': '#0a0' }), '#0a0');
   assert.equal(toneValue('category.1', { 'color.text.default': '#111' }), '#111');
+});
+
+test('an email or phone link carries the address alone: no extra recipients, no pre-filled fields', () => {
+  assert.equal(formatHref('email', 'sam@example.test'), 'mailto:sam@example.test');
+  for (const v of ['sam@example.test?cc=x@example.test', 'sam@example.test?body=hi', 'a@b.test&subject=x', 'a=b@example.test', 'a@example.test,b@example.test', 'a%3F@example.test', 'not an address', 'javascript:alert(1)//@x.test'])
+    assert.equal(formatHref('email', v), null, v);
+  assert.equal(formatHref('phone', '+1 (555) 010-0'), 'tel:+15550100');
+  assert.equal(formatHref('phone', '+1 555?x'), null);
+  assert.equal(formatHref('text', 'sam@example.test'), null, 'only email and phone formats link');
+  assert.equal(formatHref('email', 42), null);
 });

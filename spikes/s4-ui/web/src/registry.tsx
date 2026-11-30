@@ -157,10 +157,10 @@ const Repeat = ({ node, ctx }: NodeProps) => (
 );
 
 // ---------------- blocks
-function Cell({ row, col, ctx }: { row: Row; col: any; ctx: RenderCtx }) {
+function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; inLink?: boolean }) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  return <Formatted v={v} format={fmt} ctx={ctx} tones={typeof col === 'string' ? undefined : col.tones} />;
+  return <Formatted v={v} format={fmt} ctx={ctx} tones={typeof col === 'string' ? undefined : col.tones} inLink={inLink} />;
 }
 
 const Table = (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsTable {...props} /> : <MockTable {...props} />);
@@ -197,7 +197,7 @@ const MockTable = ({ node, ctx }: NodeProps) => {
                     <td key={fieldOf(c)}>
                       {i === 0 && rowLink(row) ? (
                         <a href={rowLink(row)!}>
-                          <Cell row={row} col={c} ctx={ctx} />
+                          <Cell row={row} col={c} ctx={ctx} inLink />
                         </a>
                       ) : (
                         <Cell row={row} col={c} ctx={ctx} />
@@ -514,8 +514,16 @@ const ALL_BLOCKS: Registry['blocks'] = {
  * The fallback rule for a block that cannot draw what it was sent (a prop value of a shape it does not know): it
  * shows the safety net in its place and the rest of the screen still renders. Never an error screen.
  */
-class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, { failed: boolean }> {
-  state = { failed: false };
+class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, { failed: boolean; seen: unknown[] }> {
+  state = { failed: false, seen: Safe.inputs(this.props) };
+  /** What the block draws from: a new node, document or page data (another record, a refresh) is a fresh try. */
+  static inputs(p: { props: NodeProps }): unknown[] {
+    return [p.props.node, p.props.ctx.doc, p.props.ctx.data];
+  }
+  static getDerivedStateFromProps(p: { props: NodeProps }, st: { failed: boolean; seen: unknown[] }) {
+    const now = Safe.inputs(p);
+    return now.every((x, i) => x === st.seen[i]) ? null : { failed: false, seen: now };
+  }
   static getDerivedStateFromError() {
     return { failed: true };
   }

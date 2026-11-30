@@ -2,7 +2,7 @@
 // always comes from the registry (or from the caller, for option labels); this only adds the element around it.
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
-import { formatOf, formatValue, pillTone, toneCssVar, type FormatOptions } from '@s4/runtime';
+import { formatHref, formatOf, formatValue, pillTone, toneCssVar, type FormatOptions } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
@@ -15,11 +15,11 @@ export function formatOptions(ctx: RenderCtx, tones?: unknown, zone?: string): F
   return o;
 }
 
-const EMAIL = /^[^\s@<>()"]+@[^\s@<>()"]+\.[^\s@<>()"]+$/;
-const PHONE = /^\+?[0-9 ().-]{3,32}$/;
-
-/** A value drawn in its format. `text` replaces the registry's text (an option's label) but not the rendering. */
-export function Formatted({ v, format, ctx, tones, zone, text }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; zone?: string; text?: string }): ReactNode {
+/**
+ * A value drawn in its format. `text` replaces the registry's text (an option's label) but not the rendering.
+ * `inLink`: the value sits inside a link already (a row's first cell), so it adds no link of its own.
+ */
+export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; zone?: string; text?: string; inLink?: boolean }): ReactNode {
   const o = formatOptions(ctx, tones, zone);
   const shown = text ?? formatValue(v, format, ctx.locale, o);
   const f = formatOf(format);
@@ -43,9 +43,10 @@ export function Formatted({ v, format, ctx, tones, zone, text }: { v: unknown; f
       );
     }
     case 'mailto':
-      return typeof v === 'string' && EMAIL.test(v) ? <a href={`mailto:${v}`}>{shown}</a> : shown;
-    case 'tel':
-      return typeof v === 'string' && PHONE.test(v) ? <a href={`tel:${v.replace(/[^+0-9]/g, '')}`}>{shown}</a> : shown;
+    case 'tel': {
+      const href = inLink ? null : formatHref(format, v);
+      return href ? <a href={href}>{shown}</a> : shown;
+    }
     default:
       return shown;
   }

@@ -176,3 +176,16 @@ export function formatValue(v: unknown, format: string | undefined, locale: stri
 export function pillTone(v: unknown, o: FormatOptions): ToneName {
   return toneFor(o.tones, v);
 }
+
+// No `?`, `&`, `=`, `,` or `%` in an address: a record's value never adds recipients or pre-fills a mailto's fields.
+const EMAIL = /^[^\s@<>()"?&=,%]+@[^\s@<>()"?&=,%]+\.[^\s@<>()"?&=,%]+$/;
+const PHONE = /^\+?[0-9 ().-]{3,32}$/;
+
+/** The link of an email or phone value (`mailto:`, `tel:`), or null when the value is not plainly one. */
+export function formatHref(format: string | undefined, v: unknown): string | null {
+  const f = formatOf(format);
+  if (!f || typeof v !== 'string') return null;
+  if (f.render === 'mailto') return EMAIL.test(v) ? `mailto:${v}` : null;
+  if (f.render === 'tel') return PHONE.test(v) ? `tel:${v.replace(/[^+0-9]/g, '')}` : null;
+  return null;
+}

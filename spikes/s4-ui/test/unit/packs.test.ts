@@ -107,6 +107,7 @@ test('navigation patch refusals: unknown target, not offered, duplicate, forbidd
   assert.deepEqual(run([{ set: { item: 'nope', icon: 'x' } }]), ['ui.ref.unknown_patch_target']);
   assert.deepEqual(run([{ hide: { item: 'nope' } }]), ['ui.ref.unknown_patch_target']);
   assert.deepEqual(run([{ order: ['sessions', 'nope'] }]), ['ui.ref.unknown_patch_target']);
+  assert.deepEqual(run([{ order: ['reports', 'reports', 'reports'] }]), ['ui.patch.duplicate'], 'a repeated id never copies an item');
   assert.deepEqual(run([{ add: { item: 'billing' } }]), ['ui.patch.not_offered'], 'only what the pack offers');
   assert.deepEqual(run([{ add: { item: 'calendar', after: 'nope' } }]), ['ui.ref.unknown_patch_target']);
   assert.deepEqual(run([{ add: { item: 'calendar' } }, { add: { item: 'calendar' } }]), ['ui.patch.duplicate']);
