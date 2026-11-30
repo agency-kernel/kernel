@@ -111,6 +111,8 @@ reasons:
   - { code: occurrence.not_in_joint, status: 422 }
   - { code: occurrence.parent_not_planned, status: 422 }
   - { code: occurrence.not_in_group_slot, status: 422 }
+  - { code: participation.absence_reason_required, status: 422 }
+  - { code: participation.reason_without_absence, status: 422 }
   - { code: occurrence.cancelled, status: 409 }
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }

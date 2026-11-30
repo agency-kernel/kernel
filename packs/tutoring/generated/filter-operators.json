@@ -92,6 +92,35 @@
       "not_in"
     ]
   },
+  "participation": {
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "party_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "role": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "attendance": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
   "learner": {
     "site_id": [
       "eq",

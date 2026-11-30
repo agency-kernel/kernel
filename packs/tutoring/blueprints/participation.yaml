@@ -4,6 +4,11 @@ entity: participation
 table: participations
 label: entity.participation
 partitioned: true
+# Served by the generic records edge for reads (demo lane A1, U8): the session screen lists its participants. Writes
+# stay the module's and the presence webhooks' (a series roster, a join): the edge refuses a create and a plain
+# update. Recording attendance on the edge waits for a way to close the edge's update to the attendance fields while
+# the presence writers keep `joined_at` and `left_at` (GA6: presence comes from join webhooks only).
+generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: occurrence_id, type: uuid, label: field.participation.occurrence }
@@ -20,6 +25,16 @@ fields:
   - { name: attendance_note, type: text, nullable: true, label: field.participation.attendance_note, rules: { max_len: 500 } }
 indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
+list:
+  filter: [occurrence_id, party_id, role, attendance, site_id]
+  sort: [role, attendance]
+  default_sort: role
+create: { module_only: true }
+update: { module_only: true }
+# An absence carries its reason; a reason goes with an absence only (every writer).
+rules:
+  - { require: "record.attendance == null || !(record.attendance in ['absent_excused', 'absent_unexcused']) || record.absence_reason != null", refused: participation.absence_reason_required, on_set: [attendance, absence_reason] }
+  - { require: "record.absence_reason == null || record.attendance in ['absent_excused', 'absent_unexcused']", refused: participation.reason_without_absence, on_set: [attendance, absence_reason] }
 access:
   entity_type: Participation
   attrs:
