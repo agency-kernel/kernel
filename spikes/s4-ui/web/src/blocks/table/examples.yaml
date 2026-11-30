@@ -1,0 +1,24 @@
+# table@2 cell catalogue cases (Phase 1 cells). A column may add a registry icon before its value and a muted second
+# line from another field of the row; formats and tones still apply to the value itself.
+cases:
+  - id: two-line
+    title: A name with a second line
+    node:
+      type: block
+      id: list
+      block: table@2
+      props: { query: q.invoices.list, columns: [{ field: payer, secondary: number }, { field: amount, format: currency }, status] }
+  - id: icon
+    title: An icon before the value
+    node:
+      type: block
+      id: list
+      block: table@2
+      props: { query: q.invoices.list, columns: [{ field: number, icon: receipt }, payer, { field: status, format: pill }] }
+  - id: unknown-icon
+    title: An icon name outside the registry draws nothing; the value stays
+    node:
+      type: block
+      id: list
+      block: table@2
+      props: { query: q.invoices.list, columns: [{ field: number, icon: no-such-icon, secondary: payer }] }

@@ -2,7 +2,7 @@
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate } from '@s4/runtime';
-import { Formatted, formatOptions } from './formats.tsx';
+import { CellFrame, Formatted, formatOptions } from './formats.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
@@ -161,7 +161,13 @@ const Repeat = ({ node, ctx }: NodeProps) => (
 function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; inLink?: boolean }) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  return <Formatted v={v} format={fmt} ctx={ctx} tones={typeof col === 'string' ? undefined : col.tones} inLink={inLink} />;
+  const main = <Formatted v={v} format={fmt} ctx={ctx} tones={typeof col === 'string' ? undefined : col.tones} inLink={inLink} />;
+  if (typeof col === 'string' || (!col.icon && !col.secondary)) return main;
+  return (
+    <CellFrame icon={col.icon} secondary={col.secondary ? formatValue(getPath(row, col.secondary), undefined, ctx.locale, formatOptions(ctx)) : undefined}>
+      {main}
+    </CellFrame>
+  );
 }
 
 const Table = (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsTable {...props} /> : <MockTable {...props} />);

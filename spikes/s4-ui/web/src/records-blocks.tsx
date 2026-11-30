@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { Formatted, formatOptions } from './formats.tsx';
+import { CellFrame, Formatted, formatOptions } from './formats.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -181,7 +181,16 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   }, [viewCols, p.columns]);
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
-  const cell = (row: Row, c: any, inLink = false) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} tones={typeof c === 'string' ? undefined : c.tones} zone={zoneOf(p, row)} inLink={inLink} />;
+  const cell = (row: Row, c: any, inLink = false) => {
+    const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} tones={typeof c === 'string' ? undefined : c.tones} zone={zoneOf(p, row)} inLink={inLink} />;
+    if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;
+    const sec = c.secondary ? display(meta, c.secondary, getPath(row, c.secondary), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))) : undefined;
+    return (
+      <CellFrame icon={c.icon} secondary={sec}>
+        {main}
+      </CellFrame>
+    );
+  };
   const cards = view === 'cards';
   const doExport = async () => {
     const e = api(ctx).exportUrl(p.query, extra, p.export?.fields ?? cols.map(fieldOf));

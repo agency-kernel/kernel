@@ -2,6 +2,7 @@
 // always comes from the registry (or from the caller, for option labels); this only adds the element around it.
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
+import { Icon } from './icons.tsx';
 import { formatHref, formatOf, formatValue, pillTone, toneCssVar, type FormatOptions } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
@@ -50,4 +51,21 @@ export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: un
     default:
       return shown;
   }
+}
+
+/**
+ * A table cell's frame (Phase 1 cells): an optional registry icon before the value and an optional muted second
+ * line (another field of the row). With neither, the value alone, unchanged.
+ */
+export function CellFrame({ icon, secondary, children }: { icon?: string; secondary?: string; children: ReactNode }): ReactNode {
+  if (!icon && secondary === undefined) return children;
+  return (
+    <span className="cell-frame">
+      <span className="cell-main">
+        {icon ? <Icon name={icon} /> : null}
+        <span>{children}</span>
+      </span>
+      {secondary !== undefined ? <span className="cell-secondary">{secondary}</span> : null}
+    </span>
+  );
 }

@@ -241,10 +241,21 @@ function cellText(row: Row, col: any, ctx: RenderCtx) {
   return formatValue(v, fmt, ctx.locale, fmtOpts(ctx, typeof col === 'string' ? undefined : col.tones));
 }
 /** A table cell: pills in their tone, everything else as its text. */
-function CellView({ row, col, ctx }: { row: Row; col: any; ctx: RenderCtx }) {
+function CellView({ row, col, ctx, main }: { row: Row; col: any; ctx: RenderCtx; main?: ReactNode }) {
+  const th = useT();
   const fmt = typeof col === 'string' ? undefined : col.format;
-  if (formatOf(fmt)?.render === 'pill') return <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tones} />;
-  return <Txt>{cellText(row, col, ctx)}</Txt>;
+  const value = main ?? (formatOf(fmt)?.render === 'pill' ? <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tones} /> : <Txt>{cellText(row, col, ctx)}</Txt>);
+  if (typeof col === 'string' || (!col.icon && !col.secondary)) return value;
+  // Cells (Phase 1): an icon before the value (native draws none yet) and a muted second line from another field.
+  return (
+    <View style={{ gap: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(1) }}>
+        <Icon name={col.icon} />
+        {value}
+      </View>
+      {col.secondary ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{formatValue(getPath(row, col.secondary), undefined, ctx.locale, fmtOpts(ctx))}</Txt> : null}
+    </View>
+  );
 }
 function Table({ node, ctx }: NodeProps) {
   const p = node.props;
@@ -298,7 +309,7 @@ function Table({ node, ctx }: NodeProps) {
           <View role="row" key={row.id ?? JSON.stringify(row)} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
             {cols.map((c, i) => (
               <View role="cell" key={fieldOf(c)} style={cellPad}>
-                {i === 0 && link(row) ? <Link ctx={ctx} to={link(row)!}>{cellText(row, c, ctx)}</Link> : <CellView row={row} col={c} ctx={ctx} />}
+                {i === 0 && link(row) ? <CellView row={row} col={c} ctx={ctx} main={<Link ctx={ctx} to={link(row)!}>{cellText(row, c, ctx)}</Link>} /> : <CellView row={row} col={c} ctx={ctx} />}
               </View>
             ))}
             {acts.length > 0 && (
