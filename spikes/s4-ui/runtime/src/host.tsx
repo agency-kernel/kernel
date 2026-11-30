@@ -306,15 +306,25 @@ export const TOKEN_KEY = 's4.token';
 export function takeToken(w: { location: Location; history: History; sessionStorage: Storage }): string | undefined {
   const m = /^#token=([^&]*)(?:&to=(.*))?$/.exec(w.location.hash);
   if (m) {
-    const token = decodeURIComponent(m[1]);
+    // Whatever the fragment holds, it leaves the address bar first: a malformed one (an undecodable escape) is
+    // dropped, never left in the URL or the history.
+    const decode = (s: string) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return null;
+      }
+    };
+    const token = decode(m[1]);
+    const route = m[2] ? decode(m[2]) : null;
+    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${route ? `#${route}` : ''}`);
+    if (!token) return undefined;
     try {
       w.sessionStorage.setItem(TOKEN_KEY, token);
     } catch {
       // storage refused (a private window): the token lives in this page only
     }
-    const to = m[2] ? `#${decodeURIComponent(m[2])}` : '';
-    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${to}`);
-    return token || undefined;
+    return token;
   }
   try {
     return w.sessionStorage.getItem(TOKEN_KEY) ?? undefined;

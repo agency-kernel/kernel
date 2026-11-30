@@ -1,6 +1,7 @@
 // Screenshots for the back-office test write-up: both agencies, desktop and phone width, real API, invented data.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../sign-in';
 
 type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
 const seeded = (): Seeded => JSON.parse(readFileSync(new URL('../../out/seeded.json', import.meta.url), 'utf8'));
@@ -9,7 +10,8 @@ const A = 'oakridge-tutoring';
 const B = 'lumen-learning';
 
 async function open(page: Page, tenant: string, role: string, args = '') {
-  await page.goto(`/?tenant=${tenant}&roles=${role}&client=web-1&locale=en&token=${seeded()[tenant].tokens[role]}#/page.learners${args ? `?${args}` : ''}`);
+  await signIn(page, seeded()[tenant].tokens[role]);
+  await page.goto(`/?tenant=${tenant}&roles=${role}&client=web-1&locale=en#/page.learners${args ? `?${args}` : ''}`);
   await page.locator('.app[data-state="ready"]').waitFor();
   await page.locator('.records tbody tr, .records .card').first().waitFor(); // rows loaded, not the empty first paint
   await expect(page.locator('.records [data-total]').first()).not.toHaveAttribute('data-total', '0');

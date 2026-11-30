@@ -15,7 +15,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const compile = (args: string[]) => spawnSync('npx', ['tsx', 'compiler/src/cli.ts', ...args], { cwd: ROOT, encoding: 'utf8' });
 
 test('a product build holds one tenant and nothing the server would not answer the reader: no rows, no access answers, no index', () => {
-  const out = mkdtempSync(join(tmpdir(), 's4-app-'));
+  const out = join(ROOT, 'out', 'app-test', `t${process.pid}`);
   const r = compile(['--product', '--tenant', 'oakridge-tutoring', '--out', out]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(readdirSync(join(out, 'docs')), ['oakridge-tutoring'], 'one tenant');
@@ -28,12 +28,16 @@ test('a product build holds one tenant and nothing the server would not answer t
 });
 
 test('a product build is refused for several tenants at once, a tenant it does not hold, and a tenant off the records API', () => {
-  const out = mkdtempSync(join(tmpdir(), 's4-app-'));
+  const out = join(ROOT, 'out', 'app-test', `r${process.pid}`);
   assert.equal(compile(['--product', '--out', out]).status, 2, 'no --tenant');
   assert.equal(compile(['--product', '--tenant', 'nobody', '--out', out]).status, 2);
   const mock = compile(['--product', '--tenant', 'brightpath', '--out', out]);
   assert.equal(mock.status, 2);
   assert.match(mock.stderr, /records API/);
+  // never a folder outside the spike's out/: it is emptied before the build
+  const outside = compile(['--product', '--tenant', 'oakridge-tutoring', '--out', mkdtempSync(join(tmpdir(), 's4-elsewhere-'))]);
+  assert.equal(outside.status, 2);
+  assert.match(outside.stderr, /--out/);
 });
 
 /** A window with a URL, a history and a session storage, recording what the code does to them. */
@@ -65,6 +69,22 @@ test('the token comes in the fragment, is kept for the tab and leaves the addres
   const c = windowAt('https://agency.test/app/#/page.sessions', { [TOKEN_KEY]: 'kept' });
   assert.equal(takeToken(c.w), 'kept');
   assert.deepEqual(c.replaced, []);
+});
+
+test('a malformed fragment leaves the address bar too, and signs nobody in', () => {
+  // an undecodable token: nothing kept, the fragment gone
+  const a = windowAt('https://agency.test/app/#token=%E0%A4%A&to=%2Fpage.sessions');
+  assert.equal(takeToken(a.w), undefined);
+  assert.equal(a.store.has(TOKEN_KEY), false);
+  assert.deepEqual(a.replaced, ['/app/#/page.sessions']);
+  // a good token with an undecodable route: the token kept, the route dropped
+  const b = windowAt('https://agency.test/app/#token=abc&to=%E0%A4%A');
+  assert.equal(takeToken(b.w), 'abc');
+  assert.deepEqual(b.replaced, ['/app/']);
+  // an empty token signs nobody in
+  const c = windowAt('https://agency.test/app/#token=');
+  assert.equal(takeToken(c.w), undefined);
+  assert.deepEqual(c.replaced, ['/app/']);
 });
 
 test('the query string carries neither a token nor the API\'s address', () => {

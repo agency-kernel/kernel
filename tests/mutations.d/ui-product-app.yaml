@@ -26,8 +26,28 @@ mutations:
   - id: ui-token-fragment-cleared
     rule: pa-5
     file: spikes/s4-ui/runtime/src/host.tsx
-    search: "    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${to}`);"
-    replace: "    void to;"
+    search: "    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${route ? `#${route}` : ''}`);"
+    replace: "    void route;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/app.test.ts
     fails_with: "(✖|not ok [0-9]+ -) the token comes in the fragment"
+
+  # A malformed fragment leaves the address bar too (kernel#61 follow-up N-a).
+  - id: ui-token-malformed-cleared
+    rule: pa-5
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    const token = decode(m[1]);"
+    replace: "    const token = decodeURIComponent(m[1]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a malformed fragment leaves the address bar too"
+
+  # A product build empties only a folder under the spike's out/ (kernel#61 follow-up N-e).
+  - id: ui-product-out-guard
+    rule: pa-1
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "if (OUT !== OUT_ROOT && !OUT.startsWith(`${OUT_ROOT}/`)) stop(`--out: ${OUT} is not under ${OUT_ROOT}`);"
+    replace: "// no guard"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/app.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a product build is refused for several tenants at once"
