@@ -3,7 +3,7 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
@@ -351,8 +351,7 @@ function Detail({ node, ctx }: NodeProps) {
   return (
     <Card style={{ gap: 8 }}>
       {(p.sections ?? []).map((s: any) => (
-        <View role="region" aria-label={s.label} key={s.label}>
-          <H level={3}>{s.label}</H>
+        <Section key={s.label} label={s.label} collapsed={s.collapsed}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {s.fields.map((f: any) => (
               <View key={fieldOf(f)} style={{ minWidth: 160, flexGrow: 1, flexBasis: 160 }}>
@@ -361,7 +360,7 @@ function Detail({ node, ctx }: NodeProps) {
               </View>
             ))}
           </View>
-        </View>
+        </Section>
       ))}
       {actions}
     </Card>
@@ -465,17 +464,21 @@ function Tile({ node, ctx }: NodeProps) {
   if (!row) return null;
   const value = getPath(row, p.value);
   const label = p.label_field ? String(getPath(row, p.label_field)) : p.label;
-  const tone = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  const flagged = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  // Tiles (Phase 1): a threshold that holds wins over the tile's own tone; the accent is the tone token's colour.
+  const tone = flagged !== 'neutral' ? flagged : p.tone === undefined ? 'neutral' : toneOf(p.tone);
   const body = (
     <>
+      <Icon name={p.icon} />
       <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
       <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
-      {tone !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
+      {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
+      {flagged !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
     </>
   );
   return (
     <View role="region" aria-label={label}>
-      <Card style={tone !== 'neutral' ? { borderLeftWidth: 4, borderLeftColor: th.c(`status.${tone}`) } : undefined}>{body}</Card>
+      <Card style={tone !== 'neutral' ? { borderLeftWidth: 4, borderLeftColor: toneValue(toneOf(tone), th.t) } : undefined}>{body}</Card>
     </View>
   );
 }
@@ -626,6 +629,30 @@ class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, 
   }
 }
 const safe = (C: ComponentType<NodeProps>) => (props: NodeProps) => <Safe C={C} props={props} />;
+
+/**
+ * A detail section (Phase 1 collapsible): its heading and fields; with `collapsed` set, the heading is a button that
+ * folds the section (`aria-expanded`), folded at first when true.
+ */
+function Section({ label, collapsed, children }: { label: string; collapsed?: boolean; children: ReactNode }) {
+  const th = useT();
+  const [shown, setShown] = useState(collapsed !== true);
+  if (typeof collapsed !== 'boolean')
+    return (
+      <View role="region" aria-label={label}>
+        <H level={3}>{label}</H>
+        {children}
+      </View>
+    );
+  return (
+    <View role="region" aria-label={label}>
+      <Pressable role="button" aria-expanded={shown} onPress={() => setShown((o) => !o)} style={{ minHeight: th.control, justifyContent: 'center' }}>
+        <H level={3}>{`${shown ? '▾' : '▸'} ${label}`}</H>
+      </Pressable>
+      {shown ? children : null}
+    </View>
+  );
+}
 export function nativeRegistry(blocks: string[]): Registry {
   return {
     platform: 'native',
