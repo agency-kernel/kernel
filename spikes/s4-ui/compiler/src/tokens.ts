@@ -107,22 +107,15 @@ export function contrast(a: string, b: string): number {
 const TONE_GROUNDS = ['color.surface.base', 'color.surface.raised', 'pill.background'];
 const dedupe = (pairs: [string, string][]) => pairs.filter(([fg, bg], i) => pairs.findIndex(([f, b]) => f === fg && b === bg) === i);
 
-/** Text on background pairs every compiled theme must keep readable (WCAG AA for body text). */
-export const CONTRAST_PAIRS: [string, string][] = dedupe([
-  ['color.brand.onPrimary', 'color.brand.primary'],
-  ['color.brand.onSecondary', 'color.brand.secondary'],
-  ['color.text.default', 'color.surface.base'],
-  ['color.text.default', 'color.surface.raised'],
-  ['color.text.default', 'color.brand.soft'],
-  ['color.text.muted', 'color.surface.base'],
-  ['color.text.muted', 'color.surface.raised'],
-  ['color.link', 'color.surface.base'],
-  ['color.link', 'color.surface.raised'],
-  ['color.brand.text', 'color.surface.base'],
-  ['color.brand.text', 'color.surface.raised'],
-  // Tones (pills, badges, tiles): each tone's colour on every surface a pill sits on, in every scheme.
-  ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg])),
-]);
+/**
+ * The text/background pairs every compiled theme must keep readable (WCAG AA for body text): what each colour token
+ * declares in `$extensions["org.s4.contrast"]` (the token set, not a hard-coded list), and each tone's colour on every
+ * surface a pill sits on.
+ */
+export function contrastPairs(core: any): [string, string][] {
+  const declared = Object.entries(flatten(core)).flatMap(([fg, d]: [string, any]) => ((d.$extensions?.['org.s4.contrast'] ?? []) as string[]).map((bg): [string, string] => [fg, bg]));
+  return dedupe([...declared, ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg]))]);
+}
 
 export function validateTheme(core: any, resolver: any, overlay: any, pack?: any): ReasonCode[] {
   const errs: ReasonCode[] = [];
@@ -139,7 +132,7 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
   const min = resolver.constraints.min_contrast.text;
   for (const scheme of Object.keys(resolver.modifiers.scheme)) {
     const t = compileTheme(core, resolver, overlay, scheme, 'comfortable', pack);
-    const pairs = CONTRAST_PAIRS;
+    const pairs = contrastPairs(core);
     for (const [fg, bg] of pairs) {
       const r = contrast(t[fg], t[bg]);
       if (!(r >= min)) errs.push({ code: 'ui.theme.contrast_low', params: { scheme, pair: `${fg}/${bg}`, ratio: r.toFixed(2), min: String(min) } });

@@ -6,8 +6,8 @@ mutations:
   - id: ui-tone-pairs-checked
     rule: tt-3
     file: spikes/s4-ui/compiler/src/tokens.ts
-    search: "  ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg])),"
-    replace: "  // tone pairs dropped"
+    search: "  return dedupe([...declared, ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg]))]);"
+    replace: "  return dedupe([...declared]);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/tokens.test.ts
     fails_with: "(✖|not ok [0-9]+ -) WCAG AA for text and tone pills"
@@ -21,3 +21,13 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/theme.test.ts
     fails_with: "(✖|not ok [0-9]+ -) layers: core scheme mapping, then the pack's own scheme values"
+
+  # The contrast pairs come from the token set: each colour token's declared partners are checked (palette branch).
+  - id: ui-contrast-pairs-from-tokens
+    rule: tt-5
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  const declared = Object.entries(flatten(core)).flatMap(([fg, d]: [string, any]) => ((d.$extensions?.['org.s4.contrast'] ?? []) as string[]).map((bg): [string, string] => [fg, bg]));"
+    replace: "  const declared: [string, string][] = [];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the contrast pairs come from the token set"
