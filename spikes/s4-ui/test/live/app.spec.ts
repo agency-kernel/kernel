@@ -59,3 +59,22 @@ test('with no route in the link, each reader lands on the first page they may re
   }
 });
 
+
+test('a French reader gets the pack\'s labels in French from the server (G5): fields, options and states', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // the reports seed's agency (its data), under the tutoring screens; a section validated there stays readable
+  const reports = JSON.parse(readFileSync(new URL('../../out/seeded.json', import.meta.url), 'utf8'))['agency-reports'];
+  const section = reports.ids['section_draft.0'];
+  await page.goto(`${API}/app/?tenant=${T}&roles=tutor&client=web-1&locale=fr#token=${reports.tokens.tutor}&to=${encodeURIComponent(`/page.report?id=${section}&write=${section}`)}`);
+  await expect(page.locator('.app')).toHaveAttribute('data-state', 'ready');
+  const form = page.locator('[data-node="write_form"]');
+  const activities = form.getByRole('group', { name: 'Activités', exact: true });
+  await expect(activities.getByLabel('Exercices', { exact: true })).toHaveCount(1);
+  await expect(activities.getByLabel('Préparation aux contrôles', { exact: true })).toHaveCount(1);
+  await expect(form.getByLabel('Progression')).toBeVisible();
+  // the report itself, its state in French
+  await page.evaluate((id) => (location.hash = `#/page.report?id=${id}`), section);
+  await expect(page.locator('[data-node="detail"]')).toContainText('Brouillon');
+  expect(errors).toEqual([]);
+});

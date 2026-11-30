@@ -26,6 +26,8 @@ reason.membership.too_many_children: \"Une adhésion liste au plus {max} enfants
 /// The tutoring pack with the French file above, for the life of the test process.
 fn french_pack() -> &'static Manifest {
     let mut files = tutoring_sources().files;
+    // this test's French labels in place of the pack's own
+    files.retain(|(p, _)| *p != "packs/tutoring/i18n/fr.yaml");
     files.push(("packs/tutoring/i18n/fr.yaml", FR));
     Box::leak(Box::new(
         Manifest::from_sources(&Sources { files }).expect("tutoring pack with French labels"),

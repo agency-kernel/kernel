@@ -80,8 +80,10 @@ export type ViewInput = { name?: string; role?: string | null; definition?: Save
  * everything else is ignored by lists. */
 const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter']);
 
-/** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture). */
-export type RecordsApiOptions = { directoryTransport?: DirectoryTransport };
+/** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture).
+ *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
+ *  answers in English where the pack has no text in that language). */
+export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string };
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
@@ -147,7 +149,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       return { ok: true, body: await r.json().catch(() => null) };
     },
     meta(entity: string): Promise<EntityMeta> {
-      if (!metas.has(entity)) metas.set(entity, fetch(`${base}/v1/meta/${entity}`, { headers: headers() }).then((r) => r.json()));
+      const lang = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';
+      if (!metas.has(entity)) metas.set(entity, fetch(`${base}/v1/meta/${entity}${lang}`, { headers: headers() }).then((r) => r.json()));
       return metas.get(entity)!;
     },
     exportUrl(id: string, args: Record<string, string>, fields?: string[]): { url: string; headers: Record<string, string> } {

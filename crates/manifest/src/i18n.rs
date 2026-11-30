@@ -103,9 +103,11 @@ mod tests {
     use super::*;
     use crate::{Sources, tutoring_sources};
 
-    /// The tutoring pack with extra files (path, text).
+    /// The tutoring pack with extra files (path, text); an extra file replaces the pack's own at the same path (the
+    /// pack ships its own `fr.yaml`).
     fn with(extra: &[(&'static str, &'static str)]) -> Result<Manifest, ManifestError> {
         let mut files = tutoring_sources().files;
+        files.retain(|(p, _)| !extra.iter().any(|(e, _)| e == p));
         files.extend_from_slice(extra);
         Manifest::from_sources(&Sources { files })
     }

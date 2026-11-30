@@ -1,0 +1,13 @@
+# Mutation checks of labels in the reader's language (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/feat-ui-french-labels.md.
+format: mutations/1
+mutations:
+  # The metadata is asked in the reader's language.
+  - id: ui-meta-in-reader-locale
+    rule: fl-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      const lang = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';"
+    replace: "      const lang = '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/locale.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the metadata is asked in the reader's language"

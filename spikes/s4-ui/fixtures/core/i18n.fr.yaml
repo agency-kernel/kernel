@@ -260,3 +260,10 @@ picker.more: Plus
 picker.none: Aucun résultat.
 picker.narrow: Saisissez davantage du nom pour réduire la liste.
 calendar.continued: "suite"
+# Filter panel (KU B1, kernel #80): French texts of its keys.
+filter.panel.yes: "Oui"
+filter.panel.no: "Non"
+filter.panel.count: "{n} actifs"
+filter.panel.custom: "Personnalisé"
+filter.panel.last_days: "{n} derniers jours"
+filter.panel.next_days: "{n} prochains jours"
