@@ -6,9 +6,9 @@ mutations:
   # An instant shows in the record's zone, else the reader's: never UTC.
   - id: ui-format-in-zone
     rule: tz-1
-    file: spikes/s4-ui/runtime/src/core.ts
-    search: "new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(new Date(String(v)));"
-    replace: "new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(new Date(String(v)));"
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d);"
+    replace: "  return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(d);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/format.test.ts
     fails_with: "(✖|not ok [0-9]+ -) time, datetime-short and datetime show the record's wall time"

@@ -1,9 +1,9 @@
 // Native registry: React Native components for the same primitives and blocks, same prop contracts.
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, LAYOUT, type Row } from '@s4/runtime';
+import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 
 export type Theme = Record<string, string>;
@@ -219,12 +219,30 @@ function Region({ node, ctx }: NodeProps) {
 }
 const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <View key={i}>{ctx.render(node.template, { item: row })}</View>)}</View>;
 
+// ---------------- formats (runtime/src/registry/formats.ts): the text from the registry, a tone colour for pills
+/** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */
+function fmtOpts(ctx: RenderCtx, tones?: unknown): FormatOptions {
+  const cur = (ctx.doc as any)?.settings?.currency;
+  return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}) };
+}
+/** A pill: its text in its tone's colour (the theme value of the tone's token); plain text when unknown. */
+function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: unknown }) {
+  const th = useT();
+  const o = fmtOpts(ctx, tones);
+  return <Txt style={{ fontSize: th.small, color: toneValue(pillTone(v, o), th.t) }}>{formatValue(v, 'pill', ctx.locale, o)}</Txt>;
+}
+
 // ---------------- blocks
 function cellText(row: Row, col: any, ctx: RenderCtx) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  if (fmt === 'check') return v ? '✓' : '○';
-  return formatValue(v, fmt === 'badge' ? undefined : fmt, ctx.locale);
+  return formatValue(v, fmt, ctx.locale, fmtOpts(ctx, typeof col === 'string' ? undefined : col.tones));
+}
+/** A table cell: pills in their tone, everything else as its text. */
+function CellView({ row, col, ctx }: { row: Row; col: any; ctx: RenderCtx }) {
+  const fmt = typeof col === 'string' ? undefined : col.format;
+  if (formatOf(fmt)?.render === 'pill') return <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tones} />;
+  return <Txt>{cellText(row, col, ctx)}</Txt>;
 }
 function Table({ node, ctx }: NodeProps) {
   const p = node.props;
@@ -245,13 +263,13 @@ function Table({ node, ctx }: NodeProps) {
     <View role="list" style={{ gap: 8 }}>
       {res.rows.map((row) => {
         const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
-        const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale);
+        const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale, fmtOpts(ctx));
         const l = link(row);
         return (
           <View role="listitem" key={row.id ?? JSON.stringify(row)} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: 4 }}>
             {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
-            {card.meta && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale)).join(' · ')}</Txt>}
-            {card.badge && <Txt style={{ fontSize: th.small }}>{formatValue(getPath(row, card.badge), undefined, ctx.locale)}</Txt>}
+            {card.meta && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale, fmtOpts(ctx))).join(' · ')}</Txt>}
+            {card.badge && <Pill v={getPath(row, card.badge)} ctx={ctx} tones={card.tones} />}
             {acts.length > 0 && <RowActions>{acts.map((a, i) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>}
           </View>
         );
@@ -278,7 +296,7 @@ function Table({ node, ctx }: NodeProps) {
           <View role="row" key={row.id ?? JSON.stringify(row)} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
             {cols.map((c, i) => (
               <View role="cell" key={fieldOf(c)} style={cellPad}>
-                {i === 0 && link(row) ? <Link ctx={ctx} to={link(row)!}>{cellText(row, c, ctx)}</Link> : <Txt>{cellText(row, c, ctx)}</Txt>}
+                {i === 0 && link(row) ? <Link ctx={ctx} to={link(row)!}>{cellText(row, c, ctx)}</Link> : <CellView row={row} col={c} ctx={ctx} />}
               </View>
             ))}
             {acts.length > 0 && (
@@ -306,14 +324,14 @@ function Detail({ node, ctx }: NodeProps) {
   const th = useT();
   const row = bindingResult(p, ctx).rows[0];
   if (!row) return null;
-  const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
+  const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, fmtOpts(ctx));
   const actions = node.actions.length > 0 && <RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />)}</RowActions>;
   if (p.variant === 'header')
     return (
       <Card style={{ gap: 6 }}>
         <H level={2}>{v(p.title)}</H>
         {p.subtitle && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale)).join(' · ')}</Txt>}
-        {(p.badges ?? []).map((b: any) => <Txt key={b.field} style={{ fontSize: th.small }}>{formatValue(getPath(row, b.field), undefined, ctx.locale)}</Txt>)}
+        {(p.badges ?? []).map((b: any) => <Pill key={b.field} v={getPath(row, b.field)} ctx={ctx} tones={b.tone_map} />)}
         {actions}
       </Card>
     );
@@ -437,7 +455,7 @@ function Tile({ node, ctx }: NodeProps) {
   const tone = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
   const body = (
     <>
-      <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale)}</Txt>
+      <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
       <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
       {tone !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
     </>
@@ -560,13 +578,35 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'calendar@1': Calendar,
   'notice@1': Notice,
 };
+
+/**
+ * The fallback rule for a block that cannot draw what it was sent (a prop value of a shape it does not know): it
+ * shows the safety net in its place and the rest of the screen still renders. Never an error screen.
+ */
+class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    const { C, props } = this.props;
+    return this.state.failed ? <Fallback {...props} /> : <C {...props} />;
+  }
+}
+const safe = (C: ComponentType<NodeProps>) => (props: NodeProps) => <Safe C={C} props={props} />;
 export function nativeRegistry(blocks: string[]): Registry {
   return {
     platform: 'native',
-    blocks: Object.fromEntries(blocks.filter((b) => b in ALL_BLOCKS).map((b) => [b, ALL_BLOCKS[b]])),
+    blocks: Object.fromEntries(blocks.filter((b) => b in ALL_BLOCKS).map((b) => [b, safe(ALL_BLOCKS[b])])),
     primitives: { stack: Stack, grid: Grid, split: Split, tabs: Tabs, region: Region, repeat: Repeat },
     Fallback,
   };
 }
 export const NATIVE_BLOCKS = Object.keys(ALL_BLOCKS);
 export const styles = StyleSheet.create({});
+
+/** The native icon: a registry name. Native has no SVG drawing yet (one small dependency, decided with the native
+ * icon work), so every name draws nothing for now; an unknown name draws nothing as on the web (the fallback rule). */
+export function Icon(_props: { name: string | undefined; size?: number; label?: string }): null {
+  return null;
+}

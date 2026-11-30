@@ -13,7 +13,6 @@ export function bodyWidth(width: number, pattern: string): number {
   return Math.max(0, width - nav - LAYOUT.pad * 2);
 }
 
-export const ICONS: Record<string, string> = {
-  route: '🧭', 'home-heart': '🏠', calendar: '📅', chart: '📊', user: '👤', help: '❔', users: '👥',
-  layers: '🗂', receipt: '🧾', door: '🚪', chat: '💬', settings: '⚙️',
-};
+/** @deprecated Emoji stand-ins the nav still reads until the shell draws `<Icon name>` (lane F0-a); new code draws
+ * icons from the registry (`iconShape`, web `<Icon>`). */
+export { ICON_GLYPHS as ICONS } from './registry/icons.ts';

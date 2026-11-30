@@ -1,8 +1,9 @@
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, readdirSync, existsSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, sep } from 'node:path';
 import { parse } from 'yaml';
-import type { CallInput, ClientManifest } from '@s4/schema';
+import type { CallInput, ClientManifest, ReasonCode } from '@s4/schema';
 import type { CedarFixture } from '@s4/runtime';
+import { patchNavigation, patchScreens } from './overlay.ts';
 
 export const FIXTURES = new URL('../../fixtures/', import.meta.url).pathname;
 
@@ -125,8 +126,8 @@ export type TenantFiles = {
   theme: any;
   /** The pack's theme (`packs/<pack>/ui/theme.yaml`) when the tenant names a pack that declares one. */
   packTheme: any | null;
-  /** The pack the tenant names, and whether that pack exists. */
-  pack: { id: string; exists: boolean } | null;
+  /** The pack the tenant names, whether a pack root holds it, and which root (an external one or the kernel's). */
+  pack: { id: string; exists: boolean; root?: string } | null;
   navigation: any;
   screens: any;
   pages: Record<string, any>;
@@ -150,7 +151,81 @@ export function loadCore(dir = join(FIXTURES, 'core')): Core {
   };
 }
 
-export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name)): TenantFiles {
+// ---------------- pack roots
+//
+// A pack is a folder `<root>/<pack id>/` under one of the pack roots: the kernel's `packs/` and any external
+// directory (a customer's own pack repository), searched in order. Every file read from a pack goes through
+// `packFile`: the pack id and each path segment are plain names, and the file's real path (symlinks resolved)
+// must stay inside the root's real path, so nothing outside the root is read, whatever a symlink in the pack says.
+
+/** The default pack roots: the repository's packs only. */
+export const DEFAULT_PACK_ROOTS: readonly string[] = [PACKS];
+
+/** A pack could not be read as config: what is wrong, as reason codes (the build stops on them). */
+export class PackResolveError extends Error {
+  constructor(readonly reasons: ReasonCode[]) {
+    super(reasons.map((r) => `${r.code} ${JSON.stringify(r.params)}`).join('; '));
+    this.name = 'PackResolveError';
+  }
+}
+
+const PACK_ID = /^[a-z][a-z0-9_-]*$/;
+const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+/** Whether `p` is `root` or inside it (both real paths). */
+function inside(root: string, p: string): boolean {
+  return p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
+}
+
+/**
+ * The real path of `<root>/<pack>/<rel...>`, or null when it does not exist. Throws `ui.pack.path_escape` for a pack
+ * id or segment that is not a plain name, a relative root, or a path whose real location is outside the root.
+ */
+export function packFile(root: string, pack: string, ...rel: string[]): string | null {
+  const escape = (path: string) => new PackResolveError([{ code: 'ui.pack.path_escape', params: { pack, path } }]);
+  if (!isAbsolute(root)) throw escape(root);
+  if (!PACK_ID.test(pack)) throw escape(pack);
+  for (const r of rel) if (!SEGMENT.test(r) || r === '.' || r === '..' || r.includes('..')) throw escape(rel.join('/'));
+  let realRoot: string;
+  try {
+    realRoot = realpathSync(root);
+  } catch {
+    return null;
+  }
+  const candidate = join(realRoot, pack, ...rel);
+  if (!existsSync(candidate)) return null;
+  const real = realpathSync(candidate);
+  if (!inside(realRoot, real) || real === realRoot) throw escape([pack, ...rel].join('/'));
+  return real;
+}
+
+/** The first root holding the pack (a directory inside that root), or null. */
+export function findPack(pack: string, roots: readonly string[] = DEFAULT_PACK_ROOTS): { root: string; dir: string } | null {
+  for (const root of roots) {
+    const dir = packFile(root, pack);
+    if (dir && statSync(dir).isDirectory()) return { root, dir };
+  }
+  return null;
+}
+
+/** A YAML file of a pack (under the root that holds it), or null when the pack has none. */
+function packYaml(found: { root: string } | null, pack: string, ...rel: string[]): any | null {
+  if (!found) return null;
+  const f = packFile(found.root, pack, ...rel);
+  return f && statSync(f).isFile() ? y(f) : null;
+}
+
+/** A tenant file that names `base: pack`, resolved against the pack's base file; any other file as it is. */
+function resolved(raw: any, base: any | null, what: 'navigation' | 'screens', pack: string | null, errors: ReasonCode[]): any {
+  if (!raw || typeof raw !== 'object' || raw.base === undefined) return raw;
+  if (raw.base !== 'pack' || !base) {
+    errors.push({ code: 'ui.pack.no_base', params: { file: `${what}.yaml`, pack: pack ?? '' } });
+    return raw;
+  }
+  return what === 'navigation' ? patchNavigation(base, raw, errors) : patchScreens(base, raw, errors);
+}
+
+export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name), roots: readonly string[] = DEFAULT_PACK_ROOTS): TenantFiles {
   const pages: Record<string, any> = {};
   for (const f of readdirSync(join(dir, 'pages')).sort()) {
     const p = y(join(dir, 'pages', f));
@@ -162,15 +237,19 @@ export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name)):
     const f = join(dir, `i18n.${l}.yaml`);
     i18n[l] = existsSync(f) ? y(f) : {};
   }
-  const packId = typeof tenant.pack === 'string' && /^[a-z][a-z0-9_-]*$/.test(tenant.pack) ? tenant.pack : null;
-  const packTheme = packId ? join(PACKS, packId, 'ui', 'theme.yaml') : null;
+  const packId = typeof tenant.pack === 'string' && PACK_ID.test(tenant.pack) ? tenant.pack : null;
+  const found = packId ? findPack(packId, roots) : null;
+  const errors: ReasonCode[] = [];
+  const navigation = resolved(y(join(dir, 'navigation.yaml')), packId ? packYaml(found, packId, 'ui', 'navigation.yaml') : null, 'navigation', packId, errors);
+  const screens = resolved(y(join(dir, 'screens.yaml')), packId ? packYaml(found, packId, 'ui', 'routes.yaml') : null, 'screens', packId, errors);
+  if (errors.length) throw new PackResolveError(errors);
   return {
     tenant,
     theme: y(join(dir, 'theme.overlay.yaml')),
-    packTheme: packTheme && existsSync(packTheme) ? y(packTheme) : null,
-    pack: packId ? { id: packId, exists: existsSync(join(PACKS, packId)) } : null,
-    navigation: y(join(dir, 'navigation.yaml')),
-    screens: y(join(dir, 'screens.yaml')),
+    packTheme: packId ? packYaml(found, packId, 'ui', 'theme.yaml') : null,
+    pack: packId ? { id: packId, exists: !!found, ...(found ? { root: found.root } : {}) } : null,
+    navigation,
+    screens,
     pages,
     i18n,
     cedar: y(join(dir, 'cedar.yaml')),

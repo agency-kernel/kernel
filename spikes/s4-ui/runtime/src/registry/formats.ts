@@ -1,0 +1,178 @@
+// Formats: one entry per format name, the only place a value becomes display text. Each entry gives the text of a
+// value (what native shows, what a CSV or a screen reader gets), the kind of web/native rendering it asks for, and a
+// catalogue example. An unknown format, or a value a format cannot read, shows as plain text: never an error.
+import type { FormatName, ToneName } from './names.ts';
+import { toneFor } from './tones.ts';
+
+export type FormatOptions = {
+  /** The record's own time zone (a session's `time_zone`): instants show as wall times there, else in the reader's
+   * zone; never in UTC (G19). An unknown zone is the reader's. */
+  zone?: string;
+  /** ISO 4217 code the tenant declares (`doc.settings.currency`). Without one, `currency` shows a plain number. */
+  currency?: string;
+  /** Value -> tone map of a pill (config, never code). */
+  tones?: Record<string, string>;
+  /** Reference instant of `when` (tests); defaults to the current time. */
+  now?: Date;
+};
+
+/** How a renderer draws a formatted value beyond its text. */
+export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel';
+
+export type FormatEntry = {
+  render: FormatRender;
+  text: (v: unknown, locale: string, o: FormatOptions) => string;
+  /** A value for the catalogue (and tests): what this format is for. */
+  example: unknown;
+};
+
+const EMPTY = '—';
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+const date = (v: unknown): Date | null => {
+  if (!(typeof v === 'string' || typeof v === 'number' || v instanceof Date)) return null;
+  const d = new Date(v as string);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+/** A number format, or the plain text when the value is not a number. */
+const numeric = (f: (n: number, locale: string, o: FormatOptions) => string) => (v: unknown, locale: string, o: FormatOptions) => {
+  const n = num(v);
+  return n === null ? plain(v) : f(n, locale, o);
+};
+/** A zone Intl knows, else undefined (the reader's own). */
+function knownZone(zone: string | undefined): string | undefined {
+  if (!zone) return undefined;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
+/** An instant as a wall time in the record's zone, else the reader's (never UTC). */
+const dated = (opts: Intl.DateTimeFormatOptions) => (v: unknown, locale: string, o: FormatOptions) => {
+  const d = date(v);
+  if (!d) return plain(v);
+  const timeZone = knownZone(o.zone);
+  return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d);
+};
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
+
+/** The text of a value with no format: lists joined, booleans as marks, objects never as `[object Object]`. */
+function plain(v: unknown): string {
+  if (Array.isArray(v)) return v.map(plain).join(', ');
+  if (typeof v === 'boolean') return v ? '✓' : '✗';
+  if (v && typeof v === 'object') return '';
+  return String(v);
+}
+
+function personName(v: unknown): string {
+  const o = obj(v);
+  if (!o) return plain(v);
+  return str(o.display_name) ?? str(o.name) ?? ([str(o.first_name), str(o.last_name)].filter(Boolean).join(' ') || '');
+}
+
+export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
+  text: { render: 'text', text: (v) => plain(v), example: 'Text' },
+  number: { render: 'text', text: numeric((n, l) => new Intl.NumberFormat(l, { maximumFractionDigits: 2 }).format(n)), example: 1234.5 },
+  integer: { render: 'text', text: numeric((n, l) => new Intl.NumberFormat(l, { maximumFractionDigits: 0 }).format(n)), example: 42 },
+  count: { render: 'text', text: numeric((n, l) => new Intl.NumberFormat(l, { maximumFractionDigits: 0 }).format(n)), example: 12 },
+  // Two numbers: [part, whole] or { part, whole }.
+  ratio: {
+    render: 'text',
+    text: (v, l) => {
+      const o = obj(v);
+      const [a, b] = Array.isArray(v) ? [num(v[0]), num(v[1])] : o ? [num(o.part), num(o.whole)] : [null, null];
+      if (a === null || b === null) return plain(v);
+      const f = new Intl.NumberFormat(l, { maximumFractionDigits: 2 });
+      return `${f.format(a)} / ${f.format(b)}`;
+    },
+    example: [3, 5],
+  },
+  percent: { render: 'text', text: numeric((n, l) => new Intl.NumberFormat(l, { style: 'percent' }).format(n)), example: 0.25 },
+  // A share from 0 to 1, clamped.
+  progress: { render: 'progress', text: numeric((n, l) => new Intl.NumberFormat(l, { style: 'percent' }).format(Math.min(1, Math.max(0, n)))), example: 0.6 },
+  hours: { render: 'text', text: numeric((n, l) => `${new Intl.NumberFormat(l, { maximumFractionDigits: 1 }).format(n)} h`), example: 1.5 },
+  // The tenant's declared currency; with none declared, a plain number (never a guessed symbol).
+  currency: {
+    render: 'text',
+    text: numeric((n, l, o) =>
+      o.currency && /^[A-Z]{3}$/.test(o.currency)
+        ? new Intl.NumberFormat(l, { style: 'currency', currency: o.currency }).format(n)
+        : new Intl.NumberFormat(l, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n),
+    ),
+    example: 1250,
+  },
+  // Instants in the record's zone, else the reader's (G19); never UTC.
+  datetime: { render: 'text', text: dated({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
+  'datetime-short': { render: 'text', text: dated({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
+  time: { render: 'text', text: dated({ hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
+  // A calendar date (`YYYY-MM-DD`) names no instant: shown as that date in any zone. An instant: its day in the zone.
+  date: {
+    render: 'text',
+    text: (v, l, o) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(String(v))
+        ? new Intl.DateTimeFormat(l, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(String(v)))
+        : dated({ weekday: 'short', day: 'numeric', month: 'short' })(v, l, o),
+    example: '2026-12-01',
+  },
+  // An instant as people say it: the time alone today, the date and time otherwise (reader's zone).
+  when: {
+    render: 'text',
+    text: (v, l, o) => {
+      const d = date(v);
+      if (!d) return plain(v);
+      const now = o.now ?? new Date();
+      const timeZone = knownZone(o.zone);
+      const day = (x: Date) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }).format(x);
+      const opts: Intl.DateTimeFormatOptions = day(d) === day(now) ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+      return new Intl.DateTimeFormat(l, { ...opts, timeZone }).format(d);
+    },
+    example: '2026-12-01T09:30:00Z',
+  },
+  pill: { render: 'pill', text: (v) => plain(v), example: 'On track' },
+  badge: { render: 'pill', text: (v) => plain(v), example: 'On track' },
+  check: { render: 'check', text: (v) => (v ? '✓' : '○'), example: true },
+  // A person: a name, or a record with display_name, name or first and last names.
+  person: { render: 'text', text: personName, example: { first_name: 'Sam', last_name: 'Sample' } },
+  // A way to reach someone: name, email and phone, whichever are present.
+  contact: {
+    render: 'text',
+    text: (v) => {
+      const o = obj(v);
+      if (!o) return plain(v);
+      return [personName(o) || undefined, str(o.email), str(o.phone)].filter(Boolean).join(' · ');
+    },
+    example: { name: 'Sam Sample', email: 'sam@example.test', phone: '+1 555 0100' },
+  },
+  email: { render: 'mailto', text: (v) => plain(v), example: 'sam@example.test' },
+  phone: { render: 'tel', text: (v) => plain(v), example: '+1 555 0100' },
+};
+
+/** The entry of a format name, or null for no format or an unknown one (then the value shows as plain text). */
+export function formatOf(format: string | undefined): FormatEntry | null {
+  return typeof format === 'string' && Object.hasOwn(FORMATS, format) ? FORMATS[format as FormatName] : null;
+}
+
+/**
+ * The display text of a value: `—` when empty, the format's text, or plain text for an unknown format. The last
+ * argument is the options, or (as callers before the registry pass it) the record's zone alone.
+ */
+export function formatValue(v: unknown, format: string | undefined, locale: string, options: FormatOptions | string = {}): string {
+  if (v === null || v === undefined || v === '') return EMPTY;
+  const o: FormatOptions = typeof options === 'string' ? { zone: options } : (options ?? {});
+  const f = formatOf(format);
+  try {
+    return f ? f.text(v, locale, o) : plain(v);
+  } catch {
+    return plain(v); // a locale or option Intl refuses: the fallback rule, never a broken screen
+  }
+}
+
+/** The tone of a pill value, from its value -> tone map. */
+export function pillTone(v: unknown, o: FormatOptions): ToneName {
+  return toneFor(o.tones, v);
+}

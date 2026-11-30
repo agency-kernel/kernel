@@ -95,3 +95,122 @@ export function expandPage(page: any, presets: Record<string, any>, errors: Reas
   delete out.patch;
   return out;
 }
+
+// ---------------- navigation and screens: a pack's base, patched by the tenant by stable id
+//
+// A tenant's navigation.yaml or screens.yaml with `base: pack` starts from the pack's own file (the pack's
+// `ui/navigation.yaml`, `ui/routes.yaml`) and lists `patch` operations, applied in order, each naming an item or a
+// route by id: `set` (change fields of one), `add` (one the base offers but does not show), `hide` (drop one) and,
+// for navigation, `order` (these first, in this order, the rest after). Other top-level keys of the tenant's file
+// (pattern, groups, quick_actions, home) replace the base's. The result is a plain navigation or screens file, so
+// the schema and every later check see exactly what they would see had the tenant written it out.
+
+const OPS = new Set(['set', 'add', 'hide', 'order']);
+const own = (o: unknown, k: string) => isPlainObject(o) && Object.hasOwn(o, k);
+
+/** The tenant's top-level keys over the base's (never `base`, `patch`, `offered` or the list being patched). */
+function merged(base: Record<string, any>, tenant: Record<string, any>, list: string, errors: ReasonCode[], file: string) {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(base)) if (k !== 'offered' && !FORBIDDEN_SEGMENTS.has(k)) out[k] = structuredClone(v);
+  for (const [k, v] of Object.entries(tenant)) {
+    if (k === 'base' || k === 'patch' || k === 'offered' || FORBIDDEN_SEGMENTS.has(k)) continue;
+    if (k === list) {
+      errors.push({ code: 'ui.patch.base_and_list', params: { file, key: k } });
+      continue;
+    }
+    out[k] = structuredClone(v);
+  }
+  return out;
+}
+
+function opOf(op: unknown, file: string, errors: ReasonCode[]): [string, any] | null {
+  const keys = isPlainObject(op) ? Object.keys(op) : [];
+  if (keys.length !== 1 || !OPS.has(keys[0])) {
+    errors.push({ code: 'ui.patch.unknown_op', params: { file, op: keys.join(',') || typeof op } });
+    return null;
+  }
+  return [keys[0], (op as any)[keys[0]]];
+}
+
+/** Navigation: the pack's base (`items`, and `offered` items a tenant may add) patched by the tenant's operations. */
+export function patchNavigation(base: any, tenant: any, errors: ReasonCode[]): any {
+  const file = 'navigation.yaml';
+  const out = merged(base, tenant, 'items', errors, file);
+  const items: any[] = Array.isArray(base.items) ? structuredClone(base.items) : [];
+  const offered: any[] = Array.isArray(base.offered) ? base.offered : [];
+  const at = (id: unknown) => items.findIndex((i) => i?.id === id);
+  for (const raw of Array.isArray(tenant.patch) ? tenant.patch : []) {
+    const op = opOf(raw, file, errors);
+    if (!op) continue;
+    const [kind, arg] = op;
+    if (kind === 'order') {
+      const ids: unknown[] = Array.isArray(arg) ? arg : [];
+      const missing = ids.filter((id) => at(id) < 0);
+      if (!Array.isArray(arg) || missing.length) {
+        errors.push({ code: 'ui.ref.unknown_patch_target', params: { file, node: missing.map(String).join(',') || 'order' } });
+        continue;
+      }
+      const first = ids.map((id) => items[at(id)]);
+      const rest = items.filter((i) => !ids.includes(i.id));
+      items.splice(0, items.length, ...first, ...rest);
+      continue;
+    }
+    const id = own(arg, 'item') ? arg.item : undefined;
+    if (kind === 'set') {
+      const i = at(id);
+      if (i < 0) {
+        errors.push({ code: 'ui.ref.unknown_patch_target', params: { file, node: String(id) } });
+        continue;
+      }
+      for (const [p, v] of Object.entries<any>(arg)) {
+        if (p === 'item') continue;
+        if (p === 'id' || p.startsWith('id.') || !setPath(items[i], p, structuredClone(v))) errors.push({ code: 'ui.patch.forbidden_path', params: { file, node: String(id), path: p } });
+      }
+    } else if (kind === 'add') {
+      const o = offered.find((x) => x?.id === id);
+      if (!o) errors.push({ code: 'ui.patch.not_offered', params: { file, node: String(id) } });
+      else if (at(id) >= 0) errors.push({ code: 'ui.patch.duplicate', params: { file, node: String(id) } });
+      else {
+        const anchor = own(arg, 'after') ? arg.after : own(arg, 'before') ? arg.before : undefined;
+        const j = anchor === undefined ? items.length : at(anchor);
+        if (j < 0) errors.push({ code: 'ui.ref.unknown_patch_target', params: { file, node: String(anchor) } });
+        else items.splice(anchor !== undefined && own(arg, 'after') ? j + 1 : j, 0, structuredClone(o));
+      }
+    } else {
+      const i = at(id);
+      if (i < 0) errors.push({ code: 'ui.ref.unknown_patch_target', params: { file, node: String(id) } });
+      else items.splice(i, 1);
+    }
+  }
+  out.items = items;
+  return out;
+}
+
+/** Screens: the pack's routes (and `offered` routes a tenant may add) patched by the tenant's operations. */
+export function patchScreens(base: any, tenant: any, errors: ReasonCode[]): any {
+  const file = 'screens.yaml';
+  const out = merged(base, tenant, 'routes', errors, file);
+  const routes: Record<string, any> = {};
+  for (const [k, v] of Object.entries<any>(isPlainObject(base.routes) ? base.routes : {})) if (!FORBIDDEN_SEGMENTS.has(k)) routes[k] = structuredClone(v);
+  const offered = isPlainObject(base.offered) ? base.offered : {};
+  for (const raw of Array.isArray(tenant.patch) ? tenant.patch : []) {
+    const op = opOf(raw, file, errors);
+    if (!op) continue;
+    const [kind, arg] = op;
+    const id = own(arg, 'route') ? String(arg.route) : '';
+    if (kind === 'order') errors.push({ code: 'ui.patch.unknown_op', params: { file, op: kind } });
+    else if (kind === 'add') {
+      if (!Object.hasOwn(offered, id) || FORBIDDEN_SEGMENTS.has(id)) errors.push({ code: 'ui.patch.not_offered', params: { file, node: id } });
+      else if (Object.hasOwn(routes, id)) errors.push({ code: 'ui.patch.duplicate', params: { file, node: id } });
+      else routes[id] = structuredClone(offered[id]);
+    } else if (!Object.hasOwn(routes, id)) errors.push({ code: 'ui.ref.unknown_patch_target', params: { file, node: id } });
+    else if (kind === 'hide') delete routes[id];
+    else
+      for (const [p, v] of Object.entries<any>(arg)) {
+        if (p === 'route') continue;
+        if (!setPath(routes[id], p, structuredClone(v))) errors.push({ code: 'ui.patch.forbidden_path', params: { file, node: id, path: p } });
+      }
+  }
+  out.routes = routes;
+  return out;
+}
