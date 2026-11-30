@@ -5,11 +5,31 @@
 // per week across a DST change, and one that runs past midnight shows on each day it spans (`event.end`). An item leads to the route `item_route` names (a drawer, a detail page). The block names no
 // entity, field or state: the config gives them, the labels come from the metadata.
 import { useState } from 'react';
-import { evalArgs, formatValue, getPath, readWindow, spanDays, wallOf, type Row } from '@s4/runtime';
+import { evalArgs, formatValue, getPath, readWindow, spanDays, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
 
 const DAY = 86_400_000;
+/** The block's own items, the first layer. */
+const MAIN = 'main';
+/** A calendar layer: a source of items with its own query, event fields, zone and link, shown unless turned off. */
+type Layer = {
+  id: string;
+  label?: string;
+  query: string;
+  args?: Record<string, string>;
+  event: { title: string; start: string; end?: string };
+  zone_field?: string;
+  item_route?: { route: string; args?: Record<string, string> };
+  default_on?: boolean;
+  /** The layer's colour (a tone of the registry; its swatch in the legend), and per item by a field's value. */
+  tone?: string;
+  color_by?: { field: string; tones: Record<string, string> };
+  /** A filter the reader chooses (e.g. a holiday layer's `zone`): sent as `f.<field>`; empty is every value. */
+  choose?: { field: string; label?: string; options: string[]; value?: string };
+};
+/** A calendar date (`YYYY-MM-DD`), not an instant. */
+const isDateOnly = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const VIEWS = ['month', 'week', 'agenda'];
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** Today in the viewer's own zone (`YYYY-MM-DD`). */
@@ -32,22 +52,50 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   const first = weekly ? monday(anchor) : monday(`${anchor.slice(0, 7)}-01`);
   const days = Array.from({ length: weekly ? 7 : 42 }, (_, i) => isoDay(first + i * DAY));
   const ev = p.event;
-  // Read by start, with margins for zones and for an item that starts the evening before (`readWindow`).
-  const filter = JSON.stringify({ field: ev.start, op: 'range', ...readWindow(days[0], days[days.length - 1]) });
+  // Layers (B9): the block's own items first, then each extra source (holidays, personal notes...), each shown or
+  // hidden by the reader. Every layer is its own query: the compiler prunes a layer whose query the reader may not
+  // read, and the server checks each read.
+  const layers: Layer[] = [{ id: MAIN, label: p.layer_label ?? p.title, query: p.query, event: ev, zone_field: p.zone_field, item_route: p.item_route }, ...((p.layers as Layer[] | undefined) ?? [])];
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(layers.filter((l) => l.default_on === false).map((l) => l.id)));
   const meta = useMeta(ctx, p.query);
-  const { res, loading } = useBinding(p, ctx, { filter, sort: ev.start, limit: '200' });
-  const zoneOf = (r: Row) => (p.zone_field && r[p.zone_field] ? String(r[p.zone_field]) : undefined);
-  // One entry per wall day the item covers in its own zone: its start's day with its start time, then each day it
-  // runs on into (`continued`), so a session past midnight shows on both days.
-  const placed = res.rows.flatMap((r) => {
-    const w = wallOf(getPath(r, ev.start), zoneOf(r));
-    if (!w) return [];
-    const end = ev.end ? wallOf(getPath(r, ev.end), zoneOf(r)) : null;
-    return spanDays(w, end, days[0], days[days.length - 1]).map((day) => ({ r, day, time: day === w.day ? w.time : '00:00', continued: day !== w.day }));
+  const range = readWindow(days[0], days[days.length - 1]);
+  // Read by start, with margins for zones and for an item that starts the evening before (`readWindow`). One read per
+  // layer, in the document's fixed order.
+  // the reader's choice per layer that offers one (its `choose`), else the configured value
+  const [picks, setPicks] = useState<Record<string, string>>(() => Object.fromEntries(layers.filter((l) => l.choose).map((l) => [l.id, l.choose!.value ?? ''])));
+  const reads = layers.map((l) => {
+    const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};
+    return useBinding(l.id === MAIN ? p : { query: l.query, args: l.args }, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
   });
-  const text = (x: { r: Row; time: string; continued: boolean }) =>
-    x.continued ? `${getPath(x.r, ev.title) ?? ''} (${ctx.s('calendar.continued', 'continued')})` : `${x.time} ${getPath(x.r, ev.title) ?? ''}`;
-  const onDay = (d: string) => placed.filter((x) => x.day === d).sort((a, b) => Number(b.continued) - Number(a.continued) || a.time.localeCompare(b.time));
+  /** An item's tone: by its `color_by` value, else its layer's. */
+  const toneOfItem = (l: Layer, r: Row): ToneName => {
+    const by = l.color_by ? toneFor(l.color_by.tones, getPath(r, l.color_by.field)) : 'neutral';
+    return by !== 'neutral' ? by : toneOf(l.tone);
+  };
+  const loading = reads.some((x) => x.loading);
+  // One entry per wall day an item covers in its own zone: its start's day with its start time, then each day it runs
+  // on into (`continued`), so a session past midnight shows on both days. An item given as dates only (a closed day,
+  // a holiday) has no time and covers its first to its last date.
+  const placed = layers.flatMap((l, li) => {
+    if (hidden.has(l.id)) return [];
+    const zoneOf = (r: Row) => (l.zone_field && r[l.zone_field] ? String(r[l.zone_field]) : undefined);
+    return reads[li].res.rows.flatMap((r) => {
+      const startV = getPath(r, l.event.start);
+      const endV = l.event.end ? getPath(r, l.event.end) : null;
+      const allDay = isDateOnly(startV);
+      const w = allDay ? { day: String(startV), time: '' } : wallOf(startV, zoneOf(r));
+      if (!w) return [];
+      const end = allDay ? (isDateOnly(endV) ? { day: String(endV), time: '23:59' } : null) : endV ? wallOf(endV, zoneOf(r)) : null;
+      return spanDays(w, end, days[0], days[days.length - 1]).map((day) => ({ r, l, tone: toneOfItem(l, r), key: `${l.id}:${String(r.id)}`, day, time: day === w.day ? w.time : '00:00', continued: !allDay && day !== w.day, allDay }));
+    });
+  });
+  const res = { total: reads.reduce((n, x) => n + Math.max(0, (x.res.total ?? 0) - x.res.rows.length), 0) };
+  type Placed = (typeof placed)[number];
+  const text = (x: Placed) =>
+    x.allDay ? String(getPath(x.r, x.l.event.title) ?? '') : x.continued ? `${getPath(x.r, x.l.event.title) ?? ''} (${ctx.s('calendar.continued', 'continued')})` : `${x.time} ${getPath(x.r, x.l.event.title) ?? ''}`;
+  const routeOf = (x: Placed) => (x.l.item_route ? toHash(x.l.item_route.route, evalArgs(x.l.item_route.args, { ...ctx.scope, row: x.r })) : undefined);
+  const onDay = (d: string) =>
+    placed.filter((x) => x.day === d).sort((a, b) => Number(b.allDay) - Number(a.allDay) || Number(b.continued) - Number(a.continued) || a.time.localeCompare(b.time));
   const shift = (n: number) => {
     const a = new Date(dayMs(anchor));
     if (weekly) a.setUTCDate(a.getUTCDate() + 7 * n);
@@ -62,6 +110,44 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   return (
     <section className="block calendar records-calendar" data-node={node.id} data-view={view} aria-busy={loading || undefined}>
       {p.title && <h2>{p.title}</h2>}
+      {layers.length > 1 && (
+        <div role="group" aria-label={ctx.s('calendar.layers', 'Shown')} className="cal-layers" data-layers>
+          {layers.map((l) => (
+            <span key={l.id} className="cal-layer" data-layer={l.id}>
+              <label className="ff-choice">
+                <input
+                  type="checkbox"
+                  checked={!hidden.has(l.id)}
+                  onChange={(e) => setHidden((h) => {
+                    const n = new Set(h);
+                    if (e.target.checked) n.delete(l.id);
+                    else n.add(l.id);
+                    return n;
+                  })}
+                />
+                {/* the legend: the layer's colour, from its tone's token */}
+                <span className="cal-swatch" aria-hidden="true" data-tone={toneOf(l.tone)} style={{ background: toneCssVar(toneOf(l.tone)) }} />
+                {l.label ?? l.id}
+              </label>
+              {l.choose && (
+                <select
+                  aria-label={l.choose.label ?? `${l.label ?? l.id}: ${l.choose.field}`}
+                  value={picks[l.id] ?? ''}
+                  disabled={hidden.has(l.id)}
+                  onChange={(e) => setPicks((c) => ({ ...c, [l.id]: e.target.value }))}
+                >
+                  <option value="">{ctx.s('table.all', 'All')}</option>
+                  {l.choose.options.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="cal-bar">
         <div role="group" aria-label={ctx.s('calendar.view')} className="seg">
           {views.map((v) => (
@@ -98,8 +184,8 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
                 <h3>{formatValue(d, 'date', ctx.locale)}</h3>
                 <ul>
                   {here.map((x) => (
-                    <li key={String(x.r.id)}>
-                      <a className="cal-event" data-row={String(x.r.id)} data-continued={x.continued || undefined} title={stateLabel(x.r)} href={p.item_route ? toHash(p.item_route.route, evalArgs(p.item_route.args, { ...ctx.scope, row: x.r })) : undefined}>
+                    <li key={x.key}>
+                      <a className="cal-event" data-row={String(x.r.id)} data-layer={x.l.id} data-tone={x.tone} style={{ borderInlineStartColor: toneCssVar(x.tone) }} data-continued={x.continued || undefined} data-all-day={x.allDay || undefined} title={x.l.id === MAIN ? stateLabel(x.r) : undefined} href={routeOf(x)}>
                         {text(x)}
                       </a>
                     </li>
@@ -122,19 +208,9 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
                 {here.map((x) => {
                   const { r } = x;
                   const label = text(x);
-                  return (
-                    <li key={String(r.id)}>
-                      {p.item_route ? (
-                        <a className="cal-event" data-row={String(r.id)} data-continued={x.continued || undefined} title={stateLabel(r)} href={toHash(p.item_route.route, evalArgs(p.item_route.args, { ...ctx.scope, row: r }))}>
-                          {label}
-                        </a>
-                      ) : (
-                        <span className="cal-event" data-row={String(r.id)} data-continued={x.continued || undefined} title={stateLabel(r)}>
-                          {label}
-                        </span>
-                      )}
-                    </li>
-                  );
+                  const href = routeOf(x);
+                  const attrs = { className: 'cal-event', style: { borderInlineStartColor: toneCssVar(x.tone) }, 'data-tone': x.tone, 'data-row': String(r.id), 'data-layer': x.l.id, 'data-continued': x.continued || undefined, 'data-all-day': x.allDay || undefined, title: x.l.id === MAIN ? stateLabel(r) : undefined };
+                  return <li key={x.key}>{href ? <a {...attrs} href={href}>{label}</a> : <span {...attrs}>{label}</span>}</li>;
                 })}
               </ul>
             </div>
@@ -142,7 +218,7 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
         })}
       </div>
       )}
-      {(res.total ?? 0) > res.rows.length && <p className="meta">{ctx.s('calendar.more', 'Not every item in this range is shown.')}</p>}
+      {res.total > 0 && <p className="meta">{ctx.s('calendar.more', 'Not every item in this range is shown.')}</p>}
     </section>
   );
 };

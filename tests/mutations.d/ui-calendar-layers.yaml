@@ -1,0 +1,33 @@
+# Mutation checks of calendar layers (B9; spikes/s4-ui; format and rules: tests/mutations.d/README.md). Rules:
+# docs/lessons.d/feat-ui-calendar-layers.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A layer the reader turns off (or one off by default) shows nothing.
+  - id: ui-calendar-layer-toggle
+    rule: cl-1
+    file: spikes/s4-ui/web/src/calendar-block.tsx
+    search: "    if (hidden.has(l.id)) return [];"
+    replace: "    if (false) return [];"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "✘ .*B9: a calendar shows its layers"
+
+  # An item given as dates only has no time and covers each of its days.
+  - id: ui-calendar-all-day
+    rule: cl-1
+    file: spikes/s4-ui/web/src/calendar-block.tsx
+    search: "      const allDay = isDateOnly(startV);"
+    replace: "      const allDay = false;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "✘ .*B9: a calendar shows its layers"
+
+  # The reader's choice on a layer (a holiday layer's zone) filters its read.
+  - id: ui-calendar-layer-choice
+    rule: cl-1
+    file: spikes/s4-ui/web/src/calendar-block.tsx
+    search: "    const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};"
+    replace: "    const pick = {};"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "✘ .*B9: a calendar shows its layers"
