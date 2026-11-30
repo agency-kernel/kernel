@@ -10,6 +10,8 @@ values:
   admin.roles: [coordinator]
   # Who may hand out which role (lowest first): a coordinator grants up to coordinator, a manager any of these.
   access.role_order: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
+  # Who may hold guardian authority over children (a membership's `children`).
+  access.children_roles: [parent]
   modules.enabled: [scheduling, roster, matching, reporting]
   # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
   report.section_roles: [provider]

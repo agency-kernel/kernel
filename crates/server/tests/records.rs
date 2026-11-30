@@ -257,7 +257,7 @@ async fn learner_back_office_contract() {
         (StatusCode::UNPROCESSABLE_ENTITY, Some("list.not_sortable"))
     );
     // Entities without generic_api are not served.
-    let (st, e, _) = w.call("GET", "/v1/records/membership", &m, None).await;
+    let (st, e, _) = w.call("GET", "/v1/records/delegation", &m, None).await;
     assert_eq!(
         (st, e["code"].as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("entity.unknown"))

@@ -303,6 +303,28 @@ impl Kernel {
         if !vouched {
             return Err(out());
         }
+        // A person who is a tenant-wide admin (an admin role over every unit) is invited by a tenant-wide admin only,
+        // as only one makes one (`membership.admin_grant`): otherwise a manager would invite an unlinked network
+        // admin with an address they control and sign in as them (review of lane KD4's memberships edge).
+        let mut admin_invitee = false;
+        for m in &rows {
+            if self.tenant_wide_admin(tx, tenant, m).await? {
+                admin_invitee = true;
+                break;
+            }
+        }
+        if admin_invitee {
+            let mut admin_inviter = false;
+            for g in self.memberships_of(tx, tenant, inviter).await? {
+                if self.tenant_wide_admin(tx, tenant, &g).await? {
+                    admin_inviter = true;
+                    break;
+                }
+            }
+            if !admin_inviter {
+                return Err(out());
+            }
+        }
         // A delegation lets its holder act for its subject (`check_acting_for`), an authority no membership shows:
         // a person holding any is not invited this way (an administrator links them).
         if let Some(dt) = self.catalog.table(DELEGATIONS)

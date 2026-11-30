@@ -269,7 +269,7 @@ async fn rank_and_scope_come_from_one_membership() {
     ]);
     assert_eq!(
         code(w.k.update(&c, "memberships", RecordId(own), widen).await),
-        "membership.beyond_reach",
+        "membership.self_grant",
         "self-promotion through another membership's scope refused"
     );
 }
@@ -279,11 +279,18 @@ async fn a_command_on_a_membership_stays_within_reach() {
     let Some(w) = world().await else { return };
     // A pack whose memberships move by command (tutoring has none today): role as the lifecycle field.
     const MEMBERSHIP: &str = "packs/tutoring/blueprints/membership.yaml";
-    let m = super::commands::pack_with(&[(
-        MEMBERSHIP,
-        "access:\n  entity_type: Membership",
-        "lifecycle:\n  field: role\n  initial: tutor\n  states:\n    - { id: tutor, label: field.membership.role }\n    - { id: coordinator, label: field.membership.role }\n    - { id: manager, label: field.membership.role }\n  transitions: []\ncommands:\n  appoint: { label: field.membership.role, from: [tutor], to: coordinator, by: [user] }\n  promote: { label: field.membership.role, from: [tutor], to: manager, by: [user] }\n  hand_over: { label: field.membership.role, from: [coordinator], to: tutor, by: [user] }\n  step_down: { label: field.membership.role, from: [manager], to: tutor, by: [user] }\naccess:\n  entity_type: Membership",
-    )]);
+    let m = super::commands::pack_with(&[
+        (
+            MEMBERSHIP,
+            "access:\n  entity_type: Membership",
+            "lifecycle:\n  field: role\n  initial: tutor\n  states:\n    - { id: tutor, label: field.membership.role }\n    - { id: coordinator, label: field.membership.role }\n    - { id: manager, label: field.membership.role }\n  transitions: []\ncommands:\n  appoint: { label: field.membership.role, from: [tutor], to: coordinator, by: [user] }\n  promote: { label: field.membership.role, from: [tutor], to: manager, by: [user] }\n  hand_over: { label: field.membership.role, from: [coordinator], to: tutor, by: [user] }\n  step_down: { label: field.membership.role, from: [manager], to: tutor, by: [user] }\naccess:\n  entity_type: Membership",
+        ),
+        (
+            MEMBERSHIP,
+            "fields: [actor_id, org_unit_id, role, scope, children]",
+            "fields: [actor_id, org_unit_id, scope, children]",
+        ),
+    ]);
     let k =
         w.db.kernel_for(Arc::new(StaticDirectory::default()), NOW, m)
             .roles_from_tenant_data()

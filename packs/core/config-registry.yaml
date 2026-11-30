@@ -133,6 +133,16 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.access.role_order
+  # Roles whose memberships may list children (guardian authority: kernel `reach`, `membership.children_role`). An
+  # actor acts for any child any of their memberships lists, so another role's membership naming a child is refused.
+  # Platform and pack only.
+  - key: access.children_roles
+    owner: kernel
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [kernel]
+    label: config.access.children_roles
   - key: test_api.roles
     owner: server
     type: text_list

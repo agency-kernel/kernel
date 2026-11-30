@@ -3,6 +3,13 @@ format: blueprint/1
 entity: membership
 table: memberships
 label: entity.membership
+# Read on the generic records edge (role pills, admin tabs: lane KD4, D4) and created there to grant a role, which is
+# how a collaborator is added (a membership, then an invitation for the same person: kernel `identity` requires the
+# invitee to hold a membership inside the invitation's unit). Every membership a user writes is held to the writer's
+# reach (kernel `reach`: a role at or below one of theirs, in units they manage), so a member of staff grants only
+# the roles they may grant. Never changed through the edge (`update: module_only`): a role is withdrawn by an
+# administrator, not edited in place.
+generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: actor_id, type: uuid, label: field.membership.actor }
@@ -14,9 +21,20 @@ fields:
   - { name: children, type: json, schema: uuid_list, default: "[]", label: field.membership.children }
 indexes:
   - { name: memberships_actor, columns: [tenant_id, actor_id] }
+# What a grant sets (review S1): `children` only on a guardian role (kernel, `membership.children_role`).
+create:
+  fields: [actor_id, org_unit_id, role, scope, children]
+update:
+  module_only: true
+list:
+  filter: [actor_id, org_unit_id, role]
+  sort: [role]
+  default_sort: role
 access:
   entity_type: Membership
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
     role: { field: role, kind: string }
+    # The person the membership is for (a member reads their own roles).
+    actor: { field: actor_id, ref: User }

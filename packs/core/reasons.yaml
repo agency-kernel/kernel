@@ -142,6 +142,11 @@ reasons:
   - { code: auth.bad_subject, status: 403 }
   - { code: membership.beyond_reach, status: 403 }
   - { code: membership.too_many_children, status: 422, params: [max] }
+  # Review of lane KD4's memberships edge: no grant to oneself; only a tenant-wide admin makes one; children only on
+  # a guardian role (`access.children_roles`).
+  - { code: membership.self_grant, status: 403 }
+  - { code: membership.admin_grant, status: 403 }
+  - { code: membership.children_role, status: 422 }
   - { code: auth.tenant_missing, status: 400 }
   - { code: auth.idp_unavailable, status: 503, retryable: true }
   - { code: identity.unknown_account, status: 403 }

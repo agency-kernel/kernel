@@ -14,6 +14,13 @@
 //! Sign-in invitations hold every membership of the invited person to the inviter's reach the same way (kernel
 //! `identity`).
 //!
+//! Two more refusals on the user path (review of lane KD4's memberships edge): nobody writes their own membership
+//! (`membership.self_grant`: a grant within reach is still a promotion of oneself, e.g. a manager making themselves a
+//! tenant-wide coordinator, which is an admin), and only a tenant-wide admin writes a membership that makes one
+//! (`membership.admin_grant`: an admin role, `admin.roles`, over a scope that manages every org unit). And for every
+//! writer: guardian authority (`children`) only on a role that carries it (`access.children_roles`,
+//! `membership.children_role`): an actor acts for any child any of their memberships lists.
+//!
 //! A role whose own policies are not limited to a unit (`access::unit_unlimited_roles`, derived from the tenant's
 //! live policy set: a remote coordinator reads every site's remote pairs, a manager everything) reaches the whole
 //! tenant wherever its membership is seated, whatever its rank. Handing one out is therefore tenant-wide: the one
@@ -38,6 +45,9 @@ pub(crate) const PERSON_TYPE: &str = "User";
 
 /// The roles in rank order, lowest first (declared config, `packs/core/config-registry.yaml`).
 pub(crate) const ROLE_ORDER: ConfigKey = ConfigKey("access.role_order");
+
+/// The roles whose memberships may list children (guardian authority); declared config.
+pub(crate) const CHILDREN_ROLES: ConfigKey = ConfigKey("access.children_roles");
 
 /// The org units among `$2` that sit under none of the units `$3` (closure self links included).
 const OUTSIDE_SCOPE: &str = "SELECT count(*) FROM unnest($2::uuid[]) AS u(id) WHERE NOT EXISTS \
@@ -119,29 +129,39 @@ impl Kernel {
         s: &Session,
         ctx: &RequestCtx,
     ) -> Result<(), KernelError> {
-        let admin = self.base_setting(crate::config::ADMIN_ROLES.0)?;
-        let admin: Vec<&str> = admin
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|r| r.as_str())
-            .collect();
         // Publishing for someone else is not tenant administration.
         if ctx.actor != ctx.subject {
             return Err(KernelError::Refused(Reason::new("access.not_admin")));
         }
         for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {
-            if !text_of(&g, "role").is_some_and(|r| admin.contains(&r.as_str())) {
-                continue;
-            }
-            if self
-                .covers_tenant(&s.tx, ctx.tenant, uuids(g.get("scope")))
-                .await?
-            {
+            if self.tenant_wide_admin(&s.tx, ctx.tenant, &g).await? {
                 return Ok(());
             }
         }
         Err(KernelError::Refused(Reason::new("access.not_admin")))
+    }
+
+    /// Whether the membership `m` makes its holder a tenant-wide admin: an admin role (`admin.roles`) whose scope
+    /// manages every org unit of the tenant. Judged when a membership or an invitation is written, on the org tree
+    /// as it is then: an org-unit change that widens a scope to the whole tenant must check admins again (lesson me-8).
+    pub(crate) async fn tenant_wide_admin(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        m: &Record,
+    ) -> Result<bool, KernelError> {
+        let admin = self.base_setting(crate::config::ADMIN_ROLES.0)?;
+        let role = text_of(m, "role");
+        let is_admin_role = admin
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str())
+            .any(|r| role.as_deref() == Some(r));
+        if !is_admin_role {
+            return Ok(false);
+        }
+        self.covers_tenant(tx, tenant, uuids(m.get("scope"))).await
     }
 
     /// Whether the scope `scope` manages every org unit of the tenant. A scope managing nothing is not tenant-wide
@@ -376,10 +396,27 @@ impl Kernel {
             return Ok(());
         }
         let max = self.limits.membership_children;
-        if uuids(row.get("children")).len() > max as usize {
+        let children = uuids(row.get("children"));
+        if children.len() > max as usize {
             return Err(KernelError::Invalid(
                 Reason::new("membership.too_many_children").with("max", i64::from(max)),
             ));
+        }
+        // Guardian authority only on a role that carries it (an actor acts for any child any membership lists).
+        if !children.is_empty() {
+            let guardians = self.base_setting(CHILDREN_ROLES.0)?;
+            let role = text_of(row, "role");
+            let carries = guardians
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.as_str())
+                .any(|r| role.as_deref() == Some(r));
+            if !carries {
+                return Err(KernelError::Invalid(Reason::new(
+                    "membership.children_role",
+                )));
+            }
         }
         Ok(())
     }
@@ -396,6 +433,18 @@ impl Kernel {
         if t.name != MEMBERSHIPS || ctx.cause != Cause::User {
             return Ok(());
         }
-        self.within_reach(&s.tx, ctx.tenant, ctx.actor.0, row).await
+        self.within_reach(&s.tx, ctx.tenant, ctx.actor.0, row)
+            .await?;
+        // Nobody writes their own membership, even within reach (a grant to oneself is a promotion).
+        if matches!(row.get("actor_id"), Some(Value::Uuid(a)) if *a == ctx.actor.0) {
+            return Err(KernelError::Refused(Reason::new("membership.self_grant")));
+        }
+        // Only a tenant-wide admin makes (or changes) one.
+        if self.tenant_wide_admin(&s.tx, ctx.tenant, row).await?
+            && self.require_tenant_wide(s, ctx).await.is_err()
+        {
+            return Err(KernelError::Refused(Reason::new("membership.admin_grant")));
+        }
+        Ok(())
     }
 }
