@@ -90,3 +90,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 14:59 | `approved/feat/attendance-writes/2201a5e31fcc` | 1 | landed | main is now 2e844a849d26; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46440858196 |
 | 2026-11-30 15:13 | `approved/fix/i18n-lookup/657a0811a686` | 1 | landed | main is now 980f57b3f164; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46443374574 |
 | 2026-11-30 15:27 | `approved/feat/ui-token-tiers/4542f34360ae` | 1 | landed | main is now 181934c58618; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46443374574 |
+| 2026-11-30 15:41 | `approved/feat/ref-item-programme/fea4557b6a6d` | 1 | landed | main is now bf8e9452182a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46449244997 |
