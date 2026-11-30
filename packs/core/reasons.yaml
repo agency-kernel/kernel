@@ -114,6 +114,12 @@ reasons:
   - { code: participation.absence_reason_required, status: 422 }
   - { code: participation.reason_without_absence, status: 422 }
   - { code: participation.provider_not_the_session, status: 422 }
+  - { code: occurrence.meeting_type_not_meeting, status: 422 }
+  - { code: occurrence.organiser_required, status: 422 }
+  - { code: occurrence.reference_kind, status: 422 }
+  - { code: occurrence.reference_archived, status: 422 }
+  - { code: occurrence.organiser_not_a_member, status: 422 }
+  - { code: occurrence.delivery_mode_mismatch, status: 422 }
   - { code: occurrence.cancelled, status: 409 }
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }

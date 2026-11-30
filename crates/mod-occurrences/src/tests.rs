@@ -179,6 +179,7 @@ fn new_occ(online: bool, start: DateTime<Utc>) -> NewOccurrence {
         allow_closed_day: false,
         kind: None,
         parent_id: None,
+        more: Default::default(),
     }
 }
 

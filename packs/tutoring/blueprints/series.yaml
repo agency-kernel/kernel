@@ -42,6 +42,11 @@ fields:
   - { name: data, type: json, schema: delivery_data, default: "{}", label: field.common.data }
   # The room every occurrence of the series takes (double booking refused, step 4).
   - { name: classroom_id, type: uuid, nullable: true, label: field.occurrence.classroom, ref: classroom }
+  # The pair it serves and how it is delivered (G60): with a pair, its delivery mode is the pair's; without one, the
+  # creator's choice (in person by default). Every occurrence the series generates takes both, and neither changes
+  # after creation (lock below), so an extension or a split generates the same.
+  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement }
+  - { name: delivery_mode, type: text, default: in_person, label: field.occurrence.delivery_mode, rules: { options: [in_person, remote] } }
 indexes:
   - { name: series_tenant_starts, columns: [tenant_id, starts_at DESC] }
 list:
@@ -59,6 +64,8 @@ lifecycle:
     - { id: ended, label: state.series.ended }
   transitions:
     - { from: active, to: ended, by: [user, flow] }
+locks:
+  - { fields: [engagement_id, delivery_mode], when: "true" }
 access:
   entity_type: Series
   attrs:

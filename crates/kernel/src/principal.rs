@@ -180,3 +180,39 @@ impl Kernel {
         Err(not_allowed())
     }
 }
+
+impl Kernel {
+    /// Of `actors`, those with a membership of the caller's agency that the caller may see (an occurrence's organiser
+    /// is one, KD3). Read under the caller's own view of memberships, so a member they may not see, another agency's
+    /// person and an unknown id are alike: absent. At most the declared `limits.related` ids are looked up (the rest read as absent).
+    pub async fn visible_members(
+        &self,
+        ctx: &RequestCtx,
+        actors: &[Uuid],
+    ) -> kernel_api::PortResult<std::collections::BTreeSet<Uuid>> {
+        let t = self.internal(MEMBERSHIPS)?;
+        if actors.is_empty() {
+            return Ok(std::collections::BTreeSet::new());
+        }
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let view = self.residual(&s, ctx, t, "view")?;
+            let mut out = std::collections::BTreeSet::new();
+            if view == crate::access::Residual::Never {
+                return Ok(out);
+            }
+            for a in actors.iter().take(self.limits.related as usize) {
+                let q = kernel_api::ListQuery::default()
+                    .filter("actor_id", kernel_api::Op::Eq, kernel_api::Value::Uuid(*a))
+                    .limit(1);
+                let built = crate::query::select_list(t, ctx.tenant, &q, &view, self.limits.list)?;
+                if !s.tx.query(&built).await?.is_empty() {
+                    out.insert(*a);
+                }
+            }
+            Ok(out)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+}

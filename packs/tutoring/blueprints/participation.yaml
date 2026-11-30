@@ -11,7 +11,7 @@ partitioned: true
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: occurrence_id, type: uuid, label: field.participation.occurrence }
+  - { name: occurrence_id, type: uuid, label: field.participation.occurrence, ref: occurrence }
   - { name: site_id, type: uuid, label: field.common.site }
   - { name: party_id, type: uuid, label: field.participation.party }
   - { name: role, type: text, label: field.participation.role }

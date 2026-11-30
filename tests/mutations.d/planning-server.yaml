@@ -451,8 +451,8 @@ mutations:
   - id: occurrence-provider-locked
     rule: aw-1
     file: packs/tutoring/blueprints/occurrence.yaml
-    search: "  - { fields: [provider_id], when: \"true\" }\n"
-    replace: "  - { fields: [provider_id], when: \"false\" }\n"
+    search: "  - { fields: [provider_id, meeting_type], when: \"true\" }\n"
+    replace: "  - { fields: [meeting_type], when: \"true\" }\n"
     run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
     fails_with: "field.locked"
     needs: [db]
@@ -505,3 +505,217 @@ mutations:
     run: cargo test -p server --all-features --test reports a_section_counts_only_the_score_rows_its_reader_sees
     fails_with: "a reader who sees no score row"
     needs: [db]
+
+  # KD3 D12, G51, G60 (occurrence_details_organisers_and_delivery_mode). A field event needs an organiser ...
+  - id: occurrence-organiser-required
+    rule: kd3-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        .any(|x| listed.iter().any(|l| l.as_str() == Some(x))))"
+    replace: "        .any(|x| listed.iter().any(|l| l.as_str() == Some(x) && x.is_empty())))"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "left == right"
+    needs: [db]
+
+  # ... a meeting type is a meeting's ...
+  - id: occurrence-meeting-type-on-meeting
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.meeting_type == null || record.kind == 'meeting'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "left == right"
+    needs: [db]
+
+  # ... and fixed once created (a lock).
+  - id: occurrence-meeting-type-fixed
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { fields: [provider_id, meeting_type], when: \"true\" }\n"
+    replace: "  - { fields: [provider_id], when: \"true\" }\n"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "field.locked"
+    needs: [db]
+
+  # ... details alone are written as given (a one-off included, its slot and override untouched) ...
+  - id: occurrence-details-alone
+    rule: kd3-1
+    file: crates/mod-occurrences/src/series.rs
+    search: "        if details_only && !change.details.is_empty() {"
+    replace: "        if false && details_only && !change.details.is_empty() {"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "left == right|series.not_in_series"
+    needs: [db]
+
+  # ... and on "this" only ...
+  - id: occurrence-details-this-only
+    rule: kd3-1
+    file: crates/mod-occurrences/src/series.rs
+    search: "        if scope != EditScope::This && !change.details.is_empty() {"
+    replace: "        if false && scope != EditScope::This && !change.details.is_empty() {"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "left == right"
+    needs: [db]
+
+  # ... details are staff's (the caller may create sessions), on any id alike ...
+  - id: occurrence-details-staff-only
+    rule: kd3-1
+    file: crates/server/src/api.rs
+    search: "        && !s.kernel.may_create(&c, mod_occurrences::ENTITY).await?"
+    replace: "        && false"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "the tutor sets a budget"
+    needs: [db]
+
+  # ... and follow the past like any edit ...
+  - id: occurrence-details-past
+    rule: kd3-1
+    file: crates/mod-occurrences/src/series.rs
+    search: "            if o.starts_at <= floor {"
+    replace: "            if o.starts_at <= floor && false {"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "details of a past session"
+    needs: [db]
+
+  # ... organisers are written with the caller's own right to create participations ...
+  - id: occurrence-organisers-written
+    rule: kd3-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        for party in new.more.organisers.iter().filter(|p| seen.insert(**p)) {"
+    replace: "        for party in new.more.organisers.iter().filter(|p| seen.insert(**p) && false) {"
+    run: cargo test -p server --all-features --test planning_server organisers_need_the_right_to_create_participations
+    fails_with: "organisers without the right"
+    needs: [db]
+
+  # ... the head count is what its reader sees ...
+  - id: occurrence-head-count-under-view
+    rule: kd3-1
+    file: crates/kernel/src/query.rs
+    search: "        \"(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{oid}{access})\","
+    replace: "        \"(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{oid}{}){access:.0}\", \"\","
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "the guardian's count"
+    needs: [db]
+
+  - id: occurrence-organiser-is-a-member
+    rule: kd3-1
+    file: crates/server/src/api.rs
+    search: "    if b.organisers.iter().any(|o| !known.contains(o)) {"
+    replace: "    if b.organisers.iter().any(|o| !known.contains(o)) && false {"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "an unknown organiser"
+    needs: [db]
+
+  # ... a reference names an item of its own kind ...
+  - id: occurrence-reference-kind
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.theme_id == null || related.theme.kind == 'theme'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "an activity as a theme"
+    needs: [db]
+
+  - id: occurrence-reference-kind-event-type
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.event_type_id == null || related.event_type.kind == 'event_type'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "a wrong kind as event_type_id"
+    needs: [db]
+
+  - id: occurrence-reference-kind-activity
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.activity_id == null || related.activity.kind == 'activity'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "a wrong kind as activity_id"
+    needs: [db]
+
+  # ... an archived item is refused where it is set ...
+  - id: occurrence-reference-archived-theme
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.theme_id == null || related.theme.status == 'active'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "an archived theme"
+    needs: [db]
+
+  - id: occurrence-reference-archived-event-type
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.event_type_id == null || related.event_type.status == 'active'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "an archived event_type"
+    needs: [db]
+
+  - id: occurrence-reference-archived-activity
+    rule: kd3-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { require: \"record.activity_id == null || related.activity.status == 'active'\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "an archived activity"
+    needs: [db]
+
+  # ... an archived session's details are refused (403, the archived-session forbid) ...
+  - id: occurrence-details-archived
+    rule: kd3-1
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.status == \"archived\" };"
+    replace: "when { resource.status == \"never\" };"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "details of an archived session"
+    needs: [db]
+
+  # ... organisers are looked up under the creator's own view of memberships ...
+  - id: occurrence-members-under-view
+    rule: kd3-1
+    file: crates/kernel/src/principal.rs
+    search: "            let view = self.residual(&s, ctx, t, \"view\")?;"
+    replace: "            let view = crate::access::Residual::Always;"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "a member the creator does not see"
+    needs: [db]
+
+  # ... the delivery mode is the pair's (G60) ...
+  - id: occurrence-mode-is-the-pairs
+    rule: kd3-2
+    file: crates/mod-occurrences/src/lib.rs
+    search: "        Some(a) if a != mode => Err(PortError::Invalid("
+    replace: "        Some(a) if a.is_empty() => Err(PortError::Invalid("
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "left == right"
+    needs: [db]
+
+  # ... every occurrence of a series takes its mode ...
+  - id: series-mode-on-every-occurrence
+    rule: kd3-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "                if let Some(m) = &s.delivery_mode {\n                    r.insert(\"delivery_mode\".into(), Value::Text(m.clone()));"
+    replace: "                if let Some(m) = &s.delivery_mode.as_ref().filter(|_| false) {\n                    r.insert(\"delivery_mode\".into(), Value::Text(m.to_string()));"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "\"delivery_mode\":\"in_person\""
+    needs: [db]
+
+  # ... and a series keeps it.
+  - id: series-mode-fixed
+    rule: kd3-2
+    file: packs/tutoring/blueprints/series.yaml
+    search: "  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n"
+    replace: "  - { fields: [engagement_id, delivery_mode], when: \"false\" }\n"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "field.locked"
+    needs: [db]
+
+  # Computed columns divide by a positive int literal only (load check).
+  - id: expr-divide-positive-literal
+    rule: kd3-1
+    file: crates/manifest/src/expr.rs
+    search: "                (Closed::Int(n), Some(Int)) if *n > 0 => Ok(("
+    replace: "                (Closed::Int(n), Some(Int)) if *n > -100 => Ok(("
+    run: cargo test -p manifest --lib expr::tests::anything_else_is_refused
+    fails_with: "compiled"

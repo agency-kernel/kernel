@@ -19,7 +19,8 @@ the generic records edge now updates participations (it answered `record.module_
   only, not with `module_only`, within `fields` when they are given, never empty.
 - Participations (tutoring pack): `PATCH /v1/records/participation/{id}` sets `attendance`, `absence_reason` and
   `attendance_note`; presence (`joined_at`, `left_at`), the party, the session and its provider are refused there.
-  Each row carries `provider_id`, the session's provider (null on rows written before this version: their provider neither reads nor records them until a repair fills them). The provider
+  Each row carries `provider_id`, the session's provider (null on rows written before this version: their provider
+  neither reads nor records them until a repair fills them). The provider
   of a session reads every participation of the sessions they deliver, records their attendance and reads the staff
   note; coordinators at the site and managers as before.
 - `participation.provider_not_the_session` (422): a participation written with a provider that is not its session's.

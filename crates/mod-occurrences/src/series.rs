@@ -82,6 +82,10 @@ pub struct SeriesOptions {
     /// Last local day the series may run.
     pub until_on: Option<NaiveDate>,
     pub roster: Vec<RosterEntry>,
+    /// The pair it serves (G60): its delivery mode is the pair's.
+    pub engagement_id: Option<Uuid>,
+    /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
+    pub delivery_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -107,6 +111,10 @@ pub struct Series {
     pub closed_days: ClosedDays,
     pub until_on: Option<NaiveDate>,
     pub roster: Vec<RosterEntry>,
+    /// The pair it serves and its delivery mode, fixed at creation and given to every occurrence (G60); no mode:
+    /// the blueprints' default, for the series and its occurrences.
+    pub engagement_id: Option<Uuid>,
+    pub delivery_mode: Option<String>,
     /// The kernel's version of the row (GT13).
     pub version: i64,
 }
@@ -148,6 +156,8 @@ impl Series {
             horizon_end: read::time(r, "horizon_end")?,
             split_from: read::opt_uuid(r, "split_from")?,
             classroom_id: read::opt_uuid(r, "classroom_id")?,
+            engagement_id: read::opt_uuid(r, crate::PAIR_FIELD)?,
+            delivery_mode: read::opt_text(r, "delivery_mode")?,
             rules: json_list(r, "rules")?
                 .iter()
                 .filter_map(|x| {
@@ -358,6 +368,9 @@ pub struct SeriesChange {
     /// moves its children with their guards, trail and messages, instead of having its times copied to them.
     /// Without them that move is refused with the command's own `command.input_required`.
     pub moved: Option<Record>,
+    /// "This" only: back-office details of the occurrence ([`crate::DETAILS`], D12). Alone, they are written to the
+    /// occurrence as they are, series or one-off, its slot and its `overridden` untouched.
+    pub details: Record,
 }
 
 pub struct Planner<R, S> {
@@ -496,6 +509,18 @@ impl<R: Records, S: Settings> Planner<R, S> {
             horizon_end,
             split_from: None,
             classroom_id: o.classroom_id,
+            engagement_id: o.engagement_id,
+            delivery_mode: crate::delivery_mode(
+                &self.records,
+                ctx,
+                self.manifest
+                    .blueprint(BLUEPRINT)
+                    .and_then(|b| crate::pair_table(self.manifest, b))
+                    .as_deref(),
+                o.engagement_id,
+                o.delivery_mode,
+            )
+            .await?,
             rules: o.rules,
             rdates: o.rdates,
             closed_days,
@@ -619,7 +644,18 @@ impl<R: Records, S: Settings> Planner<R, S> {
                         "classroom_id".to_string(),
                         s.classroom_id.map_or(Value::Null, Value::Uuid),
                     ),
+                    (
+                        crate::PAIR_FIELD.to_string(),
+                        s.engagement_id.map_or(Value::Null, Value::Uuid),
+                    ),
                 ])
+            })
+            .map(|mut r| {
+                // The series' mode for every occurrence (none: the blueprint's default).
+                if let Some(m) = &s.delivery_mode {
+                    r.insert("delivery_mode".into(), Value::Text(m.clone()));
+                }
+                r
             })
             .collect())
     }
@@ -825,7 +861,51 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if let Some(t) = &change.title {
             check_title(&self.settings, ctx, t).await?;
         }
+        crate::check_details(&change.details, false)?;
+        if scope != EditScope::This && !change.details.is_empty() {
+            return Err(PortError::invalid("series.scope_this_only"));
+        }
         let o = Occurrence::from_record(&self.records.get(ctx, crate::ENTITY, occurrence).await?)?;
+        let details_only = change.local_time.is_none()
+            && change.date.is_none()
+            && change.duration_minutes.is_none()
+            && change.title.is_none()
+            && change.cancel.is_none()
+            && change.moved.is_none();
+        if details_only && !change.details.is_empty() {
+            // The past is fixed for details as for any other edit: back to `series.retro_edit_days` at its site
+            // (never before its series' period); the row's own write checks access and state.
+            let now = self.clock.now(ctx.tenant);
+            let (floor, zone) = match o.series_id {
+                Some(id) => {
+                    let s = self.get(ctx, RecordId(id)).await?;
+                    (self.retro_floor(ctx, &s, now).await?, s.time_zone)
+                }
+                None => {
+                    let zone =
+                        settings::text_at(&self.settings, ctx, TENANT_ZONE, o.site_id).await?;
+                    let tz = recurrence::zone(&zone)?;
+                    let days = self.retro_days(ctx, o.site_id).await?;
+                    let today = recurrence::local(now, tz).date();
+                    (
+                        recurrence::day_start(today - TimeDelta::days(days.max(0)), tz),
+                        zone,
+                    )
+                }
+            };
+            if o.starts_at <= floor {
+                return Err(PortError::Refused(
+                    Reason::new("series.edit_past").with(
+                        "earliest",
+                        recurrence::local(floor, recurrence::zone(&zone)?)
+                            .format("%Y-%m-%dT%H:%M:%S")
+                            .to_string(),
+                    ),
+                ));
+            }
+            let w = update(crate::ENTITY, o.id, o.version, change.details.clone());
+            return self.commit(ctx, vec![w]).await;
+        }
         let (Some(series_id), Some(anchor)) = (o.series_id, o.original_start) else {
             return Err(PortError::refused("series.not_in_series"));
         };
@@ -880,10 +960,12 @@ impl<R: Records, S: Settings> Planner<R, S> {
         if let Some(p) = probe {
             self.records.dry_run(ctx, vec![p]).await?;
         }
+        // The title, and on "this" the details, go with the write of each changed occurrence.
         let title = |r: &mut Record| {
             if let Some(t) = &change.title {
                 r.insert("title".into(), Value::Text(t.clone()));
             }
+            r.extend(change.details.clone());
         };
         // New key (and, for occurrences still following the rule, new times) of each occurrence from `from` on.
         let groups = self.group_kinds(ctx).await?;
@@ -1324,6 +1406,12 @@ fn series_record(s: &Series) -> Record {
     }
     if let Some(room) = s.classroom_id {
         r.insert("classroom_id".into(), Value::Uuid(room));
+    }
+    if let Some(e) = s.engagement_id {
+        r.insert(crate::PAIR_FIELD.into(), Value::Uuid(e));
+    }
+    if let Some(m) = &s.delivery_mode {
+        r.insert("delivery_mode".into(), Value::Text(m.clone()));
     }
     set_fields(&mut r, s);
     r

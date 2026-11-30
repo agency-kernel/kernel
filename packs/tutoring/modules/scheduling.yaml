@@ -34,6 +34,7 @@ provides:
     - series.read_max_occurrences
     - series.closed_day_policy
     - series.group_kinds
+    - occurrence.organiser_required_for
     - series.retro_edit_days
     - calendar.closed_days
     - period.list_max
@@ -58,6 +59,12 @@ provides:
     - occurrence.closed_day
     - occurrence.conflict
     - presence.not_a_participant
+    - occurrence.organiser_required
+    - occurrence.reference_kind
+    - occurrence.reference_archived
+    - occurrence.organiser_not_a_member
+    - occurrence.delivery_mode_mismatch
+    - occurrence.meeting_type_not_meeting
     - report.already_signed
   # Timer jobs its code schedules (crate mod-occurrences, `derived`): derived status, and each blueprint timer.
   jobs: [occurrence.derive, occurrence.timer.]

@@ -2908,6 +2908,655 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
     w.done().await;
 }
 
+/// KD3: D12, G51 and G60. An occurrence's back-office details go through the module's create and edit: a meeting's
+/// type (on a meeting only, fixed at creation), audience, places, the reference ids and a field event's budget, whose
+/// total is computed (cents: other costs plus FTE hundredths × unit cost ÷ 100). A field event and a collective
+/// meeting need an organiser (each a participation with role `organiser`, its head count the participations). An
+/// edit of details alone writes them, one-off or series, its slot and override untouched; never on "following" or
+/// "all". The delivery mode is the pair's where there is one (another mode refused, another agency's pair unknown),
+/// the creator's otherwise (in person by default); a series gives its mode to every occurrence, extensions included,
+/// and keeps it.
+#[tokio::test]
+async fn occurrence_details_organisers_and_delivery_mode() {
+    let Some(w) = world().await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    let (org1, org2) = w.people(w.site_a).await;
+    // Each create on a day of its own (one provider and pupil: the same slot would clash).
+    let day = std::cell::Cell::new(0);
+    let event = |extra: J| {
+        day.set(day.get() + 1);
+        let d = 1 + day.get();
+        let mut b = W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            &format!("2027-03-{d:02}T09:00:00Z"),
+            &format!("2027-03-{d:02}T12:00:00Z"),
+        );
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    let post = |b: J| {
+        let w = &w;
+        async move {
+            w.req("POST", "/v1/occurrences", &w.admin.clone(), Some(b))
+                .await
+        }
+    };
+    let code = |j: &J| j["code"].as_str().unwrap_or_default().to_string();
+    // G51: a field event, and a collective meeting, need an organiser; an information meeting does not.
+    let (st, j) = post(event(json!({ "kind": "field_event" }))).await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.organiser_required".into(),
+            &json!("organisers")
+        ),
+        "{j}"
+    );
+    let (st, j) = post(event(
+        json!({ "kind": "meeting", "meeting_type": "collective" }),
+    ))
+    .await;
+    assert_eq!(code(&j), "occurrence.organiser_required", "{st} {j}");
+    let info = w
+        .occ_ok(event(
+            json!({ "kind": "meeting", "meeting_type": "information", "audience": "guardians", "max_participants": 40 }),
+        ))
+        .await;
+    // A meeting type is a meeting's.
+    let (st, j) = post(event(json!({ "meeting_type": "welcome" }))).await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.meeting_type_not_meeting".into()
+        ),
+        "{j}"
+    );
+    // An organiser is a member of the agency the creator sees: an unknown id and another agency's member alike.
+    let stranger_agency = TenantId(Uuid::new_v4());
+    w.db.add_tenant(stranger_agency, true).await;
+    let elsewhere_site = Uuid::new_v4();
+    w.db.add_org(stranger_agency, &[(elsewhere_site, None)])
+        .await;
+    let outsider = Uuid::new_v4();
+    w.db.bootstrap_member(
+        stranger_agency,
+        ActorId(outsider),
+        elsewhere_site,
+        "tutor",
+        &[],
+    )
+    .await;
+    let (st_o, j_o) = post(event(
+        json!({ "kind": "field_event", "organisers": [outsider] }),
+    ))
+    .await;
+    let (st_u, j_u) = post(event(
+        json!({ "kind": "field_event", "organisers": [Uuid::now_v7()] }),
+    ))
+    .await;
+    assert_eq!(
+        (st_u, code(&j_u)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.organiser_not_a_member".into()
+        ),
+        "an unknown organiser: {j_u}"
+    );
+    assert_eq!(
+        (st_o, &j_o["code"]),
+        (st_u, &j_u["code"]),
+        "another agency's member"
+    );
+    // ... and a member of this agency the creator does not see (a site-B tutor, for the site-A coordinator).
+    let (tb, _) = w.people(w.site_b).await;
+    let b = event(json!({ "kind": "field_event", "organisers": [tb] }));
+    let (st_h, j_h) = w
+        .req("POST", "/v1/occurrences", &w.coord_a.clone(), Some(b))
+        .await;
+    assert_eq!(
+        (st_h, &j_h["code"]),
+        (st_u, &j_u["code"]),
+        "a member the creator does not see: {j_h}"
+    );
+    // Reference items of the agency (theme, event type, activity) and one of another agency.
+    let item = |tenant: Uuid, kind: &str| {
+        let (w, kind) = (&w, kind.to_string());
+        async move {
+            let id = Uuid::now_v7();
+            w.db.exec(&format!(
+                "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+                 VALUES ('{tenant}', '{id}', '{kind}', '{kind}-{id}', 'Item {kind}', 'active')"
+            ))
+            .await;
+            id
+        }
+    };
+    let (theme, etype, activity) = (
+        item(w.tenant.0, "theme").await,
+        item(w.tenant.0, "event_type").await,
+        item(w.tenant.0, "activity").await,
+    );
+    // A reference of the wrong kind, and another agency's item (like an unknown one), are refused.
+    let (st, j) = post(event(json!({ "theme_id": activity }))).await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.reference_kind".into()
+        ),
+        "an activity as a theme: {j}"
+    );
+    // ... for every reference: a sport as an event type, a theme as an activity.
+    let sport = item(w.tenant.0, "sport").await;
+    for (field, wrong) in [("event_type_id", sport), ("activity_id", theme)] {
+        let (st, j) = post(event(json!({ field: wrong }))).await;
+        assert_eq!(
+            (st, code(&j)),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "occurrence.reference_kind".into()
+            ),
+            "a wrong kind as {field}: {j}"
+        );
+    }
+    // An archived item is refused where it is set (sessions that had it keep it).
+    for (field, kind) in [
+        ("theme_id", "theme"),
+        ("event_type_id", "event_type"),
+        ("activity_id", "activity"),
+    ] {
+        let old_item = item(w.tenant.0, kind).await;
+        w.db.exec(&format!(
+            "UPDATE ref_items SET status = 'archived' WHERE id = '{old_item}'"
+        ))
+        .await;
+        let (st, j) = post(event(json!({ field: old_item }))).await;
+        assert_eq!(
+            (st, code(&j)),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "occurrence.reference_archived".into()
+            ),
+            "an archived {kind}: {j}"
+        );
+    }
+    // On the edit too: an archived theme set there is refused, and a session whose theme was archived later keeps
+    // it and still takes other edits.
+    let kept = item(w.tenant.0, "theme").await;
+    let themed = w
+        .occ_ok(event(json!({ "kind": "meeting", "meeting_type": "collective", "organisers": [org1], "theme_id": kept })))
+        .await;
+    w.db.exec(&format!(
+        "UPDATE ref_items SET status = 'archived' WHERE id = '{kept}'"
+    ))
+    .await;
+    let gone = item(w.tenant.0, "theme").await;
+    w.db.exec(&format!(
+        "UPDATE ref_items SET status = 'archived' WHERE id = '{gone}'"
+    ))
+    .await;
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit", themed["id"].as_str().unwrap()),
+            &w.admin.clone(),
+            Some(json!({ "scope": "this", "theme_id": gone })),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.reference_archived".into()
+        ),
+        "an archived theme set on the edit: {j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit", themed["id"].as_str().unwrap()),
+            &w.admin.clone(),
+            Some(json!({ "scope": "this", "max_participants": 12 })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a session keeps a theme archived later: {j}"
+    );
+    let foreign = item(stranger_agency.0, "theme").await;
+    let (st_f, j_f) = post(event(json!({ "theme_id": foreign }))).await;
+    let (st_u, j_u) = post(event(json!({ "theme_id": Uuid::now_v7() }))).await;
+    assert_eq!((st_f, &j_f), (st_u, &j_u), "another agency's theme");
+    assert_eq!(st_f, StatusCode::NOT_FOUND, "{j_f}");
+    // D12: a field event with its budget and organisers (a duplicate counted once).
+    let fe = w
+        .occ_ok(event(json!({
+            "kind": "field_event", "organisers": [org1, org2, org1],
+            "budget_other": 10000, "staff_fte": 150, "staff_unit_cost": 20000,
+            "event_type_id": etype, "activity_id": activity, "theme_id": theme,
+        })))
+        .await;
+    let rec = |id: &J| {
+        let (w, id) = (&w, id.as_str().unwrap().to_string());
+        async move {
+            w.ok("GET", &format!("/v1/records/occurrence/{id}"), None)
+                .await
+        }
+    };
+    let r = rec(&fe["id"]).await;
+    assert_eq!(
+        (&r["budget_total"], &r["staff_fte"]),
+        (&json!(40000), &json!(150)),
+        "10000 + 150 × 20000 ÷ 100: {r}"
+    );
+    assert_eq!(
+        (
+            &r["theme_label"],
+            &r["event_type_label"],
+            &r["activity_label"]
+        ),
+        (
+            &json!("Item theme"),
+            &json!("Item event_type"),
+            &json!("Item activity")
+        ),
+        "the references' labels: {r}"
+    );
+    // The head count (a list's read model): its participations.
+    let events = w
+        .ok("GET", "/v1/records/occurrence?f.kind=field_event", None)
+        .await;
+    let row = events["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == fe["id"])
+        .cloned()
+        .unwrap_or_else(|| panic!("{events}"));
+    assert_eq!(row["head_count"], json!(2), "{row}");
+    let parts = w
+        .ok(
+            "GET",
+            &format!(
+                "/v1/records/participation?f.occurrence_id={}",
+                fe["id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    let items = parts["items"].as_array().unwrap();
+    assert!(
+        items.len() == 2
+            && items
+                .iter()
+                .all(|p| p["role"] == json!("organiser") && p["provider_id"] == json!(ta)),
+        "{parts}"
+    );
+    // Ranges and options are the kernel's (every writer).
+    // Places: 1 to 100, both ends included.
+    for (n, ok) in [(0, false), (1, true), (100, true), (101, false)] {
+        let (st, j) = post(event(json!({ "max_participants": n }))).await;
+        assert_eq!(st.is_success(), ok, "{n} places: {st} {j}");
+    }
+    let (st, j) = post(event(json!({ "audience": "everyone" }))).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+    // An edit of details alone, on a one-off: written as given, null clears; never with "all".
+    let edit = |id: &J, body: J| {
+        let (w, id) = (&w, id.as_str().unwrap().to_string());
+        async move {
+            w.req(
+                "POST",
+                &format!("/v1/occurrences/{id}/edit"),
+                &w.admin.clone(),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (st, j) = edit(
+        &info["id"],
+        json!({ "scope": "this", "max_participants": 25, "audience": null }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let r = rec(&info["id"]).await;
+    assert_eq!(
+        (
+            &r["max_participants"],
+            &r["audience"],
+            &r["starts_at"],
+            &r["overridden"]
+        ),
+        (&json!(25), &J::Null, &info["starts_at"], &json!(false)),
+        "{r}"
+    );
+    let (st, j) = edit(
+        &info["id"],
+        json!({ "scope": "all", "max_participants": 30 }),
+    )
+    .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "series.scope_this_only".into()),
+        "{j}"
+    );
+    // The meeting type is fixed: the edit does not take it, and a plain write is refused.
+    let (st, j) = edit(
+        &info["id"],
+        json!({ "scope": "this", "meeting_type": "welcome" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+    let r = rec(&info["id"]).await;
+    let res = w
+        .kernel_update(
+            &info["id"],
+            r["version"].as_i64().unwrap(),
+            &[("meeting_type", Value::Text("welcome".into()))],
+        )
+        .await;
+    assert_eq!(refusal_code(&res), "field.locked");
+    // Details are staff's: the session's own tutor, who may edit it, may not set them (the same 403 whatever the id).
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let tutor_edit = |id: String| {
+        let w = &w;
+        let t = tok(ta);
+        async move {
+            w.req(
+                "POST",
+                &format!("/v1/occurrences/{id}/edit"),
+                &t,
+                Some(json!({ "scope": "this", "budget_other": 1 })),
+            )
+            .await
+        }
+    };
+    let (st, j) = tutor_edit(info["id"].as_str().unwrap().to_string()).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "the tutor sets a budget: {j}");
+    let (st_u, j_u) = tutor_edit(Uuid::now_v7().to_string()).await;
+    assert_eq!(
+        (st_u, &j_u),
+        (st, &j),
+        "unknown and known alike for the tutor"
+    );
+    // ... and follow the past and the state like any edit: a session long past, an archived one.
+    let old = w
+        .occ_ok(event(
+            json!({ "kind": "meeting", "meeting_type": "information" }),
+        ))
+        .await;
+    let archived = w
+        .occ_ok(event(
+            json!({ "kind": "meeting", "meeting_type": "information" }),
+        ))
+        .await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET starts_at = '2026-01-05T09:00:00Z', ends_at = '2026-01-05T10:00:00Z' WHERE id = '{}';
+         UPDATE occurrences SET status = 'archived' WHERE id = '{}'",
+        old["id"].as_str().unwrap(),
+        archived["id"].as_str().unwrap()
+    ))
+    .await;
+    let (st, j) = edit(
+        &old["id"],
+        json!({ "scope": "this", "max_participants": 5 }),
+    )
+    .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "series.edit_past".into()),
+        "details of a past session: {j}"
+    );
+    let (st, j) = edit(
+        &archived["id"],
+        json!({ "scope": "this", "max_participants": 5 }),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "details of an archived session: {j}"
+    );
+    assert_eq!(rec(&old["id"]).await["max_participants"], J::Null);
+    // The head count is what its reader sees: a guardian who sees the event of their child but none of its
+    // participations counts none of them.
+    let fam = w
+        .ok(
+            "POST",
+            "/test/scenarios/family_with_child",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let (kid, guardian) = (uuid(&fam["child"]), uuid(&fam["parent"]));
+    let mut b = event(json!({ "kind": "field_event", "organisers": [org1] }));
+    b["beneficiary_id"] = json!(kid);
+    let outing = w.occ_ok(b).await;
+    let head = |t: String| {
+        let (w, id) = (&w, outing["id"].clone());
+        async move {
+            let (st, j) = w
+                .req("GET", "/v1/records/occurrence?f.kind=field_event", &t, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["id"] == id)
+                .map(|o| o["head_count"].clone())
+                .unwrap_or_else(|| panic!("{j}"))
+        }
+    };
+    assert_eq!(head(w.admin.clone()).await, json!(1));
+    assert_eq!(head(tok(guardian)).await, json!(0), "the guardian's count");
+    // G60: without a pair, the creator's mode (in person by default).
+    assert_eq!(rec(&info["id"]).await["delivery_mode"], json!("in_person"));
+    let remote = w
+        .occ_ok(event(
+            json!({ "kind": "meeting", "meeting_type": "welcome", "delivery_mode": "remote" }),
+        ))
+        .await;
+    assert_eq!(rec(&remote["id"]).await["delivery_mode"], json!("remote"));
+    // With a pair: the pair's mode; another one refused; another agency's pair, like an unknown one, not found.
+    let pair = |tenant: Uuid, site: Uuid, mode: &str| {
+        let (w, mode) = (&w, mode.to_string());
+        async move {
+            let id = Uuid::now_v7();
+            w.db.exec(&format!(
+                "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+                   beneficiary_id, starts_on, status)
+                 VALUES ('{tenant}', '{id}', '{site}', 'Pair', '{}', '{mode}', '{ta}', '{child}', '2027-01-01', 'active')",
+                Uuid::now_v7()
+            ))
+            .await;
+            id
+        }
+    };
+    let online = pair(w.tenant.0, w.site_a, "remote").await;
+    let j = w.occ_ok(event(json!({ "engagement_id": online }))).await;
+    let r = rec(&j["id"]).await;
+    assert_eq!(
+        (&r["delivery_mode"], &r["engagement_id"]),
+        (&json!("remote"), &json!(online)),
+        "{r}"
+    );
+    let (st, j) = post(event(
+        json!({ "engagement_id": online, "delivery_mode": "in_person" }),
+    ))
+    .await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.delivery_mode_mismatch".into()
+        ),
+        "{j}"
+    );
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let elsewhere = pair(other.0, Uuid::new_v4(), "remote").await;
+    let (st_o, j_o) = post(event(json!({ "engagement_id": elsewhere }))).await;
+    let (st_u, j_u) = post(event(json!({ "engagement_id": Uuid::now_v7() }))).await;
+    assert_eq!((st_o, &j_o), (st_u, &j_u), "another agency's pair");
+    // A pair of this agency the creator does not see (a site-A pair for a site-B coordinator) answers the same.
+    let coord_b = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(coord_b),
+        w.site_b,
+        "coordinator",
+        &[w.site_b],
+    )
+    .await;
+    let (tb, cb) = w.people(w.site_b).await;
+    let mut b = W::occ_body(
+        w.site_b,
+        (tb, cb),
+        None,
+        "2027-05-03T09:00:00Z",
+        "2027-05-03T10:00:00Z",
+    );
+    b["engagement_id"] = json!(online);
+    b["delivery_mode"] = json!("in_person");
+    let (st_h, j_h) = w
+        .req("POST", "/v1/occurrences", &tok(coord_b), Some(b.clone()))
+        .await;
+    b["engagement_id"] = json!(Uuid::now_v7());
+    let (st_u, j_u) = w
+        .req("POST", "/v1/occurrences", &tok(coord_b), Some(b))
+        .await;
+    assert_eq!(
+        (st_h, &j_h),
+        (st_u, &j_u),
+        "a pair the creator does not see"
+    );
+    assert_eq!(st_h, StatusCode::NOT_FOUND, "{j_h}");
+    assert_eq!(st_o, StatusCode::NOT_FOUND, "{j_o}");
+    // A series of a remote pair: every occurrence is remote, an extension too, and the series keeps its mode.
+    let period = w.period_at(w.site_a).await;
+    let mut b = W::series_body(w.site_a, period, (ta, child), None, "2027-01-04T16:00:00Z");
+    b["engagement_id"] = json!(online);
+    b["until_on"] = json!("2027-01-17");
+    let (st, s1) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let sid = s1["series"]["id"].as_str().unwrap().to_string();
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/series/{sid}/extend"),
+            &w.admin.clone(),
+            Some(json!({ "until_on": "2027-01-31" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let occ = w
+        .ok(
+            "GET",
+            &format!("/v1/records/occurrence?f.series_id={sid}"),
+            None,
+        )
+        .await;
+    let rows = occ["items"].as_array().unwrap();
+    assert!(
+        rows.len() >= 4 && rows.iter().all(|o| o["delivery_mode"] == json!("remote")),
+        "{occ}"
+    );
+    let srow = w
+        .ok("GET", &format!("/v1/records/series/{sid}"), None)
+        .await;
+    assert_eq!(srow["delivery_mode"], json!("remote"), "{srow}");
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let res = kernel_api::Records::update(
+        w.s.kernel.as_ref(),
+        &ctx,
+        "series",
+        kernel_api::RecordId(Uuid::parse_str(&sid).unwrap()),
+        kernel_api::Record::from([
+            ("delivery_mode".to_string(), Value::Text("in_person".into())),
+            (
+                "version".to_string(),
+                Value::Int(srow["version"].as_i64().unwrap()),
+            ),
+        ]),
+    )
+    .await
+    .map(|_| json!(null));
+    assert_eq!(refusal_code(&res), "field.locked");
+    // A series asking another mode than its pair's is refused like a one-off.
+    let mut b = W::series_body(w.site_a, period, (ta, child), None, "2027-01-05T16:00:00Z");
+    b["engagement_id"] = json!(online);
+    b["delivery_mode"] = json!("in_person");
+    let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.delivery_mode_mismatch".into()
+        ),
+        "{j}"
+    );
+    w.done().await;
+}
+
+/// KD3, D12 review: organisers are participations, created with the caller's own right to create them. In a pack
+/// where coordinators may create sessions but not participations, an event with organisers is refused as a whole
+/// (no session left behind), and one without organisers that needs none is accepted.
+#[tokio::test]
+async fn organisers_need_the_right_to_create_participations() {
+    let m = pack_with(&[(
+        "packs/tutoring/access/policies.cedar",
+        "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Participation)",
+        "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)",
+    )]);
+    let Some(w) = world_on(m).await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    let (org, _) = w.people(w.site_a).await;
+    let mut b = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-06-01T09:00:00Z",
+        "2027-06-01T12:00:00Z",
+    );
+    b["kind"] = json!("field_event");
+    b["organisers"] = json!([org]);
+    let before = w.db.count(w.tenant, "occurrences").await;
+    let (st, j) = w
+        .req("POST", "/v1/occurrences", &w.coord_a.clone(), Some(b))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "organisers without the right: {j}"
+    );
+    assert_eq!(
+        w.db.count(w.tenant, "occurrences").await,
+        before,
+        "no session left behind"
+    );
+    let mut b = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-06-02T09:00:00Z",
+        "2027-06-02T12:00:00Z",
+    );
+    b["kind"] = json!("meeting");
+    b["meeting_type"] = json!("information");
+    let (st, j) = w
+        .req("POST", "/v1/occurrences", &w.coord_a.clone(), Some(b))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    w.done().await;
+}
+
 /// Demo lane A1, a1-4 and G18: attendance is recorded on the generic records edge by staff and by the session's
 /// provider (a tutor, volunteers included), and by nobody else. A participation carries its session's provider (set
 /// at create by the roster and by a join, checked against the session, never rewritten; the session's provider is

@@ -41,6 +41,31 @@ fields:
   # occurrence per provider. A child moved on its own leaves its group (the move command clears this field). Attaching
   # to a joint session changes it, so the writer must be able to change that session, not only see it (`ref_edit`).
   - { name: parent_id, type: uuid, nullable: true, label: field.occurrence.parent, ref: occurrence, ref_edit: true }
+  # Back-office details (D12), all optional, written by the module's create and edit routes. A meeting's type (fixed at
+  # creation, like the kind), who it is for and how many it seats; the theme, event type and activity from the
+  # reference taxonomy, each of its own kind (record rules below).
+  - { name: meeting_type, type: text, nullable: true, label: field.occurrence.meeting_type, rules: { options: [information, welcome, collective] } }
+  - { name: audience, type: text, nullable: true, label: field.occurrence.audience, rules: { options: [tutors, guardians] } }
+  - { name: max_participants, type: int, nullable: true, label: field.occurrence.max_participants, rules: { min: 1, max: 100 } }
+  - { name: theme_id, type: uuid, nullable: true, label: field.occurrence.theme, ref: ref_item }
+  - { name: event_type_id, type: uuid, nullable: true, label: field.occurrence.event_type, ref: ref_item }
+  - { name: activity_id, type: uuid, nullable: true, label: field.occurrence.activity, ref: ref_item }
+  # A field event's budget, in the tenant's currency: other costs in cents, staff as full-time equivalents in
+  # hundredths (1.50 FTE is 150) times a unit cost in cents; the total is computed (read model below).
+  - { name: budget_other, type: int, nullable: true, label: field.occurrence.budget_other, rules: { min: 0, max: 100000000 } }
+  - { name: staff_fte, type: int, nullable: true, label: field.occurrence.staff_fte, rules: { min: 0, max: 100000 } }
+  - { name: staff_unit_cost, type: int, nullable: true, label: field.occurrence.staff_unit_cost, rules: { min: 0, max: 10000000 } }
+read_model:
+  labels:
+    - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }
+    - { name: event_type_label, of: event_type_id, label: field.occurrence.event_type_label }
+    - { name: activity_label, of: activity_id, label: field.occurrence.activity_label }
+  computed:
+    # Cents: other costs plus staff (FTE hundredths × unit cost ÷ 100, rounded down); null when no budget is given.
+    - { name: budget_total, expr: "budget_other == null && staff_fte == null && staff_unit_cost == null ? null : (budget_other == null ? 0 : budget_other) + (staff_fte == null || staff_unit_cost == null ? 0 : staff_fte * staff_unit_cost / 100)", label: field.occurrence.budget_total }
+  counts:
+    # Who takes part (its participations): a field event's head count.
+    - { name: head_count, entity: participation, by: occurrence_id, label: field.occurrence.head_count }
 indexes:
   - { name: occ_tenant_starts, columns: [tenant_id, starts_at DESC] }
   - { name: occ_series_key, columns: [tenant_id, series_id, original_start], unique: true }
@@ -198,6 +223,9 @@ relations:
   attendance: { entity: participation, on: id, to: occurrence_id, many: true }
   children: { entity: occurrence, on: id, to: parent_id, many: true }
   parent: { entity: occurrence, on: parent_id }
+  theme: { entity: ref_item, on: theme_id }
+  event_type: { entity: ref_item, on: event_type_id }
+  activity: { entity: ref_item, on: activity_id }
 # What a write of an occurrence does to its group or its children, in the same unit of work (planning step 8):
 # cancelling a group cancels its open children (each with the group's reason, its own messages and trail); moving
 # a group moves its planned children by the move command (guards, trail and messages per child); a series edit that
@@ -272,12 +300,23 @@ commands:
       # group's slot (the joint move's cascade, the group already moved) stays in it.
       parent_id: "record.parent_id != null && related.parent.starts_at == inputs.starts_at && related.parent.ends_at == inputs.ends_at ? record.parent_id : null"
 # The provider is fixed once the occurrence exists: its participations carry it as their access attribute (a1-4), so
-# the provider of a session never changes under them (a substitute is `substitute_id`). Every writer, every path.
+# the provider of a session never changes under them (a substitute is `substitute_id`). A meeting's type is fixed at
+# creation too, like its kind (D12). Every writer, every path.
 locks:
-  - { fields: [provider_id], when: "true" }
+  - { fields: [provider_id, meeting_type], when: "true" }
 # Record rules hold on every create, update and command, whoever writes (a module route, a batch, a flow).
 rules:
   - { require: "record.ends_at > record.starts_at", refused: occurrence.ends_before_start }
+  # A meeting type is a meeting's (D12).
+  - { require: "record.meeting_type == null || record.kind == 'meeting'", refused: occurrence.meeting_type_not_meeting, on_set: [meeting_type, kind] }
+  # ... and each reference names an item of its own kind (D12, inbox #2).
+  - { require: "record.theme_id == null || related.theme.kind == 'theme'", refused: occurrence.reference_kind, on_set: [theme_id] }
+  - { require: "record.event_type_id == null || related.event_type.kind == 'event_type'", refused: occurrence.reference_kind, on_set: [event_type_id] }
+  - { require: "record.activity_id == null || related.activity.kind == 'activity'", refused: occurrence.reference_kind, on_set: [activity_id] }
+  # ... and one still in use when it is set or changed (an archived item stays on the sessions that had it).
+  - { require: "record.theme_id == null || related.theme.status == 'active'", refused: occurrence.reference_archived, on_set: [theme_id] }
+  - { require: "record.event_type_id == null || related.event_type.status == 'active'", refused: occurrence.reference_archived, on_set: [event_type_id] }
+  - { require: "record.activity_id == null || related.activity.status == 'active'", refused: occurrence.reference_archived, on_set: [activity_id] }
   # A child belongs to a joint session, and a joint session to none (one level, no cycle); checked when the link is
   # set (the create, by a writer who may change the joint session: `ref_edit` above).
   - { require: "record.parent_id == null || (record.kind != 'joint' && related.parent.kind == 'joint')", refused: occurrence.not_in_joint, on_set: [parent_id] }
