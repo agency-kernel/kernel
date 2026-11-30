@@ -103,3 +103,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 19:12 | `approved/feat/ui-mode-switch/f96ab34f7d76` | 1 | conflict | feat/ui-mode-switch does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46489803877 |
 | 2026-11-30 19:26 | `approved/feat/ui-form-values/a7250fa96572` | 1 | landed | main is now 454d0dbcfd8b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46492546199 |
 | 2026-11-30 19:40 | `approved/feat/ui-calendar-layers/33805f0bab7f` | 1 | landed | main is now 9a90cb4ec0d9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46492773063 |
+| 2026-11-30 19:52 | `approved/feat/individual-actor/c2be5273b2df` | 1 | landed | main is now ead973293cb0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46495314421 |
