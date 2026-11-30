@@ -2612,12 +2612,13 @@ async fn series_on_the_records_edge_answer_each_reader() {
     w.done().await;
 }
 
-/// Demo lane A1, U8: participants are on the generic records edge for reads. The edge writes none (create and
-/// plain update are module-only: presence comes from the join webhooks, GA6). Every reader gets exactly their rows:
-/// site-A coordinator (site A's), tutor and learner (their own), parent, remote coordinator and another agency (none),
-/// manager (every site); a filter on a site-B session, the count and the export stay scoped. The staff note is
-/// internal: staff read it, a learner reading their own row reads their attendance and absence reason, never the
-/// note. The attendance rules hold for every writer (through the kernel).
+/// Demo lane A1, U8: participants are on the generic records edge for reads. The edge creates none and writes no
+/// presence (presence comes from the join webhooks, GA6; its attendance writes are a1-4's test). Every reader gets
+/// exactly their rows: site-A coordinator (site A's), tutor (every participant of the sessions they deliver, G18),
+/// learner (their own), parent, remote coordinator and another agency (none), manager (every site); a filter on a
+/// site-B session, the count and the export stay scoped. The staff note is internal: staff read it, a learner
+/// reading their own row reads their attendance and absence reason, never the note. The attendance rules hold for
+/// every writer (through the kernel).
 #[tokio::test]
 async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
     let Some(w) = world().await else { return };
@@ -2688,15 +2689,10 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
         .find(|r| r["party_id"] == json!(child))
         .cloned()
         .expect("the child's row");
-    // Until a1-4 no edge route writes a participation: this flag is the coordinator's edit right, which a1-4 either
-    // honours (an attendance route) or masks; pinned here so that change shows.
-    assert_eq!(
-        row["_can"]["edit"],
-        json!(true),
-        "the coordinator's row flag changed: see a1-4"
-    );
+    // The coordinator's edit flag is the attendance write the edge honours (a1-4).
+    assert_eq!(row["_can"]["edit"], json!(true), "{row}");
     let path = format!("/v1/records/participation/{}", row["id"].as_str().unwrap());
-    // The edge writes nothing: a plain update and a create are module-only.
+    // The edge writes no presence and creates no participant.
     let (st, j) = w
         .req(
             "PATCH",
@@ -2709,7 +2705,7 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
         (st, &j["code"]),
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            &json!("record.module_only")
+            &json!("field.not_updatable")
         ),
         "presence written on the edge: {j}"
     );
@@ -2794,12 +2790,17 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
         "a learner reads the staff note: {own}"
     );
     // Each reader's rows.
+    // The tutor: every participant of the sessions they deliver (G18), the child included, and nothing else.
     let tutor_rows = get("/v1/records/participation".into(), tok(ta)).await;
     let tr = tutor_rows["items"].as_array().unwrap();
     assert!(
-        !tr.is_empty() && tr.iter().all(|r| r["party_id"] == json!(ta)),
-        "the tutor's own rows: {tutor_rows}"
+        tr.iter().any(|r| r["party_id"] == json!(child))
+            && tr
+                .iter()
+                .all(|r| occ_a.iter().any(|o| r["occurrence_id"] == json!(o))),
+        "the tutor's sessions' participants: {tutor_rows}"
     );
+    assert_eq!(tutor_rows["total"], json!(2 * occ_a.len()), "{tutor_rows}");
     assert_eq!(
         get("/v1/records/participation".into(), tok(parent)).await["total"],
         json!(0),
@@ -2904,6 +2905,267 @@ async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
         "hidden and unknown answer alike"
     );
     assert_eq!(st_h, StatusCode::NOT_FOUND);
+    w.done().await;
+}
+
+/// Demo lane A1, a1-4 and G18: attendance is recorded on the generic records edge by staff and by the session's
+/// provider (a tutor, volunteers included), and by nobody else. A participation carries its session's provider (set
+/// at create by the roster and by a join, checked against the session, never rewritten; the session's provider is
+/// locked); the provider reads every participant of the sessions they deliver, records their attendance and reads
+/// the staff note. The edge's update sets the attendance fields only: presence stays the join derivation's. Each
+/// reader's row flag is the write the edge then answers.
+#[tokio::test]
+async fn attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, child) = w.people(w.site_a).await;
+    let (t2, child2) = w.people(w.site_a).await;
+    let family = w
+        .ok(
+            "POST",
+            "/test/scenarios/family_with_child",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let parent = uuid(&family["parent"]);
+    let period = w.period_at(w.site_a).await;
+    let series = |t: Uuid, c: Uuid, roster: J| {
+        let w = &w;
+        async move {
+            let mut b = W::series_body(w.site_a, period, (t, c), None, "2027-01-04T16:00:00Z");
+            b["roster"] = roster;
+            let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            ids(&j["occurrences"])
+        }
+    };
+    let occ = series(
+        ta,
+        child,
+        json!([{ "party_id": child, "role": "beneficiary" }, { "party_id": ta, "role": "provider" }]),
+    )
+    .await;
+    let occ2 = series(
+        t2,
+        child2,
+        json!([{ "party_id": child2, "role": "beneficiary" }]),
+    )
+    .await;
+    let list = |occ: Uuid, t: String| {
+        let w = &w;
+        async move {
+            let p = format!("/v1/records/participation?f.occurrence_id={occ}");
+            let (st, j) = w.req("GET", &p, &t, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j
+        }
+    };
+    let row_of = |j: &J, party: Uuid| {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["party_id"] == json!(party))
+            .cloned()
+            .unwrap_or_else(|| panic!("{party} in {j}"))
+    };
+    let coord = w.coord_a.clone();
+    // Each roster row carries its session's provider.
+    let staff = list(occ[0], coord.clone()).await;
+    let crow = row_of(&staff, child);
+    assert_eq!(crow["provider_id"], json!(ta), "{crow}");
+    let path = format!("/v1/records/participation/{}", crow["id"].as_str().unwrap());
+    // The edge offers the attendance fields as its update.
+    let (st, meta) = w.req("GET", "/v1/meta/participation", &coord, None).await;
+    assert_eq!(st, StatusCode::OK, "{meta}");
+    assert_eq!(
+        meta["update_fields"],
+        json!(["attendance", "absence_reason", "attendance_note"]),
+        "{meta}"
+    );
+    let patch = |t: String, body: J| {
+        let (w, path) = (&w, path.clone());
+        async move { w.req("PATCH", &path, &t, Some(body)).await }
+    };
+    // The coordinator records the attendance.
+    let (st, j) = patch(
+        coord.clone(),
+        json!({ "attendance": "present", "version": 1 }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["attendance"], json!("present"), "{j}");
+    // The session's provider: every participant of their session, the edit flag on, and the write.
+    let mine = list(occ[0], tok(ta)).await;
+    assert_eq!(mine["total"], json!(2), "{mine}");
+    let trow = row_of(&mine, child);
+    assert_eq!(trow["_can"]["edit"], json!(true), "{trow}");
+    let (st, j) = patch(
+        tok(ta),
+        json!({ "attendance": "absent_unexcused", "version": 2 }),
+    )
+    .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("participation.absence_reason_required")
+        ),
+        "the rules hold on the edge: {j}"
+    );
+    let (st, j) = patch(
+        tok(ta),
+        json!({ "attendance": "absent_excused", "absence_reason": "illness", "attendance_note": "Called the family", "version": 2 }),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the provider records the attendance: {j}"
+    );
+    assert_eq!(
+        j["attendance_note"],
+        json!("Called the family"),
+        "the provider reads the staff note on their session: {j}"
+    );
+    // Presence, who takes part, the session and its provider are not the edge's to write, for anyone.
+    for (field, value) in [
+        ("joined_at", json!("2027-01-04T16:00:00Z")),
+        ("left_at", json!("2027-01-04T17:00:00Z")),
+        ("provider_id", json!(t2)),
+        ("party_id", json!(t2)),
+        ("occurrence_id", json!(occ2[0])),
+    ] {
+        for t in [coord.clone(), tok(ta)] {
+            let (st, j) = patch(t, json!({ field: value, "version": 3 })).await;
+            assert_eq!(
+                (st, &j["code"], &j["params"]["field"]),
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    &json!("field.not_updatable"),
+                    &json!(field)
+                ),
+                "{field} on the edge: {j}"
+            );
+        }
+    }
+    // Another tutor's session: none of its participants, and a write there answers like an unknown record.
+    assert_eq!(list(occ2[0], tok(ta)).await["total"], json!(0));
+    assert_eq!(list(occ[0], tok(t2)).await["total"], json!(0));
+    let other = row_of(&list(occ2[0], tok(t2)).await, child2);
+    let (st_o, j_o) = w
+        .req(
+            "PATCH",
+            &format!(
+                "/v1/records/participation/{}",
+                other["id"].as_str().unwrap()
+            ),
+            &tok(ta),
+            Some(json!({ "attendance": "present", "version": 1 })),
+        )
+        .await;
+    let (st_u, j_u) = w
+        .req(
+            "PATCH",
+            &format!("/v1/records/participation/{}", Uuid::now_v7()),
+            &tok(ta),
+            Some(json!({ "attendance": "present", "version": 1 })),
+        )
+        .await;
+    assert_eq!((st_o, &j_o), (st_u, &j_u), "another tutor's participant");
+    assert_eq!(st_o, StatusCode::NOT_FOUND);
+    // The learner sees their own row, flag off, and may not write it; a parent sees nothing.
+    let lrow = row_of(&list(occ[0], tok(child)).await, child);
+    assert_eq!(lrow["_can"]["edit"], json!(false), "{lrow}");
+    let (st, j) = patch(tok(child), json!({ "attendance": "present", "version": 3 })).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "the learner's own row: {j}");
+    let (st, j) = patch(
+        tok(parent),
+        json!({ "attendance": "present", "version": 3 }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "a parent: {j}");
+    let d = w.ok("GET", &path, None).await;
+    assert_eq!(
+        (&d["attendance"], &d["version"]),
+        (&json!("absent_excused"), &json!(3)),
+        "refused writes change nothing: {d}"
+    );
+    // Presence still comes from joins: the join derivation updates the roster row, and a join of a party with no
+    // row creates one carrying the session's provider, which that provider then reads.
+    w.ok(
+        "POST",
+        "/test/webhooks/joined",
+        Some(json!({ "occurrence_id": occ[0], "party_id": child, "at": "2027-01-04T16:01:00Z" })),
+    )
+    .await;
+    assert!(w.ok("GET", &path, None).await["joined_at"].is_string());
+    w.ok(
+        "POST",
+        "/test/webhooks/joined",
+        Some(json!({ "occurrence_id": occ2[0], "party_id": t2, "at": "2027-01-04T16:02:00Z" })),
+    )
+    .await;
+    let theirs = list(occ2[0], tok(t2)).await;
+    assert_eq!(theirs["total"], json!(2), "{theirs}");
+    assert_eq!(row_of(&theirs, t2)["provider_id"], json!(t2), "{theirs}");
+    // Through the kernel: a participation names its session's provider or none, and keeps it; the session keeps
+    // its provider.
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let k = w.s.kernel.as_ref();
+    let create = |provider: Uuid| {
+        kernel_api::Records::create(
+            k,
+            &ctx,
+            "participations",
+            kernel_api::Record::from([
+                ("occurrence_id".to_string(), Value::Uuid(occ[1])),
+                ("site_id".to_string(), Value::Uuid(w.site_a)),
+                ("party_id".to_string(), Value::Uuid(parent)),
+                ("role".to_string(), Value::Text("observer".into())),
+                ("provider_id".to_string(), Value::Uuid(provider)),
+            ]),
+        )
+    };
+    let r = create(t2).await;
+    assert_eq!(
+        refusal_code(&r.map(|_| json!(null))),
+        "participation.provider_not_the_session"
+    );
+    let made = create(ta).await.expect("the session's provider");
+    let Some(Value::Uuid(made_id)) = made.get("id").cloned() else {
+        panic!("{made:?}")
+    };
+    let r = kernel_api::Records::update(
+        k,
+        &ctx,
+        "participations",
+        kernel_api::RecordId(made_id),
+        kernel_api::Record::from([
+            ("provider_id".to_string(), Value::Uuid(t2)),
+            ("version".to_string(), Value::Int(1)),
+        ]),
+    )
+    .await;
+    assert_eq!(refusal_code(&r.map(|_| json!(null))), "field.not_updatable");
+    let o = w
+        .ok("GET", &format!("/v1/records/occurrence/{}", occ[2]), None)
+        .await;
+    let r = kernel_api::Records::update(
+        k,
+        &ctx,
+        "occurrences",
+        kernel_api::RecordId(occ[2]),
+        kernel_api::Record::from([
+            ("provider_id".to_string(), Value::Uuid(t2)),
+            (
+                "version".to_string(),
+                Value::Int(o["version"].as_i64().unwrap()),
+            ),
+        ]),
+    )
+    .await;
+    assert_eq!(refusal_code(&r.map(|_| json!(null))), "field.locked");
     w.done().await;
 }
 

@@ -239,7 +239,7 @@ mutations:
   - id: write-decl-closes-or-module-only
     rule: hist-2
     file: crates/manifest/src/validate.rs
-    search: ".is_some_and(|u| u.fields.is_none() && !u.module_only)"
+    search: ".is_some_and(|u| u.fields.is_none() && !u.module_only && u.edge_fields.is_none())"
     replace: ".is_some_and(|_| false)"
     run: cargo test -p manifest a_write_declaration_closes_fields_or_is_module_only
     fails_with: "should be refused"

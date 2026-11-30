@@ -289,9 +289,9 @@ mutations:
 
   # ... the edge writes no presence (GA6) ...
   - id: participation-edge-update-module-only
-    rule: a1-3
+    rule: a1-4
     file: packs/tutoring/blueprints/participation.yaml
-    search: "update: { module_only: true }\n"
+    search: "  edge_fields: [attendance, absence_reason, attendance_note]\n"
     replace: "\n"
     run: cargo test -p server --all-features --test planning_server participants_are_read_on_the_records_edge_and_attendance_rules_hold
     fails_with: "presence written on the edge"
@@ -365,3 +365,103 @@ mutations:
     replace: "            Expr::List(_) => {}"
     run: cargo test -p manifest --lib tests::selected_paths_never_undercount_a_comprehension
     fails_with: "left == right"
+
+  # a1-4 and G18: attendance on the edge, by staff and the session's provider. The edge sets the attendance fields
+  # only, whoever writes ...
+  - id: attendance-edge-fields-checked
+    rule: a1-4
+    file: crates/server/src/records.rs
+    search: "    edge_fields(b, &fields)?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "on the edge"
+    needs: [db]
+
+  # ... the session's provider reads every participant of the sessions they deliver, and records their attendance ...
+  - id: provider-session-participations
+    rule: aw-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };"
+    replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.party == principal };"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "left == right"
+    needs: [db]
+
+  # ... and only those: a grant widened to every tutor of the agency is caught (the other tutor's session lists 0,
+  # their participant answers like an unknown one).
+  - id: provider-session-binding
+    rule: aw-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };\n\n@id(\"provider-session-participations-internal\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Participation)\nwhen { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };"
+    replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"provider-session-participations-internal\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Participation)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "left == right|another tutor's participant"
+    needs: [db]
+
+  # ... and the staff note on them ...
+  - id: provider-session-note
+    rule: aw-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Participation)"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Report)"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "the provider records the attendance"
+    needs: [db]
+
+  # ... the roster and a join copy the session's provider onto each participation ...
+  - id: participation-provider-roster
+    rule: aw-1
+    file: crates/mod-occurrences/src/series.rs
+    search: "                    (\"provider_id\".to_string(), provider.clone()),\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "left == right"
+    needs: [db]
+
+  - id: participation-provider-join
+    rule: aw-1
+    file: crates/mod-occurrences/src/derived.rs
+    search: "                        Value::Uuid(read::uuid(&o, \"provider_id\")?),"
+    replace: "                        Value::Null,"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "left == right"
+    needs: [db]
+
+  # ... which is the session's (a record rule) ...
+  - id: participation-provider-is-the-sessions
+    rule: aw-1
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  - { require: \"record.provider_id == null || related.occurrence.provider_id == record.provider_id\""
+    replace: "  - { require: \"true\""
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "provider_not_the_session"
+    needs: [db]
+
+  # ... never rewritten by a plain update ...
+  - id: participation-provider-not-updatable
+    rule: a1-4
+    file: packs/tutoring/blueprints/participation.yaml
+    search: "  fields: [joined_at, left_at, attendance, absence_reason, attendance_note]\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "field.not_updatable"
+    needs: [db]
+
+  # ... and the session's provider is locked, so the copy never goes stale.
+  - id: occurrence-provider-locked
+    rule: aw-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { fields: [provider_id], when: \"true\" }\n"
+    replace: "  - { fields: [provider_id], when: \"false\" }\n"
+    run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
+    fails_with: "field.locked"
+    needs: [db]
+
+  # The load check: `edge_fields` is an update the edge offers.
+  - id: edge-fields-validated
+    rule: a1-4
+    file: crates/manifest/src/validate.rs
+    search: "            if what == \"create\" || u.module_only {"
+    replace: "            if false {"
+    run: cargo test -p manifest --lib tests::edge_fields_are_an_update_the_edge_offers
+    fails_with: "should be refused"

@@ -507,6 +507,11 @@ impl<R: Records, S: Settings> Derivation<R, S> {
                     ("party_id".to_string(), Value::Uuid(party)),
                     ("role".to_string(), Value::Text(role)),
                     ("joined_at".to_string(), Value::Time(at)),
+                    // The session's provider (the participation's access attribute, a1-4).
+                    (
+                        "provider_id".to_string(),
+                        Value::Uuid(read::uuid(&o, "provider_id")?),
+                    ),
                 ]);
                 self.records
                     .create(ctx, PARTICIPATIONS, r)

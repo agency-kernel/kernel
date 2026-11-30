@@ -64,6 +64,24 @@ fn module_only(b: &Blueprint, decl: Option<&manifest::UpdateDecl>) -> Result<(),
     Ok(())
 }
 
+/// A plain update on the edge sets only the blueprint's edge fields where it declares them (`update.edge_fields`,
+/// a1-4): the others are written by modules and webhooks through their own checks (presence from joins), never by a
+/// client. Every field outside the list at once, as the kernel's own field refusals (422).
+fn edge_fields(b: &Blueprint, fields: &Record) -> Result<(), Problem> {
+    let Some(allowed) = b.update.as_ref().and_then(|u| u.edge_fields.as_ref()) else {
+        return Ok(());
+    };
+    let bad: Vec<Reason> = fields
+        .keys()
+        .filter(|k| k.as_str() != manifest::VERSION && !allowed.contains(k))
+        .map(|k| Reason::new("field.not_updatable").with("field", k.as_str()))
+        .collect();
+    match Reason::gather(bad) {
+        Some(r) => Err(Problem(PortError::Invalid(r))),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn bad_id(s: &str) -> Result<RecordId, Problem> {
     Uuid::parse_str(s).map(RecordId).map_err(|_| {
         Problem(PortError::Invalid(
@@ -385,6 +403,7 @@ async fn update(
     let b = bp(&s, &e)?;
     module_only(b, b.update.as_ref())?;
     let (id, fields) = (bad_id(&i)?, body_record(&s, b, &body)?);
+    edge_fields(b, &fields)?;
     if dry_run_of(&p)? {
         let w = Write::Update {
             entity: b.table.clone(),
@@ -541,7 +560,7 @@ async fn meta(
             "operators": s.kernel.filter_operators(&b.table)?, "spans": kernel::filter::SPANS,
         },
         "commands": commands,
-        "update_fields": b.update.as_ref().and_then(|u| u.fields.clone()),
+        "update_fields": b.update.as_ref().and_then(|u| u.edge_list().cloned()),
         "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
         "display": b.display,
         // Read-model columns (H8): returned with each row, never accepted in a write.
