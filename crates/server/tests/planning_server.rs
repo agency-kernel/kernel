@@ -2437,3 +2437,359 @@ async fn series_are_read_on_the_records_edge_and_written_by_the_module() {
     );
     w.done().await;
 }
+
+/// Review of kernel#64: every reader gets exactly their series on the records edge, and the row's `edit` flag means
+/// "may change it through the module's routes" (the edge itself refuses a plain update as module-only, and its
+/// list offers no create). Site-A coordinator: site A's series, `edit` on, which the module's extend accepts; a
+/// filter on a site-B beneficiary finds nothing (total 0), as do the count and the export. Tutor: their own
+/// series, `edit` off. Parent: their child's series. Manager: every series, `edit` off.
+#[tokio::test]
+async fn series_on_the_records_edge_answer_each_reader() {
+    let Some(w) = world().await else { return };
+    let tutor_a = w
+        .ok(
+            "POST",
+            "/test/scenarios/provider_ready",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let family_a = w
+        .ok(
+            "POST",
+            "/test/scenarios/family_with_child",
+            Some(json!({ "site": w.site_a })),
+        )
+        .await;
+    let (ta, ca, pa) = (
+        uuid(&tutor_a["tutor"]),
+        uuid(&family_a["child"]),
+        uuid(&family_a["parent"]),
+    );
+    let period_a = w.period_at(w.site_a).await;
+    let (st, s_a) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_a,
+                period_a,
+                (ta, ca),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s_a}");
+    let period_b = w.period_at(w.site_b).await;
+    let (tb, cb) = w.people(w.site_b).await;
+    let (st, s_b) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &w.admin.clone(),
+            Some(W::series_body(
+                w.site_b,
+                period_b,
+                (tb, cb),
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s_b}");
+    let (sa, sb) = (uuid(&s_a["series"]["id"]), uuid(&s_b["series"]["id"]));
+    let manager = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(manager), w.site_a, "manager", &[])
+        .await;
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let list = |t: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.req("GET", "/v1/records/series", &t, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j
+        }
+    };
+    let edits = |j: &J| -> Vec<(Uuid, J)> {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (uuid(&r["id"]), r["_can"]["edit"].clone()))
+            .collect()
+    };
+    let coord = w.coord_a.clone();
+    let j = list(coord.clone()).await;
+    assert_eq!(
+        edits(&j),
+        vec![(sa, json!(true))],
+        "site-A coordinator: {j}"
+    );
+    assert_eq!(
+        j["can"]["create"],
+        json!(false),
+        "the edge offers no series create: {j}"
+    );
+    // `edit` on means the module's routes accept the change: a preview of the extension passes.
+    let (st, p) = w
+        .req(
+            "POST",
+            &format!("/v1/series/{sa}/extend?dry_run=true"),
+            &coord,
+            Some(json!({ "until_on": "2027-02-28" })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the edit flag promised a change the module refuses: {p}"
+    );
+    assert_eq!(
+        edits(&list(tok(ta)).await),
+        vec![(sa, json!(false))],
+        "the tutor's own series"
+    );
+    assert_eq!(
+        edits(&list(tok(pa)).await),
+        vec![(sa, json!(false))],
+        "the parent's child's series"
+    );
+    let all: BTreeMap<Uuid, J> = edits(&list(tok(manager)).await).into_iter().collect();
+    let want: BTreeMap<Uuid, J> = [(sa, json!(false)), (sb, json!(false))]
+        .into_iter()
+        .collect();
+    assert_eq!(all, want, "a manager sees every series and changes none");
+    // A site-B beneficiary in a filter finds nothing for the site-A coordinator; count and export agree.
+    let (_, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/series?f.beneficiary_id={cb}"),
+            &coord,
+            None,
+        )
+        .await;
+    assert_eq!((&j["items"], &j["total"]), (&json!([]), &json!(0)), "{j}");
+    let (_, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/series?f.beneficiary_id={ca}"),
+            &coord,
+            None,
+        )
+        .await;
+    assert_eq!(j["total"], json!(1), "{j}");
+    let (st, j) = w
+        .req("GET", "/v1/records/series/count?by=status", &coord, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (&j["total"], &j["by"]["status"]["active"]),
+        (&json!(1), &json!(1)),
+        "{j}"
+    );
+    let (st, csv) = w
+        .raw("GET", "/v1/records/series/export.csv", &json!(null))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(
+        csv.contains(&sa.to_string()) && csv.contains(&sb.to_string()),
+        "the network coordinator's export: {csv}"
+    );
+    let req = Request::builder()
+        .method("GET")
+        .uri("/v1/records/series/export.csv")
+        .header("authorization", format!("Bearer {coord}"))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app(w.s.clone()).oneshot(req).await.unwrap();
+    let text =
+        String::from_utf8_lossy(&resp.into_body().collect().await.unwrap().to_bytes()).to_string();
+    assert!(
+        text.contains(&sa.to_string()) && !text.contains(&sb.to_string()),
+        "the site-A coordinator's export holds site A's series only: {text}"
+    );
+    w.done().await;
+}
+
+/// Demo lane A1, U8: participants are on the generic records edge for reads. A site-A coordinator lists a session's
+/// participants; a site-B participant answers like one that does not exist; a manager sees them too; the edge writes
+/// none (create and plain update are module-only: presence comes from the join webhooks, GA6). The attendance rules
+/// hold for every writer: through the kernel, an absence needs its reason and a reason needs an absence.
+#[tokio::test]
+async fn participants_are_read_on_the_records_edge_and_attendance_rules_hold() {
+    let Some(w) = world().await else { return };
+    let roster_series = |site: Uuid| {
+        let w = &w;
+        async move {
+            let period = w.period_at(site).await;
+            let (t, c) = w.people(site).await;
+            let mut b = W::series_body(site, period, (t, c), None, "2027-01-04T16:00:00Z");
+            b["roster"] = json!([{ "party_id": c, "role": "beneficiary" }]);
+            let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            (ids(&j["occurrences"]), c)
+        }
+    };
+    let (occ_a, child_a) = roster_series(w.site_a).await;
+    let (occ_b, _) = roster_series(w.site_b).await;
+    let coord = w.coord_a.clone();
+    let parts_of = |occ: Uuid, t: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .req(
+                    "GET",
+                    &format!("/v1/records/participation?f.occurrence_id={occ}"),
+                    &t,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j
+        }
+    };
+    let j = parts_of(occ_a[0], coord.clone()).await;
+    assert_eq!(j["total"], json!(1), "the session's participant: {j}");
+    assert_eq!(
+        j["can"]["create"],
+        json!(false),
+        "the edge offers no participant create: {j}"
+    );
+    let p = j["items"][0].clone();
+    assert_eq!(p["party_id"], json!(child_a));
+    let pid = p["id"].as_str().unwrap().to_string();
+    let path = format!("/v1/records/participation/{pid}");
+    // The edge writes nothing: a plain update and a create are module-only.
+    let (st, j) = w
+        .req(
+            "PATCH",
+            &path,
+            &coord,
+            Some(json!({ "joined_at": "2027-01-04T16:00:00Z", "version": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "presence written on the edge: {j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/records/participation",
+            &w.admin.clone(),
+            Some(json!({ "occurrence_id": occ_a[1], "site_id": w.site_a, "party_id": Uuid::now_v7(), "role": "beneficiary" })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "{j}"
+    );
+    // A site-B participant is hidden like a missing one.
+    let hidden = parts_of(occ_b[0], w.admin.clone()).await["items"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (st_h, j_h) = w
+        .req(
+            "GET",
+            &format!("/v1/records/participation/{hidden}"),
+            &coord,
+            None,
+        )
+        .await;
+    let (st_u, j_u) = w
+        .req(
+            "GET",
+            &format!("/v1/records/participation/{}", Uuid::now_v7()),
+            &coord,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st_h, &j_h),
+        (st_u, &j_u),
+        "hidden and unknown answer alike"
+    );
+    assert_eq!(st_h, StatusCode::NOT_FOUND);
+    // A manager sees the participant.
+    let manager = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(manager), w.site_a, "manager", &[])
+        .await;
+    let mtok = w.s.auth.issue(w.tenant, ActorId(manager), 3600).unwrap();
+    assert_eq!(parts_of(occ_a[0], mtok).await["total"], json!(1));
+    // The attendance rules, through the kernel (the path modules and flows take).
+    let r = w
+        .participation_update(
+            &p["id"],
+            1,
+            &[("attendance", Value::Text("absent_unexcused".into()))],
+        )
+        .await;
+    assert_eq!(
+        refusal_code(&r),
+        "participation.absence_reason_required",
+        "an absence without its reason: {r:?}"
+    );
+    let r = w
+        .participation_update(
+            &p["id"],
+            1,
+            &[
+                ("attendance", Value::Text("present".into())),
+                ("absence_reason", Value::Text("illness".into())),
+            ],
+        )
+        .await;
+    assert_eq!(
+        refusal_code(&r),
+        "participation.reason_without_absence",
+        "a reason without an absence: {r:?}"
+    );
+    let r = w
+        .participation_update(
+            &p["id"],
+            1,
+            &[
+                ("attendance", Value::Text("absent_excused".into())),
+                ("absence_reason", Value::Text("illness".into())),
+            ],
+        )
+        .await;
+    assert!(r.is_ok(), "an absence with its reason: {r:?}");
+    w.done().await;
+}
+
+impl W {
+    /// The network coordinator's write of `fields` on a participation through the kernel.
+    async fn participation_update(
+        &self,
+        id: &J,
+        version: i64,
+        fields: &[(&str, Value)],
+    ) -> Result<J, kernel_api::PortError> {
+        let mut rec: kernel_api::Record = fields
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
+        rec.insert("version".into(), Value::Int(version));
+        let ctx = kernel_api::RequestCtx::user(self.tenant, ActorId(self.admin_id));
+        kernel_api::Records::update(
+            self.s.kernel.as_ref(),
+            &ctx,
+            "participations",
+            kernel_api::RecordId(uuid(id)),
+            rec,
+        )
+        .await
+        .map(|_| json!(null))
+    }
+}

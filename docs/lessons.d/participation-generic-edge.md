@@ -1,0 +1,10 @@
+# Findings: feat/participation-generic-edge
+
+Rows to fold into [lessons.md](../lessons.md) and [guards.md](../guards.md) at merge. Same columns as the tables
+there. Demo lane A1, U8. Test in `crates/server/tests/planning_server.rs`; mutations in
+`tests/mutations.d/planning-server.yaml`.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| a1-3 | The session screen could not list its participants: participations had no generic edge | Participations are on the generic records edge for reads (list by session, party, role, attendance, site; detail; count; export); creates and plain updates stay the module's and the presence webhooks' (`record.module_only`, GA6: presence comes from joins only). An absence carries its reason and a reason goes with an absence only, for every writer (record rules, `participation.absence_reason_required`, `participation.reason_without_absence`) | `participants_are_read_on_the_records_edge_and_attendance_rules_hold` (list by session, hidden and unknown alike, edge create and update refused, manager reads, both rules through the kernel); mutations `participation-generic-edge`, `participation-absence-needs-reason`, `participation-edge-update-module-only`, `participation-edge-create-module-only` | 012 | enforced (tier 1) |
+| a1-4 | Recording attendance on the edge (the U8 row action) is not built: closing the blueprint's `update.fields` to the attendance fields closes it for every writer, so the presence path (`joined_at`, `left_at`, written by the module's join derivation as a plain update) is refused; adding those fields to the list would let the edge write presence. Providers recording attendance for their own sessions also needs a "provider of its session" access attribute, and a command form a lifecycle | Wanted: an edge-only field list for plain updates, or fields a plain update may set only from a module (the kernel's update path, `records.rs`); then `update.fields` for the edge, the row action, and the provider attribute (an access schema change) | — | 004, 012 | open (raised with the orchestrator) |

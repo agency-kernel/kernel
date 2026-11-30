@@ -100,6 +100,8 @@ reason.occurrence.move_to_past: "A session can only be moved to a time in the fu
 reason.occurrence.same_slot: "The session is already at this time"
 reason.occurrence.not_in_joint: "Only a session that is not joint can be part of a joint session"
 reason.occurrence.parent_not_planned: "A session can only join a joint session that is still planned"
+reason.participation.absence_reason_required: "An absence needs its reason"
+reason.participation.reason_without_absence: "A reason goes with an absence only"
 reason.occurrence.not_in_group_slot: "A session in a joint session takes its time: move the joint session, or move this one out of it"
 reason.occurrence.cancelled: "This session is cancelled"
 reason.engagement.provider_not_eligible: "The provider of a pair must hold the tutor role"

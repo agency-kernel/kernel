@@ -5,7 +5,9 @@ table: series
 label: entity.series
 # Served by the generic records edge for reads and their metadata (demo lane A1, U5: the planning UI lists series and
 # shows one). Creates and plain updates stay the occurrences module's routes (`POST /v1/series`, the series edit and
-# extend routes): they generate and re-key the occurrences, so the edge refuses both and does not offer them.
+# extend routes): they generate and re-key the occurrences, so the edge refuses both and does not offer a create. A
+# row's `edit` flag means "may change it through those routes" (the caller's edit right on the series), not a PATCH
+# on the edge, which always answers `record.module_only`.
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
