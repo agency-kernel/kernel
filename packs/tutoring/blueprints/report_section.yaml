@@ -163,7 +163,8 @@ access:
     author: { field: author_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
-  # Staff identity and internal review: shown only where `view_internal` is permitted (staff, the module's
-  # principals). A family reading their child's validated section sees its text, never who wrote it or why it was
-  # returned (ADR 004 field masks).
-  internal: [author_id, returned_reason, returned_at]
+  # Shown only where `view_internal` is permitted (the author, staff, the module's principals): staff identity, the
+  # internal review, and the form's assessment (summary, ratings, activities, the coordinator's observation). A
+  # family reading their child's validated section sees only what is written for them: the advice and messages to
+  # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
+  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]

@@ -369,12 +369,14 @@ async fn the_reports_scenario_seeds_a_draft_and_a_validated_section() {
     assert_eq!((st, &done["status"]), (200, &json!("validated")), "{done}");
     let (st, draft) = get(section("section_draft.0"), "tutor").await;
     assert_eq!((st, &draft["status"]), (200, &json!("draft")), "{draft}");
-    // The family of the validated section reads it, without its internal fields (who wrote it, why it was
-    // returned); the other family reads neither, and nobody's family reads the draft.
+    // The family of the validated section reads what is written for it (the messages), never its internal fields
+    // (who wrote it, why it was returned, the assessment); the other family reads neither, and nobody's family reads
+    // the draft. Staff read the summary.
+    assert_eq!(done["summary"], json!("Fractions and decimals"), "{done}");
     let (st, j) = get(section("section_done.0"), "parent").await;
     assert_eq!(
-        (st, &j["summary"], &j["author_id"]),
-        (200, &json!("Fractions and decimals"), &J::Null),
+        (st, &j["message_to_parent"], &j["summary"], &j["author_id"]),
+        (200, &json!("A good start to the term"), &J::Null, &J::Null),
         "{j}"
     );
     for (k, who) in [

@@ -1,0 +1,80 @@
+# Mutation checks of the parent view of a report section (a family reads only what is written for it; lessons in
+# docs/lessons.d/report-parent-view.md; format and rules: tests/mutations.d/README.md). The masks themselves are
+# checked by the field-mask entries (kernel-query.yaml, kernel-refs.yaml, kernel-masks.yaml); these check the pack's
+# declaration of what a family may not read.
+format: mutations/1
+mutations:
+  # The assessment (summary, ratings, activities, the observation) is internal: without it a parent reads the
+  # summary on their child's validated section, in its record, its list row and its export.
+  - id: report-parent-view-assessment-internal
+    rule: rpv-1
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]\n"
+    replace: "  internal: [author_id, returned_reason, returned_at]\n"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent reads summary"
+    needs: [db]
+
+  # The coordinator's observation alone: without it a parent reads it.
+  - id: report-parent-view-observation-internal
+    rule: rpv-1
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "rating_autonomy, activities, cross_curricular, coordinator_observation]\n"
+    replace: "rating_autonomy, activities, cross_curricular]\n"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "parent reads coordinator_observation|parent exports the assessment"
+    needs: [db]
+
+  # Review of kernel#63: a required field is a read for field masks, at run time (a caller who may not see it is
+  # refused `field.hidden` and the flag is off) ...
+  - id: requires-is-a-masked-read
+    rule: rpv-2
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(among(t, c.requires.iter().map(String::as_str)));\n"
+    replace: "    let _ = &c.requires;\n"
+    run: cargo test -p server --all-features --test reports a_required_hidden_field_is_refused_like_any_hidden_read
+    fails_with: "manager's flag where a required field is hidden|manager runs a command requiring a hidden field"
+    needs: [db]
+
+  # ... and at load, for a cascade's `run` on its target.
+  - id: requires-is-a-masked-read-at-load
+    rule: rpv-2
+    file: crates/manifest/src/validate.rs
+    search: "        .chain(c.requires.iter())\n"
+    replace: "\n"
+    run: cargo test -p manifest --lib a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused
+    fails_with: "should be refused|does not refuse a cascade run requiring a hidden field"
+
+  # The database refuses a multi-select value outside its options: its CHECK in the generated schema.
+  - id: multi-select-check-generated
+    rule: rft-2
+    file: crates/kernel/src/schema.rs
+    search: "{c} <@ '[{}]'::jsonb)"
+    replace: "'[{}]' <> '')"
+    run: cargo test -p kernel --lib tests::generated::generated_tenant_schema_is_current
+    fails_with: "schema changed"
+
+  # `requires`: each field once, never a field given with the command; a multi-select's default within its options.
+  - id: requires-each-once
+    rule: rft-3
+    file: crates/manifest/src/validate.rs
+    search: "            if !seen.insert(x.as_str()) {\n"
+    replace: "            if false && !seen.insert(x.as_str()) {\n"
+    run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
+    fails_with: "should be refused|does not mention"
+
+  - id: requires-not-given
+    rule: rft-3
+    file: crates/manifest/src/validate.rs
+    search: "            if c.fields.contains(x) {\n"
+    replace: "            if false && c.fields.contains(x) {\n"
+    run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
+    fails_with: "should be refused|does not mention"
+
+  - id: multi-select-default-options
+    rule: rft-1
+    file: crates/manifest/src/validate.rs
+    search: "                .all(|x| r.options.contains(x) && seen.insert(x.as_str()))\n"
+    replace: "                .all(|x| seen.insert(x.as_str()))\n"
+    run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
+    fails_with: "should be refused|does not mention"

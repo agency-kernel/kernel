@@ -525,8 +525,8 @@ mod tests {
                 let mut text = text.to_string();
                 if *p == SECTION {
                     text = text.replacen(
-                        "  internal: [author_id, returned_reason, returned_at]\n",
-                        "  internal: [author_id, returned_reason, returned_at, report_id]\n",
+                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]\n",
+                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, report_id]\n",
                         1,
                     );
                 }

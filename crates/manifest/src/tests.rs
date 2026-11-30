@@ -3060,40 +3060,21 @@ fn automations_follow_no_internal_field() {
 /// that update may write would tell when it happened; a field no hidden write sets fires runs as before.
 #[test]
 fn record_changed_follows_no_hidden_update() {
-    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
     const AUTO: &str = "packs/tutoring/automations.yaml";
     let trigger = "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n";
-    let changed =
-        "    trigger: { record_changed: { entity: report_section, fields: [summary] } }\n";
-    let src = tutoring_sources();
-    let patch = |hidden_update: bool| {
-        let files: Vec<(&str, String)> = src
-            .files
-            .iter()
-            .map(|(p, t)| {
-                let mut t = t.to_string();
-                if *p == AUTO {
-                    t = t.replacen(trigger, changed, 1);
-                }
-                if *p == SECTION && hidden_update {
-                    t = t.replacen(
-                        "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
-                        "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
-                        1,
-                    );
-                }
-                (*p, t)
-            })
-            .collect();
-        Manifest::from_sources(&Sources {
-            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
-        })
+    let on = |field: &str| {
+        format!(
+            "    trigger: {{ record_changed: {{ entity: report_section, fields: [{field}] }} }}\n"
+        )
     };
-    patch(false).expect("a field no hidden write sets fires runs");
-    let e = patch(true).expect_err("should be refused");
+    // `due_at` is written by no hidden write: a run on its change loads.
+    tutoring_with(AUTO, trigger, &on("due_at")).expect("a field no hidden write sets fires runs");
+    // The section's update list names internal fields (the parent view), so an update is a hidden write: a run on a
+    // visible field it may write would tell when it happened.
+    let e = tutoring_with(AUTO, trigger, &on("message_to_parent")).expect_err("should be refused");
     assert!(
         e.to_string().contains(
-            "record_changed on summary, written by an update, which may set an internal field"
+            "record_changed on message_to_parent, written by an update, which may set an internal field"
         ),
         "{e} does not refuse a run after a hidden update"
     );
@@ -3129,9 +3110,9 @@ fn cascades_follow_no_hidden_write() {
             "cascade over scores: validated_at is written by reopen",
         ),
         (
-            "  - { relation: scores, fields: [summary] }\n",
+            "  - { relation: scores, fields: [message_to_parent] }\n",
             true,
-            "cascade over scores: summary is written by an update",
+            "cascade over scores: message_to_parent is written by an update",
         ),
         (
             "  - { relation: report, rederive: true }\n",
@@ -3192,7 +3173,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at]\n";
+    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -3200,20 +3181,20 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "cascade over sections: send_back sets or checks internal field",
         ),
         (
-            "  - { relation: sections, fields: [homework] }\n",
+            "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, homework]\n",
+                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, message_to_pupil]\n",
             )],
-            "cascade over sections: homework is internal on report_section",
+            "cascade over sections: message_to_pupil is internal on report_section",
         ),
         (
-            "  - { relation: sections, fields: [summary] }\n",
+            "  - { relation: sections, fields: [message_to_parent] }\n",
             vec![(
                 "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
                 "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
             )],
-            "cascade over sections: summary is written on report_section by an update",
+            "cascade over sections: message_to_parent is written on report_section by an update",
         ),
     ] {
         let e = with(cascade, &section).expect_err("should be refused");
@@ -3223,7 +3204,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
         );
     }
     // A field visible on both sides and written by no hidden write there: the shape loads past this check.
-    let e = with("  - { relation: sections, fields: [summary] }\n", &[]);
+    let e = with("  - { relation: sections, fields: [due_at] }\n", &[]);
     assert!(
         e.as_ref()
             .map_or_else(|e| !e.to_string().contains("hidden"), |_| true)
@@ -3274,8 +3255,8 @@ fn computed_answers_and_set_copies_read_no_internal_field() {
         ),
         (
             "    set:\n      validated_at: now\n",
-            "    set:\n      validated_at: now\n      homework: record.author_id\n",
-            "command approve: set homework reads internal field author_id",
+            "    set:\n      validated_at: now\n      message_to_parent: record.author_id\n",
+            "command approve: set message_to_parent reads internal field author_id",
         ),
     ];
     for (from, to, needle) in cases {
@@ -3355,9 +3336,9 @@ fn a_relation_keyed_by_an_internal_field_is_an_internal_read() {
         (
             (
                 "    set:\n      validated_at: now\n",
-                "    set:\n      validated_at: now\n      homework: related.writer.summary\n",
+                "    set:\n      validated_at: now\n      message_to_parent: related.writer.summary\n",
             ),
-            "command approve: set homework reads internal field author_id",
+            "command approve: set message_to_parent reads internal field author_id",
         ),
         (
             (
@@ -3412,6 +3393,16 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
             "activities: multiple needs a json field with options and no schema",
         ),
         (
+            "  - { name: activities, type: json, nullable: true,",
+            "  - { name: activities, type: json, nullable: true, default: '[\"reading\", \"swimming\"]',",
+            "activities: default is not a list of its options, each once",
+        ),
+        (
+            "  - { name: activities, type: json, nullable: true,",
+            "  - { name: activities, type: json, nullable: true, default: '[\"reading\", \"reading\"]',",
+            "activities: default is not a list of its options, each once",
+        ),
+        (
             "  - { name: activities, type: json,",
             "  - { name: activities, type: text,",
             "activities: multiple needs a json field with options and no schema",
@@ -3455,4 +3446,66 @@ fn a_command_requires_fields_of_its_record() {
             needle,
         );
     }
+    // Each once, and never a field given with the command.
+    refused(
+        SECTION,
+        "    requires: [subject, ",
+        "    requires: [subject, subject, ",
+        "command hand_in: requires subject twice",
+    );
+    refused(
+        SECTION,
+        "    subject_field: author_id\n",
+        "    subject_field: author_id\n    fields: [subject]\n",
+        "command hand_in: subject is both required and given with the command",
+    );
+}
+
+/// ADR 004 field masks and `requires` (review of kernel#63): a cascade's `run` that requires an internal field of the
+/// target reads it (its refusal fails the source's write), so it is refused at load like a guard reading it (a probe
+/// relation from a report to its sections and a probe command requiring the internal summary).
+#[test]
+fn a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused() {
+    const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const MODULE: &str = "packs/tutoring/modules/reporting.yaml";
+    let src = tutoring_sources();
+    let files: Vec<(&str, String)> = src
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let mut t = t.to_string();
+            match *p {
+                REPORT => {
+                    t = t.replacen(
+                        "relations:\n",
+                        "relations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n",
+                        1,
+                    );
+                    t.push_str("cascades:\n  - { relation: sections, command: sign, run: probe }\n");
+                }
+                SECTION => {
+                    t = t.replacen(
+                        "  observe:\n",
+                        "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n    requires: [summary]\n  observe:\n",
+                        1,
+                    );
+                }
+                MODULE => {
+                    t = t.replacen("report_section.observe,", "report_section.observe, report_section.probe,", 1);
+                }
+                _ => {}
+            }
+            (*p, t)
+        })
+        .collect();
+    let e = Manifest::from_sources(&Sources {
+        files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+    })
+    .expect_err("should be refused");
+    assert!(
+        e.to_string()
+            .contains("cascade over sections: probe sets or checks internal field summary"),
+        "{e} does not refuse a cascade run requiring a hidden field"
+    );
 }

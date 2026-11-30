@@ -55,6 +55,29 @@ fn form(mut extra: J) -> J {
     extra
 }
 
+/// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
+const HIDDEN_FROM_FAMILIES: [&str; 19] = [
+    "author_id",
+    "returned_reason",
+    "returned_at",
+    "summary",
+    "progress",
+    "homework",
+    "next_steps",
+    "subject",
+    "rating_overall",
+    "rating_attention",
+    "rating_engagement",
+    "rating_participation",
+    "rating_understanding",
+    "rating_focus",
+    "rating_motivation",
+    "rating_autonomy",
+    "activities",
+    "cross_curricular",
+    "coordinator_observation",
+];
+
 /// The eight ratings of the report form.
 const RATINGS: [&str; 8] = [
     "rating_overall",
@@ -1729,7 +1752,21 @@ async fn families_read_validated_sections_without_internal_fields() {
             assert_eq!(st, StatusCode::OK, "{command}: {j}");
         }
     };
-    // Own child's section: handed in, returned with a reason, handed in again, validated. The other: validated.
+    // What the tutor writes for the family, beside the assessment the family never reads.
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &own["id"],
+            "tutor",
+            json!({
+                "advice_to_pupil": "Read every evening", "message_to_pupil": "Well done",
+                "message_to_parent": "A good term", "cross_curricular": "Note taking",
+            }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Own child's section: handed in, returned with a reason, handed in again, observed, validated. The other:
+    // validated.
     run(&own, "hand_in", "tutor", json!({})).await;
     assert_eq!(
         w.get("report_section", &own["id"], "parent").await.0,
@@ -1744,6 +1781,13 @@ async fn families_read_validated_sections_without_internal_fields() {
     )
     .await;
     run(&own, "hand_in", "tutor", json!({})).await;
+    run(
+        &own,
+        "observe",
+        "coord_a",
+        json!({ "text": "Steady progress" }),
+    )
+    .await;
     run(&own, "approve", "coord_a", json!({})).await;
     run(&other, "hand_in", "tutor", json!({})).await;
     run(&other, "approve", "coord_a", json!({})).await;
@@ -1760,14 +1804,42 @@ async fn families_read_validated_sections_without_internal_fields() {
         "{staff}"
     );
     assert!(staff["returned_at"].is_string(), "{staff}");
+    assert_eq!(
+        (
+            &staff["summary"],
+            &staff["rating_overall"],
+            &staff["activities"],
+            &staff["coordinator_observation"],
+            &staff["cross_curricular"]
+        ),
+        (
+            &json!("Fractions"),
+            &json!(4),
+            &json!(["exercises"]),
+            &json!("Steady progress"),
+            &json!("Note taking")
+        ),
+        "staff read the assessment: {staff}"
+    );
+    // The parent: what is written for the family, never the assessment, the author or the review.
     let (st, mine) = w.get("report_section", &own["id"], "parent").await;
     assert_eq!(st, StatusCode::OK, "{mine}");
     assert_eq!(
-        (&mine["status"], &mine["summary"], &mine["progress"]),
-        (&json!("validated"), &json!("Fractions"), &json!("on_track")),
+        (
+            &mine["status"],
+            &mine["advice_to_pupil"],
+            &mine["message_to_pupil"],
+            &mine["message_to_parent"]
+        ),
+        (
+            &json!("validated"),
+            &json!("Read every evening"),
+            &json!("Well done"),
+            &json!("A good term")
+        ),
         "{mine}"
     );
-    for f in ["author_id", "returned_reason", "returned_at"] {
+    for f in HIDDEN_FROM_FAMILIES {
         assert_eq!(mine[f], J::Null, "parent reads {f}: {mine}");
     }
     // The list: only their child's section, masked the same way.
@@ -1789,8 +1861,20 @@ async fn families_read_validated_sections_without_internal_fields() {
     let items = list("", "parent").await;
     assert_eq!(items.len(), 2, "parent lists sections: {items:?}");
     for i in &items {
-        assert_eq!(i["author_id"], J::Null, "{items:?}");
+        for f in HIDDEN_FROM_FAMILIES {
+            assert_eq!(i[f], J::Null, "parent lists {f}: {i}");
+        }
     }
+    // A search on the summary finds the staff's rows, the parent's none.
+    assert_eq!(
+        list("&q=Fractions", "coord_a").await.len(),
+        3,
+        "staff search the summary"
+    );
+    assert!(
+        list("&q=Fractions", "parent").await.is_empty(),
+        "parent searches the masked summary"
+    );
     // A filter on a masked field reveals nothing (staff first: the same filter finds both sections). Sorting reads
     // the masked output column, and none of the internal fields is a declared sort key.
     let by_author = format!("&f.author_id={tutor}");
@@ -1890,6 +1974,33 @@ async fn families_read_validated_sections_without_internal_fields() {
         csv.contains("validated") && !csv.contains(&tutor),
         "parent exports a masked field: {csv}"
     );
+    // The same with the assessment and a message: the staff export holds the summary, the parent's the message only.
+    let fields =
+        "status,summary,rating_overall,activities,coordinator_observation,message_to_parent";
+    let (st, csv) = w
+        .text(
+            &format!("/v1/records/report_section/export.csv?fields={fields}"),
+            "coord_a",
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(
+        csv.contains("Fractions") && csv.contains("Steady progress"),
+        "{csv}"
+    );
+    let (st, csv) = w
+        .text(
+            &format!("/v1/records/report_section/export.csv?fields={fields}"),
+            "parent",
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(
+        csv.contains("A good term")
+            && !csv.contains("Fractions")
+            && !csv.contains("Steady progress"),
+        "parent exports the assessment: {csv}"
+    );
     // The history: staff see the return, its reason and detail. The parent reads the section returned, then
     // validated, without the return: neither its entry nor its time (the hidden `returned_at`), nor any input.
     let path = format!("/v1/history/report_section/{}", own["id"].as_str().unwrap());
@@ -1918,19 +2029,32 @@ async fn families_read_validated_sections_without_internal_fields() {
         !actions.contains(&"send_back"),
         "parent reads the return in the history: {actions:?}"
     );
+    assert!(
+        !actions.contains(&"observe"),
+        "parent reads the observation in the history: {actions:?}"
+    );
     assert!(actions.contains(&"approve"), "{actions:?}");
     for e in &ph {
         assert_eq!(e["inputs"], J::Null, "parent reads history inputs: {e}");
     }
-    // Every other entry is there, the same (its time, its states): only the return is left out.
+    // Every other entry is there, the same (its time, its states): only the writes that may set an internal field
+    // are left out (the return, the observation, and plain updates, whose list names the assessment).
     let ids = |items: &[J]| -> Vec<J> { items.iter().map(|e| e["id"].clone()).collect() };
     let staff_items: Vec<J> = h["items"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|e| e["action"] != "send_back")
+        .filter(|e| !["send_back", "observe", "update"].contains(&e["action"].as_str().unwrap()))
         .cloned()
         .collect();
+    assert!(
+        h["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "observe"),
+        "staff read the observation in the history: {h}"
+    );
     assert_eq!(ids(&ph), ids(&staff_items), "parent's history entries");
     for (p, st) in ph.iter().zip(&staff_items) {
         assert_eq!(
@@ -2163,11 +2287,11 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
             "report_section",
             &a["id"],
             "manager",
-            json!({ "summary": "Decimals" }),
+            json!({ "advice_to_pupil": "Decimals" }),
         )
         .await;
     assert_eq!(
-        (st, &j["summary"]),
+        (st, &j["advice_to_pupil"]),
         (StatusCode::OK, &json!("Decimals")),
         "{j}"
     );
@@ -2187,7 +2311,7 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
                         id.as_str().unwrap()
                     ),
                     who,
-                    Some(json!({ "summary": "Percentages", "version": cur["version"] })),
+                    Some(json!({ "advice_to_pupil": "Percentages", "version": cur["version"] })),
                 )
                 .await;
             assert_eq!(
@@ -2201,7 +2325,7 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
     let tutor = json!(w.id["tutor"].to_string());
     assert_eq!(preview("coord_a").await["author_id"], tutor);
     let p = preview("manager").await;
-    assert_eq!(p["summary"], "Percentages", "{p}");
+    assert_eq!(p["advice_to_pupil"], "Percentages", "{p}");
     for f in ["author_id", "returned_reason", "returned_at"] {
         assert_eq!(p[f], J::Null, "manager's preview shows {f}: {p}");
     }
@@ -2412,7 +2536,7 @@ async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
             "report_section",
             &a["id"],
             "manager",
-            json!({ "summary": "Decimals" }),
+            json!({ "advice_to_pupil": "Decimals" }),
         )
         .await;
     let (sb, jb) = w
@@ -2420,7 +2544,7 @@ async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
             "report_section",
             &b["id"],
             "manager",
-            json!({ "summary": "Decimals" }),
+            json!({ "advice_to_pupil": "Decimals" }),
         )
         .await;
     assert_eq!(
@@ -3129,6 +3253,88 @@ async fn the_report_form_takes_ratings_and_activities_from_config() {
         (st, code(&j)),
         (StatusCode::CONFLICT, "report_section.locked"),
         "a handed-in section's rating: {j}"
+    );
+    w.done().await;
+}
+
+/// Field masks and `requires` (review of kernel#63): a command whose only read of an internal field is a required
+/// field (a probe: `requires: [summary]`, the summary internal) is refused `field.hidden` to a caller who may not
+/// `view_internal` the section, with the same answer whatever the summary holds, and its flag is off; a coordinator
+/// who may see it runs it and sees the flag on (GQ1).
+#[tokio::test]
+async fn a_required_hidden_field_is_refused_like_any_hidden_read() {
+    let man = without_conflicts(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"view_internal\"], resource is ReportSection)\nwhen { resource.tenant == principal.tenant };",
+            "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"], resource is ReportSection)\nwhen { resource.tenant == principal.tenant };",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "  observe:\n",
+            "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n    requires: [summary]\n  observe:\n",
+        ),
+        (
+            "packs/tutoring/modules/reporting.yaml",
+            "report_section.observe,",
+            "report_section.observe, report_section.probe,",
+        ),
+    ]);
+    let Some(w) = world_on(man).await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let sec = complete_sections(&w, &["child", "child2"]).await;
+    // Two summaries, then both handed in.
+    for (s, summary) in sec.iter().zip(["Fractions", "Decimals and percentages"]) {
+        let (st, j) = w
+            .patch(
+                "report_section",
+                &s["id"],
+                "tutor",
+                json!({ "summary": summary }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let (st, j) = w.command(&s["id"], "hand_in", "tutor", json!({})).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let flag = |s: &J, who: &'static str| {
+        let w = &w;
+        let id = s["id"].clone();
+        async move { w.get("report_section", &id, who).await.1["_can"]["probe"].clone() }
+    };
+    // The coordinator: the flag on, the command runs.
+    assert_eq!(
+        flag(&sec[0], "coord_a").await,
+        json!(true),
+        "coordinator's flag"
+    );
+    let (st, j) = w
+        .command(&sec[0]["id"], "probe", "coord_a", json!({}))
+        .await;
+    assert_eq!(st, StatusCode::OK, "coordinator runs the probe: {j}");
+    // The manager: off on both rows, and the same refusal whatever the summary holds.
+    let mut answers = vec![];
+    for s in &sec {
+        assert_eq!(
+            flag(s, "manager").await,
+            json!(false),
+            "manager's flag where a required field is hidden"
+        );
+        answers.push(w.command(&s["id"], "probe", "manager", json!({})).await);
+    }
+    assert_eq!(
+        (
+            answers[0].0,
+            code(&answers[0].1),
+            &answers[0].1["params"]["field"]
+        ),
+        (StatusCode::FORBIDDEN, "field.hidden", &json!("summary")),
+        "manager runs a command requiring a hidden field: {:?}",
+        answers[0]
+    );
+    assert_eq!(
+        answers[0], answers[1],
+        "the answer varies with the hidden summary"
     );
     w.done().await;
 }

@@ -953,6 +953,20 @@ fn blueprint(
                 ));
             }
         }
+        // Each once; and never a field the caller gives with the command (it would be required of the caller's
+        // input as of the stored row at once: the flag, which reads the row, could not tell).
+        let mut seen = BTreeSet::new();
+        for x in &c.requires {
+            if !seen.insert(x.as_str()) {
+                return Err(err(f, format!("command {name}: requires {x} twice")));
+            }
+            if c.fields.contains(x) {
+                return Err(err(
+                    f,
+                    format!("command {name}: {x} is both required and given with the command"),
+                ));
+            }
+        }
     }
     for (name, c) in &b.commands {
         for x in &c.fields {
@@ -1297,6 +1311,32 @@ fn rules(
                 fd.name
             ),
         ));
+    }
+    // A multi-select's default is a list of its options, each once.
+    if r.multiple
+        && let Some(d) = &fd.default
+    {
+        let items: Option<Vec<String>> = match d {
+            serde_yaml_ng::Value::Sequence(xs) => {
+                xs.iter().map(|x| x.as_str().map(String::from)).collect()
+            }
+            serde_yaml_ng::Value::String(text) => serde_json::from_str(text).ok(),
+            _ => None,
+        };
+        let ok = items.is_some_and(|xs| {
+            let mut seen = BTreeSet::new();
+            xs.iter()
+                .all(|x| r.options.contains(x) && seen.insert(x.as_str()))
+        });
+        if !ok {
+            return Err(err(
+                f,
+                format!(
+                    "{}: default is not a list of its options, each once",
+                    fd.name
+                ),
+            ));
+        }
     }
     if (r.min.is_some() || r.max.is_some()) && fd.ty != FieldType::Int {
         return Err(err(
