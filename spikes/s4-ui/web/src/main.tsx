@@ -1,12 +1,15 @@
+// First, before any schema is defined: the app's page allows no eval (crates/server/src/ui.rs).
+import './no-eval.ts';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS } from '@s4/runtime';
-import { hashLocation, readSelection, toHash, useScreenHost } from '@s4/runtime/host';
+import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
 import { webRegistry } from './registry.tsx';
 import './styles.css';
 
-const sel = readSelection(location.search);
+// the token first: it may come in the fragment, which the hash router would otherwise read as a route
+const sel = { ...readSelection(location.search), token: takeToken(window) };
 const location_ = hashLocation('page.home');
 
 function NavLink({ it, current }: { it: DocNavItem; current: string }) {
@@ -35,7 +38,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
     return () => window.removeEventListener('resize', on);
   }, []);
   const registry = useMemo(() => webRegistry(manifest.blocks), [manifest]);
-  const st = useScreenHost({ base: '', sel, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
+  const st = useScreenHost({ base: '.', sel, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
   const [moreOpen, setMoreOpen] = useState(false);
 
   if (st.status === 'loading') return <div className="app" data-state="loading" aria-busy="true" />;
@@ -133,7 +136,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   );
 }
 
-fetch('/clients.json')
+// Relative to the page: the app is served at the site root (tests) or under /app/ by the server.
+fetch('clients.json')
   .then((r) => r.json())
   .then((clients: ClientManifest[]) => {
     const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;

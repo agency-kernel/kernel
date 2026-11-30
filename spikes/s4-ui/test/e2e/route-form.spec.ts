@@ -5,6 +5,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { blueprints, meta } from './blueprints';
 import { DEV, WEB } from './util';
+import { signIn } from '../sign-in';
 
 const row = (id: string, day: number) => ({ id, title: 'Algebra', starts_at: `2026-12-${String(day).padStart(2, '0')}T14:00:00Z`, ends_at: `2026-12-${String(day).padStart(2, '0')}T15:00:00Z`, status: 'scheduled', delivery_mode: 'in_person', kind: 'tutorial', series_id: 'se1', time_zone: 'Europe/London', version: 1, _can: { edit: true, cancel: true, move: true } });
 const ROWS = [row('o1', 1), row('o2', 8), row('o3', 15), row('o4', 22)];
@@ -44,7 +45,7 @@ async function mockApi(page: Page, opts: { answer?: (body: any, n: number) => An
   return { posted, release };
 }
 
-const open = (page: Page, args = 'edit=o3', role = 'coordinator', base = WEB) => page.goto(`${base}/?tenant=oakridge-tutoring&roles=${role}&client=web-1&locale=en&token=t#/page.sessions?${args}`);
+const open = (page: Page, args = 'edit=o3', role = 'coordinator', base = WEB) => signIn(page, 't').then(() => page.goto(`${base}/?tenant=oakridge-tutoring&roles=${role}&client=web-1&locale=en#/page.sessions?${args}`));
 const form = (page: Page) => page.getByRole('form', { name: 'Edit the series' });
 const input = (page: Page, name: string) => form(page).locator(`[data-input="${name}"]`);
 const save = (page: Page) => form(page).getByRole('button', { name: 'Save' });

@@ -119,7 +119,7 @@ async function throttle(page: Page) {
 }
 
 const open = (page: Page, args: string, base = WEB) =>
-  page.goto(`${base}/?tenant=oakridge-tutoring&roles=tutor&client=web-1&locale=en&token=t#/page.report?id=s1${args}`);
+  page.goto(`${base}/?tenant=oakridge-tutoring&roles=tutor&client=web-1&locale=en#/page.report?id=s1${args}`);
 
 test.describe('a form keeps every edit when the first preview answers late', () => {
   test.describe.configure({ retries: 0 });

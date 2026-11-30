@@ -1,0 +1,30 @@
+# Mutation checks of the product app's static files (crates/server/src/ui.rs; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/feat-ui-product-app.md.
+format: mutations/1
+mutations:
+  # Hidden files of the build (a leading `.`, as .git or .env) are never loaded, so never served.
+  - id: ui-static-skip-hidden
+    rule: pa-2
+    file: crates/server/src/ui.rs
+    search: "                if name.starts_with('.') {"
+    replace: "                if false {"
+    run: cargo test -p server --lib ui::tests::nothing_outside_the_directory_or_hidden_in_it_is_served
+    fails_with: "nothing_outside_the_directory_or_hidden_in_it_is_served.*(panicked|FAILED)"
+
+  # Symbolic links are not followed: nothing outside the directory is loaded.
+  - id: ui-static-no-links
+    rule: pa-2
+    file: crates/server/src/ui.rs
+    search: "                let kind = e.file_type().map_err(|e| e.to_string())?;"
+    replace: "                let kind = std::fs::metadata(e.path()).map_err(|e| e.to_string())?.file_type();"
+    run: cargo test -p server --lib ui::tests::nothing_outside_the_directory_or_hidden_in_it_is_served
+    fails_with: "nothing_outside_the_directory_or_hidden_in_it_is_served.*(panicked|FAILED)"
+
+  # The app's page carries the content security policy.
+  - id: ui-static-csp
+    rule: pa-4
+    file: crates/server/src/ui.rs
+    search: "            HeaderValue::from_static(CSP),"
+    replace: "            HeaderValue::from_static(\"default-src *\"),"
+    run: cargo test -p server --lib ui::tests::serves_the_app_and_its_files_with_their_headers
+    fails_with: "serves_the_app_and_its_files_with_their_headers.*(panicked|FAILED)"

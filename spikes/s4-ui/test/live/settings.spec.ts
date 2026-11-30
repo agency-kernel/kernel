@@ -6,6 +6,7 @@
 // `agency-reports` tenant of crates/server/tests/seed/reports.json. Keys are addressed by `data-key`, not by label.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../sign-in';
 
 type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
 const DATA = 'agency-reports';
@@ -19,7 +20,10 @@ test.describe.configure({ mode: 'serial' });
 async function open(page: Page, who: string, role: string) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?tenant=${UI}&roles=${role}&client=web-1&locale=en&token=${seeded().tokens[who]}#/page.settings`);
+  // another reader on the same URL: a fresh load, so the page signs in again (a hash change would not reload)
+  await page.goto('about:blank');
+  await signIn(page, seeded().tokens[who]);
+  await page.goto(`/?tenant=${UI}&roles=${role}&client=web-1&locale=en#/page.settings`);
   await page.locator('.app[data-state="ready"]').waitFor();
   await page.locator('form[data-node=settings] [data-key]').first().waitFor();
   return errors;
@@ -63,7 +67,8 @@ test("a site's coordinator reads the settings and changes nothing", async ({ pag
 test('a tutor gets no settings', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?tenant=${UI}&roles=tutor&client=web-1&locale=en&token=${seeded().tokens.tutor}#/page.settings`);
+  await signIn(page, seeded().tokens.tutor);
+  await page.goto(`/?tenant=${UI}&roles=tutor&client=web-1&locale=en#/page.settings`);
   await page.locator('.app[data-state="ready"]').waitFor();
   await expect(page.locator('form[data-node=settings] [role=alert]')).toBeVisible();
   await expect(page.locator('form[data-node=settings] [data-key]')).toHaveCount(0);

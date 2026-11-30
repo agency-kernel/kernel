@@ -1,6 +1,7 @@
 // The learner module of two agencies, rendered from config by the web renderer, against the real kernel API.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from '../sign-in';
 
 type Seeded = Record<string, { tokens: Record<string, string>; ids: Record<string, string> }>;
 const seeded = (): Seeded => JSON.parse(readFileSync(new URL('../../out/seeded.json', import.meta.url), 'utf8'));
@@ -10,7 +11,8 @@ async function open(page: Page, tenant: string, role: string, route = 'page.lear
   const tok = seeded()[tenant].tokens[role];
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`/?tenant=${tenant}&roles=${role}&client=web-1&locale=en&token=${tok}#/${route}${args ? `?${args}` : ''}`);
+  await signIn(page, tok);
+  await page.goto(`/?tenant=${tenant}&roles=${role}&client=web-1&locale=en#/${route}${args ? `?${args}` : ''}`);
   await page.locator('.app[data-state="ready"]').waitFor();
   return errors;
 }

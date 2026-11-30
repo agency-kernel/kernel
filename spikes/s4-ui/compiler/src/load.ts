@@ -178,8 +178,12 @@ export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name)):
   };
 }
 
-export function listTenants(): string[] {
-  return readdirSync(join(FIXTURES, 'tenants')).sort();
+/** The tenants of a directory (one folder each): the fixtures' own unless another directory is given. */
+export function listTenants(dir = join(FIXTURES, 'tenants')): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort();
 }
 
 export function loadYaml(p: string): any {

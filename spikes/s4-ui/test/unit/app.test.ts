@@ -1,0 +1,91 @@
+// The product app (U11): what one tenant's build holds, and how the app takes its bearer token. A product build
+// serves one tenant and nothing the server would not answer the reader itself: no rows, no mock access answers, no
+// list of tenants, no test documents. The token never travels in a URL (GA25).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRecordsApi } from '@s4/runtime';
+import { readSelection, takeToken, TOKEN_KEY } from '@s4/runtime/host';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const compile = (args: string[]) => spawnSync('npx', ['tsx', 'compiler/src/cli.ts', ...args], { cwd: ROOT, encoding: 'utf8' });
+
+test('a product build holds one tenant and nothing the server would not answer the reader: no rows, no access answers, no index', () => {
+  const out = mkdtempSync(join(tmpdir(), 's4-app-'));
+  const r = compile(['--product', '--tenant', 'oakridge-tutoring', '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(readdirSync(join(out, 'docs')), ['oakridge-tutoring'], 'one tenant');
+  assert.deepEqual(readdirSync(join(out, 'data')), ['oakridge-tutoring.json']);
+  assert.deepEqual(readdirSync(join(out, 'theme')), ['oakridge-tutoring']);
+  const data = JSON.parse(readFileSync(join(out, 'data', 'oakridge-tutoring.json'), 'utf8'));
+  assert.deepEqual(Object.keys(data).sort(), ['api', 'commands', 'queries', 'tenant']);
+  for (const f of ['index.json', 'blocks.json']) assert.equal(existsSync(join(out, f)), false, f);
+  assert.equal(existsSync(join(out, 'docs', 'oakridge-tutoring', 'web-1-unknown-block')), false, 'no test documents');
+});
+
+test('a product build is refused for several tenants at once, a tenant it does not hold, and a tenant off the records API', () => {
+  const out = mkdtempSync(join(tmpdir(), 's4-app-'));
+  assert.equal(compile(['--product', '--out', out]).status, 2, 'no --tenant');
+  assert.equal(compile(['--product', '--tenant', 'nobody', '--out', out]).status, 2);
+  const mock = compile(['--product', '--tenant', 'brightpath', '--out', out]);
+  assert.equal(mock.status, 2);
+  assert.match(mock.stderr, /records API/);
+});
+
+/** A window with a URL, a history and a session storage, recording what the code does to them. */
+function windowAt(url: string, stored: Record<string, string> = {}) {
+  const u = new URL(url);
+  const store = new Map(Object.entries(stored));
+  const replaced: string[] = [];
+  return {
+    replaced,
+    store,
+    w: {
+      location: { hash: u.hash, pathname: u.pathname, search: u.search } as unknown as Location,
+      history: { replaceState: (_: unknown, __: string, to: string) => replaced.push(to) } as unknown as History,
+      sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) } as unknown as Storage,
+    },
+  };
+}
+
+test('the token comes in the fragment, is kept for the tab and leaves the address bar at once', () => {
+  const a = windowAt('https://agency.test/app/?tenant=t&roles=tutor#token=abc.def&to=%2Fpage.calendar%3Fday%3D2027-03-01');
+  assert.equal(takeToken(a.w), 'abc.def');
+  assert.equal(a.store.get(TOKEN_KEY), 'abc.def');
+  assert.deepEqual(a.replaced, ['/app/?tenant=t&roles=tutor#/page.calendar?day=2027-03-01']);
+  // without a route to open, the fragment is simply gone
+  const b = windowAt('https://agency.test/app/#token=xyz');
+  assert.equal(takeToken(b.w), 'xyz');
+  assert.deepEqual(b.replaced, ['/app/']);
+  // a reload reads it from the tab's storage, and changes no URL
+  const c = windowAt('https://agency.test/app/#/page.sessions', { [TOKEN_KEY]: 'kept' });
+  assert.equal(takeToken(c.w), 'kept');
+  assert.deepEqual(c.replaced, []);
+});
+
+test('the query string carries neither a token nor the API\'s address', () => {
+  const sel = readSelection('?tenant=t&roles=tutor&token=leaked&api=https://elsewhere.test');
+  assert.deepEqual(Object.keys(sel).sort(), ['client', 'density', 'locale', 'roles', 'scheme', 'tenant']);
+  assert.equal(JSON.stringify(sel).includes('leaked'), false);
+  assert.equal(JSON.stringify(sel).includes('elsewhere'), false);
+});
+
+test('without mock access answers the app leaves every decision to the server', async () => {
+  const api = createRecordsApi({ tenant: 't', commands: [], queries: { 'q.x': { entity: 'learner', fields: ['id'] } } }, ['tutor'], 'http://api.test', 'tok');
+  assert.equal(api.decide('query', 'q.x'), true);
+  assert.equal(api.decide('command', 'learner.archive'), true);
+  const real = globalThis.fetch;
+  const sent: string[] = [];
+  globalThis.fetch = (async (u: string) => (sent.push(String(u)), new Response('{"code":"access.forbidden"}', { status: 403 }))) as any;
+  try {
+    const r = await api.query('q.x');
+    assert.deepEqual(sent, ['http://api.test/v1/records/learner?']);
+    assert.equal(r.error?.code, 'access.forbidden', 'the server\'s refusal, shown as it is');
+  } finally {
+    globalThis.fetch = real;
+  }
+});
