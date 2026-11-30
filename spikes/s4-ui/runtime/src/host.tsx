@@ -165,9 +165,9 @@ export function useScreenHost(opts: {
       !tenantData
         ? null
         : (tenantData as any).api === 'records'
-          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '')
+          ? createRecordsApi(tenantData as any, sel.roles, '', sel.token ?? '', { locale: sel.locale })
           : createMockApi(tenantData, sel.roles),
-    [tenantData, sel.roles.join('+'), sel.token],
+    [tenantData, sel.roles.join('+'), sel.token, sel.locale],
   );
   const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
   const navigate = useCallback((page: string, args: Record<string, string> = {}) => location.set({ page, args }), [location]);
