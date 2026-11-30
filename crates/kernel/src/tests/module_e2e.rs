@@ -76,6 +76,7 @@ async fn module_through_kernel() {
         allow_closed_day: false,
         kind: None,
         parent_id: None,
+        more: Default::default(),
     };
     let c = ctx(a.id, coord);
     let o = m.create(&c, new.clone()).await.unwrap();

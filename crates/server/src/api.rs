@@ -19,7 +19,7 @@ use mod_occurrences::series::{
     ClosedDays, EditScope, ExtraRule, NewSeries, Outline, RosterEntry, Series, SeriesChange,
     SeriesOptions,
 };
-use mod_occurrences::{NewOccurrence, Occurrence, Occurrences, Run};
+use mod_occurrences::{NewDetails, NewOccurrence, Occurrence, Occurrences, Run};
 use serde::Deserialize;
 use serde_json::{Value as J, json};
 
@@ -121,6 +121,10 @@ fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, adapter_video_none::NoVid
         s.kernel.clone(),
         s.occurrence_blueprint.clone(),
     )
+    .with_pairs(mod_occurrences::pair_table(
+        s.manifest,
+        &s.occurrence_blueprint,
+    ))
 }
 
 /// No video provider is wired at the edge in slice 1.
@@ -227,6 +231,43 @@ pub struct CreateOccurrence {
     parent_id: Option<Uuid>,
     /// The room (a classroom) it takes.
     classroom_id: Option<Uuid>,
+    /// A meeting's type (`information`, `welcome`, `collective`), fixed at creation (D12).
+    meeting_type: Option<J>,
+    /// Back-office details (D12): the blueprint's fields, typed and ranged by the kernel.
+    audience: Option<J>,
+    max_participants: Option<J>,
+    theme_id: Option<J>,
+    event_type_id: Option<J>,
+    activity_id: Option<J>,
+    budget_other: Option<J>,
+    staff_fte: Option<J>,
+    staff_unit_cost: Option<J>,
+    /// Party ids, each an organiser (G51); required for a field event and a collective meeting.
+    #[serde(default)]
+    organisers: Vec<Uuid>,
+    /// The pair it serves: the delivery mode is the pair's (G60).
+    engagement_id: Option<Uuid>,
+    /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
+    delivery_mode: Option<String>,
+}
+
+/// The present detail fields of a body as the kernel types them (a JSON null clears the field).
+fn details(s: &Shared, fields: Vec<(&str, Option<J>)>) -> Result<kernel_api::Record, Problem> {
+    let mut r = kernel_api::Record::new();
+    for (name, v) in fields {
+        let Some(v) = v else { continue };
+        let value = match v {
+            J::Null => Value::Null,
+            v => s.kernel.value_of(mod_occurrences::ENTITY, name, &v)?,
+        };
+        r.insert(name.to_string(), value);
+    }
+    Ok(r)
+}
+
+/// A field present in the body, null included (`None` only when absent): an edit clears a detail with null.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<J>, D::Error> {
+    J::deserialize(d).map(Some)
 }
 
 async fn create_occurrence(
@@ -238,6 +279,12 @@ async fn create_occurrence(
 ) -> Result<(StatusCode, Json<J>), Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let run = crate::modules::run_of(&p)?;
+    // Each organiser is a member of the agency the caller sees (KD3, D12 review): an unknown id, another agency's
+    // person and a member the caller may not see are refused alike, so no id inflates a head count.
+    let known = s.kernel.visible_members(&c, &b.organisers).await?;
+    if b.organisers.iter().any(|o| !known.contains(o)) {
+        return Err(bad("occurrence.organiser_not_a_member", "organisers"));
+    }
     let o = occurrences(&s)
         .with_run(run)
         .create(
@@ -255,6 +302,25 @@ async fn create_occurrence(
                 allow_closed_day: b.allow_closed_day,
                 kind: b.kind,
                 parent_id: b.parent_id,
+                more: NewDetails {
+                    details: details(
+                        &s,
+                        vec![
+                            ("meeting_type", b.meeting_type),
+                            ("audience", b.audience),
+                            ("max_participants", b.max_participants),
+                            ("theme_id", b.theme_id),
+                            ("event_type_id", b.event_type_id),
+                            ("activity_id", b.activity_id),
+                            ("budget_other", b.budget_other),
+                            ("staff_fte", b.staff_fte),
+                            ("staff_unit_cost", b.staff_unit_cost),
+                        ],
+                    )?,
+                    organisers: b.organisers,
+                    engagement_id: b.engagement_id,
+                    delivery_mode: b.delivery_mode,
+                },
             },
         )
         .await?;
@@ -280,6 +346,23 @@ pub struct EditBody {
     /// The move command's inputs other than the slot (`{"reason": ..., "detail": ...}`), for a joint session whose
     /// slot the edit changes (it is moved by the command, its children with it).
     move_inputs: Option<serde_json::Map<String, J>>,
+    /// "This" only: back-office details (D12); null clears one.
+    #[serde(default, deserialize_with = "present")]
+    audience: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    max_participants: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    theme_id: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    event_type_id: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    activity_id: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    budget_other: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    staff_fte: Option<J>,
+    #[serde(default, deserialize_with = "present")]
+    staff_unit_cost: Option<J>,
 }
 
 async fn edit_occurrence(
@@ -293,6 +376,23 @@ async fn edit_occurrence(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let run = crate::modules::run_of(&p)?;
     let scope = EditScope::parse(&b.scope).ok_or_else(|| bad("series.edit_scope", "scope"))?;
+    // Back-office details are staff's (KD3, D12 review): only a caller who may create sessions sets them, on top of
+    // the row's own edit right. The same answer whatever the id (asked before the row is read).
+    let asked = [
+        &b.audience,
+        &b.max_participants,
+        &b.theme_id,
+        &b.event_type_id,
+        &b.activity_id,
+        &b.budget_other,
+        &b.staff_fte,
+        &b.staff_unit_cost,
+    ];
+    if asked.iter().any(|d| d.is_some())
+        && !s.kernel.may_create(&c, mod_occurrences::ENTITY).await?
+    {
+        return Err(Problem(PortError::Forbidden));
+    }
     let changed = s
         .planner()?
         .with_run(run)
@@ -307,6 +407,19 @@ async fn edit_occurrence(
                 title: b.title,
                 cancel: b.cancel.map(inputs),
                 moved: b.move_inputs.map(inputs),
+                details: details(
+                    &s,
+                    vec![
+                        ("audience", b.audience),
+                        ("max_participants", b.max_participants),
+                        ("theme_id", b.theme_id),
+                        ("event_type_id", b.event_type_id),
+                        ("activity_id", b.activity_id),
+                        ("budget_other", b.budget_other),
+                        ("staff_fte", b.staff_fte),
+                        ("staff_unit_cost", b.staff_unit_cost),
+                    ],
+                )?,
             },
         )
         .await?;
@@ -383,6 +496,10 @@ pub struct CreateSeries {
     until_on: Option<NaiveDate>,
     #[serde(default)]
     roster: Vec<RosterBody>,
+    /// The pair it serves: every occurrence's delivery mode is the pair's (G60).
+    engagement_id: Option<Uuid>,
+    /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
+    delivery_mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -477,6 +594,8 @@ async fn create_series(
                             role: r.role,
                         })
                         .collect(),
+                    engagement_id: b.engagement_id,
+                    delivery_mode: b.delivery_mode,
                 },
             },
         )

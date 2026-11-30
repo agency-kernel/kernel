@@ -489,3 +489,27 @@ command.programme.close: "Close"
 # ---- begin: reports on the edge (KD3, D13) ----
 field.report_section.score_count: "Scores"
 # ---- end: reports on the edge ----
+
+# ---- begin: occurrence back-office fields (KD3, D12) ----
+field.occurrence.meeting_type: "Meeting type"
+option.occurrence.meeting_type.information: "Information meeting"
+option.occurrence.meeting_type.welcome: "Welcome meeting"
+option.occurrence.meeting_type.collective: "Collective meeting"
+field.occurrence.audience: "Audience"
+option.occurrence.audience.tutors: "Tutors"
+option.occurrence.audience.guardians: "Guardians"
+field.occurrence.max_participants: "Places"
+field.occurrence.theme: "Theme"
+field.occurrence.event_type: "Event type"
+field.occurrence.activity: "Activity"
+field.occurrence.theme_label: "Theme"
+field.occurrence.event_type_label: "Event type"
+field.occurrence.activity_label: "Activity"
+field.occurrence.budget_other: "Other costs"
+field.occurrence.staff_fte: "Staff (full-time equivalents)"
+field.occurrence.staff_unit_cost: "Staff cost per full-time equivalent"
+field.occurrence.budget_total: "Total budget"
+field.occurrence.head_count: "Participants"
+option.series.delivery_mode.in_person: "In person"
+option.series.delivery_mode.remote: "Remote"
+# ---- end: occurrence back-office fields ----

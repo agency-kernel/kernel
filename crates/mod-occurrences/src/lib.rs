@@ -13,6 +13,7 @@ pub mod recurrence;
 pub mod reports;
 pub mod series;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kernel_api::{
@@ -153,6 +154,131 @@ pub struct NewOccurrence {
     pub kind: Option<String>,
     /// The joint session this occurrence is one provider's part of: the caller must see it (`ref`).
     pub parent_id: Option<Uuid>,
+    /// Back-office details, delivery mode and organisers (D12, G51, G60).
+    pub more: NewDetails,
+}
+
+/// The optional parts of a new occurrence a back-office form gives (D12, G51, G60).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NewDetails {
+    /// Fields of [`DETAILS`] and `meeting_type`, as the kernel takes them (it checks types, options and ranges).
+    pub details: Record,
+    /// Who organises it: a participation with role `organiser` each, in the same unit of work. A field event and a
+    /// collective meeting need at least one (`occurrence.organiser_required`).
+    pub organisers: Vec<Uuid>,
+    /// The pair it serves: its delivery mode is the pair's (one source).
+    pub engagement_id: Option<Uuid>,
+    /// `in_person` or `remote`; without a pair, the creator's choice (the blueprint's default when `None`).
+    pub delivery_mode: Option<String>,
+}
+
+/// The back-office details of an occurrence an edit may change (D12); `meeting_type` is fixed at creation.
+pub const DETAILS: [&str; 8] = [
+    "audience",
+    "max_participants",
+    "theme_id",
+    "event_type_id",
+    "activity_id",
+    "budget_other",
+    "staff_fte",
+    "staff_unit_cost",
+];
+
+/// Refuses a detail name outside the list (the server's body is closed; this keeps the module's own promise).
+pub(crate) fn check_details(details: &Record, create: bool) -> PortResult<()> {
+    let bad: Vec<Reason> = details
+        .keys()
+        .filter(|k| !(DETAILS.contains(&k.as_str()) || (create && k.as_str() == "meeting_type")))
+        .map(|k| Reason::new("field.unknown").with("field", k.as_str()))
+        .collect();
+    match Reason::gather(bad) {
+        Some(r) => Err(PortError::Invalid(r)),
+        None => Ok(()),
+    }
+}
+
+/// G51: the kinds and meeting types whose occurrences someone organises (a pack's list).
+const ORGANISED: ConfigKey = ConfigKey("occurrence.organiser_required_for");
+
+/// Does a new occurrence of this kind and meeting type need an organiser? Its kind or its meeting type is listed.
+pub(crate) async fn needs_organiser<S: Settings>(
+    settings: &S,
+    ctx: &RequestCtx,
+    kind: Option<&str>,
+    details: &Record,
+) -> PortResult<bool> {
+    let v = settings.setting(ctx, ORGANISED).await?;
+    let listed = v
+        .as_array()
+        .ok_or_else(|| PortError::Internal(format!("{} is not a list", ORGANISED.0)))?;
+    let meeting = match details.get("meeting_type") {
+        Some(Value::Text(t)) => Some(t.as_str()),
+        _ => None,
+    };
+    Ok([kind, meeting]
+        .into_iter()
+        .flatten()
+        .any(|x| listed.iter().any(|l| l.as_str() == Some(x))))
+}
+
+/// The field naming an occurrence's or a series' pair: its reference target is the entity whose delivery mode the
+/// occurrence takes (G60).
+pub const PAIR_FIELD: &str = "engagement_id";
+
+/// The table of the pairs `b` refers to (its [`PAIR_FIELD`]'s reference), if it has one.
+pub fn pair_table(manifest: &Manifest, b: &Blueprint) -> Option<String> {
+    let target = b.field(PAIR_FIELD)?.ref_to.as_deref()?;
+    Some(manifest.blueprint(target)?.table.clone())
+}
+
+/// G60: the delivery mode of a new occurrence or series. With a pair, the pair's (read with the caller's rights: an
+/// unseen or unknown pair is not found); a different mode asked is refused. Without one, the mode asked, if any
+/// (none: the blueprint's default).
+pub(crate) async fn delivery_mode<R: Records>(
+    records: &R,
+    ctx: &RequestCtx,
+    pairs: Option<&str>,
+    pair: Option<Uuid>,
+    asked: Option<String>,
+) -> PortResult<Option<String>> {
+    let Some(p) = pair else {
+        return Ok(asked);
+    };
+    let table =
+        pairs.ok_or_else(|| PortError::Internal(format!("{PAIR_FIELD} names no entity")))?;
+    let row = records.get(ctx, table, RecordId(p)).await?;
+    let mode = read::text(&row, "delivery_mode")?;
+    match asked {
+        Some(a) if a != mode => Err(PortError::Invalid(
+            Reason::new("occurrence.delivery_mode_mismatch")
+                .with("field", "delivery_mode")
+                .with("pair_mode", mode.as_str()),
+        )),
+        _ => Ok(Some(mode)),
+    }
+}
+
+/// The participation role of an organiser (G51).
+pub const ORGANISER: &str = "organiser";
+
+/// A participation of `party` with `role` in occurrence `occurrence` (its site and provider copied, a1-4).
+pub(crate) fn participation(
+    occurrence: Uuid,
+    site: Uuid,
+    provider: Uuid,
+    party: Uuid,
+    role: &str,
+) -> Write {
+    Write::Create {
+        entity: crate::derived::PARTICIPATIONS.into(),
+        fields: Record::from([
+            ("occurrence_id".to_string(), Value::Uuid(occurrence)),
+            ("site_id".to_string(), Value::Uuid(site)),
+            ("party_id".to_string(), Value::Uuid(party)),
+            ("role".to_string(), Value::Text(role.into())),
+            ("provider_id".to_string(), Value::Uuid(provider)),
+        ]),
+    }
 }
 
 /// Fields that may change. `None` leaves a field as it is.
@@ -175,6 +301,8 @@ pub struct Occurrences<R, V, S> {
     blueprint: Arc<Blueprint>,
     /// A preview (`?dry_run=true`): the same unit of work with every check, rolled back (`Records::dry_run`).
     run: Run,
+    /// The pairs' table ([`pair_table`]): where a new occurrence's delivery mode comes from (G60).
+    pairs: Option<String>,
 }
 
 /// How a module write ends: committed, or run with every check and rolled back (a preview). A preview gives the
@@ -215,7 +343,13 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             settings,
             blueprint,
             run: Run::Commit,
+            pairs: None,
         }
+    }
+
+    /// The same module reading pairs from `pairs` ([`pair_table`]).
+    pub fn with_pairs(self, pairs: Option<String>) -> Self {
+        Self { pairs, ..self }
     }
 
     /// The same module with its writes previewed (or committed).
@@ -263,6 +397,22 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
 
     pub async fn create(&self, ctx: &RequestCtx, new: NewOccurrence) -> PortResult<Occurrence> {
         check_title(&self.settings, ctx, &new.title).await?;
+        check_details(&new.more.details, true)?;
+        if new.more.organisers.is_empty()
+            && needs_organiser(&self.settings, ctx, new.kind.as_deref(), &new.more.details).await?
+        {
+            return Err(PortError::Invalid(
+                Reason::new("occurrence.organiser_required").with("field", "organisers"),
+            ));
+        }
+        let mode = delivery_mode(
+            &self.records,
+            ctx,
+            self.pairs.as_deref(),
+            new.more.engagement_id,
+            new.more.delivery_mode.clone(),
+        )
+        .await?;
         // Checked before a video room is opened; the kernel checks the same blueprint rule on the stored row.
         check_window(new.starts_at, new.ends_at)?;
         // One holiday rule for one-offs and series: the site's calendar (inherited down the org tree), in the
@@ -322,18 +472,38 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         if let Some(p) = new.parent_id {
             r.insert("parent_id".into(), Value::Uuid(p));
         }
-        let created = match self.run {
-            Run::Commit => self.records.create(ctx, ENTITY, r).await,
-            Run::Preview => self
+        r.extend(new.more.details.clone());
+        if let Some(e) = new.more.engagement_id {
+            r.insert(PAIR_FIELD.into(), Value::Uuid(e));
+        }
+        if let Some(m) = mode {
+            r.insert("delivery_mode".into(), Value::Text(m));
+        }
+        // The occurrence and its organisers are one unit of work.
+        let mut writes = vec![Write::Create {
+            entity: ENTITY.into(),
+            fields: r,
+        }];
+        let mut seen = BTreeSet::new();
+        for party in new.more.organisers.iter().filter(|p| seen.insert(**p)) {
+            writes.push(participation(
+                id,
+                new.site_id,
+                new.provider_id,
+                *party,
+                ORGANISER,
+            ));
+        }
+        let created = match (self.run, writes.len()) {
+            (Run::Commit, 1) => {
+                let Some(Write::Create { fields, .. }) = writes.pop() else {
+                    unreachable!("one create")
+                };
+                self.records.create(ctx, ENTITY, fields).await
+            }
+            _ => self
                 .run
-                .writes(
-                    &self.records,
-                    ctx,
-                    vec![Write::Create {
-                        entity: ENTITY.into(),
-                        fields: r,
-                    }],
-                )
+                .writes(&self.records, ctx, writes)
                 .await
                 .and_then(|v| v.into_iter().next().ok_or(PortError::NotFound)),
         };

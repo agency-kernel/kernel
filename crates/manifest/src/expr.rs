@@ -4,7 +4,9 @@
 //! always be stored as a database-generated column (one source: the blueprint; one evaluator: the database).
 //!
 //! The subset: column names (the record's own fields; never reference labels, which are masked per reader), text, int, bool and `null`
-//! literals, `+` (text concatenation, a null text is empty; or int addition), `-` and `*` on ints, comparisons
+//! literals, `+` (text concatenation, a null text is empty; or int addition), `-` and `*` on ints, `/` of an int by a
+//! positive int literal (integer division, truncating toward zero as the database does; a zero, negative or
+//! non-literal divisor is a load error, so the column never fails at a write), comparisons
 //! of two values of one type, `x == null` / `x != null`, `&&`, `||`, `!`, `c ? a : b` and `size(text)`.
 use cel_parser::ast::{Expr, IdedExpr};
 use cel_parser::reference::Val;
@@ -176,6 +178,16 @@ fn call(
                 Some(Int),
             ))
         }
+        "_/_" => {
+            arity(2)?;
+            match &ops[1] {
+                (Closed::Int(n), Some(Int)) if *n > 0 => Ok((
+                    Closed::Bin("/", b(want(0, Int)?), b(Closed::Int(*n))),
+                    Some(Int),
+                )),
+                _ => Err("/ takes a positive int literal divisor".into()),
+            }
+        }
         "_==_" | "_!=_" | "_<_" | "_<=_" | "_>_" | "_>=_" => {
             arity(2)?;
             let eq = name == "_==_" || name == "_!=_";
@@ -260,6 +272,8 @@ mod tests {
         assert_eq!(e.columns(), vec!["group_label", "group_label"]);
         let (_, t) = compile("birth_date != null && age * 2 >= size(last_name)", &cols).unwrap();
         assert_eq!(t, FieldType::Bool);
+        let (e, t) = compile("age * 3 / 2", &cols).unwrap();
+        assert_eq!((e.sql().as_str(), t), ("((age * 3) / 2)", FieldType::Int));
         let (e, _) = compile("first_name + \"it's\"", &cols).unwrap();
         assert!(e.sql().contains("'it''s'"), "{}", e.sql());
     }
@@ -277,6 +291,11 @@ mod tests {
             "first_name + 'a\\\\b'",
             "has(first_name)",
             "1.5 > age",
+            "age / 0",
+            "age / -2",
+            "age / age",
+            "100 / (age + 1)",
+            "first_name / 2",
         ] {
             assert!(compile(bad, &cols).is_err(), "{bad} compiled");
         }

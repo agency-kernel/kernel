@@ -7,6 +7,8 @@ values:
   series.monthly_short_month: last_day
   # A joint session (planning step 8) is moved by the move command in a series edit, its children with it.
   series.group_kinds: [joint]
+  # A field event and a collective meeting have organisers (G51).
+  occurrence.organiser_required_for: [field_event, collective]
   admin.roles: [coordinator]
   # Who may hand out which role (lowest first): a coordinator grants up to coordinator, a manager any of these.
   access.role_order: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]

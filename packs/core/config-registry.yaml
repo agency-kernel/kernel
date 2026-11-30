@@ -100,6 +100,15 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-occurrences]
     label: config.series.group_kinds
+  # Occurrence kinds and meeting types someone organises (G51): a new occurrence whose kind or meeting type is listed
+  # needs at least one organiser (`occurrence.organiser_required`).
+  - key: occurrence.organiser_required_for
+    owner: mod-occurrences
+    type: text_list
+    default: []
+    scopes: [platform, pack]
+    consumers: [mod-occurrences]
+    label: config.occurrence.organiser_required_for
   - key: tenant.time_zone
     owner: kernel
     type: time_zone
