@@ -1,0 +1,63 @@
+# Mutation checks of area `reference-data` (format and rules: tests/mutations.d/README.md): back office lane KD2,
+# ref_item (D5) and programme (D6): members read, managers write; the record rules hold for every writer.
+format: mutations/1
+mutations:
+  # Writing reference lists opened to every member of the agency.
+  - id: ref-item-managers-write
+    rule: ref-data-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is RefItem)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is RefItem)"
+    run: cargo test -p server --all-features --test reference_data managers_keep_the_reference_lists
+    fails_with: "coord create"
+    needs: [db]
+
+  # Running a programme's commands opened to every member of the agency.
+  - id: programme-managers-write
+    rule: ref-data-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Programme)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Programme)"
+    run: cargo test -p server --all-features --test reference_data programmes_follow_their_lifecycle
+    fails_with: "coord activate"
+    needs: [db]
+
+  # A parent of another kind accepted.
+  - id: ref-item-parent-kind
+    rule: ref-data-1
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "(record.parent_id != record.id && related.parent.kind == record.kind)"
+    replace: "(record.parent_id != record.id)"
+    run: cargo test -p server --all-features --test reference_data managers_keep_the_reference_lists
+    fails_with: "ref_item.parent_kind"
+    needs: [db]
+
+  # Nesting more than one level accepted again: a chain could loop.
+  - id: ref-item-parent-depth
+    rule: ref-data-1
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "(related.parent.parent_id == null && related.children.size() == 0)"
+    replace: "(true)"
+    run: cargo test -p server --all-features --test reference_data items_nest_one_level_and_a_single_age_is_a_range
+    fails_with: "ref_item.parent_depth"
+    needs: [db]
+
+  # A minimum age above the maximum accepted.
+  - id: ref-item-age-range
+    rule: ref-data-1
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "record.min_age == null || record.max_age == null || record.min_age <= record.max_age"
+    replace: "true"
+    run: cargo test -p server --all-features --test reference_data managers_keep_the_reference_lists
+    fails_with: "ref_item.age_range"
+    needs: [db]
+
+  # A programme ending before it starts accepted.
+  - id: programme-dates
+    rule: ref-data-1
+    file: packs/tutoring/blueprints/programme.yaml
+    search: "record.starts_on == null || record.ends_on == null || record.starts_on <= record.ends_on"
+    replace: "true"
+    run: cargo test -p server --all-features --test reference_data programmes_follow_their_lifecycle
+    fails_with: "programme.dates"
+    needs: [db]

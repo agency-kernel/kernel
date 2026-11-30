@@ -25,6 +25,20 @@
       "file": "runtime/src/registry/names.ts",
       "what": "archive",
       "reason": "the icon registry's `archive` icon (a decided icon name, drawn from Lucide), not the pack's archive command"
+    },
+    {
+      "rule": "H1",
+      "file": "schema/src/index.ts",
+      "what": "close",
+      "max": 2,
+      "reason": "ui/1 vocabulary: the drawer's and dialog's `close` action (RouteAction, DocAction), a generic UI verb, not the programme command `close`"
+    },
+    {
+      "rule": "H1",
+      "file": "web/src/records-blocks.tsx",
+      "what": "close",
+      "max": 2,
+      "reason": "the 'Close' fallback labels of region.close / region.close_drawer, a generic UI verb, not the programme command `close`"
     }
   ]
 }

@@ -481,3 +481,23 @@ when { resource.tenant == principal.tenant && resource has provider && resource.
 permit (principal in Role::"tutor", action == Action::"view_internal", resource is Participation)
 when { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };
 // ---- end: provider's participations ----
+
+// ---- begin: reference data (back office lane KD2, D5 ref_item, D6 programme) ----
+// The agency's reference lists and programmes: every member of the agency reads them (pickers, filters, labels);
+// managers create, change, archive and close them. Nobody else writes them (deny by default).
+@id("members-see-ref-items")
+permit (principal, action == Action::"view", resource is RefItem)
+when { resource.tenant == principal.tenant };
+
+@id("manager-ref-items")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is RefItem)
+when { resource.tenant == principal.tenant };
+
+@id("members-see-programmes")
+permit (principal, action == Action::"view", resource is Programme)
+when { resource.tenant == principal.tenant };
+
+@id("manager-programmes")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Programme)
+when { resource.tenant == principal.tenant };
+// ---- end: reference data (D5, D6) ----

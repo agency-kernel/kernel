@@ -525,5 +525,91 @@
       "range",
       "relative"
     ]
+  },
+  "ref_item": {
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "code": [
+      "contains"
+    ],
+    "label": [
+      "contains"
+    ],
+    "cycle": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "parent_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "min_age": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "max_age": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "main": [
+      "eq"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
+  "programme": {
+    "label": [
+      "contains"
+    ],
+    "code": [
+      "contains"
+    ],
+    "delivery": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "track": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "starts_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "ends_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
   }
 }

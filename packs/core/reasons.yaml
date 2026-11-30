@@ -225,3 +225,8 @@ reasons:
   # Session feedback (G13).
   - { code: session_feedback.occurrence_mismatch, status: 422 }
   - { code: session_feedback.session_not_done, status: 409 }
+  # Reference data (back office lane KD2: ref_item, programme).
+  - { code: ref_item.age_range, status: 422 }
+  - { code: ref_item.parent_kind, status: 422 }
+  - { code: ref_item.parent_depth, status: 422 }
+  - { code: programme.dates, status: 422 }

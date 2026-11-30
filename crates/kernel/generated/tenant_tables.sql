@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0010_participation_provider.sql
+-- Newest migration when written: 0011_reference_data.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -682,6 +682,53 @@ CREATE INDEX IF NOT EXISTS session_feedback_site ON session_feedback (tenant_id,
 CREATE INDEX IF NOT EXISTS session_feedback_beneficiary ON session_feedback (tenant_id, beneficiary_id, created_at);
 SELECT kernel_protect('session_feedback');
 
+CREATE TABLE IF NOT EXISTS ref_items (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('subject', 'level', 'specialty', 'activity_type', 'activity', 'sport', 'theme', 'event_type')),
+  code text NOT NULL,
+  label text NOT NULL,
+  description text,
+  cycle text,
+  parent_id uuid,
+  min_age int8 CHECK (min_age BETWEEN 0 AND 120),
+  max_age int8 CHECK (max_age BETWEEN 0 AND 120),
+  modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
+  main boolean NOT NULL DEFAULT false,
+  sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
+  status text NOT NULL,
+  parent_label text,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT ref_items_status_values CHECK (status IN ('active', 'archived')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ref_items_kind_code ON ref_items (tenant_id, kind, code);
+CREATE INDEX IF NOT EXISTS ref_items_kind_order ON ref_items (tenant_id, kind, sort_order);
+CREATE INDEX IF NOT EXISTS ref_items_parent ON ref_items (tenant_id, parent_id);
+SELECT kernel_protect('ref_items');
+
+CREATE TABLE IF NOT EXISTS programmes (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  label text NOT NULL,
+  code text,
+  description text,
+  delivery text CHECK (delivery IN ('in_person', 'remote', 'hybrid')),
+  track text,
+  sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
+  starts_on date,
+  ends_on date,
+  status text NOT NULL,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT programmes_status_values CHECK (status IN ('draft', 'active', 'suspended', 'closed')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS programmes_code ON programmes (tenant_id, code);
+CREATE INDEX IF NOT EXISTS programmes_order ON programmes (tenant_id, sort_order, label);
+SELECT kernel_protect('programmes');
+
 -- Own-schema placement: the same tenant tables in a schema of their own, same policy. The router sets
 -- search_path transaction-locally, so the kernel's unqualified queries land here. Idempotent: it also
 -- upgrades an existing schema (missing tables and indexes, CHECK constraints as in public), and
@@ -911,10 +958,25 @@ BEGIN
   EXECUTE format('CREATE INDEX IF NOT EXISTS session_feedback_provider ON %I.session_feedback (tenant_id, provider_id, created_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS session_feedback_site ON %I.session_feedback (tenant_id, site_id, created_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS session_feedback_beneficiary ON %I.session_feedback (tenant_id, beneficiary_id, created_at)', s);
+  IF to_regclass(format('%I.ref_items', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.ref_items (LIKE public.ref_items INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.ref_items ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.ref_items', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS ref_items_kind_code ON %I.ref_items (tenant_id, kind, code)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_kind_order ON %I.ref_items (tenant_id, kind, sort_order)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_parent ON %I.ref_items (tenant_id, parent_id)', s);
+  IF to_regclass(format('%I.programmes', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.programmes (LIKE public.programmes INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.programmes ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.programmes', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS programmes_code ON %I.programmes (tenant_id, code)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS programmes_order ON %I.programmes (tenant_id, sort_order, label)', s);
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN
