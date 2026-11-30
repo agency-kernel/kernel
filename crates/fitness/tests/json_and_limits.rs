@@ -1,6 +1,6 @@
 //! H9: no untyped JSON for business data. Every `jsonb` column of the generated schema is a blueprint field with a
-//! declared schema (the loader refuses one without, `manifest` tests) or a kernel-internal column on the
-//! allow-list; no struct field in kernel, module, adapter or host code is typed `serde_json::Value`.
+//! declared schema or a multi-select's option list (the loader refuses one without, `manifest` tests) or a
+//! kernel-internal column on the allow-list; no struct field in kernel, module, adapter or host code is typed `serde_json::Value`.
 //! H11: no numeric limit written as a literal in that code; limits are declared config keys.
 use std::collections::BTreeSet;
 
@@ -23,7 +23,8 @@ fn jsonb_columns(sql: &str) -> BTreeSet<String> {
     out
 }
 
-/// `table.column` of blueprint json fields that declare a schema.
+/// `table.column` of blueprint json fields that declare a schema, or are a multi-select (`rules.multiple` with
+/// `options`: the option list is its schema, checked on every write and by a database CHECK).
 fn declared_json() -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for f in files(&root().join("packs"), &["yaml"])
@@ -32,7 +33,11 @@ fn declared_json() -> BTreeSet<String> {
     {
         let b = yaml(f);
         for fd in b["fields"].as_sequence().into_iter().flatten() {
-            if fd["type"].as_str() == Some("json") && fd["schema"].as_str().is_some() {
+            let multi = fd["rules"]["multiple"].as_bool() == Some(true)
+                && fd["rules"]["options"]
+                    .as_sequence()
+                    .is_some_and(|o| !o.is_empty());
+            if fd["type"].as_str() == Some("json") && (fd["schema"].as_str().is_some() || multi) {
                 out.insert(format!(
                     "{}.{}",
                     b["table"].as_str().unwrap(),

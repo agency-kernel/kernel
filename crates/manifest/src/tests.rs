@@ -2675,8 +2675,8 @@ fn kernel_read_relations_are_fixed_parent_links() {
     // The link written by a plain update.
     refused(
         SECTION,
-        "  fields: [summary, progress, homework, next_steps]\nlist:",
-        "  fields: [summary, progress, homework, next_steps, report_id]\nlist:",
+        "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]\nlist:",
+        "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, report_id]\nlist:",
         "relation report: read: kernel needs an update list without report_id",
     );
     // Not a ref to the target.
@@ -3077,8 +3077,8 @@ fn record_changed_follows_no_hidden_update() {
                 }
                 if *p == SECTION && hidden_update {
                     t = t.replacen(
-                        "update:\n  fields: [summary, progress, homework, next_steps]",
-                        "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+                        "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
+                        "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
                         1,
                     );
                 }
@@ -3111,7 +3111,7 @@ fn cascades_follow_no_hidden_write() {
             .is_some_and(|b| !b.cascades.is_empty()),
         "the pack's cascades load"
     );
-    let update = "update:\n  fields: [summary, progress, homework, next_steps]\n";
+    let update = "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]\n";
     for (cascade, hidden_update, needle) in [
         (
             "  - { relation: scores, command: send_back, run: x }\n",
@@ -3141,7 +3141,11 @@ fn cascades_follow_no_hidden_write() {
     ] {
         let mut to = format!("{update}cascades:\n{cascade}");
         if hidden_update {
-            to = to.replacen("next_steps]", "next_steps, returned_reason]", 1);
+            to = to.replacen(
+                "message_to_parent]",
+                "message_to_parent, returned_reason]",
+                1,
+            );
         }
         let e = tutoring_with(SECTION, update, &to).expect_err("should be refused");
         assert!(
@@ -3206,8 +3210,8 @@ fn cascades_write_no_hidden_field_of_their_target() {
         (
             "  - { relation: sections, fields: [summary] }\n",
             vec![(
-                "update:\n  fields: [summary, progress, homework, next_steps]",
-                "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
+                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
             )],
             "cascade over sections: summary is written on report_section by an update",
         ),
@@ -3367,6 +3371,88 @@ fn a_relation_keyed_by_an_internal_field_is_an_internal_read() {
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a read through a relation keyed by a hidden field: {needle}"
+        );
+    }
+}
+
+/// Field rules (demo lane A2): an int's `min`/`max` and a multi-select (`multiple`: a json list of options) are
+/// declared where they fit, and refused elsewhere at load.
+#[test]
+fn int_ranges_and_multi_selects_fit_their_field_types() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let rating = "  - { name: rating_focus, type: int, nullable: true, label: field.report_section.rating_focus, rules: { min: 1, max: 5 } }\n";
+    let activities = "rules: { multiple: true, options: [reading, exercises, discussion, revision, test_prep, lesson] } }\n";
+    // The pack itself: ratings 1 to 5 and the activities as a multi-select.
+    let b = tutoring().blueprint("report_section").cloned().unwrap();
+    let rules = |n: &str| b.fields.iter().find(|f| f.name == n).unwrap().rules.clone();
+    assert_eq!(
+        (rules("rating_focus").min, rules("rating_focus").max),
+        (Some(1), Some(5))
+    );
+    assert!(rules("activities").multiple);
+    for (from, to, needle) in [
+        (
+            rating,
+            "  - { name: rating_focus, type: int, nullable: true, label: field.report_section.rating_focus, rules: { min: 5, max: 1 } }\n",
+            "rating_focus: min > max",
+        ),
+        (
+            rating,
+            "  - { name: rating_focus, type: text, nullable: true, label: field.report_section.rating_focus, rules: { min: 1, max: 5 } }\n",
+            "rating_focus: min and max apply to int fields only",
+        ),
+        (
+            rating,
+            "  - { name: rating_focus, type: int, nullable: true, default: 9, label: field.report_section.rating_focus, rules: { min: 1, max: 5 } }\n",
+            "rating_focus: default is outside min and max",
+        ),
+        (
+            activities,
+            "rules: { multiple: true } }\n",
+            "activities: multiple needs a json field with options and no schema",
+        ),
+        (
+            "  - { name: activities, type: json,",
+            "  - { name: activities, type: text,",
+            "activities: multiple needs a json field with options and no schema",
+        ),
+        (
+            activities,
+            "rules: { options: [exercises, reading] } }\n",
+            // Options on a json field without `multiple`: a json field needs its schema then (H9).
+            "activities: a json field needs a declared schema (H9)",
+        ),
+    ] {
+        refused(SECTION, from, to, needle);
+    }
+}
+
+/// `requires` (a command's required fields, declared): only fields of the record, never its id or lifecycle field.
+#[test]
+fn a_command_requires_fields_of_its_record() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let b = tutoring().blueprint("report_section").cloned().unwrap();
+    assert!(
+        b.commands["hand_in"]
+            .requires
+            .contains(&"activities".to_string())
+    );
+    for (bad, needle) in [
+        (
+            "nonsense",
+            "requires nonsense, which is not a field it can require",
+        ),
+        (
+            "status",
+            "requires status, which is not a field it can require",
+        ),
+        ("id", "requires id, which is not a field it can require"),
+    ] {
+        refused(
+            SECTION,
+            "    requires: [subject, ",
+            &format!("    requires: [{bad}, subject, "),
+            needle,
         );
     }
 }

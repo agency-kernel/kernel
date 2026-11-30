@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0006_bulk_jobs.sql
+-- Newest migration when written: 0007_report_form.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -603,6 +603,21 @@ CREATE TABLE IF NOT EXISTS report_sections (
   progress text CHECK (progress IN ('behind', 'on_track', 'ahead')),
   homework text,
   next_steps text,
+  subject text,
+  rating_overall int8 CHECK (rating_overall BETWEEN 1 AND 5),
+  rating_attention int8 CHECK (rating_attention BETWEEN 1 AND 5),
+  rating_engagement int8 CHECK (rating_engagement BETWEEN 1 AND 5),
+  rating_participation int8 CHECK (rating_participation BETWEEN 1 AND 5),
+  rating_understanding int8 CHECK (rating_understanding BETWEEN 1 AND 5),
+  rating_focus int8 CHECK (rating_focus BETWEEN 1 AND 5),
+  rating_motivation int8 CHECK (rating_motivation BETWEEN 1 AND 5),
+  rating_autonomy int8 CHECK (rating_autonomy BETWEEN 1 AND 5),
+  activities jsonb CHECK (jsonb_typeof(activities) = 'array' AND activities <@ '["reading", "exercises", "discussion", "revision", "test_prep", "lesson"]'::jsonb),
+  cross_curricular text,
+  advice_to_pupil text,
+  message_to_pupil text,
+  message_to_parent text,
+  coordinator_observation text,
   due_at timestamptz NOT NULL,
   submitted_at timestamptz,
   validated_at timestamptz,

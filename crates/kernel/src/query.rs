@@ -575,10 +575,17 @@ fn missing_fields<'a>(t: &'a Table, fields: &'a Record) -> impl Iterator<Item = 
         .map(|c| c.name)
 }
 
-/// Checks a value against the field's blueprint rules (length, options, format).
+/// Checks a value against the field's blueprint rules (length, options, format; an int's range; a multi-select's
+/// options, each once).
 pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelError> {
-    let (Some(r), Value::Text(s)) = (t.rules.get(col), v) else {
+    let Some(r) = t.rules.get(col) else {
         return Ok(());
+    };
+    let s = match v {
+        Value::Text(s) => s,
+        Value::Int(i) => return check_range(r, col, *i),
+        Value::Json(j) if r.multiple => return check_multiple(r, col, j),
+        _ => return Ok(()),
     };
     let n = s.chars().count() as u32;
     if let Some(m) = r.min_len
@@ -614,6 +621,58 @@ pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelE
                 .with("field", col)
                 .with("format", f.as_str()),
         ));
+    }
+    Ok(())
+}
+
+/// An int field's declared range (`min`, `max`).
+fn check_range(r: &manifest::FieldRules, col: &str, i: i64) -> Result<(), KernelError> {
+    if let Some(m) = r.min
+        && i < m
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_small")
+                .with("field", col)
+                .with("min", m),
+        ));
+    }
+    if let Some(m) = r.max
+        && i > m
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_large")
+                .with("field", col)
+                .with("max", m),
+        ));
+    }
+    Ok(())
+}
+
+/// A multi-select (`multiple`): a list of the declared options, each at most once.
+fn check_multiple(
+    r: &manifest::FieldRules,
+    col: &str,
+    j: &serde_json::Value,
+) -> Result<(), KernelError> {
+    let wrong = || KernelError::Invalid(Reason::new("field.wrong_type").with("field", col));
+    let items = j.as_array().ok_or_else(wrong)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for x in items {
+        let o = x.as_str().ok_or_else(wrong)?;
+        if !r.options.iter().any(|v| v == o) {
+            return Err(KernelError::Invalid(
+                Reason::new("field.not_an_option")
+                    .with("field", col)
+                    .with("options", r.options.clone()),
+            ));
+        }
+        if !seen.insert(o) {
+            return Err(KernelError::Invalid(
+                Reason::new("field.repeated_option")
+                    .with("field", col)
+                    .with("value", o),
+            ));
+        }
     }
     Ok(())
 }

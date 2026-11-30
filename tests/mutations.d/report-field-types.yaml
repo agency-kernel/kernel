@@ -1,0 +1,119 @@
+# Mutation checks of the report form's field types (demo lane A2: an int's `min`/`max`, a multi-select; lessons in
+# docs/lessons.d/report-field-types.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The write path refuses an int below its `min` ...
+  - id: field-int-min
+    rule: rft-1
+    file: crates/kernel/src/query.rs
+    search: "        && i < m\n"
+    replace: "        && false\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "field.too_small"
+    needs: [db]
+
+  # ... and above its `max`.
+  - id: field-int-max
+    rule: rft-1
+    file: crates/kernel/src/query.rs
+    search: "        && i > m\n"
+    replace: "        && false\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "field.too_large"
+    needs: [db]
+
+  # A multi-select is checked on every write: only its options ...
+  - id: field-multiple-checked
+    rule: rft-1
+    file: crates/kernel/src/query.rs
+    search: "        Value::Json(j) if r.multiple => return check_multiple(r, col, j),\n"
+    replace: "        Value::Json(_) if r.multiple => return Ok(()),\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "field.not_an_option"
+    needs: [db]
+
+  # ... each once.
+  - id: field-multiple-once
+    rule: rft-1
+    file: crates/kernel/src/query.rs
+    search: "        if !seen.insert(o) {\n"
+    replace: "        if false && !seen.insert(o) {\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "field.repeated_option"
+    needs: [db]
+
+  # The database refuses what the API refuses: an int range is a CHECK in the generated schema (and in 0007).
+  - id: field-int-range-check
+    rule: rft-2
+    file: crates/kernel/src/schema.rs
+    search: "                (Some(a), Some(z)) => {\n                    let _ = write!(out, \" CHECK ({c} BETWEEN {a} AND {z})\", c = c.name);\n"
+    replace: "                (Some(_), Some(_)) => {\n"
+    run: cargo test -p kernel --lib tests::generated::generated_tenant_schema_is_current
+    fails_with: "schema changed"
+
+  # At load, `min`/`max` fit int fields only ...
+  - id: field-int-range-on-ints
+    rule: rft-1
+    file: crates/manifest/src/validate.rs
+    search: "    if (r.min.is_some() || r.max.is_some()) && fd.ty != FieldType::Int {\n"
+    replace: "    if false && fd.ty != FieldType::Int {\n"
+    run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
+    fails_with: "should be refused|does not mention"
+
+  # ... and `multiple` a json field with options.
+  - id: field-multiple-on-json-options
+    rule: rft-1
+    file: crates/manifest/src/validate.rs
+    search: "    if r.multiple && (fd.ty != FieldType::Json || r.options.is_empty() || fd.schema.is_some()) {\n"
+    replace: "    if false {\n"
+    run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
+    fails_with: "should be refused|does not mention"
+
+  # A command's declared `requires`: each empty field is refused, one reason per field ...
+  - id: command-requires-checked
+    rule: rft-3
+    file: crates/kernel/src/command.rs
+    search: "        .filter(|f| !present(rec.get(f.as_str())))\n"
+    replace: "        .filter(|_| false)\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "a section handed in without an activity"
+    needs: [db]
+
+  # ... an empty list is empty ...
+  - id: command-requires-empty-list
+    rule: rft-3
+    file: crates/kernel/src/command.rs
+    search: "            serde_json::Value::Array(a) => !a.is_empty(),\n"
+    replace: "            serde_json::Value::Array(_) => true,\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "a section handed in without an activity"
+    needs: [db]
+
+  # ... the command's row flag is off while a required field is empty (the flag equals the write, GA5) ...
+  - id: command-requires-flag
+    rule: rft-3
+    file: crates/kernel/src/browse.rs
+    search: "            .all(|f| crate::command::present(row.get(f.as_str())))\n"
+    replace: "            .all(|_| true)\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "hand_in flag with no activity"
+    needs: [db]
+
+  # ... and only fields of the record may be required (checked at load).
+  - id: command-requires-load-check
+    rule: rft-3
+    file: crates/manifest/src/validate.rs
+    search: "        for x in &c.requires {\n            if b.field(x).is_none()\n                || x == \"id\"\n                || b.lifecycle.as_ref().is_some_and(|l| &l.field == x)\n"
+    replace: "        for x in &c.requires {\n            if false\n"
+    run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
+    fails_with: "should be refused|does not mention"
+
+  # The coordinator's observation is staff's: the author is refused by the `observe` four-eyes guard.
+  - id: report-observe-not-the-author
+    rule: rft-4
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "      - { require: \"record.author_id != actor\", refused: report_section.own_section }\n    set:\n      coordinator_observation: inputs.text\n"
+    replace: "      - { require: \"true\", refused: report_section.own_section }\n    set:\n      coordinator_observation: inputs.text\n"
+    run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
+    fails_with: "the author observes their own section"
+    needs: [db]

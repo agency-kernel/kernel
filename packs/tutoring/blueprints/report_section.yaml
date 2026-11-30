@@ -26,6 +26,24 @@ fields:
   - { name: progress, type: text, nullable: true, label: field.report.progress, rules: { options: [behind, on_track, ahead] } }
   - { name: homework, type: text, nullable: true, label: field.report.homework, rules: { max_len: 2000 } }
   - { name: next_steps, type: text, nullable: true, label: field.report.next_steps, rules: { max_len: 2000 } }
+  # The report form (demo lane A2): the subject worked on, eight ratings from 1 to 5 and the activities done, all
+  # declared here (field rules `min`/`max` and a multi-select: a json list of options), none in code.
+  - { name: subject, type: text, nullable: true, label: field.report_section.subject, rules: { max_len: 120 } }
+  - { name: rating_overall, type: int, nullable: true, label: field.report_section.rating_overall, rules: { min: 1, max: 5 } }
+  - { name: rating_attention, type: int, nullable: true, label: field.report_section.rating_attention, rules: { min: 1, max: 5 } }
+  - { name: rating_engagement, type: int, nullable: true, label: field.report_section.rating_engagement, rules: { min: 1, max: 5 } }
+  - { name: rating_participation, type: int, nullable: true, label: field.report_section.rating_participation, rules: { min: 1, max: 5 } }
+  - { name: rating_understanding, type: int, nullable: true, label: field.report_section.rating_understanding, rules: { min: 1, max: 5 } }
+  - { name: rating_focus, type: int, nullable: true, label: field.report_section.rating_focus, rules: { min: 1, max: 5 } }
+  - { name: rating_motivation, type: int, nullable: true, label: field.report_section.rating_motivation, rules: { min: 1, max: 5 } }
+  - { name: rating_autonomy, type: int, nullable: true, label: field.report_section.rating_autonomy, rules: { min: 1, max: 5 } }
+  - { name: activities, type: json, nullable: true, label: field.report_section.activities, rules: { multiple: true, options: [reading, exercises, discussion, revision, test_prep, lesson] } }
+  # Free answers of the form; the coordinator's observation is written by staff only (the `observe` command).
+  - { name: cross_curricular, type: text, nullable: true, label: field.report_section.cross_curricular, rules: { max_len: 2000 } }
+  - { name: advice_to_pupil, type: text, nullable: true, label: field.report_section.advice_to_pupil, rules: { max_len: 2000 } }
+  - { name: message_to_pupil, type: text, nullable: true, label: field.report_section.message_to_pupil, rules: { max_len: 2000 } }
+  - { name: message_to_parent, type: text, nullable: true, label: field.report_section.message_to_parent, rules: { max_len: 2000 } }
+  - { name: coordinator_observation, type: text, nullable: true, label: field.report_section.coordinator_observation, rules: { max_len: 2000 } }
   # When the section is due: the occurrence's end plus `report.section_due_days` local days, fixed when the
   # section is opened (a later change of the key moves no open deadline; the reminder is keyed by this instant).
   - { name: due_at, type: timestamp, label: field.report_section.due_at }
@@ -47,7 +65,7 @@ lifecycle:
     - { id: validated, label: state.report_section.validated }
   transitions: []
 commands:
-  # The author hands their section in; it needs a summary and every score row of the section filled.
+  # The author hands their section in; it needs the form's required answers and every score row filled.
   hand_in:
     label: command.report_section.hand_in
     from: [draft]
@@ -55,8 +73,10 @@ commands:
     by: [user]
     subject_only: true
     subject_field: author_id
+    # The form's required answers (declared: one `command.field_required` per empty field; an empty list of
+    # activities is empty), then every score row filled.
+    requires: [subject, summary, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities]
     guards:
-      - { require: "record.summary != null", refused: report_section.incomplete }
       - { require: "related.scores.all(s, s.score != null)", refused: report_section.incomplete }
     set:
       submitted_at: now
@@ -69,6 +89,19 @@ commands:
       - { require: "record.author_id != actor", refused: report_section.own_section }
     set:
       validated_at: now
+  # Staff observe a handed-in section before validating it (never its author: the four-eyes guard); the
+  # observation is no field of the author's update list.
+  observe:
+    label: command.report_section.observe
+    from: [submitted]
+    to: submitted
+    by: [user]
+    inputs:
+      - { name: text, type: text, required: true, max: 2000, label: input.report_section.observe.text }
+    guards:
+      - { require: "record.author_id != actor", refused: report_section.own_section }
+    set:
+      coordinator_observation: inputs.text
   # Back to the author before validation, with a reason ("other" needs a detail, kept in the trail).
   send_back:
     label: command.report_section.send_back
@@ -108,13 +141,13 @@ rules:
     refused: report.occurrence_mismatch
 # Handed in or validated: the written fields are frozen until it is returned or reopened.
 locks:
-  - { fields: [summary, progress, homework, next_steps], when: "record.status != 'draft'", refused: report_section.locked }
+  - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent], when: "record.status != 'draft'", refused: report_section.locked }
   # A signed report freezes its sections whole: no field, no command (no reopening a section of a signed report).
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 # No `create` list: the module writes a section and its score rows in one unit of work, so it gives the section's
 # id. Nobody but the flow principal may create one (no create policy for any role; probed in the reports tests).
 update:
-  fields: [summary, progress, homework, next_steps]
+  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]
 list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).

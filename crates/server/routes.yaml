@@ -154,6 +154,7 @@ routes:
       report_section.reopen: { inputs: { detail: probe } }
       report_section.send_back: { inputs: { reason: incomplete } }
       report_section.hand_in: {}
+      report_section.observe: { inputs: { text: probe } }
       report_section.approve: {}
       service_type.archive: {}
       service_type.reactivate: {}

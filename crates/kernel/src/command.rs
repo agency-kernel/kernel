@@ -346,6 +346,44 @@ pub(crate) fn check_guards(command: &str, c: &CommandDecl, env: &Env) -> Result<
     }
 }
 
+/// Whether `v` holds a value for `requires`: not null, not an empty (or blank) text, not an empty list or object.
+pub(crate) fn present(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Text(s)) => !s.trim().is_empty(),
+        Some(Value::Json(j)) => match j {
+            serde_json::Value::Null => false,
+            serde_json::Value::Array(a) => !a.is_empty(),
+            serde_json::Value::Object(o) => !o.is_empty(),
+            serde_json::Value::String(s) => !s.trim().is_empty(),
+            _ => true,
+        },
+        Some(_) => true,
+    }
+}
+
+/// The fields a command `requires` that `rec` (the record with the caller's fields) leaves empty: one
+/// `command.field_required` per field, in one answer.
+pub(crate) fn check_requires(
+    command: &str,
+    c: &CommandDecl,
+    rec: &Record,
+) -> Result<(), KernelError> {
+    let missing = c
+        .requires
+        .iter()
+        .filter(|f| !present(rec.get(f.as_str())))
+        .map(|f| {
+            Reason::new("command.field_required")
+                .with("command", command)
+                .with("field", f.as_str())
+        });
+    match Reason::gather(missing) {
+        Some(r) => Err(KernelError::Refused(r)),
+        None => Ok(()),
+    }
+}
+
 /// The values of a command's `set` fields, typed by their columns.
 pub(crate) fn set_fields(t: &Table, c: &CommandDecl, env: &Env) -> Result<Record, KernelError> {
     let mut out = Record::new();

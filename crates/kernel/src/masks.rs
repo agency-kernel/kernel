@@ -88,6 +88,8 @@ pub(crate) fn command_touches(
     }
     let mut out = update_touches(t, fields);
     out.extend(among(t, c.set.keys().map(String::as_str)));
+    // A required field is read (whether it holds a value).
+    out.extend(among(t, c.requires.iter().map(String::as_str)));
     out.extend(among(t, c.subject_field.iter().map(String::as_str)));
     out.extend(record_reads(
         t,

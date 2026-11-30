@@ -408,6 +408,10 @@ impl Kernel {
             .env(s, ctx, t, &cur, srcs)
             .await?
             .with("inputs", command::inputs_cel(cmd, &inputs));
+        // Declared `requires` first (one refusal per empty field), then the guards.
+        let mut given = cur.clone();
+        given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        command::check_requires(name, cmd, &given)?;
         command::check_guards(name, cmd, &env)?;
         fields.extend(command::set_fields(t, cmd, &env)?);
         // Every value written, the caller's and the command's own, points at a record the caller may see.

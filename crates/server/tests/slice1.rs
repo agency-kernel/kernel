@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 29] = [
+    const UNPROBED: [(&str, &str); 30] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -710,6 +710,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/report_sections/{id}/hand_in",
             "no report section in this world: covered by reports.rs who_reads_and_corrects_sections",
+        ),
+        (
+            "/v1/commands/report_sections/{id}/observe",
+            "no report section in this world: covered by reports.rs the_report_form_takes_ratings_and_activities_from_config",
         ),
         (
             "/v1/commands/report_sections/{id}/approve",
