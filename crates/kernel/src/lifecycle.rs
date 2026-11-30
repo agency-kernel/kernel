@@ -2,7 +2,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use kernel_api::{Cause, Dir, ListQuery, Op, Reason, Record, RecordId, RequestCtx, Value};
+use kernel_api::{Cause, Dir, Reason, Record, RecordId, RequestCtx, Value};
 use manifest::{CauseName, Lifecycle};
 
 use crate::access::Residual;
@@ -113,14 +113,10 @@ impl Kernel {
             .get(name)
             .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
         let target = self.internal(rel.table)?;
-        let key = cur.get(rel.on).cloned().unwrap_or(Value::Null);
         let max = if rel.many { self.limits.related } else { 1 };
         let mut rows = vec![];
-        if key != Value::Null {
-            let q = ListQuery::default()
-                .filter(rel.to, Op::Eq, key)
-                .order(target.id_column, Dir::Asc)
-                .limit(max + 1);
+        if let Some(q) = rel.lookup(cur) {
+            let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
             // A write locks the rows its checks read; a read-only session (row flags) reads them as they are.
             let built =
                 query::select_list(target, ctx.tenant, &q, &Residual::Always, self.limits.list)?;
@@ -194,19 +190,15 @@ impl Kernel {
             .get(name)
             .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
         let target = self.internal(rel.table)?;
-        let key = cur.get(rel.on).cloned().unwrap_or(Value::Null);
         let max = if rel.many { self.limits.related } else { 1 };
         let mut rows = vec![];
-        if key != Value::Null {
+        if let Some(q) = rel.lookup(cur) {
             let view = match &target.access {
                 Some(_) => self.residual(s, ctx, target, "view")?,
                 None => Residual::Never,
             };
             if view != Residual::Never {
-                let q = ListQuery::default()
-                    .filter(rel.to, Op::Eq, key)
-                    .order(target.id_column, Dir::Asc)
-                    .limit(max + 1);
+                let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
                 for row in
                     s.tx.query(&query::select_list(
                         target,

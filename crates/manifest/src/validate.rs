@@ -766,6 +766,56 @@ fn blueprint(
                 format!("relation {name}: {}.{} is internal", r.entity, r.to),
             ));
         }
+        // Narrowing conditions: fields of the target (never internal, like `to`), a text literal within the
+        // field's options, or a field of this record of the same type.
+        let internal = |tf: &str| {
+            target
+                .access
+                .as_ref()
+                .is_some_and(|a| a.internal.iter().any(|x| x == tf))
+        };
+        for (tf, lit) in &r.where_eq {
+            let ok = target.field(tf).is_some_and(|fd| {
+                fd.ty == FieldType::Text
+                    && (fd.rules.options.is_empty() || fd.rules.options.iter().any(|x| x == lit))
+            });
+            if !ok || internal(tf) {
+                return Err(err(
+                    f,
+                    format!(
+                        "relation {name}: where {tf}: {} has no such text field (or {lit:?} is not one of its options, or it is internal)",
+                        r.entity
+                    ),
+                ));
+            }
+        }
+        for (tf, own) in &r.also {
+            let ok = match (target.field(tf), b.field(own)) {
+                (Some(a), Some(o)) => a.ty == o.ty && a.ty != FieldType::Json,
+                _ => false,
+            };
+            let own_internal = b
+                .access
+                .as_ref()
+                .is_some_and(|a| a.internal.iter().any(|x| x == own));
+            if !ok || internal(tf) || own_internal {
+                return Err(err(
+                    f,
+                    format!(
+                        "relation {name}: also {tf}: {own}: not two fields of one type (or one is internal)"
+                    ),
+                ));
+            }
+        }
+        // Cascades find their records by `on` alone (a rederive keys its jobs by it): no narrowed relation there.
+        if (!r.where_eq.is_empty() || !r.also.is_empty())
+            && b.cascades.iter().any(|c| &c.relation == name)
+        {
+            return Err(err(
+                f,
+                format!("relation {name}: a cascade's relation takes no where or also"),
+            ));
+        }
         // One record at most: the target's id, or a unique index on exactly (tenant_id, to).
         let unique = r.to == "id"
             || target

@@ -2181,8 +2181,8 @@ fn an_entity_referring_to_another_module_needs_it() {
     let e = tutoring_edited(
         &[(
             "packs/tutoring/blueprints/learner.yaml",
-            "generic_api: true",
-            "generic_api: true\nrelations:\n  lessons: { entity: occurrence, on: id, to: beneficiary_id, many: true }",
+            "relations:\n",
+            "relations:\n  lessons: { entity: occurrence, on: id, to: beneficiary_id, many: true }\n",
         )],
         &[],
     )
@@ -2821,7 +2821,7 @@ fn a_write_declaration_closes_fields_or_is_module_only() {
 #[test]
 fn internal_fields_are_maskable_fields_only() {
     const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
-    let attrs = "    status: { field: status, kind: string }\n";
+    let attrs = "    person: { field: person_id, ref: User }\n";
     let with = |fields: &str| format!("{attrs}  internal: [{fields}]\n");
     assert!(tutoring_with(LEARNER, attrs, &with("email, notes")).is_ok());
     for (fields, needle) in [
@@ -3004,7 +3004,7 @@ fn selected_paths_never_undercount_a_comprehension() {
 #[test]
 fn labels_and_counts_match_by_no_internal_reference() {
     const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
-    let attrs = "    status: { field: status, kind: string }\n";
+    let attrs = "    person: { field: person_id, ref: User }\n";
     refused(
         LEARNER,
         attrs,
@@ -3638,4 +3638,54 @@ fn the_parent_report_screen_shows_only_what_families_read() {
     ] {
         assert!(form.fields.contains(&f.to_string()), "tutor form lacks {f}");
     }
+}
+
+/// A relation narrowed by `where` (a target text field equal to a literal, within its options) and `also` (a target
+/// field equal to one of the record's own, of one type), never on an internal field nor on a cascade's relation.
+#[test]
+fn a_relation_narrows_by_declared_fields_only() {
+    const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
+    let from = "where: { role: learner }, also: { org_unit_id: site_id }";
+    assert!(tutoring_with(LEARNER, from, from).is_ok());
+    for (to, needle) in [
+        (
+            "where: { nope: learner }, also: { org_unit_id: site_id }",
+            "where nope",
+        ),
+        (
+            "where: { actor_id: learner }, also: { org_unit_id: site_id }",
+            "where actor_id",
+        ),
+        (
+            "where: { role: learner }, also: { org_unit_id: first_name }",
+            "also org_unit_id: first_name",
+        ),
+        (
+            "where: { role: learner }, also: { org_unit_id: nope }",
+            "also org_unit_id: nope",
+        ),
+    ] {
+        refused(LEARNER, from, to, needle);
+    }
+    // An internal field neither narrows (the target's: participation's staff note) nor is narrowed by (the record's
+    // own: a section's author), as for `to` and `on`.
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "  attendance: { entity: participation, on: id, to: occurrence_id, many: true }",
+        "  attendance: { entity: participation, on: id, to: occurrence_id, many: true, where: { attendance_note: late } }",
+        "where attendance_note",
+    );
+    refused(
+        "packs/tutoring/blueprints/report_section.yaml",
+        "  scores: { entity: report_score, on: id, to: section_id, many: true }",
+        "  scores: { entity: report_score, on: id, to: section_id, many: true, also: { section_id: author_id } }",
+        "also section_id: author_id",
+    );
+    // A cascade finds its records by `on` alone.
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "  children: { entity: occurrence, on: id, to: parent_id, many: true }",
+        "  children: { entity: occurrence, on: id, to: parent_id, many: true, where: { kind: joint } }",
+        "a cascade's relation takes no where or also",
+    );
 }

@@ -2506,3 +2506,211 @@ async fn previews_answer_like_the_write_and_write_nothing() {
     }
     assert_eq!(footprint().await, before);
 }
+
+/// The people link (fix/people-actor-link): a learner record names the person it is about, a user holding a learner
+/// membership at the record's site. The rule reads only those memberships (relation `where`/`also`), which the
+/// site's coordinator sees in full: the person's other roles and sites never change the answer. The rule runs when
+/// the link changes, not when a form sends it back unchanged. A manager, who reads no learner membership, gets 403
+/// for a real learner and 422 for an unknown id: pinned for the wall fix (pal-2). Not unique (GA17).
+#[tokio::test]
+async fn a_learner_record_links_the_person_it_is_about() {
+    let Some(w) = world().await else { return };
+    let (kid_a, kid_b, kid_a2, tutor) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    for (who, site, role) in [
+        (kid_a, w.site_a, "learner"),
+        // kid_a also holds roles this coordinator may not see: a learner at site B, a tutor at site B.
+        (kid_a, w.site_b, "learner"),
+        (kid_a, w.site_b, "tutor"),
+        (kid_a2, w.site_a, "learner"),
+        (kid_b, w.site_b, "learner"),
+        (tutor, w.site_a, "tutor"),
+    ] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), site, role, &[])
+            .await;
+    }
+    let (c, m) = (w.coord_a.clone(), w.manager.clone());
+    let rule = (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!("learner.person_not_eligible"),
+    );
+    let code = |st: StatusCode, j: &J| (st, j["code"].clone());
+    let create = |person: Uuid| json!({ "site_id": w.site_a, "first_name": "Ada", "last_name": "Hart", "level": "middle", "person_id": person });
+
+    // The create path, by a manager: a tutor is refused by the rule (422); a site-A learner, whose memberships a
+    // manager may not read, 403; an id nobody holds 422 (pal-2: the wall fix changes these two together).
+    let (st, j, _) = w
+        .call("POST", "/v1/records/learner", &m, Some(create(tutor)))
+        .await;
+    assert_eq!(code(st, &j), rule, "manager, a tutor: {j}");
+    let (st, j, _) = w
+        .call("POST", "/v1/records/learner", &m, Some(create(kid_a)))
+        .await;
+    assert_eq!(
+        code(st, &j),
+        (StatusCode::FORBIDDEN, json!("access.forbidden")),
+        "manager, a hidden learner: {j}"
+    );
+    let (st, j, _) = w
+        .call(
+            "POST",
+            "/v1/records/learner",
+            &m,
+            Some(create(Uuid::new_v4())),
+        )
+        .await;
+    assert_eq!(code(st, &j), rule, "manager, an unknown id: {j}");
+
+    // The site's coordinator links on update. Refused by the rule alike: a tutor, an id nobody holds, a learner of
+    // another site (never read: the relation reads site A's learner memberships only).
+    let rec = w.learner(&m, w.site_a, "Ben", "Hart", "middle").await;
+    assert_eq!(rec["person_id"], J::Null, "{rec}");
+    let path = format!("/v1/records/learner/{}", rec["id"].as_str().unwrap());
+    for (p, who) in [
+        (tutor, "a tutor"),
+        (Uuid::new_v4(), "an unknown id"),
+        (kid_b, "a site-B learner"),
+    ] {
+        let (st, j, _) = w
+            .call("PATCH", &path, &c, Some(json!({ "person_id": p })))
+            .await;
+        assert_eq!(code(st, &j), rule, "{who}: {j}");
+        // The same answer in a dry run.
+        let (_, cur, _) = w.call("GET", &path, &c, None).await;
+        let (st, j, _) = w
+            .exact(
+                "PATCH",
+                &format!("{path}?dry_run=true"),
+                &c,
+                Some(json!({ "person_id": p, "version": cur["version"] })),
+            )
+            .await;
+        assert_eq!(code(st, &j), rule, "{who}, dry run: {j}");
+    }
+    let (_, j, _) = w.call("GET", &path, &c, None).await;
+    assert_eq!(
+        j["person_id"],
+        J::Null,
+        "a refused link leaves the record unlinked: {j}"
+    );
+
+    // A site-A learner links, whatever else they hold that this coordinator cannot see.
+    let (st, j, _) = w
+        .call("PATCH", &path, &c, Some(json!({ "person_id": kid_a })))
+        .await;
+    assert_eq!(
+        (st, &j["person_id"]),
+        (StatusCode::OK, &json!(kid_a.to_string())),
+        "{j}"
+    );
+
+    // Not unique: a second record may name the same person (a refusal would tell of another site's record, GA17).
+    let other = w.learner(&m, w.site_a, "Cy", "Hart", "middle").await;
+    let other_path = format!("/v1/records/learner/{}", other["id"].as_str().unwrap());
+    let (st, j, _) = w
+        .call(
+            "PATCH",
+            &other_path,
+            &c,
+            Some(json!({ "person_id": kid_a })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+
+    // Checked when the link changes, not after: kid_a2 is linked, then loses their learner membership. A whole-form
+    // edit that sends the same person back is a notes edit (200: the link was right when it was set, and the rule is
+    // not an invariant); changing the link to kid_a2 anew is refused.
+    let (st, j, _) = w
+        .call(
+            "PATCH",
+            &other_path,
+            &c,
+            Some(json!({ "person_id": kid_a2 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.db.exec(&format!(
+        "DELETE FROM memberships WHERE tenant_id = '{}' AND actor_id = '{kid_a2}'",
+        w.tenant.0
+    ))
+    .await;
+    let (st, j, _) = w
+        .call(
+            "PATCH",
+            &other_path,
+            &c,
+            Some(json!({ "person_id": kid_a2, "notes": "Prefers mornings" })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["notes"], &j["person_id"]),
+        (
+            StatusCode::OK,
+            &json!("Prefers mornings"),
+            &json!(kid_a2.to_string())
+        ),
+        "an unchanged link on a whole-form edit: {j}"
+    );
+    let (st, j, _) = w
+        .call("PATCH", &path, &c, Some(json!({ "person_id": kid_a2 })))
+        .await;
+    assert_eq!(
+        code(st, &j),
+        rule,
+        "a new link to someone who lost the role: {j}"
+    );
+
+    // The site decides what the rule reads, so moving a linked record runs it too, even when a whole-form edit sends
+    // the same person back: a coordinator of both sites moves kid_a's record to site B (kid_a learns there too: 200)
+    // and kid_c's (a learner of site A only: 422).
+    let kid_c = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(kid_c), w.site_a, "learner", &[])
+        .await;
+    let wide = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(wide),
+        w.site_a,
+        "coordinator",
+        &[w.site_a, w.site_b],
+    )
+    .await;
+    let c2 = w.s.auth.issue(w.tenant, ActorId(wide), 3600).unwrap();
+    for (person, want, who) in [
+        (kid_a, StatusCode::OK, "a learner of both sites"),
+        (
+            kid_c,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a learner of the old site only",
+        ),
+    ] {
+        let r = w.learner(&m, w.site_a, "Dee", "Hart", "middle").await;
+        let rp = format!("/v1/records/learner/{}", r["id"].as_str().unwrap());
+        let (st, j, _) = w
+            .call("PATCH", &rp, &c2, Some(json!({ "person_id": person })))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}, linked at site A: {j}");
+        let (st, j, _) = w
+            .call(
+                "PATCH",
+                &rp,
+                &c2,
+                Some(json!({ "site_id": w.site_b, "person_id": person })),
+            )
+            .await;
+        assert_eq!(st, want, "{who}, moved to site B with the same person: {j}");
+        if want != StatusCode::OK {
+            assert_eq!(j["code"], json!("learner.person_not_eligible"), "{j}");
+        }
+    }
+
+    // Unlinking always passes.
+    let (st, j, _) = w
+        .call("PATCH", &path, &c, Some(json!({ "person_id": null })))
+        .await;
+    assert_eq!((st, &j["person_id"]), (StatusCode::OK, &J::Null), "{j}");
+}

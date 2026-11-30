@@ -332,6 +332,13 @@ pub struct RelationDecl {
     /// written by someone who may not see its parent (a co-provider's report section) is then held to the parent.
     #[serde(default)]
     pub read: RelationRead,
+    /// Further conditions on the related records, so a rule reads only the rows it needs (and the writer only has
+    /// to see those): a target field equal to a literal (`where: { role: learner }`) ...
+    #[serde(default, rename = "where")]
+    pub where_eq: BTreeMap<String, String>,
+    /// ... or to a field of this record (`also: { org_unit_id: site_id }`; a null there finds no record).
+    #[serde(default)]
+    pub also: BTreeMap<String, String>,
 }
 
 /// Whose rights read a relation (`RelationDecl::read`).

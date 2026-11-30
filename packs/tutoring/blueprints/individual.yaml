@@ -2,7 +2,8 @@
 # site. The directory the staff page and, later, the session pickers read. Not yet linked to the ids the rest of
 # the pack names people by: an individual's id is the kernel's (the edge refuses client ids), so it is NOT the actor
 # id of a membership or invitation, nor a session's `provider_id` or `beneficiary_id`. Pickers must not use it as
-# one until that link lands (fix/people-actor-link: those fields get `ref: individual`, learners gain `person_id`).
+# one: learner records name their person by the user id itself (`learner.person_id`, fix/people-actor-link), not by
+# an individual.
 #
 # Served read and write by the generic records edge: lists are filtered by the caller's Cedar residual on `site`, an
 # individual outside the caller's view is "not found" like an unknown id, and the site label is masked for a reader

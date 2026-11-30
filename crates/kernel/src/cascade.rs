@@ -225,13 +225,13 @@ impl Kernel {
         rec: &Record,
         states: &[String],
     ) -> Result<Vec<Record>, KernelError> {
-        let Some(key) = rec.get(rel.on).filter(|k| **k != Value::Null) else {
+        let Some(lookup) = rel.lookup(rec) else {
             return Ok(vec![]);
         };
         let max = self.limits.related;
         let base = || {
-            ListQuery::default()
-                .filter(rel.to, Op::Eq, key.clone())
+            lookup
+                .clone()
                 .order(target.id_column, Dir::Asc)
                 .limit(max + 1)
         };

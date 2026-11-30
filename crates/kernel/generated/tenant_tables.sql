@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0008_session_feedback.sql
+-- Newest migration when written: 0009_learner_person.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -406,6 +406,7 @@ CREATE TABLE IF NOT EXISTS learners (
   birth_date date,
   group_id uuid,
   notes text,
+  person_id uuid,
   status text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   site_label text,
@@ -418,6 +419,7 @@ CREATE TABLE IF NOT EXISTS learners (
 );
 CREATE INDEX IF NOT EXISTS learners_tenant_name ON learners (tenant_id, last_name, first_name);
 CREATE INDEX IF NOT EXISTS learners_tenant_site ON learners (tenant_id, site_id);
+CREATE INDEX IF NOT EXISTS learners_person ON learners (tenant_id, person_id);
 SELECT kernel_protect('learners');
 
 CREATE TABLE IF NOT EXISTS individuals (
@@ -831,6 +833,7 @@ BEGIN
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS learners_tenant_name ON %I.learners (tenant_id, last_name, first_name)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS learners_tenant_site ON %I.learners (tenant_id, site_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS learners_person ON %I.learners (tenant_id, person_id)', s);
   IF to_regclass(format('%I.individuals', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.individuals (LIKE public.individuals INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.individuals ADD PRIMARY KEY (tenant_id, id)', s);
