@@ -36,6 +36,10 @@ const write = (p: string, v: unknown) => {
   writeFileSync(p, JSON.stringify(v));
 };
 
+// The output directory is emptied first: only one under the spike's out/ (a build's own), so a mistaken --out never
+// wipes another folder.
+const OUT_ROOT = resolve(join(FIXTURES, '..', 'out'));
+if (OUT !== OUT_ROOT && !OUT.startsWith(`${OUT_ROOT}/`)) stop(`--out: ${OUT} is not under ${OUT_ROOT}`);
 rmSync(OUT, { recursive: true, force: true });
 const core = loadCore();
 const stats: any = { tenants: {}, docs: 0, compile_ms_total: 0, max_gz: { bytes: 0, doc: '' }, max_blocks: 0 };

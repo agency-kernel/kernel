@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use axum::Router;
+use axum::body::Bytes;
 use axum::http::{HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
@@ -31,12 +32,19 @@ const CSP: &str = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; 
 /// The app's files in memory: path under the directory (`/`-separated) to bytes.
 #[derive(Debug, Default)]
 pub struct Snapshot {
-    files: HashMap<String, Arc<[u8]>>,
+    files: HashMap<String, Bytes>,
 }
 
 impl Snapshot {
     /// Reads the build in `dir`, or why it cannot be served.
     pub fn load(dir: &Path) -> Result<Snapshot, String> {
+        Self::load_within(dir, MAX_FILES, MAX_BYTES)
+    }
+
+    /// Reads the build in `dir`, refusing more than `max_files` files or `max_bytes` bytes; a file's size is checked
+    /// before it is read, so nothing past the cap is ever read into memory.
+    fn load_within(dir: &Path, max_files: usize, max_bytes: u64) -> Result<Snapshot, String> {
+        let too_big = || format!("more than {max_files} files or {max_bytes} bytes");
         let mut s = Snapshot::default();
         let mut bytes = 0u64;
         let mut stack = vec![(dir.to_path_buf(), String::new())];
@@ -54,11 +62,16 @@ impl Snapshot {
                 if kind.is_dir() {
                     stack.push((e.path(), format!("{rel}/")));
                 } else if kind.is_file() {
+                    // the size first: a file past the cap is never read into memory
+                    let len = e.metadata().map_err(|e| e.to_string())?.len();
+                    if bytes + len > max_bytes {
+                        return Err(too_big());
+                    }
                     let b = std::fs::read(e.path()).map_err(|e| e.to_string())?;
                     bytes += b.len() as u64;
-                    s.files.insert(rel, b.into());
-                    if s.files.len() > MAX_FILES || bytes > MAX_BYTES {
-                        return Err(format!("more than {MAX_FILES} files or {MAX_BYTES} bytes"));
+                    s.files.insert(rel, Bytes::from(b));
+                    if s.files.len() > max_files || bytes > max_bytes {
+                        return Err(too_big());
                     }
                 }
             }
@@ -141,7 +154,8 @@ fn decode(raw: &str) -> Option<String> {
 
 fn serve(app: Option<&Snapshot>, path: &str) -> Response {
     match app.and_then(|a| a.files.get(path)) {
-        Some(bytes) => file_response(bytes.to_vec(), path),
+        // shared, not copied: a clone of the bytes read at start-up
+        Some(bytes) => file_response(bytes.clone(), path),
         None => not_found(),
     }
 }
@@ -165,7 +179,7 @@ fn content_type(name: &str) -> &'static str {
     }
 }
 
-fn file_response(bytes: Vec<u8>, name: &str) -> Response {
+fn file_response(bytes: Bytes, name: &str) -> Response {
     let mut r = (StatusCode::OK, bytes).into_response();
     let h = r.headers_mut();
     let html = name.ends_with(".html");
@@ -321,5 +335,19 @@ mod tests {
         let d = app_dir("empty");
         assert!(Snapshot::load(&d.join("app/assets")).is_err());
         assert!(Snapshot::load(&d.join("nowhere")).is_err());
+    }
+
+    #[test]
+    fn a_build_past_its_caps_is_refused_before_it_is_read() {
+        let d = app_dir("caps");
+        let app = d.join("app");
+        assert!(Snapshot::load_within(&app, 100, 1 << 20).is_ok());
+        // the page alone is 16 bytes: a cap of 10 stops at its size, before any read
+        let e = Snapshot::load_within(&app, 100, 10).unwrap_err();
+        assert!(e.contains("10 bytes"), "{e}");
+        assert!(
+            Snapshot::load_within(&app, 1, 1 << 20).is_err(),
+            "more files than the cap"
+        );
     }
 }
