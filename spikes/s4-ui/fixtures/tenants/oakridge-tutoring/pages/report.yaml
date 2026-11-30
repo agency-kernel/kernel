@@ -63,8 +63,12 @@ layout:
             record: { query: q.report_section.one, args: { id: params.write } }
             on_success: { route: page.report, args: { id: params.write } }
             layout:
-              - { fields: [{ field: summary, widget: textarea }, progress] }
+              - { fields: [subject, { field: summary, widget: textarea }, progress] }
+              # eight ratings from 1 to 5 (a scale each) and the activities done (several options)
+              - { columns: { compact: 1, medium: 2 }, fields: [rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy] }
+              - { fields: [activities, { field: cross_curricular, widget: textarea }] }
               - { columns: { compact: 1, medium: 2 }, fields: [{ field: homework, widget: textarea }, { field: next_steps, widget: textarea }] }
+              - { columns: { compact: 1, medium: 3 }, fields: [{ field: advice_to_pupil, widget: textarea }, { field: message_to_pupil, widget: textarea }, { field: message_to_parent, widget: textarea }] }
     - type: region
       id: scorer
       label: { t: title.score }

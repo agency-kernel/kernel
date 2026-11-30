@@ -44,7 +44,20 @@ test('a tutor writes their section, scores the pupil and hands it in', async ({ 
   await expect(write.locator('form')).toHaveAttribute('data-preview', 'ok');
   await expect(write.getByLabel('Summary')).toHaveValue('Reading aloud, two chapters');
   await expect(write.getByLabel('Progress')).toHaveValue('on_track');
+  // The rest of what hand-in requires (G14): the subject, eight ratings on a 1–5 scale, and the activities done,
+  // several of them, sent as a list.
+  await write.getByLabel('Subject').fill('Reading');
+  for (const [rating, n] of [['Overall', 4], ['Attention', 4], ['Engagement', 5], ['Participation', 4], ['Understanding', 3], ['Focus', 4], ['Motivation', 5], ['Autonomy', 3]] as const) {
+    await write.getByRole('group', { name: rating, exact: true }).getByLabel(String(n), { exact: true }).check();
+  }
+  const activities = write.getByRole('group', { name: 'Activities', exact: true });
+  await activities.getByLabel('Reading', { exact: true }).check();
+  await activities.getByLabel('Discussion', { exact: true }).check();
+  await expect(write.locator('form')).toHaveAttribute('data-preview', 'ok');
+  const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/v1/records/report_section/') && !r.url().includes('dry_run'));
   await write.getByRole('button', { name: 'Save' }).click();
+  const body = (await saved).postDataJSON();
+  expect([body.activities, body.rating_engagement, body.subject]).toEqual([['reading', 'discussion'], 5, 'Reading']);
   await expect(detail(page)).toContainText('Reading aloud, two chapters');
   // One score row per pupil, scored from its own dialog.
   await page.getByRole('tab', { name: 'Scores' }).click();
@@ -114,7 +127,8 @@ test('a family reads their child\'s validated section without its internal field
   const mine = await get(s.ids['section_done.0'], 'parent');
   expect(mine.status()).toBe(200);
   const body = await mine.json();
-  expect([body.summary, body.author_id, body.returned_reason, body.returned_at]).toEqual(['Fractions and decimals', null, null, null]);
+  // a family reads only the messages for them: the assessment and the internal review stay behind field masks
+  expect([body.message_to_parent, body.summary, body.author_id, body.returned_reason, body.returned_at]).toEqual(['A good start to the term', null, null, null, null]);
   const missing = await (await get('00000000-0000-7000-8000-000000000000', 'parent')).json();
   for (const [key, who] of [['section_done.0', 'parent2'], ['section_draft.0', 'parent2'], ['section_draft.0', 'parent']]) {
     const r = await get(s.ids[key], who);

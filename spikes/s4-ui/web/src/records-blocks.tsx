@@ -24,7 +24,10 @@ function queryEntity(ctx: RenderCtx, q: string): string | undefined {
 
 function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string): string {
   const f = meta?.fields.find((x) => x.name === field);
-  if (f && f.options.length) return f.options.find((o) => o.value === v)?.label ?? formatValue(v, undefined, locale);
+  const optionLabel = (x: unknown) => f?.options.find((o) => o.value === x)?.label ?? formatValue(x, undefined, locale);
+  // several options (`multiple`): their labels, in the order chosen
+  if (f && f.options.length && Array.isArray(v)) return v.length ? v.map(optionLabel).join(', ') : '—';
+  if (f && f.options.length) return optionLabel(v);
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
   return formatValue(v, format, locale);
 }
@@ -422,8 +425,56 @@ function fromLocalInput(local: string, zone?: string): string {
   return new Date(guess - zoneOffset(first, zone)).toISOString();
 }
 
+/** The largest integer range drawn as a scale of choices (a 1–5 rating); a wider one is a number box. */
+const SCALE_MAX_STEPS = 11;
+
 function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; f: any; zone?: string }) {
   const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? `${id}-err` : undefined, 'aria-required': m?.required || undefined };
+  const group = { ...common, role: 'group', 'aria-labelledby': `${id}-label` };
+  // Several options (`multiple`, a json list): a box per option, and the chosen ones sent as a list, in the
+  // options' order (the server refuses a repeated or unknown one at the field).
+  if (m?.options.length && m.rules.multiple) {
+    const chosen: string[] = Array.isArray(value) ? value.map(String) : [];
+    const toggle = (o: string, on: boolean) => set(m.options.map((x) => x.value).filter((x) => (x === o ? on : chosen.includes(x))));
+    return (
+      <div {...group} className="ff-choices" data-multiple>
+        {m.options.map((o) => (
+          <label key={o.value} className="ff-choice">
+            <input type="checkbox" name={id} value={o.value} checked={chosen.includes(o.value)} onChange={(e) => toggle(o.value, e.target.checked)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    );
+  }
+  // A bounded integer (`min`, `max`): a scale of choices when short (a 1–5 rating), else a number box; sent as a
+  // number, an emptied box as null.
+  if (m?.type === 'int') {
+    const lo = m.rules.min;
+    const hi = m.rules.max;
+    if (typeof lo === 'number' && typeof hi === 'number' && hi >= lo && hi - lo < SCALE_MAX_STEPS)
+      return (
+        <div {...group} className="ff-scale" data-scale={`${lo}-${hi}`}>
+          {Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((n) => (
+            <label key={n} className="ff-choice">
+              <input type="radio" name={id} value={n} checked={Number(value) === n && value !== null && value !== ''} onChange={() => set(n)} />
+              {n}
+            </label>
+          ))}
+        </div>
+      );
+    return (
+      <input
+        {...common}
+        type="number"
+        step={1}
+        min={lo ?? undefined}
+        max={hi ?? undefined}
+        value={value ?? ''}
+        onChange={(e) => set(e.target.value === '' ? null : Number(e.target.value))}
+      />
+    );
+  }
   if (m?.options.length)
     return (
       <select {...common} value={value ?? ''} onChange={(e) => set(e.target.value)}>
@@ -579,7 +630,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               const m = fm(n);
               return (
                 <div className="ff" key={n}>
-                  <label htmlFor={id} className="ff-label">
+                  <label htmlFor={id} id={`${id}-label`} className="ff-label">
                     {/* A command's declared input is labelled from the command's metadata, a field from the entity's. */}
                     {typeof f === 'object' && f.label ? f.label : (m?.label ?? label(ctx, meta, f))}
                     {m?.required ? ' *' : ''}

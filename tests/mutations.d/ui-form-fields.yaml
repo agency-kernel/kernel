@@ -1,0 +1,23 @@
+# Mutation checks of the records form's field widgets (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/fix-ui-multiple-field.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # G14: a field of several options is a box per option, sent as a list.
+  - id: ui-form-multiple-as-list
+    rule: mf-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  if (m?.options.length && m.rules.multiple) {"
+    replace: "  if (false) {"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G14"
+    fails_with: "✘ .*G14, G15: several options are ticked and sent as a list"
+
+  # G15: a short bounded integer (a 1–5 rating) is a scale, sent as a number.
+  - id: ui-form-rating-scale
+    rule: mf-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (typeof lo === 'number' && typeof hi === 'number' && hi >= lo && hi - lo < SCALE_MAX_STEPS)"
+    replace: "    if (false)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G14"
+    fails_with: "✘ .*G14, G15: several options are ticked and sent as a list"

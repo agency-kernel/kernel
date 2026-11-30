@@ -26,7 +26,7 @@ queries:
   q.session.history:   { entity: occurrence, kind: history, fields: [id, at, action, by_me, cause, from_state, to_state, inputs], params: { id: string } }
   # Reporting: a session's report sections (one per author), their score rows (one per pupil) and a section's trail.
   q.report_sections.list: { entity: report_section, kind: list, fields: [id, occurrence_id, role, status, progress, due_at, submitted_at, validated_at, returned_reason] }
-  q.report_section.one:   { entity: report_section, kind: one, fields: [id, occurrence_id, role, status, summary, progress, homework, next_steps, due_at, submitted_at, validated_at, returned_reason, returned_at], params: { id: string } }
+  q.report_section.one:   { entity: report_section, kind: one, fields: [id, occurrence_id, role, status, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, due_at, submitted_at, validated_at, returned_reason, returned_at], params: { id: string } }
   q.report_section.history: { entity: report_section, kind: history, fields: [id, at, action, by_me, cause, from_state, to_state, inputs], params: { id: string } }
   q.report_scores.list:   { entity: report_score, kind: list, fields: [id, section_id, score, attitude, comment] }
   q.report_score.one:     { entity: report_score, kind: one, fields: [id, section_id, score, attitude, comment], params: { id: string } }
