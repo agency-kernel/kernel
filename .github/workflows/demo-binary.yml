@@ -1,0 +1,87 @@
+# The demo laptop's prebuilt bundle (tools/demo/LAPTOP.md, option B): the server's `seeded` example for Apple silicon,
+# the product web app, tools/demo and the seed specs, as one workflow artifact.
+#
+# TESTKIT BUILD, DEMO ONLY: the binary has dev tokens and the test API (controlled clock, scenarios, channel capture).
+# It must never serve real data and is never published: no release, no package, no image, only a short-lived
+# workflow artifact. Manual only: no push, pull request or schedule trigger.
+#
+# Free: the standard macOS runner (Apple silicon) costs nothing for this public repository. No secrets, no paid runner.
+# It stays GitHub-hosted under AP_RUNS_ON (tools/ci/selftest.py ROUTING_EXCEPTIONS): the self-hosted runner is Linux
+# and cannot build for macOS.
+name: demo-binary
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant:
+        description: "Tenant whose product web app is built (spikes/s4-ui fixtures; build:app --tenant)"
+        type: string
+        default: oakridge-tutoring
+
+permissions:
+  contents: read
+
+# One bundle build at a time; a second dispatch waits rather than cancelling one half way.
+concurrency:
+  group: demo-binary
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      TENANT: ${{ inputs.tenant }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tenant name is a plain slug
+        run: |
+          [[ "$TENANT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "tenant must match ^[a-z0-9][a-z0-9_-]*\$: $TENANT" >&2; exit 1; }
+      - id: toolchain
+        uses: ./.github/actions/toolchain # rust-toolchain.toml
+      - name: The runner builds for Apple silicon
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          echo "rustc host: $host"
+          [ "$host" = aarch64-apple-darwin ] || { echo "expected aarch64-apple-darwin, got $host" >&2; exit 1; }
+      - name: Build the seeded server (release, testkit)
+        run: cargo build --locked --release -p server --features testkit --example seeded
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: spikes/s4-ui/package-lock.json
+      - name: Build the product web app
+        working-directory: spikes/s4-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:app -- --tenant "$TENANT"
+      - name: Assemble the bundle (repository-relative paths, so tools/demo/demo.sh runs from its root)
+        run: |
+          set -euo pipefail
+          out=bundle/demo-laptop
+          mkdir -p "$out/bin" "$out/app" "$out/tools" "$out/crates/server/tests"
+          cp target/release/examples/seeded "$out/bin/seeded"
+          cp -R "spikes/s4-ui/out/app/$TENANT/." "$out/app/"
+          cp -R tools/demo "$out/tools/demo"
+          mkdir -p "$out/crates/server/tests/seed"
+          cp crates/server/tests/seed/*.json "$out/crates/server/tests/seed/"
+          cp tools/demo/BUNDLE.md "$out/README.md"
+          {
+            echo "commit:  $GITHUB_SHA"
+            echo "tenant:  $TENANT"
+            echo "target:  aarch64-apple-darwin"
+            echo "build:   cargo build --release -p server --features testkit --example seeded"
+            echo "TESTKIT BUILD, DEMO ONLY: never serve real data with it."
+          } > "$out/BUILD.txt"
+          file "$out/bin/seeded"
+          du -sh "$out" "$out/bin/seeded" "$out/app"
+          # A workflow artifact is a zip without file modes: the tarball keeps the binary and scripts executable.
+          tar -C bundle -czf bundle/demo-laptop.tar.gz demo-laptop
+          ls -l bundle/demo-laptop.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-laptop-testkit-${{ github.sha }}
+          path: bundle/demo-laptop.tar.gz
+          retention-days: 7
+          if-no-files-found: error

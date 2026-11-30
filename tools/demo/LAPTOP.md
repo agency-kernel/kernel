@@ -1,7 +1,8 @@
 # The demo laptop: two ways to set it up
 
-For the owner's decision by 4 Dec. Both run `tools/demo/demo.sh` on a Mac with a local Postgres and no internet
-during the demo. They differ in where the server binary is built.
+**Chosen: B (bring a binary).** The owner chose B; [Building the binary for B](#building-the-binary-for-b) says how
+to get the bundle. The comparison below is kept for the record. Both run `tools/demo/demo.sh` on a Mac with a local
+Postgres and no internet during the demo. They differ in where the server binary is built.
 
 - **A. Build on the laptop:** Homebrew, Postgres and Rust on the laptop; `demo.sh reset` builds the server there.
 - **B. Bring a binary:** a release binary built on another Mac (or a macOS CI runner), a local Postgres, and
@@ -49,15 +50,57 @@ B asks only once if Postgres comes from Postgres.app on an administrator account
 ## Building the binary for B
 
 B needs a macOS build of the `seeded` example for the laptop's processor (Apple silicon: `aarch64-apple-darwin`).
-Building that on Linux is not practical (it needs Apple's SDK). Two free ways:
+Building that on Linux is not practical (it needs Apple's SDK). `.github/workflows/demo-binary.yml` builds it on
+GitHub's standard macOS runner, free for this public repository (no secrets, no paid runner, nothing published).
+It builds, from one commit:
 
-- another Mac with Rust: `cargo build --release -p server --features testkit --example seeded`, then copy
-  `target/release/examples/seeded`;
-- a GitHub Actions macOS runner, which is free for this public repository. That needs a small manual workflow, not in
-  this branch (`.github/` is outside the demo lane): ask for one if B is chosen.
+- `cargo build --release -p server --features testkit --example seeded` for `aarch64-apple-darwin`;
+- the product web app of one tenant (`spikes/s4-ui`, `npm run build:app -- --tenant <tenant>`), so the laptop needs
+  no Node;
+- a bundle with the binary (`bin/seeded`), the app (`app/`), `tools/demo`, the seed specs and a README with the run
+  steps (`tools/demo/BUNDLE.md`), packed as `demo-laptop.tar.gz` (a tarball keeps the executable bits that a
+  workflow artifact's zip drops).
 
-The binary is a testkit build: it has dev tokens and the test API, and it must never serve real data. It is for the
-demo laptop only.
+**It is a testkit build**: dev tokens and the test API. It must never serve real data, and it is for the demo
+laptop only. The artifact is kept 7 days.
+
+### Trigger it
+
+Manual only (`workflow_dispatch`): on GitHub, **Actions → demo-binary → Run workflow**, branch `main`, and the
+tenant whose web app to build (default `oakridge-tutoring`). Or from a machine with the GitHub CLI and access to the
+repository:
+
+```sh
+gh workflow run demo-binary.yml --ref main -f tenant=oakridge-tutoring
+```
+
+A cold build takes a while (Rust release build plus `npm ci`); the job stops after 60 minutes.
+
+### Fetch it
+
+On the run's page, **Artifacts → demo-laptop-testkit-<commit>** downloads a zip holding `demo-laptop.tar.gz`. Or:
+
+```sh
+gh run list --workflow demo-binary.yml --limit 1                       # the run id
+gh run download <run-id> --name demo-laptop-testkit-<commit sha>       # writes demo-laptop.tar.gz here
+```
+
+Then on the laptop:
+
+```sh
+tar -xzf demo-laptop.tar.gz && cd demo-laptop
+xattr -dr com.apple.quarantine .            # a browser download is quarantined: once, no password
+export AP_UI_DIR="$PWD/app"
+DEMO_BIN="$PWD/bin/seeded" tools/demo/demo.sh reset
+tools/demo/offline.sh 120                   # during the Wi-Fi-off rehearsal
+```
+
+`README.md` in the bundle has the same steps, and `BUILD.txt` names the commit and tenant it was built from.
+
+The bundle's `app/` is a fixture tenant's web app: the demo's own app is built from the agency's private pack on the
+machine that has it and copied over as static files, replacing `app/`, then `demo.sh reset` restarts the server
+(`AP_UI_DIR` is read once at start). The bundle's README, "The demo's own web app", has the steps. The workflow never
+reads the private pack.
 
 ## To measure on the laptop
 
@@ -74,7 +117,7 @@ du -sh target ~/.rustup ~/.cargo
 tools/demo/offline.sh 120                               # with Wi-Fi off, during a full rehearsal
 ```
 
-## Recommendation
+## Recommendation (before the decision)
 
 **B**, if a binary can be built on another Mac or a CI runner before the demo. The laptop then never compiles, so it
 needs no Rust and about 2 GB less disk, a change to the code cannot break the laptop's setup on the day, and the
