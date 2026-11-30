@@ -220,3 +220,6 @@ reasons:
   - { code: report_section.too_many, status: 409, params: [max] }
   - { code: report_section.report_signed, status: 409 }
   - { code: report_digest.bad_day, status: 422, params: [day] }
+  # Session feedback (G13).
+  - { code: session_feedback.occurrence_mismatch, status: 422 }
+  - { code: session_feedback.session_not_done, status: 409 }

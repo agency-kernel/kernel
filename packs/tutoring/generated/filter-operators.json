@@ -487,5 +487,43 @@
       "in",
       "not_in"
     ]
+  },
+  "session_feedback": {
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "appreciation": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
   }
 }

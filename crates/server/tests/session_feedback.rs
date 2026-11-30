@@ -1,0 +1,577 @@
+//! Session feedback (`packs/tutoring/blueprints/session_feedback.yaml`, G13) over HTTP on a real database: a
+//! pupil's ratings of one session, written and read by that pupil only, read by the session's provider and by
+//! staff in scope, frozen once complete. Probes: another pupil, a guardian of the pupil, another tutor, a
+//! coordinator of another site and another agency read it like an unknown id and cannot write it; a pupil cannot
+//! write about a session that is not theirs, nor in another pupil's name; a complete row refuses every change;
+//! ratings stay within 1 to 5; one row per pupil and session. Every refusal follows the positive case on the same
+//! data.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use chrono::{DateTime, Utc};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Uuid, Value};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// `tutor`, `tutor2`, `coord_a`, `parent`, `child` and `child2` are at site A, `coord_b` manages site B, the manager
+/// and the planner (`admin`) the network; `other` manages another agency. `parent` has legal authority for `child`.
+const PEOPLE: [&str; 10] = [
+    "manager", "coord_a", "coord_b", "tutor", "tutor2", "parent", "child", "child2", "admin",
+    "other",
+];
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: BTreeMap<&'static str, String>,
+    id: BTreeMap<&'static str, Uuid>,
+}
+
+fn at(s: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (site_a, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 9] = [
+        ("manager", net, "manager", vec![]),
+        ("coord_a", site_a, "coordinator", vec![site_a]),
+        ("coord_b", site_b, "coordinator", vec![site_b]),
+        ("tutor", site_a, "tutor", vec![]),
+        ("tutor2", site_a, "tutor", vec![]),
+        ("parent", site_a, "parent", vec![]),
+        ("child", site_a, "learner", vec![]),
+        ("child2", site_a, "learner", vec![]),
+        ("admin", net, "coordinator", vec![net]),
+    ];
+    for (who, unit, role, scope) in &members {
+        db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
+            .await;
+    }
+    db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{}'",
+        id["child"], tenant.0, id["parent"]
+    ))
+    .await;
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who == "other" { other_tenant } else { tenant };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W {
+        s,
+        db,
+        tenant,
+        site_a,
+        site_b,
+        tok,
+        id,
+    })
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// A session at site A delivered by `provider` for `beneficiary` that took place (`done`).
+    async fn session(&self, provider: &str, beneficiary: &str, ends_at: &str) -> Uuid {
+        let occ = self.planned(provider, beneficiary, ends_at).await;
+        self.set_status(occ, "done").await;
+        occ
+    }
+
+    /// Puts a session in `status` directly (what its timer or a command would do; not under test here).
+    async fn set_status(&self, occ: Uuid, status: &str) {
+        self.db
+            .exec(&format!(
+                "UPDATE occurrences SET status = '{status}' WHERE tenant_id = '{}' AND id = '{occ}'",
+                self.tenant.0
+            ))
+            .await;
+    }
+
+    /// A session at site A delivered by `provider` for `beneficiary`, planned through the kernel by the planner.
+    async fn planned(&self, provider: &str, beneficiary: &str, ends_at: &str) -> Uuid {
+        let ends = at(ends_at);
+        let occ = self
+            .s
+            .kernel
+            .create(
+                &RequestCtx::user(self.tenant, ActorId(self.id["admin"])),
+                "occurrences",
+                Record::from([
+                    ("site_id".into(), Value::Uuid(self.site_a)),
+                    ("provider_id".into(), Value::Uuid(self.id[provider])),
+                    ("beneficiary_id".into(), Value::Uuid(self.id[beneficiary])),
+                    ("title".into(), Value::Text("Maths".into())),
+                    (
+                        "starts_at".into(),
+                        Value::Time(ends - chrono::TimeDelta::hours(1)),
+                    ),
+                    ("ends_at".into(), Value::Time(ends)),
+                    ("time_zone".into(), Value::Text("Europe/Paris".into())),
+                ]),
+            )
+            .await
+            .expect("occurrence");
+        match occ["id"] {
+            Value::Uuid(u) => u,
+            _ => unreachable!(),
+        }
+    }
+
+    /// The body of a feedback on `occ` (site A, by `provider`, about `beneficiary`), with `answers` merged in.
+    fn body(&self, occ: Uuid, provider: &str, beneficiary: &str, answers: J) -> J {
+        let mut b = json!({
+            "occurrence_id": occ,
+            "site_id": self.site_a,
+            "provider_id": self.id[provider],
+            "beneficiary_id": self.id[beneficiary],
+        });
+        for (k, v) in answers.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    }
+
+    async fn create(&self, who: &str, body: J) -> (StatusCode, J) {
+        self.call("POST", "/v1/records/session_feedback", who, Some(body))
+            .await
+    }
+
+    async fn get(&self, who: &str, id: &str) -> (StatusCode, J) {
+        self.call(
+            "GET",
+            &format!("/v1/records/session_feedback/{id}"),
+            who,
+            None,
+        )
+        .await
+    }
+
+    async fn patch(&self, who: &str, id: &str, version: &J, mut body: J) -> (StatusCode, J) {
+        body["version"] = version.clone();
+        self.call(
+            "PATCH",
+            &format!("/v1/records/session_feedback/{id}"),
+            who,
+            Some(body),
+        )
+        .await
+    }
+
+    /// Ids of the feedback `who` lists, sorted.
+    async fn listed(&self, who: &str) -> Vec<String> {
+        let (st, j) = self
+            .call("GET", "/v1/records/session_feedback?limit=100", who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let mut ids: Vec<String> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Runs the `complete` command on a feedback as `who`.
+    async fn complete(&self, who: &str, id: &str) -> (StatusCode, J) {
+        self.call(
+            "POST",
+            &format!("/v1/records/session_feedback/{id}/complete"),
+            who,
+            Some(json!({ "inputs": {} })),
+        )
+        .await
+    }
+
+    async fn rows(&self) -> i64 {
+        self.db.count(self.tenant, "session_feedback").await
+    }
+}
+
+fn complete() -> J {
+    json!({
+        "rating_overall": 5,
+        "rating_manner": 4,
+        "rating_clarity": 4,
+        "rating_exercises": 3,
+        "appreciation": "discussion",
+        "message_to_provider": "Thank you",
+    })
+}
+
+/// The pupil writes their own feedback; the session's provider, the manager and the site's coordinator read it.
+/// Another pupil, the pupil's guardian, another tutor, a coordinator of another site and another agency read it
+/// like an unknown id, and do not list it.
+#[tokio::test]
+async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let (st, row) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    let unknown = Uuid::new_v4().to_string();
+    // A draft is the pupil's alone: the provider and staff read it like an unknown id, and do not list it.
+    let (st, j) = w.get("child", &id).await;
+    assert_eq!((st, &j["status"]), (StatusCode::OK, &json!("draft")), "{j}");
+    for who in ["tutor", "manager", "coord_a"] {
+        let (h, u) = (w.get(who, &id).await, w.get(who, &unknown).await);
+        assert_eq!(h, u, "{who} reads a draft feedback");
+        assert!(
+            w.listed(who).await.is_empty(),
+            "{who} lists a draft feedback"
+        );
+    }
+    let (st, j) = w.complete("child", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for who in ["child", "tutor", "manager", "coord_a"] {
+        let (st, j) = w.get(who, &id).await;
+        assert_eq!(
+            (st, j["rating_overall"].as_i64()),
+            (StatusCode::OK, Some(5)),
+            "{who} reads the feedback: {j}"
+        );
+        assert_eq!(w.listed(who).await, vec![id.clone()], "{who} lists it");
+    }
+    for who in ["child2", "parent", "tutor2", "coord_b", "other"] {
+        let (h, u) = (w.get(who, &id).await, w.get(who, &unknown).await);
+        assert_eq!(
+            h.0,
+            StatusCode::NOT_FOUND,
+            "{who} reads hidden feedback: {}",
+            h.1
+        );
+        assert_eq!(h, u, "{who}: hidden feedback reads unlike an unknown id");
+        assert!(
+            w.listed(who).await.is_empty(),
+            "{who} lists hidden feedback"
+        );
+    }
+}
+
+/// Only the pupil writes: not another pupil, not their guardian, not the provider or staff; and a pupil cannot
+/// write about another pupil's session, nor in another pupil's name about their own.
+#[tokio::test]
+async fn only_the_pupil_writes_their_own_row() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let occ2 = w.session("tutor", "child2", "2026-03-02T12:00:00Z").await;
+    // Another pupil, about this session, in either name.
+    for name in ["child", "child2"] {
+        let (st, j) = w
+            .create("child2", w.body(occ, "tutor", name, complete()))
+            .await;
+        assert!(
+            !st.is_success(),
+            "child2 wrote about child's session as {name}: {j}"
+        );
+    }
+    // The pupil, about their own session in another pupil's name, or about another pupil's session.
+    let (st, j) = w
+        .create("child", w.body(occ, "tutor", "child2", complete()))
+        .await;
+    assert!(!st.is_success(), "child wrote in child2's name: {j}");
+    let (st, j) = w
+        .create("child", w.body(occ2, "tutor", "child2", complete()))
+        .await;
+    assert!(!st.is_success(), "child wrote about child2's session: {j}");
+    // The copies must be the session's: its provider, its site.
+    let (st, j) = w
+        .create("child", w.body(occ, "tutor2", "child", complete()))
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("session_feedback.occurrence_mismatch")
+        ),
+        "a feedback's copies differ from its session: {j}"
+    );
+    let mut wrong_site = w.body(occ, "tutor", "child", complete());
+    wrong_site["site_id"] = json!(w.site_b);
+    let (st, j) = w.create("child", wrong_site).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("session_feedback.occurrence_mismatch")
+        ),
+        "a wrong site copy was accepted: {j}"
+    );
+    // Nobody but the pupil, the guardian included.
+    for who in ["parent", "tutor", "manager", "coord_a", "other"] {
+        let (st, j) = w
+            .create(who, w.body(occ, "tutor", "child", complete()))
+            .await;
+        assert!(!st.is_success(), "{who} wrote child's feedback: {j}");
+    }
+    assert_eq!(w.rows().await, 0, "a refused write left a row");
+    // The positive case on the same data, once only.
+    let (st, j) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    assert!(!st.is_success(), "a second row for the same session: {j}");
+    assert_eq!(w.rows().await, 1);
+}
+
+/// A draft is the pupil's to finish and complete: completing needs every answer but the message (one
+/// `command.field_required` per empty one), only the pupil completes, and once complete nobody changes it.
+#[tokio::test]
+async fn complete_feedback_is_frozen() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let (st, row) = w
+        .create(
+            "child",
+            w.body(occ, "tutor", "child", json!({ "rating_overall": 4 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    assert_eq!(row["status"], "draft", "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    // Not complete yet: the four answers still empty are each named.
+    let (st, j) = w.complete("child", &id).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("command.field_required")),
+        "an incomplete feedback was completed: {j}"
+    );
+    let mut missing: Vec<&str> = j["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["params"]["field"].as_str().unwrap())
+        .collect();
+    missing.sort();
+    assert_eq!(
+        missing,
+        [
+            "appreciation",
+            "rating_clarity",
+            "rating_exercises",
+            "rating_manner"
+        ],
+        "one refusal per empty required answer, the message never: {j}"
+    );
+    // Nobody else edits or completes a draft.
+    for who in ["parent", "tutor", "manager", "coord_a"] {
+        let (st, j) = w
+            .patch(who, &id, &row["version"], json!({ "rating_manner": 1 }))
+            .await;
+        assert!(!st.is_success(), "{who} edited child's draft: {j}");
+        let (st, j) = w.complete(who, &id).await;
+        assert!(!st.is_success(), "{who} completed child's feedback: {j}");
+    }
+    let (st, row) = w
+        .patch(
+            "child",
+            &id,
+            &row["version"],
+            json!({
+                "rating_manner": 4, "rating_clarity": 4,
+                "rating_exercises": 3, "appreciation": "exercises",
+            }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "the pupil finishes their draft: {row}");
+    let (st, row) = w.complete("child", &id).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the pupil completes their feedback: {row}"
+    );
+    let (_, row) = w.get("child", &id).await;
+    assert_eq!(row["status"], "complete", "{row}");
+    for body in [
+        json!({ "rating_overall": 1 }),
+        json!({ "message_to_provider": "One more thing" }),
+    ] {
+        let (st, j) = w.patch("child", &id, &row["version"], body).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::CONFLICT, Some("field.locked")),
+            "complete feedback changed: {j}"
+        );
+    }
+    let (st, j) = w.complete("child", &id).await;
+    assert!(
+        !st.is_success(),
+        "a complete feedback was completed again: {j}"
+    );
+    let (_, j) = w.get("child", &id).await;
+    assert_eq!(
+        (
+            j["rating_overall"].as_i64(),
+            j["message_to_provider"].as_str(),
+            j["version"].clone()
+        ),
+        (Some(4), None, row["version"].clone()),
+        "{j}"
+    );
+}
+
+/// Ratings are 1 to 5 and the appreciation one of its options, on create and on update.
+#[tokio::test]
+async fn ratings_stay_within_one_to_five() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    for (field, bad) in [
+        ("rating_overall", json!(0)),
+        ("rating_manner", json!(6)),
+        ("rating_clarity", json!(-1)),
+        ("rating_exercises", json!(9)),
+        ("appreciation", json!("homework")),
+    ] {
+        let mut answers = complete();
+        answers[field] = bad.clone();
+        let (st, j) = w
+            .create("child", w.body(occ, "tutor", "child", answers))
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{field} = {bad} was not refused as invalid: {j}"
+        );
+    }
+    assert_eq!(w.rows().await, 0);
+    let (st, row) = w
+        .create(
+            "child",
+            w.body(occ, "tutor", "child", json!({ "rating_overall": 1 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    let (st, j) = w
+        .patch(
+            "child",
+            row["id"].as_str().unwrap(),
+            &row["version"],
+            json!({ "rating_manner": 6 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+}
+
+/// Only a session that took place is rated: a planned, cancelled, missed or absent one refuses feedback, and a draft
+/// cannot be completed once its session is no longer `done`.
+#[tokio::test]
+async fn feedback_only_on_a_session_that_took_place() {
+    let Some(w) = world().await else { return };
+    let planned = w.planned("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let cancelled = w.planned("tutor", "child", "2026-03-03T10:00:00Z").await;
+    w.set_status(cancelled, "cancelled").await;
+    let missed = w.planned("tutor", "child", "2026-03-04T10:00:00Z").await;
+    w.set_status(missed, "beneficiary_absent").await;
+    for (what, occ) in [
+        ("planned", planned),
+        ("cancelled", cancelled),
+        ("absent", missed),
+    ] {
+        let (st, j) = w
+            .create("child", w.body(occ, "tutor", "child", complete()))
+            .await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (
+                StatusCode::CONFLICT,
+                Some("session_feedback.session_not_done")
+            ),
+            "a feedback on a {what} session was accepted: {j}"
+        );
+    }
+    assert_eq!(w.rows().await, 0);
+    // The positive case: the session took place.
+    w.set_status(planned, "done").await;
+    let (st, row) = w
+        .create("child", w.body(planned, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    // The session leaves `done` (archived) before the pupil completes: completing is refused, nothing changes.
+    w.set_status(planned, "archived").await;
+    let id = row["id"].as_str().unwrap();
+    let (st, j) = w.complete("child", id).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("session_feedback.session_not_done")
+        ),
+        "a feedback was completed on a session no longer done: {j}"
+    );
+    let (_, j) = w.get("child", id).await;
+    assert_eq!(j["status"], "draft", "{j}");
+}

@@ -1,0 +1,125 @@
+# Mutation checks of session feedback (packs/tutoring/blueprints/session_feedback.yaml, G13; format and rules:
+# tests/mutations.d/README.md). Each entry removes one wall of the feedback (a policy of its block at the end of
+# packs/tutoring/access/policies.cedar, a record rule or the lock of its blueprint) and shows that the probes in
+# crates/server/tests/session_feedback.rs catch it. Lesson rows: docs/lessons.d/session-feedback.md.
+format: mutations/1
+mutations:
+  # A pupil reads and writes only their own row.
+  - id: feedback-learner-own
+    rule: sf-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.beneficiary == principal };"
+    replace: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
+    fails_with: "child2 reads hidden feedback"
+    needs: [db]
+
+  # A guardian never reads their child's feedback: a parent rule is caught.
+  - id: feedback-no-guardian
+    rule: sf-1
+    file: packs/tutoring/access/policies.cedar
+    search: "// ---- end of session feedback ----"
+    replace: "@id(\"parent-children-feedback\")\npermit (principal in Role::\"parent\", action == Action::\"view\", resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && Role::\"parent\".children.contains(resource.beneficiary) };\n// ---- end of session feedback ----"
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
+    fails_with: "parent reads hidden feedback"
+    needs: [db]
+
+  # A tutor reads the feedback of the sessions they deliver only.
+  - id: feedback-tutor-own-sessions
+    rule: sf-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.provider == principal && resource.status == \"complete\" };"
+    replace: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.status == \"complete\" };"
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
+    fails_with: "tutor2 reads hidden feedback"
+    needs: [db]
+
+  # A coordinator reads the feedback of the sites under the org units they manage only.
+  - id: feedback-coordinator-scope
+    rule: sf-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && resource.status == \"complete\" };"
+    replace: "resource is SessionFeedback)\nwhen { resource.tenant == principal.tenant && resource.status == \"complete\" };"
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
+    fails_with: "coord_b reads hidden feedback"
+    needs: [db]
+
+  # The row's site, provider and beneficiary are its session's (what the read rules above key on).
+  - id: feedback-copies-match-session
+    rule: sf-2
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "  - require: \"related.occurrence.beneficiary_id == record.beneficiary_id && related.occurrence.site_id == record.site_id && related.occurrence.provider_id == record.provider_id\""
+    replace: "  - require: \"related.occurrence.beneficiary_id == record.beneficiary_id && related.occurrence.site_id == record.site_id\""
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_writes_their_own_row
+    fails_with: "a feedback's copies differ from its session"
+    needs: [db]
+
+  # The provider and staff read a feedback only once it is complete: a draft is the pupil's alone.
+  - id: feedback-draft-hidden
+    rule: sf-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.provider == principal && resource.status == \"complete\" };"
+    replace: "resource.provider == principal };"
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_the_provider_and_staff_in_scope_read_it
+    fails_with: "tutor reads a draft feedback"
+    needs: [db]
+
+  # The site copy is the session's (what the coordinators' read rule keys on).
+  - id: feedback-site-copy
+    rule: sf-2
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: " && related.occurrence.site_id == record.site_id && "
+    replace: " && "
+    run: cargo test -p server --all-features --test session_feedback only_the_pupil_writes_their_own_row
+    fails_with: "a wrong site copy was accepted"
+    needs: [db]
+
+  # Only a session that took place is rated, at create ...
+  - id: feedback-session-done
+    rule: sf-6
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "  - require: \"related.occurrence.status == 'done'\""
+    replace: "  - require: \"true\""
+    run: cargo test -p server --all-features --test session_feedback feedback_only_on_a_session_that_took_place
+    fails_with: "a feedback on a planned session was accepted"
+    needs: [db]
+
+  # ... and when it is completed.
+  - id: feedback-complete-session-done
+    rule: sf-6
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "      - { require: \"related.occurrence.status == 'done'\", refused: session_feedback.session_not_done }"
+    replace: "      - { require: \"true\", refused: session_feedback.session_not_done }"
+    run: cargo test -p server --all-features --test session_feedback feedback_only_on_a_session_that_took_place
+    fails_with: "a feedback was completed on a session no longer done"
+    needs: [db]
+
+  # Complete feedback is frozen, whoever writes.
+  - id: feedback-complete-locked
+    rule: sf-3
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "  - { when: \"record.status == 'complete'\" }"
+    replace: "  - { when: \"record.status == 'never'\" }"
+    run: cargo test -p server --all-features --test session_feedback complete_feedback_is_frozen
+    fails_with: "complete feedback changed"
+    needs: [db]
+
+  # Completing needs every answer but the message.
+  - id: feedback-complete-requires
+    rule: sf-3
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "    requires: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]"
+    replace: "    requires: [rating_overall]"
+    run: cargo test -p server --all-features --test session_feedback complete_feedback_is_frozen
+    fails_with: "an incomplete feedback was completed"
+    needs: [db]
+
+  # Ratings are 1 to 5 (the field's int bounds).
+  - id: feedback-rating-range
+    rule: sf-4
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "label: field.session_feedback.rating_manner, rules: { min: 1, max: 5 } }"
+    replace: "label: field.session_feedback.rating_manner }"
+    run: cargo test -p server --all-features --test session_feedback ratings_stay_within_one_to_five
+    fails_with: "rating_manner = 6 was not refused as invalid"
+    needs: [db]

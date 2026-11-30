@@ -27,7 +27,7 @@ use crate::{DbResult, KernelError};
 /// The one migration list, applied in order by the owner: (file name, text). Every file of `migrations/` is here
 /// and the placement upgrade is last (`migration_list_is_the_folder`, lesson msg-15). The placement upgrade is a
 /// repeatable step: the runner runs it after every deploy, not once.
-pub const MIGRATIONS: [(&str, &str); 8] = [
+pub const MIGRATIONS: [(&str, &str); 9] = [
     (
         "0001_kernel.sql",
         include_str!("../migrations/0001_kernel.sql"),
@@ -55,6 +55,10 @@ pub const MIGRATIONS: [(&str, &str); 8] = [
     (
         "0007_report_form.sql",
         include_str!("../migrations/0007_report_form.sql"),
+    ),
+    (
+        "0008_session_feedback.sql",
+        include_str!("../migrations/0008_session_feedback.sql"),
     ),
     (
         "9999_placement_schemas.sql",
