@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { filterPanelProps } from './blocks/filter-panel.ts';
 export * from './blocks/filter-panel.ts';
+import { pageHeaderProps } from './blocks/page-header.ts';
 
 export const SIZE_CLASSES = ['compact', 'medium', 'expanded', 'large', 'xlarge'] as const;
 export type SizeClass = (typeof SIZE_CLASSES)[number];
@@ -301,6 +302,8 @@ export const DirectoryProps = z
   .strict();
 export const NoticeProps = z.object({ label: Label, tone: z.enum(['info', 'warning']).optional(), reason: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).optional() }).strict();
 export const MapProps = z.object({ ...Binding, point: z.string(), label: z.string() }).strict();
+/** A page's title, subtitle, icon and main actions: schema/src/blocks/page-header.ts. */
+export const PageHeaderProps = pageHeaderProps({ Label });
 
 export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'table@2': TableProps,
@@ -319,6 +322,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'settings@1': SettingsProps,
   'route-form@1': RouteFormProps,
   'directory@1': DirectoryProps,
+  'page-header@1': PageHeaderProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */
