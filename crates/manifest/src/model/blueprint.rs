@@ -56,11 +56,21 @@ pub struct FieldRules {
     pub min_len: Option<u32>,
     /// Maximum length in characters (text).
     pub max_len: Option<u32>,
-    /// Closed list of values (text). Labels are `option.<entity>.<field>.<value>`.
+    /// Closed list of values (text; with `multiple`, a json list of them). Labels are
+    /// `option.<entity>.<field>.<value>`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
     /// A named format from the core list (`FORMATS`).
     pub format: Option<String>,
+    /// Smallest value (int).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    /// Largest value (int).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
+    /// Several values (a json field with `options`): a list of distinct options, any number of them (a multi-select).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiple: bool,
 }
 
 /// What a generic list may search, filter and sort on. Anything else is refused at the edge.
@@ -174,6 +184,11 @@ pub struct CommandDecl {
     /// (`command.input_unknown`); the values are kept in the trail entry of the command.
     #[serde(default)]
     pub inputs: Vec<InputDecl>,
+    /// Fields that must hold a value when the command runs (not null, not an empty text, not an empty list), on the
+    /// record with the caller's fields: one `command.field_required` (409) per missing field, in one answer, before
+    /// the guards.
+    #[serde(default)]
+    pub requires: Vec<String>,
     /// Predicates that must hold before anything is written (409 with the guard's reason code otherwise).
     #[serde(default)]
     pub guards: Vec<GuardDecl>,

@@ -679,6 +679,14 @@ impl Kernel {
         state: Option<&str>,
         rel: &mut RowRelations,
     ) -> Result<bool, KernelError> {
+        // A required field left empty refuses the command whatever its guards say (`requires`).
+        if !c
+            .requires
+            .iter()
+            .all(|f| crate::command::present(row.get(f.as_str())))
+        {
+            return Ok(false);
+        }
         let guards: Vec<&str> = c
             .guards
             .iter()

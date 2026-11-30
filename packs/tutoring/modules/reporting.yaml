@@ -7,7 +7,7 @@ version: 1.0.0
 label: module.reporting
 provides:
   entities: [report_section, report_score]
-  commands: [report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }

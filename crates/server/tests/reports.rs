@@ -42,6 +42,31 @@ fn tutor_id(w: &W) -> J {
     json!(w.id["tutor"].to_string())
 }
 
+/// The fields handing a section in requires (the pack's `hand_in.requires`), filled, merged into `extra`.
+fn form(mut extra: J) -> J {
+    for r in RATINGS {
+        extra[r] = json!(4);
+    }
+    extra["subject"] = json!("Mathematics");
+    extra["activities"] = json!(["exercises"]);
+    if extra.get("summary").is_none() {
+        extra["summary"] = json!("Fractions");
+    }
+    extra
+}
+
+/// The eight ratings of the report form.
+const RATINGS: [&str; 8] = [
+    "rating_overall",
+    "rating_attention",
+    "rating_engagement",
+    "rating_participation",
+    "rating_understanding",
+    "rating_focus",
+    "rating_motivation",
+    "rating_autonomy",
+];
+
 fn code(j: &J) -> &str {
     j["code"].as_str().unwrap_or("")
 }
@@ -420,7 +445,7 @@ impl W {
                 "report_section",
                 &section["id"],
                 who,
-                json!({ "summary": "Fractions", "progress": "on_track" }),
+                form(json!({ "summary": "Fractions", "progress": "on_track" })),
             )
             .await;
         assert_eq!(st, StatusCode::OK, "{j}");
@@ -587,20 +612,41 @@ async fn validation_and_correction() {
     let sec = w.sections(rep, "tutor").await["tutor"].clone();
     let sid = sec["id"].clone();
 
-    // Incomplete: no summary, then a summary but an empty score.
+    // Incomplete: every field `hand_in` requires refused at once, one reason per field (declared config, not code)
+    // ...
     let (st, j) = w.command(&sid, "hand_in", "tutor", json!({})).await;
     assert_eq!(
         (st, code(&j)),
-        (StatusCode::CONFLICT, "report_section.incomplete"),
+        (StatusCode::CONFLICT, "command.field_required"),
         "{j}"
     );
-    w.patch(
-        "report_section",
-        &sid,
-        "tutor",
-        json!({ "summary": "Fractions" }),
-    )
-    .await;
+    let mut missing: Vec<String> = j["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["params"]["field"].as_str().unwrap().to_string())
+        .collect();
+    missing.sort();
+    let mut want: Vec<String> = RATINGS.iter().map(|r| r.to_string()).collect();
+    want.extend(["activities", "subject", "summary"].map(String::from));
+    want.sort();
+    assert_eq!(missing, want, "one refusal per required field: {j}");
+    // ... an empty list of activities counts as missing; then, the form filled, an empty score row still refuses.
+    let mut body = form(json!({}));
+    body["activities"] = json!([]);
+    w.patch("report_section", &sid, "tutor", body).await;
+    let (st, j) = w.command(&sid, "hand_in", "tutor", json!({})).await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (
+            StatusCode::CONFLICT,
+            "command.field_required",
+            &json!("activities")
+        ),
+        "{j}"
+    );
+    w.patch("report_section", &sid, "tutor", form(json!({})))
+        .await;
     let (st, j) = w.command(&sid, "hand_in", "tutor", json!({})).await;
     assert_eq!(
         (st, code(&j)),
@@ -1550,6 +1596,7 @@ async fn row_flags_equal_outcomes_across_the_report_lifecycle() {
     let inputs = |command: &str| match command {
         "send_back" => json!({ "reason": "incomplete" }),
         "reopen" => json!({ "detail": "Fix the dates" }),
+        "observe" => json!({ "text": "Careful work" }),
         _ => json!({}),
     };
     // Every reader's flags on both rows, each against its dry-run write; returns how many flags were on.
@@ -1954,8 +2001,8 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps]",
-            "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -2615,8 +2662,8 @@ async fn a_unique_index_naming_a_hidden_field_answers_alike() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps]",
-            "update:\n  fields: [summary, progress, homework, next_steps, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -2921,5 +2968,167 @@ async fn a_kernel_read_relation_hides_its_records_internal_fields_from_who_canno
         )
         .await;
     assert_eq!(st, StatusCode::OK, "coordinator writes the score row: {j}");
+    w.done().await;
+}
+
+/// The report form is config (demo lane A2): a tutor writes the subject, eight ratings from 1 to 5 and the
+/// activities (a multi-select) on their own section through the records route; each rule refuses with its code
+/// (a rating out of range, an unknown or repeated activity, a value that is not a list), the valid write first
+/// (GQ1); a draft may hold no activity, handing it in needs one; handed in, the fields are locked with the text.
+#[tokio::test]
+async fn the_report_form_takes_ratings_and_activities_from_config() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-04T17:00:00Z")).await;
+    let s = complete_sections(&w, &["child"]).await.remove(0);
+    let ratings = RATINGS;
+    let mut body = json!({ "subject": "Fractions", "activities": ["exercises", "discussion"] });
+    for (i, r) in ratings.iter().enumerate() {
+        body[*r] = json!((i % 5) as i64 + 1);
+    }
+    let (st, j) = w.patch("report_section", &s["id"], "tutor", body).await;
+    assert_eq!(st, StatusCode::OK, "the valid form is written: {j}");
+    assert_eq!(
+        (&j["subject"], &j["rating_autonomy"], &j["activities"]),
+        (
+            &json!("Fractions"),
+            &json!(3),
+            &json!(["exercises", "discussion"])
+        ),
+        "{j}"
+    );
+    let refused = |body: J| {
+        let w = &w;
+        let id = s["id"].clone();
+        async move {
+            let (st, j) = w.patch("report_section", &id, "tutor", body).await;
+            (st, code(&j).to_string(), j["params"].clone())
+        }
+    };
+    for (body, want, params) in [
+        (
+            json!({ "rating_focus": 0 }),
+            "field.too_small",
+            json!({ "field": "rating_focus", "min": 1 }),
+        ),
+        (
+            json!({ "rating_focus": 6 }),
+            "field.too_large",
+            json!({ "field": "rating_focus", "max": 5 }),
+        ),
+        (
+            json!({ "activities": ["exercises", "swimming"] }),
+            "field.not_an_option",
+            json!(null),
+        ),
+        (
+            json!({ "activities": ["reading", "reading"] }),
+            "field.repeated_option",
+            json!({ "field": "activities", "value": "reading" }),
+        ),
+        (
+            json!({ "activities": "reading" }),
+            "field.wrong_type",
+            json!({ "field": "activities" }),
+        ),
+    ] {
+        let (st, code, got) = refused(body.clone()).await;
+        assert_eq!(
+            (st, code.as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, want),
+            "{body}: {got}"
+        );
+        if !params.is_null() {
+            assert_eq!(got, params, "{body}");
+        }
+    }
+    // The bounds themselves are taken; an empty list of activities is a choice of none.
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &s["id"],
+            "tutor",
+            json!({ "rating_focus": 1, "rating_motivation": 5, "activities": [] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // A draft may hold no activity; handing it in needs at least one.
+    let (st, j) = w.command(&s["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (
+            StatusCode::CONFLICT,
+            "command.field_required",
+            &json!("activities")
+        ),
+        "a section handed in without an activity: {j}"
+    );
+    // The row flag says the same, every guard holding: off with no activity, on once there is one (GA5).
+    let can = || {
+        let w = &w;
+        let id = s["id"].clone();
+        async move { w.get("report_section", &id, "tutor").await.1["_can"]["hand_in"].clone() }
+    };
+    assert_eq!(can().await, json!(false), "hand_in flag with no activity");
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &s["id"],
+            "tutor",
+            json!({ "activities": ["reading"] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(can().await, json!(true), "hand_in flag with an activity");
+    // Handed in: the form is locked with the section's text.
+    let (st, j) = w.command(&s["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // The coordinator's observation: written by staff through `observe`, never by the author, nor by an update.
+    let (st, j) = w
+        .command(
+            &s["id"],
+            "observe",
+            "coord_a",
+            json!({ "text": "Careful work" }),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["coordinator_observation"], &j["status"]),
+        (StatusCode::OK, &json!("Careful work"), &json!("submitted")),
+        "staff observe a handed-in section: {j}"
+    );
+    let (st, j) = w
+        .command(&s["id"], "observe", "tutor", json!({ "text": "Mine" }))
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "report_section.own_section"),
+        "the author observes their own section: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &s["id"],
+            "coord_a",
+            json!({ "coordinator_observation": "x" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "field.not_updatable"),
+        "an update writes the observation: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &s["id"],
+            "tutor",
+            json!({ "rating_focus": 2 }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j)),
+        (StatusCode::CONFLICT, "report_section.locked"),
+        "a handed-in section's rating: {j}"
+    );
     w.done().await;
 }

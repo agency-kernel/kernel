@@ -27,8 +27,34 @@ fn create_table(t: &Table, out: &mut String) {
         if let Some(r) = t.rules.get(c.name)
             && !r.options.is_empty()
         {
-            let list: Vec<String> = r.options.iter().map(|o| format!("'{o}'")).collect();
-            let _ = write!(out, " CHECK ({} IN ({}))", c.name, list.join(", "));
+            if r.multiple {
+                // A multi-select: a json list whose items are all declared options (each once is the kernel's).
+                let list: Vec<String> = r.options.iter().map(|o| format!("\"{o}\"")).collect();
+                let _ = write!(
+                    out,
+                    " CHECK (jsonb_typeof({c}) = 'array' AND {c} <@ '[{}]'::jsonb)",
+                    list.join(", "),
+                    c = c.name
+                );
+            } else {
+                let list: Vec<String> = r.options.iter().map(|o| format!("'{o}'")).collect();
+                let _ = write!(out, " CHECK ({} IN ({}))", c.name, list.join(", "));
+            }
+        }
+        // An int's declared range (field rules `min`, `max`): the database refuses what the API refuses.
+        if let Some(r) = t.rules.get(c.name) {
+            match (r.min, r.max) {
+                (Some(a), Some(z)) => {
+                    let _ = write!(out, " CHECK ({c} BETWEEN {a} AND {z})", c = c.name);
+                }
+                (Some(a), None) => {
+                    let _ = write!(out, " CHECK ({} >= {a})", c.name);
+                }
+                (None, Some(z)) => {
+                    let _ = write!(out, " CHECK ({} <= {z})", c.name);
+                }
+                (None, None) => {}
+            }
         }
         out.push_str(",\n");
     }

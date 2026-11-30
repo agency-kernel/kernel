@@ -19,10 +19,14 @@ reasons:
   - { code: field.too_long, status: 422, params: [field, max] }
   - { code: field.not_an_option, status: 422, params: [field, options] }
   - { code: field.bad_format, status: 422, params: [field, format] }
+  - { code: field.too_small, status: 422, params: [field, min] }
+  - { code: field.too_large, status: 422, params: [field, max] }
+  - { code: field.repeated_option, status: 422, params: [field, value] }
   - { code: list.not_filterable, status: 422, params: [field] }
   - { code: list.not_sortable, status: 422, params: [field] }
   - { code: list.no_search, status: 422, params: [entity] }
   - { code: command.field_not_allowed, status: 422, params: [command, field] }
+  - { code: command.field_required, status: 409, params: [command, field] }
   - { code: field.not_updatable, status: 422, params: [field] }
   - { code: field.not_creatable, status: 422, params: [field] }
   - { code: field.ref_not_found, status: 404, params: [field] }

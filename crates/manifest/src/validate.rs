@@ -596,8 +596,10 @@ fn blueprint(
             return Err(err(f, format!("{} is added by the kernel", fd.name)));
         }
         label(f, &fd.label)?;
-        // H9: a json field names its declared schema; other types never carry one.
+        // H9: a json field names its declared schema; other types never carry one. A multi-select's schema is its
+        // option list (`rules.multiple`: a list of those options, checked on every write and by the database).
         match (fd.ty, &fd.schema) {
+            (FieldType::Json, None) if fd.rules.multiple => {}
             (FieldType::Json, None) => {
                 return Err(err(
                     f,
@@ -939,6 +941,20 @@ fn blueprint(
     hidden_derived(m, b).map_err(|e| err(f, e))?;
     hidden_set(m, b).map_err(|e| err(f, e))?;
     for (name, c) in &b.commands {
+        // `requires`: fields of the record, never its id or its lifecycle field (always set).
+        for x in &c.requires {
+            if b.field(x).is_none()
+                || x == "id"
+                || b.lifecycle.as_ref().is_some_and(|l| &l.field == x)
+            {
+                return Err(err(
+                    f,
+                    format!("command {name}: requires {x}, which is not a field it can require"),
+                ));
+            }
+        }
+    }
+    for (name, c) in &b.commands {
         for x in &c.fields {
             // The same fields the kernel refuses at runtime: a command's subject, a field the command `set`s
             // itself, the kernel's own columns.
@@ -1262,12 +1278,44 @@ fn rules(
 ) -> Result<(), ManifestError> {
     let f = b.entity.as_str();
     let r = &fd.rules;
-    let texty =
-        r.min_len.is_some() || r.max_len.is_some() || !r.options.is_empty() || r.format.is_some();
-    if texty && fd.ty != FieldType::Text {
+    let texty = r.min_len.is_some() || r.max_len.is_some() || r.format.is_some();
+    if (texty || (!r.options.is_empty() && !r.multiple)) && fd.ty != FieldType::Text {
         return Err(err(
             f,
-            format!("{}: rules apply to text fields only", fd.name),
+            format!(
+                "{}: length, format and options apply to text fields only",
+                fd.name
+            ),
+        ));
+    }
+    // A multi-select: a json list of options (the options say which values, `multiple` that several may be chosen).
+    if r.multiple && (fd.ty != FieldType::Json || r.options.is_empty() || fd.schema.is_some()) {
+        return Err(err(
+            f,
+            format!(
+                "{}: multiple needs a json field with options and no schema",
+                fd.name
+            ),
+        ));
+    }
+    if (r.min.is_some() || r.max.is_some()) && fd.ty != FieldType::Int {
+        return Err(err(
+            f,
+            format!("{}: min and max apply to int fields only", fd.name),
+        ));
+    }
+    if let (Some(a), Some(z)) = (r.min, r.max)
+        && a > z
+    {
+        return Err(err(f, format!("{}: min > max", fd.name)));
+    }
+    if let Some(serde_yaml_ng::Value::Number(n)) = &fd.default
+        && let Some(d) = n.as_i64()
+        && (r.min.is_some_and(|m| d < m) || r.max.is_some_and(|m| d > m))
+    {
+        return Err(err(
+            f,
+            format!("{}: default is outside min and max", fd.name),
         ));
     }
     if let (Some(a), Some(z)) = (r.min_len, r.max_len)
@@ -1524,6 +1572,7 @@ fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<Strin
         .keys()
         .chain(c.fields.iter())
         .chain(c.subject_field.iter())
+        .chain(c.requires.iter())
         .find(|f| internal.contains(f))
     {
         return Some(f.clone());
