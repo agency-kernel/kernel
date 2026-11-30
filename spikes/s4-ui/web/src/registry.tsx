@@ -6,6 +6,7 @@ import { Formatted, formatOptions } from './formats.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
+import { PageHeader } from './blocks/page-header/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
@@ -16,7 +17,7 @@ import { DirectoryBlock } from './directory-block.tsx';
 const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space-4)'];
 const gap = (n?: number): CSSProperties => ({ gap: GAPS[(n && n >= 1 && n <= 4 ? n : 4) - 1] });
 
-function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
+export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
   if (a.kind === 'link') {
     return (
       <a className="btn" href={a.href} target="_blank" rel="noopener noreferrer">
@@ -508,6 +509,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'settings@1': recordsOnly(SettingsBlock),
   'route-form@1': recordsOnly(RouteFormBlock),
   'directory@1': recordsOnly(DirectoryBlock),
+  'page-header@1': PageHeader,
 };
 
 /**

@@ -1,0 +1,18 @@
+# page-header@1 catalogue cases (Phase 1). The page's title, subtitle and icon; its actions are the node's own
+# `actions`, pruned per principal like every other action.
+cases:
+  - id: title-only
+    title: A title alone
+    node: { type: block, id: header, block: page-header@1, props: { title: Sessions } }
+  - id: full
+    title: Icon, subtitle and a main action
+    node:
+      type: block
+      id: header
+      block: page-header@1
+      props: { title: Learners, subtitle: Everyone enrolled this term, icon: graduation-cap }
+      actions:
+        - { route: page.learner_new, label: New learner, presentation: button }
+  - id: unknown-icon
+    title: An icon name outside the registry draws nothing (the fallback rule)
+    node: { type: block, id: header, block: page-header@1, props: { title: Reports, icon: no-such-icon } }

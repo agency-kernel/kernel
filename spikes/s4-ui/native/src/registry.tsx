@@ -6,6 +6,7 @@ import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
+import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -27,7 +28,7 @@ export function useT() {
   };
 }
 
-function Txt({ children, style, role, level }: { children: ReactNode; style?: any; role?: 'heading'; level?: number }) {
+export function Txt({ children, style, role, level }: { children: ReactNode; style?: any; role?: 'heading'; level?: number }) {
   const th = useT();
   return (
     <Text role={role} aria-level={level} style={[{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family }, style]}>
@@ -103,7 +104,7 @@ function scopeArgs(args: Record<string, string> | undefined, ctx: RenderCtx, row
   for (const [k, v] of Object.entries(args ?? {})) out[k] = String((/^"[^"]*"$/.test(v) ? v.slice(1, -1) : getPath({ ...ctx.scope, row }, v)) ?? '');
   return out;
 }
-function ActionBtn({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
+export function ActionBtn({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
   if (a.kind === 'link') return <Link ctx={ctx} to={{ href: a.href }}>{a.label}</Link>;
   if (a.kind === 'route') return <Link ctx={ctx} to={{ route: a.route, args: scopeArgs(a.args, ctx, row) }}>{a.label ?? a.route}</Link>;
   if (a.kind !== 'command') return null;
@@ -579,6 +580,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'calendar@1': Calendar,
   'notice@1': Notice,
   'filter-panel@1': NativeFilterPanel,
+  'page-header@1': NativePageHeader,
 };
 
 /**

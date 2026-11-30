@@ -20,3 +20,5 @@ settings@1:    {}
 route-form@1:  {}
 # The people directory (a query of kind `directory`): a read-only list searched by name.
 directory@1:   {}
+# A page's title, subtitle, icon and main actions (Phase 1). Older clients get the update notice.
+page-header@1: {}
