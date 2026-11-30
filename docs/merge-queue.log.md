@@ -89,3 +89,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 14:46 | `approved/feat/ui-french-labels/642ee0fdf580` | 1 | landed | main is now 8e6569847d7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46438627579 |
 | 2026-11-30 14:59 | `approved/feat/attendance-writes/2201a5e31fcc` | 1 | landed | main is now 2e844a849d26; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46440858196 |
 | 2026-11-30 15:13 | `approved/fix/i18n-lookup/657a0811a686` | 1 | landed | main is now 980f57b3f164; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46443374574 |
+| 2026-11-30 15:27 | `approved/feat/ui-token-tiers/4542f34360ae` | 1 | landed | main is now 181934c58618; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46443374574 |
