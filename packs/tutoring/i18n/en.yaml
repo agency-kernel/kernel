@@ -485,3 +485,6 @@ command.programme.activate: "Activate"
 command.programme.suspend: "Suspend"
 command.programme.resume: "Resume"
 command.programme.close: "Close"
+# ---- begin: reports on the edge (KD3, D13) ----
+field.report_section.score_count: "Scores"
+# ---- end: reports on the edge ----

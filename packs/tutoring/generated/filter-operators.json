@@ -138,6 +138,39 @@
       "is_not_empty"
     ]
   },
+  "report": {
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "author_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "signed_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
   "learner": {
     "site_id": [
       "eq",

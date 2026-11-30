@@ -392,14 +392,19 @@ fn set_cannot_target_a_subject_or_a_kernel_column() {
 /// the load-time mirror of the kernel's `subjects_fixed` and `field.kernel_owned` (C14).
 #[test]
 fn subjects_and_set_fields_stay_out_of_update_and_command_fields() {
+    // The report's plain update is the module's (`module_only`); a list in its place is checked the same way.
     refused(
         REPORT,
-        "locks:\n",
-        "update:\n  fields: [body, author_id]\nlocks:\n",
+        "update: { module_only: true }\n",
+        "update:\n  fields: [body, author_id]\n",
         "update: author_id is unknown, the id, the lifecycle field, kernel-owned or a command's subject",
     );
-    tutoring_with(REPORT, "locks:\n", "update:\n  fields: [body]\nlocks:\n")
-        .expect("an update list without the subject loads");
+    tutoring_with(
+        REPORT,
+        "update: { module_only: true }\n",
+        "update:\n  fields: [body]\n",
+    )
+    .expect("an update list without the subject loads");
     for f in ["author_id", "signed_at"] {
         refused(
             REPORT,
@@ -3109,11 +3114,41 @@ fn labels_and_counts_match_by_no_internal_reference() {
 /// on the target (checked at load).
 #[test]
 fn a_relation_key_is_no_internal_field() {
+    const SCORE: &str = "packs/tutoring/blueprints/report_score.yaml";
+    let attrs = "    beneficiary: { field: beneficiary_id, ref: User }\n";
+    let hidden =
+        "    beneficiary: { field: beneficiary_id, ref: User }\n  internal: [section_id]\n";
+    // The section's count of its rows matches by this key ...
     refused(
-        "packs/tutoring/blueprints/report_score.yaml",
-        "    beneficiary: { field: beneficiary_id, ref: User }\n",
-        "    beneficiary: { field: beneficiary_id, ref: User }\n  internal: [section_id]\n",
-        "relation scores: report_score.section_id is internal",
+        SCORE,
+        attrs,
+        hidden,
+        "count score_count: report_score.section_id is internal",
+    );
+    // ... and so does its relation to them (refused on its own once the count is gone).
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    let count = "    - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }\n";
+    let mut owned: Vec<(String, String)> = tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    for (path, from, to) in [(SCORE, attrs, hidden), (SECTION, count, "")] {
+        let f = owned.iter_mut().find(|(p, _)| p == path).unwrap();
+        assert!(f.1.contains(from), "{path} does not contain {from:?}");
+        f.1 = f.1.replacen(from, to, 1);
+    }
+    let e = Manifest::from_sources(&Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .expect_err("should be refused");
+    assert!(
+        e.to_string()
+            .contains("relation scores: report_score.section_id is internal"),
+        "{e}"
     );
 }
 
