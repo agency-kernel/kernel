@@ -743,6 +743,12 @@ async fn timer_replay_sends_nothing_new() {
 
 /// A lease that runs out in the middle of a slow batch: the first dispatcher skips the row it no longer holds
 /// (guarded touch before each send), the second sends it. One provider call per row.
+///
+/// The lease runs on the database clock, so how many rows the first dispatcher sends before its lease runs out
+/// depends on the runner's speed (2 on a quiet machine, fewer on a loaded one). The test pins what never depends on
+/// timing: every row is sent exactly once, the first dispatcher loses at least one row to the expired lease, and the
+/// second dispatcher sends what was lost. The exact interleaving is pinned without timing by
+/// `stale_lease_holder_never_sends` (lesson msg-13).
 #[tokio::test]
 async fn lease_expiring_mid_batch_is_sent_once() {
     let Some(w) = world(Environment::Production).await else {
@@ -766,11 +772,34 @@ async fn lease_expiring_mid_batch_is_sent_once() {
         tokio::time::sleep(std::time::Duration::from_millis(2400)).await;
         d2.dispatch_once(w.tenant).await
     });
-    let (a, b) = (a.unwrap(), b.unwrap());
+    let (a, mut b) = (a.unwrap(), b.unwrap());
+    // On a slow runner the second dispatcher can start before the first one's last lease has run out; it then
+    // finds nothing to claim yet. Retry it (bounded) until every row is out, as the next tick would.
+    let mut later = 0;
+    for _ in 0..10 {
+        if a.sent + b.sent + later >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        later += d2.dispatch_once(w.tenant).await.unwrap().sent;
+    }
+    b.sent += later;
     let calls = provider.calls();
     let unique: BTreeSet<&String> = calls.iter().collect();
     assert_eq!((calls.len(), unique.len()), (3, 3), "{calls:?} {a:?} {b:?}");
-    assert_eq!((a.sent, a.lost, b.sent), (2, 1, 1), "{a:?} {b:?}");
+    assert!(
+        a.lost >= 1,
+        "the lease runs out mid-batch, so the first dispatcher loses a row: {a:?}"
+    );
+    assert_eq!(
+        a.sent + a.lost,
+        3,
+        "the first dispatcher sends or loses each row it claimed: {a:?}"
+    );
+    assert_eq!(
+        b.sent, a.lost,
+        "the second dispatcher sends exactly what the first lost: {a:?} {b:?}"
+    );
     assert!(
         w.db.deliveries(w.tenant)
             .await
