@@ -77,3 +77,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 10:30 | `approved/feat/demo-binary-workflow/5261a70717bb` | 1 | landed | main is now 71fa01666c28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46399070791 |
 | 2026-11-30 11:01 | `approved/demo/app-reset/05f0004fc3b7` | 1 | landed | main is now 3426cc5279af; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46403827267 |
 | 2026-11-30 11:14 | `approved/fix/ui-landing-page/bff791722f74` | 1 | landed | main is now 4d99529b3b37; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46405869237 |
+| 2026-11-30 12:26 | `approved/feat/ui-registry-contract/11baa7725c53` | 1 | landed | main is now 3da8fd503833; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46416420538 |
