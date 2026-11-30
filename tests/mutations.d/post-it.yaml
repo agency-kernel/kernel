@@ -1,0 +1,36 @@
+# Mutation checks of post-its (packs/tutoring/blueprints/post_it.yaml, D17; format and rules:
+# tests/mutations.d/README.md). Each entry removes one wall of the note (the owner condition of its policy at the end
+# of packs/tutoring/access/policies.cedar, or the author's fixity in its blueprint) and shows that the probes in
+# crates/server/tests/post_it.rs catch it. Lesson rows: docs/lessons.d/post-it.md.
+format: mutations/1
+mutations:
+  # Only the author reads a note: without the owner condition, a colleague at the same site reads it.
+  - id: post-it-owner-reads
+    rule: pi-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is PostIt)\nwhen { resource.tenant == principal.tenant && resource.owner == principal };"
+    replace: "resource is PostIt)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test post_it only_the_author_reads_and_writes_a_note
+    fails_with: "tutor reads the author's note"
+    needs: [db]
+
+  # Nobody writes in someone else's name: create is checked on the new note's owner.
+  - id: post-it-owner-creates
+    rule: pi-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"own-post-its\")\npermit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is PostIt)"
+    replace: "@id(\"anyone-creates-post-its\")\npermit (principal, action == Action::\"create\", resource is PostIt)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"own-post-its\")\npermit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is PostIt)"
+    run: cargo test -p server --all-features --test post_it a_note_is_written_in_ones_own_name_only
+    fails_with: "tutor writes a note in the author's name"
+    needs: [db]
+
+  # The author is fixed at create: made updatable, the author hands the note to someone else.
+  - id: post-it-owner-fixed
+    rule: pi-1
+    file: packs/tutoring/blueprints/post_it.yaml
+    search: "  fields: [title, body, color, done, due_on]"
+    replace: "  fields: [owner_id, title, body, color, done, due_on]"
+    run: cargo test -p server --all-features --test post_it a_note_is_written_in_ones_own_name_only
+    fails_with: "the author hands the note over"
+    needs: [db]
+

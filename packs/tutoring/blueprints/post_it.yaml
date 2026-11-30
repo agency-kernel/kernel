@@ -1,0 +1,40 @@
+# A personal note on a member's workspace (a post-it): a title, an optional text, a colour, an optional due date
+# and a done flag (the workspace shows two filtered tables, open and done). Personal only: its author reads, lists
+# and writes it, nobody else (staff, a delegate, another agency), and no sharing yet. Through the generic records
+# edge; no module code.
+#
+# The author is `owner_id`, given at create and fixed after (not updatable). Access (policies.cedar, post-it block)
+# permits view, edit and create only when it names the caller, so a note in someone else's name is refused at
+# create and anyone else's note reads like an unknown id (404).
+format: blueprint/1
+entity: post_it
+table: post_its
+label: entity.post_it
+generic_api: true
+display: "{title}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: owner_id, type: uuid, label: field.post_it.owner }
+  - { name: title, type: text, label: field.post_it.title, rules: { min_len: 1, max_len: 120 } }
+  - { name: body, type: text, nullable: true, label: field.post_it.body, rules: { max_len: 2000 } }
+  - { name: color, type: text, default: yellow, label: field.post_it.color, rules: { options: [yellow, blue, green, pink] } }
+  - { name: done, type: bool, default: false, label: field.post_it.done }
+  - { name: due_on, type: date, nullable: true, label: field.post_it.due_on }
+  - { name: created_at, type: timestamp, default: now, label: field.post_it.created_at }
+indexes:
+  # The author's own lists (open and done).
+  - { name: post_its_owner, columns: [tenant_id, owner_id, done, created_at] }
+create:
+  fields: [owner_id, title, body, color, done, due_on]
+update:
+  fields: [title, body, color, done, due_on]
+list:
+  search: [title, body]
+  filter: [done, color, due_on, created_at]
+  sort: [created_at, due_on, title]
+  default_sort: created_at
+access:
+  entity_type: PostIt
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    owner: { field: owner_id, ref: User }

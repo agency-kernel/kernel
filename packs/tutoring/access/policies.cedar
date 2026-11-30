@@ -468,3 +468,17 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"system_flow", action == Action::"view_internal", resource is Participation)
 when { resource.tenant == principal.tenant };
 // ---- end: participation internal fields ----
+
+// ---- begin: workspace and bulk (lane KD4) ----
+// Post-its (blueprints/post_it.yaml): personal notes. Any member reads, writes and creates their own, and only their
+// own: a note names its author (`owner`), fixed at create. Nobody else reads one, staff and delegates included
+// (deny by default): another member's note reads like an unknown id, and a note in someone else's name is refused.
+@id("own-post-its")
+permit (principal, action in [Action::"view", Action::"edit", Action::"create"], resource is PostIt)
+when { resource.tenant == principal.tenant && resource.owner == principal };
+
+// The timer's blanket read (`system-timer-read`) does not reach a personal note: no system
+// principal reads one.
+@id("no-system-reads-post-its")
+forbid (principal in Role::"system_timer", action, resource is PostIt);
+// ---- end: workspace and bulk (lane KD4) ----

@@ -133,12 +133,16 @@ entity SessionFeedback {
   status: String,
   tenant: Tenant,
 };
+entity PostIt {
+  owner: User,
+  tenant: Tenant,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
 };
 action "view", "edit", "create", "view_internal" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, Settings],
+  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, PostIt, Settings],
   context: { now: Long },
 };

@@ -436,3 +436,17 @@ message.report.section_overdue: "Your report section was due on {due_at}: please
 message.report.daily_digest: "Today's report summary for your sites is ready"
 automation.report_section_overdue: "Overdue report section reminder"
 automation.staff_report_digest: "Daily report summary for site staff"
+# ---- begin: workspace and bulk (lane KD4) ----
+entity.post_it: "Post-it"
+field.post_it.owner: "Author"
+field.post_it.title: "Title"
+field.post_it.body: "Note"
+field.post_it.color: "Colour"
+field.post_it.done: "Done"
+field.post_it.due_on: "Due on"
+field.post_it.created_at: "Written at"
+option.post_it.color.yellow: "Yellow"
+option.post_it.color.blue: "Blue"
+option.post_it.color.green: "Green"
+option.post_it.color.pink: "Pink"
+# ---- end: workspace and bulk (lane KD4) ----

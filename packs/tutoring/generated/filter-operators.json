@@ -525,5 +525,31 @@
       "range",
       "relative"
     ]
+  },
+  "post_it": {
+    "title": [
+      "contains"
+    ],
+    "body": [
+      "contains"
+    ],
+    "color": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "done": [
+      "eq"
+    ],
+    "due_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
   }
 }

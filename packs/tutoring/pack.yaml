@@ -1,6 +1,6 @@
 format: pack/1
 id: tutoring
 label: pack.tutoring
-blueprints: [org_unit, membership, delegation, invitation, period, series, occurrence, participation, report, learner, individual, cohort, service_type, classroom, engagement, availability, capacity, proposal, report_section, report_score, session_feedback]
+blueprints: [org_unit, membership, delegation, invitation, period, series, occurrence, participation, report, learner, individual, cohort, service_type, classroom, engagement, availability, capacity, proposal, report_section, report_score, session_feedback, post_it]
 # Modules this pack ships (modules/<id>.yaml). Which are on is config: `modules.enabled` (pack default, tenant value).
 modules: [scheduling, roster, matching, reporting]

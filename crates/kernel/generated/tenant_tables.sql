@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0008_session_feedback.sql
+-- Newest migration when written: 0009_post_its.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -679,6 +679,23 @@ CREATE INDEX IF NOT EXISTS session_feedback_site ON session_feedback (tenant_id,
 CREATE INDEX IF NOT EXISTS session_feedback_beneficiary ON session_feedback (tenant_id, beneficiary_id, created_at);
 SELECT kernel_protect('session_feedback');
 
+CREATE TABLE IF NOT EXISTS post_its (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  owner_id uuid NOT NULL,
+  title text NOT NULL,
+  body text,
+  color text NOT NULL DEFAULT 'yellow' CHECK (color IN ('yellow', 'blue', 'green', 'pink')),
+  done boolean NOT NULL DEFAULT false,
+  due_on date,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS post_its_owner ON post_its (tenant_id, owner_id, done, created_at);
+SELECT kernel_protect('post_its');
+
 -- Own-schema placement: the same tenant tables in a schema of their own, same policy. The router sets
 -- search_path transaction-locally, so the kernel's unqualified queries land here. Idempotent: it also
 -- upgrades an existing schema (missing tables and indexes, CHECK constraints as in public), and
@@ -907,10 +924,16 @@ BEGIN
   EXECUTE format('CREATE INDEX IF NOT EXISTS session_feedback_provider ON %I.session_feedback (tenant_id, provider_id, created_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS session_feedback_site ON %I.session_feedback (tenant_id, site_id, created_at)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS session_feedback_beneficiary ON %I.session_feedback (tenant_id, beneficiary_id, created_at)', s);
+  IF to_regclass(format('%I.post_its', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.post_its (LIKE public.post_its INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.post_its ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.post_its', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS post_its_owner ON %I.post_its (tenant_id, owner_id, done, created_at)', s);
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'post_its']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN
