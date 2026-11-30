@@ -87,3 +87,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 14:15 | `approved/fix/people-actor-link/2b21203591fa` | 1 | landed | main is now bd68517a949a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46432891756 |
 | 2026-11-30 14:34 | `approved/local/messaging-lease-flake/83e9897eeb43` | 1 | landed | main is now 8789db70afec; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46438047001 |
 | 2026-11-30 14:46 | `approved/feat/ui-french-labels/642ee0fdf580` | 1 | landed | main is now 8e6569847d7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46438627579 |
+| 2026-11-30 14:59 | `approved/feat/attendance-writes/2201a5e31fcc` | 1 | landed | main is now 2e844a849d26; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46440858196 |
