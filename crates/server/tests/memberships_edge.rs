@@ -631,3 +631,92 @@ async fn escalations_through_a_grant_are_refused() {
         "a member reads their memberships of another agency"
     );
 }
+
+/// Review of the acting_for follow-up: an inviter acting for someone else (a delegation) never vouches for a
+/// tenant-wide admin, at create and at redeem (where the creator is judged as they acted at create: the trail's
+/// subject). The same admin acting for a coordinator still invites a plain staffer.
+#[tokio::test]
+async fn an_inviter_acting_for_someone_never_invites_a_network_admin() {
+    use kernel_api::{Cause, Record, Records, RequestCtx, Value};
+    let Some(w) = world().await else { return };
+    let (net, a) = (w.net, w.site_a);
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["admin"]), net, "coordinator", &[net])
+        .await;
+    let k = &w.s.kernel;
+    let admin = RequestCtx::user(w.tenant, ActorId(w.id["admin"]));
+    // The admin may act for coord_a (a delegation the admin writes, within their reach).
+    k.create(
+        &admin,
+        "delegations",
+        Record::from([
+            ("actor_id".into(), Value::Uuid(w.id["admin"])),
+            ("subject_id".into(), Value::Uuid(w.id["coord_a"])),
+            ("org_unit_id".into(), Value::Uuid(a)),
+        ]),
+    )
+    .await
+    .expect("a delegation");
+    let acting = RequestCtx {
+        tenant: w.tenant,
+        actor: ActorId(w.id["admin"]),
+        subject: ActorId(w.id["coord_a"]),
+        cause: Cause::User,
+    };
+    // A network admin to invite (made by the admin as themselves), and a plain staffer.
+    let (st, j) = w.grant("admin", "new4", net, "coordinator", &[net]).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.grant("admin", "new1", a, "tutor", &[]).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let invitation = |who: &str, unit: Uuid| {
+        Record::from([
+            ("actor_id".into(), Value::Uuid(w.id[who])),
+            ("org_unit_id".into(), Value::Uuid(unit)),
+            ("email".into(), Value::Text(format!("{who}@example.test"))),
+        ])
+    };
+    let r = k
+        .create(&acting, "invitations", invitation("new4", net))
+        .await;
+    assert_eq!(
+        r.map(|_| ()).map_err(|e| e.reason().code),
+        Err("identity.invitee_out_of_scope".to_string()),
+        "an admin acting for a coordinator invites a network admin"
+    );
+    // A plain staffer: invited acting for the coordinator, then made a network admin before redeeming.
+    let inv = k
+        .create(&acting, "invitations", invitation("new1", a))
+        .await
+        .expect("an admin acting for a coordinator invites a tutor");
+    let inv = match inv["id"] {
+        Value::Uuid(u) => u,
+        _ => unreachable!(),
+    };
+    k.command(
+        &acting,
+        "invitations",
+        kernel_api::RecordId(inv),
+        "invite",
+        Record::from([("valid_hours".into(), Value::Int(24))]),
+        Record::new(),
+    )
+    .await
+    .expect("sent");
+    let (st, j) = w.grant("admin", "new1", net, "coordinator", &[net]).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let redeemed = k
+        .accept_invitation(
+            w.tenant,
+            inv,
+            "https://id.example.test",
+            "sub-new1",
+            Some("new1@example.test"),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| kernel_api::PortError::from(e).reason().code);
+    assert_eq!(
+        redeemed,
+        Err("identity.invitee_out_of_scope".to_string()),
+        "an invitation made acting for a coordinator redeems as a network admin"
+    );
+}
