@@ -527,3 +527,15 @@ when {
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Invitation)
 when { resource.tenant == principal.tenant && resource.org_unit in Role::"manager".scope };
 // ---- end: workspace and bulk (lane KD4) ----
+
+// ---- begin: people profile (D1, lane KD1) ----
+// The profile's contact fields and notes are internal (individual.yaml `access.internal`, G23): managers and the
+// coordinators of the person's site read them; a remote coordinator, who reads the directory, does not.
+@id("manager-people-internal")
+permit (principal in Role::"manager", action == Action::"view_internal", resource is Individual)
+when { resource.tenant == principal.tenant };
+
+@id("coordinator-people-internal")
+permit (principal in Role::"coordinator", action == Action::"view_internal", resource is Individual)
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+// ---- end: people profile ----

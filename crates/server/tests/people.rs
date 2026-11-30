@@ -28,8 +28,9 @@ struct W {
     coord_a: String,
     /// A remote coordinator: plans remote sessions across sites, reads the whole directory.
     remote: String,
-    /// A manager of another agency.
+    /// A manager of another agency, and a site of that agency.
     other_manager: String,
+    other_site: Uuid,
     tenant: TenantId,
     /// The test database (kept for the world's lifetime; owner access for set-up).
     db: TestDb,
@@ -66,7 +67,11 @@ async fn world() -> Option<W> {
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
     let man = manifest::tutoring();
-    let kernel = Arc::new(db.kernel(clock.clone()));
+    // These tests are about the directory, not the edge: its rate keys at their declared maximum.
+    let kernel = Arc::new(server::edge::widest_rates(man).into_iter().fold(
+        db.kernel(clock.clone()).with_manifest(man),
+        |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
+    ));
     // The pack's own policies (the people directory block at the end of `policies.cedar`): nothing published.
     let s = Arc::new(AppState {
         kernel,
@@ -90,6 +95,7 @@ async fn world() -> Option<W> {
         coord_a,
         remote,
         other_manager,
+        other_site,
         tenant,
         db,
     })
@@ -705,4 +711,348 @@ fn urlencode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// The people profile (D1, G22, G23, G70, G71): a person's profile fields, with contact fields and notes masked by
+/// audience (staff who look after the person read them, a remote coordinator reads null), the computed engagement
+/// end and onboarding steps, the profile rules (name length on create and on change, birth date range, engagement
+/// length, exit after entry) and the multi-select filter `contains_any`.
+#[tokio::test]
+async fn the_people_profile_masks_contacts_and_holds_its_rules() {
+    let Some(w) = world().await else { return };
+    let create = |extra: J| {
+        let mut body = json!({ "site_id": w.site_a, "first_name": "Nora", "last_name": "Field", "kind": "learner" });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let w = &w;
+        async move {
+            w.call("POST", "/v1/records/individual", &w.manager, Some(body))
+                .await
+        }
+    };
+    let (st, p) = create(json!({
+        "status": "pre_registered", "gender": "female", "birth_date": "2014-05-01",
+        "email": "nora@example.org", "phone": "+15550101", "address_line": "1 Main Street", "postal_code": "75001",
+        "city": "Springfield", "department": "75", "notes": "Prefers mornings", "exit_reason": "Moved away",
+        "modes": ["in_person", "remote"], "volunteer_roles": ["teacher"],
+        "entered_on": "2026-09-01", "engagement_starts_on": "2026-09-15", "engagement_months": 6, "hours_target": 40,
+        "info_meeting_on": "2026-09-02", "rules_accepted_on": "2026-09-03"
+    }))
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{p}");
+    let id = p["id"].as_str().unwrap().to_string();
+    // Computed by the database from the record's own fields.
+    assert_eq!(
+        (
+            &p["engagement_ends_on"],
+            &p["onboarding_steps"],
+            &p["status"]
+        ),
+        (&json!("2027-03-15"), &json!(2), &json!("pre_registered")),
+        "{p}"
+    );
+
+    // Contacts and notes by audience: the manager and the site's coordinator read them, the remote coordinator
+    // (who reads the directory) reads null, and the rest of the profile alike.
+    const MASKED: [&str; 9] = [
+        "email",
+        "phone",
+        "address_line",
+        "postal_code",
+        "city",
+        "notes",
+        "exit_reason",
+        "birth_date",
+        "gender",
+    ];
+    for (tok, who) in [(&w.manager, "manager"), (&w.coord_a, "site coordinator")] {
+        let (st, j) = w.get(tok, &id).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        assert_eq!(j["email"], json!("nora@example.org"), "{who}: {j}");
+        assert_eq!(j["notes"], json!("Prefers mornings"), "{who}: {j}");
+        assert_eq!(
+            (&j["birth_date"], &j["gender"], &j["exit_reason"]),
+            (&json!("2014-05-01"), &json!("female"), &json!("Moved away")),
+            "{who}: {j}"
+        );
+    }
+    let (st, j) = w.get(&w.remote, &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for f in MASKED {
+        assert_eq!(j[f], J::Null, "remote coordinator reads {f}: {j}");
+    }
+    assert_eq!(
+        (&j["department"], &j["modes"], &j["onboarding_steps"]),
+        (&json!("75"), &json!(["in_person", "remote"]), &json!(2)),
+        "{j}"
+    );
+    // The list and the export, as the remote coordinator: the same fields read empty there.
+    let (st, list) = w
+        .call("GET", "/v1/records/individual?limit=100", &w.remote, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    let row = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == json!(id))
+        .cloned()
+        .unwrap_or_else(|| panic!("the remote coordinator lists the person: {list}"));
+    for f in MASKED {
+        assert_eq!(row[f], J::Null, "remote coordinator lists {f}: {row}");
+    }
+    let (st, _, csv) = w
+        .raw(
+            "GET",
+            "/v1/records/individual/export.csv?fields=first_name,email,phone,birth_date,gender,exit_reason,notes",
+            &w.remote,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    // The person is exported, with the masked columns present (by their labels) and empty.
+    let header = csv.lines().next().unwrap_or_default();
+    for col in [
+        "Email",
+        "Phone",
+        "Birth date",
+        "Gender",
+        "Exit reason",
+        "Notes",
+    ] {
+        assert!(
+            header.contains(col),
+            "the export names the {col} column: {csv}"
+        );
+    }
+    assert!(
+        csv.lines().any(|l| l == r#""Nora","","","","","","""#),
+        "the remote coordinator exports the person with the masked columns empty: {csv}"
+    );
+    for secret in [
+        "nora@example.org",
+        "+15550101",
+        "2014-05-01",
+        "female",
+        "Moved away",
+        "Prefers mornings",
+    ] {
+        assert!(
+            !csv.contains(secret),
+            "remote coordinator exports {secret}: {csv}"
+        );
+    }
+
+    // The rules, each with its own code.
+    for (extra, code) in [
+        (json!({ "first_name": "N" }), "individual.name_too_short"),
+        (
+            json!({ "birth_date": "2025-06-01" }),
+            "individual.birth_date_out_of_range",
+        ),
+        (
+            json!({ "birth_date": "1900-01-01" }),
+            "individual.birth_date_out_of_range",
+        ),
+        (
+            json!({ "engagement_starts_on": "2026-09-15", "engagement_months": 5 }),
+            "individual.engagement_months_not_offered",
+        ),
+        (
+            json!({ "entered_on": "2026-09-01", "exited_on": "2026-08-01" }),
+            "individual.exit_before_entry",
+        ),
+    ] {
+        let (st, j) = create(extra.clone()).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{extra}: {j}"
+        );
+    }
+    let (st, j) = create(json!({ "modes": ["by_post"] })).await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "an undeclared mode: {j}"
+    );
+
+    // Boundaries: the range ends of the counts, entry and exit on one day, every offered engagement length, a birth
+    // date just inside and just outside 3 years (the rule's 1095 days, the server's clock).
+    let today = kernel_api::Utc::now().date_naive();
+    let days_ago = |n: i64| (today - chrono::Duration::days(n)).to_string();
+    for (extra, ok) in [
+        (json!({ "hours_target": 0 }), true),
+        (json!({ "hours_target": 2000 }), true),
+        (json!({ "hours_target": 2001 }), false),
+        (
+            json!({ "entered_on": "2026-09-01", "exited_on": "2026-09-01" }),
+            true,
+        ),
+        (
+            json!({ "engagement_starts_on": "2026-01-31", "engagement_months": 3 }),
+            true,
+        ),
+        (
+            json!({ "engagement_starts_on": "2026-01-31", "engagement_months": 12 }),
+            true,
+        ),
+        (json!({ "birth_date": days_ago(1097) }), true),
+        (json!({ "birth_date": days_ago(1093) }), false),
+    ] {
+        let (st, j) = create(extra.clone()).await;
+        assert_eq!(st == StatusCode::CREATED, ok, "{extra}: {j}");
+    }
+    // The end of a month runs to the last day of the shorter month.
+    let (_, j) =
+        create(json!({ "engagement_starts_on": "2025-11-30", "engagement_months": 3 })).await;
+    assert_eq!(j["engagement_ends_on"], json!("2026-02-28"), "{j}");
+
+    // Followed by a staff person the writer sees: never a learner, never oneself; a hidden or unknown individual is
+    // refused alike (the reference check), and so is another agency's.
+    let staff = w.person(w.site_a, "Sam", "Staff", "staff").await;
+    let staff_b = w.person(w.site_b, "Sid", "Staff", "staff").await;
+    let pupil = w.person(w.site_a, "Pia", "Pupil", "learner").await;
+    let set_manager = |id: String, managed: J, tok: String| {
+        let w = &w;
+        async move {
+            let (_, cur) = w.get(&tok, &id).await;
+            w.call(
+                "PATCH",
+                &format!("/v1/records/individual/{id}"),
+                &tok,
+                Some(json!({ "managed_by": managed, "version": cur["version"] })),
+            )
+            .await
+        }
+    };
+    let (st, j) = set_manager(id.clone(), json!(staff), w.manager.clone()).await;
+    assert_eq!(
+        (st, &j["managed_by_label"]),
+        (StatusCode::OK, &json!("Sam Staff")),
+        "{j}"
+    );
+    for (who_id, managed, who) in [
+        (id.clone(), json!(pupil), "a learner"),
+        (staff.clone(), json!(staff), "oneself"),
+    ] {
+        let (st, j) = set_manager(who_id, managed, w.manager.clone()).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("individual.manager_not_staff")
+            ),
+            "{who}: {j}"
+        );
+    }
+    let (st, theirs) = w
+        .call(
+            "POST",
+            "/v1/records/individual",
+            &w.other_manager,
+            Some(json!({ "site_id": w.other_site, "first_name": "Tom", "last_name": "Their", "kind": "staff" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{theirs}");
+    let mut refs = vec![];
+    for managed in [json!(staff_b), json!(Uuid::new_v4()), theirs["id"].clone()] {
+        let (st, j) = set_manager(id.clone(), managed, w.coord_a.clone()).await;
+        refs.push((st, j["code"].clone()));
+    }
+    assert_eq!(
+        refs[0], refs[1],
+        "a hidden staff person differs from an unknown id"
+    );
+    assert_eq!(
+        refs[2], refs[1],
+        "another agency's person differs from an unknown id"
+    );
+    assert_eq!(refs[0].1, json!("field.ref_not_found"), "{refs:?}");
+
+    // A one-letter name written before the rule stays editable: a whole-form edit that sends it back unchanged
+    // passes; changing a name to one letter does not.
+    let legacy = w.person(w.site_a, "Lu", "Old", "learner").await;
+    w.db.exec(&format!(
+        "UPDATE individuals SET first_name = 'L' WHERE tenant_id = '{}' AND id = '{legacy}'",
+        w.tenant.0
+    ))
+    .await;
+    let (_, cur) = w.get(&w.manager, &legacy).await;
+    let path = format!("/v1/records/individual/{legacy}");
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &path,
+            &w.manager,
+            Some(json!({ "first_name": "L", "last_name": "Old", "department": "13", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["department"]),
+        (StatusCode::OK, &json!("13")),
+        "a one-letter name sent back unchanged: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &path,
+            &w.manager,
+            Some(json!({ "last_name": "O", "version": j["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("individual.name_too_short")
+        ),
+        "{j}"
+    );
+
+    // contains_any on a multi-select: people taking part remotely; an undeclared option is refused.
+    let filter = |f: &str| format!("/v1/records/individual?filter={}", urlencode(f));
+    let (st, j) = w
+        .call(
+            "GET",
+            &filter(r#"{"field":"modes","op":"contains_any","values":["remote"]}"#),
+            &w.manager,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["total"]),
+        (StatusCode::OK, &json!(1)),
+        "contains_any remote: {j}"
+    );
+    assert_eq!(j["items"][0]["id"], json!(id), "contains_any remote: {j}");
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!(
+                "/v1/records/individual/count?filter={}",
+                urlencode(r#"{"field":"volunteer_roles","op":"contains_any","values":["teacher","civic_service"]}"#)
+            ),
+            &w.manager,
+            None,
+        )
+        .await;
+    assert_eq!((st, &j["total"]), (StatusCode::OK, &json!(1)), "{j}");
+    let (st, j) = w
+        .call(
+            "GET",
+            &filter(r#"{"field":"modes","op":"contains_any","values":["by_post"]}"#),
+            &w.manager,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("filter.not_an_option")
+        ),
+        "an undeclared option: {j}"
+    );
 }

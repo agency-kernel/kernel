@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0013_occurrence_details.sql
+-- Newest migration when written: 0014_people_profile.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -445,11 +445,37 @@ CREATE TABLE IF NOT EXISTS individuals (
   first_name text NOT NULL,
   last_name text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('tutor', 'learner', 'guardian', 'staff')),
-  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('pre_registered', 'active', 'suspended', 'archived')),
   created_at timestamptz NOT NULL DEFAULT now(),
   actor_id uuid,
+  gender text CHECK (gender IN ('female', 'male', 'other', 'undisclosed')),
+  birth_date date,
+  email text,
+  phone text,
+  address_line text,
+  postal_code text,
+  city text,
+  department text,
+  managed_by uuid,
+  modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
+  volunteer_roles jsonb CHECK (jsonb_typeof(volunteer_roles) = 'array' AND volunteer_roles <@ '["teacher", "civic_service", "other"]'::jsonb),
+  entered_on date,
+  exited_on date,
+  exit_reason text,
+  engagement_starts_on date,
+  engagement_months int8 CHECK (engagement_months BETWEEN 1 AND 24),
+  hours_target int8 CHECK (hours_target BETWEEN 0 AND 2000),
+  info_meeting_on date,
+  rules_accepted_on date,
+  record_validated_on date,
+  contract_signed_on date,
+  certificate_on date,
+  notes text,
   site_label text,
+  managed_by_label text,
   display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
+  engagement_ends_on date GENERATED ALWAYS AS ((CASE WHEN ((engagement_starts_on IS NULL) OR (engagement_months IS NULL)) THEN NULL ELSE ((engagement_starts_on + make_interval(months => engagement_months::int))::date) END)) STORED,
+  onboarding_steps int8 GENERATED ALWAYS AS ((((((CASE WHEN (info_meeting_on IS NOT NULL) THEN 1 ELSE 0 END) + (CASE WHEN (rules_accepted_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (record_validated_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (contract_signed_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (certificate_on IS NOT NULL) THEN 1 ELSE 0 END))) STORED,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)

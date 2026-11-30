@@ -5,8 +5,8 @@ mutations:
   - id: filter-contract
     rule: C99
     file: crates/kernel/src/filter.rs
-    search: "    if t.list.filter.iter().any(|f| f == field) {\n"
-    replace: "    if true {\n"
+    search: "    } else if t.list.filter.iter().any(|f| f == field) {\n"
+    replace: "    } else if true {\n"
     run: cargo test -p kernel --all-features --lib tests::filters::the_contract_refuses_what_it_does_not_declare
     fails_with: 'right: Some\("list\.not_filterable"\)'
 

@@ -7,7 +7,8 @@
 //! literals, `+` (text concatenation, a null text is empty; or int addition), `-` and `*` on ints, `/` of an int by a
 //! positive int literal (integer division, truncating toward zero as the database does; a zero, negative or
 //! non-literal divisor is a load error, so the column never fails at a write), comparisons
-//! of two values of one type, `x == null` / `x != null`, `&&`, `||`, `!`, `c ? a : b` and `size(text)`.
+//! of two values of one type, `x == null` / `x != null`, `&&`, `||`, `!`, `c ? a : b`, `size(text)` and
+//! `add_months(date, int)` (a date some whole months later; null when either is null).
 use cel_parser::ast::{Expr, IdedExpr};
 use cel_parser::reference::Val;
 
@@ -27,6 +28,8 @@ pub enum Closed {
     IsNull(Box<Closed>, bool),
     If(Box<Closed>, Box<Closed>, Box<Closed>),
     Size(Box<Closed>),
+    /// A date plus whole months (both immutable in SQL, so the column can be generated).
+    AddMonths(Box<Closed>, Box<Closed>),
 }
 
 impl Closed {
@@ -50,6 +53,13 @@ impl Closed {
                 b.sql()
             ),
             Closed::Size(a) => format!("char_length(coalesce({}, ''))", a.sql()),
+            Closed::AddMonths(d, n) => {
+                format!(
+                    "(({} + make_interval(months => {}::int))::date)",
+                    d.sql(),
+                    n.sql()
+                )
+            }
         }
     }
 
@@ -86,6 +96,10 @@ impl Closed {
                 a.walk(f);
                 b.walk(f);
             }
+            Closed::AddMonths(a, b) => {
+                a.walk(f);
+                b.walk(f);
+            }
             _ => {}
         }
     }
@@ -94,8 +108,8 @@ impl Closed {
 /// Types inside the subset (`None` = the `null` literal, which fits any).
 type Ty = Option<FieldType>;
 
-/// Parses and types `src`. `column` gives the type of a readable column name. The result type is text, int or
-/// bool.
+/// Parses and types `src`. `column` gives the type of a readable column name. The result type is text, int, bool
+/// or date.
 pub fn compile(
     src: &str,
     column: &dyn Fn(&str) -> Option<FieldType>,
@@ -103,8 +117,10 @@ pub fn compile(
     let ast = crate::cel::parse(src)?;
     let (e, t) = node(&ast, column)?;
     match t {
-        Some(t @ (FieldType::Text | FieldType::Int | FieldType::Bool)) => Ok((e, t)),
-        _ => Err("an expression gives text, int or bool".into()),
+        Some(t @ (FieldType::Text | FieldType::Int | FieldType::Bool | FieldType::Date)) => {
+            Ok((e, t))
+        }
+        _ => Err("an expression gives text, int, bool or date".into()),
     }
 }
 
@@ -242,6 +258,13 @@ fn call(
             arity(1)?;
             Ok((Closed::Size(b(want(0, Text)?)), Some(Int)))
         }
+        "add_months" => {
+            arity(2)?;
+            Ok((
+                Closed::AddMonths(b(want(0, Date)?), b(want(1, Int)?)),
+                Some(Date),
+            ))
+        }
         other => Err(format!("{other} is outside the expression subset")),
     }
 }
@@ -276,6 +299,16 @@ mod tests {
         assert_eq!((e.sql().as_str(), t), ("((age * 3) / 2)", FieldType::Int));
         let (e, _) = compile("first_name + \"it's\"", &cols).unwrap();
         assert!(e.sql().contains("'it''s'"), "{}", e.sql());
+        let (e, t) = compile(
+            "birth_date == null ? null : add_months(birth_date, age)",
+            &cols,
+        )
+        .unwrap();
+        assert_eq!(t, FieldType::Date);
+        assert_eq!(
+            e.sql(),
+            "(CASE WHEN (birth_date IS NULL) THEN NULL ELSE ((birth_date + make_interval(months => age::int))::date) END)"
+        );
     }
 
     #[test]
@@ -287,7 +320,8 @@ mod tests {
             "first_name.startsWith('a')",
             "[1, 2]",
             "first_name.size()  > 1 ? 1 : 'x'",
-            "birth_date",
+            "add_months(birth_date, 'x')",
+            "add_months(age, 3)",
             "first_name + 'a\\\\b'",
             "has(first_name)",
             "1.5 > age",

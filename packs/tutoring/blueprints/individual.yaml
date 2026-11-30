@@ -25,20 +25,54 @@ fields:
   # Display tag (who this is to the agency), never access or a role.
   - { name: kind, type: text, label: field.individual.kind, rules: { options: [tutor, learner, guardian, staff] } }
   # Archived people stay referenced by past sessions; pickers ask for active ones only.
-  - { name: status, type: text, default: active, label: field.common.status, rules: { options: [active, archived] } }
+  # Where the person stands with the agency (G22): pre-registered (enrolled, not started), active, suspended, archived.
+  - { name: status, type: text, default: active, label: field.common.status, rules: { options: [pre_registered, active, suspended, archived] } }
   - { name: created_at, type: timestamp, default: now, label: field.individual.created_at }
   # The user id this person holds in memberships and records: what pickers send. Null until staff link it. Not unique,
   # on purpose (lesson ia-1): a duplicate refused against an individual the writer cannot see would tell it exists.
   - { name: actor_id, type: uuid, nullable: true, label: field.individual.actor }
+  # Profile (D1). Identity and contact: the contact fields, the notes, the exit reason, the birth date and the gender
+  # are internal (ADR 004 field masks, G23; personal data of minors): managers and the person's site coordinators
+  # read them; anyone else reads null. They are neither filters nor sorts (pages filter by level, not age).
+  - { name: gender, type: text, nullable: true, label: field.individual.gender, rules: { options: [female, male, other, undisclosed] } }
+  - { name: birth_date, type: date, nullable: true, label: field.individual.birth_date }
+  - { name: email, type: text, nullable: true, label: field.individual.email, rules: { max_len: 200, format: email } }
+  - { name: phone, type: text, nullable: true, label: field.individual.phone, rules: { max_len: 40 } }
+  - { name: address_line, type: text, nullable: true, label: field.individual.address_line, rules: { max_len: 200 } }
+  - { name: postal_code, type: text, nullable: true, label: field.individual.postal_code, rules: { max_len: 20 } }
+  - { name: city, type: text, nullable: true, label: field.individual.city, rules: { max_len: 100 } }
+  # A district, county or department code: where the person lives, for lists and counts.
+  - { name: department, type: text, nullable: true, label: field.individual.department, rules: { max_len: 100 } }
+  # The staff person who follows this one (a directory entry).
+  - { name: managed_by, type: uuid, nullable: true, label: field.individual.managed_by, ref: individual }
+  # Delivery modes the person takes part in (G71): a multi-select, filterable with contains_any.
+  - { name: modes, type: json, nullable: true, label: field.individual.modes, rules: { multiple: true, options: [in_person, remote] } }
+  # Volunteer roles (a multi-select). A tutor is an individual of kind tutor, not a role here.
+  - { name: volunteer_roles, type: json, nullable: true, label: field.individual.volunteer_roles, rules: { multiple: true, options: [teacher, civic_service, other] } }
+  # With the agency: entry and exit (with its reason), and an engagement of 3, 6 or 12 months (G70) whose end the
+  # kernel computes (`engagement_ends_on`), with a target of hours.
+  - { name: entered_on, type: date, nullable: true, label: field.individual.entered_on }
+  - { name: exited_on, type: date, nullable: true, label: field.individual.exited_on }
+  - { name: exit_reason, type: text, nullable: true, label: field.individual.exit_reason, rules: { max_len: 500 } }
+  - { name: engagement_starts_on, type: date, nullable: true, label: field.individual.engagement_starts_on }
+  - { name: engagement_months, type: int, nullable: true, label: field.individual.engagement_months, rules: { min: 1, max: 24 } }
+  - { name: hours_target, type: int, nullable: true, label: field.individual.hours_target, rules: { min: 0, max: 2000 } }
+  # Onboarding: each step is the date it was done (a date set is the step done), so no flag can disagree with it.
+  - { name: info_meeting_on, type: date, nullable: true, label: field.individual.info_meeting_on }
+  - { name: rules_accepted_on, type: date, nullable: true, label: field.individual.rules_accepted_on }
+  - { name: record_validated_on, type: date, nullable: true, label: field.individual.record_validated_on }
+  - { name: contract_signed_on, type: date, nullable: true, label: field.individual.contract_signed_on }
+  - { name: certificate_on, type: date, nullable: true, label: field.individual.certificate_on }
+  - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
 indexes:
   - { name: individuals_tenant_name, columns: [tenant_id, last_name, first_name] }
   - { name: individuals_tenant_site, columns: [tenant_id, site_id] }
   - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
   - { name: individuals_actor, columns: [tenant_id, actor_id] }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether
@@ -46,18 +80,35 @@ update:
 # hidden and unknown answer alike (422). Checked when the link, the site or the kind changes (`on_set`): a
 # consistency check at write time, not a boundary, and a link may go stale when the membership ends.
 relations:
+  # The staff person who follows this one (a reference: the writer sees it).
+  manager: { entity: individual, on: managed_by }
   site_memberships_seen: { entity: membership, on: actor_id, to: actor_id, many: true, also: { org_unit_id: site_id }, read: visible }
 rules:
   - { require: "record.actor_id == null || related.site_memberships_seen.exists(m, (record.kind == 'tutor' && m.role == 'tutor') || (record.kind == 'learner' && m.role == 'learner') || (record.kind == 'guardian' && m.role == 'parent') || (record.kind == 'staff' && m.role in ['referent', 'coordinator', 'remote_coordinator', 'manager']))", refused: individual.actor_not_member, on_set: [actor_id, site_id, kind] }
+  # Names of at least two characters (G70), on create and when a name changes: older one-letter rows stay editable.
+  - { require: "size(record.first_name) >= 2 && size(record.last_name) >= 2", refused: individual.name_too_short, on_set: [first_name, last_name] }
+  # A birth date between 3 and 100 years before now (the server's clock), checked when it changes.
+  - { require: "record.birth_date == null || (timestamp(string(record.birth_date) + 'T00:00:00Z') <= now - duration('26280h') && timestamp(string(record.birth_date) + 'T00:00:00Z') >= now - duration('876000h'))", refused: individual.birth_date_out_of_range, on_set: [birth_date] }
+  # An engagement runs 3, 6 or 12 months.
+  - { require: "record.engagement_months == null || record.engagement_months in [3, 6, 12]", refused: individual.engagement_months_not_offered, on_set: [engagement_months] }
+  # Followed by a staff person, never by oneself: one level, so no chain or loop is ever read.
+  - { require: "record.managed_by == null || (record.managed_by != record.id && related.manager.kind == 'staff')", refused: individual.manager_not_staff, on_set: [managed_by] }
+  # One leaves after one enters.
+  - { require: "record.exited_on == null || record.entered_on == null || record.exited_on >= record.entered_on", refused: individual.exit_before_entry }
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.individual.site_label }
+    - { name: managed_by_label, of: managed_by, label: field.individual.managed_by_label }
   computed:
     - { name: display_name, expr: "first_name + ' ' + last_name", label: field.individual.display_name }
+    # The engagement's end, from its start and length (G70).
+    - { name: engagement_ends_on, expr: "engagement_starts_on == null || engagement_months == null ? null : add_months(engagement_starts_on, engagement_months)", label: field.individual.engagement_ends_on }
+    # Onboarding steps done, out of five.
+    - { name: onboarding_steps, expr: "(info_meeting_on != null ? 1 : 0) + (rules_accepted_on != null ? 1 : 0) + (record_validated_on != null ? 1 : 0) + (contract_signed_on != null ? 1 : 0) + (certificate_on != null ? 1 : 0)", label: field.individual.onboarding_steps }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id]
-  sort: [last_name, first_name, display_name, site_label, kind, created_at]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps]
+  sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label]
   default_sort: last_name
 access:
   entity_type: Individual
@@ -66,3 +117,4 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     kind: { field: kind, kind: string }
     status: { field: status, kind: string }
+  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]
