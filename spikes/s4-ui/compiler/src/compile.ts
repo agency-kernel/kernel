@@ -218,14 +218,33 @@ export class Compiler {
 
   resolveRoute(route: string): string {
     const r = this.b.files.screens.routes?.[route];
-    // no route in the address: the tenant's home, through its own screen variants if it has any
-    if (!r && route === HOME_ROUTE && this.b.files.screens.home !== HOME_ROUTE) return this.resolveRoute(this.b.files.screens.home);
+    // no route in the address: the tenant's landing page for this principal
+    if (!r && route === HOME_ROUTE) return this.landing();
     if (!r) return route;
     for (const v of r.variants) {
       if (this.staticIf(v.when, `screens.${route}`)) return v.page;
     }
     return r.variants[r.variants.length - 1].page;
   }
+
+  /**
+   * Where a principal lands with no route in the address (G12): the declared home (`screens.home`, through its own
+   * screen variants) when it shows this principal something it may read, else the first navigation item that does,
+   * else the declared home anyway (a page that says there is nothing for them), else the first page. Never a page
+   * that does not exist.
+   */
+  landing(): string {
+    if (this.landed !== undefined) return this.landed;
+    this.landed = Object.keys(this.b.pages)[0] ?? HOME_ROUTE; // while deciding: no loop through a nav link home
+    const home = this.b.files.screens.home;
+    const declared = home && home !== HOME_ROUTE ? this.resolveRoute(home) : null;
+    const known = (page: string | null): page is string => !!page && page in this.b.pages;
+    const navRoutes = (this.b.files.navigation?.items ?? []).map((i: any) => i.route).filter((x: unknown): x is string => typeof x === 'string' && x !== HOME_ROUTE);
+    const firstReadable = [home, ...navRoutes].find((rt) => rt && rt !== HOME_ROUTE && known(this.resolveRoute(rt)) && this.routeOk(rt));
+    this.landed = firstReadable ? this.resolveRoute(firstReadable) : known(declared) ? declared : this.landed;
+    return this.landed;
+  }
+  private landed: string | undefined;
 
   /**
    * A route is reachable when its page still shows this principal something access-controlled: a block

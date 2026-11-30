@@ -37,7 +37,7 @@ mutations:
   - id: ui-home-route-is-tenant-home
     rule: rf-3
     file: spikes/s4-ui/compiler/src/compile.ts
-    search: "    if (!r && route === HOME_ROUTE && this.b.files.screens.home !== HOME_ROUTE) return this.resolveRoute(this.b.files.screens.home);"
+    search: "    if (!r && route === HOME_ROUTE) return this.landing();"
     replace: "    // no home"
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G12"
