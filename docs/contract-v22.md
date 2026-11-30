@@ -25,7 +25,8 @@ Additive: three field-rule keys, a command key and four reason codes; nothing re
   lesson), `cross_curricular`, `advice_to_pupil`, `message_to_pupil` and `message_to_parent` (text, at most 2000),
   updatable while a draft and locked with the section's text; and `coordinator_observation`, written by staff only
   through the new `observe` command on a handed-in section. `hand_in` requires the ratings, the subject, the summary
-  and at least one activity.
+  and at least one activity: a hand-in with no summary, which answered `report_section.incomplete`, now answers
+  `command.field_required` (one per empty field); an empty score row still answers `report_section.incomplete`.
 
 ## Who must follow
 
