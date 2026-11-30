@@ -423,3 +423,27 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"manager", action == Action::"view", resource is Participation)
 when { resource.tenant == principal.tenant };
 // ---- end: network managers see sessions ----
+
+// ---- Session feedback (blueprints/session_feedback.yaml, feat/session-feedback) ----
+// A pupil writes and reads their own feedback on a session, draft included; a guardian never does (no parent rule:
+// their child's feedback reads like an unknown id). Once it is complete, the session's provider reads the feedback
+// on the sessions they deliver, managers every feedback of the agency, coordinators those of the sites under the
+// org units they manage; a draft reads to them like an unknown id.
+// Nobody else reads it (deny by default), and only the pupil writes it. Complete feedback is frozen by the
+// blueprint's lock, whoever writes; completing is the pupil's own act (subject_only).
+@id("learner-own-feedback")
+permit (principal in Role::"learner", action in [Action::"view", Action::"edit", Action::"create"], resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.beneficiary == principal };
+
+@id("tutor-own-sessions-feedback")
+permit (principal in Role::"tutor", action == Action::"view", resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.provider == principal && resource.status == "complete" };
+
+@id("manager-feedback")
+permit (principal in Role::"manager", action == Action::"view", resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.status == "complete" };
+
+@id("coordinator-feedback")
+permit (principal in Role::"coordinator", action == Action::"view", resource is SessionFeedback)
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && resource.status == "complete" };
+// ---- end of session feedback ----

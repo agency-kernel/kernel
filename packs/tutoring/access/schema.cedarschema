@@ -126,12 +126,19 @@ entity ReportScore {
   site: OrgUnit,
   tenant: Tenant,
 };
+entity SessionFeedback {
+  beneficiary: User,
+  provider: User,
+  site: OrgUnit,
+  status: String,
+  tenant: Tenant,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
 };
 action "view", "edit", "create", "view_internal" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, Settings],
+  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, Settings],
   context: { now: Long },
 };

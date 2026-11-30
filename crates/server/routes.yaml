@@ -156,6 +156,7 @@ routes:
       report_section.hand_in: {}
       report_section.observe: { inputs: { text: probe } }
       report_section.approve: {}
+      session_feedback.complete: {}
       service_type.archive: {}
       service_type.reactivate: {}
 # Generic records edge (blueprints with `generic_api: true`): the entity comes from the path; each request is

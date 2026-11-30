@@ -303,6 +303,8 @@ reason.report_section.no_participant: "No participant of this session writes a s
 reason.report_digest.bad_day: "Not a date: {day}"
 reason.report_section.too_many: "Too many participants to open the sections (at most {max})"
 reason.report_section.report_signed: "The report is signed: its sections and scores can no longer change"
+reason.session_feedback.occurrence_mismatch: "The feedback does not match its session: same site, tutor and pupil"
+reason.session_feedback.session_not_done: "Feedback is given on a session that took place"
 reason.bulk.item_count: "A bulk command takes at least one item and at most {max}"
 config.bulk.max_items: "Items one bulk command may carry"
 config.bulk.chunk_items: "Items one run of a bulk job takes"

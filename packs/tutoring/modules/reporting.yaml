@@ -6,8 +6,8 @@ id: reporting
 version: 1.0.0
 label: module.reporting
 provides:
-  entities: [report_section, report_score]
-  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen]
+  entities: [report_section, report_score, session_feedback]
+  commands: [report_section.hand_in, report_section.observe, report_section.approve, report_section.send_back, report_section.reopen, session_feedback.complete]
   routes:
     - { method: POST, path: "/v1/reports/{id}/sections" }
     - { method: GET, path: "/v1/report-digest" }
@@ -26,6 +26,8 @@ provides:
     - report_section.too_many
     - report_section.report_signed
     - report_digest.bad_day
+    - session_feedback.occurrence_mismatch
+    - session_feedback.session_not_done
 needs:
   modules:
     scheduling: "^1.0"

@@ -1,0 +1,96 @@
+# A pupil's feedback on one session (G13): how it went, rated 1 to 5 on four points, what they liked best and an
+# optional word for their tutor. One row per beneficiary per session, so one per report (a report is unique per
+# occurrence). Written and read by the beneficiary only, never by a guardian (a parent neither fills in nor reads
+# it), through the generic records edge (module reporting); read by the session's provider and by staff in scope
+# (policies.cedar, session feedback block). Anyone else, a guardian of the pupil included, reads it like an
+# unknown id. The pupil saves a draft, then completes it (`complete`, their own act): every answer but the
+# message is required then, and a complete row is frozen for everyone.
+#
+# The row names its occurrence (a `ref`: the writer must see that session, which a learner does for their own)
+# and copies its site, provider and beneficiary at create, checked against the occurrence read with the kernel's
+# rights. Those four are fixed after: only the answers change. Only a session that took place (`done`) is rated,
+# at create and at completion, so the provider copied is the one who delivered it. Staff and the provider read a
+# feedback once it is complete; the pupil reads their own draft.
+format: blueprint/1
+entity: session_feedback
+table: session_feedback
+label: entity.session_feedback
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.report.occurrence, ref: occurrence }
+  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
+  - { name: status, type: text, label: field.common.status }
+  - { name: rating_overall, type: int, nullable: true, label: field.session_feedback.rating_overall, rules: { min: 1, max: 5 } }
+  - { name: rating_manner, type: int, nullable: true, label: field.session_feedback.rating_manner, rules: { min: 1, max: 5 } }
+  - { name: rating_clarity, type: int, nullable: true, label: field.session_feedback.rating_clarity, rules: { min: 1, max: 5 } }
+  - { name: rating_exercises, type: int, nullable: true, label: field.session_feedback.rating_exercises, rules: { min: 1, max: 5 } }
+  # What the pupil liked best (a single choice).
+  - { name: appreciation, type: text, nullable: true, label: field.session_feedback.appreciation, rules: { options: [exercises, reading, discussion, presentation, other] } }
+  - { name: message_to_provider, type: text, nullable: true, label: field.session_feedback.message_to_provider, rules: { max_len: 2000 } }
+  - { name: created_at, type: timestamp, default: now, label: field.session_feedback.created_at }
+  - { name: completed_at, type: timestamp, nullable: true, label: field.session_feedback.completed_at }
+indexes:
+  - { name: session_feedback_once, columns: [tenant_id, occurrence_id, beneficiary_id], unique: true }
+  - { name: session_feedback_provider, columns: [tenant_id, provider_id, created_at] }
+  - { name: session_feedback_site, columns: [tenant_id, site_id, created_at] }
+  # The pupil's own list.
+  - { name: session_feedback_beneficiary, columns: [tenant_id, beneficiary_id, created_at] }
+lifecycle:
+  field: status
+  initial: draft
+  states:
+    - { id: draft, label: state.session_feedback.draft }
+    - { id: complete, label: state.session_feedback.complete }
+  transitions: []
+commands:
+  # The pupil completes their feedback: every answer but the message must be in (one `command.field_required` per
+  # empty one).
+  complete:
+    label: command.session_feedback.complete
+    from: [draft]
+    to: complete
+    by: [user]
+    subject_only: true
+    subject_field: beneficiary_id
+    requires: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]
+    # Still a session that took place (it is checked again here: a draft outlives a later change of the session).
+    guards:
+      - { require: "related.occurrence.status == 'done'", refused: session_feedback.session_not_done }
+    set:
+      completed_at: now
+relations:
+  occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
+rules:
+  # The copies are the session's: its beneficiary (so a pupil writes only about their own session), site and
+  # provider. Checked when they are set, at create (they are not updatable), not when the session changes later.
+  - require: "related.occurrence.beneficiary_id == record.beneficiary_id && related.occurrence.site_id == record.site_id && related.occurrence.provider_id == record.provider_id"
+    refused: session_feedback.occurrence_mismatch
+    on_set: [occurrence_id, site_id, provider_id, beneficiary_id]
+  # Only a session that took place is rated: not a planned, cancelled, missed or absent one. Its provider is then
+  # the one who delivered it (a substitute changes the provider before the session ends). Checked at create, and
+  # again by `complete`.
+  - require: "related.occurrence.status == 'done'"
+    refused: session_feedback.session_not_done
+    on_set: [occurrence_id]
+# Complete: frozen whole, for every writer (409 `field.locked`; no Cedar rule needed).
+locks:
+  - { when: "record.status == 'complete'" }
+create:
+  fields: [occurrence_id, site_id, provider_id, beneficiary_id, rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
+update:
+  fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
+list:
+  filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, appreciation, created_at]
+  sort: [created_at, completed_at, rating_overall]
+  default_sort: created_at
+access:
+  entity_type: SessionFeedback
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    beneficiary: { field: beneficiary_id, ref: User }
+    status: { field: status, kind: string }
