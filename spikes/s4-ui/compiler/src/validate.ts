@@ -331,6 +331,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         for (const x of props.subtitle ?? []) fieldRefs.push(x);
         if (blockRef.startsWith('tile')) fieldRefs.push(props.value);
         if (props.label_field) fieldRefs.push(props.label_field);
+        if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));
         if (props.event) fieldRefs.push(props.event.title, props.event.start, props.event.end);
         if (fields) for (const fr of fieldRefs) if (!fields.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });

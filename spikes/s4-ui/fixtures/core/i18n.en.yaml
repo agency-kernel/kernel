@@ -256,6 +256,7 @@ directory.kind.staff: Staff
 directory.kind.learner: Learner
 directory.kind.guardian: Guardian
 picker.search: "Search: {label}"
+picker.search_plain: "Search…"
 picker.more: More
 picker.none: No match.
 picker.narrow: Type more of the name to narrow the list.

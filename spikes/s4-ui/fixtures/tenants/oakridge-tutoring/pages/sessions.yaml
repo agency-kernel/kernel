@@ -26,6 +26,8 @@ layout:
         title: { t: title.sessions }
         density: compact
         page_size: 20
+        # each session's times as wall times in its own zone, wherever the reader is
+        zone_field: time_zone
         search: { label: { t: search.sessions } }
         columns:
           - { field: starts_at, format: datetime, sort: true }
@@ -55,6 +57,7 @@ layout:
                   props:
                     query: q.session.one
                     args: { id: params.id }
+                    zone_field: time_zone
                     title: title
                     sections:
                       - { label: { t: sec.when }, fields: [{ field: starts_at, format: datetime }, { field: ends_at, format: datetime }, status] }

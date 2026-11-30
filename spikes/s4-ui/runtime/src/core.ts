@@ -92,18 +92,37 @@ export function evalArgs(args: Record<string, string> | undefined, scope: Record
 }
 
 // ---- formatting (deterministic: UTC, locale from the document)
-export function formatValue(v: unknown, format: string | undefined, locale: string): string {
+/** A zone Intl knows, else undefined (the reader's own). */
+function knownZone(zone: string | undefined): string | undefined {
+  if (!zone) return undefined;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A value as text. An instant (`datetime`, `datetime-short`, `time`, and `date` of an instant) shows as a wall time
+ * in `zone` (the record's own, e.g. a session's `time_zone`), else in the reader's zone; never in UTC. A calendar date
+ * (`YYYY-MM-DD`) is that date, whatever the zone.
+ */
+export function formatValue(v: unknown, format: string | undefined, locale: string, zone?: string): string {
   if (v === null || v === undefined || v === '') return '—';
+  const timeZone = knownZone(zone);
+  const at = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(new Date(String(v)));
   switch (format) {
-    // In the reader's own zone and locale (forms with a date-time input use the same zone).
     case 'datetime':
-      return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(String(v)));
+      return at({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     case 'datetime-short':
-      return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).format(new Date(String(v)));
+      return at({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     case 'time':
-      return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).format(new Date(String(v)));
+      return at({ hour: '2-digit', minute: '2-digit' });
     case 'date':
-      return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(String(v)));
+      // a calendar date names no instant: shown as that date
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(String(v)));
+      return at({ weekday: 'short', day: 'numeric', month: 'short' });
     case 'hours':
       return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(Number(v))} h`;
     case 'currency':
