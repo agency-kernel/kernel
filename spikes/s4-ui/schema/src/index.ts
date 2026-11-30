@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { filterPanelProps } from './blocks/filter-panel.ts';
 import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './blocks/table-limits.ts';
 export * from './blocks/table-limits.ts';
+import { modeSwitchProps } from './blocks/mode-switch.ts';
 export * from './blocks/filter-panel.ts';
 import { pageHeaderProps } from './blocks/page-header.ts';
 
@@ -156,7 +157,9 @@ export const DetailProps = z
     title: z.string().optional(),
     subtitle: z.array(z.string()).optional(),
     badges: z.array(z.object({ field: z.string(), tone_map: z.record(z.string(), z.enum(['success', 'warning', 'danger', 'neutral'])) }).strict()).optional(),
-    sections: z.array(z.object({ label: Label, fields: z.array(DetailField) }).strict()).optional(),
+    /** `collapsed` (Phase 1): the section folds behind its heading, folded at first (`true`) or shown (`false`);
+     * absent: not foldable. */
+    sections: z.array(z.object({ label: Label, fields: z.array(DetailField), collapsed: z.boolean().optional() }).strict()).optional(),
     labels: z.record(z.string(), z.string()).optional(),
     /** Records API: the record's field naming its IANA zone; its times show as wall times there (else the reader's). */
     zone_field: z.string().optional(),
@@ -207,6 +210,11 @@ export const TileProps = z
     format: z.enum(['integer', 'hours', 'currency', 'percent']).optional(),
     threshold: z.object({ warn: Cel.optional(), danger: Cel.optional() }).strict().optional(),
     route: RouteAction.optional(),
+    /** Tiles (Phase 1): an icon registry name, a tone registry name for the tile's accent (a threshold that holds
+     * wins), and a muted caption under the label. */
+    icon: z.string().optional(),
+    tone: z.string().optional(),
+    caption: Label.optional(),
   })
   .strict();
 const CalView = z.enum(['agenda', 'day', 'week', 'month', 'resources']);
@@ -317,6 +325,8 @@ export const NoticeProps = z.object({ label: Label, tone: z.enum(['info', 'warni
 export const MapProps = z.object({ ...Binding, point: z.string(), label: z.string() }).strict();
 /** A page's title, subtitle, icon and main actions: schema/src/blocks/page-header.ts. */
 export const PageHeaderProps = pageHeaderProps({ Label });
+/** Modes of a page as explicit routes: schema/src/blocks/mode-switch.ts. */
+export const ModeSwitchProps = modeSwitchProps({ Label, RouteRef, Args });
 
 export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'table@2': TableProps,
@@ -336,6 +346,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'route-form@1': RouteFormProps,
   'directory@1': DirectoryProps,
   'page-header@1': PageHeaderProps,
+  'mode-switch@1': ModeSwitchProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */

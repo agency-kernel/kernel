@@ -3,10 +3,11 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
+import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -50,7 +51,7 @@ export function webLink(href: string, external: boolean): object {
   return Platform.OS === 'web' ? { href, ...(external ? { hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } : {}) } : {};
 }
 
-function Link({ to, children, ctx }: { to: { route: string; args: Record<string, string> } | { href: string }; children: ReactNode; ctx: RenderCtx }) {
+export function Link({ to, children, ctx }: { to: { route: string; args: Record<string, string> } | { href: string }; children: ReactNode; ctx: RenderCtx }) {
   const th = useT();
   const href = 'href' in to ? to.href : toHash(to.route, to.args);
   return (
@@ -99,7 +100,7 @@ function Btn({ label, onPress, disabled, primary, danger, pressed, role }: { lab
   );
 }
 
-function scopeArgs(args: Record<string, string> | undefined, ctx: RenderCtx, row?: Row) {
+export function scopeArgs(args: Record<string, string> | undefined, ctx: RenderCtx, row?: Row) {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(args ?? {})) out[k] = String((/^"[^"]*"$/.test(v) ? v.slice(1, -1) : getPath({ ...ctx.scope, row }, v)) ?? '');
   return out;
@@ -351,8 +352,7 @@ function Detail({ node, ctx }: NodeProps) {
   return (
     <Card style={{ gap: 8 }}>
       {(p.sections ?? []).map((s: any) => (
-        <View role="region" aria-label={s.label} key={s.label}>
-          <H level={3}>{s.label}</H>
+        <Section key={s.label} label={s.label} collapsed={s.collapsed}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             {s.fields.map((f: any) => (
               <View key={fieldOf(f)} style={{ minWidth: 160, flexGrow: 1, flexBasis: 160 }}>
@@ -361,7 +361,7 @@ function Detail({ node, ctx }: NodeProps) {
               </View>
             ))}
           </View>
-        </View>
+        </Section>
       ))}
       {actions}
     </Card>
@@ -465,17 +465,21 @@ function Tile({ node, ctx }: NodeProps) {
   if (!row) return null;
   const value = getPath(row, p.value);
   const label = p.label_field ? String(getPath(row, p.label_field)) : p.label;
-  const tone = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  const flagged = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  // Tiles (Phase 1): a threshold that holds wins over the tile's own tone; the accent is the tone token's colour.
+  const tone = flagged !== 'neutral' ? flagged : p.tone === undefined ? 'neutral' : toneOf(p.tone);
   const body = (
     <>
+      <Icon name={p.icon} />
       <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
       <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
-      {tone !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
+      {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
+      {flagged !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
     </>
   );
   return (
     <View role="region" aria-label={label}>
-      <Card style={tone !== 'neutral' ? { borderLeftWidth: 4, borderLeftColor: th.c(`status.${tone}`) } : undefined}>{body}</Card>
+      <Card style={tone !== 'neutral' ? { borderLeftWidth: 4, borderLeftColor: toneValue(toneOf(tone), th.t) } : undefined}>{body}</Card>
     </View>
   );
 }
@@ -601,6 +605,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'notice@1': Notice,
   'filter-panel@1': NativeFilterPanel,
   'page-header@1': NativePageHeader,
+  'mode-switch@1': NativeModeSwitch,
 };
 
 /**
@@ -626,6 +631,30 @@ class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, 
   }
 }
 const safe = (C: ComponentType<NodeProps>) => (props: NodeProps) => <Safe C={C} props={props} />;
+
+/**
+ * A detail section (Phase 1 collapsible): its heading and fields; with `collapsed` set, the heading is a button that
+ * folds the section (`aria-expanded`), folded at first when true.
+ */
+function Section({ label, collapsed, children }: { label: string; collapsed?: boolean; children: ReactNode }) {
+  const th = useT();
+  const [shown, setShown] = useState(collapsed !== true);
+  if (typeof collapsed !== 'boolean')
+    return (
+      <View role="region" aria-label={label}>
+        <H level={3}>{label}</H>
+        {children}
+      </View>
+    );
+  return (
+    <View role="region" aria-label={label}>
+      <Pressable role="button" aria-expanded={shown} onPress={() => setShown((o) => !o)} style={{ minHeight: th.control, justifyContent: 'center' }}>
+        <H level={3}>{`${shown ? '▾' : '▸'} ${label}`}</H>
+      </Pressable>
+      {shown ? children : null}
+    </View>
+  );
+}
 export function nativeRegistry(blocks: string[]): Registry {
   return {
     platform: 'native',

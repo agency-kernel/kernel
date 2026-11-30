@@ -1,0 +1,23 @@
+# tile@1 catalogue cases (Phase 1 tiles). A KPI value with its label; optionally an icon, a tone for the accent (a
+# threshold that holds wins) and a caption. Tones and icons are registry names; unknown ones draw nothing.
+cases:
+  - id: plain
+    title: A value and its label
+    node: { type: block, id: kpi, block: tile@1, props: { query: q.kpi.finance, label: Open invoices, value: value, format: integer } }
+  - id: icon-tone-caption
+    title: Icon, a brand accent and a caption
+    node:
+      type: block
+      id: kpi
+      block: tile@1
+      props: { query: q.kpi.finance, label: Revenue, value: value, format: currency, icon: chart, tone: brand, caption: This month }
+  - id: threshold-wins
+    title: A threshold that holds wins over the tile's tone
+    node:
+      type: block
+      id: kpi
+      block: tile@1
+      props: { query: q.kpi.finance, label: Overdue, value: value, tone: info, threshold: { danger: "value > 0" } }
+  - id: category
+    title: A category tone
+    node: { type: block, id: kpi, block: tile@1, props: { query: q.kpi.finance, label: Group A, value: value, tone: category.3 } }

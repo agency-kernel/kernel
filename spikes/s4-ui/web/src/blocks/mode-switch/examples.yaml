@@ -1,0 +1,25 @@
+# mode-switch@1 catalogue cases (Phase 1). Each mode is an explicit route (UI conception 5.2): the page never hides a
+# mode behind a condition on the same document. Options the principal may not open are dropped by the compiler.
+cases:
+  - id: views
+    title: A list and a calendar of the same sessions
+    node:
+      type: block
+      id: modes
+      block: mode-switch@1
+      props:
+        label: View
+        options:
+          - { label: List, route: page.sessions, icon: menu }
+          - { label: Calendar, route: page.calendar, icon: calendar }
+  - id: by-argument
+    title: The same page in two modes, told apart by an argument
+    node:
+      type: block
+      id: modes
+      block: mode-switch@1
+      props:
+        label: Delivery
+        options:
+          - { label: In person, route: page.sessions, args: { mode: '"in_person"' } }
+          - { label: Remote, route: page.sessions, args: { mode: '"remote"' } }

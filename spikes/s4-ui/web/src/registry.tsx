@@ -2,11 +2,14 @@
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate } from '@s4/runtime';
-import { CellFrame, Formatted, formatOptions } from './formats.tsx';
+import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { Icon } from './icons.tsx';
+import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
+import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
@@ -274,8 +277,7 @@ const MockDetail = ({ node, ctx }: NodeProps) => {
   return (
     <div className="block detail" data-node={node.id}>
       {(p.sections ?? []).map((s: any) => (
-        <section key={s.label} aria-label={s.label} className="detail-section">
-          <h3>{s.label}</h3>
+        <DetailSection key={s.label} label={s.label} collapsed={s.collapsed}>
           <div className="fields">
             {s.fields.map((f: any) => (
               <div key={fieldOf(f)} className="field">
@@ -284,7 +286,7 @@ const MockDetail = ({ node, ctx }: NodeProps) => {
               </div>
             ))}
           </div>
-        </section>
+        </DetailSection>
       ))}
       {actions.length > 0 && <div className="row-actions">{actions}</div>}
     </div>
@@ -384,16 +386,19 @@ const MockTile = ({ node, ctx }: NodeProps) => {
   if (!row) return null;
   const value = getPath(row, p.value);
   const label = p.label_field ? String(getPath(row, p.label_field)) : p.label;
-  const tone = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  const flagged = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
+  const tone = tileTone(flagged, p.tone);
   const body = (
     <>
+      {p.icon ? <Icon name={p.icon} size={24} /> : null}
       <span className="tile-value">{formatValue(value, p.format, ctx.locale, formatOptions(ctx))}</span>
       <span className="tile-label">{label}</span>
-      {tone !== 'neutral' && <span className="tile-flag">{ctx.s('runtime.attention')}</span>}
+      {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
+      {flagged !== 'neutral' && <span className="tile-flag">{ctx.s('runtime.attention')}</span>}
     </>
   );
   return (
-    <section aria-label={label} className={`block tile tone-${tone}`} data-node={node.id}>
+    <section aria-label={label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)}>
       {p.route ? <a href={toHash(p.route.route, evalScope(p.route.args, ctx))}>{body}</a> : body}
     </section>
   );
@@ -516,6 +521,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'route-form@1': recordsOnly(RouteFormBlock),
   'directory@1': recordsOnly(DirectoryBlock),
   'page-header@1': PageHeader,
+  'mode-switch@1': ModeSwitch,
 };
 
 /**
