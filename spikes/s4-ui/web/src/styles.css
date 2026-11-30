@@ -130,9 +130,8 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .tile a { text-decoration: none; color: inherit; display: block; }
 .tile-value { display: block; font-size: var(--font-size-display); font-weight: var(--font-weight-bold); }
 .tile-label { display: block; color: var(--color-text-muted); }
+.tile-caption { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
 .tile-flag { display: inline-block; margin-top: 4px; font-size: var(--font-size-small); }
-.tile.tone-warning { border-left: 4px solid var(--color-status-warning); }
-.tile.tone-danger { border-left: 4px solid var(--color-status-danger); }
 .cal-bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 8px; }
 .seg { display: flex; gap: 4px; flex-wrap: wrap; }
 .seg button { min-height: var(--control-height-md); padding: 0 12px; border: 1px solid var(--color-surface-border); background: var(--color-surface-base); border-radius: var(--radius-card); font: inherit; cursor: pointer; }

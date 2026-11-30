@@ -207,6 +207,11 @@ export const TileProps = z
     format: z.enum(['integer', 'hours', 'currency', 'percent']).optional(),
     threshold: z.object({ warn: Cel.optional(), danger: Cel.optional() }).strict().optional(),
     route: RouteAction.optional(),
+    /** Tiles (Phase 1): an icon registry name, a tone registry name for the tile's accent (a threshold that holds
+     * wins), and a muted caption under the label. */
+    icon: z.string().optional(),
+    tone: z.string().optional(),
+    caption: Label.optional(),
   })
   .strict();
 const CalView = z.enum(['agenda', 'day', 'week', 'month', 'resources']);
