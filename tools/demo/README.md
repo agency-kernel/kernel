@@ -9,7 +9,8 @@ Generic: everything shown comes from the seed specs you pass.
 | `demo.sh` | `reset [spec.json...]`: fresh database, seed, start the API and the pages, warm up. `stop`, `status`. |
 | `pages.py` | The local pages (standard library Python): `/messages`, `/video`, `/video/join`, and the outbox pump. |
 | `offline.sh` | Watches the running demo's connections; `--self-test` shows it catches an outside one. |
-| `LAPTOP.md` | The two ways to set up the demo laptop, measured, and which steps need the owner's password. |
+| `LAPTOP.md` | The demo laptop: option B chosen (a prebuilt bundle), how to build and fetch it, and the measured comparison. |
+| `BUNDLE.md` | The README of the laptop bundle `.github/workflows/demo-binary.yml` builds (testkit, demo only): what is in it and how to run it. |
 
 ## One command
 

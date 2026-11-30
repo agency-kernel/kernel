@@ -314,6 +314,7 @@ ROUTING_EXCEPTIONS = {
     ("merge-queue-approval.yml", r"(prepare|land)-\d+"): "generated merge queue, not moved (docs/runner.md); land pushes to main with a write token",
     ("deploy.yml", r"build"): "docker build and push need a container engine, which the runner does not have",
     ("deploy.yml", r"dev|staging|prod"): "manual deployment holding environment secrets: stays GitHub-hosted until the owner decides",
+    ("demo-binary.yml", r"bundle"): "manual demo-laptop build for aarch64-apple-darwin: needs a macOS runner, the self-hosted one is Linux",
 }
 # Workflows whose every job runs on the self-hosted runner or not at all: gated `if: AP_RUNS_ON` with the fromJSON
 # runs-on and no hosted label, so an unset AP_RUNS_ON skips the job instead of sending it to a paid hosted runner.
