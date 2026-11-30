@@ -109,3 +109,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 21:05 | `approved/feat/ui-mode-switch/0646579ede67` | 1 | landed | main is now 45247df2e3f0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46510896458 |
 | 2026-11-30 22:59 | `approved/feat/ku-b8-segmented/dd04e50e468d` | 1 | landed | main is now 5a68a17b641f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46529882092 |
 | 2026-11-30 23:15 | `approved/feat/step8-followups-c/02b3a3db1d2b` | 1 | landed | main is now fe3433894f6d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46530260901 |
+| 2026-11-30 23:31 | `approved/feat/s4-security-shards/a22dc36a2c99` | 1 | landed | main is now b7ce192d182f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46532578746 |
