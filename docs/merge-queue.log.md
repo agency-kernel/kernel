@@ -98,3 +98,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 18:44 | `approved/fix/ui-app-followups/58b9798ebf2c` | 1 | landed | main is now 21a6c6b174bb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46482855129 |
 | 2026-11-30 18:55 | `approved/feat/ui-cells/de0d63d6a890` | 1 | landed | main is now 139041028d19; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46485655834 |
 | 2026-11-30 19:10 | `approved/feat/ku-b2-table-limits/01581d85a4b2` | 1 | landed | main is now 608a06ca2f6e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46487730851 |
+| 2026-11-30 19:11 | `approved/feat/ui-collapsible/abb69512791a` | 1 | conflict | feat/ui-collapsible does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46487730851 |
