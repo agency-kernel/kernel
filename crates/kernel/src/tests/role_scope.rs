@@ -201,6 +201,16 @@ async fn memberships_give_each_role_its_own_scope() {
         "coordinator of sites A and B reads site B's session"
     );
     for (role, u) in mixed {
+        // A manager sees every session of the agency by a permit of its own (demo lane A1, U4: no scope involved), so
+        // site B's session is theirs to see; every other role still lends nothing to the coordinator's scope.
+        if role == "manager" {
+            assert_eq!(
+                ids(u).await,
+                BTreeSet::from([in_a, in_b]),
+                "a manager of the network lists every session (its own permit, not a lent scope)"
+            );
+            continue;
+        }
         assert_eq!(
             ids(u).await,
             BTreeSet::from([in_a]),

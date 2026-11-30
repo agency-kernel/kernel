@@ -405,3 +405,24 @@ when { resource.tenant == principal.tenant && resource.site in Role::"coordinato
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Individual)
 when { resource.tenant == principal.tenant };
 // ---- end of people directory ----
+
+// ---- begin: network managers see sessions (demo lane A1, U4) ----
+// Managers oversee the whole agency: they see every session, its series, its participants and its period, at every
+// site, read-only. Planning and every change (edit, commands, create) stay with coordinators and providers, so no
+// edit or create is granted here.
+@id("manager-sees-occurrences")
+permit (principal in Role::"manager", action == Action::"view", resource is Occurrence)
+when { resource.tenant == principal.tenant };
+
+@id("manager-sees-series")
+permit (principal in Role::"manager", action == Action::"view", resource is Series)
+when { resource.tenant == principal.tenant };
+
+@id("manager-sees-participations")
+permit (principal in Role::"manager", action == Action::"view", resource is Participation)
+when { resource.tenant == principal.tenant };
+
+@id("manager-sees-periods")
+permit (principal in Role::"manager", action == Action::"view", resource is Period)
+when { resource.tenant == principal.tenant };
+// ---- end: network managers see sessions ----

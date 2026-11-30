@@ -2179,3 +2179,125 @@ async fn records_a_cascade_leaves_alone_never_fill_its_limit() {
     }
     w.done().await;
 }
+
+/// Demo lane A1, U4: a network manager sees every session of the agency, its series, its participants and its
+/// period, at every site, and changes none of them (planning stays with coordinators and providers). Read on the
+/// module routes and, for participants, through the kernel's own list.
+#[tokio::test]
+async fn a_network_manager_sees_every_session_and_changes_none() {
+    let Some(w) = world().await else { return };
+    let manager = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(manager), w.site_a, "manager", &[])
+        .await;
+    let tok = w.s.auth.issue(w.tenant, ActorId(manager), 3600).unwrap();
+    let period = w.period_at(w.site_b).await;
+    let (tb, cb) = w.people(w.site_b).await;
+    let mut body = W::series_body(w.site_b, period, (tb, cb), None, "2027-01-04T16:00:00Z");
+    body["roster"] = json!([{ "party_id": cb, "role": "beneficiary" }]);
+    let (st, s1) = w
+        .req("POST", "/v1/series", &w.admin.clone(), Some(body))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{s1}");
+    let at_b = ids(&s1["occurrences"]);
+    let at_a = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            w.people(w.site_a).await,
+            None,
+            "2026-12-08T16:00:00Z",
+            "2026-12-08T17:00:00Z",
+        ))
+        .await;
+    // Sessions at both sites, their series and period.
+    let (st, list) = w.req("GET", "/v1/occurrences?limit=200", &tok, None).await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    let seen = ids(&list["items"]);
+    for id in at_b.iter().chain([uuid(&at_a["id"])].iter()) {
+        assert!(
+            seen.contains(id),
+            "the manager does not see session {id}: {list}"
+        );
+    }
+    let (st, _) = w
+        .req("GET", &format!("/v1/occurrences/{}", at_b[0]), &tok, None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, series) = w.req("GET", "/v1/series?limit=200", &tok, None).await;
+    assert_eq!(
+        ids(&series["items"]),
+        vec![uuid(&s1["series"]["id"])],
+        "{series}"
+    );
+    let (_, periods) = w.req("GET", "/v1/periods", &tok, None).await;
+    assert!(ids(&periods["items"]).contains(&period), "{periods}");
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(manager));
+    let parts = kernel_api::Records::list(
+        w.s.kernel.as_ref(),
+        &ctx,
+        "participations",
+        kernel_api::ListQuery::default().limit(50),
+    )
+    .await
+    .expect("participations");
+    assert_eq!(
+        parts.len(),
+        at_b.len(),
+        "one participant per session of the series"
+    );
+    // Read-only: no series edit, no cancel, no new session.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/occurrences/{}/edit", at_b[1]),
+            &tok,
+            Some(json!({ "scope": "this", "title": "Manager" })),
+        )
+        .await;
+    assert!(st.is_client_error(), "a manager edited a session: {st} {j}");
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/commands/occurrences/{}/cancel", at_b[1]),
+            &tok,
+            Some(json!({ "inputs": { "reason": "site_closed" } })),
+        )
+        .await;
+    assert!(
+        st.is_client_error(),
+        "a manager cancelled a session: {st} {j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/occurrences",
+            &tok,
+            Some(W::occ_body(
+                w.site_a,
+                (tb, cb),
+                None,
+                "2026-12-11T16:00:00Z",
+                "2026-12-11T17:00:00Z",
+            )),
+        )
+        .await;
+    assert!(
+        st.is_client_error(),
+        "a manager created a session: {st} {j}"
+    );
+    // Another agency's manager sees none of it.
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let other_site = Uuid::new_v4();
+    w.db.add_org(other, &[(other_site, None)]).await;
+    let stranger = Uuid::new_v4();
+    w.db.bootstrap_member(other, ActorId(stranger), other_site, "manager", &[])
+        .await;
+    let stok = w.s.auth.issue(other, ActorId(stranger), 3600).unwrap();
+    let (_, list) = w.req("GET", "/v1/occurrences?limit=200", &stok, None).await;
+    assert_eq!(
+        list["items"],
+        json!([]),
+        "another agency's manager sees sessions: {list}"
+    );
+    w.done().await;
+}
