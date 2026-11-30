@@ -246,6 +246,21 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const j = await r.json().catch(() => null);
       return { ok: true, settings: j && Array.isArray(j.items) ? settingsOf(j) : null };
     },
+    /**
+     * A bulk job (`POST /v1/bulk/{entity}/{command}`, blocks B3 and B5): one item per record (`id`, `inputs`,
+     * `fields`), each run as the single command would be when the job runs; answers the job (202) or the refusal.
+     */
+    async bulk(entity: string, command: string, items: BulkItem[]): Promise<{ ok: true; job: BulkJob } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/bulk/${encodeURIComponent(entity)}/${encodeURIComponent(command)}`, { method: 'POST', headers: headers(), body: JSON.stringify({ items }) });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, job: (await r.json()) as BulkJob };
+    },
+    /** A bulk job's progress and per-item results (answered to the caller who sent it only). */
+    async bulkJob(entity: string, id: string): Promise<{ ok: true; job: BulkJob } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/bulk/${encodeURIComponent(entity)}/jobs/${encodeURIComponent(id)}`, { headers: headers() });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, job: (await r.json()) as BulkJob };
+    },
     /** Runs a write; with `dryRun`, its preview (`?dry_run=true`): the same checks and refusals, nothing written. */
     async command(id: string, args: Record<string, string>, body?: Record<string, unknown>, opts: { dryRun?: boolean } = {}): Promise<CommandResult & { record?: Row; field?: string; errors?: ReasonCode[] }> {
       if (!decide(t.cedar, roles, 'command', id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };
@@ -270,3 +285,15 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   };
 }
 export type RecordsApi = ReturnType<typeof createRecordsApi>;
+/** One item of a bulk job: the record (`id`; none for a create), the command's inputs, the fields it writes. */
+export type BulkItem = { id?: string; inputs?: Record<string, unknown>; fields?: Record<string, unknown> };
+/** A bulk job as the server answers it: per-item outcome in submission order (`item` is the item's index). */
+export type BulkJob = {
+  id: string;
+  entity: string;
+  command: string;
+  state: string;
+  total: number;
+  processed: number;
+  results: { item: number; id?: string; outcome: 'ok' | 'refused'; code?: string; params?: Record<string, string>; errors?: ReasonCode[] }[];
+};

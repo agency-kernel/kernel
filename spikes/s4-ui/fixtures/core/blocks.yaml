@@ -11,6 +11,13 @@ map@1:      { two_dimensional: true }
 # Controls bound to tables of the page (`targets`): sent only with at least one target that reads data.
 filter-bar@1:  { bound_to_targets: true }
 filter-panel@1: { bound_to_targets: true }
+bulk-bar@1:    { bound_to_targets: true }
+# Rows in from a CSV file: one bulk create job, a result per row (sent only with its create command).
+import@1:      {}
+# Weekly time windows of a list (day, start, end) as a days x times grid; adds and removes windows.
+weekly-grid@1: {}
+# What to create: options each leading to one route, command or call (pruned option by option).
+chooser@1:     {}
 saved-views@1: { bound_to_targets: true }
 # The history of one record (trail entries), labelled from the entity metadata.
 history@1:     {}

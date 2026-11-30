@@ -1,0 +1,15 @@
+/* chooser@1: tokens only. One column in a narrow container, up to --chooser-columns when it fits. */
+.chooser { container-type: inline-size; }
+.chooser-intro { margin: 0 0 var(--space-3); color: var(--color-text-muted); }
+.chooser-options { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: 1fr; }
+@container (min-width: 520px) { .chooser-options { grid-template-columns: repeat(var(--chooser-columns, 2), minmax(0, 1fr)); } }
+.chooser-option {
+  display: flex; align-items: flex-start; gap: var(--space-3); width: 100%; min-height: var(--target-min-touch); padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); background: var(--color-surface-base);
+  color: var(--color-text-default); font: inherit; text-align: start; text-decoration: none; cursor: pointer;
+}
+.chooser-option:hover { border-color: var(--color-brand-primary); }
+.chooser-icon { font-size: var(--font-size-heading); line-height: 1; padding-top: var(--space-1); }
+.chooser-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.chooser-label { font-weight: var(--font-weight-strong); }
+.chooser-desc { font-size: var(--font-size-small); color: var(--color-text-muted); }
