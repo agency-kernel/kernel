@@ -13,6 +13,18 @@
       "what": "org_units",
       "max": 3,
       "reason": "the mock principal's org scope attribute (`org_units` of the spike's Cedar fixture), older than and unrelated to the pack's org-unit entity"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/registry/icons.ts",
+      "what": "archive",
+      "reason": "the icon registry's `archive` icon (a decided icon name, drawn from Lucide), not the pack's archive command"
+    },
+    {
+      "rule": "H1",
+      "file": "runtime/src/registry/names.ts",
+      "what": "archive",
+      "reason": "the icon registry's `archive` icon (a decided icon name, drawn from Lucide), not the pack's archive command"
     }
   ]
 }

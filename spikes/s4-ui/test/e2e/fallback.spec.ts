@@ -75,3 +75,61 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const) {
     await expect(page.getByRole('alert')).toContainText('0.9.2');
   });
 }
+
+// The fallback rule (UI conception, principle 6): a document from a newer server may name a format, tone, icon or
+// prop value this build does not know. Each renders as plain text or nothing; the screen never errors.
+const FIN = { tenant: 'brightpath', roles: 'finance', route: 'page.invoices' };
+type Tamper = (doc: any) => void;
+async function tampered(page: any, tamper: Tamper) {
+  await page.route('**/docs/**', async (route: any) => {
+    const res = await route.fetch();
+    const doc = await res.json();
+    if (doc.kind === 'screen') tamper(doc);
+    await route.fulfill({ response: res, json: doc });
+  });
+}
+const allBlocks = (doc: any) => blocks(doc.root);
+
+for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const) {
+  test(`(e) ${kind}: unknown formats, tones and icons render as plain text or nothing`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await tampered(page, (doc) => {
+      for (const it of [...doc.nav.items, ...doc.nav.more]) it.icon = 'no-such-icon';
+      for (const b of allBlocks(doc)) {
+        if (Array.isArray(b.props.columns))
+          b.props.columns = b.props.columns.map((c: any) => ({ ...(typeof c === 'string' ? { field: c } : c), format: 'gizmo-format', tones: JSON.parse('{"paid":"no-such-tone","__proto__":"danger"}') }));
+        if (b.block === 'tile@1') b.props.format = 'gizmo-format';
+        if (b.props.card) b.props.card.tones = { paid: 'no-such-tone' };
+      }
+    });
+    noErrors(await open(page, url(base, FIN, kind === 'web' ? 'web-1' : 'native-1.0'), kind === 'native'));
+    await expect(page.getByRole('main')).not.toBeEmpty();
+    await expect(page.getByText('cannot be shown in this version')).toHaveCount(0);
+    // the raw values are shown as text: an invoice number reads as itself
+    await expect(page.getByRole('main').getByText(/\S/).first()).toBeVisible();
+    if (kind === 'web') await expect(page.locator('svg[data-icon]')).toHaveCount(0);
+  });
+
+  test(`(e) ${kind}: a block sent a prop value of a shape it cannot read shows the safety net, the rest renders`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    let broken = '';
+    await tampered(page, (doc) => {
+      const b = allBlocks(doc).find((x: any) => Array.isArray(x.props.columns));
+      if (b) {
+        b.props.columns = { not: 'a list' };
+        if (b.props.card) b.props.card = 'not a card';
+        broken = b.id;
+      }
+    });
+    const errors: string[] = [];
+    page.on('pageerror', (e: Error) => errors.push(e.message));
+    await page.goto(url(base, FIN, kind === 'web' ? 'web-1' : 'native-1.0'));
+    await page.locator(kind === 'native' ? '[data-testid="state-ready"]' : '.app[data-state="ready"]').waitFor({ timeout: 15_000 });
+    await page.waitForLoadState('networkidle');
+    expect(broken, 'the page has a table to break').not.toEqual('');
+    // React reports the caught error on the console; nothing reaches the page as an uncaught error
+    expect(errors).toEqual([]);
+    await expect(page.getByText('cannot be shown in this version').first()).toBeVisible();
+    await expect(page.getByRole('navigation').first()).toBeVisible();
+  });
+}

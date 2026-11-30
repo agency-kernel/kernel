@@ -92,51 +92,7 @@ export function evalArgs(args: Record<string, string> | undefined, scope: Record
 }
 
 // ---- formatting (deterministic: UTC, locale from the document)
-/** A zone Intl knows, else undefined (the reader's own). */
-function knownZone(zone: string | undefined): string | undefined {
-  if (!zone) return undefined;
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone });
-    return zone;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * A value as text. An instant (`datetime`, `datetime-short`, `time`, and `date` of an instant) shows as a wall time
- * in `zone` (the record's own, e.g. a session's `time_zone`), else in the reader's zone; never in UTC. A calendar date
- * (`YYYY-MM-DD`) is that date, whatever the zone.
- */
-export function formatValue(v: unknown, format: string | undefined, locale: string, zone?: string): string {
-  if (v === null || v === undefined || v === '') return '—';
-  const timeZone = knownZone(zone);
-  const at = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(new Date(String(v)));
-  switch (format) {
-    case 'datetime':
-      return at({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    case 'datetime-short':
-      return at({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    case 'time':
-      return at({ hour: '2-digit', minute: '2-digit' });
-    case 'date':
-      // a calendar date names no instant: shown as that date
-      if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(String(v)));
-      return at({ weekday: 'short', day: 'numeric', month: 'short' });
-    case 'hours':
-      return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(Number(v))} h`;
-    case 'currency':
-      return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(Number(v));
-    case 'percent':
-      return new Intl.NumberFormat(locale, { style: 'percent' }).format(Number(v));
-    case 'integer':
-      return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Number(v));
-    default:
-      if (Array.isArray(v)) return v.join(', ');
-      if (typeof v === 'boolean') return v ? '✓' : '✗';
-      return String(v);
-  }
-}
+export { formatValue } from './registry/formats.ts';
 
 export function fieldOf(c: string | { field: string }): string {
   return typeof c === 'string' ? c : c.field;

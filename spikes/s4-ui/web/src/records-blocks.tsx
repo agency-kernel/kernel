@@ -3,8 +3,9 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { Formatted, formatOptions } from './formats.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -22,14 +23,19 @@ function queryEntity(ctx: RenderCtx, q: string): string | undefined {
   return ((ctx.api as any).queries ?? {})[q]?.entity;
 }
 
-function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string, zone?: string): string {
+function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string, o: FormatOptions = {}): string {
   const f = meta?.fields.find((x) => x.name === field);
   const optionLabel = (x: unknown) => f?.options.find((o) => o.value === x)?.label ?? formatValue(x, undefined, locale);
   // several options (`multiple`): their labels, in the order chosen
   if (f && f.options.length && Array.isArray(v)) return v.length ? v.map(optionLabel).join(', ') : '—';
   if (f && f.options.length) return optionLabel(v);
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
-  return formatValue(v, format, locale, zone);
+  return formatValue(v, format, locale, o);
+}
+/** A cell or field: the display text (option and state labels included) drawn in its format. */
+function Cell({ ctx, meta, row, field, format, tones, zone }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; format?: string; tones?: unknown; zone?: string }) {
+  const v = getPath(row, field);
+  return <Formatted v={v} format={format} ctx={ctx} tones={tones} zone={zone} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
 const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
@@ -175,7 +181,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   }, [viewCols, p.columns]);
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
-  const cell = (row: Row, c: any) => display(meta, fieldOf(c), getPath(row, fieldOf(c)), typeof c === 'string' ? undefined : c.format, ctx.locale, zoneOf(p, row));
+  const cell = (row: Row, c: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} tones={typeof c === 'string' ? undefined : c.tones} zone={zoneOf(p, row)} />;
   const cards = view === 'cards';
   const doExport = async () => {
     const e = api(ctx).exportUrl(p.query, extra, p.export?.fields ?? cols.map(fieldOf));
@@ -273,12 +279,12 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           {res.rows.map((row) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
             const href = rowLink(row);
-            const title = display(meta, card.title, getPath(row, card.title), undefined, ctx.locale, zoneOf(p, row));
+            const title = display(meta, card.title, getPath(row, card.title), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
-                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined, ctx.locale, zoneOf(p, row))).join(' · ')}</p>}
-                {card.badge && <span className={`badge b-${getPath(row, card.badge)}`}>{display(meta, card.badge, getPath(row, card.badge), undefined, ctx.locale)}</span>}
+                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)))).join(' · ')}</p>}
+                {card.badge && <Cell ctx={ctx} meta={meta} row={row} field={card.badge} format="pill" tones={card.tones} />}
                 {actions(row)}
               </li>
             );
@@ -328,7 +334,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const meta = useMeta(ctx, p.query);
   const row = useBinding(p, ctx).res.rows[0];
   if (!row || !p.query) return null;
-  const v = (f: any) => display(meta, fieldOf(f), getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, zoneOf(p, row));
+  const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} format={typeof f === 'string' ? undefined : f.format} tones={typeof f === 'string' ? undefined : f.tones} zone={zoneOf(p, row)} />;
   const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
@@ -675,7 +681,7 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const value = row ? getPath(row, p.value) : undefined;
   const body = (
     <>
-      <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale) : '…'}</span>
+      <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
       <span className="tile-label">{p.label}</span>
     </>
   );

@@ -1,0 +1,43 @@
+# Mutation checks of the UI foundations, lane F0-b (spikes/s4-ui: pack roots, patches, registries; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/ui-foundations.md.
+format: mutations/1
+mutations:
+  # A pack file whose real path (symlinks resolved) leaves the pack root is never read.
+  - id: ui-pack-realpath-inside-root
+    rule: uf-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  if (!inside(realRoot, real) || real === realRoot) throw escape([pack, ...rel].join('/'));"
+    replace: "  if (real === realRoot) throw escape([pack, ...rel].join('/'));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/packs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) path checks: a symlink out of the root"
+
+  # A pack id or path segment that is not a plain name is refused before any path is built.
+  - id: ui-pack-plain-segments
+    rule: uf-1
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  for (const r of rel) if (!SEGMENT.test(r) || r === '.' || r === '..' || r.includes('..')) throw escape(rel.join('/'));"
+    replace: "  for (const r of rel) if (r === '..') throw escape(rel.join('/'));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/packs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) path checks: a symlink out of the root"
+
+  # A tenant adds to its navigation only what the pack offers.
+  - id: ui-nav-add-only-offered
+    rule: uf-2
+    file: spikes/s4-ui/compiler/src/overlay.ts
+    search: "      const o = offered.find((x) => x?.id === id);"
+    replace: "      const o = offered.find((x) => x?.id === id) ?? (typeof id === 'string' ? { id } : undefined);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/packs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) navigation patch refusals"
+
+  # A value picks a tone only through the config map's own keys (never Object.prototype's).
+  - id: ui-tone-own-keys
+    rule: uf-3
+    file: spikes/s4-ui/runtime/src/registry/tones.ts
+    search: "  return Object.hasOwn(map, key) ? toneOf((map as Record<string, unknown>)[key]) : 'neutral';"
+    replace: "  return key in (map as object) ? toneOf((map as Record<string, unknown>)[key]) : 'neutral';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) tones are names mapped to colour tokens"

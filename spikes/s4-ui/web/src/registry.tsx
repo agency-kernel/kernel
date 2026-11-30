@@ -1,7 +1,8 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate } from '@s4/runtime';
+import { Formatted, formatOptions } from './formats.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
@@ -158,9 +159,7 @@ const Repeat = ({ node, ctx }: NodeProps) => (
 function Cell({ row, col, ctx }: { row: Row; col: any; ctx: RenderCtx }) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  if (fmt === 'badge') return <span className={`badge b-${v}`}>{formatValue(v, undefined, ctx.locale)}</span>;
-  if (fmt === 'check') return <span>{v ? '✓' : '○'}</span>;
-  return <>{formatValue(v, fmt, ctx.locale)}</>;
+  return <Formatted v={v} format={fmt} ctx={ctx} tones={typeof col === 'string' ? undefined : col.tones} />;
 }
 
 const Table = (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsTable {...props} /> : <MockTable {...props} />);
@@ -223,13 +222,13 @@ const MockTable = ({ node, ctx }: NodeProps) => {
         <ul className="cards">
           {res.rows.map((row) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
-            const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale);
+            const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale, formatOptions(ctx));
             const href = rowLink(row);
             return (
               <li key={row.id ?? JSON.stringify(row)} className="card">
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
-                {card.meta && <p className="meta">{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale)).join(' · ')}</p>}
-                {card.badge && <span className={`badge b-${getPath(row, card.badge)}`}>{formatValue(getPath(row, card.badge), undefined, ctx.locale)}</span>}
+                {card.meta && <p className="meta">{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale, formatOptions(ctx))).join(' · ')}</p>}
+                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={card.tones} />}
                 {acts.length > 0 && (
                   <div className="row-actions">
                     {acts.map((a, i) => (
@@ -251,7 +250,7 @@ const MockDetail = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const row = bindingResult(p, ctx).rows[0];
   if (!row) return null;
-  const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
+  const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, formatOptions(ctx));
   const actions = node.actions.map((a: DocAction, i: number) => <ActionButton key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />);
   if (p.variant === 'header')
     return (
@@ -259,9 +258,7 @@ const MockDetail = ({ node, ctx }: NodeProps) => {
         <h2>{v(p.title)}</h2>
         {p.subtitle && <p className="meta">{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale)).join(' · ')}</p>}
         {(p.badges ?? []).map((b: any) => (
-          <span key={b.field} className={`badge tone-${b.tone_map[getPath(row, b.field)] ?? 'neutral'}`}>
-            {formatValue(getPath(row, b.field), undefined, ctx.locale)}
-          </span>
+          <Formatted key={b.field} v={getPath(row, b.field)} format="pill" ctx={ctx} tones={b.tone_map} />
         ))}
         {actions.length > 0 && <div className="row-actions">{actions}</div>}
       </div>
@@ -382,7 +379,7 @@ const MockTile = ({ node, ctx }: NodeProps) => {
   const tone = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
   const body = (
     <>
-      <span className="tile-value">{formatValue(value, p.format, ctx.locale)}</span>
+      <span className="tile-value">{formatValue(value, p.format, ctx.locale, formatOptions(ctx))}</span>
       <span className="tile-label">{label}</span>
       {tone !== 'neutral' && <span className="tile-flag">{ctx.s('runtime.attention')}</span>}
     </>
@@ -511,11 +508,27 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'directory@1': recordsOnly(DirectoryBlock),
 };
 
+/**
+ * The fallback rule for a block that cannot draw what it was sent (a prop value of a shape it does not know): it
+ * shows the safety net in its place and the rest of the screen still renders. Never an error screen.
+ */
+class Safe extends Component<{ C: ComponentType<NodeProps>; props: NodeProps }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    const { C, props } = this.props;
+    return this.state.failed ? <Fallback {...props} /> : <C {...props} />;
+  }
+}
+const safe = (C: ComponentType<NodeProps>) => (props: NodeProps) => <Safe C={C} props={props} />;
+
 /** The registry of a build: only the blocks its manifest declares. */
 export function webRegistry(blocks: string[]): Registry {
   return {
     platform: 'web',
-    blocks: Object.fromEntries(blocks.filter((b) => b in ALL_BLOCKS).map((b) => [b, ALL_BLOCKS[b]])),
+    blocks: Object.fromEntries(blocks.filter((b) => b in ALL_BLOCKS).map((b) => [b, safe(ALL_BLOCKS[b])])),
     primitives: { stack: Stack, grid: Grid, split: Split, tabs: Tabs, region: Region, repeat: Repeat },
     Fallback,
   };
