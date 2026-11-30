@@ -30,6 +30,21 @@ or uses a prebuilt one (`DEMO_BIN`). Each reset:
 
 Every member's token and every key's id land in `target/demo/seeded.json`; logs are in `target/demo/*.log`.
 
+## The web app
+
+```sh
+DEMO_APP_TENANT=<tenant> tools/demo/demo.sh reset                                  # a tenant of spikes/s4-ui's fixtures
+DEMO_APP_TENANTS=<pack>/ui/tenants DEMO_APP_TENANT=<tenant> tools/demo/demo.sh reset <pack seed specs>
+```
+
+With `DEMO_APP_TENANT`, each reset first builds that tenant's web app (`npm run build:app` in `spikes/s4-ui`, about
+5 s), and only then stops and restarts the API with `AP_UI_DIR` naming the build: the server reads that directory once,
+at start-up, so a rebuilt app is served only after a restart. A build that fails stops the reset before anything is
+stopped, so the running demo keeps running. The app is at `http://127.0.0.1:8090/app/`. The renderer's dependencies
+must be installed once, online: `(cd spikes/s4-ui && npm ci)`. Without `DEMO_APP_TENANT`, an `AP_UI_DIR` already set
+(the laptop bundle's prebuilt `app/`, BUNDLE.md) is served as it is. A pack's own run script can call this reset with its
+UI configs and seed specs, as in the second line.
+
 ## The pages
 
 - **Messages** (`http://127.0.0.1:8091/messages`): every mail and SMS the capture channels took instead of sending,
