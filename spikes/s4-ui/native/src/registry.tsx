@@ -39,7 +39,7 @@ export function Txt({ children, style, role, level }: { children: ReactNode; sty
 const H = ({ level, children }: { level: number; children: ReactNode }) => {
   const th = useT();
   return (
-    <Txt role="heading" level={level} style={{ fontSize: level === 2 ? th.font * 1.1 : th.font, fontWeight: '700', marginBottom: 8 }}>
+    <Txt role="heading" level={level} style={{ fontSize: level === 2 ? th.font * 1.1 : th.font, fontWeight: '700', marginBottom: 8, color: th.c('text.heading') }}>
       {children}
     </Txt>
   );
@@ -555,9 +555,18 @@ function Calendar({ node, ctx }: NodeProps) {
 
 function Notice({ node }: NodeProps) {
   const th = useT();
+  // A toned notice (palette): the status's soft background and its text colour; untoned, the dashed outline.
+  const tone = node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : null;
   return (
-    <View role="status" style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(4) }}>
-      <Txt style={{ color: th.c('text.muted') }}>{node.props.label}</Txt>
+    <View
+      role="status"
+      style={
+        tone
+          ? { borderRadius: th.radius, padding: th.space(4), backgroundColor: th.c(`status.${tone}Soft`) }
+          : { borderWidth: 1, borderStyle: 'dashed', borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(4) }
+      }
+    >
+      <Txt style={{ color: tone ? th.c(`status.on${tone === 'info' ? 'Info' : 'Warning'}`) : th.c('text.muted') }}>{node.props.label}</Txt>
     </View>
   );
 }

@@ -1,4 +1,15 @@
 format: ui/1
 extends: core/tokens.core
-set: { color.brand.primary: "#b45309", color.brand.onPrimary: "#ffffff" }
+# Lumen's amber as a reference palette (token tiers): the pack's mapping gives it in light and dark, hover and active
+# included. Before the palette, it set the system brand colour and its white text for every scheme, which in dark
+# put white text on the pack's light hover colour.
+set:
+  ref.color.primary.50: "#fef3c7"
+  ref.color.primary.200: "#fcd34d"
+  ref.color.primary.400: "#f59e0b"
+  ref.color.primary.600: "#b45309"
+  ref.color.primary.700: "#92400e"
+  ref.color.primary.800: "#78350f"
+  ref.color.primary.900: "#3a2a10"
+  ref.color.primary.950: "#451a03"
 defaults: { scheme: light, density: comfortable }

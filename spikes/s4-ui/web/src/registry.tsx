@@ -480,7 +480,7 @@ const Calendar = ({ node, ctx }: NodeProps) => {
 };
 
 const Notice = ({ node }: NodeProps) => (
-  <div role="status" className="block notice" data-node={node.id} data-reason={node.props.reason?.code}>
+  <div role="status" className="block notice" data-node={node.id} data-reason={node.props.reason?.code} data-tone={node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : undefined}>
     {node.props.label}
   </div>
 );

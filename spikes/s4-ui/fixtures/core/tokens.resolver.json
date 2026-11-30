@@ -1,5 +1,5 @@
 {
-  "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density. Token tiers: `ref.*` is the reference palette (literal values, never read by a renderer); the component groups name block parts and alias system tokens; every other name is a system token. A scheme layer maps system colour and shadow tokens to the reference palette: every one of them has a dark value.",
+  "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density. Token tiers: `ref.*` is the reference palette (literal values, never read by a renderer); the component groups name block parts and alias system tokens; every other name is a system token. A scheme layer maps system colour and shadow tokens to the reference palette: every one of them has a dark value. A colour token names the tokens it must stay readable on in `$extensions.org.s4.contrast` (WCAG AA): the contrast pairs come from the token set.",
   "tiers": { "reference": ["ref"], "component": ["pill", "progress"] },
   "modifiers": {
     "scheme": {
@@ -19,6 +19,13 @@
         "color.category.3": "{ref.color.category.3.300}", "color.category.4": "{ref.color.category.4.300}",
         "color.category.5": "{ref.color.category.5.300}", "color.category.6": "{ref.color.category.6.300}",
         "color.category.7": "{ref.color.category.7.300}", "color.category.8": "{ref.color.category.8.300}",
+        "color.brand.primaryHover": "{ref.color.primary.700}", "color.brand.primaryActive": "{ref.color.primary.800}",
+        "color.brand.tertiary": "{ref.color.tertiary.300}", "color.brand.onTertiary": "{ref.color.neutral.950}",
+        "color.text.heading": "{ref.color.neutral.100}", "color.text.inverse": "{ref.color.neutral.950}",
+        "color.status.dangerSoft": "{ref.color.red.900}", "color.status.onDanger": "{ref.color.red.300}",
+        "color.status.warningSoft": "{ref.color.amber.900}", "color.status.onWarning": "{ref.color.amber.300}",
+        "color.status.successSoft": "{ref.color.green.900}", "color.status.onSuccess": "{ref.color.green.300}",
+        "color.status.infoSoft": "{ref.color.blue.900}", "color.status.onInfo": "{ref.color.blue.300}",
         "shadow.raised": "0 1px 2px rgb(0 0 0 / 0.4)", "shadow.overlay": "0 8px 24px rgb(0 0 0 / 0.5)"
       },
       "high-contrast": { "color.text.muted": "{ref.color.black}", "color.surface.border": "{ref.color.black}", "color.surface.raised": "{ref.color.white}" }

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { compileTheme, contrast, CONTRAST_PAIRS, listTenants, loadTenant, tierOf, tokenDefs } from '@s4/compiler';
+import { compileTheme, contrast, contrastPairs, listTenants, loadTenant, tierOf, tokenDefs, validateTheme } from '@s4/compiler';
 import { TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
 import { core } from './helpers.ts';
 
@@ -59,7 +59,7 @@ function lowContrast(): string[] {
     const f = loadTenant(name);
     for (const scheme of SCHEMES) {
       const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme);
-      for (const [fg, bg] of CONTRAST_PAIRS) {
+      for (const [fg, bg] of contrastPairs(core.tokens)) {
         const r = contrast(t[fg], t[bg]);
         if (!(r >= AA)) low.push(`${name} ${scheme} ${fg}/${bg} ${r.toFixed(2)}`);
       }
@@ -70,7 +70,7 @@ function lowContrast(): string[] {
 
 test('WCAG AA for text and tone pills in light, dark and high contrast, for all four fixture tenants', () => {
   assert.equal(listTenants().length, 4);
-  for (const t of TONE_NAMES) for (const bg of ['color.surface.base', 'color.surface.raised', 'pill.background']) assert.ok(CONTRAST_PAIRS.some(([f, b]) => f === TONE_TOKENS[t].token && b === bg), `${t} on ${bg} is checked`);
+  for (const t of TONE_NAMES) for (const bg of ['color.surface.base', 'color.surface.raised', 'pill.background']) assert.ok(contrastPairs(core.tokens).some(([f, b]) => f === TONE_TOKENS[t].token && b === bg), `${t} on ${bg} is checked`);
   assert.deepEqual(lowContrast(), []);
 });
 
@@ -88,4 +88,13 @@ test('renderers read system and component tokens only: no reference token, no ra
     if (!f.endsWith('.css')) for (const m of text.matchAll(/['"`]#[0-9a-fA-F]{3,8}['"`]|\b(rgb|rgba|hsl|hsla|oklch)\(/g)) bad.push(`${rel}: raw colour ${m[0]}`);
   }
   assert.deepEqual(bad, []);
+});
+
+test('the contrast pairs come from the token set: each colour names what it must stay readable on', () => {
+  const pairs = contrastPairs(core.tokens).map(([f, b]) => `${f}/${b}`);
+  for (const p of ['color.brand.onPrimary/color.brand.primaryHover', 'color.brand.onPrimary/color.brand.primaryActive', 'color.brand.onTertiary/color.brand.tertiary', 'color.text.heading/color.surface.base', 'color.text.inverse/color.text.default', 'color.status.onDanger/color.status.dangerSoft'])
+    assert.ok(pairs.includes(p), p);
+  // a pack whose hover colour loses its text is refused at publish
+  const codes = validateTheme(core.tokens, core.resolver, { set: {} }, { set: { 'ref.color.primary.700': '#e8eefc' } }).map((e) => `${e.code}:${e.params.pair}`);
+  assert.ok(codes.includes('ui.theme.contrast_low:color.brand.onPrimary/color.brand.primaryHover'), codes.join(' '));
 });
