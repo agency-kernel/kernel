@@ -1,0 +1,35 @@
+# chooser@1 catalogue cases (block B6). Each option leads to exactly one ref; a denied ref removes its option, and a
+# chooser with no option left is not sent. Icons and tones are registry names.
+cases:
+  - id: three-ways
+    title: A route, a module call's form and a command
+    node:
+      type: block
+      id: create
+      block: chooser@1
+      props:
+        title: What do you want to create?
+        intro: Pick the kind; the next screen asks the details.
+        columns: 3
+        options:
+          - { id: person, label: A person, description: Opens the new-person form, icon: user, tone: brand, route: page.people, args: { new: "1" } }
+          - { id: series, label: A weekly series, description: Several dates at once, icon: calendar, tone: info, call: series.create, route: page.sessions, args: { new_series: "1" } }
+          - { id: note, label: A quick note, icon: plus, command: note.create }
+  - id: one-column
+    title: Descriptions only, one column
+    node:
+      type: block
+      id: create
+      block: chooser@1
+      props:
+        columns: 1
+        options:
+          - { id: a, label: First kind, description: What it is for, route: page.a }
+          - { id: b, label: Second kind, description: What it is for, route: page.b }
+  - id: fallback
+    title: An unknown icon draws nothing and an unknown tone is plain (the build refuses both once the validator checks roles)
+    node:
+      type: block
+      id: create
+      block: chooser@1
+      props: { options: [ { id: a, label: Still usable, icon: not-an-icon, tone: not-a-tone, route: page.a } ] }

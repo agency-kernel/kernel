@@ -1,0 +1,15 @@
+# segmented widget catalogue cases (block B8): a form field with a closed list, `widget: segmented`.
+cases:
+  - id: three-levels
+    title: A three-level option field (e.g. not yet / partly / yes)
+    field: { field: level_reached, widget: segmented }
+    options: [ { value: "1", label: Not yet }, { value: "2", label: Partly }, { value: "3", label: "Yes" } ]
+  - id: nullable
+    title: A nullable field (pressing the chosen option again clears it)
+    field: { field: preference, widget: segmented }
+    nullable: true
+    options: [ { value: a, label: Morning }, { value: b, label: Afternoon } ]
+  - id: fallback-long
+    title: Six options or more keep the select
+    field: { field: weekday, widget: segmented }
+    options: [ { value: "1", label: Mon }, { value: "2", label: Tue }, { value: "3", label: Wed }, { value: "4", label: Thu }, { value: "5", label: Fri }, { value: "6", label: Sat } ]

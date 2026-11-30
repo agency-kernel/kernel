@@ -8,6 +8,13 @@ import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } 
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
+import { NativeBulkBar } from '../../web/src/blocks/bulk-bar/native.tsx';
+import { NativeImport } from '../../web/src/blocks/import/native.tsx';
+import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
+import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
+import { SEGMENTED_WIDGET } from '@s4/schema';
+import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
+import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -375,6 +382,9 @@ function FormField({ f, meta, value, set, ctx, id }: { f: any; meta: any; value:
   const widget = typeof f === 'object' ? f.widget : undefined;
   const type = widget === 'checkbox' ? 'boolean' : widget === 'signature-pad' ? 'signature' : meta?.type ?? 'string';
   const lbl = <Txt>{label}</Txt>;
+  // B8: the segmented widget when the field asks for it and its list is short (else the radio row below).
+  const segOpts = type === 'enum' ? (meta.options ?? []).map((o: string) => ({ value: o, label: ctx.s(`option.${o}`, o) })) : [];
+  if (widget === SEGMENTED_WIDGET && segmentedFits(segOpts)) return <View style={{ gap: 4, minWidth: 0 }}>{lbl}<NativeSegmented label={label} options={segOpts} value={value} onChange={set} /></View>;
   if (type === 'enum')
     return (
       <View style={{ gap: 4, minWidth: 0 }}>
@@ -606,6 +616,10 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'filter-panel@1': NativeFilterPanel,
   'page-header@1': NativePageHeader,
   'mode-switch@1': NativeModeSwitch,
+  'bulk-bar@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeBulkBar {...p} /> : null),
+  'import@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeImport {...p} /> : null),
+  'weekly-grid@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeWeeklyGrid {...p} /> : null),
+  'chooser@1': NativeChooser,
 };
 
 /**
