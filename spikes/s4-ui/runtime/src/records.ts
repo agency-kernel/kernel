@@ -20,7 +20,7 @@ export type FieldMeta = {
   label: string;
   /** Served for display (an email keyboard, a closed list); never evaluated here: forms validate by previewing the
    * write (`preview.ts`). */
-  rules: { min_len?: number | null; max_len?: number | null; options?: string[]; format?: string | null };
+  rules: { min_len?: number | null; max_len?: number | null; options?: string[]; format?: string | null; min?: number | null; max?: number | null; multiple?: boolean };
   options: { value: string; label: string }[];
   /** A reference field: the target entity, and the read-model column holding the target's label. */
   ref?: string | null;

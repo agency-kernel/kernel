@@ -16,6 +16,9 @@ const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const occ = (id: string, mode: string) => ({ id, title: `Algebra ${id}`, starts_at: '2026-12-01T16:00:00Z', ends_at: '2026-12-01T17:00:00Z', status: 'planned', delivery_mode: mode, kind: 'tutorial', time_zone: 'Europe/London', version: 1, _can: { edit: true, cancel: true, move: true } });
 const ROWS = [occ('o1', 'in_person'), occ('o2', 'online')];
+/** A draft report section, its form not yet filled. */
+const SECTION = { id: 'x1', occurrence_id: 'o1', role: 'tutor', status: 'draft', summary: null, progress: null, subject: null, activities: null, rating_overall: null, version: 1, _can: { edit: true, hand_in: true } };
+const patches: any[] = [];
 
 /** Adds `show_if` to every action that runs `command`, anywhere in the page. */
 function showIf(node: any, command: string, rule: string): void {
@@ -54,8 +57,13 @@ async function setUp(page: Page, mutate?: (files: any) => void) {
     if (kind === 'views') return json(route, 200, { items: [] });
     if (kind === 'history') return json(route, 200, { items: [], truncated: false });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
+    if (kind === 'records' && id && route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON();
+      if (!u.searchParams.get('dry_run')) patches.push(body);
+      return json(route, 200, u.searchParams.get('dry_run') ? { record: { ...SECTION, ...body } } : { ...SECTION, ...body });
+    }
     if (kind === 'records' && id) {
-      const r = ROWS.find((x) => x.id === id);
+      const r = [...ROWS, SECTION].find((x) => x.id === id);
       return r ? json(route, 200, r) : json(route, 404, { code: 'record.not_found' });
     }
     if (kind === 'records') return json(route, 200, { items: entity === 'occurrence' ? ROWS : [], total: entity === 'occurrence' ? ROWS.length : 0, can: {} });
@@ -110,4 +118,22 @@ test('G12: with no route in the address the app opens the tenant\'s home', async
   // oakridge's screens.home is page.learners: its nav item is current
   await expect(page.locator('.app')).toHaveAttribute('data-page', 'page.learners');
   await expect(page.getByRole('link', { name: 'Learners' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('G14, G15: several options are ticked and sent as a list; a 1–5 rating is a scale sent as a number', async ({ page }) => {
+  await setUp(page);
+  patches.length = 0;
+  await open(page, '#/page.report?id=x1&write=x1');
+  const write = page.getByRole('dialog', { name: 'Write the report' });
+  const activities = write.getByRole('group', { name: 'Activities', exact: true });
+  await expect(activities.getByRole('checkbox')).toHaveCount(6);
+  await activities.getByLabel('discussion', { exact: true }).check();
+  await activities.getByLabel('reading', { exact: true }).check();
+  const overall = write.getByRole('group', { name: 'Overall', exact: true });
+  await expect(overall.getByRole('radio')).toHaveCount(5);
+  await overall.getByLabel('4', { exact: true }).check();
+  await write.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => patches.length).toBe(1);
+  // the options' order, whatever the order ticked; the rating a number
+  expect([patches[0].activities, patches[0].rating_overall]).toEqual([['reading', 'discussion'], 4]);
 });
