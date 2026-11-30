@@ -78,16 +78,40 @@ pub(crate) fn check(m: &Manifest) -> Result<(), ManifestError> {
     Ok(())
 }
 
+/// A reader's locale in the canonical case of BCP-47 (`FR` -> `fr`, `zh-hant-tw` -> `zh-Hant-TW`), when it is a tag of
+/// the shapes `is_language_tag` accepts; `None` (read as English) otherwise. Tags are case-insensitive, file names are
+/// canonical: this is what lets `?locale=FR` read `fr.yaml`.
+pub fn canonical_tag(locale: &str) -> Option<String> {
+    let tag = locale
+        .split('-')
+        .enumerate()
+        .map(|(i, sub)| match (i, sub.len()) {
+            (0, _) => sub.to_ascii_lowercase(),
+            (_, 4) => {
+                let mut c = sub.to_ascii_lowercase();
+                c[..1].make_ascii_uppercase();
+                c
+            }
+            _ => sub.to_ascii_uppercase(),
+        })
+        .collect::<Vec<_>>()
+        .join("-");
+    is_language_tag(&tag).then_some(tag)
+}
+
 impl Manifest {
-    /// The label of `key` for a reader of `locale`: that language's text, else its primary language's (`fr-CA` reads
-    /// `fr`), else English. `None` only when English has no label either. An unknown or malformed locale reads English.
+    /// The label of `key` for a reader of `locale`, by RFC 4647 lookup: the canonical tag's text, else the tag with its
+    /// last subtag dropped, and so on (`zh-Hant-TW`, `zh-Hant`, `zh`), else English. `None` only when English has no
+    /// label either. A malformed locale, or one no file matches, reads English.
     pub fn label_in(&self, key: &str, locale: Option<&str>) -> Option<&str> {
-        let table = |lang: &str| self.translations.get(lang).and_then(|t| t.get(key));
-        locale
-            .filter(|l| *l != ENGLISH)
-            .and_then(|l| table(l).or_else(|| l.split_once('-').and_then(|(p, _)| table(p))))
-            .or_else(|| self.labels.get(key))
-            .map(String::as_str)
+        let mut tag = locale.and_then(canonical_tag);
+        while let Some(t) = tag.take().filter(|t| t != ENGLISH) {
+            if let Some(v) = self.translations.get(&t).and_then(|m| m.get(key)) {
+                return Some(v);
+            }
+            tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());
+        }
+        self.labels.get(key).map(String::as_str)
     }
 
     /// The languages the manifest has labels in, English first.
@@ -148,13 +172,70 @@ mod tests {
     #[test]
     fn an_unknown_locale_reads_english() {
         let m = with(&[(FR, FR_TEXT)]).unwrap();
-        for l in ["de", "xx-YY", "", "FR", "../fr", "fr_FR"] {
+        for l in [
+            "de",
+            "xx-YY",
+            "",
+            "../fr",
+            "fr_FR",
+            "fr-",
+            "fr--CA",
+            "f",
+            "fr-Latn-CA-x",
+        ] {
             assert_eq!(
                 m.label_in("entity.occurrence", Some(l)),
                 Some("Session"),
                 "locale {l:?} reads English"
             );
         }
+    }
+
+    /// Tags are case-insensitive: any case reads the canonical file.
+    #[test]
+    fn a_locale_in_any_case_reads_its_language() {
+        let m = with(&[(FR, FR_TEXT)]).unwrap();
+        for l in ["FR", "Fr", "fr-ca", "FR-CA"] {
+            assert_eq!(
+                m.label_in("entity.occurrence", Some(l)),
+                Some("Séance"),
+                "{l:?}"
+            );
+        }
+        assert_eq!(canonical_tag("zh-hant-tw").as_deref(), Some("zh-Hant-TW"));
+        assert_eq!(canonical_tag("ES-419").as_deref(), Some("es-419"));
+        assert_eq!(canonical_tag("fr_FR"), None);
+    }
+
+    /// RFC 4647 lookup: drop the last subtag until a language file has the key, then English.
+    #[test]
+    fn lookup_drops_one_subtag_at_a_time() {
+        let m = with(&[
+            (
+                "packs/tutoring/i18n/zh-Hant.yaml",
+                "entity.occurrence: \"課堂\"\n",
+            ),
+            (
+                "packs/tutoring/i18n/zh.yaml",
+                "entity.occurrence: \"课\"\nentity.membership: \"成员\"\n",
+            ),
+        ])
+        .unwrap();
+        assert_eq!(
+            m.label_in("entity.occurrence", Some("zh-Hant-TW")),
+            Some("課堂"),
+            "zh-Hant-TW reads zh-Hant before zh"
+        );
+        assert_eq!(
+            m.label_in("entity.membership", Some("zh-Hant-TW")),
+            Some("成员"),
+            "then zh"
+        );
+        assert_eq!(m.label_in("entity.occurrence", Some("zh-Hans")), Some("课"));
+        assert_eq!(
+            m.label_in("command.occurrence.cancel", Some("zh-Hant-TW")),
+            Some("Cancel the session")
+        );
     }
 
     #[test]

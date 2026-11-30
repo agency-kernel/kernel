@@ -23,8 +23,9 @@ pub fn routes() -> Router<Shared> {
     Router::new().route("/v1/settings", get(read).patch(change))
 }
 
-/// The document as JSON, each label resolved (the packs ship English labels only today; a key without a label
-/// answers its i18n key, which the label fitness check keeps from happening).
+/// The document as JSON, each label resolved in English: this route takes no locale yet (`/v1/meta?locale=` does,
+/// `manifest::i18n`). A key without an English label answers its i18n key, which the manifest's label check keeps
+/// from happening.
 fn doc_json(s: &Shared, d: &SettingsDoc) -> J {
     let items: Vec<J> = d
         .items

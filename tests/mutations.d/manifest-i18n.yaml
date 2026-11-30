@@ -30,8 +30,8 @@ mutations:
   - id: i18n-english-fallback
     rule: i18n-1
     file: crates/manifest/src/i18n.rs
-    search: "            .or_else(|| self.labels.get(key))"
-    replace: "            .or_else(|| self.labels.get(key).filter(|_| locale.is_none_or(|l| l == ENGLISH)))"
+    search: "        self.labels.get(key).map(String::as_str)\n    }"
+    replace: "        self.labels.get(key).filter(|_| locale.is_none_or(|l| l == ENGLISH)).map(String::as_str)\n    }"
     run: cargo test -p server --all-features --test meta_locale
     fails_with: "a missing French key falls back to English"
     needs: [db]
@@ -44,3 +44,20 @@ mutations:
     run: cargo test -p server --all-features --test meta_locale
     fails_with: "the entity label in French"
     needs: [db]
+
+  # Follow-up of the review of #79: RFC 4647 lookup and case-insensitive tags.
+  - id: i18n-lookup-drops-one-subtag
+    rule: i18n-2
+    file: crates/manifest/src/i18n.rs
+    search: "            tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());"
+    replace: "            tag = t.split_once('-').map(|(rest, _)| rest.to_string());"
+    run: cargo test -p manifest --lib i18n::tests::lookup_drops_one_subtag_at_a_time
+    fails_with: "zh-Hant-TW reads zh-Hant before zh"
+
+  - id: i18n-locale-case-canonical
+    rule: i18n-2
+    file: crates/manifest/src/i18n.rs
+    search: "        let mut tag = locale.and_then(canonical_tag);"
+    replace: "        let mut tag = locale.filter(|l| is_language_tag(l)).map(str::to_string);"
+    run: cargo test -p manifest --lib i18n::tests::a_locale_in_any_case_reads_its_language
+    fails_with: "\"FR\""
