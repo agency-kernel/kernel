@@ -22,15 +22,17 @@ function queryEntity(ctx: RenderCtx, q: string): string | undefined {
   return ((ctx.api as any).queries ?? {})[q]?.entity;
 }
 
-function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string): string {
+function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string, zone?: string): string {
   const f = meta?.fields.find((x) => x.name === field);
   const optionLabel = (x: unknown) => f?.options.find((o) => o.value === x)?.label ?? formatValue(x, undefined, locale);
   // several options (`multiple`): their labels, in the order chosen
   if (f && f.options.length && Array.isArray(v)) return v.length ? v.map(optionLabel).join(', ') : '—';
   if (f && f.options.length) return optionLabel(v);
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
-  return formatValue(v, format, locale);
+  return formatValue(v, format, locale, zone);
 }
+/** The zone a block's `zone_field` names on a row, if any. */
+const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
 const label = (ctx: RenderCtx, meta: EntityMeta | null, c: any) =>
   typeof c === 'object' && c.label ? c.label : (meta?.fields.find((f) => f.name === fieldOf(c))?.label ?? fieldLabel(ctx.doc.strings, fieldOf(c)));
 
@@ -173,7 +175,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   }, [viewCols, p.columns]);
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
-  const cell = (row: Row, c: any) => display(meta, fieldOf(c), getPath(row, fieldOf(c)), typeof c === 'string' ? undefined : c.format, ctx.locale);
+  const cell = (row: Row, c: any) => display(meta, fieldOf(c), getPath(row, fieldOf(c)), typeof c === 'string' ? undefined : c.format, ctx.locale, zoneOf(p, row));
   const cards = view === 'cards';
   const doExport = async () => {
     const e = api(ctx).exportUrl(p.query, extra, p.export?.fields ?? cols.map(fieldOf));
@@ -271,11 +273,11 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           {res.rows.map((row) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
             const href = rowLink(row);
-            const title = display(meta, card.title, getPath(row, card.title), undefined, ctx.locale);
+            const title = display(meta, card.title, getPath(row, card.title), undefined, ctx.locale, zoneOf(p, row));
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
-                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined, ctx.locale)).join(' · ')}</p>}
+                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined, ctx.locale, zoneOf(p, row))).join(' · ')}</p>}
                 {card.badge && <span className={`badge b-${getPath(row, card.badge)}`}>{display(meta, card.badge, getPath(row, card.badge), undefined, ctx.locale)}</span>}
                 {actions(row)}
               </li>
@@ -326,7 +328,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const meta = useMeta(ctx, p.query);
   const row = useBinding(p, ctx).res.rows[0];
   if (!row || !p.query) return null;
-  const v = (f: any) => display(meta, fieldOf(f), getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
+  const v = (f: any) => display(meta, fieldOf(f), getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, zoneOf(p, row));
   const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
@@ -370,7 +372,7 @@ export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldM
         aria-invalid={err ? true : undefined}
         aria-describedby={err ? `${id}-err` : undefined}
         aria-required={m?.required || undefined}
-        placeholder={f.picker.placeholder ?? ctx.s('picker.search', 'Search')}
+        placeholder={f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'))}
         value={open ? q : (label ?? (value ? String(value) : ''))}
         onFocus={() => setOpen(true)}
         onChange={(e) => (setOpen(true), setQ(e.target.value))}

@@ -255,6 +255,7 @@ directory.kind.staff: Équipe
 directory.kind.learner: Élève
 directory.kind.guardian: Responsable légal
 picker.search: "Rechercher : {label}"
+picker.search_plain: "Rechercher…"
 picker.more: Plus
 picker.none: Aucun résultat.
 picker.narrow: Saisissez davantage du nom pour réduire la liste.

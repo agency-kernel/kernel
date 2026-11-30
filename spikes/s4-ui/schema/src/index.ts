@@ -120,6 +120,8 @@ export const TableProps = z
     export: z.object({ label: Label.optional(), fields: z.array(z.string()).optional() }).strict().optional(),
     view_toggle: z.boolean().optional(),
     default_view: z.enum(['table', 'cards']).optional(),
+    /** Records API: the row's field naming its IANA zone; its times show as wall times there (else the reader's). */
+    zone_field: z.string().optional(),
     /** The list's create button: to a records form (`command`), or to a form posting to a declared module route (`call`,
      * e.g. a session or a series to create). Pruned with its ref, like an action. */
     create: z
@@ -140,6 +142,8 @@ export const DetailProps = z
     badges: z.array(z.object({ field: z.string(), tone_map: z.record(z.string(), z.enum(['success', 'warning', 'danger', 'neutral'])) }).strict()).optional(),
     sections: z.array(z.object({ label: Label, fields: z.array(DetailField) }).strict()).optional(),
     labels: z.record(z.string(), z.string()).optional(),
+    /** Records API: the record's field naming its IANA zone; its times show as wall times there (else the reader's). */
+    zone_field: z.string().optional(),
   })
   .strict();
 export const FormField = z.union([

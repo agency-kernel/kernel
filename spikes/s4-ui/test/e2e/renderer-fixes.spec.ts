@@ -36,16 +36,19 @@ function detailOf(node: any): any {
   return Object.values(node).map(detailOf).find(Boolean);
 }
 
-async function setUp(page: Page, mutate?: (files: any) => void) {
+async function setUp(page: Page, mutate?: (files: any) => void, roles: string[] = ['coordinator']) {
   const files: any = structuredClone(loadTenant(TENANT));
   mutate?.(files);
   const { bundle } = buildBundle(core, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
   const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
-  await page.route(`**/docs/${TENANT}/web-1/en/**/*.json`, (route) => {
+  await page.route(`**/docs/${TENANT}/web-1/**/*.json`, (route) => {
+    // docs/<tenant>/<client>/<locale>/<roles>/<route>/<size>.json
     const parts = new URL(route.request().url()).pathname.split('/');
     const size = parts.pop()!.replace('.json', '');
-    return json(route, 200, compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc);
+    const routeId = parts.pop()!;
+    const locale = parts[parts.length - 2];
+    return json(route, 200, compileScreen(bundle, { roles, size: size as any, client, locale, route: routeId }).doc);
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const asked: string[] = [];
@@ -72,7 +75,7 @@ async function setUp(page: Page, mutate?: (files: any) => void) {
   return { asked };
 }
 // the records API is mocked: no token needed
-const open = (page: Page, hash: string) => page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en${hash}`);
+const open = (page: Page, hash: string, locale = 'en', role = 'coordinator') => page.goto(`${WEB}/?tenant=${TENANT}&roles=${role}&client=web-1&locale=${locale}${hash}`);
 
 test('G10: an action\'s show_if holds on records rows and on the records detail', async ({ page }) => {
   await setUp(page, (f) => {
@@ -136,4 +139,33 @@ test('G14, G15: several options are ticked and sent as a list; a 1–5 rating is
   await expect.poll(() => patches.length).toBe(1);
   // the options' order, whatever the order ticked; the rating a number
   expect([patches[0].activities, patches[0].rating_overall]).toEqual([['reading', 'discussion'], 4]);
+});
+
+test.describe('G19: a reader in New York', () => {
+  test.use({ timezoneId: 'America/New_York' });
+  test('sees each session at its wall time in its own zone, in the list and the detail', async ({ page }) => {
+    await setUp(page);
+    await open(page, '#/page.sessions?id=o1');
+    // 16:00 UTC is 16:00 in London (the session's zone), 11:00 in New York
+    const row = page.locator('[data-node="list"] [data-row="o1"]');
+    await expect(row).toContainText('04:00');
+    await expect(row).not.toContainText('11:00');
+    const detail = page.locator('[data-node="detail"]');
+    await expect(detail).toContainText('04:00');
+    await expect(detail).not.toContainText('11:00');
+  });
+});
+
+test('a ref-picker without a placeholder of its own names its field, in the reader\'s language', async ({ page }) => {
+  // the create form is a manager's
+  await setUp(page, undefined, ['manager']);
+  for (const [locale, prefix] of [['en', 'Search: '], ['fr', 'Rechercher : ']] as const) {
+    await open(page, '#/page.learners?new=1', locale, 'manager');
+    const picker = page.locator('[data-node="new_form"] .ref-picker input');
+    await expect(picker).toHaveCount(1);
+    // the label settles once the entity's metadata has loaded: the placeholder names the same label
+    const label = page.locator(`label[for="${await picker.getAttribute('id')}"]`);
+    await expect.poll(async () => (await picker.getAttribute('placeholder')) === `${prefix}${(await label.innerText()).replace(/\s*\*$/, '').trim()}`).toBe(true);
+    await expect(picker).toHaveAttribute('placeholder', /^[^{}]+$/);
+  }
 });

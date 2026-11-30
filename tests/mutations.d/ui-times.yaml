@@ -1,0 +1,34 @@
+# Mutation checks of times in the record's zone (G19) and the ref-picker's placeholder (spikes/s4-ui; format and
+# rules: tests/mutations.d/README.md). Rules: docs/lessons.d/fix-ui-times-placeholder.md. Browser checks run
+# through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # An instant shows in the record's zone, else the reader's: never UTC.
+  - id: ui-format-in-zone
+    rule: tz-1
+    file: spikes/s4-ui/runtime/src/core.ts
+    search: "new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(new Date(String(v)));"
+    replace: "new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(new Date(String(v)));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/format.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) time, datetime-short and datetime show the record's wall time"
+
+  # Records tables and details show a row's times in the zone its `zone_field` names.
+  - id: ui-records-zone-field
+    rule: tz-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);"
+    replace: "const zoneOf = (_p: any, _row: Row | undefined): string | undefined => undefined;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G19"
+    fails_with: "✘ .*sees each session at its wall time in its own zone"
+
+  # A ref-picker's default placeholder names its field (the template filled).
+  - id: ui-picker-placeholder-filled
+    rule: tz-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label })"
+    replace: "ctx.s('picker.search', 'Search: {label}')"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "ref-picker"
+    fails_with: "✘ .*a ref-picker without a placeholder of its own names its field"
