@@ -111,6 +111,7 @@ reason.occurrence.not_in_group_slot: "A session in a joint session takes its tim
 reason.occurrence.cancelled: "This session is cancelled"
 reason.engagement.provider_not_eligible: "The provider of a pair must hold the tutor role"
 reason.engagement.referent_not_eligible: "The referent of a pair must hold a staff role"
+reason.individual.actor_not_member: "The user linked to a person must hold a membership at their site"
 reason.learner.person_not_eligible: "The person linked to a learner must hold the learner role"
 reason.engagement.same_referent: "This person is already the pair's referent"
 reason.command.replay_mismatch: "This replay key was already used for another request"

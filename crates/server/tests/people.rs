@@ -30,8 +30,9 @@ struct W {
     remote: String,
     /// A manager of another agency.
     other_manager: String,
-    /// Keeps the test database for the world's lifetime.
-    _db: TestDb,
+    tenant: TenantId,
+    /// The test database (kept for the world's lifetime; owner access for set-up).
+    db: TestDb,
 }
 
 async fn world() -> Option<W> {
@@ -89,7 +90,8 @@ async fn world() -> Option<W> {
         coord_a,
         remote,
         other_manager,
-        _db: db,
+        tenant,
+        db,
     })
 }
 
@@ -487,4 +489,220 @@ async fn search_finds_nothing_through_hidden_data() {
         "a search found someone through a person the reader cannot see"
     );
     assert_eq!(w.names(&w.manager, "?q=Quill").await.1, 1);
+}
+
+/// People pickers (G16, feat/individual-actor): an individual names the user id the rest of the pack knows the person
+/// by (`actor_id`). Staff link it to a user holding a membership at the individual's site; the rule reads only those
+/// memberships, so a person's roles elsewhere change nothing, and it runs when the link changes. Not unique (ia-1).
+/// The picker lists linked individuals only (`actor_id` is_not_empty), under the caller's view, and sends `actor_id`.
+#[tokio::test]
+async fn individuals_link_the_user_id_pickers_send() {
+    let Some(w) = world().await else { return };
+    let (tutor_a, kid_a, kid_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (tutor_b, parent_a, referent_a) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (who, site, role) in [
+        (tutor_a, w.site_a, "tutor"),
+        (tutor_b, w.site_b, "tutor"),
+        (parent_a, w.site_a, "parent"),
+        (referent_a, w.site_a, "referent"),
+        (kid_a, w.site_a, "learner"),
+        // kid_a also holds a role this coordinator may not see.
+        (kid_a, w.site_b, "learner"),
+        (kid_b, w.site_b, "learner"),
+    ] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), site, role, &[])
+            .await;
+    }
+    let ta = w.person(w.site_a, "Tess", "Avery", "tutor").await;
+    let la = w.person(w.site_a, "Lou", "Avery", "learner").await;
+    let unlinked = w.person(w.site_a, "Una", "Avery", "learner").await;
+    let lb = w.person(w.site_b, "Lee", "Brook", "learner").await;
+    let link = |id: &str, actor: J, tok: &str| {
+        let (path, tok) = (format!("/v1/records/individual/{id}"), tok.to_string());
+        let w = &w;
+        async move {
+            let (_, cur) = w.call("GET", &path, &tok, None).await;
+            w.call(
+                "PATCH",
+                &path,
+                &tok,
+                Some(json!({ "actor_id": actor, "version": cur["version"] })),
+            )
+            .await
+        }
+    };
+    let rule = (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!("individual.actor_not_member"),
+    );
+    let c = w.coord_a.clone();
+
+    // The site's coordinator links a tutor and a learner of the site, whatever else the learner holds elsewhere.
+    for (id, actor) in [(&ta, tutor_a), (&la, kid_a)] {
+        let (st, j) = link(id, json!(actor), &c).await;
+        assert_eq!(
+            (st, &j["actor_id"]),
+            (StatusCode::OK, &json!(actor.to_string())),
+            "{j}"
+        );
+    }
+    // Refused by the rule alike: an id nobody holds, a user with no membership at this individual's site, a user
+    // whose role there does not go with the individual's kind (a learner individual and a tutor).
+    for (actor, who) in [
+        (Uuid::new_v4(), "an unknown id"),
+        (kid_b, "a member of another site"),
+        (tutor_a, "a tutor for a learner individual"),
+    ] {
+        let (st, j) = link(&unlinked, json!(actor), &c).await;
+        assert_eq!((st, j["code"].clone()), rule, "{who}: {j}");
+    }
+    // Not unique: a second individual may name the same user (a refusal would tell of one the writer cannot see).
+    let (st, j) = link(&unlinked, json!(kid_a), &c).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = link(&unlinked, J::Null, &c).await;
+    assert_eq!(
+        (st, &j["actor_id"]),
+        (StatusCode::OK, &J::Null),
+        "unlinking: {j}"
+    );
+    // A manager reads staff memberships only (fam-4): the relation reads what the writer sees (`read: visible`),
+    // so a family membership neither refuses nor helps. A manager linking a guardian individual of site A gets the
+    // same answer whether or not the user is a parent there, and so for a learner; the site's coordinator, who sees
+    // the site's families, gets the exact answer.
+    let ga = w.person(w.site_a, "Gus", "Avery", "guardian").await;
+    let mut manager_answers = vec![];
+    for (id, actor) in [
+        (&ga, parent_a),
+        (&ga, Uuid::new_v4()),
+        (&lb, kid_b),
+        (&lb, Uuid::new_v4()),
+    ] {
+        let (st, j) = link(id, json!(actor), &w.manager).await;
+        manager_answers.push((st, j["code"].clone()));
+    }
+    assert_eq!(
+        manager_answers,
+        vec![rule.clone(); 4],
+        "manager: family links answer alike"
+    );
+    let (st, j) = link(&ga, json!(parent_a), &c).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the site's coordinator links the parent: {j}"
+    );
+    let (st, j) = link(&ga, J::Null, &c).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Staff the manager sees: a referent of site A links to a staff individual of site A, at create too; a tutor of
+    // site B does not link to a tutor individual of site A (the site narrows what is read).
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/individual",
+            &w.manager,
+            Some(json!({ "site_id": w.site_a, "first_name": "Rae", "last_name": "Ref", "kind": "staff", "actor_id": referent_a })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["actor_id"]),
+        (StatusCode::CREATED, &json!(referent_a.to_string())),
+        "create with a link: {j}"
+    );
+    let ta2 = w.person(w.site_a, "Tia", "Avery", "tutor").await;
+    let (st, j) = link(&ta2, json!(tutor_b), &w.manager).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        rule,
+        "a tutor of another site: {j}"
+    );
+
+    // The picker: linked individuals only, under the caller's view. The coordinator of site A gets the three linked
+    // people of site A (never the unlinked ones, never site B's).
+    let picker = format!(
+        "?filter={}&sort=last_name",
+        urlencode(r#"{"field":"actor_id","op":"is_not_empty"}"#)
+    );
+    let (st, j) = w
+        .call("GET", &format!("/v1/records/individual{picker}"), &c, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let mut sent: Vec<String> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["actor_id"].as_str().unwrap().to_string())
+        .collect();
+    sent.sort();
+    let mut want = vec![
+        tutor_a.to_string(),
+        kid_a.to_string(),
+        referent_a.to_string(),
+    ];
+    want.sort();
+    assert_eq!((sent, j["total"].clone()), (want, json!(3)), "{j}");
+
+    // The site decides what the rule reads: a manager moving a linked tutor's individual to site B, sending the same
+    // user back, is refused (the tutor holds no membership there).
+    let (_, cur) = w.get(&w.manager, &ta).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{ta}"),
+            &w.manager,
+            Some(json!({ "site_id": w.site_b, "actor_id": tutor_a, "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        rule,
+        "moved to site B with the same user: {j}"
+    );
+
+    // The kind decides the role the rule asks for: a linked tutor individual turned into a learner one is refused.
+    let (_, cur) = w.get(&c, &ta).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{ta}"),
+            &c,
+            Some(json!({ "kind": "learner", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        rule,
+        "a kind change keeps the rule: {j}"
+    );
+
+    // Checked when the link changes: a rename that sends the same actor back passes after the membership is gone.
+    w.db.exec(&format!(
+        "DELETE FROM memberships WHERE tenant_id = '{}' AND actor_id = '{tutor_a}'",
+        w.tenant.0
+    ))
+    .await;
+    let (_, cur) = w.get(&c, &ta).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{ta}"),
+            &c,
+            Some(json!({ "first_name": "Tessa", "actor_id": tutor_a, "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["first_name"]),
+        (StatusCode::OK, &json!("Tessa")),
+        "{j}"
+    );
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }

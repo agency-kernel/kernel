@@ -211,6 +211,13 @@
     "created_at": [
       "range",
       "relative"
+    ],
+    "actor_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "cohort": {

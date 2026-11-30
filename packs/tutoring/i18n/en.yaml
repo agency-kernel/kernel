@@ -162,6 +162,7 @@ field.cohort.site_label: "Site"
 field.cohort.learner_count: "Learners"
 # People directory (blueprints/individual.yaml): who the pickers and the staff directory list.
 entity.individual: "Person"
+field.individual.actor: "User account"
 field.individual.first_name: "First name"
 field.individual.last_name: "Last name"
 field.individual.kind: "Kind"

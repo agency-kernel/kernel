@@ -1,9 +1,9 @@
 # A person the agency knows: a tutor, a learner, a guardian or an office staff member, with their names and home
-# site. The directory the staff page and, later, the session pickers read. Not yet linked to the ids the rest of
-# the pack names people by: an individual's id is the kernel's (the edge refuses client ids), so it is NOT the actor
-# id of a membership or invitation, nor a session's `provider_id` or `beneficiary_id`. Pickers must not use it as
-# one: learner records name their person by the user id itself (`learner.person_id`, fix/people-actor-link), not by
-# an individual.
+# site. The directory the staff page and the person pickers read. An individual's id is the kernel's (the edge refuses
+# client ids), so it is NOT the id the rest of the pack names people by: memberships, invitations, sessions, series,
+# pairs and learner records name a person by their user id. `actor_id` links an individual to that user id
+# (feat/individual-actor, G16): pickers list linked individuals (`actor_id` is_not_empty) and send `actor_id`, never
+# `id`. One id per person (the individual's id as the user id everywhere) is the planned end state (lesson ia-2).
 #
 # Served read and write by the generic records edge: lists are filtered by the caller's Cedar residual on `site`, an
 # individual outside the caller's view is "not found" like an unknown id, and the site label is masked for a reader
@@ -27,14 +27,28 @@ fields:
   # Archived people stay referenced by past sessions; pickers ask for active ones only.
   - { name: status, type: text, default: active, label: field.common.status, rules: { options: [active, archived] } }
   - { name: created_at, type: timestamp, default: now, label: field.individual.created_at }
+  # The user id this person holds in memberships and records: what pickers send. Null until staff link it. Not unique,
+  # on purpose (lesson ia-1): a duplicate refused against an individual the writer cannot see would tell it exists.
+  - { name: actor_id, type: uuid, nullable: true, label: field.individual.actor }
 indexes:
   - { name: individuals_tenant_name, columns: [tenant_id, last_name, first_name] }
   - { name: individuals_tenant_site, columns: [tenant_id, site_id] }
   - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
+  - { name: individuals_actor, columns: [tenant_id, actor_id] }
 create:
-  fields: [site_id, first_name, last_name, kind]
+  fields: [site_id, first_name, last_name, kind, actor_id]
 update:
-  fields: [site_id, first_name, last_name, kind, status]
+  fields: [site_id, first_name, last_name, kind, status, actor_id]
+# The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
+# individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
+# reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether
+# one of them matches: a membership the writer cannot see (a family's, for a manager) neither refuses nor helps, so
+# hidden and unknown answer alike (422). Checked when the link, the site or the kind changes (`on_set`): a
+# consistency check at write time, not a boundary, and a link may go stale when the membership ends.
+relations:
+  site_memberships_seen: { entity: membership, on: actor_id, to: actor_id, many: true, also: { org_unit_id: site_id }, read: visible }
+rules:
+  - { require: "record.actor_id == null || related.site_memberships_seen.exists(m, (record.kind == 'tutor' && m.role == 'tutor') || (record.kind == 'learner' && m.role == 'learner') || (record.kind == 'guardian' && m.role == 'parent') || (record.kind == 'staff' && m.role in ['referent', 'coordinator', 'remote_coordinator', 'manager']))", refused: individual.actor_not_member, on_set: [actor_id, site_id, kind] }
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.individual.site_label }
@@ -42,7 +56,7 @@ read_model:
     - { name: display_name, expr: "first_name + ' ' + last_name", label: field.individual.display_name }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at]
+  filter: [kind, site_id, status, created_at, actor_id]
   sort: [last_name, first_name, display_name, site_label, kind, created_at]
   default_sort: last_name
 access:

@@ -239,6 +239,9 @@ pub struct Relation {
     pub many: bool,
     /// Read with the kernel's rights for guards, locks and rules (`read: kernel`, a fixed parent link).
     pub kernel_read: bool,
+    /// Only the rows the caller sees, hidden ones neither refusing nor counting (`read: visible`, record rules
+    /// asking whether a visible row exists; checked at load).
+    pub visible: bool,
     /// Narrowing conditions (`where`): a target column equal to a text literal.
     pub where_eq: Vec<(&'static str, String)>,
     /// Narrowing conditions (`also`): a target column equal to a column of the reading record.
@@ -957,6 +960,7 @@ impl Catalog {
                                 to: intern(&r.to),
                                 many: r.many,
                                 kernel_read: r.read == manifest::RelationRead::Kernel,
+                                visible: r.read == manifest::RelationRead::Visible,
                                 where_eq: r
                                     .where_eq
                                     .iter()

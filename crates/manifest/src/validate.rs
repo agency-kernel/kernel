@@ -849,6 +849,9 @@ fn blueprint(
         if r.read == RelationRead::Kernel {
             kernel_read_is_a_fixed_parent_link(b, name, r).map_err(|e| err(f, e))?;
         }
+        if r.read == RelationRead::Visible {
+            crate::visible::check(b, name).map_err(|e| err(f, e))?;
+        }
         if !r.many && !unique {
             return Err(err(
                 f,

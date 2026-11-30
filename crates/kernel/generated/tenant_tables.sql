@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0011_reference_data.sql
+-- Newest migration when written: 0012_individual_actor.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -432,6 +432,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   kind text NOT NULL CHECK (kind IN ('tutor', 'learner', 'guardian', 'staff')),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
   created_at timestamptz NOT NULL DEFAULT now(),
+  actor_id uuid,
   site_label text,
   display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
   version int8 NOT NULL DEFAULT 1,
@@ -441,6 +442,7 @@ CREATE TABLE IF NOT EXISTS individuals (
 CREATE INDEX IF NOT EXISTS individuals_tenant_name ON individuals (tenant_id, last_name, first_name);
 CREATE INDEX IF NOT EXISTS individuals_tenant_site ON individuals (tenant_id, site_id);
 CREATE INDEX IF NOT EXISTS individuals_tenant_kind ON individuals (tenant_id, kind, last_name);
+CREATE INDEX IF NOT EXISTS individuals_actor ON individuals (tenant_id, actor_id);
 SELECT kernel_protect('individuals');
 
 CREATE TABLE IF NOT EXISTS cohorts (
@@ -890,6 +892,7 @@ BEGIN
   EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_name ON %I.individuals (tenant_id, last_name, first_name)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_site ON %I.individuals (tenant_id, site_id)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_tenant_kind ON %I.individuals (tenant_id, kind, last_name)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS individuals_actor ON %I.individuals (tenant_id, actor_id)', s);
   IF to_regclass(format('%I.cohorts', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.cohorts (LIKE public.cohorts INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.cohorts ADD PRIMARY KEY (tenant_id, id)', s);
