@@ -2253,7 +2253,11 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
             Some(json!({ "scope": "this", "title": "Manager" })),
         )
         .await;
-    assert!(st.is_client_error(), "a manager edited a session: {st} {j}");
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("access.forbidden")),
+        "a manager edited a session: {st} {j}"
+    );
     let (st, j) = w
         .req(
             "POST",
@@ -2262,8 +2266,9 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
             Some(json!({ "inputs": { "reason": "site_closed" } })),
         )
         .await;
-    assert!(
-        st.is_client_error(),
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("access.forbidden")),
         "a manager cancelled a session: {st} {j}"
     );
     let (st, j) = w
@@ -2280,9 +2285,39 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
             )),
         )
         .await;
-    assert!(
-        st.is_client_error(),
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("access.forbidden")),
         "a manager created a session: {st} {j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/series/{}/extend", s1["series"]["id"].as_str().unwrap()),
+            &tok,
+            Some(json!({ "until_on": "2027-01-20" })),
+        )
+        .await;
+    // Moving the series' last day earlier writes the series only: refused without edit on it.
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("access.forbidden")),
+        "a manager changed a series: {st} {j}"
+    );
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/occurrence/{}", at_b[1]),
+            &tok,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // GA5: the row's flags say what the write would answer.
+    assert_eq!(
+        j["_can"],
+        json!({ "cancel": false, "edit": false, "move": false }),
+        "a manager's session row offers a change"
     );
     // Another agency's manager sees none of it.
     let other = TenantId(Uuid::new_v4());
@@ -2298,6 +2333,107 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
         list["items"],
         json!([]),
         "another agency's manager sees sessions: {list}"
+    );
+    w.done().await;
+}
+
+/// Demo lane A1, U5: series are on the generic records edge for reads (list, detail, flags), so the planning UI lists
+/// and shows them, while creates and plain updates stay the module's (they generate and re-key occurrences): the edge
+/// refuses both as module-only. A site-A coordinator lists site-A series only, and a site-B series answers like one
+/// that does not exist.
+#[tokio::test]
+async fn series_are_read_on_the_records_edge_and_written_by_the_module() {
+    let Some(w) = world().await else { return };
+    let mk = |site: Uuid| {
+        let w = &w;
+        async move {
+            let period = w.period_at(site).await;
+            let who = w.people(site).await;
+            let (st, j) = w
+                .req(
+                    "POST",
+                    "/v1/series",
+                    &w.admin.clone(),
+                    Some(W::series_body(
+                        site,
+                        period,
+                        who,
+                        None,
+                        "2027-01-04T16:00:00Z",
+                    )),
+                )
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            (uuid(&j["series"]["id"]), period, who)
+        }
+    };
+    let (sa, pa, who) = mk(w.site_a).await;
+    let (sb, _, _) = mk(w.site_b).await;
+    let coord = w.coord_a.clone();
+    let (st, list) = w.req("GET", "/v1/records/series", &coord, None).await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    assert_eq!(
+        ids(&list["items"]),
+        vec![sa],
+        "site A's series only: {list}"
+    );
+    assert_eq!(
+        list["items"][0]["rrule"],
+        json!("FREQ=WEEKLY;BYDAY=MO"),
+        "{list}"
+    );
+    let (st, d) = w
+        .req("GET", &format!("/v1/records/series/{sa}"), &coord, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    assert_eq!(d["until_on"], json!("2027-01-31"), "{d}");
+    let (st_h, j_h) = w
+        .req("GET", &format!("/v1/records/series/{sb}"), &coord, None)
+        .await;
+    let (st_u, j_u) = w
+        .req(
+            "GET",
+            &format!("/v1/records/series/{}", Uuid::now_v7()),
+            &coord,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st_h, &j_h),
+        (st_u, &j_u),
+        "hidden and unknown answer alike"
+    );
+    assert_eq!(st_h, StatusCode::NOT_FOUND);
+    // Writes stay the module's: the edge refuses a create and a plain update as module-only.
+    let body = json!({ "site_id": w.site_a, "provider_id": who.0, "beneficiary_id": who.1, "period_id": pa,
+                       "title": "Edge", "starts_at": "2027-01-05T16:00:00Z", "time_zone": "Europe/Paris",
+                       "rrule": "FREQ=WEEKLY", "duration_minutes": 60, "horizon_end": "2027-06-30T00:00:00Z" });
+    let (st, j) = w
+        .req("POST", "/v1/records/series", &w.admin.clone(), Some(body))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "{j}"
+    );
+    let (st, j) = w
+        .req(
+            "PATCH",
+            &format!("/v1/records/series/{sa}"),
+            &w.admin.clone(),
+            Some(json!({ "title": "Edge", "version": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "{j}"
     );
     w.done().await;
 }

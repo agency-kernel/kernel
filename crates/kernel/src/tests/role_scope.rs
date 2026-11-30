@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use kernel_api::{ActorId, ListQuery, PortError, RecordId, Records, TenantId};
+use kernel_api::{ActorId, ListQuery, PortError, Record, RecordId, Records, TenantId, Value};
 use uuid::Uuid;
 
 use super::fixtures::*;
@@ -208,6 +208,18 @@ async fn memberships_give_each_role_its_own_scope() {
                 ids(u).await,
                 BTreeSet::from([in_a, in_b]),
                 "a manager of the network lists every session (its own permit, not a lent scope)"
+            );
+            // ... and still changes none at site B: the coordinator's scope is not lent to its view.
+            let fields = Record::from([
+                ("title".to_string(), Value::Text("Lent".into())),
+                ("version".to_string(), Value::Int(1)),
+            ]);
+            assert_eq!(
+                k.update(&ctx(t.id, u), "occurrences", RecordId(in_b), fields)
+                    .await
+                    .map(|_| ()),
+                Err(PortError::Forbidden),
+                "coordinator of site A + manager of the network changed site B's session"
             );
             continue;
         }

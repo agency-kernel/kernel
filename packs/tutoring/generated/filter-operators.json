@@ -16,6 +16,36 @@
       "contains"
     ]
   },
+  "series": {
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "beneficiary_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "period_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "title": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "occurrence": {
     "site_id": [
       "eq",

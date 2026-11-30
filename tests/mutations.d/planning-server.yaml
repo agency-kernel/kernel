@@ -215,4 +215,42 @@ mutations:
     replace: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"], resource is Occurrence)"
     run: cargo test -p server --all-features --test planning_server a_network_manager_sees_every_session_and_changes_none
     fails_with: "a manager (edited|cancelled|created) a session"
+  # Demo lane A1, U5: series are read on the generic records edge...
+  - id: series-generic-edge
+    rule: a1-2
+    file: packs/tutoring/blueprints/series.yaml
+    search: "generic_api: true\n"
+    replace: "generic_api: false\n"
+    run: cargo test -p server --all-features --test planning_server series_are_read_on_the_records_edge_and_written_by_the_module
+    fails_with: "entity.unknown"
+    needs: [db]
+
+  # ... and written by the module only (a create on the edge would skip generating the occurrences).
+  - id: series-edge-create-module-only
+    rule: a1-2
+    file: packs/tutoring/blueprints/series.yaml
+    search: "create: { module_only: true }\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test planning_server series_are_read_on_the_records_edge_and_written_by_the_module
+    fails_with: "record.module_only"
+    needs: [db]
+
+  # Review of kernel#62: a manager may not create a session ...
+  - id: manager-creates-no-session
+    rule: a1-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Occurrence)"
+    replace: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"create\"], resource is Occurrence)"
+    run: cargo test -p server --all-features --test planning_server a_network_manager_sees_every_session_and_changes_none
+    fails_with: "a manager created a session"
+    needs: [db]
+
+  # ... nor change a series.
+  - id: manager-edits-no-series
+    rule: a1-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Series)"
+    replace: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\"], resource is Series)"
+    run: cargo test -p server --all-features --test planning_server a_network_manager_sees_every_session_and_changes_none
+    fails_with: "a manager changed a series"
     needs: [db]
