@@ -1,0 +1,91 @@
+// Token tiers and the dark pass (UI conception 4.2): reference -> system -> component. The reference tier is the raw
+// palette; system tokens (what renderers read) alias it per scheme, and every system colour or shadow has a dark
+// value; component tokens alias system tokens. Renderers read no reference token and no raw colour. Every
+// text/background and tone pair keeps WCAG AA (4.5:1) in light, dark and high contrast, for every fixture tenant.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { compileTheme, contrast, CONTRAST_PAIRS, listTenants, loadTenant, tierOf, tokenDefs } from '@s4/compiler';
+import { TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
+import { core } from './helpers.ts';
+
+const SPIKE = join(import.meta.dirname, '..', '..');
+const defs = tokenDefs(core.tokens);
+const tier = (n: string) => tierOf(n, core.resolver);
+const alias = (v: unknown) => (typeof v === 'string' && /^\{([^}]+)\}$/.exec(v)?.[1]) || null;
+const SCHEMES = Object.keys(core.resolver.modifiers.scheme);
+const AA = core.resolver.constraints.min_contrast.text;
+
+test('every token has one tier; reference tokens are literal values, system colours alias the reference tier', () => {
+  const bad: string[] = [];
+  for (const [n, d] of Object.entries(defs)) {
+    const a = alias(d.$value);
+    if (tier(n) === 'reference' && a) bad.push(`${n}: a reference token aliases ${a}`);
+    if (tier(n) === 'system' && d.$type === 'color' && !(a && tier(a) === 'reference')) bad.push(`${n}: a system colour must alias the reference palette`);
+    if (tier(n) === 'component' && !(a && tier(a) === 'system')) bad.push(`${n}: a component token must alias a system token`);
+    if (a && !(a in defs)) bad.push(`${n}: aliases unknown ${a}`);
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(Object.keys(defs).some((n) => tier(n) === 'reference') && Object.keys(defs).some((n) => tier(n) === 'component'));
+});
+
+test('dark pass: every system colour and shadow has a dark value, and dark colours alias the reference palette', () => {
+  const dark = core.resolver.modifiers.scheme.dark;
+  const missing = Object.entries(defs).filter(([n, d]) => tier(n) === 'system' && ['color', 'shadow'].includes(d.$type) && !(n in dark)).map(([n]) => n);
+  assert.deepEqual(missing, []);
+  for (const scheme of SCHEMES)
+    for (const [n, v] of Object.entries<any>(core.resolver.modifiers.scheme[scheme]))
+      if (defs[n]?.$type === 'color') assert.equal(tier(alias(v) ?? ''), 'reference', `${scheme} ${n}: ${v}`);
+  // a scheme value never names a reference or component token as its own name
+  for (const scheme of SCHEMES) for (const n of Object.keys(core.resolver.modifiers.scheme[scheme])) assert.equal(tier(n), 'system', `${scheme} sets ${n}`);
+});
+
+test('tones resolve through the tiers: each names a system colour that differs between light and dark', () => {
+  const light = compileTheme(core.tokens, core.resolver, { set: {} }, 'light', 'comfortable');
+  const dark = compileTheme(core.tokens, core.resolver, { set: {} }, 'dark', 'comfortable');
+  for (const t of TONE_NAMES) {
+    const tok = TONE_TOKENS[t].token;
+    assert.equal(tier(tok), 'system', t);
+    assert.match(light[tok], /^#[0-9a-f]{6}$/i, `${t} light`);
+    assert.notEqual(light[tok], dark[tok], `${t} has its own dark value`);
+  }
+});
+
+/** Every pair, every scheme, every fixture tenant: [tenant, scheme, pair, ratio] under AA. */
+function lowContrast(): string[] {
+  const low: string[] = [];
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    for (const scheme of SCHEMES) {
+      const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme);
+      for (const [fg, bg] of CONTRAST_PAIRS) {
+        const r = contrast(t[fg], t[bg]);
+        if (!(r >= AA)) low.push(`${name} ${scheme} ${fg}/${bg} ${r.toFixed(2)}`);
+      }
+    }
+  }
+  return low;
+}
+
+test('WCAG AA for text and tone pills in light, dark and high contrast, for all four fixture tenants', () => {
+  assert.equal(listTenants().length, 4);
+  for (const t of TONE_NAMES) for (const bg of ['color.surface.base', 'color.surface.raised', 'pill.background']) assert.ok(CONTRAST_PAIRS.some(([f, b]) => f === TONE_TOKENS[t].token && b === bg), `${t} on ${bg} is checked`);
+  assert.deepEqual(lowContrast(), []);
+});
+
+function files(p: string, exts: string[]): string[] {
+  if (statSync(p).isFile()) return [p];
+  return readdirSync(p).flatMap((n) => (['node_modules', 'dist', 'out', 'harness'].includes(n) ? [] : files(join(p, n), exts))).filter((f) => exts.some((e) => f.endsWith(e)));
+}
+
+test('renderers read system and component tokens only: no reference token, no raw colour (web and native)', () => {
+  const bad: string[] = [];
+  for (const f of [...files(join(SPIKE, 'web', 'src'), ['.css', '.tsx', '.ts']), ...files(join(SPIKE, 'native', 'src'), ['.tsx', '.ts']), join(SPIKE, 'native', 'App.tsx')]) {
+    const text = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const rel = f.slice(SPIKE.length + 1);
+    if (/--ref-|['"`]ref\./.test(text)) bad.push(`${rel}: reads a reference token`);
+    if (!f.endsWith('.css')) for (const m of text.matchAll(/['"`]#[0-9a-fA-F]{3,8}['"`]|\b(rgb|rgba|hsl|hsla|oklch)\(/g)) bad.push(`${rel}: raw colour ${m[0]}`);
+  }
+  assert.deepEqual(bad, []);
+});

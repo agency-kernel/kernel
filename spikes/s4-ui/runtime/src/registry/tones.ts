@@ -1,20 +1,17 @@
-// Tones: the meaning a pill, badge or tile carries. Each tone names one colour token (`var(--<token>)` on the web,
-// the theme value on native); a value is never a CSS class. Which value gets which tone is config (a value -> tone
+// Tones: the meaning a pill, badge or tile carries. Each tone names one system colour token (`var(--<token>)` on
+// the web, the theme value on native); a value is never a CSS class. Which value gets which tone is config (a value -> tone
 // map on the column or badge), never code.
 import { TONE_NAMES, type ToneName } from './names.ts';
 
-/** The colour token of each tone. The category tones fall back to the default text colour until the token tiers
- * declare `color.category.*`. */
-export const TONE_TOKENS: Readonly<Record<ToneName, { token: string; fallback?: string }>> = {
+/** The system colour token of each tone (the token tiers resolve it per scheme: a light and a dark value each). */
+export const TONE_TOKENS: Readonly<Record<ToneName, { token: string }>> = {
   success: { token: 'color.status.success' },
   warning: { token: 'color.status.warning' },
   danger: { token: 'color.status.danger' },
   info: { token: 'color.status.info' },
   neutral: { token: 'color.text.muted' },
-  brand: { token: 'color.brand.primary' },
-  ...(Object.fromEntries(
-    TONE_NAMES.filter((t) => t.startsWith('category.')).map((t) => [t, { token: `color.${t}`, fallback: 'color.text.default' }]),
-  ) as Record<`category.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`, { token: string; fallback: string }>),
+  brand: { token: 'color.brand.text' },
+  ...(Object.fromEntries(TONE_NAMES.filter((t) => t.startsWith('category.')).map((t) => [t, { token: `color.${t}` }])) as Record<`category.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`, { token: string }>),
 };
 
 /** A tone name, or `neutral` for anything else (an unknown tone renders as plain, never as an error). */
@@ -29,15 +26,13 @@ export function toneFor(map: unknown, value: unknown): ToneName {
   return Object.hasOwn(map, key) ? toneOf((map as Record<string, unknown>)[key]) : 'neutral';
 }
 
-/** The CSS colour of a tone: always a `var(--token)`, with the fallback token where the tone has one. */
+/** The CSS colour of a tone: always the `var(--token)` of its system token. */
 export function toneCssVar(tone: ToneName): string {
   const t = TONE_TOKENS[tone] ?? TONE_TOKENS.neutral;
-  const v = (k: string) => `--${k.replace(/\./g, '-')}`;
-  return t.fallback ? `var(${v(t.token)}, var(${v(t.fallback)}))` : `var(${v(t.token)})`;
+  return `var(--${t.token.replace(/\./g, '-')})`;
 }
 
-/** The theme value of a tone (native reads raw values): the token, else its fallback, else undefined. */
+/** The theme value of a tone (native reads resolved values). */
 export function toneValue(tone: ToneName, theme: Record<string, string | undefined>): string | undefined {
-  const t = TONE_TOKENS[tone] ?? TONE_TOKENS.neutral;
-  return theme[t.token] ?? (t.fallback ? theme[t.fallback] : undefined);
+  return theme[(TONE_TOKENS[tone] ?? TONE_TOKENS.neutral).token];
 }

@@ -1,15 +1,27 @@
 {
-  "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density.",
+  "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density. Token tiers: `ref.*` is the reference palette (literal values, never read by a renderer); the component groups name block parts and alias system tokens; every other name is a system token. A scheme layer maps system colour and shadow tokens to the reference palette: every one of them has a dark value.",
+  "tiers": { "reference": ["ref"], "component": ["pill", "progress"] },
   "modifiers": {
     "scheme": {
       "light": {},
       "dark": {
-        "color.surface.base": "#0c111d", "color.surface.raised": "#161b26", "color.surface.border": "#333741",
-        "color.text.default": "#f5f5f6", "color.text.muted": "#cecfd2",
-        "color.brand.soft": "#1f2a44", "color.link": "#8fb0ff", "color.focus.ring": "#8fb0ff",
-        "color.status.danger": "#fda29b", "color.status.warning": "#fec84b", "color.status.success": "#75e0a7", "color.status.info": "#84caff"
+        "color.neutral.0": "{ref.color.neutral.950}", "color.neutral.50": "{ref.color.neutral.800}", "color.neutral.200": "{ref.color.neutral.700}",
+        "color.neutral.600": "{ref.color.neutral.300}", "color.neutral.900": "{ref.color.neutral.100}",
+        "color.surface.base": "{ref.color.neutral.950}", "color.surface.raised": "{ref.color.neutral.800}", "color.surface.border": "{ref.color.neutral.700}",
+        "color.text.default": "{ref.color.neutral.100}", "color.text.muted": "{ref.color.neutral.300}",
+        "color.brand.primary": "{ref.color.primary.600}", "color.brand.onPrimary": "{ref.color.white}",
+        "color.brand.secondary": "{ref.color.secondary.700}", "color.brand.onSecondary": "{ref.color.white}",
+        "color.brand.soft": "{ref.color.primary.900}", "color.brand.text": "{ref.color.primary.200}",
+        "color.link": "{ref.color.primary.200}", "color.focus.ring": "{ref.color.accent.300}", "color.overlay.scrim": "{ref.color.scrim.dark}",
+        "color.status.danger": "{ref.color.red.300}", "color.status.warning": "{ref.color.amber.300}",
+        "color.status.success": "{ref.color.green.300}", "color.status.info": "{ref.color.blue.300}",
+        "color.category.1": "{ref.color.category.1.300}", "color.category.2": "{ref.color.category.2.300}",
+        "color.category.3": "{ref.color.category.3.300}", "color.category.4": "{ref.color.category.4.300}",
+        "color.category.5": "{ref.color.category.5.300}", "color.category.6": "{ref.color.category.6.300}",
+        "color.category.7": "{ref.color.category.7.300}", "color.category.8": "{ref.color.category.8.300}",
+        "shadow.raised": "0 1px 2px rgb(0 0 0 / 0.4)", "shadow.overlay": "0 8px 24px rgb(0 0 0 / 0.5)"
       },
-      "high-contrast": { "color.text.muted": "#000000", "color.surface.border": "#000000", "color.surface.raised": "#ffffff" }
+      "high-contrast": { "color.text.muted": "{ref.color.black}", "color.surface.border": "{ref.color.black}", "color.surface.raised": "{ref.color.white}" }
     },
     "density": {
       "compact":     { "$scale": { "space": 0.75 }, "control.height.md": "32px" },

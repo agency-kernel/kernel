@@ -1,53 +1,68 @@
 {
-  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "$schema":  "https://www.designtokens.org/schemas/2025.10/format.json",
   "color": {
     "neutral": {
-      "0":   { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#ffffff" } },
-      "50":  { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#f5f6f8" } },
-      "200": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#d0d5dd" } },
-      "600": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#475467" } },
-      "900": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#101828" } }
+      "0":   { "$type": "color", "$value": "{ref.color.neutral.0}" },
+      "50":  { "$type": "color", "$value": "{ref.color.neutral.50}" },
+      "200": { "$type": "color", "$value": "{ref.color.neutral.200}" },
+      "600": { "$type": "color", "$value": "{ref.color.neutral.600}" },
+      "900": { "$type": "color", "$value": "{ref.color.neutral.900}" }
     },
     "brand": {
-      "primary":   { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#2457d6" } },
-      "onPrimary": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#ffffff" } },
-      "secondary":   { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#3e4c63" } },
-      "onSecondary": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#ffffff" } },
-      "soft":        { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#e8eefc" } }
+      "primary":     { "$type": "color", "$value": "{ref.color.primary.600}" },
+      "onPrimary":   { "$type": "color", "$value": "{ref.color.white}" },
+      "secondary":   { "$type": "color", "$value": "{ref.color.secondary.700}" },
+      "onSecondary": { "$type": "color", "$value": "{ref.color.white}" },
+      "soft":        { "$type": "color", "$value": "{ref.color.primary.50}" },
+      "text":        { "$type": "color", "$value": "{ref.color.primary.600}" }
     },
-    "link": { "$type": "color", "$value": "{color.brand.primary}" },
-    "focus": { "ring": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#2457d6" } } },
-    "overlay": { "scrim": { "$type": "color", "$value": "rgb(16 24 40 / 0.45)" } },
+    "link":     { "$type": "color", "$value": "{ref.color.primary.600}" },
+    "focus": {
+      "ring": { "$type": "color", "$value": "{ref.color.accent.600}" }
+    },
+    "overlay": {
+      "scrim": { "$type": "color", "$value": "{ref.color.scrim.light}" }
+    },
     "surface": {
-      "base":   { "$type": "color", "$value": "{color.neutral.0}" },
-      "raised": { "$type": "color", "$value": "{color.neutral.50}" },
-      "border": { "$type": "color", "$value": "{color.neutral.200}" }
+      "base":   { "$type": "color", "$value": "{ref.color.neutral.0}" },
+      "raised": { "$type": "color", "$value": "{ref.color.neutral.50}" },
+      "border": { "$type": "color", "$value": "{ref.color.neutral.200}" }
     },
     "text": {
-      "default": { "$type": "color", "$value": "{color.neutral.900}" },
-      "muted":   { "$type": "color", "$value": "{color.neutral.600}" }
+      "default": { "$type": "color", "$value": "{ref.color.neutral.900}" },
+      "muted":   { "$type": "color", "$value": "{ref.color.neutral.600}" }
     },
     "status": {
-      "danger":  { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#b42318" } },
-      "warning": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#93370d" } },
-      "success": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#067647" } },
-      "info":    { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#175cd3" } }
+      "danger":  { "$type": "color", "$value": "{ref.color.red.700}" },
+      "warning": { "$type": "color", "$value": "{ref.color.amber.700}" },
+      "success": { "$type": "color", "$value": "{ref.color.green.700}" },
+      "info":    { "$type": "color", "$value": "{ref.color.blue.700}" }
+    },
+    "category": {
+      "1": { "$type": "color", "$value": "{ref.color.category.1.700}" },
+      "2": { "$type": "color", "$value": "{ref.color.category.2.700}" },
+      "3": { "$type": "color", "$value": "{ref.color.category.3.700}" },
+      "4": { "$type": "color", "$value": "{ref.color.category.4.700}" },
+      "5": { "$type": "color", "$value": "{ref.color.category.5.700}" },
+      "6": { "$type": "color", "$value": "{ref.color.category.6.700}" },
+      "7": { "$type": "color", "$value": "{ref.color.category.7.700}" },
+      "8": { "$type": "color", "$value": "{ref.color.category.8.700}" }
     }
   },
   "space": {
-    "1": { "$type": "dimension", "$value": { "value": 4, "unit": "px" } },
-    "2": { "$type": "dimension", "$value": { "value": 8, "unit": "px" } },
-    "3": { "$type": "dimension", "$value": { "value": 12, "unit": "px" } },
-    "4": { "$type": "dimension", "$value": { "value": 16, "unit": "px" } },
-    "5": { "$type": "dimension", "$value": { "value": 20, "unit": "px" } },
-    "6": { "$type": "dimension", "$value": { "value": 24, "unit": "px" } },
-    "8": { "$type": "dimension", "$value": { "value": 32, "unit": "px" } }
+    "1": { "$type": "dimension", "$value": { "value": 4, "unit": "px"  } },
+    "2": { "$type": "dimension", "$value": { "value": 8, "unit": "px"  } },
+    "3": { "$type": "dimension", "$value": { "value": 12, "unit": "px"  } },
+    "4": { "$type": "dimension", "$value": { "value": 16, "unit": "px"  } },
+    "5": { "$type": "dimension", "$value": { "value": 20, "unit": "px"  } },
+    "6": { "$type": "dimension", "$value": { "value": 24, "unit": "px"  } },
+    "8": { "$type": "dimension", "$value": { "value": 32, "unit": "px"  } }
   },
   "radius": {
-    "sm":   { "$type": "dimension", "$value": { "value": 4, "unit": "px" } },
-    "md":   { "$type": "dimension", "$value": { "value": 8, "unit": "px" } },
-    "lg":   { "$type": "dimension", "$value": { "value": 12, "unit": "px" } },
-    "pill": { "$type": "dimension", "$value": { "value": 999, "unit": "px" } },
+    "sm":   { "$type": "dimension", "$value": { "value": 4, "unit": "px"  } },
+    "md":   { "$type": "dimension", "$value": { "value": 8, "unit": "px"  } },
+    "lg":   { "$type": "dimension", "$value": { "value": 12, "unit": "px"  } },
+    "pill": { "$type": "dimension", "$value": { "value": 999, "unit": "px"  } },
     "card": { "$type": "dimension", "$value": "{radius.md}" }
   },
   "shadow": {
@@ -56,28 +71,131 @@
   },
   "font": {
     "family": {
-      "body":    { "$type": "fontFamily", "$value": ["Inter", "system-ui", "sans-serif"] },
+      "body":    { "$type": "fontFamily", "$value": ["Inter", "system-ui", "sans-serif"]},
       "heading": { "$type": "fontFamily", "$value": "{font.family.body}" }
     },
     "size": {
-      "caption": { "$type": "dimension", "$value": { "value": 12, "unit": "px" } },
-      "small":   { "$type": "dimension", "$value": { "value": 14, "unit": "px" } },
-      "body":    { "$type": "dimension", "$value": { "value": 16, "unit": "px" } },
-      "lead":    { "$type": "dimension", "$value": { "value": 18, "unit": "px" } },
-      "heading": { "$type": "dimension", "$value": { "value": 20, "unit": "px" } },
-      "title":   { "$type": "dimension", "$value": { "value": 22, "unit": "px" } },
-      "display": { "$type": "dimension", "$value": { "value": 28, "unit": "px" } }
+      "caption": { "$type": "dimension", "$value": { "value": 12, "unit": "px"  } },
+      "small":   { "$type": "dimension", "$value": { "value": 14, "unit": "px"  } },
+      "body":    { "$type": "dimension", "$value": { "value": 16, "unit": "px"  } },
+      "lead":    { "$type": "dimension", "$value": { "value": 18, "unit": "px"  } },
+      "heading": { "$type": "dimension", "$value": { "value": 20, "unit": "px"  } },
+      "title":   { "$type": "dimension", "$value": { "value": 22, "unit": "px"  } },
+      "display": { "$type": "dimension", "$value": { "value": 28, "unit": "px"  } }
     },
     "weight": {
-      "regular": { "$type": "fontWeight", "$value": 400 },
-      "medium":  { "$type": "fontWeight", "$value": 500 },
-      "strong":  { "$type": "fontWeight", "$value": 600 },
-      "bold":    { "$type": "fontWeight", "$value": 700 }
+      "regular": { "$type": "fontWeight", "$value": 400},
+      "medium":  { "$type": "fontWeight", "$value": 500},
+      "strong":  { "$type": "fontWeight", "$value": 600},
+      "bold":    { "$type": "fontWeight", "$value": 700}
     },
     "lineHeight": {
-      "body":    { "$type": "number", "$value": 1.45 },
-      "heading": { "$type": "number", "$value": 1.2 }
+      "body":    { "$type": "number", "$value": 1.45},
+      "heading": { "$type": "number", "$value": 1.2}
     }
   },
-  "control": { "height": { "md": { "$type": "dimension", "$value": { "value": 40, "unit": "px" } } } }
+  "control": {
+    "height": {
+      "md": { "$type": "dimension", "$value": { "value": 40, "unit": "px"  } }
+    }
+  },
+  "ref": {
+    "color": {
+      "white":     { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#ffffff"  } },
+      "black":     { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#000000"  } },
+      "neutral": {
+        "0":   { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#ffffff"  } },
+        "50":  { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#f5f6f8"  } },
+        "100": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#f5f5f6"  } },
+        "200": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#d0d5dd"  } },
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#cecfd2"  } },
+        "600": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#475467"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#333741"  } },
+        "800": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#161b26"  } },
+        "900": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#101828"  } },
+        "950": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#0c111d"  } }
+      },
+      "primary": {
+        "50":  { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#e8eefc"  } },
+        "200": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#8fb0ff"  } },
+        "400": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#6f93f0"  } },
+        "600": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#2457d6"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#1d48b0"  } },
+        "900": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#1f2a44"  } },
+        "950": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#0f1a33"  } }
+      },
+      "secondary": {
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#a3b1c6"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#3e4c63"  } },
+        "950": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#141a24"  } }
+      },
+      "accent": {
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#8fb0ff"  } },
+        "600": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#2457d6"  } }
+      },
+      "red": {
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#fda29b"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#b42318"  } }
+      },
+      "amber": {
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#fec84b"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#93370d"  } }
+      },
+      "green": {
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#75e0a7"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#067647"  } }
+      },
+      "blue": {
+        "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#84caff"  } },
+        "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#175cd3"  } }
+      },
+      "category": {
+        "1": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#1d4ed8"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#93c5fd"  } }
+        },
+        "2": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#0f766e"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#5eead4"  } }
+        },
+        "3": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#15803d"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#86efac"  } }
+        },
+        "4": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#8a5a00"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#fcd34d"  } }
+        },
+        "5": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#c2410c"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#fdba74"  } }
+        },
+        "6": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#be123c"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#fda4af"  } }
+        },
+        "7": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#7e22ce"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#d8b4fe"  } }
+        },
+        "8": {
+          "700": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#a21caf"  } },
+          "300": { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#f0abfc"  } }
+        }
+      },
+      "scrim": {
+        "light": { "$type": "color", "$value": "rgb(16 24 40 / 0.45)" },
+        "dark":  { "$type": "color", "$value": "rgb(0 0 0 / 0.6)" }
+      }
+    }
+  },
+  "pill": {
+    "radius":     { "$type": "dimension", "$value": "{radius.pill}" },
+    "border":     { "$type": "color", "$value": "{color.surface.border}" },
+    "background": { "$type": "color", "$value": "{color.surface.base}" }
+  },
+  "progress": {
+    "fill":  { "$type": "color", "$value": "{color.brand.primary}" },
+    "track": { "$type": "color", "$value": "{color.surface.border}" }
+  }
 }

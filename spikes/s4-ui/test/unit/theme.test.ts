@@ -13,19 +13,22 @@ const theme = (scheme: string, overlay: any = { set: {} }, p: any = pack) => com
 
 test('the tutoring pack declares a theme and the tenants on that pack read it', () => {
   assert.ok(pack, 'packs/tutoring/ui/theme.yaml is loaded for a tenant with pack: tutoring');
-  assert.equal(theme('light')['color.brand.primary'], pack.set['color.brand.primary']);
+  assert.equal(theme('light')['color.brand.primary'], pack.set['ref.color.primary.600']);
   assert.equal(theme('light', { set: {} }, null)['color.brand.primary'], '#2457d6', 'without a pack, the core value');
   for (const t of ['oakridge-tutoring', 'lumen-learning']) assert.deepEqual(bundleFor(t).errors, [], `${t} validates`);
 });
 
-test('layers: the pack scheme replaces the core scheme; an undeclared scheme keeps the core values; the agency wins', () => {
-  assert.equal(theme('dark')['color.surface.base'], pack.schemes.dark['color.surface.base']);
-  assert.notEqual(theme('dark')['color.surface.base'], core.resolver.modifiers.scheme.dark['color.surface.base']);
-  assert.equal(theme('high-contrast')['color.text.muted'], core.resolver.modifiers.scheme['high-contrast']['color.text.muted']);
-  assert.equal(theme('high-contrast')['color.brand.primary'], pack.set['color.brand.primary'], 'pack base under high-contrast');
+test('layers: core scheme mapping, then the pack\'s own scheme values, then the agency; the palette is the pack\'s', () => {
+  // the core dark mapping follows the pack's reference palette (warm surfaces), the pack's dark values win over it
+  assert.equal(theme('dark')['color.surface.base'], pack.set['ref.color.neutral.950']);
+  assert.equal(theme('dark')['color.brand.primary'], pack.set['ref.color.primary.400']);
+  assert.equal(theme('light')['color.brand.primary'], pack.set['ref.color.primary.600']);
+  assert.equal(theme('high-contrast')['color.text.muted'], '#000000', 'the core high-contrast layer');
+  assert.equal(theme('high-contrast')['color.brand.primary'], pack.set['ref.color.primary.600'], 'pack palette under high-contrast');
   assert.equal(theme('dark', { set: { 'color.brand.primary': '#123456' } })['color.brand.primary'], '#123456');
-  assert.equal(theme('light')['color.link'], pack.set['color.link']);
-  assert.equal(theme('light', { set: {} }, { set: {} })['color.link'], '#2457d6', 'link follows the primary by reference');
+  assert.equal(theme('light')['color.link'], pack.set['ref.color.primary.700']);
+  assert.equal(theme('light', { set: {} }, { set: {} })['color.link'], '#2457d6', 'link follows the core palette by reference');
+  assert.equal(Object.keys(theme('light')).some((k) => k.startsWith('ref.')), false, 'the reference tier is not in a compiled theme');
 });
 
 test('a pack may not add token names, name an unknown scheme, or break contrast', () => {
