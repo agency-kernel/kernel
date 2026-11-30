@@ -1,0 +1,58 @@
+# A programme the agency runs (back office D6): a named scheme people and activities belong to, with the dates it
+# runs. Drafted, then active; suspended and resumed; closed for good. Every member of the agency reads programmes
+# (pickers, filters, labels); managers keep them. A closed programme stays readable: records that name it keep
+# their link.
+format: blueprint/1
+entity: programme
+table: programmes
+label: entity.programme
+generic_api: true
+display: "{label}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: label, type: text, label: field.programme.label, rules: { min_len: 2, max_len: 120 } }
+  # A short stable key (imports and exports match on it); unique in the agency when set.
+  - { name: code, type: text, nullable: true, label: field.programme.code, rules: { min_len: 1, max_len: 40 } }
+  - { name: description, type: text, nullable: true, label: field.programme.description, rules: { max_len: 4000 } }
+  # How it is delivered (none set: not stated).
+  - { name: delivery, type: text, nullable: true, label: field.programme.delivery, rules: { options: [in_person, remote, hybrid] } }
+  # The track or stream it belongs to, as the agency names it.
+  - { name: track, type: text, nullable: true, label: field.programme.track, rules: { max_len: 80 } }
+  - { name: sort_order, type: int, default: 0, label: field.programme.sort_order, rules: { min: 0, max: 100000 } }
+  - { name: starts_on, type: date, nullable: true, label: field.programme.starts_on }
+  - { name: ends_on, type: date, nullable: true, label: field.programme.ends_on }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: programmes_code, columns: [tenant_id, code], unique: true }
+  - { name: programmes_order, columns: [tenant_id, sort_order, label] }
+lifecycle:
+  field: status
+  initial: draft
+  states:
+    - { id: draft, label: state.programme.draft }
+    - { id: active, label: state.programme.active }
+    - { id: suspended, label: state.programme.suspended }
+    - { id: closed, label: state.programme.closed }
+  transitions: []
+  read_only: [closed]
+commands:
+  activate: { label: command.programme.activate, from: [draft], to: active, by: [user] }
+  suspend: { label: command.programme.suspend, from: [active], to: suspended, by: [user] }
+  resume: { label: command.programme.resume, from: [suspended], to: active, by: [user] }
+  close: { label: command.programme.close, from: [draft, active, suspended], to: closed, by: [user] }
+rules:
+  - { require: "record.starts_on == null || record.ends_on == null || record.starts_on <= record.ends_on", refused: programme.dates, on_set: [starts_on, ends_on] }
+create:
+  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on]
+update:
+  fields: [label, code, description, delivery, track, sort_order, starts_on, ends_on]
+list:
+  search: [label, code]
+  filter: [status, delivery, track, starts_on, ends_on]
+  sort: [sort_order, label, code, starts_on, ends_on, status]
+  default_sort: sort_order
+access:
+  entity_type: Programme
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

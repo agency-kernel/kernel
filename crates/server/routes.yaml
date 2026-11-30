@@ -159,6 +159,12 @@ routes:
       session_feedback.complete: {}
       service_type.archive: {}
       service_type.reactivate: {}
+      ref_item.archive: {}
+      ref_item.reactivate: {}
+      programme.activate: {}
+      programme.suspend: {}
+      programme.resume: {}
+      programme.close: {}
 # Generic records edge (blueprints with `generic_api: true`): the entity comes from the path; each request is
 # checked with the declared action on that entity (or the named blueprint command) by the kernel.
 generic_api:

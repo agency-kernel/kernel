@@ -310,3 +310,8 @@ reason.session_feedback.session_not_done: "Feedback is given on a session that t
 reason.bulk.item_count: "A bulk command takes at least one item and at most {max}"
 config.bulk.max_items: "Items one bulk command may carry"
 config.bulk.chunk_items: "Items one run of a bulk job takes"
+# ---- reference data (back office lane KD2) ----
+reason.ref_item.age_range: "The minimum age cannot be above the maximum age"
+reason.ref_item.parent_kind: "A parent item must be another item of the same kind"
+reason.ref_item.parent_depth: "Items nest one level only: a parent item has no parent, and an item with sub-items has none"
+reason.programme.dates: "A programme cannot end before it starts"

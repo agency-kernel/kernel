@@ -16,6 +16,8 @@ export type ClosedValues = {
   'proposals.status': 'proposed' | 'agreed' | 'declined';
   'report_sections.status': 'draft' | 'submitted' | 'validated';
   'session_feedback.status': 'draft' | 'complete';
+  'ref_items.status': 'active' | 'archived';
+  'programmes.status': 'draft' | 'active' | 'suspended' | 'closed';
 };
 
 export type ClosedOption<K extends keyof ClosedValues> = { value: ClosedValues[K]; label: string };
@@ -89,5 +91,15 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
   'session_feedback.status': [
     { value: 'draft', label: 'state.session_feedback.draft' },
     { value: 'complete', label: 'state.session_feedback.complete' },
+  ],
+  'ref_items.status': [
+    { value: 'active', label: 'state.ref_item.active' },
+    { value: 'archived', label: 'state.ref_item.archived' },
+  ],
+  'programmes.status': [
+    { value: 'draft', label: 'state.programme.draft' },
+    { value: 'active', label: 'state.programme.active' },
+    { value: 'suspended', label: 'state.programme.suspended' },
+    { value: 'closed', label: 'state.programme.closed' },
   ],
 };

@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 31] = [
+    const UNPROBED: [(&str, &str); 37] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -666,6 +666,30 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/service_types/{id}/reactivate",
             "planning records are not in this world: covered by planning.rs planning_records_follow_the_role_families",
+        ),
+        (
+            "/v1/commands/ref_items/{id}/archive",
+            "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/ref_items/{id}/reactivate",
+            "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/programmes/{id}/activate",
+            "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/programmes/{id}/suspend",
+            "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/programmes/{id}/resume",
+            "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/programmes/{id}/close",
+            "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
         ),
         (
             "/v1/matching/proposals/{id}/accept",
