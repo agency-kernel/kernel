@@ -1,0 +1,6 @@
+/* bulk-bar@1: tokens only. */
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.bulk-bar .bulk-count { font-weight: var(--font-weight-strong); }
+.bulk-bar .bulk-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.bulk-bar .bulk-result { flex-basis: 100%; }
+.bulk-bar .bulk-result ul { margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); color: var(--color-status-danger); }

@@ -1,0 +1,14 @@
+# bulk-bar@1 catalogue cases (block B3). Shown while the target table has selected rows; each action runs one bulk
+# job over them and reports "n succeeded, m refused" with each refusal's reason.
+cases:
+  - id: validate-delete
+    title: Two actions on selected reports, the second asks first
+    node:
+      type: block
+      id: bulk
+      block: bulk-bar@1
+      props:
+        targets: [list]
+        actions:
+          - { command: report.validate }
+          - { command: report.archive, confirm: Archive the selected reports?, danger: true }

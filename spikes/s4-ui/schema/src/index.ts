@@ -6,6 +6,8 @@ import { filterPanelProps } from './blocks/filter-panel.ts';
 import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './blocks/table-limits.ts';
 export * from './blocks/table-limits.ts';
 import { modeSwitchProps } from './blocks/mode-switch.ts';
+import { bulkBarProps } from './blocks/bulk-bar.ts';
+export * from './blocks/bulk-bar.ts';
 export * from './blocks/filter-panel.ts';
 import { pageHeaderProps } from './blocks/page-header.ts';
 
@@ -269,6 +271,8 @@ export const FilterBarProps = z
   .strict();
 /** Typed filter widgets over target tables (block B1): schema/src/blocks/filter-panel.ts. */
 export const FilterPanelProps = filterPanelProps({ Label, QueryRef, NodeId });
+/** Commands a table's selected rows take at once, as bulk jobs (block B3): schema/src/blocks/bulk-bar.ts. */
+export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
 /** Saved views of the target table's entity: apply one (filter, columns, sort), save the current state. */
 export const SavedViewsProps = z
   .object({
@@ -340,6 +344,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'map@1': MapProps,
   'filter-bar@1': FilterBarProps,
   'filter-panel@1': FilterPanelProps,
+  'bulk-bar@1': BulkBarProps,
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,
