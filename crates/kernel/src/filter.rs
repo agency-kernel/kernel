@@ -51,6 +51,8 @@ pub enum TermOp {
     IsNotEmpty,
     Contains(String),
     Relative(Period),
+    /// A multi-select (`multiple`) holding at least one of the values (each a declared option).
+    ContainsAny(Vec<J>),
 }
 
 /// Calendar periods in the tenant's zone. Days are local days: bounds are local midnights.
@@ -79,6 +81,7 @@ impl TermOp {
             TermOp::IsNotEmpty => "is_not_empty",
             TermOp::Contains(_) => "contains",
             TermOp::Relative(_) => "relative",
+            TermOp::ContainsAny(_) => "contains_any",
         }
     }
 }
@@ -126,7 +129,7 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
     let op = text("op").ok_or_else(|| malformed(at))?;
     let keys: &[&str] = match op {
         "eq" | "contains" => &["value"],
-        "in" | "not_in" => &["values"],
+        "in" | "not_in" | "contains_any" => &["values"],
         "range" => &["from", "to"],
         "is_empty" | "is_not_empty" => &[],
         "relative" => &["span", "n"],
@@ -154,6 +157,7 @@ fn term(o: &Map<String, J>, at: &str) -> Result<Term, KernelError> {
         "eq" => TermOp::Eq(need("value").ok_or_else(|| malformed(at))?),
         "in" => TermOp::In(list()?),
         "not_in" => TermOp::NotIn(list()?),
+        "contains_any" => TermOp::ContainsAny(list()?),
         "range" => {
             let (from, to) = (need("from"), need("to"));
             if from.is_none() && to.is_none() {
@@ -233,7 +237,9 @@ pub fn to_json(f: &Filter) -> J {
             match &t.op {
                 TermOp::Eq(v) => o["value"] = v.clone(),
                 TermOp::Contains(s) => o["value"] = s.clone().into(),
-                TermOp::In(vs) | TermOp::NotIn(vs) => o["values"] = vs.clone().into(),
+                TermOp::In(vs) | TermOp::NotIn(vs) | TermOp::ContainsAny(vs) => {
+                    o["values"] = vs.clone().into()
+                }
                 TermOp::Range { from, to } => {
                     for (k, v) in [("from", from), ("to", to)] {
                         if let Some(v) = v {
@@ -343,7 +349,17 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
         return vec![];
     };
     let mut ops = vec![];
-    if t.list.filter.iter().any(|f| f == field) {
+    let multi = t
+        .rules
+        .get(field)
+        .is_some_and(|r| r.multiple && !r.options.is_empty());
+    if t.list.filter.iter().any(|f| f == field) && multi {
+        // A multi-select: a list of declared options, matched by any of them.
+        ops.push("contains_any");
+        if o.nullable() {
+            ops.extend(["is_empty", "is_not_empty"]);
+        }
+    } else if t.list.filter.iter().any(|f| f == field) {
         ops.extend(match kind(t, field, o) {
             Kind::Closed(_) | Kind::Ref(_) => &["eq", "in", "not_in"][..],
             Kind::Plain(SqlType::Text | SqlType::Uuid) => &["eq", "in", "not_in"][..],
@@ -407,11 +423,16 @@ pub(crate) struct Leaf {
 #[derive(Debug, Clone, PartialEq)]
 enum Test {
     Eq(Value),
-    In { values: Vec<Value>, negated: bool },
+    In {
+        values: Vec<Value>,
+        negated: bool,
+    },
     Range(Option<Value>, Option<Value>),
     Empty(bool),
     Contains(String),
     Relative(Period),
+    /// A multi-select holding at least one of these declared options.
+    ContainsAny(Vec<String>),
 }
 
 impl Plan {
@@ -538,6 +559,33 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
             Test::Contains(s.clone())
         }
         TermOp::Relative(p) => Test::Relative(*p),
+        TermOp::ContainsAny(vs) => {
+            if vs.len() > lim.values as usize {
+                return Err(KernelError::Invalid(
+                    Reason::new("filter.too_many_values")
+                        .with("field", field)
+                        .with("max", lim.values),
+                ));
+            }
+            let options = match &k {
+                Kind::Closed(options) => options,
+                _ => return Err(bad_value(field)),
+            };
+            let mut out = vec![];
+            for j in vs {
+                let s = j.as_str().ok_or_else(|| bad_value(field))?;
+                too_long(s)?;
+                if !options.iter().any(|o| o == s) {
+                    return Err(KernelError::Invalid(
+                        Reason::new("filter.not_an_option")
+                            .with("field", field)
+                            .with("value", s),
+                    ));
+                }
+                out.push(s.to_string());
+            }
+            Test::ContainsAny(out)
+        }
     };
     Ok(Leaf {
         operand: o,
@@ -919,6 +967,10 @@ impl Compiled<'_> {
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),
             Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),
+            Test::ContainsAny(vs) => {
+                let ph = b.bind(Param::TextArray(vs.clone()));
+                self.visible(l, format!("jsonb_exists_any({col}, {ph})"), b)?
+            }
             Test::Relative(p) => {
                 let cal = self.calendar.ok_or_else(|| {
                     KernelError::Config("relative span without a calendar".into())

@@ -1,0 +1,138 @@
+# Mutation checks of the people profile (D1: fields, masks by audience, rules, multi-select filter, computed end;
+# lessons in docs/lessons.d/people-profile.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Contacts are internal: without email in the list a remote coordinator reads it.
+  - id: profile-contacts-internal
+    rule: pp-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
+    replace: "  internal: [phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "remote coordinator reads email"
+    needs: [db]
+
+  # The site's coordinator reads the contacts of the people of their sites (view_internal under their scope).
+  - id: profile-coordinator-internal
+    rule: pp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && false };"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "site coordinator"
+    needs: [db]
+
+  # The free-text exit reason is internal (health or family reasons).
+  - id: profile-exit-reason-internal
+    rule: pp-1
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
+    replace: "  internal: [email, phone, address_line, postal_code, city, notes, birth_date, gender]\n"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "remote coordinator reads exit_reason"
+    needs: [db]
+
+  # Managers read the contacts of every person of the agency (view_internal).
+  - id: profile-manager-internal
+    rule: pp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-people-internal\")\npermit (principal in Role::\"manager\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant };"
+    replace: "@id(\"manager-people-internal\")\npermit (principal in Role::\"manager\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && false };"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "field.hidden"
+    needs: [db]
+
+  # Each rule refuses with its own code.
+  - id: profile-name-length
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "\"size(record.first_name) >= 2 && size(record.last_name) >= 2\""
+    replace: "\"size(record.first_name) >= 1 && size(record.last_name) >= 2\""
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: 'first_name":"N"'
+    needs: [db]
+
+  # Names are checked on create and when they change: as an invariant, a one-letter name written earlier blocks every
+  # edit of the row.
+  - id: profile-name-on-set
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: ", refused: individual.name_too_short, on_set: [first_name, last_name] }"
+    replace: ", refused: individual.name_too_short }"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "a one-letter name sent back unchanged"
+    needs: [db]
+
+  - id: profile-birth-date-range
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "<= now - duration('26280h')"
+    replace: "<= now"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: 'birth_date":"2025-06-01"'
+    needs: [db]
+
+  - id: profile-engagement-months
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.engagement_months in [3, 6, 12]"
+    replace: "record.engagement_months in [3, 5, 6, 12]"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: 'engagement_months":5'
+    needs: [db]
+
+  - id: profile-exit-after-entry
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "record.exited_on >= record.entered_on"
+    replace: "record.exited_on >= record.exited_on"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: 'exited_on":"2026-08-01"'
+    needs: [db]
+
+  # Followed by staff only, never by oneself.
+  - id: profile-manager-staff
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "related.manager.kind == 'staff'"
+    replace: "related.manager.kind != ''"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "a learner"
+    needs: [db]
+
+  - id: profile-manager-not-self
+    rule: pp-2
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "(record.managed_by != record.id && related.manager.kind == 'staff')"
+    replace: "(related.manager.kind == 'staff')"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "oneself"
+    needs: [db]
+
+  # contains_any: only declared options, and the rows holding one of them.
+  - id: filter-contains-any-options
+    rule: pp-3
+    file: crates/kernel/src/filter.rs
+    search: "                if !options.iter().any(|o| o == s) {"
+    replace: "                if options.is_empty() {"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "an undeclared option"
+    needs: [db]
+
+  - id: filter-contains-any-rows
+    rule: pp-3
+    file: crates/kernel/src/filter.rs
+    search: "                self.visible(l, format!(\"jsonb_exists_any({col}, {ph})\"), b)?"
+    replace: "                self.visible(l, format!(\"NOT jsonb_exists_any({col}, {ph})\"), b)?"
+    run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
+    fails_with: "contains_any remote"
+    needs: [db]
+
+  # add_months: whole months, compiled to an immutable expression.
+  - id: expr-add-months
+    rule: pp-4
+    file: crates/manifest/src/expr.rs
+    search: "                    \"(({} + make_interval(months => {}::int))::date)\","
+    replace: "                    \"(({} + make_interval(days => {}::int))::date)\","
+    run: cargo test -p manifest --lib expr::tests::subset_compiles_to_sql
+    fails_with: "make_interval"

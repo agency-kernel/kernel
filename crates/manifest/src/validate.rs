@@ -1067,13 +1067,17 @@ fn blueprint(
         ("sort", &l.sort),
     ] {
         for x in xs {
-            // A json field has no filter operator (docs/filters.md), and search is over text. Read-model labels
-            // and counts sort only: a label is masked per reader (S66) and a count is no column a typed
-            // filter can read; a computed column filters and searches like a field of its type.
+            // A json field has no filter operator (docs/filters.md) unless it is a multi-select (`contains_any`), and
+            // search is over text. Read-model labels and counts sort only: a label is masked per reader (S66) and a
+            // count is no column a typed filter can read; a computed column filters and searches like a field of
+            // its type.
             let base = b.field(x).is_some() || b.read_model.computed.iter().any(|c| &c.name == x);
+            let multi = b
+                .field(x)
+                .is_some_and(|fd| fd.rules.multiple && !fd.rules.options.is_empty());
             let ok = match column_type(b, x) {
                 Some(t) if what == "search" => base && t == FieldType::Text,
-                Some(t) if what == "filter" => base && t != FieldType::Json,
+                Some(t) if what == "filter" => base && (t != FieldType::Json || multi),
                 Some(_) => true,
                 None => false,
             };

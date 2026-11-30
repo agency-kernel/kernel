@@ -32,6 +32,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | int | `eq`, `range` |
 | date, timestamp | `range`, `relative` |
 | bool | `eq` |
+| multi-select (a json list of declared `options`, `multiple: true`) | `contains_any` (`values`: the row's list holds at least one, each a declared option) |
 | any nullable field | `is_empty`, `is_not_empty` |
 
 - `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.

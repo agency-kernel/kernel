@@ -125,6 +125,11 @@ reasons:
   - { code: engagement.referent_not_eligible, status: 422 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: individual.actor_not_member, status: 422 }
+  - { code: individual.name_too_short, status: 422 }
+  - { code: individual.birth_date_out_of_range, status: 422 }
+  - { code: individual.engagement_months_not_offered, status: 422 }
+  - { code: individual.exit_before_entry, status: 422 }
+  - { code: individual.manager_not_staff, status: 422 }
   - { code: engagement.same_referent, status: 409, params: [command] }
   - { code: period.ends_before_start, status: 422 }
   - { code: period.closed, status: 409 }

@@ -251,6 +251,66 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "department": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "managed_by": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "modes": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "volunteer_roles": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "entered_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "exited_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "engagement_starts_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "hours_target": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "engagement_ends_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "onboarding_steps": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "cohort": {

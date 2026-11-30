@@ -871,6 +871,7 @@ impl Catalog {
                         match ty {
                             FieldType::Int => SqlType::Int8,
                             FieldType::Bool => SqlType::Bool,
+                            FieldType::Date => SqlType::Date,
                             _ => SqlType::Text,
                         },
                         None,
