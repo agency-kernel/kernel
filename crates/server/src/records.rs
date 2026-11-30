@@ -464,22 +464,27 @@ pub(crate) fn replay_key(h: &HeaderMap) -> Result<Option<String>, Problem> {
         .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned()))
 }
 
+/// The query parameter naming the reader's language for labels (BCP-47, `fr`, `fr-CA`).
+const LOCALE: &str = "locale";
+
 /// Field types, rules, options and labels, the list contract and the commands: what a client needs to lay out a
-/// form. Clients validate by previewing the write (`?dry_run=true`), never by re-implementing these rules.
+/// form. Clients validate by previewing the write (`?dry_run=true`), never by re-implementing these rules. Labels and
+/// refusal texts are in `?locale=` (the pack's `i18n/<lang>.yaml`); a key that language lacks, or an unknown locale,
+/// reads English.
 async fn meta(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
 ) -> Res {
     ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
+    let locale = p.get(LOCALE).map(String::as_str);
     let label = |k: &str| {
         s.manifest
-            .labels
-            .get(k)
-            .cloned()
-            .unwrap_or_else(|| k.to_string())
+            .label_in(k, locale)
+            .map_or_else(|| k.to_string(), str::to_string)
     };
     let fields: Vec<J> = b
         .fields
@@ -546,7 +551,7 @@ async fn meta(
             .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": c.entity, "label": label(&c.label) })))
             .collect::<Vec<_>>(),
         // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
-        "messages": s.manifest.labels.iter().filter(|(k, _)| k.starts_with("reason.")).collect::<BTreeMap<_, _>>(),
+        "messages": s.manifest.labels.keys().filter(|k| k.starts_with("reason.")).map(|k| (k, label(k))).collect::<BTreeMap<_, _>>(),
     })))
 }
 
