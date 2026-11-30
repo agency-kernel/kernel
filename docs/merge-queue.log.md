@@ -100,3 +100,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-11-30 19:10 | `approved/feat/ku-b2-table-limits/01581d85a4b2` | 1 | landed | main is now 608a06ca2f6e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46487730851 |
 | 2026-11-30 19:11 | `approved/feat/ui-collapsible/abb69512791a` | 1 | conflict | feat/ui-collapsible does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46487730851 |
 | 2026-11-30 19:11 | `approved/feat/ui-tiles/8a5c56eeeb18` | 1 | conflict | feat/ui-tiles does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46487730851 |
+| 2026-11-30 19:12 | `approved/feat/ui-mode-switch/f96ab34f7d76` | 1 | conflict | feat/ui-mode-switch does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46489803877 |
