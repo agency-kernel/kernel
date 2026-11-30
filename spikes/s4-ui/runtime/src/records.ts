@@ -177,6 +177,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       if (!q || !decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };
       const all = { ...(q.args ?? {}), ...args };
       const kind = q.kind ?? 'list';
+      // one record (or its trail) needs its id: a page left behind, whose route param is gone, asks for nothing
+      if ((kind === 'one' || kind === 'history') && !all.id) return { rows: [], can: {} };
       const url =
         kind === 'history'
           ? `${base}/v1/history/${q.entity}/${encodeURIComponent(all.id ?? '')}`

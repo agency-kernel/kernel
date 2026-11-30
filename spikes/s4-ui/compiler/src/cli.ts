@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { BLOCK_PROPS, SIZE_CLASSES } from '@s4/schema';
+import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
 import { FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
 import { compileTheme } from './tokens.ts';
@@ -54,7 +54,8 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
     console.error(`${name}: ${errs.length} validation errors`, errs.slice(0, 10));
     continue;
   }
-  const routes = [...new Set([...Object.keys(bundle.pages), ...Object.keys(files.screens.routes ?? {})])];
+  // every page, every declared route, and the home route a renderer asks for when the address names none
+  const routes = [...new Set([...Object.keys(bundle.pages), ...Object.keys(files.screens.routes ?? {}), HOME_ROUTE])];
   const ts: any = { validate_ms: +validateMs.toFixed(1), docs: 0, compile_ms: 0, gz: [] as number[], bytes: [] as number[], fallbacks: 0 };
   for (const roles of files.tenant.role_sets) {
     for (const client of core.clients) {

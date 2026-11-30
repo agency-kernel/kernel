@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
@@ -54,11 +54,16 @@ function unavailable(ctx: RenderCtx, meta: EntityMeta | null | undefined, row: R
 
 /** A command button; with `input`, asks one value (select over a query) before running; with `form`, opens the
  *  form that asks the command's inputs. Disabled with the reason when the row's flag says no. */
+/** Whether an action's `show_if` (if any) holds for this row. */
+export const shownFor = (a: { show_if?: string }, ctx: RenderCtx, row: Row) => !a.show_if || celBool(a.show_if, { ...ctx.scope, row });
+
 export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
   const [open, setOpen] = useState(false);
   const [val, setVal] = useState('');
   const enabled = row.can?.[a.command] === true;
   const opts = useBinding({}, ctx, {}, open && a.input ? a.input.query : undefined).res.rows;
+  // a presentation rule on the action (`show_if`, over the row and the page scope); the server still decides the run
+  if (!shownFor(a, ctx, row)) return null;
   const why = enabled ? null : unavailable(ctx, meta, row);
   const whyId = `why-${a.command}-${row.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
   // a form on a route (a call's dialog): the server decides the row when the form posts
@@ -319,7 +324,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const row = useBinding(p, ctx).res.rows[0];
   if (!row || !p.query) return null;
   const v = (f: any) => display(meta, fieldOf(f), getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale);
-  const acts = node.actions.map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
+  const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
       {p.title && <h2>{v(p.title)}</h2>}

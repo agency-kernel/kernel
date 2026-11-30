@@ -1,0 +1,113 @@
+// Generic renderer bugs the demo pack found (G9, G10, G12), on the oakridge fixture's documents compiled here and
+// served with page.route, the records API mocked:
+// - G9: leaving a page whose drawer loads a record by route param asked for that record with an empty id;
+// - G10: an action's `show_if` was ignored on records table rows and records detail;
+// - G12: with no route in the address the host asked for `page.home`, which a tenant whose home is another page
+//   (`screens.home`) has no document for.
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { core } from '../unit/helpers';
+import { blueprints, meta } from './blueprints';
+import { WEB } from './util';
+
+test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
+
+const TENANT = 'oakridge-tutoring';
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const occ = (id: string, mode: string) => ({ id, title: `Algebra ${id}`, starts_at: '2026-12-01T16:00:00Z', ends_at: '2026-12-01T17:00:00Z', status: 'planned', delivery_mode: mode, kind: 'tutorial', time_zone: 'Europe/London', version: 1, _can: { edit: true, cancel: true, move: true } });
+const ROWS = [occ('o1', 'in_person'), occ('o2', 'online')];
+
+/** Adds `show_if` to every action that runs `command`, anywhere in the page. */
+function showIf(node: any, command: string, rule: string): void {
+  if (Array.isArray(node)) return node.forEach((n) => showIf(n, command, rule));
+  if (!node || typeof node !== 'object') return;
+  if (node.command === command && (node.form || node.label)) node.show_if = rule;
+  Object.values(node).forEach((v) => showIf(v, command, rule));
+}
+
+/** The records detail block of a page. */
+function detailOf(node: any): any {
+  if (Array.isArray(node)) return node.map(detailOf).find(Boolean);
+  if (!node || typeof node !== 'object') return undefined;
+  if (node.type === 'block' && node.id === 'detail') return node;
+  return Object.values(node).map(detailOf).find(Boolean);
+}
+
+async function setUp(page: Page, mutate?: (files: any) => void) {
+  const files: any = structuredClone(loadTenant(TENANT));
+  mutate?.(files);
+  const { bundle } = buildBundle(core, files);
+  const client = core.clients.find((c) => c.id === 'web-1')!;
+  const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
+  await page.route(`**/docs/${TENANT}/web-1/en/**/*.json`, (route) => {
+    const parts = new URL(route.request().url()).pathname.split('/');
+    const size = parts.pop()!.replace('.json', '');
+    return json(route, 200, compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc);
+  });
+  await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
+  const asked: string[] = [];
+  await page.route('**/v1/**', (route) => {
+    const u = new URL(route.request().url());
+    asked.push(u.pathname);
+    const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
+    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'history') return json(route, 200, { items: [], truncated: false });
+    if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
+    if (kind === 'records' && id) {
+      const r = ROWS.find((x) => x.id === id);
+      return r ? json(route, 200, r) : json(route, 404, { code: 'record.not_found' });
+    }
+    if (kind === 'records') return json(route, 200, { items: entity === 'occurrence' ? ROWS : [], total: entity === 'occurrence' ? ROWS.length : 0, can: {} });
+    return json(route, 200, { items: [], total: 0, can: {} });
+  });
+  return { asked };
+}
+// the records API is mocked: no token needed
+const open = (page: Page, hash: string) => page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en${hash}`);
+
+test('G10: an action\'s show_if holds on records rows and on the records detail', async ({ page }) => {
+  await setUp(page, (f) => {
+    showIf(f.pages['page.sessions'], 'occurrence.move', "row.delivery_mode == 'online'");
+    // a link among the detail's actions, with a rule of its own
+    detailOf(f.pages['page.sessions']).actions.push({ route: 'page.sessions', args: { edit: 'params.id' }, label: 'Edit online', show_if: "row.delivery_mode == 'online'" });
+  });
+  await open(page, '#/page.sessions');
+  const list = page.locator('[data-node="list"]');
+  // the rows first: a count of 0 would hold before they load
+  await expect(list.locator('[data-row="o1"]')).toHaveCount(1);
+  await expect(list.locator('[data-row="o1"] [data-command="occurrence.move"]')).toHaveCount(0);
+  await expect(list.locator('[data-row="o1"] [data-command="occurrence.cancel"]')).toHaveCount(1);
+  await expect(list.locator('[data-row="o2"] [data-command="occurrence.move"]')).toHaveCount(1);
+  for (const [id, moves] of [['o1', 0], ['o2', 1]] as const) {
+    await open(page, `#/page.sessions?id=${id}`);
+    const detail = page.locator('[data-node="detail"]');
+    await expect(detail).toHaveAttribute('data-record', id);
+    await expect(detail.locator('[data-command="occurrence.cancel"]')).toHaveCount(1);
+    await expect(detail.locator('[data-command="occurrence.move"]')).toHaveCount(moves);
+    await expect(detail.getByRole('link', { name: 'Edit online' })).toHaveCount(moves);
+  }
+});
+
+test('G9: leaving a page that reads a record by route param asks for no record with an empty id', async ({ page }) => {
+  const { asked } = await setUp(page);
+  for (const from of ['page.report?id=r1', 'page.report?id=r1&write=x1', 'page.sessions?id=o1', 'page.sessions?cancel=o1']) {
+    await open(page, `#/${from}`);
+    await page.locator('.app[data-state="ready"]').waitFor();
+    await page.waitForTimeout(300);
+    // another page: the old document renders once with the new address's parameters before the new one arrives
+    await page.evaluate(() => (location.hash = '#/page.calendar'));
+    await expect(page.locator('.app')).toHaveAttribute('data-page', 'page.calendar');
+    await page.waitForTimeout(400);
+  }
+  expect(asked.filter((p) => p.endsWith('/'))).toEqual([]);
+});
+
+test('G12: with no route in the address the app opens the tenant\'s home', async ({ page }) => {
+  await setUp(page);
+  await open(page, '');
+  await page.locator('.app[data-state="ready"]').waitFor();
+  // oakridge's screens.home is page.learners: its nav item is current
+  await expect(page.locator('.app')).toHaveAttribute('data-page', 'page.learners');
+  await expect(page.getByRole('link', { name: 'Learners' })).toHaveAttribute('aria-current', 'page');
+});

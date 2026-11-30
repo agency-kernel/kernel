@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, BLOCK_PROPS, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, type RefKind } from '@s4/schema';
+import { Action, BLOCK_PROPS, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, type RefKind, HOME_ROUTE } from '@s4/schema';
 import type { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
@@ -218,6 +218,8 @@ export class Compiler {
 
   resolveRoute(route: string): string {
     const r = this.b.files.screens.routes?.[route];
+    // no route in the address: the tenant's home, through its own screen variants if it has any
+    if (!r && route === HOME_ROUTE && this.b.files.screens.home !== HOME_ROUTE) return this.resolveRoute(this.b.files.screens.home);
     if (!r) return route;
     for (const v of r.variants) {
       if (this.staticIf(v.when, `screens.${route}`)) return v.page;

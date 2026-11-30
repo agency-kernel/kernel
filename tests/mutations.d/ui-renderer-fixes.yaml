@@ -1,0 +1,44 @@
+# Mutation checks of generic renderer fixes found by the demo pack (G9, G10, G12; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/ui-renderer-fixes.md. Browser checks run through
+# test/e2e/serial.mjs: the Playwright config serves on fixed ports.
+format: mutations/1
+mutations:
+  # G9: a record (or its trail) is asked for only with an id.
+  - id: ui-one-record-needs-id
+    rule: rf-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "      if ((kind === 'one' || kind === 'history') && !all.id) return { rows: [], can: {} };"
+    replace: "      // no guard"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G9"
+    fails_with: "✘ .*G9: leaving a page that reads a record by route param"
+
+  # G10: an action's show_if holds on records rows...
+  - id: ui-row-action-show-if
+    rule: rf-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  if (!shownFor(a, ctx, row)) return null;"
+    replace: "  // no rule"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G10"
+    fails_with: "✘ .*G10: an action's show_if holds"
+
+  # ...and on the records detail.
+  - id: ui-detail-action-show-if
+    rule: rf-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "node.actions.filter((a: any) => shownFor(a, ctx, row)).map("
+    replace: "node.actions.map("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G10"
+    fails_with: "✘ .*G10: an action's show_if holds"
+
+  # G12: no route in the address is the tenant's home.
+  - id: ui-home-route-is-tenant-home
+    rule: rf-3
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    if (!r && route === HOME_ROUTE && this.b.files.screens.home !== HOME_ROUTE) return this.resolveRoute(this.b.files.screens.home);"
+    replace: "    // no home"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G12"
+    fails_with: "✘ .*G12: with no route in the address the app opens the tenant's home"

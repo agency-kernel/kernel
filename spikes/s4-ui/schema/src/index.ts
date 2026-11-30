@@ -608,3 +608,7 @@ export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'date
  */
 export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string>; preview?: boolean; affects?: string; conflicts?: string };
 export type UpdateRequiredDoc = { format: 'screen/1'; kind: 'update_required'; tenant: string; reason: ReasonCode; text: string };
+
+/** The route a renderer asks for when the address names none: the tenant's home (`screens.home`, or its variants
+ *  when `screens.routes` declares this route). */
+export const HOME_ROUTE = 'page.home';
