@@ -1,0 +1,107 @@
+# Preview data for the generated tenant preview only (scripts/build-preview.ts, UI conception 6.2): the build has no
+# kernel server, so the records API is answered from these fictional rows (scripts/preview/records-stub.ts). Never
+# read by the compiler, the tests or the product app. Names are invented; addresses use example.test.
+records:
+  learner:
+  - {id: l1, site_id: u1, first_name: Ava, last_name: Archer, level: primary, mode: remote, status: active, group_id: c1,
+    email: ava.archer@example.test, birth_date: '2010-01-10', notes: null, created_at: '2026-09-01T09:00:00Z'}
+  - {id: l2, site_id: u1, first_name: Ben, last_name: Bloom, level: middle, mode: in_person, status: active, group_id: c2,
+    email: ben.bloom@example.test, birth_date: '2011-02-11', notes: null, created_at: '2026-09-02T09:00:00Z'}
+  - {id: l3, site_id: u1, first_name: Chloe, last_name: Carter, level: high, mode: in_person, status: active, group_id: c3,
+    email: chloe.carter@example.test, birth_date: '2012-03-12', notes: null, created_at: '2026-09-03T09:00:00Z'}
+  - {id: l4, site_id: u1, first_name: Dev, last_name: Dale, level: adult, mode: remote, status: active, group_id: c1, email: dev.dale@example.test,
+    birth_date: '2013-04-13', notes: null, created_at: '2026-09-04T09:00:00Z'}
+  - {id: l5, site_id: u1, first_name: Ella, last_name: Ellis, level: primary, mode: in_person, status: active, group_id: c2,
+    email: ella.ellis@example.test, birth_date: '2014-05-14', notes: null, created_at: '2026-09-05T09:00:00Z'}
+  - {id: l6, site_id: u1, first_name: Finn, last_name: Fox, level: middle, mode: in_person, status: active, group_id: c3,
+    email: finn.fox@example.test, birth_date: '2015-06-15', notes: null, created_at: '2026-09-06T09:00:00Z'}
+  - {id: l7, site_id: u1, first_name: Grace, last_name: Grant, level: high, mode: remote, status: active, group_id: c1, email: grace.grant@example.test,
+    birth_date: '2016-07-16', notes: null, created_at: '2026-09-07T09:00:00Z'}
+  - {id: l8, site_id: u1, first_name: Hugo, last_name: Hale, level: adult, mode: in_person, status: active, group_id: c2,
+    email: hugo.hale@example.test, birth_date: '2017-08-17', notes: null, created_at: '2026-09-08T09:00:00Z'}
+  - {id: l9, site_id: u1, first_name: Isla, last_name: Iles, level: primary, mode: in_person, status: active, group_id: c3,
+    email: isla.iles@example.test, birth_date: '2010-09-18', notes: null, created_at: '2026-09-09T09:00:00Z'}
+  - {id: l10, site_id: u1, first_name: Jay, last_name: Jones, level: middle, mode: remote, status: archived, group_id: c1,
+    email: jay.jones@example.test, birth_date: '2011-01-10', notes: null, created_at: '2026-09-01T09:00:00Z'}
+  cohort:
+  - {id: c1, name: Maths group A}
+  - {id: c2, name: English group B}
+  - {id: c3, name: Science group C}
+  org_unit:
+  - {id: u1, name: North site}
+  - {id: u2, name: Online}
+  occurrence:
+  - {id: o1, title: Maths with Ava, starts_at: '2026-12-07T09:00:00Z', ends_at: '2026-12-07T10:00:00Z', status: planned, delivery_mode: remote,
+    kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o2, title: English with Ben, starts_at: '2026-12-07T15:00:00Z', ends_at: '2026-12-07T16:00:00Z', status: planned,
+    delivery_mode: in_person, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o3, title: Science with Chloe, starts_at: '2026-12-08T09:00:00Z', ends_at: '2026-12-08T10:00:00Z', status: done,
+    delivery_mode: in_person, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o4, title: Maths with Dev, starts_at: '2026-12-08T15:00:00Z', ends_at: '2026-12-08T16:00:00Z', status: planned, delivery_mode: remote,
+    kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o5, title: Reading club, starts_at: '2026-12-09T09:00:00Z', ends_at: '2026-12-09T10:00:00Z', status: cancelled, delivery_mode: in_person,
+    kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o6, title: Maths with Ella, starts_at: '2026-12-09T15:00:00Z', ends_at: '2026-12-09T16:00:00Z', status: planned,
+    delivery_mode: in_person, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o7, title: English with Finn, starts_at: '2026-12-10T09:00:00Z', ends_at: '2026-12-10T10:00:00Z', status: planned,
+    delivery_mode: remote, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o8, title: Science with Grace, starts_at: '2026-12-10T15:00:00Z', ends_at: '2026-12-10T16:00:00Z', status: done,
+    delivery_mode: in_person, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o9, title: Maths with Hugo, starts_at: '2026-12-11T09:00:00Z', ends_at: '2026-12-11T10:00:00Z', status: planned,
+    delivery_mode: in_person, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  - {id: o10, title: Homework club, starts_at: '2026-12-11T15:00:00Z', ends_at: '2026-12-11T16:00:00Z', status: cancelled,
+    delivery_mode: remote, kind: tutorial, site_id: u1, time_zone: Europe/London}
+  report_section:
+  - {id: s1, occurrence_id: o3, role: tutor, status: submitted, progress: on_track, due_at: '2026-12-10T17:00:00Z', submitted_at: '2026-12-09T16:00:00Z',
+    validated_at: null, returned_reason: null, summary: Worked through fractions., homework: Exercises 4 to 8, next_steps: Decimals,
+    subject: Maths}
+  - {id: s2, occurrence_id: o3, role: coordinator, status: draft, progress: ahead, due_at: '2026-12-10T17:00:00Z', submitted_at: null,
+    validated_at: null, returned_reason: null, summary: Worked through fractions., homework: Exercises 4 to 8, next_steps: Decimals,
+    subject: Maths}
+  - {id: s3, occurrence_id: o3, role: tutor, status: validated, progress: behind, due_at: '2026-12-10T17:00:00Z', submitted_at: '2026-12-08T15:00:00Z',
+    validated_at: null, returned_reason: null, summary: Worked through fractions., homework: Exercises 4 to 8, next_steps: Decimals,
+    subject: Maths}
+  - {id: s4, occurrence_id: o3, role: tutor, status: draft, progress: null, due_at: '2026-12-10T17:00:00Z', submitted_at: null,
+    validated_at: null, returned_reason: null, summary: Worked through fractions., homework: Exercises 4 to 8, next_steps: Decimals,
+    subject: Maths}
+  report_score:
+  - {id: r1, section_id: s1, score: progressing, attitude: engaged, comment: Good effort.}
+  - {id: r2, section_id: s1, score: secure, attitude: very_engaged, comment: null}
+  - {id: r3, section_id: s1, score: excelling, attitude: disengaged, comment: Good effort.}
+  - {id: r4, section_id: s1, score: needs_support, attitude: engaged, comment: null}
+  - {id: r5, section_id: s1, score: progressing, attitude: very_engaged, comment: Good effort.}
+  - {id: r6, section_id: s1, score: secure, attitude: disengaged, comment: null}
+settings:
+- key: tenant.time_zone
+  type: time_zone
+  label: Time zone
+  value: Europe/London
+  source: tenant
+  default: UTC
+  min: null
+  max: null
+  options: []
+  can_edit: true
+- key: occurrence.late_alert_minutes
+  type: int
+  label: Late alert after (minutes)
+  value: 15
+  source: platform
+  default: 15
+  min: 0
+  max: 120
+  options: []
+  can_edit: true
+- key: report.section_due_days
+  type: int
+  label: Reports due after (days)
+  value: 3
+  source: pack
+  default: 3
+  min: 0
+  max: 30
+  options: []
+  can_edit: false
+routes:
+  page.report:
+    args: {id: s1}
