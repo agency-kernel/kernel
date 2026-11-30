@@ -1,0 +1,24 @@
+# Mutation checks of values given to a records form (G26/G92; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/feat-ui-form-values.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A given value the form does not lay out is sent with every preview and write.
+  - id: ui-form-fixed-values-sent
+    rule: fv-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "writeBody(meta, p.command, p.mode, [...all, ...Object.keys(fixed)], { ...v, ...fixed });"
+    replace: "writeBody(meta, p.command, p.mode, all, v);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-values
+    fails_with: "✘ .*G26: a create form takes its parent from the route"
+
+  # A given value the form lays out starts filled.
+  - id: ui-form-values-prefill
+    rule: fv-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));"
+    replace: "  const [values, setValues] = useState<Record<string, any>>({});"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-values
+    fails_with: "✘ .*G26: a create form takes its parent from the route"
