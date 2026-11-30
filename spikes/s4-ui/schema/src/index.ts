@@ -100,7 +100,16 @@ const Binding = {
 
 // ---- block props (the 5 spike blocks + notice; map is catalogued but no renderer ships it)
 const Column = z
-  .object({ field: z.string(), label: Label.optional(), format: z.string().optional(), sort: z.boolean().optional(), at: At.optional() })
+  .object({
+    field: z.string(),
+    label: Label.optional(),
+    format: z.string().optional(),
+    sort: z.boolean().optional(),
+    at: At.optional(),
+    /** Cells (Phase 1): a second, muted line from another field of the row, and an icon registry name before the value. */
+    secondary: z.string().optional(),
+    icon: z.string().optional(),
+  })
   .strict();
 export const TableProps = z
   .object({
