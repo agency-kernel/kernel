@@ -1248,11 +1248,19 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
         "an overlay needs applies_when",
     );
     // A role named only in a policy comment is not a role.
-    let e = tutoring_with_all(&[(
-        "packs/tutoring/access/policies.cedar",
-        "permit (principal in Role::\"manager\"",
-        "// Role::\"manager\" was here\npermit (principal in Role::\"coordinator\"",
-    )])
+    let e = tutoring_with_all(&[
+        (
+            "packs/tutoring/access/policies.cedar",
+            "permit (principal in Role::\"manager\"",
+            "// Role::\"manager\" was here\npermit (principal in Role::\"coordinator\"",
+        ),
+        // The manager's scope, read by their policies (it names the role too).
+        (
+            "packs/tutoring/access/policies.cedar",
+            "Role::\"manager\".scope",
+            "Role::\"coordinator\".scope",
+        ),
+    ])
     .unwrap_err();
     assert!(
         e.to_string()

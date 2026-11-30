@@ -98,8 +98,11 @@ mutations:
     file: crates/kernel/src/reach.rs
     search: "            if rows.first().map_or(1, |r| r.get::<_, i64>(0)) != 0 {\n                return Ok(false);"
     replace: "            if false {\n                return Ok(false);"
+    # Since memberships carry an `actor` person attribute (lane KD4, D4), a child's membership outside the scope is
+    # also counted by `records_inside` (a second, redundant wall over known children: kept, it fails closed): this
+    # query's own case is the child the agency does not know.
     run: cargo test -p kernel --all-features --lib tests::reach::guardian_authority_only_over_children_the_writer_manages
-    fails_with: "a guardian over a child outside the writer's scope refused"
+    fails_with: "a child unknown to the agency refused"
     needs: [db]
 
   - id: reach-unknown-child
@@ -124,8 +127,8 @@ mutations:
   - id: reach-tenant-wide-admin-role-only
     rule: wall-1
     file: crates/kernel/src/reach.rs
-    search: "            if !text_of(&g, \"role\").is_some_and(|r| admin.contains(&r.as_str())) {"
-    replace: "            if false {"
+    search: "        if !is_admin_role {"
+    replace: "        if false {"
     run: cargo test -p kernel --all-features --lib tests::reach::only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person
     fails_with: "a coordinator whose root scope comes from a tutor membership refused"
     needs: [db]
@@ -160,4 +163,34 @@ mutations:
     # membership, update, redeem). The HTTP door is probed by crates/server/tests/role_scope.rs
     # (a_site_coordinator_cannot_invite_a_remote_coordinator), not mutation-checked since the HTTP twin was merged.
     fails_with: "test result: FAILED\\. 0 passed; 6 failed"
+    needs: [db]
+
+  # Review of lane KD4's memberships edge (M1): nobody writes their own membership, even within reach.
+  - id: reach-no-self-grant
+    rule: me-3
+    file: crates/kernel/src/reach.rs
+    search: "        if matches!(row.get(\"actor_id\"), Some(Value::Uuid(a)) if *a == ctx.actor.0) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test memberships_edge escalations_through_a_grant_are_refused
+    fails_with: "grants themselves"
+    needs: [db]
+
+  # Only a tenant-wide admin makes one (an admin role over a scope that manages every org unit).
+  - id: reach-admin-grant
+    rule: me-3
+    file: crates/kernel/src/reach.rs
+    search: "            && self.require_tenant_wide(s, ctx).await.is_err()"
+    replace: "            && false"
+    run: cargo test -p server --all-features --test memberships_edge escalations_through_a_grant_are_refused
+    fails_with: "a manager makes a tenant-wide admin"
+    needs: [db]
+
+  # Children only on a role that carries guardian authority (`access.children_roles`), review S1.
+  - id: reach-children-role
+    rule: me-4
+    file: crates/kernel/src/reach.rs
+    search: "            if !carries {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test memberships_edge escalations_through_a_grant_are_refused
+    fails_with: "a tutor membership with children"
     needs: [db]

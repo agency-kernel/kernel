@@ -1,0 +1,36 @@
+# Mutation checks of memberships on the records edge (packs/tutoring/blueprints/membership.yaml, D4; format and
+# rules: tests/mutations.d/README.md). Each entry removes one wall (a policy of the KD4 block at the end of
+# packs/tutoring/access/policies.cedar, or the blueprint's closed edge update) and shows that the probes in
+# crates/server/tests/memberships_edge.rs catch it. Lesson rows: docs/lessons.d/memberships-edge.md.
+format: mutations/1
+mutations:
+  # A member reads their own memberships only (role pills).
+  - id: memberships-own-only
+    rule: me-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Membership)\nwhen { resource.tenant == principal.tenant && resource.actor == principal };"
+    replace: "resource is Membership)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test memberships_edge who_reads_which_memberships
+    fails_with: "the tutor lists memberships beyond their own"
+    needs: [db]
+
+  # A manager grants staff roles only, directly: a family's role (guardian authority) is out of their hands, though in
+  # reach. Not claimed: transitively (a coordinator they appoint grants family roles; lesson me-7).
+  - id: memberships-manager-staff-only
+    rule: me-2
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action == Action::\"create\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant && resource.org_unit in Role::\"manager\".scope &&\n  (resource.role == \"tutor\" || resource.role == \"referent\" || resource.role == \"coordinator\" ||\n   resource.role == \"remote_coordinator\" || resource.role == \"manager\")\n};"
+    replace: "permit (principal in Role::\"manager\", action == Action::\"create\", resource is Membership)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test memberships_edge a_collaborator_gets_only_a_role_the_writer_may_grant
+    fails_with: "a manager grants a family role"
+    needs: [db]
+
+  # Nobody changes a membership through the edge: a PATCH would be a second way to grant a role.
+  - id: memberships-edge-read-only
+    rule: me-2
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "update:\n  module_only: true\n"
+    replace: "# (no update declaration: the edge serves PATCH)\n"
+    run: cargo test -p server --all-features --test memberships_edge nobody_changes_a_membership_through_the_edge
+    fails_with: "changes a membership through the edge"
+    needs: [db]

@@ -16,6 +16,23 @@
       "contains"
     ]
   },
+  "membership": {
+    "actor_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "org_unit_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "role": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "series": {
     "site_id": [
       "eq",

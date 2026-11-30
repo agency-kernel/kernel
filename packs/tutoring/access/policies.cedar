@@ -501,3 +501,29 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Programme)
 when { resource.tenant == principal.tenant };
 // ---- end: reference data (D5, D6) ----
+
+// ---- begin: workspace and bulk (lane KD4) ----
+// Memberships on the records edge (blueprints/membership.yaml, D4): role pills and admin tabs. Every member reads
+// their own memberships (their roles, where). Adding a collaborator is a membership (the role) and then an
+// invitation for the same person; the kernel holds every membership a user writes to the writer's reach (a role at
+// or below one of theirs, in units they manage: kernel `reach`), and an invitee's memberships to the inviter's. A
+// manager adds staff (never a family's membership, which they do not read) and invites them, in the units they
+// manage (their scope: a manager's writes stay unit-limited, so reach ranks them like any role); coordinators already do
+// both in their scope (`coordinator-memberships`, `coordinator-invitations`). Nobody changes a membership through
+// the edge (`update: module_only`).
+@id("own-memberships")
+permit (principal, action == Action::"view", resource is Membership)
+when { resource.tenant == principal.tenant && resource.actor == principal };
+
+@id("manager-grants-staff-roles")
+permit (principal in Role::"manager", action == Action::"create", resource is Membership)
+when {
+  resource.tenant == principal.tenant && resource.org_unit in Role::"manager".scope &&
+  (resource.role == "tutor" || resource.role == "referent" || resource.role == "coordinator" ||
+   resource.role == "remote_coordinator" || resource.role == "manager")
+};
+
+@id("manager-invitations")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Invitation)
+when { resource.tenant == principal.tenant && resource.org_unit in Role::"manager".scope };
+// ---- end: workspace and bulk (lane KD4) ----

@@ -170,18 +170,19 @@ async fn a_site_coordinator_cannot_invite_a_remote_coordinator() {
     );
 }
 
-/// A manager (tenant-wide) is accepted by reach. The pack lets no manager write memberships, so a tenant policy set
-/// (published by the network coordinator, a tenant-wide admin) grants that first; then the manager's grant of a
-/// remote coordinator passes, while the site coordinator's is still beyond reach under the same set.
+/// A manager (tenant-wide) is accepted by reach. The pack lets a manager grant staff roles only (no family role), so
+/// a tenant policy set (published by the network coordinator, a tenant-wide admin) widens that first; then the
+/// manager's grant of a remote coordinator passes, while the site coordinator's is still beyond reach under the same
+/// set.
 #[tokio::test]
 async fn a_manager_is_within_reach_once_the_policies_let_them_write() {
     let Some(w) = world().await else { return };
-    // Under the pack's own set the manager is refused by the policies, not by reach.
+    // Under the pack's own set a family role is refused to the manager by the policies, not by reach.
     assert_eq!(
-        w.grant(MANAGER, w.membership(None, w.site_a, "remote_coordinator"))
+        w.grant(MANAGER, w.membership(None, w.site_a, "parent"))
             .await,
         "access.forbidden",
-        "the pack lets no manager write memberships"
+        "the pack lets no manager grant a family role"
     );
     let set = format!(
         "{}\n@id(\"probe-manager-memberships\")\npermit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Membership)\nwhen {{ resource.tenant == principal.tenant }};\n",

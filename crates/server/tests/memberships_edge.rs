@@ -1,0 +1,633 @@
+//! Memberships on the generic records edge (`packs/tutoring/blueprints/membership.yaml`, D4) over HTTP on a real
+//! database: role pills and admin tabs read them, and adding a collaborator is a membership (the role) and then an
+//! invitation for the same person. Probes: a member reads their own memberships only, a coordinator those of their
+//! scope, a manager staff memberships only, another agency none; a writer grants only a role at or below one of
+//! theirs, in units they manage (kernel `reach`), a tutor grants nothing, a manager never a family role; nobody
+//! changes a membership through the edge. Every refusal follows the positive case on the same data, and leaves no row.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// `coord_a` manages site A, `coord_b` site B, `manager` runs the agency; `tutor`, `parent` (guardian of `child`) and
+/// `child` are at site A; `other` manages another agency. `new1` to `new3` are people with no membership yet.
+const PEOPLE: [&str; 13] = [
+    "manager", "coord_a", "coord_b", "tutor", "parent", "child", "other", "new1", "new2", "new3",
+    "admin", "new4", "new5",
+];
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    net: Uuid,
+    site_a: Uuid,
+    site_b: Uuid,
+    tok: BTreeMap<&'static str, String>,
+    id: BTreeMap<&'static str, Uuid>,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(
+        tenant,
+        &[(net, None), (site_a, Some(net)), (site_b, Some(net))],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    let members: [(&str, Uuid, &str, Vec<Uuid>); 6] = [
+        ("manager", net, "manager", vec![net]),
+        ("coord_a", site_a, "coordinator", vec![site_a]),
+        ("coord_b", site_b, "coordinator", vec![site_b]),
+        ("tutor", site_a, "tutor", vec![]),
+        ("parent", site_a, "parent", vec![]),
+        ("child", site_a, "learner", vec![]),
+    ];
+    for (who, unit, role, scope) in &members {
+        db.bootstrap_member(tenant, ActorId(id[who]), *unit, role, scope)
+            .await;
+    }
+    db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{}'",
+        id["child"], tenant.0, id["parent"]
+    ))
+    .await;
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who == "other" { other_tenant } else { tenant };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W {
+        s,
+        db,
+        tenant,
+        net,
+        site_a,
+        site_b,
+        tok,
+        id,
+    })
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// `(actor, role)` of every membership `who` lists, sorted, with people named by their key.
+    async fn listed(&self, who: &str) -> Vec<(String, String)> {
+        let (st, j) = self
+            .call("GET", "/v1/records/membership?limit=100", who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let name = |u: &str| {
+            self.id
+                .iter()
+                .find(|(_, v)| v.to_string() == u)
+                .map_or_else(|| u.to_string(), |(k, _)| (*k).to_string())
+        };
+        let mut out: Vec<(String, String)> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    name(r["actor_id"].as_str().unwrap()),
+                    r["role"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// The id of `who`'s (first) membership, as they read it themselves.
+    async fn membership_of(&self, who: &str) -> String {
+        let (st, j) = self
+            .call("GET", "/v1/records/membership?limit=1", who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        j["items"][0]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{who} has no membership: {j}"))
+            .to_string()
+    }
+
+    async fn grant(
+        &self,
+        who: &str,
+        person: &str,
+        unit: Uuid,
+        role: &str,
+        scope: &[Uuid],
+    ) -> (StatusCode, J) {
+        self.call(
+            "POST",
+            "/v1/records/membership",
+            who,
+            Some(json!({ "actor_id": self.id[person], "org_unit_id": unit, "role": role, "scope": scope })),
+        )
+        .await
+    }
+
+    async fn invite(&self, who: &str, person: &str, unit: Uuid) -> (StatusCode, J) {
+        self.call(
+            "POST",
+            "/v1/records/invitation",
+            who,
+            Some(json!({ "actor_id": self.id[person], "org_unit_id": unit, "email": format!("{person}@example.test") })),
+        )
+        .await
+    }
+
+    async fn rows(&self, table: &str) -> i64 {
+        self.db.count(self.tenant, table).await
+    }
+}
+
+/// A grant: writer, person, unit, role, scope and what it attempts.
+type Grant = (
+    &'static str,
+    &'static str,
+    Uuid,
+    &'static str,
+    Vec<Uuid>,
+    &'static str,
+);
+
+fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = v
+        .iter()
+        .map(|(a, r)| ((*a).to_string(), (*r).to_string()))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Who reads which memberships: a member their own (role pills), a coordinator every membership of the sites they
+/// manage, a manager staff memberships of the whole agency and no family's, another agency none. A membership outside
+/// the caller's view reads like an unknown id.
+#[tokio::test]
+async fn who_reads_which_memberships() {
+    let Some(w) = world().await else { return };
+    assert_eq!(
+        w.listed("tutor").await,
+        pairs(&[("tutor", "tutor")]),
+        "the tutor lists memberships beyond their own"
+    );
+    assert_eq!(w.listed("parent").await, pairs(&[("parent", "parent")]));
+    assert_eq!(w.listed("child").await, pairs(&[("child", "learner")]));
+    assert_eq!(
+        w.listed("coord_a").await,
+        pairs(&[
+            ("coord_a", "coordinator"),
+            ("tutor", "tutor"),
+            ("parent", "parent"),
+            ("child", "learner"),
+        ])
+    );
+    assert_eq!(
+        w.listed("coord_b").await,
+        pairs(&[("coord_b", "coordinator")])
+    );
+    assert_eq!(
+        w.listed("manager").await,
+        pairs(&[
+            ("manager", "manager"),
+            ("coord_a", "coordinator"),
+            ("coord_b", "coordinator"),
+            ("tutor", "tutor"),
+        ])
+    );
+    assert_eq!(w.listed("other").await, pairs(&[("other", "manager")]));
+
+    let coord_b = w.membership_of("coord_b").await;
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/membership/{coord_b}"),
+            "coord_b",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["role"]),
+        (StatusCode::OK, &json!("coordinator")),
+        "{j}"
+    );
+    let unknown = Uuid::new_v4();
+    for who in ["tutor", "coord_a", "parent", "other"] {
+        let h = w
+            .call(
+                "GET",
+                &format!("/v1/records/membership/{coord_b}"),
+                who,
+                None,
+            )
+            .await;
+        let u = w
+            .call(
+                "GET",
+                &format!("/v1/records/membership/{unknown}"),
+                who,
+                None,
+            )
+            .await;
+        assert_eq!(
+            h.0,
+            StatusCode::NOT_FOUND,
+            "{who} reads coord_b's membership: {}",
+            h.1
+        );
+        assert_eq!(
+            h, u,
+            "{who}: a hidden membership reads unlike an unknown id"
+        );
+    }
+    // A family's membership (its children list) stays hidden from the manager.
+    let parent = w.membership_of("parent").await;
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/membership/{parent}"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "the manager reads a family's membership: {j}"
+    );
+}
+
+/// Adding a collaborator: a role, then an invitation for the same person. A coordinator adds a tutor at their own
+/// site, a manager a coordinator anywhere; neither grants above their own rank or outside the units they manage, a
+/// tutor grants nothing, a manager no family role, another agency nothing. Refusals write nothing.
+#[tokio::test]
+async fn a_collaborator_gets_only_a_role_the_writer_may_grant() {
+    let Some(w) = world().await else { return };
+    let (a, b) = (w.site_a, w.site_b);
+    // Before the role, the person cannot be invited (kernel identity: the invitee holds a membership in the unit).
+    let (st, j) = w.invite("coord_a", "new1", a).await;
+    assert!(st.is_client_error(), "invited before any role: {st} {j}");
+    let (st, j) = w.grant("coord_a", "new1", a, "tutor", &[]).await;
+    assert_eq!(
+        (st, &j["role"]),
+        (StatusCode::CREATED, &json!("tutor")),
+        "{j}"
+    );
+    let (st, j) = w.invite("coord_a", "new1", a).await;
+    assert_eq!(
+        (st, &j["status"]),
+        (StatusCode::CREATED, &json!("draft")),
+        "{j}"
+    );
+    // The new tutor reads their role.
+    assert_eq!(w.listed("new1").await, pairs(&[("new1", "tutor")]));
+    // The manager adds a coordinator of site B and invites them.
+    let (st, j) = w.grant("manager", "new2", b, "coordinator", &[b]).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.invite("manager", "new2", b).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+
+    let (m0, i0) = (w.rows("memberships").await, w.rows("invitations").await);
+    let refused: [Grant; 7] = [
+        (
+            "coord_a",
+            "new3",
+            a,
+            "manager",
+            vec![],
+            "a coordinator grants a manager role",
+        ),
+        (
+            "coord_a",
+            "new3",
+            a,
+            "coordinator",
+            vec![b],
+            "a coordinator grants a scope they do not manage",
+        ),
+        (
+            "coord_a",
+            "new3",
+            b,
+            "tutor",
+            vec![],
+            "a coordinator grants a role at another site",
+        ),
+        ("tutor", "new3", a, "tutor", vec![], "a tutor grants a role"),
+        (
+            "parent",
+            "child",
+            a,
+            "learner",
+            vec![],
+            "a parent grants a role",
+        ),
+        (
+            "manager",
+            "new3",
+            a,
+            "parent",
+            vec![],
+            "a manager grants a family role",
+        ),
+        (
+            "manager",
+            "new3",
+            a,
+            "system_flow",
+            vec![],
+            "a manager grants a role outside the declared order",
+        ),
+    ];
+    for (who, person, unit, role, scope, what) in refused {
+        let (st, j) = w.grant(who, person, unit, role, &scope).await;
+        assert!(
+            st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+            "{what}: {st} {j}"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/membership",
+            "other",
+            Some(json!({ "actor_id": w.id["new3"], "org_unit_id": a, "role": "tutor" })),
+        )
+        .await;
+    assert!(
+        st.is_client_error(),
+        "another agency grants a role here: {st} {j}"
+    );
+    // Inviting someone the inviter could not have granted: coord_b invites the tutor of site A.
+    let (st, j) = w.invite("coord_b", "new1", a).await;
+    assert!(st.is_client_error(), "coord_b invites at site A: {st} {j}");
+    assert_eq!(
+        (w.rows("memberships").await, w.rows("invitations").await),
+        (m0, i0),
+        "a refused grant or invitation wrote a row"
+    );
+    let new3 =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM memberships WHERE actor_id = '{}'",
+            w.id["new3"]
+        ))
+        .await;
+    assert_eq!(new3, 0, "a refused grant left new3 a membership");
+}
+
+/// Memberships are read-only on the edge: nobody changes one there, not even a writer who may create it (a promotion
+/// through PATCH would otherwise be a second way to grant a role).
+#[tokio::test]
+async fn nobody_changes_a_membership_through_the_edge() {
+    let Some(w) = world().await else { return };
+    let tutor = w.membership_of("tutor").await;
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/membership/{tutor}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for who in ["coord_a", "manager", "tutor"] {
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &format!("/v1/records/membership/{tutor}"),
+                who,
+                Some(json!({ "version": j["version"], "role": "coordinator" })),
+            )
+            .await;
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("record.module_only")
+            ),
+            "{who} changes a membership through the edge: {j}"
+        );
+    }
+    assert_eq!(w.listed("tutor").await, pairs(&[("tutor", "tutor")]));
+}
+
+/// Review of the memberships edge (M1, S1, S2): nobody grants themselves a role, whatever its rank; only a tenant-wide
+/// admin makes one (a manager over the whole network may not make a network coordinator, an admin by `admin.roles`,
+/// but still makes a site coordinator); children only on a guardian role; a manager grants `manager`; a member of two
+/// agencies reads their own memberships in the agency they signed in to only.
+#[tokio::test]
+async fn escalations_through_a_grant_are_refused() {
+    let Some(w) = world().await else { return };
+    let (net, a, b) = (w.net, w.site_a, w.site_b);
+    // The tenant-wide admin (a coordinator over the network) and a member of both agencies.
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["admin"]), net, "coordinator", &[net])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["other"]), a, "tutor", &[])
+        .await;
+    let (m0, own0) = (w.rows("memberships").await, w.listed("manager").await);
+    // Self-grants, within reach or not: refused, and the caller's roles are unchanged.
+    for (who, unit, role, scope) in [
+        ("manager", net, "coordinator", vec![net]),
+        ("manager", b, "tutor", vec![]),
+        ("coord_a", a, "tutor", vec![]),
+        ("coord_a", a, "coordinator", vec![a]),
+        ("admin", a, "tutor", vec![]),
+    ] {
+        let (st, j) = w.grant(who, who, unit, role, &scope).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (StatusCode::FORBIDDEN, &json!("membership.self_grant")),
+            "{who} grants themselves {role}: {j}"
+        );
+    }
+    // A unit this agency does not have (another agency's, or made up): refused like any unit outside the scope.
+    let foreign = Uuid::new_v4();
+    let (st, j) = w.grant("manager", "new4", foreign, "tutor", &[]).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("membership.beyond_reach")),
+        "a grant at a unit of no agency here: {j}"
+    );
+    // A network coordinator is an admin: not the manager's to make, the admin's.
+    let (st, j) = w.grant("manager", "new4", net, "coordinator", &[net]).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::FORBIDDEN, &json!("membership.admin_grant")),
+        "a manager makes a tenant-wide admin: {j}"
+    );
+    assert_eq!(
+        w.rows("memberships").await,
+        m0,
+        "a refused grant wrote a row"
+    );
+    assert_eq!(w.listed("manager").await, own0);
+    let (st, j) = w.grant("admin", "new4", net, "coordinator", &[net]).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the admin makes a tenant-wide admin: {j}"
+    );
+    // The new network admin is not linked yet: the manager cannot invite them (an address the manager controls
+    // would sign in as a network admin); the admin can.
+    let i0 = w.rows("invitations").await;
+    let (st, j) = w.invite("manager", "new4", net).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::FORBIDDEN,
+            &json!("identity.invitee_out_of_scope")
+        ),
+        "a manager invites a network admin: {j}"
+    );
+    assert_eq!(w.rows("invitations").await, i0);
+    let (st, j) = w.invite("admin", "new4", net).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the admin invites a network admin: {j}"
+    );
+    // A site coordinator stays the manager's to make (the collaborator flow), and so does a manager.
+    let (st, j) = w.grant("manager", "new5", b, "coordinator", &[b]).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a manager makes a site coordinator: {j}"
+    );
+    // Redeem time: the manager invites that site coordinator (allowed), an admin then makes them a network
+    // coordinator, and the redemption is refused: the invitee is judged again against its creator when redeemed.
+    let (st, inv) = w.invite("manager", "new5", b).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a manager invites a site coordinator: {inv}"
+    );
+    let inv = Uuid::parse_str(inv["id"].as_str().unwrap()).unwrap();
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/invitation/{inv}/invite"),
+            "manager",
+            Some(json!({ "inputs": { "valid_hours": 24 } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "the invitation is sent: {j}");
+    let (st, j) = w.grant("admin", "new5", net, "coordinator", &[net]).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the admin makes them a network admin: {j}"
+    );
+    let redeemed =
+        w.s.kernel
+            .accept_invitation(
+                w.tenant,
+                inv,
+                "https://id.example.test",
+                "sub-new5",
+                Some("new5@example.test"),
+            )
+            .await
+            .map_err(|e| format!("{:?}", kernel_api::PortError::from(e)));
+    assert!(
+        redeemed
+            .as_ref()
+            .is_err_and(|e| e.contains("identity.invitee_out_of_scope")),
+        "a manager's invitation redeems as a network admin: {redeemed:?}"
+    );
+    let (st, j) = w.grant("manager", "new3", net, "manager", &[net]).await;
+    assert_eq!(st, StatusCode::CREATED, "a manager grants manager: {j}");
+    // Children only on a guardian role: a tutor membership naming a child is refused, a parent one is not.
+    let with_child = |role: &str| json!({ "actor_id": w.id["new1"], "org_unit_id": a, "role": role, "children": [w.id["child"]] });
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/membership",
+            "coord_a",
+            Some(with_child("tutor")),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("membership.children_role")
+        ),
+        "a tutor membership with children: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/membership",
+            "coord_a",
+            Some(with_child("parent")),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a parent membership with children: {j}"
+    );
+    // A member of two agencies, signed in to the other one, reads only their membership there.
+    assert_eq!(
+        w.listed("other").await,
+        pairs(&[("other", "manager")]),
+        "a member reads their memberships of another agency"
+    );
+}

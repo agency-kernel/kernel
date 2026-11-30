@@ -17,6 +17,7 @@ use super::harness::TestDb;
 use crate::{Kernel, StaticDirectory};
 
 const MEMBERSHIP: &str = "packs/tutoring/blueprints/membership.yaml";
+const CONFIG: &str = "packs/tutoring/config.yaml";
 
 struct World {
     db: TestDb,
@@ -195,7 +196,14 @@ async fn a_guardian_over_a_child_named_elsewhere_is_judged_in_full_on_every_chan
 /// writer memberships, children or not.
 #[tokio::test]
 async fn children_are_judged_on_every_seat_through_the_closure_with_one_membership() {
-    let Some(w) = world_on(None).await else {
+    // Referents may list children in this pack (the pack's own `access.children_roles` names parents only): the test
+    // judges reach over children on a role ranked above a tutor.
+    let m = pack_with(&[(
+        CONFIG,
+        "access.children_roles: [parent]",
+        "access.children_roles: [parent, referent]",
+    )]);
+    let Some(w) = world_on(Some(m)).await else {
         return;
     };
     // Any seat outside: a child seated at site A and at site B.
@@ -311,11 +319,24 @@ async fn children_are_judged_on_every_seat_through_the_closure_with_one_membersh
 /// The membership blueprint with a lifecycle on its role (same table) and two commands: `regrant` rewrites the
 /// children (parent to parent), `promote` changes the role (parent to tutor).
 fn membership_commands() -> &'static manifest::Manifest {
-    pack_with(&[(
-        MEMBERSHIP,
-        "access:\n",
-        "lifecycle:\n  field: role\n  initial: parent\n  states:\n    - { id: parent, label: field.membership.role }\n    - { id: tutor, label: field.membership.role }\n  transitions: []\ncommands:\n  regrant: { label: field.membership.role, from: [parent], to: parent, by: [user], fields: [children] }\n  promote: { label: field.membership.role, from: [parent], to: tutor, by: [user] }\naccess:\n",
-    )])
+    pack_with(&[
+        (
+            MEMBERSHIP,
+            "access:\n",
+            "lifecycle:\n  field: role\n  initial: parent\n  states:\n    - { id: parent, label: field.membership.role }\n    - { id: tutor, label: field.membership.role }\n  transitions: []\ncommands:\n  regrant: { label: field.membership.role, from: [parent], to: parent, by: [user], fields: [children] }\n  promote: { label: field.membership.role, from: [parent], to: tutor, by: [user] }\naccess:\n",
+        ),
+        (
+            MEMBERSHIP,
+            "fields: [actor_id, org_unit_id, role, scope, children]",
+            "fields: [actor_id, org_unit_id, scope, children]",
+        ),
+        // The promotion keeps its children: tutors may list them in this pack (judged here by reach alone).
+        (
+            CONFIG,
+            "access.children_roles: [parent]",
+            "access.children_roles: [parent, tutor]",
+        ),
+    ])
 }
 
 /// A membership lists at most `records.membership_children_max` children (a size limit, for every writer and

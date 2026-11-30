@@ -6,8 +6,8 @@ mutations:
   - id: membership-children-cap
     rule: rrf-1
     file: crates/kernel/src/reach.rs
-    search: "        if uuids(row.get(\"children\")).len() > max as usize {\n"
-    replace: "        if uuids(row.get(\"children\")).len() > max as usize + 1 {\n"
+    search: "        if children.len() > max as usize {\n"
+    replace: "        if children.len() > max as usize + 1 {\n"
     run: cargo test -p kernel --all-features --lib tests::records_reach_followups::a_membership_lists_at_most_the_configured_number_of_children
     fails_with: "too_many_children"
     needs: [db]

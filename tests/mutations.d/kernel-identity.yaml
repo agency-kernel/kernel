@@ -233,3 +233,14 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::identity::the_system_principal_is_never_invited_or_signed_in
     fails_with: "an automation principal never signs in"
     needs: [db]
+
+  # Review round 2 of lane KD4's memberships edge: a tenant-wide admin is invited by a tenant-wide admin only (create
+  # and redeem), as only one makes one.
+  - id: invitee-admin-by-admin
+    rule: me-6
+    file: crates/kernel/src/identity.rs
+    search: "            if !admin_inviter {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test memberships_edge escalations_through_a_grant_are_refused
+    fails_with: "a manager invites a network admin"
+    needs: [db]

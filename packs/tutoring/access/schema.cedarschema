@@ -13,6 +13,7 @@ entity OrgUnitRecord {
   unit: OrgUnit,
 };
 entity Membership {
+  actor: User,
   org_unit: OrgUnit,
   role: String,
   tenant: Tenant,
