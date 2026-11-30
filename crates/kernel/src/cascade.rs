@@ -99,7 +99,7 @@ impl Kernel {
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 for r in self
-                    .linked(s, ctx, target, rel, w.rec, &cmd.from)
+                    .linked(s, ctx, target, rel, w.rec, Some(&cmd.from))
                     .await
                     .map_err(|e| hidden(c, e))?
                 {
@@ -132,7 +132,14 @@ impl Kernel {
                 continue;
             }
             for r in self
-                .linked(s, ctx, target, rel, w.rec, &c.in_states)
+                .linked(
+                    s,
+                    ctx,
+                    target,
+                    rel,
+                    w.rec,
+                    (!c.in_states.is_empty()).then_some(c.in_states.as_slice()),
+                )
                 .await
                 .map_err(|e| hidden(c, e))?
             {
@@ -213,7 +220,8 @@ impl Kernel {
 
     /// The records of a many relation of `rec` the cascade acts on, read as the kernel (a cascade never skips a
     /// record because the writer cannot see it: it refuses instead): only those in `states` (the command's `from`
-    /// states, a field cascade's `in` states; all when empty), one read per state, so records the cascade leaves
+    /// states, none when it has none; a field cascade's `in` states, all when it names none: `None`), one read per
+    /// state in the listed order, so the cascade acts on them state by state, each state by id; records it leaves
     /// alone never count against the related-read limit. More than the limit refuse the write with
     /// `command.related_too_many` when the caller sees more than the limit, and as a hidden record otherwise.
     async fn linked(
@@ -223,7 +231,7 @@ impl Kernel {
         target: &Table,
         rel: &Relation,
         rec: &Record,
-        states: &[String],
+        states: Option<&[String]>,
     ) -> Result<Vec<Record>, KernelError> {
         let Some(lookup) = rel.lookup(rec) else {
             return Ok(vec![]);
@@ -236,10 +244,12 @@ impl Kernel {
                 .limit(max + 1)
         };
         // One query per target state (the lifecycle field is the same in every variant of a blueprint).
-        let queries: Vec<ListQuery> = match (states.is_empty(), target.lifecycle.as_ref()) {
-            (true, _) => vec![base()],
-            (false, None) => return Ok(vec![]),
-            (false, Some(lc)) => states
+        // `None`: every linked record (a field cascade that names no state); `Some`: those in these states only,
+        // none for an empty list (a command whose `from` is empty can never run, so its cascade touches nothing).
+        let queries: Vec<ListQuery> = match (states, target.lifecycle.as_ref()) {
+            (None, _) => vec![base()],
+            (Some([]), _) | (Some(_), None) => return Ok(vec![]),
+            (Some(states), Some(lc)) => states
                 .iter()
                 .map(|st| base().filter(&lc.field, Op::Eq, Value::Text(st.clone())))
                 .collect(),

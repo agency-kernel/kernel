@@ -3843,3 +3843,54 @@ impl W {
         .map(|_| json!(null))
     }
 }
+
+/// Review of kernel#56 (SHOULD): a command whose `from` lists no state can never run, so a command cascade to it
+/// touches nothing. With a pack (in memory, this test only) whose joint move also cascades to such a command on the
+/// children, the joint move still succeeds and moves its children as before.
+#[tokio::test]
+async fn a_cascade_to_a_command_that_never_runs_touches_nothing() {
+    let m = pack_with(&[
+        (
+            "packs/tutoring/blueprints/occurrence.yaml",
+            "\ncascades:\n",
+            "\ncascades:\n  - { relation: children, command: move, run: hold }\n",
+        ),
+        (
+            "packs/tutoring/blueprints/occurrence.yaml",
+            "\ncommands:\n",
+            "\ncommands:\n  hold: { label: command.occurrence.cancel, from: [], to: planned, by: [user] }\n",
+        ),
+        (
+            "packs/tutoring/modules/scheduling.yaml",
+            "commands: [occurrence.cancel, occurrence.move,",
+            "commands: [occurrence.cancel, occurrence.move, occurrence.hold,",
+        ),
+    ]);
+    let Some(w) = world_on(m).await else { return };
+    let (parent, kids) = w
+        .joint_with(
+            &[w.site_a, w.site_a],
+            ("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z"),
+        )
+        .await;
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!(
+                "/v1/commands/occurrences/{}/move",
+                parent["id"].as_str().unwrap()
+            ),
+            &w.admin.clone(),
+            Some(mv("2026-12-10T16:00:00Z", "2026-12-10T17:00:00Z")),
+        )
+        .await;
+    assert!(
+        st.is_success(),
+        "a cascade to a command that can never run refused the joint move: {st} {j}"
+    );
+    for k in &kids {
+        let o = w.get(&k["id"]).await;
+        assert_eq!(o["starts_at"], json!("2026-12-10T16:00:00Z"), "{o}");
+    }
+    w.done().await;
+}
