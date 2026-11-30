@@ -1,6 +1,7 @@
 // DTCG tokens → flat resolved map per (brand overlay, scheme, density). Web turns it into CSS variables,
 // native into a theme object; one source for both (ADR 012 point 5).
 import type { ReasonCode } from '@s4/schema';
+import { TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
 
 type Flat = Record<string, unknown>;
 
@@ -26,9 +27,30 @@ export function tokenNames(core: any): string[] {
   return Object.keys(flatten(core));
 }
 
+export type Tier = 'reference' | 'system' | 'component';
+
 /**
- * Layers per (scheme, density): core defaults, pack base, the scheme layer (the pack's values for that scheme when it
- * declares it, else the core resolver's), the agency overlay, then density. Only known names are written.
+ * The tier of a token name (UI conception 4.2): `reference` (the raw palette, `ref.*`: literal values a pack or tenant
+ * may change, never read by a renderer), `component` (a block part, aliasing system tokens) or `system` (everything
+ * else: what renderers read; colours alias the reference palette, per scheme). The resolver lists the groups.
+ */
+export function tierOf(name: string, resolver: any): Tier {
+  const group = name.split('.')[0];
+  if ((resolver.tiers?.reference ?? []).includes(group)) return 'reference';
+  if ((resolver.tiers?.component ?? []).includes(group)) return 'component';
+  return 'system';
+}
+
+/** The declared type and raw (unresolved) value of every core token. */
+export function tokenDefs(core: any): Record<string, { $type: string; $value: unknown }> {
+  return flatten(core);
+}
+
+/**
+ * Layers per (scheme, density): core defaults, pack base, the core scheme layer, the pack's own values for that
+ * scheme (on top: a pack lists only what differs from the core mapping), the agency overlay, then density. Only
+ * known names are written. Reference tokens resolve the others and are not part of the result: renderers read
+ * system and component tokens only.
  */
 export function compileTheme(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, string> {
   const defs = flatten(core);
@@ -37,7 +59,8 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
     for (const [k, v] of Object.entries(vals ?? {})) if (k in raw) raw[k] = v;
   };
   layer(pack?.set);
-  layer(pack?.schemes?.[scheme] ?? resolver.modifiers.scheme[scheme]);
+  layer(resolver.modifiers.scheme[scheme]);
+  layer(pack?.schemes?.[scheme]);
   layer(overlay?.set);
   const dens = resolver.modifiers.density[density] ?? {};
   const out: Record<string, string> = {};
@@ -50,7 +73,7 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
     }
     return toCss(defs[k]?.$type ?? 'string', v);
   };
-  for (const k of Object.keys(raw)) out[k] = resolve(k);
+  for (const k of Object.keys(raw)) if (tierOf(k, resolver) !== 'reference') out[k] = resolve(k);
   for (const [group, factor] of Object.entries(dens.$scale ?? {})) {
     for (const k of Object.keys(out)) {
       if (k.startsWith(`${group}.`)) out[k] = `${Math.round(parseFloat(out[k]) * (factor as number))}px`;
@@ -80,8 +103,12 @@ export function contrast(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05);
 }
 
+/** The surfaces a pill, badge or tile's toned text sits on. */
+const TONE_GROUNDS = ['color.surface.base', 'color.surface.raised', 'pill.background'];
+const dedupe = (pairs: [string, string][]) => pairs.filter(([fg, bg], i) => pairs.findIndex(([f, b]) => f === fg && b === bg) === i);
+
 /** Text on background pairs every compiled theme must keep readable (WCAG AA for body text). */
-export const CONTRAST_PAIRS: [string, string][] = [
+export const CONTRAST_PAIRS: [string, string][] = dedupe([
   ['color.brand.onPrimary', 'color.brand.primary'],
   ['color.brand.onSecondary', 'color.brand.secondary'],
   ['color.text.default', 'color.surface.base'],
@@ -91,11 +118,11 @@ export const CONTRAST_PAIRS: [string, string][] = [
   ['color.text.muted', 'color.surface.raised'],
   ['color.link', 'color.surface.base'],
   ['color.link', 'color.surface.raised'],
-  ['color.status.danger', 'color.surface.raised'],
-  ['color.status.warning', 'color.surface.raised'],
-  ['color.status.success', 'color.surface.raised'],
-  ['color.status.info', 'color.surface.raised'],
-];
+  ['color.brand.text', 'color.surface.base'],
+  ['color.brand.text', 'color.surface.raised'],
+  // Tones (pills, badges, tiles): each tone's colour on every surface a pill sits on, in every scheme.
+  ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg])),
+]);
 
 export function validateTheme(core: any, resolver: any, overlay: any, pack?: any): ReasonCode[] {
   const errs: ReasonCode[] = [];

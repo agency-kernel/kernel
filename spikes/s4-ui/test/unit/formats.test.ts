@@ -56,8 +56,8 @@ test('the new formats', () => {
 
 test('tones are names mapped to colour tokens; values pick them only through a config map', () => {
   assert.deepEqual(Object.keys(TONE_TOKENS).sort(), [...TONE_NAMES].sort());
-  for (const t of TONE_NAMES) assert.match(toneCssVar(t), /^var\(--[a-z0-9-]+(, var\(--[a-z0-9-]+\))?\)$/, t);
-  assert.equal(toneCssVar('category.3'), 'var(--color-category-3, var(--color-text-default))');
+  for (const t of TONE_NAMES) assert.match(toneCssVar(t), /^var\(--[a-z0-9-]+\)$/, t);
+  assert.equal(toneCssVar('category.3'), 'var(--color-category-3)');
   assert.equal(toneOf('nope'), 'neutral');
   const map = { active: 'success', late: 'danger', odd: 'not-a-tone' };
   assert.equal(toneFor(map, 'active'), 'success');
@@ -68,7 +68,7 @@ test('tones are names mapped to colour tokens; values pick them only through a c
   assert.equal(toneFor(Object.create({ inherited: 'danger' }), 'inherited'), 'neutral', 'only the map\'s own keys');
   assert.equal(pillTone('late', { tones: map }), 'danger');
   assert.equal(toneValue('success', { 'color.status.success': '#0a0' }), '#0a0');
-  assert.equal(toneValue('category.1', { 'color.text.default': '#111' }), '#111');
+  assert.equal(toneValue('category.1', { 'color.category.1': '#111' }), '#111');
 });
 
 test('an email or phone link carries the address alone: no extra recipients, no pre-filled fields', () => {

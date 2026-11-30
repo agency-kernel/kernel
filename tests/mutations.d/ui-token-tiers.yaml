@@ -1,0 +1,23 @@
+# Mutation checks of the token tiers and the dark pass (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/ui-token-tiers.md.
+format: mutations/1
+mutations:
+  # Every tone's colour is checked for contrast on every surface a pill sits on, in every scheme.
+  - id: ui-tone-pairs-checked
+    rule: tt-3
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg])),"
+    replace: "  // tone pairs dropped"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) WCAG AA for text and tone pills"
+
+  # The reference tier resolves other tokens but never reaches a compiled theme (renderers cannot read it).
+  - id: ui-reference-tier-not-compiled
+    rule: tt-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  for (const k of Object.keys(raw)) if (tierOf(k, resolver) !== 'reference') out[k] = resolve(k);"
+    replace: "  for (const k of Object.keys(raw)) out[k] = resolve(k);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) layers: core scheme mapping, then the pack's own scheme values"

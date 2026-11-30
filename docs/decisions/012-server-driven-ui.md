@@ -113,3 +113,12 @@ as `applies_when`, not as CEL over role or platform literals.
 for that scheme, else the core resolver's), the agency overlay, density. The theme default scheme may be `auto` (the
 client follows the device's light/dark preference). Contrast is checked on every compiled scheme over every
 text/background pair the renderers use; renderer styles read only declared tokens (no raw colours, no fallbacks).
+
+**Added 30 Nov 2026 (token tiers and dark pass, lessons tt-1 to tt-3):** tokens have three tiers. Reference
+(`ref.*`): the raw palette, literal values, never in a compiled theme. System (`color.*`, `space.*`, ...): what
+renderers read; every system colour aliases the reference palette in each scheme, and every system colour and shadow
+has a dark value. Component (`pill.*`, `progress.*`): block parts aliasing system tokens. A pack or tenant changes its
+look by giving a palette at the reference tier. The scheme layer above is now the core resolver's mapping with the
+pack's own values for that scheme on top (a pack lists only what differs), no longer one or the other. Tones resolve
+to system tokens with their own light and dark values; the contrast pairs include every tone on every surface a pill
+sits on.
