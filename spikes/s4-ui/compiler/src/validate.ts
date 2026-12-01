@@ -1,13 +1,17 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { HISTORY_FIELDS, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, Screens, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, type ReasonCode } from '@s4/schema';
+import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, REF_FREE_KEYS, Navigation, Page, pluginBlockSchema, Screens, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
-import { blockSchema, compileScreen, countBlocks, docSize, type Bundle } from './compile.ts';
+import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
 import { validateTheme } from './tokens.ts';
 
-export const LIMITS = { depth: 8, blocks: 40, queries: 6, lazy_queries: 6, tabs: 12, nav_bottom_items: 7, doc_gz_bytes: 32 * 1024 } as const;
+const NAV_SHAPE = unwrap(Navigation).t._zod.def.shape;
+const NAV_ITEM = unwrap(NAV_SHAPE.items).t._zod.def.element as z.ZodTypeAny;
+const NAV_GROUP = unwrap(NAV_SHAPE.groups).t._zod.def.element as z.ZodTypeAny;
+
+export const LIMITS = { depth: 8, blocks: 40, queries: 6, lazy_queries: 6, tabs: 12, nav_bottom_items: 7, nav_side_items: 12, nav_group_items: 12, doc_gz_bytes: 32 * 1024 } as const;
 
 function zodIssues(file: string, schema: z.ZodTypeAny, value: unknown, out: ReasonCode[]) {
   const r = schema.safeParse(value);
@@ -105,27 +109,23 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       }
     }
   }
-  const FREE = new Set<string>(REF_FREE_KEYS);
-  /** Generic reference check: every string under a ref key, at any depth (props, fallbacks, actions). */
-  const refs = (where: string, v: unknown, pageData?: Record<string, unknown>) => {
-    const visit = (x: any) => {
-      if (Array.isArray(x)) return x.forEach(visit);
-      if (!x || typeof x !== 'object') return;
-      for (const [k, y] of Object.entries(x)) {
-        if (FREE.has(k)) continue;
-        if (typeof y !== 'string' || !(REF_KINDS as readonly string[]).includes(k)) {
-          visit(y);
-          continue;
-        }
-        if (k === 'command' && !commands.has(y)) out.push({ code: 'ui.ref.unknown_command', params: { node: where, command: y } });
-        if (k === 'query' && !(y in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: where, query: y } });
-        if (k === 'route' && !routes.has(y)) out.push({ code: 'ui.ref.unknown_route', params: { node: where, route: y } });
-        if (k === 'plugin' && !plugins.has(y)) out.push({ code: 'ui.ref.unknown_plugin', params: { node: where, plugin: y } });
-        if (k === 'call' && !calls.has(y)) out.push({ code: 'ui.ref.unknown_call', params: { node: where, call: y } });
-        if (k === 'source' && !(pageData && y in pageData)) out.push({ code: 'ui.ref.unknown_source', params: { node: where, source: y } });
-      }
-    };
-    visit(v);
+  /**
+   * The one schema walk (schema/src/walk.ts) as a check: every reference the schema declares must name something the
+   * bundle has, every label a translation in every locale, whatever key either sits under. Nothing is pruned here.
+   */
+  const schemaChecks = (where: string, schema: z.ZodTypeAny, v: unknown, pageData?: Record<string, unknown>) => {
+    walkValue(schema, v, {
+      ref: (kind, y) => {
+        if (kind === 'command' && !commands.has(y)) out.push({ code: 'ui.ref.unknown_command', params: { node: where, command: y } });
+        if (kind === 'query' && !(y in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: where, query: y } });
+        if (kind === 'route' && !routes.has(y)) out.push({ code: 'ui.ref.unknown_route', params: { node: where, route: y } });
+        if (kind === 'plugin' && !plugins.has(y)) out.push({ code: 'ui.ref.unknown_plugin', params: { node: where, plugin: y } });
+        if (kind === 'call' && !calls.has(y)) out.push({ code: 'ui.ref.unknown_call', params: { node: where, call: y } });
+        if (kind === 'source' && !(pageData && y in pageData)) out.push({ code: 'ui.ref.unknown_source', params: { node: where, source: y } });
+        return true;
+      },
+      label: (v) => (label(where, v), v),
+    });
   };
   /** Where no renderer evaluates a rule (nodes, tabs, nav, screen variants), it must be compile-time. */
   const staticCel = (where: string, expr: unknown) => {
@@ -151,25 +151,21 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   };
   const action = (where: string, a: any) => {
     if (!a) return;
-    refs(where, a);
+    schemaChecks(where, Action, a);
     if (a.link) link(where, a.link);
     cel(where, a.show_if);
-    label(where, a.label);
   };
 
   // navigation
   const nav = f.navigation;
   if (!nav.pattern?.compact) out.push({ code: 'ui.nav.pattern_missing', params: { size_class: 'compact' } });
   for (const it of nav.items ?? []) {
-    label(`nav.${it.id}`, it.label);
+    schemaChecks(`nav.${it.id}`, NAV_ITEM, it);
     cel(`nav.${it.id}`, it.show_if);
     staticCel(`nav.${it.id}`, it.show_if);
-    refs(`nav.${it.id}`, { route: it.route });
-    if (it.requires_query && !(it.requires_query in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: `nav.${it.id}`, query: it.requires_query } });
     if (it.href) link(`nav.${it.id}`, it.href);
   }
-  if (SIZE_CLASSES.some((sc) => cascade(nav.pattern, sc) === 'bottom-tabs') && (nav.items ?? []).length > LIMITS.nav_bottom_items)
-    out.push({ code: 'ui.limit.nav_items', params: { count: String(nav.items.length), max: String(LIMITS.nav_bottom_items) } });
+  for (const g of nav.groups ?? []) schemaChecks(`nav.groups.${g.id}`, NAV_GROUP, g);
   for (const a of nav.quick_actions ?? []) action('nav.quick_actions', a);
 
   // screens
@@ -187,7 +183,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // pages
   for (const [pid, page] of Object.entries<any>(b.pages)) {
     zodIssues(`pages/${pid}`, Page, page, out);
-    label(pid, page.title);
+    // the page's own props (title, data) and every node's labels, actions, drawers and repeat sources; block
+    // props are walked with their block's schema below
+    schemaChecks(pid, Page, page, page.data);
     // query budget: page data entries plus every block-level query anywhere in the tree, fallbacks included.
     // Queries that run only on a user's interaction (a ref-picker's search, a command's input) do not load
     // with the page: they have their own budget. So do a route form's `sources` when the form sits in a drawer (its
@@ -199,6 +197,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     const lazySources = new Set<string>();
     const pageSources = new Set<string>();
     const LAZY = new Set(['picker', 'input']);
+    // a budget, not access: counted by key (free-key maps skipped)
+    const FREE = new Set<string>(REF_FREE_KEYS);
     const countQueries = (x: any, lazy: boolean, drawer: boolean): void => {
       if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer));
       if (!x || typeof x !== 'object') return;
@@ -215,7 +215,6 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     queryRefs += pageSources.size;
     if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
     if (lazyRefs > LIMITS.lazy_queries) out.push({ code: 'ui.limit.lazy_queries', params: { page: pid, count: String(lazyRefs), max: String(LIMITS.lazy_queries) } });
-    for (const [k, d] of Object.entries<any>(page.data ?? {})) if (!(d.query in queries)) out.push({ code: 'ui.ref.unknown_query', params: { node: `${pid}.data.${k}`, query: d.query } });
     const blocksById = new Map<string, any>();
     walk(page.layout, (n) => {
       if (n.type === 'block') blocksById.set(n.id, n);
@@ -253,8 +252,9 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           continue;
         }
         if (typeof fl !== 'object') continue;
-        label(where, fl.label);
-        for (const op of fl.ops ?? []) {
+        // labels were checked by the walk; the operators each field emits: a bar's chosen ones, or the one a panel
+        // widget's kind maps to
+        for (const op of fl.ops ?? (fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? [FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP]] : [])) {
           if (ops.includes(op)) continue;
           out.push({ code: op === 'contains' ? 'ui.filter.not_searchable' : 'ui.filter.bad_operator', params: { node: where, field: name, op: String(op) } });
         }
@@ -275,18 +275,15 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       ids.add(n.id);
       cel(n.id, n.show_if);
       staticCel(`node ${n.id}`, n.show_if);
-      if (n.type === 'region') label(n.id, n.label);
       if (n.type === 'tabs') {
         if ((n.tabs ?? []).length > LIMITS.tabs) out.push({ code: 'ui.limit.tabs', params: { node: n.id, count: String(n.tabs.length), max: String(LIMITS.tabs) } });
         for (const t of n.tabs ?? []) {
-          label(t.id, t.label);
           cel(t.id, t.show_if);
           staticCel(`tab ${t.id}`, t.show_if);
           if (ids.has(t.id)) out.push({ code: 'ui.node.duplicate_id', params: { page: pid, node: t.id } });
           ids.add(t.id);
         }
       }
-      if (n.type === 'repeat' && !(n.source in (page.data ?? {}))) out.push({ code: 'ui.ref.unknown_source', params: { node: n.id, source: n.source } });
       if (n.type !== 'block') return;
       blocks++;
       const check = (blockRef: string, props: any, where: string) => {
@@ -300,7 +297,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           return;
         }
         zodIssues(`pages/${pid}#${where}`, schema, props, out);
-        refs(where, props, page.data);
+        schemaChecks(where, schema, props, page.data);
         if (core.blocks[blockRef]?.bound_to_targets) controls(where, blockRef, props);
         // The directory block lists a directory query, nothing else (a records list has its own blocks).
         if (blockRef === 'directory@1' && typeof props.query === 'string' && props.query in queries && queries[props.query].kind !== 'directory')
@@ -328,7 +325,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         for (const c of props.columns ?? []) fieldRefs.push(fieldOf(c));
         for (const s of props.sections ?? []) for (const x of s.fields ?? []) fieldRefs.push(fieldOf(x));
         if (props.title && typeof props.title === 'string' && blockRef.startsWith('detail')) fieldRefs.push(props.title);
-        for (const x of props.subtitle ?? []) fieldRefs.push(x);
+        // a detail's subtitle names fields; a page header's is a label (G102)
+        if (blockRef.startsWith('detail@') && Array.isArray(props.subtitle)) for (const x of props.subtitle) fieldRefs.push(x);
         if (blockRef.startsWith('tile')) fieldRefs.push(props.value);
         if (props.label_field) fieldRefs.push(props.label_field);
         if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
@@ -358,12 +356,28 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const inputs = new Set(cmd?.inputs ?? []);
           if (!ent) out.push({ code: 'ui.ref.unknown_entity', params: { node: where, entity: props.entity } });
           else for (const g of props.layout ?? []) for (const fl of g.fields ?? []) if (!(fieldOf(fl) in ent) && !inputs.has(fieldOf(fl))) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fieldOf(fl) } });
+          // Values from the route or the row (`values`, G26): every key is a field of the form, and on the records
+          // API one its command writes (a laid-out field starts with it, any other is sent fixed with every write);
+          // every value is a binding (the schema holds its shape) that must read something: `params.<name>` a
+          // parameter the page declares, `row.<field>` a field the form's record query returns.
+          for (const [k, v] of Object.entries<any>(props.values ?? {})) {
+            if (ent && !(k in ent) && !inputs.has(k)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: k } });
+            const [root, name] = String(v).split('.');
+            if (root === 'params' && !(page.params && Object.hasOwn(page.params, name))) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: k, param: name } });
+            if (root === 'row') {
+              const rq = props.record?.query;
+              if (typeof rq !== 'string') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: k } });
+              else if (queries[rq] && !(queries[rq].fields ?? []).includes(name)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: `row.${name}` } });
+            }
+          }
           // Records forms follow the blueprint contract: a create sets only `create.fields`, an edit only
           // `update.fields`, a command form only the command's fields and inputs; every reference field is chosen
           // with the generic ref-picker, whose query searches the field's target entity and reads what the target's
           // display needs.
           if (rc) {
             const writable = cmd ? [...cmd.fields, ...cmd.inputs] : props.mode === 'create' ? rc.create : props.mode === 'edit' ? rc.update : null;
+            for (const k of Object.keys(props.values ?? {}))
+              if (rc.fields[k] && writable && !writable.includes(k)) out.push({ code: 'ui.form.field_not_writable', params: { node: where, field: k, mode: props.mode } });
             for (const g of props.layout ?? [])
               for (const fl of g.fields ?? []) {
                 const name = fieldOf(fl);
@@ -389,20 +403,14 @@ export function validateBundle(b: Bundle): ReasonCode[] {
                   if (!(pq.fields ?? []).includes(need)) out.push({ code: 'ui.form.picker_missing_field', params: { node: where, query: picker.query, field: need } });
               }
           }
-          for (const g of props.layout ?? []) {
-            label(where, g.group);
-            for (const fl of g.fields ?? []) if (typeof fl === 'object') (cel(where, fl.show_if), label(where, fl.label), label(where, fl.fallback?.label), label(where, fl.picker?.placeholder));
-          }
+          for (const g of props.layout ?? []) for (const fl of g.fields ?? []) if (typeof fl === 'object') cel(where, fl.show_if);
         }
-        label(where, props.title);
-        label(where, props.label);
         if (props.threshold) (cel(where, props.threshold.warn), cel(where, props.threshold.danger));
-        // actions inside props: refs were checked above; links, rules and labels here
+        // actions inside props: refs and labels were checked by the walk above; links and rules here
         for (const a of [props.row_action, ...(props.row_actions ?? []), props.empty?.action, props.route]) {
           if (!a) continue;
           if (a.link) link(where, a.link);
           cel(where, a.show_if);
-          label(where, a.label);
         }
         // responsive: two-dimensional blocks need a compact variant (WCAG 1.4.10 exception must be declared)
         if (core.blocks[blockRef]?.two_dimensional) {
@@ -417,7 +425,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       };
       check(n.block, n.props, n.id);
       if (n.fallback) check(n.fallback.block, n.fallback.props, `${n.id}.fallback`);
-      for (const a of n.actions ?? []) action(n.id, a);
+      // node actions: refs and labels were checked with the page walk; links and rules here
+      for (const a of n.actions ?? []) (a.link && link(n.id, a.link), cel(n.id, a.show_if));
     });
     if (maxDepth > LIMITS.depth) out.push({ code: 'ui.limit.depth', params: { page: pid, depth: String(maxDepth), max: String(LIMITS.depth) } });
     if (blocks > LIMITS.blocks) out.push({ code: 'ui.limit.blocks', params: { page: pid, count: String(blocks), max: String(LIMITS.blocks) } });
@@ -453,5 +462,30 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     if (worst.gz > LIMITS.doc_gz_bytes)
       out.push({ code: 'ui.limit.document_size', params: { page: route, gz_bytes: String(worst.gz), max: String(LIMITS.doc_gz_bytes), worst_case: worst.where } });
   }
+  // Navigation is limited the way a person sees the menu: per declared role set and size class, after pruning (the
+  // file may hold up to 40 items for many role sets). A list of entries (a rail or sidebar, or the "More" list behind
+  // bottom tabs): 12 top-level entries, a group counting as one, and 12 items inside any one group. The tab bar itself:
+  // 7 visible entries, "More" included.
+  const full = core.clients.reduce((a, c) => (c.blocks.length >= a.blocks.length ? c : a), core.clients[0]);
+  // every declared role set, and every role at once (a person may hold them all)
+  for (const roles of [...(f.tenant.role_sets ?? []), f.tenant.roles])
+    for (const sc of SIZE_CLASSES) {
+      const n = new Compiler(b, { roles, size: sc, client: full, locale: f.tenant.locales[0] }).nav();
+      const at = { roles: [...roles].sort().join('+'), size_class: sc, pattern: n.pattern };
+      const groups = new Set(n.groups.map((g) => g.id));
+      const list = (entries: { group?: string }[], where: string) => {
+        const inGroup = (i: { group?: string }) => !!i.group && groups.has(i.group);
+        const top = entries.filter((i) => !inGroup(i)).length + new Set(entries.filter(inGroup).map((i) => i.group)).size;
+        if (top > LIMITS.nav_side_items) out.push({ code: 'ui.limit.nav_items', params: { ...at, list: where, count: String(top), max: String(LIMITS.nav_side_items) } });
+        for (const g of groups) {
+          const k = entries.filter((i) => i.group === g).length;
+          if (k > LIMITS.nav_group_items) out.push({ code: 'ui.limit.nav_group_items', params: { ...at, list: where, group: g, count: String(k), max: String(LIMITS.nav_group_items) } });
+        }
+      };
+      // the tab bar itself never holds more than four tabs and "More" (the compiler's split), so the overflow behind
+      // "More" is the list that can grow
+      if (n.pattern === 'bottom-tabs') list(n.more, 'more');
+      else list([...n.items, ...n.more], 'main');
+    }
   return out;
 }

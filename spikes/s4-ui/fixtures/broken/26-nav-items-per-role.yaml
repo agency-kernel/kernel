@@ -1,0 +1,14 @@
+# Thirteen top-level navigation entries one role set sees in a sidebar (12 allowed): counted per role set after
+# pruning, not over the configured list.
+base: brightpath
+expect: ui.limit.nav_items
+nav_items:
+  - { id: p1, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p2, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p3, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p4, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p5, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p6, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p7, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p8, label: { t: nav.planning }, icon: calendar, route: page.planning }
+  - { id: p9, label: { t: nav.planning }, icon: calendar, route: page.planning }

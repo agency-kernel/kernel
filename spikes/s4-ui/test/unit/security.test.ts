@@ -264,6 +264,8 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
       nodes.push(table(t, q));
       nodes.push({ type: 'block', id: id('fb'), block: 'filter-bar@1', props: { targets: [t], fields: [field(q), ...qs.map((o) => ({ field: field(q), query: o }))].slice(0, 8) } });
       nodes.push({ type: 'block', id: id('sv'), block: 'saved-views@1', props: { targets: [t] } });
+      // a filter panel over the same table, its option lists read from every other query
+      nodes.push({ type: 'block', id: id('fp'), block: 'filter-panel@1', props: { targets: [t], fields: qs.slice(0, 20).map((o) => ({ field: field(q), kind: 'ref', query: o })) } });
       void i;
     }
     // a bar over a table no role may read (an undeclared query): both must go
@@ -271,21 +273,32 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
     nodes.push({ type: 'block', id: orphan, block: 'table@2', props: { query: 'q.undeclared.list', columns: ['id'], collapse: 'cards' } });
     nodes.push({ type: 'block', id: id('fb'), block: 'filter-bar@1', props: { targets: [orphan], fields: ['id'] } });
     nodes.push({ type: 'block', id: id('sv'), block: 'saved-views@1', props: { targets: [orphan] } });
+    // drawers closing to every page: a reference inside a primitive, not a block's props
+    for (const t of targets) nodes.push({ type: 'region', id: id('drw'), label: 'x', drawer: { open_on: 'id', close: { route: t } }, children: [table(id('dt'), qs[0])] });
     // tabs, one per query, plus a tab hidden by show_if
     nodes.push({ type: 'tabs', id: id('tabs'), tabs: [...qs.map((q, i) => ({ id: id('tab'), label: 'x', children: [table(id('tt'), q)] })), { id: id('tab'), label: 'x', ...hide, children: [table(id('tt'), qs[0])] }] });
     return nodes;
   };
   const readers = [...new Set(Object.values(oracle.queries).flat())];
+  // a page header (page-header@1) on every page with every kind of action (hidden while rules are kept); stripped, those
+  // actions make the page worth linking for whoever may use one of them (the oracle's page rule counts them)
+  const users = [...new Set([...readers, ...Object.values(oracle.commands).flat(), ...Object.values(oracle.plugins).flat(), ...Object.values(oracle.calls).flat()])];
+  const headerActions = [...cmdActions(cs.slice(0, 1)), ...pluginActions.slice(0, 1), ...callActions.slice(0, 1)].map((a) => ({ ...a, ...hide }));
   for (const [pid, p] of Object.entries<any>(b.pages)) {
     if (pid.startsWith('page.evil_')) continue;
-    if (o.stripped) ext.pages[pid] = readers;
+    if (o.stripped) ext.pages[pid] = users;
+    p.__header = { type: 'block', id: 'evil_header', block: 'page-header@1', props: { title: 'x', subtitle: 'x' }, actions: [...headerActions, { route: targets[0], ...hide }] };
     p.data = { ...(p.data ?? {}), ...Object.fromEntries(qs.map((q, i) => [`evil_d${i}`, { query: q }])) };
     // hidden behind show_if:false, and the same tree again behind show_if on each node
     const a = { type: 'stack', id: id('hid'), ...hide, children: hidden() };
     const bnodes = hidden().map((n) => ({ ...n, ...hide }));
-    p.layout = { type: 'stack', id: 'evil_root', children: [p.layout, a, { type: 'region', id: id('reg'), label: 'x', children: bnodes }] };
+    const header = p.__header;
+    delete p.__header;
+    p.layout = { type: 'stack', id: 'evil_root', children: [header, p.layout, a, { type: 'region', id: id('reg'), label: 'x', children: bnodes }] };
   }
   f.navigation.items.push(...targets.map((t, i) => ({ id: `evil_nav_${i}`, label: 'x', icon: 'help', route: t, ...(i % 2 ? hide : {}) })));
+  // items gated on every query (`requires_query`, a reference under a key that is not a kind name)
+  f.navigation.items.push(...qs.map((q, i) => ({ id: `evil_req_${i}`, label: 'x', icon: 'help', route: targets[i % targets.length], requires_query: q })));
   f.navigation.quick_actions = [...(f.navigation.quick_actions ?? []), ...cs.map((c) => ({ command: c, ...hide })), ...pluginActions, ...callActions];
   return { bundle: b, oracle: ext };
 }

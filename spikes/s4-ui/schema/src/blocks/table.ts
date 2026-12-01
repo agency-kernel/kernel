@@ -1,0 +1,55 @@
+import { z } from 'zod';
+import { At, Args, Density, FormatName, IconName, Label, map, NodeId } from '../common.ts';
+import { CallRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
+import { CallAction, CommandAction, RouteAction } from '../actions.ts';
+import { Binding } from './binding.ts';
+import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './table-limits.ts';
+
+// ---- block props (the 5 spike blocks + notice; map is catalogued but no renderer ships it)
+const Column = z
+  .object({
+    field: z.string(),
+    label: Label.optional(),
+    format: FormatName.optional(),
+    sort: z.boolean().optional(),
+    at: At.optional(),
+    /** Cells (Phase 1): a second, muted line from another field of the row, and an icon registry name before the value. */
+    secondary: z.string().optional(),
+    icon: IconName.optional(),
+  })
+  .strict();
+export const TableProps = z
+  .object({
+    ...Binding,
+    title: Label.optional(),
+    columns: z.array(z.union([z.string(), Column])).min(1).max(TABLE_MAX_COLUMNS),
+    row_action: z.union([RouteAction, CommandAction]).optional(),
+    row_actions: z.array(z.union([CommandAction, CallAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),
+    /** Row actions shown inline (0–8, default 3); the rest go into the row's overflow menu (block B2). */
+    row_actions_inline: z.number().int().min(0).max(TABLE_MAX_ROW_ACTIONS).optional(),
+    collapse: z.literal('cards').optional(),
+    card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
+    empty: z.object({ label: Label, action: CommandAction.optional() }).strict().optional(),
+    drag_source: z.object({ drop_on: NodeId, command: CommandRef, args: Args.optional() }).strict().optional(),
+    density: Density.optional(),
+    variant: z.enum(['default', 'checklist']).optional(),
+    labels: map(z.string()).optional(),
+    /** Server-side list controls (records API): free-text search, filters, page size, export, list/cards toggle. */
+    search: z.object({ label: Label.optional() }).strict().optional(),
+    filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
+    page_size: z.number().int().min(5).max(100).optional(),
+    export: z.object({ label: Label.optional(), fields: z.array(z.string()).optional() }).strict().optional(),
+    view_toggle: z.boolean().optional(),
+    default_view: z.enum(['table', 'cards']).optional(),
+    /** Records API: the row's field naming its IANA zone; its times show as wall times there (else the reader's). */
+    zone_field: z.string().optional(),
+    /** The list's create button: to a records form (`command`), or to a form posting to a declared module route (`call`,
+     * e.g. a session or a series to create). Pruned with its ref, like an action. */
+    create: z
+      .union([
+        z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), command: CommandRef }).strict(),
+        z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), call: CallRef }).strict(),
+      ])
+      .optional(),
+  })
+  .strict();

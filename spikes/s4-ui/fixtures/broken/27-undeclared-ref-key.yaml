@@ -1,0 +1,5 @@
+# A reference under a key the schema does not declare (`home`): refused at validation, and denied by default by the
+# compiler's walk if it ever reached it (a value its schema does not describe is never passed on).
+base: brightpath
+expect: ui.schema.invalid
+nav_items: [ { id: extra, label: { t: nav.planning }, icon: calendar, route: page.planning, home: page.invoices } ]
