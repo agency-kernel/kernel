@@ -192,3 +192,14 @@ mutations:
     run: cargo test -p server --all-features --test records a_client_chosen_id_is_refused_on_every_create
     fails_with: "a client-chosen id reached the kernel's create"
     needs: [db]
+
+  # Review of lane KD4's bulk create (MUST 1): the bulk route serves the records edge's entities only; without the
+  # filter a coordinator creates a delegation for themselves in bulk (and acts as anyone in their scope).
+  - id: bulk-route-generic-only
+    rule: bulk-create-3
+    file: crates/server/src/bulk.rs
+    search: "    crate::records::bp(s, entity)"
+    replace: "    s.manifest.blueprint(entity).ok_or(Problem(PortError::Invalid(Reason::new(\"entity.unknown\"))))"
+    run: cargo test -p server --all-features --test bulk_create the_bulk_route_writes_only_what_the_records_edge_serves
+    fails_with: "the bulk route serves an entity off the records edge"
+    needs: [db]

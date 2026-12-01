@@ -19,6 +19,12 @@
 //!   `command.replay_mismatch`.
 //! - **Status.** A job is visible only to the actor who sent it, while they may still view its table; anyone else
 //!   gets `record.not_found` (ADR 024: 404 = not visible).
+//! - **Bulk create** (lane KD4, D18: CSV import). The command name `create` ([`CREATE`]), on a table that declares no
+//!   command of that name, makes each item a new record: its `fields` go through the single create's path (fields,
+//!   rules, refs, the caller's `create` access, RLS) with an id the kernel picks when the job is planned, so each row's
+//!   outcome names the record it made, and a replayed chunk makes the same records. A caller with no `create` right
+//!   on the table is refused before any job is planned; an item carries fields only. At most `bulk.create_max_items`
+//!   items (a declared ceiling, lower than `bulk.max_items`: an import is a hand-checked file, not a sweep).
 use std::collections::BTreeMap;
 
 use kernel_api::{
@@ -38,6 +44,10 @@ use crate::{Kernel, KernelError, Session, command, db, query};
 const MAX_ITEMS: ConfigKey = ConfigKey("bulk.max_items");
 /// Items one job run (one transaction) takes.
 const CHUNK: ConfigKey = ConfigKey("bulk.chunk_items");
+/// Most items one bulk create may carry (declared, bounded; a tenant can only lower it).
+const CREATE_MAX_ITEMS: ConfigKey = ConfigKey("bulk.create_max_items");
+/// The bulk route's name for a records create, on a table that declares no command of that name.
+pub const CREATE: &str = "create";
 
 /// A bulk job's `spec`: who sent it, what to run, and the results so far (one per item run, in item order).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +58,9 @@ pub(crate) struct Spec {
     subject: Uuid,
     cause: String,
     command: String,
+    /// A bulk create (each item a new record), not a command.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    create: bool,
     items: Vec<Item>,
     #[serde(default)]
     results: Vec<Done>,
@@ -147,14 +160,27 @@ impl Kernel {
         items: Vec<BulkItem>,
     ) -> PortResult<BulkJob> {
         let t = self.exposed(entity)?;
-        if !t.commands.contains_key(command) {
+        let create = creates(t, command);
+        if !create && !t.commands.contains_key(command) {
             return Err(PortError::Invalid(
                 Reason::new("command.unknown")
                     .with("entity", t.name)
                     .with("command", command),
             ));
         }
-        let max = settings::int(self, ctx, MAX_ITEMS).await?;
+        // A module's create is the module's (its own route, its own checks): no bulk path makes one, whoever calls
+        // (the edge refuses it first, `server::bulk`).
+        if create && t.create_module_only {
+            return Err(PortError::Invalid(
+                Reason::new("record.module_only").with("entity", t.name),
+            ));
+        }
+        // A create's items carry fields only: the edge refuses anything else (`server::bulk`), and inputs are not
+        // read below.
+        let mut max = settings::int(self, ctx, MAX_ITEMS).await?;
+        if create {
+            max = max.min(settings::int(self, ctx, CREATE_MAX_ITEMS).await?);
+        }
         if items.is_empty() || i64::try_from(items.len()).unwrap_or(i64::MAX) > max {
             return Err(PortError::Invalid(
                 Reason::new("bulk.item_count").with("max", max),
@@ -166,7 +192,8 @@ impl Kernel {
                     k,
                     settings::int(self, ctx, crate::replay::KEY_MAX).await?,
                 )?;
-                format!("bk/{}/{k}", ctx.actor.0)
+                // Per sender and per subject: the same key sent acting for someone else is another request.
+                format!("bk/{}/{}/{k}", ctx.actor.0, ctx.subject.0)
             }
             None => format!("bk/{}", Uuid::now_v7()),
         };
@@ -176,10 +203,12 @@ impl Kernel {
             subject: ctx.subject.0,
             cause: ctx.cause.as_str().to_string(),
             command: command.to_string(),
+            create,
             items: items
                 .iter()
                 .map(|i| Item {
-                    id: i.id.0,
+                    // A new record's id is the kernel's, picked now (the item's own is ignored).
+                    id: if create { Uuid::now_v7() } else { i.id.0 },
                     inputs: to_map(&i.inputs),
                     fields: to_map(&i.fields),
                 })
@@ -201,6 +230,10 @@ impl Kernel {
         spec: &Spec,
     ) -> Result<BulkJob, KernelError> {
         let jobs = self.internal(JOBS)?;
+        // A bulk create by a caller who may create no record of the table plans nothing (the single create's 403).
+        if spec.create && self.residual(s, ctx, t, "create")? == Residual::Never {
+            return Err(KernelError::Forbidden);
+        }
         let text = |v: &str| Value::Text(v.to_string());
         let spec_json =
             serde_json::to_value(spec).map_err(|e| KernelError::Db(format!("bulk spec: {e}")))?;
@@ -246,7 +279,8 @@ impl Kernel {
         let first = spec_of(&held)?;
         let same = crate::text_of(&held, "entity").as_deref() == Some(t.name)
             && first.command == spec.command
-            && first.items == spec.items;
+            && first.create == spec.create
+            && same_items(&first.items, &spec.items, spec.create);
         if !same {
             return Err(KernelError::Invalid(Reason::new("command.replay_mismatch")));
         }
@@ -325,7 +359,7 @@ impl Kernel {
             .ok_or_else(|| KernelError::Config("bulk.chunk_items: not a count".into()))?;
         let from = spec.results.len();
         for item in spec.items.iter().skip(from).take(chunk) {
-            let refused = match self.bulk_write(&table, &spec.command, item) {
+            let refused = match self.bulk_write(&table, &spec, item) {
                 Err(e) => Some(e),
                 Ok(w) => {
                     s.tx.batch_savepoint().await?;
@@ -378,15 +412,45 @@ impl Kernel {
 
     /// An item as the unit-of-work write the single command route builds: inputs as given, fields typed by their
     /// columns (an unknown or mistyped field is the item's refusal).
-    fn bulk_write(&self, table: &str, command: &str, item: &Item) -> Result<Write, PortError> {
+    /// A create's item is the single create's write, with the id picked when the job was planned.
+    /// For a create, every field refusal of the row at once (as the single create answers them), and an empty
+    /// optional text is no value (a CSV cell, as the records edge reads a form).
+    fn bulk_write(&self, table: &str, spec: &Spec, item: &Item) -> Result<Write, PortError> {
+        let t = self.exposed(table)?;
         let mut fields = Record::new();
+        let mut refused = vec![];
         for (k, v) in &item.fields {
-            fields.insert(k.clone(), self.value_of(table, k, v)?);
+            match self.value_of(table, k, v) {
+                Ok(Value::Text(x))
+                    if spec.create && x.is_empty() && t.column(k).is_some_and(|c| c.nullable) =>
+                {
+                    fields.insert(k.clone(), Value::Null);
+                }
+                Ok(x) => {
+                    fields.insert(k.clone(), x);
+                }
+                Err(e) if spec.create => refused.extend(e.reason().each()),
+                Err(e) => return Err(e),
+            }
+        }
+        if spec.create {
+            let id_column = t.id_column;
+            if item.fields.contains_key(id_column) {
+                refused.push(Reason::new("field.not_creatable").with("field", id_column));
+            }
+            if let Some(r) = Reason::gather(refused) {
+                return Err(PortError::Invalid(r));
+            }
+            fields.insert(id_column.to_string(), Value::Uuid(item.id));
+            return Ok(Write::Create {
+                entity: table.to_string(),
+                fields,
+            });
         }
         Ok(Write::Command {
             entity: table.to_string(),
             id: RecordId(item.id),
-            command: command.to_string(),
+            command: spec.command.clone(),
             inputs: item
                 .inputs
                 .iter()
@@ -395,4 +459,22 @@ impl Kernel {
             fields,
         })
     }
+}
+
+/// Whether `command` on `t` is a bulk create: the name [`CREATE`], which the table does not declare as a command (a
+/// declared command of that name keeps its meaning, as on the single command route).
+fn creates(t: &Table, command: &str) -> bool {
+    command == CREATE && !t.commands.contains_key(CREATE)
+}
+
+/// The same request's items: for a create, the same fields and inputs in the same order (the ids are the kernel's,
+/// picked per request); for a command, the same items.
+fn same_items(a: &[Item], b: &[Item], create: bool) -> bool {
+    if !create {
+        return a == b;
+    }
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.fields == y.fields && x.inputs == y.inputs)
 }

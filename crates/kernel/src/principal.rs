@@ -146,20 +146,32 @@ impl Kernel {
     /// active delegation (`delegations`: actor, subject, optional end). Anyone else is refused, whatever the header
     /// says: the check is here, in the one door, so no route can skip it. Role-independent by design (ADR 004): a
     /// child listed on any of the caller's memberships (system-role rows aside) counts, whatever role the membership
-    /// has; what the caller may then do is the policies' answer for the subject.
+    /// has; what the caller may then do is the policies' answer for the subject. Nobody acts for a tenant-wide admin
+    /// (review of lane KD4's bulk create, decided): not through a delegation, whenever it was written, nor as a
+    /// guardian, so a delegation can never lend admin rights, not even one an admin wrote.
     pub(crate) async fn check_acting_for(
         &self,
         tx: &TenantTx,
         ctx: &RequestCtx,
         p: &PrincipalInfo,
     ) -> Result<(), KernelError> {
-        if ctx.actor == ctx.subject
-            || ctx.actor == SYSTEM_ACTOR
-            || p.all_children().contains(&ctx.subject.0)
-        {
+        if ctx.actor == ctx.subject || ctx.actor == SYSTEM_ACTOR {
             return Ok(());
         }
         let not_allowed = || KernelError::Refused(refused("auth.acting_for_not_allowed"));
+        let (rows, cut) = self.memberships_read(tx, ctx.tenant, ctx.subject.0).await?;
+        // A subject with more memberships than one read takes: the admin row could be one not read.
+        if cut {
+            return Err(not_allowed());
+        }
+        for m in rows {
+            if self.tenant_wide_admin(tx, ctx.tenant, &m).await? {
+                return Err(not_allowed());
+            }
+        }
+        if p.all_children().contains(&ctx.subject.0) {
+            return Ok(());
+        }
         let Some(t) = self.catalog.table(DELEGATIONS) else {
             return Err(not_allowed());
         };

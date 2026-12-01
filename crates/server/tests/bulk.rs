@@ -308,7 +308,7 @@ async fn access_status_limits_and_replay() {
     for (path, tok) in [
         (status.clone(), other_tok.clone()),
         (status.clone(), w.admin.clone()),
-        (status.replace("occurrences", "reports"), tutor_tok.clone()),
+        (status.replace("occurrences", "series"), tutor_tok.clone()),
     ] {
         let (st, j) = w.call("GET", &path, &tok, None, None).await;
         assert_eq!(

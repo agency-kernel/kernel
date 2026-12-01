@@ -3,6 +3,11 @@
 //! and answers it (202); `GET /v1/bulk/{entity}/jobs/{id}` answers its progress and per-item results, to the caller
 //! who sent it only (`Kernel::bulk_status`). The entity is a blueprint's entity or table name, as on the command
 //! route; module-only commands are refused here as there. No entity, command or limit is named here.
+//!
+//! `POST /v1/bulk/{entity}/create` (lane KD4, D18: CSV import), on an entity that declares no `create` command, makes
+//! each item a new record: `{ "items": [ { "fields": {...} } ] }`, one outcome per item in item order (the row of the
+//! file), each naming the record it made or every reason the single create would answer. An entity whose create is
+//! a module's (`module_only`) is refused (by the kernel, as the records edge refuses it).
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -20,15 +25,15 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/bulk/{entity}/jobs/{id}", get(status))
 }
 
+/// The blueprint the bulk route serves: by entity or table name (as the command route), then through the records
+/// edge's own filter (`records::bp`: `generic_api` only, else `entity.unknown`), so the two never drift apart. A table
+/// kept off the edge (a delegation, a report) is not written in bulk either (review of lane KD4's bulk create).
 fn blueprint(s: &Shared, e: &str) -> Result<&'static Blueprint, Problem> {
-    s.manifest
-        .blueprint(e)
-        .or_else(|| s.manifest.blueprint_for_table(e))
-        .ok_or_else(|| {
-            Problem(PortError::Invalid(
-                Reason::new("entity.unknown").with("entity", e),
-            ))
-        })
+    let entity = s
+        .manifest
+        .blueprint_for_table(e)
+        .map_or(e, |b| b.entity.as_str());
+    crate::records::bp(s, entity)
 }
 
 fn bad_item(i: usize) -> Problem {
@@ -52,8 +57,9 @@ fn raw(j: Option<&J>, i: usize) -> Result<Record, Problem> {
     }
 }
 
-/// `{ "items": [ { "id", "inputs"?, "fields"? } ] }`.
-fn items_of(body: &J) -> Result<Vec<BulkItem>, Problem> {
+/// `{ "items": [ { "id", "inputs"?, "fields"? } ] }`; for a create, `{ "items": [ { "fields" } ] }` (the kernel
+/// picks each new record's id).
+fn items_of(body: &J, create: bool) -> Result<Vec<BulkItem>, Problem> {
     let Some(items) = body.get("items").and_then(J::as_array) else {
         return Err(Problem(PortError::Invalid(
             Reason::new("field.wrong_type").with("field", "items"),
@@ -63,17 +69,26 @@ fn items_of(body: &J) -> Result<Vec<BulkItem>, Problem> {
         .iter()
         .enumerate()
         .map(|(i, it)| {
-            let id = it
-                .get("id")
-                .and_then(J::as_str)
-                .and_then(|s| Uuid::parse_str(s).ok())
-                .ok_or_else(|| bad_item(i))?;
-            if it.as_object().is_some_and(|o| {
-                o.keys()
-                    .any(|k| !["id", "inputs", "fields"].contains(&k.as_str()))
-            }) {
+            let keys: &[&str] = if create {
+                &["fields"]
+            } else {
+                &["id", "inputs", "fields"]
+            };
+            if !it.is_object()
+                || it
+                    .as_object()
+                    .is_some_and(|o| o.keys().any(|k| !keys.contains(&k.as_str())))
+            {
                 return Err(bad_item(i));
             }
+            let id = if create {
+                Uuid::nil()
+            } else {
+                it.get("id")
+                    .and_then(J::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| bad_item(i))?
+            };
             Ok(BulkItem {
                 id: RecordId(id),
                 inputs: raw(it.get("inputs"), i)?,
@@ -116,8 +131,13 @@ async fn submit(
 ) -> Result<(StatusCode, Json<J>), Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = blueprint(&s, &e)?;
-    s.edge_command(&b.table, &cmd)?;
-    let items = items_of(&body)?;
+    let create = cmd == kernel::BULK_CREATE && !b.commands.contains_key(&cmd);
+    // A module's create (its own route, its own checks) is refused by the kernel (`Kernel::bulk_submit`), whoever
+    // calls it; a module-only command is refused here as on the command route.
+    if !create {
+        s.edge_command(&b.table, &cmd)?;
+    }
+    let items = items_of(&body, create)?;
     let key = replay_key(&h)?;
     let job = s
         .kernel

@@ -757,6 +757,18 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.bulk.chunk_items
+  # Bulk create (lane KD4, D18: CSV import): rows one import may carry, below `bulk.max_items` (an import is a
+  # hand-checked file). A ceiling: a tenant can lower it, never raise it.
+  - key: bulk.create_max_items
+    owner: kernel
+    type: int
+    default: 50
+    min: 1
+    max: 1000
+    ceiling: true
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.bulk.create_max_items
   # Matching (ADR 022). Candidates read per request (capacity rows, then their windows): at most the filter's value
   # cap, since the windows query names the candidates' parties in one `in` term.
   - key: matching.candidates_max

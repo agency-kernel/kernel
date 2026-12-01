@@ -13,6 +13,12 @@ fields:
   - { name: until, type: timestamp, nullable: true, label: field.delegation.until }
 indexes:
   - { name: delegations_pair, columns: [tenant_id, actor_id, subject_id] }
+# Closed lists (review of lane KD4's bulk create): the pair and the unit are set at create, only the end date changes.
+# The kernel holds every delegation a user writes to their reach over the subject (`reach`).
+create:
+  fields: [actor_id, subject_id, org_unit_id, until]
+update:
+  fields: [until]
 access:
   entity_type: Delegation
   attrs:

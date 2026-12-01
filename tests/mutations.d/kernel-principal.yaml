@@ -4,8 +4,8 @@ mutations:
   - id: acting-for-check
     rule: S11
     file: crates/kernel/src/principal.rs
-    search: "        if ctx.actor == ctx.subject\n"
-    replace: "        if ctx.actor == ctx.subject || ctx.actor != ctx.subject\n"
+    search: "        if ctx.actor == ctx.subject || ctx.actor == SYSTEM_ACTOR {"
+    replace: "        if ctx.actor == ctx.subject || ctx.actor != ctx.subject {"
     run: cargo test -p server --all-features --test slice1 acting_for_needs_a_relationship_or_delegation
     fails_with: "auth\\.acting_for_not_allowed"
     needs: [db]
@@ -57,4 +57,26 @@ mutations:
     replace: "\n"
     run: cargo test -p kernel --all-features --lib tests::role_children::memberships_give_each_role_its_own_children
     fails_with: "sees their own child's sessions only|system-role row gives no acting for"
+    needs: [db]
+
+  # Review of lane KD4's bulk create (kd4 #12, decided): nobody acts for a tenant-wide admin, whatever delegation
+  # exists (one written before the subject became an admin too).
+  - id: acting-for-no-admin-subject
+    rule: bulk-create-5
+    file: crates/kernel/src/principal.rs
+    search: "            if self.tenant_wide_admin(tx, ctx.tenant, &m).await? {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a delegation lends nothing once its subject is a tenant-wide admin"
+    needs: [db]
+
+  # REV review (M2): acting for a subject with more memberships than one read takes is refused (the admin row could
+  # be one not read).
+  - id: acting-for-cut-read
+    rule: bulk-create-5
+    file: crates/kernel/src/principal.rs
+    search: "        if cut {\n            return Err(not_allowed());\n        }"
+    replace: "        let _ = cut;"
+    run: cargo test -p server --all-features --test bulk_create a_person_with_more_memberships_than_one_read_is_never_lent
+    fails_with: "a coordinator acts for an admin whose admin row is past one read"
     needs: [db]

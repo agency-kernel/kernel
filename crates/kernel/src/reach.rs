@@ -35,7 +35,7 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::db::Param;
 use crate::db::tx::TenantTx;
-use crate::principal::{MEMBERSHIPS, uuids};
+use crate::principal::{DELEGATIONS, MEMBERSHIPS, uuids};
 use crate::query::Built;
 use crate::session::Session;
 use crate::{Kernel, KernelError, db, query, text_of};
@@ -120,6 +120,42 @@ impl Kernel {
             )?)
             .await?;
         rows.iter().map(|r| db::decode(t, r)).collect()
+    }
+
+    /// Every membership of `person`, and whether there were more than `kernel.memberships_read_max` (then only that
+    /// many are returned). A check that must see every row (is this person a tenant-wide admin?) fails closed on a cut
+    /// read: the row it misses could be the admin one (REV review of lane KD4b's bulk create, M2).
+    pub(crate) async fn memberships_read(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        person: Uuid,
+    ) -> Result<(Vec<Record>, bool), KernelError> {
+        let t = self.internal(MEMBERSHIPS)?;
+        let n = self.limits.memberships;
+        let one_more = n.saturating_add(1);
+        let q = ListQuery::default()
+            .filter("actor_id", Op::Eq, Value::Uuid(person))
+            .limit(one_more);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                tenant,
+                &q,
+                &Residual::Always,
+                query::ListLimits {
+                    default: one_more,
+                    max: one_more,
+                },
+            )?)
+            .await?;
+        let mut out = rows
+            .iter()
+            .map(|r| db::decode(t, r))
+            .collect::<Result<Vec<_>, _>>()?;
+        let cut = out.len() > n as usize;
+        out.truncate(n as usize);
+        Ok((out, cut))
     }
 
     /// Refuses (`access.not_admin`) a caller without one admin-role membership (`admin.roles`) whose scope manages
@@ -387,6 +423,85 @@ impl Kernel {
         Err(beyond())
     }
 
+    /// A delegation lets its actor act for its subject (`X-Acting-For`), with the subject's roles: as much as a grant
+    /// of every membership the subject holds (review of lane KD4's bulk create). So a user writes one (the row as
+    /// stored, or as it was) only over a subject one single membership of theirs reaches wholly (every membership of
+    /// the subject and every record naming them, as an invitation is judged), and to an actor who is the writer or
+    /// someone they reach the same way; anyone else (a subject or actor with no membership, an unknown id) is
+    /// `membership.beyond_reach`, so a probe learns nothing it could not see. Within reach, nobody (an admin neither)
+    /// delegates a tenant-wide admin (`delegation.admin_subject`; `check_acting_for` refuses acting for one anyway),
+    /// and nobody delegates a person to themselves (`delegation.same_person`). The reach check runs first: a
+    /// coordinator probing an admin's id gets the answer an unknown id gets (kd4 #12, MUST 2).
+    async fn check_delegation_write(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        row: &Record,
+    ) -> Result<(), KernelError> {
+        let (Some(Value::Uuid(subject)), Some(Value::Uuid(actor))) =
+            (row.get("subject_id"), row.get("actor_id"))
+        else {
+            return Err(beyond());
+        };
+        if actor == subject {
+            return Err(KernelError::Invalid(Reason::new("delegation.same_person")));
+        }
+        let Some(rows) = self.reached_wholly(s, ctx, *subject).await? else {
+            return Err(beyond());
+        };
+        if *actor != ctx.actor.0 && self.reached_wholly(s, ctx, *actor).await?.is_none() {
+            return Err(beyond());
+        }
+        for m in &rows {
+            if self.tenant_wide_admin(&s.tx, ctx.tenant, m).await? {
+                return Err(KernelError::Refused(Reason::new(
+                    "delegation.admin_subject",
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// The memberships of `person` when one single membership of the writer reaches all of them and every record
+    /// naming `person`; `None` otherwise, a person with no membership, or with more than one read takes, too (fail
+    /// closed).
+    async fn reached_wholly(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        person: Uuid,
+    ) -> Result<Option<Vec<Record>>, KernelError> {
+        // Every membership of the person, or none: a read cut at `kernel.memberships_read_max` could miss the row
+        // that is out of reach or a tenant-wide admin's. For a writer whose scope covers it (a tenant-wide admin),
+        // `records_inside` below finds nothing outside, so only this refusal stops the admin check below from
+        // judging a partial list (kd4 #15).
+        let (rows, cut) = self.memberships_read(&s.tx, ctx.tenant, person).await?;
+        if cut {
+            return Ok(None);
+        }
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        let unlimited = self.unit_unlimited_roles(&s.tx, ctx.tenant).await?;
+        for g in self.memberships_of(&s.tx, ctx.tenant, ctx.actor.0).await? {
+            let mut all = self
+                .records_inside(&s.tx, ctx.tenant, &[person], &uuids(g.get("scope")))
+                .await?;
+            for m in &rows {
+                if !all {
+                    break;
+                }
+                all = self
+                    .reaches_via(&s.tx, ctx.tenant, &unlimited, &g, m)
+                    .await?;
+            }
+            if all {
+                return Ok(Some(rows));
+            }
+        }
+        Ok(None)
+    }
+
     /// Refuses (`membership.too_many_children`, 422) a membership row, as it will be stored, that lists more children
     /// than `records.membership_children_max`: every reach check binds them into its queries (H11). A size limit,
     /// not a reach refusal: it holds for every writer, and only for the row written (the row before a change is
@@ -430,7 +545,13 @@ impl Kernel {
         t: &Table,
         row: &Record,
     ) -> Result<(), KernelError> {
-        if t.name != MEMBERSHIPS || ctx.cause != Cause::User {
+        if ctx.cause != Cause::User {
+            return Ok(());
+        }
+        if t.name == DELEGATIONS {
+            return self.check_delegation_write(s, ctx, row).await;
+        }
+        if t.name != MEMBERSHIPS {
             return Ok(());
         }
         self.within_reach(&s.tx, ctx.tenant, ctx.actor.0, row)

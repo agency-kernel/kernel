@@ -194,6 +194,8 @@ pub struct Table {
     pub update_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
     pub create_fields: Option<Vec<String>>,
+    /// The create is a module's (`create.module_only`): no generic path makes one (`record.module_only`).
+    pub create_module_only: bool,
     /// Display template of this table's records where others reference them (`{field}` placeholders).
     pub display: Option<String>,
     /// Reference label columns of this table (H8), set by the kernel from the target's display.
@@ -443,6 +445,7 @@ fn internal(
         ref_edit: vec![],
         update_fields: None,
         create_fields: None,
+        create_module_only: false,
         display: None,
         labels: vec![],
         internal: vec![],
@@ -1053,6 +1056,7 @@ impl Catalog {
                         )
                     }),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),
+                create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
                 display: b.display.clone(),
                 labels: b
                     .read_model
