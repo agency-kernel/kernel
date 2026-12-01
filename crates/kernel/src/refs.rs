@@ -31,15 +31,30 @@ impl Kernel {
                 internal: false,
             });
         }
-        // Internal fields: their own row under the reader's `view_internal` (one answer for all of them).
+        // Internal fields: their own row under the reader's `view_internal` (one answer for all of them), and for the
+        // `self_view` fields also where the reader may `view_self` the row and is its person (G6).
         if !t.internal.is_empty() {
             let view = self.residual(s, ctx, t, "view_internal")?;
+            let own = match &t.self_view {
+                Some((by, _)) => Some(crate::access::self_or_internal(
+                    t,
+                    by,
+                    ctx.actor,
+                    view.clone(),
+                    self.residual(s, ctx, t, "view_self")?,
+                )?),
+                None => None,
+            };
             for col in &t.internal {
+                let self_field = t.self_view.as_ref().is_some_and(|(_, f)| f.contains(col));
                 out.push(query::LabelMask {
                     column: col,
                     of: t.id_column,
                     target: t,
-                    view: view.clone(),
+                    view: match (&own, self_field) {
+                        (Some(o), true) => o.clone(),
+                        _ => view.clone(),
+                    },
                     internal: true,
                 });
             }

@@ -77,6 +77,13 @@ pub fn principal_actor(id: &str) -> ActorId {
     ActorId(uuid::Builder::from_custom_bytes(*raw.as_bytes()).into_uuid())
 }
 
+/// An id no person holds: the system principal (nil) or a declared principal's (`principal_actor`: a custom, version 8
+/// uuid; people's ids are random or time-ordered). A person reference (a `User` attribute such as a membership's or
+/// an individual's `actor_id`) never names one (G6): a link to a principal would grant nothing, so it is refused.
+pub fn reserved_actor(id: Uuid) -> bool {
+    id.is_nil() || id.get_version() == Some(uuid::Version::Custom)
+}
+
 /// The request context of a declared principal: a flow cause, acting for itself.
 pub fn principal_ctx(tenant: TenantId, principal: &str) -> RequestCtx {
     let a = principal_actor(principal);
@@ -907,6 +914,17 @@ mod tests {
         assert_eq!(principal_actor("reminders"), principal_actor("reminders"));
         assert_ne!(principal_actor("reminders"), principal_actor("planning"));
         assert_ne!(principal_actor("reminders"), kernel_api::SYSTEM_ACTOR);
+    }
+
+    #[test]
+    fn principal_ids_are_reserved_and_people_ids_are_not() {
+        assert!(
+            reserved_actor(principal_actor("reminders").0),
+            "a principal's id is not reserved"
+        );
+        assert!(reserved_actor(kernel_api::SYSTEM_ACTOR.0));
+        assert!(!reserved_actor(Uuid::new_v4()));
+        assert!(!reserved_actor(Uuid::now_v7()));
     }
 
     #[test]

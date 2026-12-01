@@ -69,8 +69,8 @@ mutations:
   - id: role-attrs-own-head-check
     rule: rsp-3
     file: crates/kernel/src/access/roles.rs
-    search: "                let own = Some(role) == head && matches!(*attr, \"scope\" | \"children\");\n"
-    replace: "                let own = matches!(*attr, \"scope\" | \"children\");\n"
+    search: "                let own = Some(role) == head && matches!(*attr, \"scope\" | \"children\" | \"units\");\n"
+    replace: "                let own = matches!(*attr, \"scope\" | \"children\" | \"units\");\n"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_published_set_reads_each_roles_own_scope_only
     fails_with: "(a role paired with another role's|a guarded read of another role's) scope refused"
     needs: [db]

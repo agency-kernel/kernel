@@ -83,6 +83,10 @@ relations:
   # The staff person who follows this one (a reference: the writer sees it).
   manager: { entity: individual, on: managed_by }
   site_memberships_seen: { entity: membership, on: actor_id, to: actor_id, many: true, also: { org_unit_id: site_id }, read: visible }
+# A linked person's kind is fixed (G6): their self view follows the membership that goes with the kind, so staff
+# unlink, change the kind, then link again (checked against the new kind).
+locks:
+  - { fields: [kind], when: "record.actor_id != null", refused: individual.kind_locked_while_linked }
 rules:
   - { require: "record.actor_id == null || related.site_memberships_seen.exists(m, (record.kind == 'tutor' && m.role == 'tutor') || (record.kind == 'learner' && m.role == 'learner') || (record.kind == 'guardian' && m.role == 'parent') || (record.kind == 'staff' && m.role in ['referent', 'coordinator', 'remote_coordinator', 'manager']))", refused: individual.actor_not_member, on_set: [actor_id, site_id, kind] }
   # Names of at least two characters (G70), on create and when a name changes: older one-letter rows stay editable.
@@ -127,4 +131,9 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     kind: { field: kind, kind: string }
     status: { field: status, kind: string }
+    # The user this person is (`actor_id`): the self profile reads the individual whose actor is the caller (G6).
+    actor: { field: actor_id, ref: User }
   internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]
+  # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
+  # `actor`. Never the notes or the exit reason, which stay with staff.
+  self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }

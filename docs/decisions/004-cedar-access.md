@@ -126,7 +126,15 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     and at a tenant's publish: a permit for `view`, `edit` or `create` unless the same head is granted
     `view_internal` under the same condition (the tutor's own sections: view, edit and view_internal on
     `resource.author == principal`); any forbid; a `view_internal` grant reading it other than as the caller's own
-    (`== principal`, a role's own scope or children).
+    (`== principal`, a role's own scope, children or units).
+  - *Self view (amendment, 1 Dec 2026, G6).* `access.self_view { by, fields }` names a `User` attribute and some
+    internal fields: their mask is `view_internal` OR (`view_self` AND `by` = the caller), on every read path (record,
+    list, export); `view_self` is a fifth kernel action, granted by a pack's self policies only, so no other `view`
+    grant lends a person their own fields; the other internal fields keep the plain mask, and history entries of writes
+    that may set an internal field stay hidden from a reader without `view_internal`. The fields are read by no list
+    filter, sort or search (checked at load). A role's `units` (the org units of the caller's memberships in that role)
+    lets a self policy hold only while the membership does: read as `Role::"x".units.contains(resource.attr)` (that unit
+    exactly), only under the head that binds the role.
 
 ## How it is enforced or revisited
 

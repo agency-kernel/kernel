@@ -1,8 +1,9 @@
 //! What a policy set says about roles, read from the parsed policies (Cedar's JSON form; comments and strings say
 //! nothing). Two questions:
 //!
-//! - **Whose attributes a policy reads** (`check_role_attrs`). A role entity carries the caller's scope and children
-//!   *as that role* (`Role::"x".scope`, `Role::"x".children`, built per request). A policy may read them only for
+//! - **Whose attributes a policy reads** (`check_role_attrs`). A role entity carries the caller's scope, children and
+//!   units *as that role* (`Role::"x".scope`, `Role::"x".children`, `Role::"x".units`: the org units of the
+//!   caller's memberships in that role, built per request). A policy may read them only for
 //!   the role its head binds (`principal in Role::"x"`): read under any other head, a role's scope or children would
 //!   lend that role's reach to another role (`principal in Role::"coordinator"` with a guarded
 //!   `principal in Role::"tutor" && resource.site in Role::"tutor".scope` gives coordinator powers over the tutor's
@@ -101,7 +102,7 @@ fn misused_role<'a>(e: &Expr<'a>, head: Option<&str>) -> Option<(&'a str, Option
     match e {
         Expr::Attr(l, attr) | Expr::Has(l, attr) => {
             if let Some(role) = role_literal(l) {
-                let own = Some(role) == head && matches!(*attr, "scope" | "children");
+                let own = Some(role) == head && matches!(*attr, "scope" | "children" | "units");
                 return (!own).then_some((role, Some(attr)));
             }
         }
@@ -158,8 +159,8 @@ pub(crate) fn check_role_attrs(set: &PolicySet) -> Result<(), KernelError> {
 }
 
 /// Whether `e` (a boolean condition) only holds for records bound to the caller (as `role`, when the head binds
-/// one): a resource attribute inside the role's scope, one of the role's children named by a resource attribute,
-/// or a resource attribute equal to the principal. Unknown shapes count as unbounded.
+/// one): a resource attribute inside the role's scope, one of the role's children or units named by a resource
+/// attribute, or a resource attribute equal to the principal. Unknown shapes count as unbounded.
 fn bounded(e: &Expr, role: Option<&str>) -> bool {
     match e {
         Expr::Binary("&&", l, r) => bounded(l, role) || bounded(r, role),
@@ -170,16 +171,20 @@ fn bounded(e: &Expr, role: Option<&str>) -> bool {
 }
 
 /// Whether `e` is one of the leaf conditions that bind a record to the caller (as `role`): a resource attribute
-/// inside the role's own scope, one of the role's own children named by a resource attribute, or a resource
-/// attribute equal to the principal. Also used by the field-mask policy check (`access::internal`): an internal
+/// inside the role's own scope, one of the role's own children or units (exactly: `units.contains`, never `in`)
+/// named by a resource attribute, or a resource attribute equal to the principal. Also used by the field-mask policy check (`access::internal`): an internal
 /// attribute read only in these forms tells the caller nothing but whether the record is theirs.
 pub(crate) fn bound_leaf(e: &Expr, role: Option<&str>) -> bool {
     let own = |x: &Expr, attr: &str| {
         role.is_some() && matches!(x, Expr::Attr(l, a) if *a == attr && role_literal(l) == role)
     };
     match e {
+        // Inside the role's scope (what it manages, with the units below it).
         Expr::Binary("in", l, r) => l.resource_attr().is_some() && own(r, "scope"),
-        Expr::Binary("contains", l, r) => own(l, "children") && r.resource_attr().is_some(),
+        // One of the role's children, or one of its units (where the caller holds it, that unit exactly).
+        Expr::Binary("contains", l, r) => {
+            (own(l, "children") || own(l, "units")) && r.resource_attr().is_some()
+        }
         Expr::Binary("==", l, r) => {
             (l.is_principal() && r.resource_attr().is_some())
                 || (r.is_principal() && l.resource_attr().is_some())

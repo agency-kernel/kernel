@@ -12,6 +12,7 @@ reasons:
   - { code: field.kernel_owned, status: 422, params: [field] }
   - { code: field.hidden, status: 403, params: [field] }
   - { code: field.wrong_type, status: 422, params: [field] }
+  - { code: field.reserved_actor, status: 422, params: [field] }
   - { code: field.null_not_allowed, status: 422, params: [field] }
   - { code: field.schema_mismatch, status: 422, params: [field, path] }
   - { code: filter.null_value, status: 422, params: [field] }
@@ -129,6 +130,7 @@ reasons:
   - { code: individual.birth_date_out_of_range, status: 422 }
   - { code: individual.engagement_months_not_offered, status: 422 }
   - { code: individual.exit_before_entry, status: 422 }
+  - { code: individual.kind_locked_while_linked, status: 409 }
   - { code: individual.manager_not_staff, status: 422 }
   - { code: engagement.same_referent, status: 409, params: [command] }
   - { code: period.ends_before_start, status: 422 }

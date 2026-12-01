@@ -584,6 +584,62 @@ async fn narrowing_a_guardian_over_a_child_named_elsewhere_needs_full_reach() {
     );
 }
 
+/// Reach side effect of the self profile's `actor` attribute (D1, G6): an individual linked to a person is a record
+/// naming them (an access attribute of type `User`), so a guardian membership over that person is narrowed only by
+/// someone whose reach covers the individual's site, as for a session naming them. Without the individual the site's
+/// coordinator narrows it; with an individual of another site naming the child, the site's coordinator is refused.
+#[tokio::test]
+async fn an_individual_naming_a_child_counts_for_guardian_reach() {
+    let Some(w) = world().await else { return };
+    let kid = Uuid::new_v4();
+    seat(&w.admin, &w.t, kid, w.site, "learner", &[]).await;
+    let guardian = |id: Uuid| {
+        let w = &w;
+        async move {
+            w.admin
+                .execute(
+                    "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, children) VALUES ($1, $2, $3, $4, 'parent', $5)",
+                    &[&w.t.id.0, &id, &Uuid::new_v4(), &w.site, &serde_json::json!([kid.to_string()])],
+                )
+                .await
+                .unwrap();
+        }
+    };
+    async fn drop_children(w: &World, c: &RequestCtx, id: Uuid) -> String {
+        let v: i64 = w
+            .admin
+            .query_one("SELECT version FROM memberships WHERE id = $1", &[&id])
+            .await
+            .unwrap()
+            .get(0);
+        let change = Record::from([
+            ("children".into(), Value::Json(serde_json::json!([]))),
+            ("version".into(), Value::Int(v)),
+        ]);
+        code(w.k.update(c, "memberships", RecordId(id), change).await)
+    }
+    let (g1, g2) = (Uuid::new_v4(), Uuid::new_v4());
+    guardian(g1).await;
+    assert_eq!(
+        drop_children(&w, &w.site_coord, g1).await,
+        "created",
+        "nothing names the child outside the site"
+    );
+    w.admin
+        .execute(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) VALUES ($1, $2, $3, 'Kit', 'Bee', 'learner', $4)",
+            &[&w.t.id.0, &Uuid::new_v4(), &w.other_site, &kid],
+        )
+        .await
+        .unwrap();
+    guardian(g2).await;
+    assert_eq!(
+        drop_children(&w, &w.site_coord, g2).await,
+        "membership.beyond_reach",
+        "an individual of another site names the child"
+    );
+}
+
 /// A tenant value holds for every org unit: only a tenant-wide admin sets one (fix/settings-tenant-wide), like
 /// publishing policies. A site coordinator sets values for their units only.
 #[tokio::test]

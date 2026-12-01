@@ -1265,6 +1265,12 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\".scope",
             "Role::\"coordinator\".scope",
         ),
+        // ... and the units of their self profile.
+        (
+            "packs/tutoring/access/policies.cedar",
+            "Role::\"manager\".units",
+            "Role::\"coordinator\".units",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -4112,5 +4118,48 @@ fn a_count_keys_on_a_uuid_and_narrows_by_declared_values() {
     assert!(
         e.to_string().contains("count followed_remote: where modes"),
         "a multi-select where: {e}"
+    );
+}
+
+/// `access.self_view` (G6): the person attribute is a `User` reference, and every field is internal and read by no
+/// list filter, sort or search.
+#[test]
+fn a_self_view_names_a_person_and_unlisted_internal_fields() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const SV: &str = "self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }";
+    tutoring_with(IND, SV, SV).expect("the pack's self view loads");
+    let refused = |to: &str, msg: &str, needle: &str| {
+        let e = tutoring_with(IND, SV, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    refused(
+        "self_view: { by: site, fields: [email] }",
+        "a self view by a non-person attribute loads",
+        "self_view: by site is not an access attribute of type User",
+    );
+    refused(
+        "self_view: { by: actor, fields: [] }",
+        "a self view of no fields loads",
+        "self_view: by actor is not an access attribute of type User (or no fields)",
+    );
+    // `info_meeting_on` is neither internal nor read by a list.
+    refused(
+        "self_view: { by: actor, fields: [email, info_meeting_on] }",
+        "a self view of a field that is not internal loads",
+        "self_view: info_meeting_on is not an internal field",
+    );
+    // A listed field: the pack's `department` filter, made internal and self-viewed.
+    let e = tutoring_with_all(&[
+        (IND, "internal: [email,", "internal: [department, email,"),
+        (IND, SV, "self_view: { by: actor, fields: [department] }"),
+    ])
+    .expect_err("a self-viewed list filter loads");
+    assert!(
+        e.to_string()
+            .contains("self_view: department is not an internal field, or a list filters"),
+        "{e}"
     );
 }

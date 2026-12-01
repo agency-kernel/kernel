@@ -761,6 +761,38 @@ fn blueprint(
         }
     }
 
+    // `self_view`: a person attribute (type User) and internal fields that no list reads (a filter, sort or search
+    // on them would answer from rows the reader sees only partly unmasked).
+    if let Some(a) = &b.access
+        && let Some(sv) = &a.self_view
+    {
+        let person = a
+            .attrs
+            .get(&sv.by)
+            .is_some_and(|x| x.ref_type.as_deref() == Some("User"));
+        if !person || sv.fields.is_empty() {
+            return Err(err(
+                f,
+                format!(
+                    "self_view: by {} is not an access attribute of type User (or no fields)",
+                    sv.by
+                ),
+            ));
+        }
+        for x in &sv.fields {
+            let listed =
+                b.list.filter.contains(x) || b.list.sort.contains(x) || b.list.search.contains(x);
+            if !a.internal.contains(x) || listed {
+                return Err(err(
+                    f,
+                    format!(
+                        "self_view: {x} is not an internal field, or a list filters, sorts or searches it"
+                    ),
+                ));
+            }
+        }
+    }
+
     for (name, r) in &b.relations {
         let target = m
             .blueprint(&r.entity)

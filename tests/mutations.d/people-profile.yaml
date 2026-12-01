@@ -7,9 +7,9 @@ mutations:
     rule: pp-1
     file: packs/tutoring/blueprints/individual.yaml
     search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
-    replace: "  internal: [phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
+    replace: "  internal: [email, phone, address_line, postal_code, city, exit_reason, birth_date, gender]\n"
     run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
-    fails_with: "remote coordinator reads email"
+    fails_with: "remote coordinator reads notes"
     needs: [db]
 
   # The site's coordinator reads the contacts of the people of their sites (view_internal under their scope).

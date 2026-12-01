@@ -14,6 +14,10 @@ use crate::{
 
 /// Who a principal is, for the policies. **Stub source:** a host-provided map; the real one reads role assignments
 /// and relationships (tenant data) through the kernel.
+///
+/// A directory that builds `PrincipalInfo` itself must fill `units` (the org units of the caller's memberships per
+/// role) as the kernel's membership read does: left empty, `Role::"x".units.contains(..)` is false for every role,
+/// so every self view (`access.self_view`, action `view_self`) fails closed and a person reads no profile of their own.
 pub trait Directory: Send + Sync {
     fn principal(&self, tenant: TenantId, actor: ActorId) -> Option<PrincipalInfo>;
 }

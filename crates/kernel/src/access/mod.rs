@@ -38,7 +38,9 @@ use crate::catalog::{AccessMap, Catalog};
 
 /// The actions the kernel asks about. Code owns this vocabulary; agencies only compose roles from it.
 /// `view_internal`: may read the fields a blueprint declares internal (`access.internal`) on a record.
-pub const ACTIONS: [&str; 4] = ["view", "edit", "create", "view_internal"];
+/// `view_self`: may read the record's `access.self_view` fields as its own person (G6); granted by the self-profile
+/// policies only, and still bound to `by` = the caller by the kernel.
+pub const ACTIONS: [&str; 5] = ["view", "edit", "create", "view_internal", "view_self"];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).
 pub const SETTINGS: &str = "Settings";
@@ -57,6 +59,9 @@ pub struct PrincipalInfo {
     pub roles: Vec<String>,
     pub scopes: BTreeMap<String, Vec<Uuid>>,
     pub children: BTreeMap<String, Vec<Uuid>>,
+    /// The org units where the caller holds each role (their memberships' units, not what they manage): read as
+    /// `Role::"<role>".units` under that role's own head, to tie a record to a role the caller holds there now.
+    pub units: BTreeMap<String, Vec<Uuid>>,
 }
 
 impl PrincipalInfo {
@@ -67,6 +72,7 @@ impl PrincipalInfo {
             roles: vec![role.clone()],
             scopes: BTreeMap::from([(role.clone(), scope)]),
             children: BTreeMap::from([(role, children)]),
+            units: BTreeMap::new(),
         }
     }
 
@@ -78,6 +84,11 @@ impl PrincipalInfo {
     /// The people `role` has legal authority for, for this caller (empty when the role is not held).
     pub fn children_of(&self, role: &str) -> &[Uuid] {
         self.children.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The org units where the caller holds `role` (empty when the role is not held).
+    pub fn units_of(&self, role: &str) -> &[Uuid] {
+        self.units.get(role).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// Every child of every role the caller holds (acting for someone: role-independent by design).
@@ -115,11 +126,13 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
     for r in &p.roles {
         let scope = p.scope_of(r);
         units.extend(scope.iter().copied());
+        units.extend(p.units_of(r).iter().copied());
         v.push(json!({
             "uid": {"type": "Role", "id": r},
             "attrs": {
                 "scope": scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>(),
                 "children": p.children_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
+                "units": p.units_of(r).iter().map(|u| ent("OrgUnit", &u.to_string())).collect::<Vec<_>>(),
             },
             "parents": [],
         }));
@@ -393,4 +406,36 @@ impl AccessEngine {
         }
         Ok(())
     }
+}
+
+/// The mask of a `self_view` field (G6): shown where the reader may `view_internal` the row, or may `view_self` it (the
+/// self-profile policies only, never the union of every `view` grant) and is the person its `by` attribute names. A row whose person is unset (NULL) shows the field only under
+/// `view_internal`.
+pub(crate) fn self_or_internal(
+    t: &crate::catalog::Table,
+    by: &str,
+    actor: ActorId,
+    internal: Residual,
+    view_self: Residual,
+) -> Result<Residual, KernelError> {
+    let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+    let attr = map
+        .attrs
+        .get(by)
+        .ok_or_else(|| KernelError::Config(format!("self_view: {by} is not an access attribute")))?
+        .clone();
+    let own = Cond::Applies(Box::new(Cond::AnyOf {
+        attr,
+        ids: vec![actor.0.to_string()],
+    }));
+    let own = match view_self {
+        Residual::Never => return Ok(internal),
+        Residual::Always => own,
+        Residual::Conditional(v) => Cond::And(Box::new(v), Box::new(own)),
+    };
+    Ok(match internal {
+        Residual::Always => Residual::Always,
+        Residual::Never => Residual::Conditional(own),
+        Residual::Conditional(i) => Residual::Conditional(Cond::Or(Box::new(i), Box::new(own))),
+    })
 }

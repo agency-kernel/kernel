@@ -427,6 +427,19 @@ pub struct AccessDecl {
     /// field, a variant field, a display field or a field a computed column reads (checked at load).
     #[serde(default)]
     pub internal: Vec<String>,
+    /// Internal fields the record's own person reads too (G6): shown where `view_internal` is permitted, or where
+    /// `view` is and the record's `by` attribute (a `User`) is the caller. Never a filter, a sort or a search field.
+    #[serde(default)]
+    pub self_view: Option<SelfView>,
+}
+
+/// See [`AccessDecl::self_view`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelfView {
+    /// An access attribute of type `User` naming the record's person.
+    pub by: String,
+    pub fields: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

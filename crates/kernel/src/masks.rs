@@ -561,6 +561,7 @@ mod tests {
                     .map(|r| (r.to_string(), scope.clone()))
                     .collect(),
                 children: Default::default(),
+                units: Default::default(),
             };
             eng.residual(
                 t.access.as_ref().unwrap(),

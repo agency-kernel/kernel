@@ -1,0 +1,169 @@
+# Mutation checks of the self profile (G6; lessons in docs/lessons.d/self-profile.md; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Only one's own individual: without the actor condition the caller reads another person.
+  - id: self-profile-own-only
+    rule: sp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource has actor && resource.actor == principal && resource.kind == \"learner\""
+    replace: "resource has actor && resource.kind == \"learner\""
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "the list holds the person's own row|another person's profile reads like an unknown id"
+    needs: [db]
+
+  # The policy itself: without it the person reads nothing of their own.
+  - id: self-profile-policy
+    rule: sp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"learner\", action in [Action::\"view\", Action::\"view_self\"], resource is Individual)"
+    replace: "permit (principal in Role::\"learner\", action in [Action::\"create\"], resource is Individual)"
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "the person reads their own profile"
+    needs: [db]
+
+  # The view lives with the membership: without the units condition an ended membership keeps it.
+  - id: self-profile-live-membership
+    rule: sp-3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.kind == \"learner\" && Role::\"learner\".units.contains(resource.site) && "
+    replace: "resource.kind == \"learner\" && "
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "the profile outlives the membership"
+    needs: [db]
+
+  # An archived person has no self view.
+  - id: self-profile-not-archived
+    rule: sp-3
+    file: packs/tutoring/access/policies.cedar
+    search: "Role::\"learner\".units.contains(resource.site) && resource.status != \"archived\" && "
+    replace: "Role::\"learner\".units.contains(resource.site) && "
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "status archived: the person reads their profile"
+    needs: [db]
+
+  # Nor a suspended one.
+  - id: self-profile-not-suspended
+    rule: sp-3
+    file: packs/tutoring/access/policies.cedar
+    search: "Role::\"learner\".units.contains(resource.site) && resource.status != \"archived\" && resource.status != \"suspended\" };"
+    replace: "Role::\"learner\".units.contains(resource.site) && resource.status != \"archived\" };"
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "status suspended: the person reads their profile"
+    needs: [db]
+
+  # The self mask covers the declared fields only: the notes and exit reason stay with staff.
+  - id: self-view-declared-fields
+    rule: sp-1
+    file: crates/kernel/src/refs.rs
+    search: "let self_field = t.self_view.as_ref().is_some_and(|(_, f)| f.contains(col));"
+    replace: "let self_field = t.self_view.is_some();"
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "the person reads staff fields"
+    needs: [db]
+
+  # The self mask itself: without the person condition the person reads their own contacts empty.
+  - id: self-view-own-row
+    rule: sp-1
+    file: crates/kernel/src/access/mod.rs
+    search: "        Residual::Never => return Ok(internal),\n        Residual::Always => own,"
+    replace: "        _ => return Ok(internal),"
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "the person reads their own profile"
+    needs: [db]
+
+  # The load check: a self view names a person attribute.
+  - id: self-view-by-user
+    rule: sp-1
+    file: crates/manifest/src/validate.rs
+    search: ".is_some_and(|x| x.ref_type.as_deref() == Some(\"User\"));"
+    replace: ".is_some();"
+    run: cargo test -p manifest --lib a_self_view_names_a_person_and_unlisted_internal_fields
+    fails_with: "a self view by a non-person attribute loads"
+
+  # ... and internal fields no list reads.
+  - id: self-view-internal-unlisted
+    rule: sp-1
+    file: crates/manifest/src/validate.rs
+    search: "if !a.internal.contains(x) || listed {"
+    replace: "if !a.internal.contains(x) {"
+    run: cargo test -p manifest --lib a_self_view_names_a_person_and_unlisted_internal_fields
+    fails_with: "a self-viewed list filter loads"
+
+  # A linked person's kind is locked.
+  - id: individual-kind-lock
+    rule: sp-3
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "{ fields: [kind], when: \"record.actor_id != null\","
+    replace: "{ fields: [kind], when: \"false\","
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "the kind changes while linked"
+    needs: [db]
+
+  # A person reference never names a principal: without the check an individual links the system principal.
+  - id: reserved-actor-refused
+    rule: sp-5
+    file: crates/kernel/src/query.rs
+    search: "        && crate::automations::reserved_actor(*u)\n"
+    replace: "        && false\n"
+    run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
+    fails_with: "an individual links a principal"
+    needs: [db]
+
+  # ... nor an automation principal (a version 8 id).
+  - id: reserved-actor-automation
+    rule: sp-5
+    file: crates/kernel/src/automations/mod.rs
+    search: "    id.is_nil() || id.get_version() == Some(uuid::Version::Custom)\n"
+    replace: "    id.is_nil()\n"
+    run: cargo test -p kernel --lib principal_ids_are_reserved_and_people_ids_are_not
+    fails_with: "a principal's id is not reserved"
+
+  # The self mask follows the self policies only: under the union `view` a remote coordinator whose own guardian
+  # record lost its self view (membership ended, archived) still reads its contacts.
+  - id: self-view-own-grant
+    rule: sp-1
+    file: crates/kernel/src/refs.rs
+    search: "self.residual(s, ctx, t, \"view_self\")?,"
+    replace: "self.residual(s, ctx, t, \"view\")?,"
+    run: cargo test -p server --all-features --test people every_self_policy_matches_its_kind_and_unit
+    fails_with: "contacts through another grant"
+    needs: [db]
+
+  # Each role reads the kind it goes with: a parent reads their guardian record.
+  - id: self-profile-parent-kind
+    rule: sp-3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource.kind == \"guardian\" && Role::\"parent\".units"
+    replace: "resource.kind == \"learner\" && Role::\"parent\".units"
+    run: cargo test -p server --all-features --test people every_self_policy_matches_its_kind_and_unit
+    fails_with: "parent/guardian: the person reads their own contacts"
+    needs: [db]
+
+  # Units match exactly: a membership at a parent unit (the network) does not keep the self view at a site.
+  - id: self-profile-units-exact
+    rule: sp-3
+    file: packs/tutoring/access/policies.cedar
+    search: "Role::\"tutor\".units.contains(resource.site)"
+    replace: "resource.site in Role::\"tutor\".units"
+    run: cargo test -p server --all-features --test people every_self_policy_matches_its_kind_and_unit
+    fails_with: "a membership at a parent unit keeps the self view"
+    needs: [db]
+
+  # The load check refuses an empty field list.
+  - id: self-view-fields-required
+    rule: sp-1
+    file: crates/manifest/src/validate.rs
+    search: "if !person || sv.fields.is_empty() {"
+    replace: "if !person {"
+    run: cargo test -p manifest --lib a_self_view_names_a_person_and_unlisted_internal_fields
+    fails_with: "a self view of no fields loads"
+
+  # ... and a field that is not internal.
+  - id: self-view-internal-only
+    rule: sp-1
+    file: crates/manifest/src/validate.rs
+    search: "if !a.internal.contains(x) || listed {"
+    replace: "if listed {"
+    run: cargo test -p manifest --lib a_self_view_names_a_person_and_unlisted_internal_fields
+    fails_with: "a self view of a field that is not internal loads"
