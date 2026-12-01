@@ -106,7 +106,7 @@ mutations:
     search: '    if is_masked(t, col) {'
     replace: '    if is_label(t, col) {'
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
-    fails_with: 'parent searches a masked field'
+    fails_with: 'parent searches the masked summary'
     needs: [db]
 
   # ADR 004 field masks: a sort on an internal field orders by the masked output column, never the stored one.

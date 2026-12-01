@@ -207,7 +207,7 @@ fn tutoring_commands_declare_inputs_guards_and_set() {
     assert_eq!(c.set["overridden"], "true");
     let rep = tutoring().blueprint("report").unwrap();
     assert_eq!(rep.commands["sign"].set["signed_at"], "now");
-    assert_eq!(rep.locks.len(), 2);
+    assert_eq!(rep.locks.len(), 3);
     assert_eq!(
         rep.locks[1].refused.as_deref(),
         Some("occurrence.cancelled")

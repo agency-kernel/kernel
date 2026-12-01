@@ -3557,6 +3557,163 @@ async fn organisers_need_the_right_to_create_participations() {
     w.done().await;
 }
 
+/// KD3: D14. A pair's list row counts its sessions done and planned (counts with a condition) and its reports, each
+/// under the reader's own view of them: a site-A coordinator who sees the pair but not its site-B session counts one
+/// fewer. A report takes its session's pair at create (a different one refused) and keeps it.
+#[tokio::test]
+async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
+    let Some(w) = world().await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    let (pair, other) = (Uuid::now_v7(), Uuid::now_v7());
+    for p in [pair, other] {
+        w.db.exec(&format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+               beneficiary_id, starts_on, status)
+             VALUES ('{}', '{p}', '{}', 'Pair', '{}', 'in_person', '{ta}', '{child}', '2027-01-01', 'active')",
+            w.tenant.0,
+            w.site_a,
+            Uuid::now_v7()
+        ))
+        .await;
+    }
+    let session = |site: Uuid, day: u32| {
+        let w = &w;
+        async move {
+            let mut b = W::occ_body(
+                site,
+                (ta, child),
+                None,
+                &format!("2027-04-{day:02}T09:00:00Z"),
+                &format!("2027-04-{day:02}T10:00:00Z"),
+            );
+            b["engagement_id"] = json!(pair);
+            uuid(&w.occ_ok(b).await["id"])
+        }
+    };
+    // Two sessions done (one at site A, one at site B), one planned at site A.
+    let done_a = session(w.site_a, 1).await;
+    let done_b = session(w.site_b, 2).await;
+    let _planned = session(w.site_a, 3).await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET status = 'done' WHERE id IN ('{done_a}', '{done_b}')"
+    ))
+    .await;
+    // A report on each done session, drafted as the module's timer does: it takes the session's pair.
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let sys = kernel_api::RequestCtx::system(w.tenant, kernel_api::Cause::Timer);
+    let k = w.s.kernel.as_ref();
+    let report = |occ: Uuid, site: Uuid, engagement: Option<Uuid>| {
+        let mut r = kernel_api::Record::from([
+            ("occurrence_id".to_string(), Value::Uuid(occ)),
+            ("site_id".to_string(), Value::Uuid(site)),
+            ("author_id".to_string(), Value::Uuid(ta)),
+            ("beneficiary_id".to_string(), Value::Uuid(child)),
+        ]);
+        r.insert(
+            "engagement_id".into(),
+            engagement.map_or(Value::Null, Value::Uuid),
+        );
+        kernel_api::Records::create(k, &sys, "reports", r)
+    };
+    let r = report(done_a, w.site_a, Some(other)).await;
+    assert_eq!(
+        refusal_code(&r.map(|_| json!(null))),
+        "report.occurrence_mismatch",
+        "another pair than its session's"
+    );
+    let made = report(done_a, w.site_a, Some(pair))
+        .await
+        .expect("the session's pair");
+    report(done_b, w.site_b, Some(pair))
+        .await
+        .expect("the session's pair");
+    let Some(Value::Uuid(rid)) = made.get("id").cloned() else {
+        panic!("{made:?}")
+    };
+    let r = kernel_api::Records::update(
+        k,
+        &ctx,
+        "reports",
+        kernel_api::RecordId(rid),
+        kernel_api::Record::from([
+            ("engagement_id".to_string(), Value::Null),
+            ("version".to_string(), Value::Int(1)),
+        ]),
+    )
+    .await
+    .map(|_| json!(null));
+    assert_eq!(refusal_code(&r), "field.locked", "a report keeps its pair");
+    // The counts, as each reader sees the sessions and reports.
+    let counts = |t: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.req("GET", "/v1/records/engagement", &t, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            let row = j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["id"] == json!(pair))
+                .cloned()
+                .unwrap_or_else(|| panic!("{j}"));
+            (
+                row["sessions_done"].clone(),
+                row["sessions_planned"].clone(),
+                row["report_count"].clone(),
+            )
+        }
+    };
+    assert_eq!(
+        counts(w.admin.clone()).await,
+        (json!(2), json!(1), json!(2)),
+        "every site"
+    );
+    assert_eq!(
+        counts(w.coord_a.clone()).await,
+        (json!(1), json!(1), json!(1)),
+        "the site-A coordinator does not count the site-B session or its report"
+    );
+    // A sort on a conditional count uses the same condition (counts sort; they do not filter): the pair with two
+    // sessions done comes before the one with none.
+    let (st, j) = w
+        .req(
+            "GET",
+            "/v1/records/engagement?sort=-sessions_done",
+            &w.admin.clone(),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let order: Vec<&J> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["id"] == json!(pair) || e["id"] == json!(other))
+        .map(|e| &e["id"])
+        .collect();
+    assert_eq!(
+        order,
+        [&json!(pair), &json!(other)],
+        "by sessions done: {j}"
+    );
+    // A guardian of the pupil counts the reports they may read: the signed one, not the draft.
+    let guardian = Uuid::new_v4();
+    w.db.add_guardian(w.tenant, ActorId(guardian), w.site_a, &[child])
+        .await;
+    let ttok = w.s.auth.issue(w.tenant, ActorId(ta), 3600).unwrap();
+    let (st, j) = w
+        .req("POST", &format!("/v1/reports/{rid}/sign"), &ttok, None)
+        .await;
+    assert!(st.is_success(), "{st} {j}");
+    let gtok = w.s.auth.issue(w.tenant, ActorId(guardian), 3600).unwrap();
+    assert_eq!(
+        counts(gtok).await.2,
+        json!(1),
+        "the guardian counts the signed report only"
+    );
+    w.done().await;
+}
+
 /// Demo lane A1, a1-4 and G18: attendance is recorded on the generic records edge by staff and by the session's
 /// provider (a tutor, volunteers included), and by nobody else. A participation carries its session's provider (set
 /// at create by the roster and by a join, checked against the session, never rewritten; the session's provider is
