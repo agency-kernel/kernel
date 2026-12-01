@@ -223,6 +223,12 @@ generic_api:
 kernel:
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
+# The signed-in person's inbox (back office D19, `crates/server/src/inbox.rs`): their own messages on an inbox channel,
+# under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to
+# mark. `crates/server/tests/inbox.rs` probes these for another person, acting for someone and another tenant.
+  - { method: GET, path: "/v1/inbox", action: view, resource: Inbox, kind: list }
+  - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
+  - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate
 # (`crates/server/src/health.rs`). Only `kind: health` entries go here, and they answer no tenant data.
 health:

@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
   provider_ref text,
   reason jsonb,
   sent_at timestamptz,
+  read_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)
 );

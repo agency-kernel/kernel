@@ -204,6 +204,13 @@ pub fn cedar_schema(c: &Catalog) -> String {
         crate::access::SETTINGS
     );
     types.push(crate::access::SETTINGS);
+    // The signed-in person's inbox (`crate::inbox`): one per person; `owner` is the caller (the kernel fills it).
+    let _ = writeln!(
+        out,
+        "entity {} {{\n  tenant: Tenant,\n  owner: User,\n}};",
+        crate::access::INBOX
+    );
+    types.push(crate::access::INBOX);
     let actions: Vec<String> = crate::access::ACTIONS
         .iter()
         .map(|a| format!("\"{a}\""))

@@ -1,0 +1,127 @@
+# Mutation checks of area `inbox` (format and rules: tests/mutations.d/README.md): back office lane KD6, the reader's
+# inbox (D19, crates/kernel/src/inbox.rs): own messages only, on an inbox channel, sent, under the reader's view of
+# each message's record; nobody reads an inbox while acting for someone; the read mark is the owner's.
+format: mutations/1
+mutations:
+  # Own messages only: without the owner condition, the tutor lists the child's message too.
+  - id: inbox-owner-only
+    rule: kd6-inbox-1
+    file: crates/kernel/src/query.rs
+    search: "        format!(\"reached_id = {}\", b.bind(Param::Uuid(reader))),\n"
+    replace: "        \"true\".to_string(),\n"
+    run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
+    fails_with: "the tutor reads only their own message"
+    needs: [db]
+
+  # Under the reader's view: without the visibility filter, a message about a session the tutor does not see is listed.
+  - id: inbox-under-view
+    rule: kd6-inbox-1
+    file: crates/kernel/src/inbox.rs
+    search: "        items.retain(|i| visible.contains(&(i.entity.clone(), i.record_id)));\n"
+    replace: "        let _ = &visible;\n"
+    run: cargo test -p server --all-features --test inbox only_sent_inbox_messages_about_records_the_reader_sees
+    fails_with: "a session the reader does not see is not listed"
+    needs: [db]
+
+  # Inbox channels only: without the channel condition, an SMS shows in the inbox.
+  - id: inbox-channels-only
+    rule: kd6-inbox-1
+    file: crates/kernel/src/query.rs
+    search: "        format!(\n            \"channel = ANY({})\",\n            b.bind(Param::TextArray(channels.to_vec()))\n        ),\n"
+    replace: "        {\n            let _ = channels;\n            \"true\".to_string()\n        },\n"
+    run: cargo test -p server --all-features --test inbox only_sent_inbox_messages_about_records_the_reader_sees
+    fails_with: "an SMS is not listed"
+    needs: [db]
+
+  # Sent messages only: without the state condition, a pending message shows.
+  - id: inbox-sent-only
+    rule: kd6-inbox-1
+    file: crates/kernel/src/query.rs
+    search: "        \"state = 'sent'\".to_string(),\n"
+    replace: "        \"true\".to_string(),\n"
+    run: cargo test -p server --all-features --test inbox only_sent_inbox_messages_about_records_the_reader_sees
+    fails_with: "a pending message is not listed"
+    needs: [db]
+
+  # Acting for someone: without the subject check, a delegate reads an inbox under another's name.
+  - id: inbox-acting-for
+    rule: kd6-inbox-2
+    file: crates/kernel/src/inbox.rs
+    search: "        if ctx.cause != Cause::User || ctx.subject != ctx.actor {\n"
+    replace: "        if ctx.cause != Cause::User {\n"
+    run: cargo test -p server --all-features --test inbox nobody_reads_an_inbox_while_acting_for_someone
+    fails_with: "acting for coord_a"
+    needs: [db]
+
+  # The unread list: without its condition, a message marked read stays in it.
+  - id: inbox-unread-filter
+    rule: kd6-inbox-1
+    file: crates/kernel/src/query.rs
+    search: "        extra.push(\"read_at IS NULL\".into());\n"
+    replace: "        let _ = unread;\n"
+    run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
+    fails_with: "read: not in unread"
+    needs: [db]
+
+  # The pack's permit: without it, nobody has an inbox (Cedar decides who has one).
+  - id: inbox-permit
+    rule: kd6-inbox-2
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.owner == principal && resource.tenant == principal.tenant };"
+    replace: "when { false };"
+    run: cargo test -p server --all-features --test inbox a_person_reads_and_marks_their_own_messages_only
+    fails_with: "the pack's permit gives the tutor their own inbox"
+    needs: [db]
+
+  # The cap counts readable messages (S1): reading one page only, newer messages about a record the reader does not
+  # see push their readable one out of the list.
+  - id: inbox-cap-after-view
+    rule: kd6-inbox-3
+    file: crates/kernel/src/inbox.rs
+    search: "                if items.len() > cap || !full || after.is_none() {\n"
+    replace: "                if true {\n"
+    run: cargo test -p server --all-features --test inbox the_cap_counts_only_messages_the_reader_may_read
+    fails_with: "a readable message under newer hidden ones is listed"
+    needs: [db]
+
+  # `more` tells only of readable messages: set from the rows read, it would tell the reader hidden ones exist.
+  - id: inbox-more-readable-only
+    rule: kd6-inbox-3
+    file: crates/kernel/src/inbox.rs
+    search: "            let more = items.len() > cap || cut;\n"
+    replace: "            let more = after.is_some() || cut;\n"
+    run: cargo test -p server --all-features --test inbox the_cap_counts_only_messages_the_reader_may_read
+    fails_with: "hidden messages are not more"
+    needs: [db]
+
+  # Ties (REV M1): sorted by id ascending inside one sent time while the keyset reads id descending, a page boundary
+  # inside a dispatch round re-reads some messages and skips others.
+  - id: inbox-ties-by-id
+    rule: kd6-inbox-3
+    file: crates/kernel/src/query.rs
+    search: "ORDER BY sent_at DESC, {id} DESC LIMIT"
+    replace: "ORDER BY sent_at DESC, {id} LIMIT"
+    run: cargo test -p server --all-features --test inbox ties_list_by_id_descending
+    fails_with: "the newest 100, ties by id descending"
+    needs: [db]
+
+  # The keyset (REV S1): without the `after` condition every page re-reads the first one (the scan bound still
+  # ends the read), so messages repeat.
+  - id: inbox-keyset-after
+    rule: kd6-inbox-3
+    file: crates/kernel/src/query.rs
+    search: "        extra.push(format!(\"(sent_at, {}) < ({at}, {last})\", t.id_column));\n"
+    replace: "        extra.push(format!(\"(sent_at, {}) < ({at}, {last}) OR true\", t.id_column));\n"
+    run: cargo test -p server --all-features --test inbox messages_sent_at_one_instant_page_by_id
+    fails_with: "every listed id is unique"
+    needs: [db]
+
+  # The scan bound (REV M2): without it, one read scans every row the reader ever got.
+  - id: inbox-scan-bound
+    rule: kd6-inbox-3
+    file: crates/kernel/src/inbox.rs
+    search: "                if left == 0 {\n"
+    replace: "                if false {\n"
+    run: cargo test -p server --all-features --test inbox the_scan_stops_at_its_bound
+    fails_with: "the scan stops at messaging.inbox_scan_max and says more"
+    needs: [db]

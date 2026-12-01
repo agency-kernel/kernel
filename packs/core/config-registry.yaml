@@ -385,6 +385,28 @@ keys:
     scopes: [platform, pack]
     consumers: [kernel]
     label: config.messaging.inbox_channels
+  # Most messages one inbox read answers, newest first (D19: a notification list, not an archive).
+  - key: messaging.inbox_max
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 500
+    label: config.messaging.inbox_max
+  # Most of the reader's own rows one inbox read scans, page by page, to fill the list under their view (D19): a
+  # reader with many messages about records they no longer see costs at most this many rows; past it the read
+  # answers `more: true`. Its minimum is above inbox_max's maximum, so a full page always fits.
+  - key: messaging.inbox_scan_max
+    owner: kernel
+    type: int
+    default: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1000
+    max: 20000
+    label: config.messaging.inbox_scan_max
   # Start of quiet hours, HH:MM in the tenant's time zone.
   - key: messaging.quiet_hours_start
     owner: kernel

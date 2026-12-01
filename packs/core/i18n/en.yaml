@@ -207,6 +207,8 @@ reason.messaging.dispatch_failed: "The message could not be handled; it will be 
 reason.messaging.no_variant: "No variant of template {template} applies to this message"
 config.messaging.test_recipients: "Addresses or party ids a staging tenant may reach through a sandbox adapter; everything else is captured"
 config.messaging.inbox_channels: "Channels addressed to the Party itself (no contact point)"
+config.messaging.inbox_max: "Most messages one inbox read shows, newest first"
+config.messaging.inbox_scan_max: "Most messages one inbox read scans to fill that list"
 config.messaging.quiet_hours_start: "Start of quiet hours, HH:MM in the tenant's time zone"
 config.messaging.quiet_hours_end: "End of quiet hours, HH:MM in the tenant's time zone"
 config.messaging.quiet_hours_channels: "Channels held back during quiet hours"

@@ -592,6 +592,72 @@ pub(crate) fn select_views(
     )))
 }
 
+/// The reader's own inbox rows (`crate::inbox`): sent on one of the inbox `channels` to the Party `reader`, newest
+/// first (`sent_at`, then id, both descending). `unread` keeps rows without a read mark; `id` narrows to one row,
+/// locked `FOR UPDATE` for its mark; `after` (the last row of the previous page: its sent time and id) reads the
+/// next page, so the caller can keep reading until enough rows pass its view filter.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select_inbox(
+    t: &Table,
+    tenant: TenantId,
+    reader: Uuid,
+    channels: &[String],
+    unread: bool,
+    id: Option<Uuid>,
+    after: Option<(chrono::DateTime<chrono::Utc>, Uuid)>,
+    limit: u32,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let mut extra = vec![
+        format!("reached_id = {}", b.bind(Param::Uuid(reader))),
+        format!(
+            "channel = ANY({})",
+            b.bind(Param::TextArray(channels.to_vec()))
+        ),
+        "state = 'sent'".to_string(),
+    ];
+    if unread {
+        extra.push("read_at IS NULL".into());
+    }
+    if let Some(id) = id {
+        extra.push(format!("{} = {}", t.id_column, b.bind(Param::Uuid(id))));
+    }
+    if let Some((at, last)) = after {
+        let (at, last) = (b.bind(Param::Time(at)), b.bind(Param::Uuid(last)));
+        extra.push(format!("(sent_at, {}) < ({at}, {last})", t.id_column));
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let lim = b.bind(Param::Int8(limit.into()));
+    let lock = if id.is_some() { " FOR UPDATE" } else { "" };
+    let cols = projection(t, &[], &mut b)?;
+    Ok(b.finish(format!(
+        "SELECT {cols} FROM {} {w} ORDER BY sent_at DESC, {id} DESC LIMIT {lim}{lock}",
+        t.name,
+        id = t.id_column
+    )))
+}
+
+/// The owner's read mark on one inbox row (`None` clears it): only a row reached to `reader` changes.
+pub(crate) fn set_read_at(
+    t: &Table,
+    tenant: TenantId,
+    reader: Uuid,
+    id: Uuid,
+    at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Built, KernelError> {
+    kernel_table(t)?;
+    let mut b = Binder::new(tenant);
+    let v = b.bind(at.map_or(Param::Null, Param::Time));
+    let row = b.bind(Param::Uuid(id));
+    let owner = b.bind(Param::Uuid(reader));
+    let extra = vec![
+        format!("{} = {row}", t.id_column),
+        format!("reached_id = {owner}"),
+    ];
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    Ok(b.finish(format!("UPDATE {} SET read_at = {v} {w}", t.name)))
+}
+
 /// Trail rows of one record of `entity`, newest first, at most `limit` (the kernel checked that the caller sees the
 /// record first: `history`).
 pub(crate) fn select_trail(
