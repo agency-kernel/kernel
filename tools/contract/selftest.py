@@ -88,6 +88,10 @@ with tempfile.TemporaryDirectory() as d:
     # row each fail, by name.
     t = Path(d)
     shutil.copytree(ROOT / "contracts", t / "contracts")
+    # A branch carrying contracts/vnext also carries its notes, which bump.check requires beside it.
+    if (ROOT / "docs/contract-vnext.md").exists():
+        (t / "docs").mkdir()
+        shutil.copy(ROOT / "docs/contract-vnext.md", t / "docs/contract-vnext.md")
     expect(bump.check(t) == [], f"--check: the committed contracts pass ({bump.check(t)})")
     n = max(bump.versions(frozen))
     p = t / f"contracts/v{n}/http.json"
