@@ -1,0 +1,23 @@
+# Mutation checks of the component chrome tokens (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/ui-component-tokens.md.
+format: mutations/1
+mutations:
+  # A part with a clear (transparent) ground is checked on every surface under it, never skipped and never failed as NaN.
+  - id: ui-clear-ground-expands
+    rule: ct-2
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  return dedupe(pairs.flatMap(([fg, bg]): [string, string][] => (isClear(theme[bg]) ? grounds.map((g): [string, string] => [fg, g]) : [[fg, bg]])));"
+    replace: "  return dedupe(pairs.filter(([, bg]) => !isClear(theme[bg])));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) component chrome pairs: each text colour is checked on its own ground"
+
+  # Each component token defaults to what the renderer read before it: a tenant that sets none renders as before.
+  - id: ui-component-defaults-unchanged
+    rule: ct-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"text\":       { \"$type\": \"color\", \"$value\": \"{color.text.muted}\", \"$extensions\": { \"org.s4.contrast\": [\"tab.background\"]  } },"
+    replace: "\"text\":       { \"$type\": \"color\", \"$value\": \"{color.text.default}\", \"$extensions\": { \"org.s4.contrast\": [\"tab.background\"]  } },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) component chrome tokens default to what the renderer read before them"

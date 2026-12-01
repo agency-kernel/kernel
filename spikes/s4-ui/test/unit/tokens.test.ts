@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { compileTheme, contrast, contrastPairs, listTenants, loadTenant, tierOf, tokenDefs, validateTheme } from '@s4/compiler';
+import { CLEAR_GROUNDS, compileTheme, contrast, contrastPairs, listTenants, loadTenant, themePairs, tierOf, tokenDefs, validateTheme } from '@s4/compiler';
 import { TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
 import { core } from './helpers.ts';
 
@@ -59,7 +59,7 @@ function lowContrast(): string[] {
     const f = loadTenant(name);
     for (const scheme of SCHEMES) {
       const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme);
-      for (const [fg, bg] of contrastPairs(core.tokens)) {
+      for (const [fg, bg] of themePairs(t, contrastPairs(core.tokens))) {
         const r = contrast(t[fg], t[bg]);
         if (!(r >= AA)) low.push(`${name} ${scheme} ${fg}/${bg} ${r.toFixed(2)}`);
       }
@@ -97,4 +97,72 @@ test('the contrast pairs come from the token set: each colour names what it must
   // a pack whose hover colour loses its text is refused at publish
   const codes = validateTheme(core.tokens, core.resolver, { set: {} }, { set: { 'ref.color.primary.700': '#e8eefc' } }).map((e) => `${e.code}:${e.params.pair}`);
   assert.ok(codes.includes('ui.theme.contrast_low:color.brand.onPrimary/color.brand.primaryHover'), codes.join(' '));
+});
+
+// Component tokens for the shell and block chrome (navigation, tabs, tables, buttons, tiles, panels): each
+// defaults to the system token the renderer read before it existed, so a tenant that sets none of them renders as
+// before; a pack reaches another look by values alone.
+const REPLACED: Record<string, string> = {
+  'nav.group.text': 'color.text.muted',
+  'nav.item.current.background': 'color.brand.primary',
+  'nav.item.current.text': 'color.brand.onPrimary',
+  'tab.strip.border': 'color.surface.border',
+  'tab.text': 'color.text.muted',
+  'tab.active.text': 'color.text.default',
+  'tab.active.indicator': 'color.brand.primary',
+  'table.header.text': 'color.text.muted',
+  'table.header.rule': 'color.surface.border',
+  'table.row.divider': 'color.surface.border',
+  'button.background': 'color.surface.base',
+  'button.border': 'color.surface.border',
+  'button.text': 'color.text.default',
+  'tile.border': 'color.surface.border',
+  'tile.value.text': 'color.text.default',
+  'tile.label.text': 'color.text.muted',
+  'tile.label.size': 'font.size.body',
+  'tile.label.weight': 'font.weight.regular',
+  'tile.icon.icon': 'color.text.default',
+  'panel.background': 'color.surface.raised',
+};
+const CLEAR = ['nav.group.background', 'nav.group.border', 'tab.border', 'tab.background', 'tab.active.background', 'table.frame.border', 'tile.icon.background'];
+// a radius on the icon itself would clip its strokes at the corners (an inline SVG is clipped to its rounded box)
+const ZERO = ['nav.group.padding', 'table.frame.radius', 'tab.radius', 'tile.icon.padding', 'tile.icon.radius'];
+
+test('component chrome tokens default to what the renderer read before them, for every fixture tenant and scheme', () => {
+  const diff: string[] = [];
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    for (const scheme of SCHEMES) {
+      const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme);
+      for (const [tok, was] of Object.entries(REPLACED)) if (t[tok] !== t[was]) diff.push(`${name} ${scheme} ${tok}=${t[tok]} was ${was}=${t[was]}`);
+      for (const tok of CLEAR) if (t[tok] !== 'transparent') diff.push(`${name} ${scheme} ${tok}=${t[tok]} is drawn`);
+      for (const tok of ZERO) if (t[tok] !== '0px') diff.push(`${name} ${scheme} ${tok}=${t[tok]}`);
+      if (t['table.header.ruleWidth'] !== '1px' || t['font.label.transform'] !== 'none' || t['font.label.tracking'] !== '0em') diff.push(`${name} ${scheme} label or rule changed`);
+    }
+  }
+  assert.deepEqual(diff, []);
+  // a pack that sets a system colour directly moves the parts that default to it
+  const own = compileTheme(core.tokens, core.resolver, { set: {} }, 'light', 'comfortable', { set: { 'color.surface.raised': '#fafafa', 'color.text.muted': '#5b6472' } });
+  assert.equal(own['panel.background'], '#fafafa');
+  assert.equal(own['tab.text'], '#5b6472');
+});
+
+test('component chrome pairs: each text colour is checked on its own ground, and a clear ground on every surface under it', () => {
+  const pairs = contrastPairs(core.tokens).map(([f, b]) => `${f}/${b}`);
+  for (const p of ['nav.group.text/nav.group.background', 'nav.item.current.text/nav.item.current.background', 'tab.text/tab.background', 'tab.active.text/tab.active.background', 'table.header.text/color.surface.raised', 'button.text/button.background', 'color.status.danger/button.background', 'tile.value.text/color.surface.raised', 'tile.label.text/color.surface.raised', 'tile.icon.icon/tile.icon.background', 'color.text.default/panel.background', 'color.text.muted/panel.background'])
+    assert.ok(pairs.includes(p), p);
+  const t = compileTheme(core.tokens, core.resolver, { set: {} }, 'light', 'comfortable');
+  const checked = themePairs(t, contrastPairs(core.tokens)).map(([f, b]) => `${f}/${b}`);
+  for (const g of CLEAR_GROUNDS) assert.ok(checked.includes(`tab.active.text/${g}`), `clear tab ground checks ${g}`);
+  assert.ok(!checked.includes('tab.active.text/tab.active.background'), 'a clear ground is not itself a colour to read on');
+  const codes = (pack: any) => validateTheme(core.tokens, core.resolver, { set: {} }, pack).map((e) => `${e.code}:${e.params.scheme}:${e.params.pair}`);
+  // with no fill, the tab's text must hold on the surfaces under it
+  assert.ok(codes({ set: { 'tab.text': '#f5f6f8' } }).includes('ui.theme.contrast_low:light:tab.text/color.surface.raised'));
+  // a filled group: white on a light orange fails on its own fill, dark text on it passes
+  assert.ok(codes({ set: { 'nav.group.background': '#ff8c42', 'nav.group.text': '#ffffff' } }).includes('ui.theme.contrast_low:light:nav.group.text/nav.group.background'));
+  assert.deepEqual(codes({ set: { 'nav.group.background': '#ff8c42', 'nav.group.text': '#1a2f4a' }, schemes: { dark: { 'nav.group.background': '#ff8c42', 'nav.group.text': '#1a2f4a' } } }).filter((c) => c.includes('nav.group')), []);
+  // a panel with no tint is not a colour to read on: what shows through it is checked
+  assert.deepEqual(codes({ set: { 'panel.background': 'transparent' } }), []);
+  // a tinted panel must keep body text readable
+  assert.ok(codes({ set: { 'panel.background': '#475467' } }).includes('ui.theme.contrast_low:light:color.text.default/panel.background'));
 });
