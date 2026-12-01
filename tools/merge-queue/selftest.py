@@ -3,7 +3,7 @@
 GitHub and queue.py runs through the same steps the workflow runs (prepare; build + checks in another clone; land,
 up to `attempts` times). Covers: a clean branch lands; a red check, a stale approval, a push during the checks, a
 conflict and a skipped required check do not; the target moving is retried and then given up; tag names are
-validated; and the workflow files are wired as the queue needs (generated files fresh, queue-only concurrency
+validated; placeholders are numbered at landing (deterministic, consecutive back to back, stale ones refused); and the workflow files are wired as the queue needs (generated files fresh, queue-only concurrency
 groups, every called workflow builds the queue's merge). Exit 0 only if every case holds.
 """
 from __future__ import annotations
@@ -308,6 +308,271 @@ def case_select_and_names(w: World) -> None:
         expect(out["status"] == "invalid", f"tag {bad!r} is refused")
 
 
+# ---- lane P1: placeholders numbered at landing (renumber.py) -----------------------------------------------------
+
+MIG = "crates/kernel/migrations/"
+SURFACE = "fn a\nfn b\nfn c\nfn d\nfn e\nfn f\n"
+# A file on main that names the placeholders on purpose (as the contract tools do): never rewritten.
+TOOL_TEXT = "bump.py writes contracts/vnext/ and docs/contract-vnext.md; a branch adds NEXT_alpha.sql\n"
+
+
+def frozen_row(v: int, files: dict) -> str:
+    sys.path.insert(0, str(ROOT / "tools" / "contract"))
+    import bump
+    return f"  - version: {v}\n    files:\n" + "".join(f'      {f}: "{bump.digest(t)}"\n' for f, t in files.items())
+
+
+def contract_files(surface: str) -> dict:
+    return {"surface.txt": surface, "http.json": "{}\n", "http-modules.json": "{}\n"}
+
+
+def show(w: World, path: str, ref: str = None) -> str:
+    p = sh("git", "show", f"{ref or CFG['target']}:{path}", cwd=w.origin, check=False)
+    return p.stdout if p.returncode == 0 else ""
+
+
+def tree_names(w: World, ref: str = None) -> list:
+    return sh("git", "ls-tree", "-r", "--name-only", ref or CFG["target"], cwd=w.origin).stdout.split()
+
+
+def setup_numbering(w: World) -> None:
+    """Main gets a kernel-like layout: one numbered migration, the placement upgrade, the lock, the tenant schema's
+    header and contract v1 (frozen, with its document)."""
+    w.git("fetch", "--quiet", "origin")
+    w.git("checkout", "--quiet", "-B", CFG["target"], f"origin/{CFG['target']}")
+    w.write(MIG + "0001_kernel.sql", "CREATE TABLE k ();\n")
+    w.write(MIG + "9999_placement_schemas.sql", "SELECT 1;\n")
+    w.write("crates/kernel/generated/migrations.lock", "# lock\n0001_kernel.sql 00\n")
+    w.write("crates/kernel/generated/tenant_tables.sql",
+            "-- GENERATED\n-- Newest migration when written: 0001_kernel.sql\n\nCREATE TABLE k ();\n")
+    for f, t in contract_files(SURFACE).items():
+        w.write(f"contracts/v1/{f}", t)
+    w.write("contracts/frozen.yaml", "format: contracts/1\nversions:\n" + frozen_row(1, contract_files(SURFACE)))
+    w.write("docs/contract-v1.md", "# Contract v1\n")
+    w.write("tools/names.md", TOOL_TEXT)
+    w.commit("kernel layout")
+    w.git("push", "--quiet", "origin", CFG["target"])
+
+
+def placeholder_branch(w: World, name: str, slug: str, sql: str, surface: str | None = None) -> str:
+    files = {MIG + f"NEXT_{slug}.sql": sql, f"docs/{name.replace('/', '-')}.md": f"See NEXT_{slug}.sql.\n"}
+    if surface is not None:
+        files.update({f"contracts/vnext/{f}": t for f, t in contract_files(surface).items()})
+        files["docs/contract-vnext.md"] = f"# Contract vnext\n\n{slug}: see contracts/vnext/surface.txt.\n"
+    return w.branch(name, files)
+
+
+def case_numbering(w: World) -> None:
+    print("placeholders numbered at landing (lane P1)")
+    import hashlib
+    setup_numbering(w)
+    # Deterministic: two runners build the same numbered merge; the checks run on it (build --expect) and it lands.
+    placeholder_branch(w, "feat/alpha", "alpha", "CREATE TABLE alpha ();\n", SURFACE.replace("fn b", "fn b2"))
+    tag = w.approve("feat/alpha")
+    preps = [w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev))[0] for _ in range(2)]
+    expect(preps[0]["status"] == "ready" and preps[0]["merge"] == preps[1]["merge"],
+           f"the numbered merge is the same on two runners ({preps[0]['merge'][:12]}, {preps[1]['merge'][:12]})")
+    expect(w.run(tag) == ["landed"], "a branch with placeholders lands")
+    names = tree_names(w)
+    expect(MIG + "0002_alpha.sql" in names and not any("NEXT_" in n or "vnext" in n for n in names),
+           "NEXT_alpha.sql landed as 0002_alpha.sql, contracts/vnext as v2, no placeholder left on main")
+    lock = show(w, "crates/kernel/generated/migrations.lock")
+    want = f"0002_alpha.sql {hashlib.sha256('CREATE TABLE alpha ();' .encode() + bytes([10])).hexdigest()}\n"
+    expect(lock == "# lock\n0001_kernel.sql 00\n" + want, f"the lock keeps main's lines and gains 0002's ({lock!r})")
+    expect("Newest migration when written: 0002_alpha.sql" in show(w, "crates/kernel/generated/tenant_tables.sql"),
+           "the tenant schema's header names the new migration")
+    expect(show(w, "docs/feat-alpha.md") == "See 0002_alpha.sql.\n", "a file naming the placeholder names the number")
+    frozen = show(w, "contracts/frozen.yaml")
+    v2 = contract_files(SURFACE.replace("fn b", "fn b2"))
+    expect(frozen.endswith(frozen_row(2, v2)) and show(w, "contracts/v2/surface.txt") == v2["surface.txt"],
+           "contracts/vnext is frozen as v2 with its row")
+    expect(show(w, "docs/contract-v2.md") == "# Contract v2\n\nalpha: see contracts/v2/surface.txt.\n",
+           "docs/contract-vnext.md becomes docs/contract-v2.md, its title and paths numbered")
+    expect(show(w, "tools/names.md") == TOOL_TEXT, "a file the branch did not change is never rewritten")
+    msg = sh("git", "log", "-1", "--format=%B", CFG["target"], cwd=w.origin).stdout
+    expect("NEXT_alpha.sql -> 0002_alpha.sql" in msg and "contracts/vnext -> v2" in msg,
+           "the merge message says what the queue numbered")
+    parents = sh("git", "rev-list", "--parents", "-n1", CFG["target"], cwd=w.origin).stdout.split()[1:]
+    expect(len(parents) == 2, "the numbered merge is still a merge: its first parent is the base (GO2's base check)")
+
+    # Back to back: two branches from the same main, each with a placeholder and a contract change; the second
+    # lands after the first and takes the next number; its contract is merged with the version the first froze.
+    base_surface = show(w, "contracts/v2/surface.txt")
+    placeholder_branch(w, "feat/beta", "beta", "CREATE TABLE beta ();\n", base_surface.replace("fn d", "fn d2"))
+    placeholder_branch(w, "feat/gamma", "gamma", "CREATE TABLE gamma ();\n", base_surface.replace("fn f", "fn f2"))
+    t_beta, t_gamma = w.approve("feat/beta"), w.approve("feat/gamma")
+    expect(w.run(t_beta) == ["landed"] and w.run(t_gamma) == ["landed"], "two placeholder branches land back to back")
+    names = tree_names(w)
+    expect({MIG + "0003_beta.sql", MIG + "0004_gamma.sql"} <= set(names), "they take consecutive numbers 0003, 0004")
+    lock = show(w, "crates/kernel/generated/migrations.lock").splitlines()
+    expect([l.split()[0] for l in lock[1:]] == ["0001_kernel.sql", "0002_alpha.sql", "0003_beta.sql", "0004_gamma.sql"],
+           "the lock is appended in landing order")
+    v4 = show(w, "contracts/v4/surface.txt")
+    expect("fn d2" in v4 and "fn f2" in v4 and "fn b2" in v4, f"the second branch's v4 carries v3's change too ({v4!r})")
+    expect(show(w, "contracts/frozen.yaml").count("  - version:") == 4, "versions 1 to 4, one row each")
+
+    # Stale placeholders are refused: a slug that landed, and a text that landed under another slug.
+    before = w.remote(CFG["target"])
+    for name, slug, sql, why in (("feat/again", "alpha", "CREATE TABLE alpha2 ();\n", "0002_alpha.sql already landed"),
+                                 ("feat/copy", "copy", "CREATE TABLE beta ();\n", "landed as 0003_beta.sql")):
+        placeholder_branch(w, name, slug, sql)
+        tag = w.approve(name)
+        prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev), check=False)
+        expect(prep.get("status") == "unnumbered" and why in prep.get("reason", ""),
+               f"{name}: a stale placeholder is refused ({prep.get('reason')})")
+        expect(w.run(tag) == ["unnumbered"] and w.remote(CFG["target"]) == before and not w.tag_exists(tag),
+               f"{name}: not merged, its tag deleted")
+    # A contract change both main and the branch made to the same lines is refused, not guessed.
+    # (based on main before gamma landed: v3; gamma's v4 changed `fn f`, so does this branch)
+    stale_base = show(w, "contracts/v3/surface.txt")
+    w.git("fetch", "--quiet", "origin")
+    w.branch("feat/clash", {"contracts/vnext/surface.txt": stale_base.replace("fn f", "fn f3"),
+                            "contracts/vnext/http.json": "{}\n", "contracts/vnext/http-modules.json": "{}\n",
+                            "docs/contract-vnext.md": "# Contract vnext\n"}, base=f"origin/{CFG['target']}^1")
+    tag = w.approve("feat/clash")
+    expect(w.run(tag) == ["unnumbered"] and w.remote(CFG["target"]) == before,
+           "a contract file changed by both main and the branch is refused")
+    # A malformed placeholder name is refused, not numbered.
+    w.branch("feat/shout", {MIG + "NEXT_Shout.sql": "SELECT 3;\n"})
+    expect(w.run(w.approve("feat/shout")) == ["unnumbered"], "a malformed placeholder name (NEXT_Shout.sql) is refused")
+    # Half a contract version (vnext files without their document) is refused.
+    w.branch("feat/half", {f"contracts/vnext/{f}": t for f, t in contract_files("x\n").items()})
+    tag = w.approve("feat/half")
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev), check=False)
+    expect(prep.get("status") == "unnumbered" and "go together" in prep.get("reason", ""),
+           "contracts/vnext without docs/contract-vnext.md is refused")
+    expect(w.run(tag) == ["unnumbered"], "feat/half: not merged")
+
+    # Files the numbering must not damage: a binary file and a CRLF text file naming the placeholder, a CRLF migration.
+    sql = b"CREATE TABLE delta ();\r\n"
+    blob = b"\xff\xfe NEXT_delta.sql \x00"
+    w.git("fetch", "--quiet", "origin")
+    w.git("checkout", "--quiet", "-B", "feat/delta", f"origin/{CFG['target']}")
+    for f, data in ((MIG + "NEXT_delta.sql", sql), ("docs/delta.bin", blob), ("docs/delta.md", b"See NEXT_delta.sql.\r\n")):
+        (w.dev / f).parent.mkdir(parents=True, exist_ok=True)
+        (w.dev / f).write_bytes(data)
+    w.commit("delta")
+    w.git("push", "--quiet", "--force", "origin", "feat/delta")
+    w.git("checkout", "--quiet", CFG["target"])
+    expect(w.run(w.approve("feat/delta")) == ["landed"], "a branch with a binary file and CRLF text lands")
+    raw = lambda path: sh("git", "cat-file", "blob", f"{CFG['target']}:{path}", cwd=w.origin).stdout
+    rawb = lambda path: subprocess.run(["git", "cat-file", "blob", f"{CFG['target']}:{path}"], cwd=w.origin,
+                                       capture_output=True).stdout
+    expect(rawb("docs/delta.bin") == blob, "a binary file naming the placeholder is left as it is")
+    expect(rawb("docs/delta.md") == b"See 0005_delta.sql.\r\n", "a CRLF text file is rewritten, its CRLF kept")
+    expect(rawb(MIG + "0005_delta.sql") == sql, "the migration's bytes are kept (CRLF included)")
+    import hashlib
+    expect(f"0005_delta.sql {hashlib.sha256(sql).hexdigest()}" in raw("crates/kernel/generated/migrations.lock"),
+           "the lock line is the checksum of the migration's bytes")
+
+    # Contract versions only whole: a missing vnext file, and a v<n+1> that exists without a row, are refused.
+    whole = {f"contracts/vnext/{f}": t for f, t in contract_files(SURFACE).items()}
+    whole["docs/contract-vnext.md"] = "# Contract vnext\n"
+    for name, files, why in (
+            ("feat/two-files", {k: v for k, v in whole.items() if not k.endswith("http.json")}, "vnext/http.json is missing (tools/contract/bump.py writes every file)"),
+            ("feat/v5", {**whole, "contracts/v5/surface.txt": "x\n"}, "contracts/v5 exists already")):
+        w.branch(name, files)
+        tag = w.approve(name)
+        prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev), check=False)
+        expect(prep.get("status") == "unnumbered" and why in prep.get("reason", ""),
+               f"{name}: refused ({prep.get('reason')})")
+        w.run(tag)
+
+    # The last wall: whatever a numbering step missed, no placeholder is left in the tree that lands.
+    sys.path.insert(0, str(HERE))
+    import renumber as rn
+    w.branch("feat/missed", whole)
+    base, head = w.remote(CFG["target"]), w.remote("refs/heads/feat/missed")
+    with tempfile.TemporaryDirectory() as d:
+        r = Path(d) / "r"
+        sh("git", "clone", "--quiet", str(w.origin), str(r), cwd=w.tmp)
+        sh("git", "fetch", "--quiet", "origin", head, cwd=r)
+        merged = sh("git", "merge-tree", "--write-tree", base, head, cwd=r).stdout.split()[0]
+        here, real = os.getcwd(), rn._contracts
+        os.chdir(r)
+        rn._contracts = lambda t, b: []  # a numbering step that forgets the contract
+        try:
+            rn.renumber(merged, base, head)
+            left = ""
+        except rn.Refused as e:
+            left = str(e)
+        finally:
+            rn._contracts = real
+            os.chdir(here)
+        expect("a placeholder is left after numbering" in left, f"a placeholder left after numbering is refused ({left})")
+
+    # A placeholder on main itself (pushed around the queue) stops every landing that still has it, tag kept; the
+    # branch that renames it lands, then the waiting approval does.
+    w.git("fetch", "--quiet", "origin")
+    w.git("checkout", "--quiet", "-B", CFG["target"], f"origin/{CFG['target']}")
+    w.write(MIG + "NEXT_bypass.sql", "SELECT 2;\n")
+    w.commit("a placeholder pushed to main")
+    w.git("push", "--quiet", "origin", CFG["target"])
+    w.branch("feat/after", {"g.txt": "g\n"})
+    tag = w.approve("feat/after")
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev))
+    expect(prep["status"] == "main-placeholder" and "main has a placeholder" in prep["reason"],
+           f"a placeholder on main is refused ({prep['reason']})")
+    expect(w.run(tag) == ["main-placeholder"] and w.tag_exists(tag), "the approval keeps its tag while main is broken")
+    w.git("checkout", "--quiet", "-B", "fix/bypass", f"origin/{CFG['target']}")
+    w.git("mv", MIG + "NEXT_bypass.sql", MIG + "0006_bypass.sql")
+    w.commit("number the placeholder that reached main")
+    w.git("push", "--quiet", "--force", "origin", "fix/bypass")
+    w.git("checkout", "--quiet", CFG["target"])
+    expect(w.run(w.approve("fix/bypass")) == ["landed"], "the branch that renames main's placeholder lands")
+    expect(w.run(tag) == ["landed"], "then the waiting approval lands")
+
+    # Numbers are the queue's: a numbered migration a branch adds is refused, placeholders or not.
+    before = w.remote(CFG["target"])
+    for name, files in (("feat/hand", {MIG + "0007_hand.sql": "CREATE TABLE hand ();\n"}),
+                        ("feat/hand-mixed", {MIG + "0007_hand.sql": "CREATE TABLE hand ();\n",
+                                             MIG + "NEXT_mixed.sql": "CREATE TABLE mixed ();\n"})):
+        w.branch(name, files)
+        tag = w.approve(name)
+        prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev), check=False)
+        expect(prep.get("status") == "unnumbered" and "0007_hand.sql is numbered by hand" in prep.get("reason", ""),
+               f"{name}: a numbered migration a branch adds is refused ({prep.get('reason')})")
+        expect(w.run(tag) == ["unnumbered"] and w.remote(CFG["target"]) == before, f"{name}: not merged")
+
+    # A placeholder keeps its file mode when it is numbered.
+    w.git("fetch", "--quiet", "origin")
+    w.git("checkout", "--quiet", "-B", "feat/exec", f"origin/{CFG['target']}")
+    w.write(MIG + "NEXT_exec.sql", "SELECT 7;\n")
+    (w.dev / MIG / "NEXT_exec.sql").chmod(0o755)
+    w.git("add", MIG + "NEXT_exec.sql")
+    w.git("commit", "--quiet", "-m", "exec")
+    w.git("push", "--quiet", "--force", "origin", "feat/exec")
+    w.git("checkout", "--quiet", CFG["target"])
+    expect(w.run(w.approve("feat/exec")) == ["landed"], "feat/exec lands")
+    mode = sh("git", "ls-tree", CFG["target"], MIG + "0007_exec.sql", cwd=w.origin).stdout.split()[:1]
+    expect(mode == ["100755"], f"a placeholder keeps its exec mode when it is numbered ({mode})")
+
+    # A file under contracts/vnext that is not a contract file is refused, never dropped.
+    w.branch("feat/extra", {**whole, "contracts/vnext/notes.txt": "x\n"})
+    tag = w.approve("feat/extra")
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev), check=False)
+    expect(prep.get("status") == "unnumbered" and "contracts/vnext/notes.txt is not a contract file"
+           in prep.get("reason", ""), f"an extra file under contracts/vnext is refused ({prep.get('reason')})")
+    w.run(tag)
+
+    # A three-way merged contract file keeps its CRLF line endings.
+    merged3 = rn._merge3(b"a\r\nb\r\nc\r\n", b"A\r\nb\r\nc\r\n", b"a\r\nb\r\nC\r\n", "crlf")
+    expect(merged3 == b"A\r\nb\r\nC\r\n", f"a three-way merged contract file keeps CRLF ({merged3!r})")
+
+    # The numbers stop below 9999 (the placement upgrade's): main's newest at 9998 leaves no room.
+    w.git("fetch", "--quiet", "origin")
+    w.git("checkout", "--quiet", "-B", CFG["target"], f"origin/{CFG['target']}")
+    w.write(MIG + "9998_late.sql", "SELECT 8;\n")
+    w.commit("a migration numbered 9998 pushed to main")
+    w.git("push", "--quiet", "origin", CFG["target"])
+    before = w.remote(CFG["target"])
+    placeholder_branch(w, "feat/full", "full", "CREATE TABLE full_ ();\n")
+    tag = w.approve("feat/full")
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", tag, "--root", str(w.dev), check=False)
+    expect(prep.get("status") == "unnumbered" and "would take 9999" in prep.get("reason", ""),
+           f"a placeholder that would take 9999 is refused ({prep.get('reason')})")
+    expect(w.run(tag) == ["unnumbered"] and w.remote(CFG["target"]) == before, "feat/full: not merged")
+
 def unqueued(workflows: dict, cfg: dict) -> list[str]:
     """Problems with workflows the queue might skip: `workflows` maps a path to its parsed YAML. A workflow with push
     or pull_request triggers must be a queue check or a `not_queued` entry with a reason; an entry must name a
@@ -514,7 +779,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         w = World(Path(d))
         for case in (case_clean, case_red, case_stale, case_push_during_checks, case_moved, case_conflict,
-                     case_required, case_build_mismatch, case_select_and_names):
+                     case_required, case_build_mismatch, case_select_and_names, case_numbering):
             try:
                 case(w)
             except Exception as e:  # one broken case must not hide the others' results

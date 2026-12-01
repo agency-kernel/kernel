@@ -26,6 +26,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REMOTE = "origin"
+sys.path.insert(0, str(HERE))
+import renumber  # noqa: E402  (lane P1: placeholders are numbered in the merge itself)
 
 
 class QueueError(Exception):
@@ -188,7 +190,10 @@ def merge_env(base: str, head: str) -> dict:
 def build_merge(base: str, head: str, branch: str, worktree: bool = True) -> str | None:
     """The merge of target (base) and branch (head) as a commit; None on a conflict. One code path everywhere and
     no machine config (a global commit.gpgsign or merge setting would change the hash): the same inputs give the
-    same hash on any runner. With worktree=True the working tree is then checked out on it (for the checks)."""
+    same hash on any runner. The branch's placeholders (a `NEXT_<slug>.sql` migration, `contracts/vnext/`) are
+    numbered in the merge's own tree (renumber.py; renumber.Refused when they cannot be), so the commit the checks
+    test is the numbered one that lands. With worktree=True the working tree is then checked out on it (for the
+    checks)."""
     msg = f"Merge {branch} ({head[: CFG['short_sha_len']]}) via merge queue\n"
     env = {**merge_env(base, head), **ISOLATED}
     p = git("merge-tree", "--write-tree", "--no-messages", base, head, check=False, env=ISOLATED)
@@ -196,7 +201,9 @@ def build_merge(base: str, head: str, branch: str, worktree: bool = True) -> str
         return None
     if p.returncode != 0:
         raise QueueError(f"merge-tree: {p.stderr.strip()}")
-    tree = p.stdout.split()[0]
+    tree, numbered = renumber.renumber(p.stdout.split()[0], base, head)
+    if numbered:
+        msg += "\nNumbered by the merge queue: " + "; ".join(numbered) + "\n"
     merge = git("commit-tree", tree, "-p", base, "-p", head, env=env, input=msg).stdout.strip()
     if worktree:
         git("checkout", "--quiet", "--detach", merge)
@@ -352,8 +359,17 @@ def cmd_prepare(a) -> None:
     res = {"status": st["status"], "reason": st.get("reason", ""), "branch": st.get("branch", ""),
            "base": st.get("base", ""), "head": st.get("head", ""), "merge": "", "required": ""}
     if st["status"] == "ready":
-        merge = build_merge(st["base"], st["head"], st["branch"], worktree=False)
-        if merge is None:
+        try:
+            merge = build_merge(st["base"], st["head"], st["branch"], worktree=False)
+        except renumber.MainHasPlaceholder as e:
+            merge = False
+            res.update(status="main-placeholder", reason=str(e))
+        except renumber.Refused as e:
+            merge = False
+            res.update(status="unnumbered", reason=f"{st['branch']}: {e}")
+        if merge is False:
+            pass
+        elif merge is None:
             res.update(status="conflict", reason=f"{st['branch']} does not merge cleanly into {CFG['target']}")
         else:
             req = required_checks(st["base"], merge, Path(a.root))
@@ -422,7 +438,7 @@ def cmd_land(a) -> None:
                 raise QueueError(f"push refused: {p.stdout.strip()} {p.stderr.strip()}")
     if outcome == "main-moved" and a.attempt >= attempts:
         outcome, detail = "gave-up", f"{detail}; {attempts} attempts used, the tag stays for the next run"
-    keep_tag = outcome in ("main-moved", "gave-up", "incomplete", "gone")
+    keep_tag = outcome in ("main-moved", "gave-up", "incomplete", "gone", "main-placeholder")
     if not keep_tag:
         delete_tag(a.tag)
     if outcome != "gone":
@@ -452,7 +468,7 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     try:
         a.f(a)
-    except QueueError as e:
+    except (QueueError, renumber.Refused) as e:
         print(f"[merge-queue] error: {e}", file=sys.stderr)
         return 1
     return 0

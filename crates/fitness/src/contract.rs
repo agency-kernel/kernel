@@ -405,51 +405,104 @@ pub fn frozen(root: &Path) -> Result<Vec<Frozen>, Vec<String>> {
     if errs.is_empty() { Ok(out) } else { Err(errs) }
 }
 
-/// Compares the current text of one contract file with the latest frozen version. On a difference, with `bless`
-/// (`CONTRACT_BLESS=1`, read by the caller), writes it as `contracts/v<n+1>/<file>` (never over an existing file)
-/// and says which row to add.
+/// The version a branch adds (lane P1): `contracts/vnext/` and `docs/contract-vnext.md`, never a row of
+/// `contracts/frozen.yaml`. The merge queue gives it its number when the branch lands (main's newest + 1) and freezes
+/// it (tools/merge-queue/renumber.py), so a branch never renumbers; main never has one.
+pub const NEXT: &str = "vnext";
+
+/// Frozen versions never change against the commit a change lands on (like GO2 for migrations): `changed` is
+/// `git diff --name-status --diff-filter=MDR <base> -- contracts/` (status, path), `base_frozen` the base's
+/// `contracts/frozen.yaml`, `frozen` this tree's. No frozen file of the base is modified, deleted or renamed
+/// (`contracts/vnext/` is not frozen), and the base's rows are the first rows here, unchanged.
+pub fn base_problems(changed: &str, base_frozen: &str, frozen: &str) -> Vec<String> {
+    let mut problems: Vec<String> = changed
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| {
+            let path = l.split('\t').next_back()?;
+            let version = path.strip_prefix("contracts/v")?.split('/').next()?;
+            version.bytes().all(|b| b.is_ascii_digit()).then(|| {
+                format!("{path}: frozen on the base, changed here: a frozen version never changes")
+            })
+        })
+        .collect();
+    let rows = |s: &str| -> String {
+        s.split_once("versions:")
+            .map(|(_, r)| r.trim_end().to_string())
+            .unwrap_or_default()
+    };
+    if !rows(frozen).starts_with(&rows(base_frozen)) {
+        problems.push(
+            "contracts/frozen.yaml: the base's rows must stay the first rows, unchanged (append only)".to_string(),
+        );
+    }
+    problems
+}
+
+/// A build of main (`GITHUB_REF` = `refs/heads/main` in CI) never has a `contracts/vnext/`: the merge queue numbers
+/// it when its branch lands. One there came around the queue; fix main through the queue.
+pub fn next_on_main(root: &Path, git_ref: &str) -> Result<(), String> {
+    if git_ref == "refs/heads/main" && root.join(format!("contracts/{NEXT}")).is_dir() {
+        return Err(format!(
+            "contracts/{NEXT}/ on main: a contract version is numbered by the merge queue when its branch lands, \
+             never on main (tools/merge-queue/renumber.py); fix main through the queue"
+        ));
+    }
+    Ok(())
+}
+
+/// Compares the current text of one contract file with the newest version: the branch's `contracts/vnext/` when
+/// there is one (not frozen yet), else the latest frozen `contracts/v<n>/`. On a difference, with `bless`
+/// (`CONTRACT_BLESS=1`, read by the caller), writes it as `contracts/vnext/<file>` (a frozen file is never written).
 pub fn check(root: &Path, file: &str, current: &str, bless: bool) -> Result<(), String> {
+    next_on_main(root, &std::env::var("GITHUB_REF").unwrap_or_default())?;
     let versions = frozen(root).map_err(|e| e.join("\n"))?;
     let latest = versions.last().expect("checked non-empty");
     let n = latest.version;
-    if !root.join(format!("docs/contract-v{n}.md")).exists() {
-        return Err(format!(
-            "docs/contract-v{n}.md is missing: every contract version is written down"
-        ));
-    }
-    if !latest.files.contains_key(file) {
-        return Err(format!(
-            "contracts/frozen.yaml: version {n} does not freeze {file}"
-        ));
-    }
-    let frozen_text = crate::read(&root.join(format!("contracts/v{n}/{file}")));
+    let next = root.join(format!("contracts/{NEXT}"));
+    let (label, compared) = if next.is_dir() {
+        if !root.join(format!("docs/contract-{NEXT}.md")).exists() {
+            return Err(format!(
+                "docs/contract-{NEXT}.md is missing: every contract version is written down (what changed, who \
+                 must follow); tools/contract/bump.py starts it"
+            ));
+        }
+        (NEXT.to_string(), next.join(file))
+    } else {
+        if !root.join(format!("docs/contract-v{n}.md")).exists() {
+            return Err(format!(
+                "docs/contract-v{n}.md is missing: every contract version is written down"
+            ));
+        }
+        if !latest.files.contains_key(file) {
+            return Err(format!(
+                "contracts/frozen.yaml: version {n} does not freeze {file}"
+            ));
+        }
+        (format!("v{n}"), root.join(format!("contracts/v{n}/{file}")))
+    };
+    let frozen_text = std::fs::read_to_string(&compared).map_err(|e| {
+        format!("contracts/{label}/{file}: {e} (tools/contract/bump.py writes every file)")
+    })?;
     if frozen_text == current {
         return Ok(());
     }
     let changes = diff(&frozen_text, current);
     let mut msg = format!(
-        "contract v{n} changed without a version bump ({file}, {} line(s)):\n{}\n\n\
-         Revert the change, or bump the contract: rerun with CONTRACT_BLESS=1 to write contracts/v{}/{file}, add \
-         its row to contracts/frozen.yaml and write docs/contract-v{}.md (what changed, who must follow).",
+        "contract {label} changed without a version bump ({file}, {} line(s)):\n{}\n\n\
+         Revert the change, or bump the contract: tools/contract/bump.py (it reruns this with CONTRACT_BLESS=1, \
+         which writes contracts/{NEXT}/{file}, and starts docs/contract-{NEXT}.md: what changed, who must follow). \
+         The merge queue numbers {NEXT} when the branch lands.",
         changes.len(),
         changes.join("\n"),
-        n + 1,
-        n + 1
     );
     if bless {
-        let dir = root.join(format!("contracts/v{}", n + 1));
-        let p = dir.join(file);
-        let shown = format!("contracts/v{}/{file}", n + 1);
-        if p.exists() {
-            msg.push_str(&format!("\n{shown} exists already: not overwritten."));
-        } else {
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            std::fs::write(&p, current).map_err(|e| e.to_string())?;
-            msg.push_str(&format!(
-                "\nWrote {shown}. Row: `{file}: {}`",
-                digest(current)
-            ));
-        }
+        std::fs::create_dir_all(&next).map_err(|e| e.to_string())?;
+        std::fs::write(next.join(file), current).map_err(|e| e.to_string())?;
+        msg.push_str(&format!(
+            "\nWrote contracts/{NEXT}/{file} (digest {}).",
+            digest(current)
+        ));
     }
     Err(msg)
 }

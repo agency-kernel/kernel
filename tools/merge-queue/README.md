@@ -52,10 +52,28 @@ every 6 hours for approvals whose own run was dropped (with no tags it is one jo
 | `conflict` | no | deleted | the branch does not merge cleanly into main |
 | `stale` | no | deleted | the branch moved after the approval (or during the checks): approve again |
 | `merged` | no | deleted | the approved commit is already in main |
+| `unnumbered` | no | deleted | a placeholder cannot be numbered (stale, malformed, a contract clash): see below |
+| `main-placeholder` | no | kept | main itself has a placeholder: the approval waits until a branch that renames it lands |
 | `invalid` | no | deleted | the tag name is not `approved/<branch>/<12 hex>` or does not match its commit |
 | `incomplete` | no | kept | a required check was skipped or cancelled; the next run retries |
 | `main-moved` | no | kept | main moved during the attempt; the next attempt retries |
 | `gave-up` | no | kept | main moved in all 3 attempts; the next fallback or dispatched run retries |
+
+## Numbers at landing (lane P1)
+
+A branch adds a migration as `crates/kernel/migrations/NEXT_<slug>.sql` and a contract version as `contracts/vnext/`
+with `docs/contract-vnext.md`. `build_merge` numbers them in the merge's own tree (`renumber.py`, git plumbing only,
+so prepare, every check job and land build the same commit): main's newest migration + 1 per placeholder in slug
+order, the lock line appended, the tenant schema's header updated, files the branch changed that name the placeholder
+rewritten (never another file); vnext frozen as main's newest version + 1 with its row and its document renamed,
+merged three ways with any version main froze since the branch's base. The commit stays a merge of main and the
+branch (first parent: main), so the GO2 base check and `out_of_order` judge the numbered migration exactly as before.
+The merge message lists what was numbered. A placeholder on main itself (it came around the queue) stops every
+landing that still carries it as `main-placeholder`, the tag kept; the branch that renames it lands. Refused as
+`unnumbered`: a numbered migration the branch adds (only
+the rename of main's placeholder passes), a stale placeholder (its slug or its text already landed), a number that
+would reach 9999 (the placement upgrade's), a malformed name, half a contract version, a file under `contracts/vnext/`
+that is not a contract file, a contract file both changed in the same lines. Self-test: `case_numbering` in `selftest.py`; mutation ids `p1-*` in `tests/mutations.d/queue-numbering.yaml`.
 
 Nothing is commented anywhere. Every decision is written to the run summary and as a row of
 `docs/merge-queue.log.md` on the `merge-queue-log` branch (never on main).

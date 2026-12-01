@@ -37,12 +37,18 @@ The blueprints still say what the tenant tables are. The generator writes the sc
 database). To change the schema:
 
 1. Change the blueprint (or the kernel catalog) and run `tools/regen.sh`. With no new migration it stops with
-   `schema changed: add migrations/NNNN_<name>.sql` (the same message from `cargo test -p kernel generated`), and
+   `schema changed: add migrations/NEXT_<name>.sql` (the same message from `cargo test -p kernel generated`), and
    writes nothing. This early check is advisory: it only looks at whether a migration was added, not at what it
    does.
-2. Add `crates/kernel/migrations/NNNN_<name>.sql`, numbered after main's newest and below
-   `9999_placement_schemas.sql`, add it to `MIGRATIONS` in `migrate.rs`, and run `tools/regen.sh` again: it
-   rewrites the generated schema and appends the migration's checksum to `crates/kernel/generated/migrations.lock`.
+2. Add `crates/kernel/migrations/NEXT_<name>.sql` (a placeholder: `<name>` lowercase letters, digits and `_`; the
+   list `MIGRATIONS` is the folder, read by `crates/kernel/build.rs`) and run `tools/regen.sh` again: it rewrites the
+   generated schema, whose header still names main's newest numbered migration. Never pick a number: the merge queue
+   numbers the placeholder when the branch lands (main's newest + 1, `tools/merge-queue/renumber.py`), renames it,
+   appends its checksum to `crates/kernel/generated/migrations.lock` (a placeholder is never locked) and rewrites the
+   header, all in the merge commit it tests and lands. A placeholder sorts after every numbered migration and before
+   9999, so the branch's own tests run it in the place it will land. A placeholder never ships: the kernel's build script refuses
+   one in a release build (the deploy image) and in a build of main, and the `migrate` role refuses one at run time
+   (`KERNEL_ALLOW_PLACEHOLDERS=1` only for a local database).
 3. **The hard stop** is `cargo test -p kernel migration_schema` (Postgres). The merge queue and the nightly run
    it; pull request CI does not (no database there), so run it before handing over (`tools/lanes/check.sh` with
    `KERNEL_TEST_DB` set). It builds two databases and compares their catalogs (relations with owner and RLS flags,
@@ -95,8 +101,9 @@ A landed migration never changes. `generated/migrations.lock` fails `cargo test`
 text changes or a new one sorts before a locked one, and `tests::migration_lock::landed_migrations_are_unchanged_against_the_base`
 checks against the commit the change lands on (the merge's first parent in CI): no migration file of the base is
 modified, deleted or renamed (9999 is repeatable and exempt), and the base's lock lines stay the first lines. Two
-branches that both took the next number: the one that lands second renumbers its file, removes its own lock line
-(only its own: it is not in main's lock yet) and runs `tools/regen.sh`.
+branches with a placeholder each never conflict on numbers: the queue numbers each when it lands, in landing order
+(lane P1). A branch that still carries a placeholder whose name or text already landed (a stale branch) is refused
+by the queue (`unnumbered`): rebase on main and drop it.
 
 ### Landing this change after a branch that still regenerated 0002
 

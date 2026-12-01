@@ -38,20 +38,28 @@ with tempfile.TemporaryDirectory() as d:
     shutil.copyfile(ROOT / "contracts/frozen.yaml", t / "contracts/frozen.yaml")
     shutil.copytree(ROOT / f"contracts/v{n}", t / f"contracts/v{n}")
     expect(bump.finish(t, n) == [], "nothing blessed: nothing written")
-    (t / f"contracts/v{n + 1}").mkdir()
-    (t / f"contracts/v{n + 1}/http.json").write_text("{\"planted\": true}\n")
+    (t / "contracts/vnext").mkdir()
+    (t / "contracts/vnext/http.json").write_text("{\"planted\": true}\n")
     bump.finish(t, n)
-    new = t / f"contracts/v{n + 1}"
-    expect(sorted(p.name for p in new.iterdir()) == sorted(bump.FILES), "unchanged files are copied into the new version")
+    new = t / "contracts/vnext"
+    expect(sorted(p.name for p in new.iterdir()) == sorted(bump.FILES), "unchanged files are copied into vnext")
     after = (t / "contracts/frozen.yaml").read_text()
-    expect(bump.versions(after) == bump.versions(frozen) + [n + 1], f"the row is version {n + 1}, main's newest + 1")
-    expect(f'http.json: "{bump.digest(chr(123) + chr(34) + "planted" + chr(34) + ": true}" + chr(10))}"' in after,
-           "the new row carries the blessed file's digest")
-    doc = (t / f"docs/contract-v{n + 1}.md").read_text()
-    expect("`http.json`" in doc and "surface.txt" not in doc, "the document names only the changed file")
+    expect(after == frozen, "no row: the merge queue numbers vnext and adds its row when the branch lands")
+    expect(not (t / f"contracts/v{n + 1}").exists(), "a bump never picks a number")
+    doc = (t / "docs/contract-vnext.md").read_text()
+    expect(doc.startswith("# Contract vnext") and "`http.json`" in doc and "surface.txt" not in doc,
+           "the document is vnext's and names only the changed file")
+    vnext_wrong = lambda: [w for w in bump.check(t) if "vnext" in w or "not a number" in w]
+    expect(vnext_wrong() == [], f"--check: a complete vnext passes ({vnext_wrong()})")
+    (t / "contracts/vnext/surface.txt").unlink()
+    expect(any("vnext/surface.txt: missing" in w for w in bump.check(t)), "--check: an incomplete vnext fails")
+    (t / "docs/contract-vnext.md").unlink()
+    expect(any("contract-vnext.md: missing" in w for w in bump.check(t)), "--check: a vnext without its document fails")
+    (t / "contracts/frozen.yaml").write_text(frozen + "  - version: next\n")
+    expect(any("not a number" in w for w in bump.check(t)), "--check: a vnext row in frozen.yaml fails")
 
 with tempfile.TemporaryDirectory() as d:
-    # --redo keeps the branch's notes: its v3 (one section per branch) becomes v4 when main took v3 first.
+    # --redo keeps the branch's notes: its own v3 (from before lane P1) becomes its vnext document.
     t = Path(d)
     (t / "contracts/v3").mkdir(parents=True)
     (t / "docs").mkdir()
@@ -64,14 +72,16 @@ with tempfile.TemporaryDirectory() as d:
         (t / f"contracts/v3/{f}").write_text(f"main {f}\n")
     (t / "contracts/frozen.yaml").write_text("versions:\n" + "".join(
         f"  - version: {v}\n    files:\n" for v in (1, 2)) + bump.row(3, t))
-    (t / "contracts/v4").mkdir()
-    (t / "contracts/v4/http.json").write_text("branch\n")
+    (t / "contracts/vnext").mkdir()
+    (t / "contracts/vnext/http.json").write_text("branch\n")
     bump.finish(t, 3, notes)
-    doc = (t / "docs/contract-v4.md").read_text()
-    expect(doc == "# Contract v4\n\n## pilot gate 1\n\nRoles added (see contract v2).\n",
-           f"a planted note survives --redo as v4, only the title renumbered ({doc!r})")
+    doc = (t / "docs/contract-vnext.md").read_text()
+    expect(doc == "# Contract vnext\n\n## pilot gate 1\n\nRoles added (see contract v2).\n",
+           f"a planted note survives --redo as vnext's, only the title renumbered ({doc!r})")
     expect(bump.renumber("# Contract v3\nA\n# Contract v5\nB\n", 6) == "# Contract v6\nA\n# Contract v6\nB\n",
            "several notes merge into one document, titles renumbered")
+    expect(bump.renumber("# Contract vnext\nsee contract v3\n", 31) == "# Contract v31\nsee contract v3\n",
+           "the queue renumbers a vnext title, nothing else")
 
 with tempfile.TemporaryDirectory() as d:
     # --check (what tools/regen.sh --check runs): the tree passes; a hand edit, a lost file and a version without a
@@ -146,6 +156,9 @@ with tempfile.TemporaryDirectory() as d:
     expect(bump.differs(lane, env) == 1, "--differs: 1 (skip) when frozen.yaml is main's")
     expect(bump.differs(lane, {"KERNEL_MAIN_REF": "nowhere/main"}) == 0,
            "--differs: 0 with no main ref, so the redo runs and stops loudly")
+    (lane / "contracts/vnext").mkdir()
+    expect(bump.differs(lane, env) == 1, "--differs: 1 for a vnext alone (no redo: the queue numbers it)")
+    (lane / "contracts/vnext").rmdir()
     # A stale main is really advanced by --fetch: main moves upstream after the lane fetched it.
     old = git(lane, "rev-parse", "transport/main")
     (up / "contracts/frozen.yaml").write_text("versions:\n  - version: 1\n  - version: 2\n")

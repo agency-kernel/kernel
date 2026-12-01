@@ -24,79 +24,12 @@ use tokio_postgres::{Client, NoTls};
 
 use crate::{DbResult, KernelError};
 
-/// The one migration list, applied in order by the owner: (file name, text). Every file of `migrations/` is here
-/// and the placement upgrade is last (`migration_list_is_the_folder`, lesson msg-15). The placement upgrade is a
-/// repeatable step: the runner runs it after every deploy, not once.
-pub const MIGRATIONS: [(&str, &str); 17] = [
-    (
-        "0001_kernel.sql",
-        include_str!("../migrations/0001_kernel.sql"),
-    ),
-    (
-        "0002_tenant_tables.sql",
-        include_str!("../migrations/0002_tenant_tables.sql"),
-    ),
-    (
-        "0003_messaging.sql",
-        include_str!("../migrations/0003_messaging.sql"),
-    ),
-    (
-        "0004_automations.sql",
-        include_str!("../migrations/0004_automations.sql"),
-    ),
-    (
-        "0005_jobs_follow_ups.sql",
-        include_str!("../migrations/0005_jobs_follow_ups.sql"),
-    ),
-    (
-        "0006_bulk_jobs.sql",
-        include_str!("../migrations/0006_bulk_jobs.sql"),
-    ),
-    (
-        "0007_report_form.sql",
-        include_str!("../migrations/0007_report_form.sql"),
-    ),
-    (
-        "0008_session_feedback.sql",
-        include_str!("../migrations/0008_session_feedback.sql"),
-    ),
-    (
-        "0009_learner_person.sql",
-        include_str!("../migrations/0009_learner_person.sql"),
-    ),
-    (
-        "0010_participation_provider.sql",
-        include_str!("../migrations/0010_participation_provider.sql"),
-    ),
-    (
-        "0011_reference_data.sql",
-        include_str!("../migrations/0011_reference_data.sql"),
-    ),
-    (
-        "0012_individual_actor.sql",
-        include_str!("../migrations/0012_individual_actor.sql"),
-    ),
-    (
-        "0013_occurrence_details.sql",
-        include_str!("../migrations/0013_occurrence_details.sql"),
-    ),
-    (
-        "0014_people_profile.sql",
-        include_str!("../migrations/0014_people_profile.sql"),
-    ),
-    (
-        "0015_follow_up_data.sql",
-        include_str!("../migrations/0015_follow_up_data.sql"),
-    ),
-    (
-        "0016_report_pair.sql",
-        include_str!("../migrations/0016_report_pair.sql"),
-    ),
-    (
-        "9999_placement_schemas.sql",
-        include_str!("../migrations/9999_placement_schemas.sql"),
-    ),
-];
+/// The one migration list, applied in order by the owner: (file name, text). It is the folder `migrations/`, read by
+/// `build.rs` (so two branches adding a migration each never conflict on a hand-written list): numbered migrations,
+/// then placeholders (`NEXT_<slug>.sql`, numbered by the merge queue when the branch lands; never on main), then the
+/// placement upgrade last (`migration_list_is_the_folder`, lesson msg-15). The placement upgrade is a repeatable
+/// step: the runner runs it after every deploy, not once.
+pub const MIGRATIONS: &[(&str, &str)] = &include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
 /// The placement upgrade (last migration), run again on every deploy.
 pub const PLACEMENT_UPGRADE: &str = MIGRATIONS[MIGRATIONS.len() - 1].1;
@@ -136,8 +69,32 @@ pub struct MigrateReport {
     pub repeated: Vec<String>,
 }
 
+/// Whether `name` is a placeholder migration (`NEXT_<slug>.sql`): a branch's, numbered by the merge queue when it
+/// lands (lane P1); it never ships.
+pub fn placeholder(name: &str) -> bool {
+    name.starts_with("NEXT_")
+}
+
+/// The `migrate` role refuses a build with a placeholder migration (it would be recorded under its placeholder name
+/// on a real database, and the numbered one would then look new): `allow` (`KERNEL_ALLOW_PLACEHOLDERS=1`) runs it on
+/// a local database only. The build script refuses one in a release build already; this is the run-time wall.
+pub(crate) fn refuse_placeholders(names: &[&str], allow: bool) -> Result<(), KernelError> {
+    match names.iter().find(|n| placeholder(n)) {
+        Some(n) if !allow => Err(KernelError::Config(format!(
+            "migration {n} is a placeholder: the merge queue numbers it when its branch lands, and it is never \
+             applied to a deployed database (KERNEL_ALLOW_PLACEHOLDERS=1 runs it on a local one)"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// Connects with the owner's URL and brings the database to this build's version.
 pub async fn migrate(owner_url: &str) -> Result<MigrateReport, KernelError> {
+    let names: Vec<&str> = MIGRATIONS.iter().map(|(n, _)| *n).collect();
+    refuse_placeholders(
+        &names,
+        std::env::var("KERNEL_ALLOW_PLACEHOLDERS").as_deref() == Ok("1"),
+    )?;
     let cfg: tokio_postgres::Config = owner_url
         .parse()
         .map_err(|e| KernelError::Config(format!("database url: {e}")))?;
@@ -186,7 +143,7 @@ async fn apply_locked(c: &mut Client) -> Result<MigrateReport, KernelError> {
     }
     out_of_order(&recorded)?;
     let mut report = MigrateReport::default();
-    for (name, sql) in MIGRATIONS {
+    for &(name, sql) in MIGRATIONS {
         let sum = checksum(sql);
         let again = repeatable(name);
         match recorded.get(name) {
@@ -255,7 +212,7 @@ pub(crate) async fn expected_version_in(c: &Client) -> Result<(), KernelError> {
         .await
         .map_err(|_| behind(MIGRATIONS[0].0))?;
     let recorded: BTreeMap<String, String> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
-    for (name, sql) in MIGRATIONS {
+    for &(name, sql) in MIGRATIONS {
         match recorded.get(name) {
             Some(_) if repeatable(name) => {}
             Some(s) if *s == checksum(sql) => {}

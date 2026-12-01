@@ -32,6 +32,8 @@ fn migrate(owner_url: &str) -> (Option<i32>, String) {
     let out = server()
         .args(["--role", "migrate"])
         .env("MIGRATE_DATABASE_URL", owner_url)
+        // A branch's placeholder migration (lane P1) runs on this throwaway database; never in a deploy.
+        .env("KERNEL_ALLOW_PLACEHOLDERS", "1")
         .output()
         .unwrap();
     (

@@ -300,3 +300,53 @@ async fn a_dedicated_database_that_is_down_degrades_readiness_and_the_shared_one
     drop(k);
     db.drop_all(&[]).await;
 }
+
+/// Lane P1: a placeholder migration never ships. The build script refuses one in a release build or a build of main
+/// (CI), the `migrate` role refuses one at run time; each with a local-only override.
+#[allow(dead_code)]
+#[path = "../../build.rs"]
+mod build_script;
+
+#[test]
+fn a_placeholder_migration_never_ships() {
+    use crate::migrate::refuse_placeholders;
+    let numbered = ["0001_a.sql", "0002_b.sql", "9999_placement_schemas.sql"];
+    assert!(refuse_placeholders(&numbered, false).is_ok());
+    let with_next = ["0001_a.sql", "NEXT_c.sql", "9999_placement_schemas.sql"];
+    let e = refuse_placeholders(&with_next, false)
+        .expect_err("the migrate role must refuse a placeholder migration");
+    assert!(
+        e.to_string()
+            .contains("migration NEXT_c.sql is a placeholder"),
+        "{e}"
+    );
+    assert!(
+        refuse_placeholders(&with_next, true).is_ok(),
+        "the local override"
+    );
+    // The build: a release build or a build of main refuses one; a branch's debug build (its CI, a local test) runs it.
+    assert!(
+        build_script::shipped("release", "", false).is_some(),
+        "a release build must refuse a placeholder migration"
+    );
+    assert!(
+        build_script::shipped("debug", "refs/heads/main", false).is_some(),
+        "a build of main must refuse a placeholder migration"
+    );
+    for (profile, git_ref) in [
+        ("debug", ""),
+        ("debug", "refs/tags/approved/x/0123"),
+        ("debug", "refs/pull/1/merge"),
+    ] {
+        assert_eq!(
+            build_script::shipped(profile, git_ref, false),
+            None,
+            "{profile} {git_ref}"
+        );
+    }
+    assert_eq!(
+        build_script::shipped("release", "refs/heads/main", true),
+        None,
+        "the local override"
+    );
+}

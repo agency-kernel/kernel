@@ -12,6 +12,8 @@ use std::collections::BTreeSet;
 use crate::catalog::Catalog;
 use crate::migrate::MIGRATIONS;
 
+use super::lint_kernel_sql::placeholder_slug;
+
 use super::harness::TestDb;
 
 /// The generated tenant schema, relative to the kernel crate.
@@ -32,9 +34,22 @@ pub(crate) fn versioned() -> &'static [(&'static str, &'static str)] {
     &MIGRATIONS[..MIGRATIONS.len() - 1]
 }
 
-/// The newest versioned migration of this build.
+/// The newest numbered migration of this build (placeholders, `NEXT_<slug>.sql`, are not numbered yet: the merge
+/// queue numbers them and rewrites the generated file's header when the branch lands, tools/merge-queue/renumber.py).
 pub(crate) fn newest() -> &'static str {
-    versioned()[versioned().len() - 1].0
+    versioned()
+        .iter()
+        .rev()
+        .map(|(n, _)| *n)
+        .find(|n| placeholder_slug(n).is_none())
+        .unwrap_or("")
+}
+
+/// Whether this build has a placeholder migration (a branch's, numbered when it lands).
+pub(crate) fn pending() -> bool {
+    versioned()
+        .iter()
+        .any(|(n, _)| placeholder_slug(n).is_some())
 }
 
 /// The schema the blueprints generate, without the generator's own header (its first comment block).
@@ -58,25 +73,27 @@ fn parse(file: &str) -> Option<(&str, &str)> {
     Some((newest.trim(), body))
 }
 
-/// The file name the next migration takes: one more than `newest`'s number, zero-padded to four digits.
+/// The file a new migration takes: a placeholder, numbered after `newest` by the merge queue when the branch lands
+/// (lane P1: a branch never picks a number, so it never renumbers).
 pub(crate) fn next_migration(newest: &str) -> String {
-    let n: u32 = newest
-        .split('_')
-        .next()
-        .and_then(|d| d.parse().ok())
-        .unwrap_or(0);
-    format!("migrations/{:04}_<name>.sql", n + 1)
+    format!("migrations/NEXT_<name>.sql (the merge queue numbers it after {newest} when it lands)")
 }
 
 /// Why the committed generated file (`committed`) does not match the schema the blueprints generate now (`want`)
-/// with `newest` the newest migration of this build. A schema change with no migration added since the file was
-/// written is named as such (`schema changed: …`), before any database test runs.
-pub(crate) fn schema_drift(committed: &str, want: &str, newest: &str) -> Result<(), String> {
+/// with `newest` the newest numbered migration of this build and `pending` whether it has a placeholder. A schema
+/// change with no migration added since the file was written (none numbered after it, no placeholder) is named as
+/// such (`schema changed: …`), before any database test runs.
+pub(crate) fn schema_drift(
+    committed: &str,
+    want: &str,
+    newest: &str,
+    pending: bool,
+) -> Result<(), String> {
     let stale = || format!("{SCHEMA_FILE} is stale: run tools/regen.sh");
     let Some((was_newest, body)) = parse(committed) else {
         return Err(stale());
     };
-    if body != want && was_newest == newest {
+    if body != want && was_newest == newest && !pending {
         return Err(format!(
             "schema changed: add {} (the blueprints' tenant schema differs from {SCHEMA_FILE} and no migration \
              was added since it was written at {newest}; landed migrations never change), then run tools/regen.sh",
@@ -93,7 +110,12 @@ pub(crate) fn schema_drift(committed: &str, want: &str, newest: &str) -> Result<
 fn a_schema_change_without_a_new_migration_is_named() {
     let committed = schema_file("CREATE TABLE a ();\n", "0006_bulk_jobs.sql");
     assert_eq!(
-        schema_drift(&committed, "CREATE TABLE a ();\n", "0006_bulk_jobs.sql"),
+        schema_drift(
+            &committed,
+            "CREATE TABLE a ();\n",
+            "0006_bulk_jobs.sql",
+            false
+        ),
         Ok(())
     );
     // The blueprints changed, no migration added: the early, named failure.
@@ -101,20 +123,43 @@ fn a_schema_change_without_a_new_migration_is_named() {
         &committed,
         "CREATE TABLE a (b int);\n",
         "0006_bulk_jobs.sql",
+        false,
     )
     .unwrap_err();
     assert!(
-        e.starts_with("schema changed: add migrations/0007_<name>.sql"),
+        e.starts_with("schema changed: add migrations/NEXT_<name>.sql"),
         "{e}"
     );
+    // A placeholder was added (lane P1): the file only needs rewriting; its header still names the newest numbered.
+    let e = schema_drift(
+        &committed,
+        "CREATE TABLE a (b int);\n",
+        "0006_bulk_jobs.sql",
+        true,
+    )
+    .unwrap_err();
+    assert!(
+        e.contains("is stale: run tools/regen.sh"),
+        "a branch with a placeholder must not be told to add a migration: {e}"
+    );
+    let written = schema_file("CREATE TABLE a (b int);\n", "0006_bulk_jobs.sql");
+    assert_eq!(
+        schema_drift(
+            &written,
+            "CREATE TABLE a (b int);\n",
+            "0006_bulk_jobs.sql",
+            true
+        ),
+        Ok(())
+    );
     // A migration was added: the file only needs rewriting (the database test then checks the migration).
-    let e = schema_drift(&committed, "CREATE TABLE a (b int);\n", "0007_b.sql").unwrap_err();
+    let e = schema_drift(&committed, "CREATE TABLE a (b int);\n", "0007_b.sql", false).unwrap_err();
     assert!(e.contains("is stale: run tools/regen.sh"), "{e}");
-    let e = schema_drift(&committed, "CREATE TABLE a ();\n", "0007_b.sql").unwrap_err();
+    let e = schema_drift(&committed, "CREATE TABLE a ();\n", "0007_b.sql", false).unwrap_err();
     assert!(e.contains("is stale"), "{e}");
     // No file, or no header: stale.
-    assert!(schema_drift("", "x", "0006_bulk_jobs.sql").is_err());
-    assert_eq!(next_migration("0099_x.sql"), "migrations/0100_<name>.sql");
+    assert!(schema_drift("", "x", "0006_bulk_jobs.sql", false).is_err());
+    assert!(next_migration("0099_x.sql").starts_with("migrations/NEXT_<name>.sql"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -758,7 +803,7 @@ async fn migrations_build_the_generated_schema() {
     );
     assert!(
         report.is_empty(),
-        "the migrations (0001..{}, then 9999) do not give {SCHEMA_FILE}; add or fix a migration ({}), \
+        "the migrations (0001..{} and any placeholder, then 9999) do not give {SCHEMA_FILE}; add or fix a migration ({}), \
          reaching own-schema placements too (docs/deploy.md \"Schema changes\"):\n{report}",
         newest(),
         next_migration(newest())

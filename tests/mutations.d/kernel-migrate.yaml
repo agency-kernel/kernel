@@ -4,8 +4,8 @@ mutations:
   # --- Automations and durable jobs (docs/automations.md, docs/lessons.d/automations-timers.md) ---
   - id: migration-list
     rule: msg-15
-    file: crates/kernel/src/migrate.rs
-    search: "        \"0004_automations.sql\",\n"
-    replace: "        \"99999_automations.sql\",\n"
+    file: crates/kernel/build.rs
+    search: "        .filter(|n| n.ends_with(\".sql\"))\n"
+    replace: "        .filter(|n| n.ends_with(\".sql\") && !n.starts_with(\"0004\"))\n"
     run: cargo test -p kernel --all-features --lib tests::lint_kernel_sql::migration_list_is_the_folder
-    fails_with: "must list migrations/ in order"
+    fails_with: "must list every file of migrations/"
