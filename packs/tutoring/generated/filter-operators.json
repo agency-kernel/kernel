@@ -821,5 +821,27 @@
       "in",
       "not_in"
     ]
+  },
+  "media_item": {
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ],
+    "mode": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
   }
 }

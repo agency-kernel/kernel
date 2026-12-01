@@ -1,0 +1,93 @@
+# Mutation checks of area `media-item` (format and rules: tests/mutations.d/README.md): back office D11, media items:
+# members read, managers write; only https or pack-asset addresses; archived is read-only.
+format: mutations/1
+mutations:
+  # Writing media items opened to every member of the agency.
+  - id: media-item-managers-write
+    rule: media-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is MediaItem)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is MediaItem)"
+    run: cargo test -p server --all-features --test media_items who_keeps_media_items
+    fails_with: "media item: coord create"
+    needs: [db]
+
+  # The address format dropped from the field: any address accepted (http, javascript:, data:, a relative path).
+  - id: media-item-url
+    rule: media-1
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "max_len: 2000, format: https_or_asset }"
+    replace: "max_len: 2000 }"
+    run: cargo test -p server --all-features --test media_items addresses_are_https_or_a_pack_asset
+    fails_with: "scheme: .* must be refused on create"
+    needs: [db]
+
+  # kd2 #8 MUST: any path after `asset:` (`..`, a leading `/`, a scheme or a host).
+  - id: media-item-asset-path
+    rule: media-2
+    file: crates/manifest/src/validate.rs
+    search: "|asset:[a-z0-9_-]+(\\.[a-z0-9_-]+)*(/[a-z0-9_-]+(\\.[a-z0-9_-]+)*)*)$\""
+    replace: "|asset:.+)$\""
+    run: cargo test -p server --all-features --test media_items addresses_are_https_or_a_pack_asset
+    fails_with: "asset: .* must be refused on create"
+    needs: [db]
+
+  # kd2 #9: `@` allowed in the path (user info then reads as part of the path to a careless parser).
+  - id: media-item-url-at
+    rule: media-2
+    file: crates/manifest/src/validate.rs
+    search: "(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?|asset:"
+    replace: "(/[A-Za-z0-9._~%!$&*+,;=:/?#@-]*)?|asset:"
+    run: cargo test -p server --all-features --test media_items addresses_are_https_or_a_pack_asset
+    fails_with: "at: .* must be refused on create"
+    needs: [db]
+
+  # REV M1: the last label only holds a letter instead of starting with one: hex IPv4 forms (127.0.0.0x1) pass.
+  - id: media-item-url-ip
+    rule: media-2
+    file: crates/manifest/src/validate.rs
+    search: "\\.[a-z][a-z0-9-]*(/"
+    replace: "\\.[a-z0-9-]*[a-z][a-z0-9-]*(/"
+    run: cargo test -p server --all-features --test media_items addresses_are_https_or_a_pack_asset
+    fails_with: "ip: .* must be refused on create"
+    needs: [db]
+
+  # kd2 #8 SHOULD: a `*.localhost` host accepted.
+  - id: media-item-url-localhost
+    rule: media-2
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "!(record.url.endsWith('.localhost') || record.url.contains('.localhost/'))"
+    replace: "true"
+    run: cargo test -p server --all-features --test media_items addresses_are_https_or_a_pack_asset
+    fails_with: "localhost: .* must be refused on create"
+    needs: [db]
+
+  # An archived item editable again.
+  - id: media-item-archived-read-only
+    rule: media-1
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "  read_only: [archived]\n"
+    replace: "  read_only: []\n"
+    run: cargo test -p server --all-features --test media_items who_keeps_media_items
+    fails_with: "an archived item is read-only"
+    needs: [db]
+
+  # REV S1: the kind made updatable (a background turned into a video under the pages that show it).
+  - id: media-item-kind-fixed
+    rule: media-1
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "update:\n  fields: [name, url, mode, roles, sort_order]"
+    replace: "update:\n  fields: [kind, name, url, mode, roles, sort_order]"
+    run: cargo test -p server --all-features --test media_items who_keeps_media_items
+    fails_with: "media item: the kind is fixed after create"
+    needs: [db]
+
+  # REV S1: the mode list opened (any text accepted, the pages' filter then matches nothing).
+  - id: media-item-mode-options
+    rule: media-1
+    file: packs/tutoring/blueprints/media_item.yaml
+    search: "label: field.media_item.mode, rules: { options: [in_person, remote] } }"
+    replace: "label: field.media_item.mode, rules: { max_len: 40 } }"
+    run: cargo test -p server --all-features --test media_items who_keeps_media_items
+    fails_with: "media item mode: a value outside its list must be refused"
+    needs: [db]

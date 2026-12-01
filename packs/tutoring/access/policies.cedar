@@ -634,6 +634,17 @@ when { resource.tenant == principal.tenant && resource has actor && resource.act
 permit (principal in Role::"manager", action in [Action::"view", Action::"view_self"], resource is Individual)
 when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "staff" && Role::"manager".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
 // ---- end: self profile ----
+// ---- begin: media items (back office D11, lane KD2 fallback for KD5) ----
+// Backgrounds and videos the pages show: every member of the agency reads them (none is private; `mode` and `roles`
+// only narrow which pages show one); managers create, change and archive them. Nobody else writes them.
+@id("members-see-media-items")
+permit (principal, action == Action::"view", resource is MediaItem)
+when { resource.tenant == principal.tenant };
+
+@id("manager-media-items")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is MediaItem)
+when { resource.tenant == principal.tenant };
+// ---- end: media items (D11) ----
 
 // ---- begin: inbox (back office lane KD6, D19) ----
 // The signed-in person's inbox (kernel entity `Inbox`, crates/kernel/src/inbox.rs): every person lists and marks

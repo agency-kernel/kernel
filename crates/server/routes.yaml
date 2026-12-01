@@ -167,6 +167,8 @@ routes:
       invitation.invite: { inputs: { valid_hours: 24 } }
       invitation.withdraw: {}
       learner.archive: {}
+      media_item.archive: {}
+      media_item.reactivate: {}
       learner.assign_group: {}
       learner.reactivate: {}
       occurrence.cancel: { inputs: { reason: site_closed } }
