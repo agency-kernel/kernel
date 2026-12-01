@@ -1,0 +1,70 @@
+# Mutation checks of branch kd4/membership-labels (G73: lookups, the display of a related record on list rows, read
+# under the reader's own view). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  # A lookup reads the related record under the reader's own view of it: nobody reads a name they could not read.
+  - id: lookup-reader-view
+    rule: ml-1
+    file: crates/kernel/src/browse.rs
+    search: "                true => self.residual(s, ctx, target, \"view\")?,"
+    replace: "                true => Residual::Always,"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
+    fails_with: "a tutor reads a name or unit through a lookup"
+    needs: [db]
+
+  # The view is rendered into the sub-select: without it, the first row in id order shows, seen or not.
+  - id: lookup-view-in-sql
+    rule: ml-1
+    file: crates/kernel/src/query.rs
+    search: "            format!(\" AND ({})\", render(r, b)?)\n        }\n    };\n    let cfg ="
+    replace: "            format!(\" AND (({}) OR true)\", render(r, b)?)\n        }\n    };\n    let cfg ="
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
+    fails_with: "a coordinator reads the name of a person they may not see"
+    needs: [db]
+
+  # Load-time refusals (ADR 004 field masks): a lookup never matches by an internal field ...
+  - id: lookup-by-not-internal
+    rule: ml-2
+    file: crates/manifest/src/validate.rs
+    search: "        if !x.field(&k.by).is_some_and(|fd| fd.ty == FieldType::Uuid) || internal(x, &k.by) {"
+    replace: "        if !x.field(&k.by).is_some_and(|fd| fd.ty == FieldType::Uuid) {"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup by an internal field: loaded"
+
+  # ... nor a timestamp (rendered in SQL, its text would differ from the display elsewhere) ...
+  - id: lookup-display-no-timestamp
+    rule: ml-2
+    file: crates/manifest/src/validate.rs
+    search: "                .is_some_and(|fd| fd.ty != FieldType::Timestamp && fd.ty != FieldType::Json)"
+    replace: "                .is_some_and(|fd| fd.ty != FieldType::Json)"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup showing a timestamp: loaded"
+
+  # ... and its `on` is a uuid field of the record.
+  - id: lookup-on-uuid
+    rule: ml-2
+    file: crates/manifest/src/validate.rs
+    search: "            && (internal(b, on) || !b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid))"
+    replace: "            && false"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup on a field that is no uuid: loaded"
+
+  # ... and an `on` field internal on the record is refused (its label would tell what it holds; REV M2).
+  - id: lookup-on-not-internal
+    rule: ml-2
+    file: crates/manifest/src/validate.rs
+    search: "(internal(b, on) || !b.field(on)"
+    replace: "(!b.field(on)"
+    run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup on an internal field: loaded"
+
+  # Sorting by a lookup sorts its masked output column: sorting by the unmasked display would order rows by names the
+  # reader may not see (REV S2).
+  - id: lookup-sort-masked
+    rule: ml-1
+    file: crates/kernel/src/query.rs
+    search: "                None if lookups.iter().any(|k| k.name == f) => f.as_str(),"
+    replace: "                None if lookups.iter().any(|k| k.name == f) => { let k = lookups.iter().find(|k| k.name == f).unwrap(); let open = Lookup { name: k.name, table: k.table, by: k.by, on: k.on, view: Residual::Always }; Box::leak(lookup_expr(&open, t, &mut b)?.into_boxed_str()) }"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
+    fails_with: "sorting by a lookup orders by names the reader may not see"
+    needs: [db]

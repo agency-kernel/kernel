@@ -394,6 +394,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
             return Err(err(&b.entity, format!("table {} used twice", b.table)));
         }
     }
+    lookups(m, &label)?;
     automations(m, &label)?;
     modules(m, &label)?;
     module_reach(m)?;
@@ -1102,7 +1103,7 @@ fn blueprint(
             // A json field has no filter operator (docs/filters.md) unless it is a multi-select (`contains_any`), and
             // search is over text. Read-model labels sort only (a label is masked per reader, S66); a count sorts and
             // filters (rendered as the list's own count under the reader's view); a computed column filters and
-            // searches like a field of its type.
+            // searches like a field of its type. A lookup sorts only, like a label (masked per reader).
             let base = b.field(x).is_some() || b.read_model.computed.iter().any(|c| &c.name == x);
             let multi = b
                 .field(x)
@@ -1205,8 +1206,8 @@ fn blueprint(
     Ok(())
 }
 
-/// Type of a readable column of `b`: a field, or a read-model column (labels are text, counts int, computed
-/// columns the type of their expression).
+/// Type of a readable column of `b`: a field, or a read-model column (labels and lookups are text, counts int,
+/// computed columns the type of their expression).
 pub fn column_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     if let Some(fd) = b.field(name) {
         return Some(fd.ty);
@@ -1217,6 +1218,9 @@ pub fn column_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     }
     if r.counts.iter().any(|c| c.name == name) {
         return Some(FieldType::Int);
+    }
+    if r.lookups.iter().any(|c| c.name == name) {
+        return Some(FieldType::Text);
     }
     let c = r.computed.iter().find(|c| c.name == name)?;
     crate::expr::compile(&c.expr, &|n| base_type(b, n))
@@ -1230,7 +1234,7 @@ pub fn base_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     b.field(name).map(|f| f.ty)
 }
 
-/// Display templates, reference labels, computed columns and counts (H8: every copy is declared).
+/// Display templates, reference labels, computed columns, counts and lookups (H8: every copy is declared).
 fn read_model(
     m: &Manifest,
     b: &Blueprint,
@@ -1384,6 +1388,68 @@ fn read_model(
     Ok(())
 }
 
+/// Lookups (G73), checked once every blueprint is (a target's own refusals come first): the target exists with an
+/// access map and a display rendered as plain text; `by` and `on` are uuid fields, neither internal.
+fn lookups(
+    m: &Manifest,
+    label: &dyn Fn(&str, &str) -> Result<(), ManifestError>,
+) -> Result<(), ManifestError> {
+    let internal = |x: &Blueprint, n: &str| {
+        x.access
+            .as_ref()
+            .is_some_and(|a| a.internal.iter().any(|i| i == n))
+    };
+    for (b, k) in m
+        .blueprints
+        .iter()
+        .flat_map(|b| b.read_model.lookups.iter().map(move |k| (b, k)))
+    {
+        let f = b.entity.as_str();
+        label(f, &k.label)?;
+        let bad = |why: &str| err(f, format!("lookup {}: {why}", k.name));
+        let Some(x) = m.blueprints.iter().find(|x| x.entity == k.entity) else {
+            return Err(bad(&format!("{} is not an entity", k.entity)));
+        };
+        // Read under the reader's view of the target: it needs an access map, and a display to show.
+        if x.access.is_none() {
+            return Err(bad(&format!("{} has no access map", k.entity)));
+        }
+        let Some(d) = &x.display else {
+            return Err(bad(&format!("{} declares no display", k.entity)));
+        };
+        // The display is rendered in SQL as text: every placeholder a plain field, not a timestamp (whose text form
+        // would differ from the display elsewhere). An internal field is never in a display (`access internal`).
+        for p in crate::read_model::template_fields(d) {
+            if !x
+                .field(p)
+                .is_some_and(|fd| fd.ty != FieldType::Timestamp && fd.ty != FieldType::Json)
+            {
+                return Err(bad(&format!(
+                    "{}'s display field {p} is not a plain field (a timestamp, json or read-model column)",
+                    k.entity
+                )));
+            }
+        }
+        // `by`: a uuid of the target, never internal (which row matches would tell what it holds).
+        if !x.field(&k.by).is_some_and(|fd| fd.ty == FieldType::Uuid) || internal(x, &k.by) {
+            return Err(bad(&format!(
+                "{}.{} is not a uuid field (or it is internal)",
+                k.entity, k.by
+            )));
+        }
+        // `on`: a uuid field of this record, never internal.
+        if let Some(on) = &k.on
+            && (internal(b, on) || !b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid))
+        {
+            return Err(bad(&format!(
+                "on {on} is not a uuid field of {} (or it is internal)",
+                b.entity
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Every declaration of a blueprint that reaches another entity's records, with that entity: reference fields,
 /// relations (read by command guards and locks) and counts (records of `entity` pointing here). A reference label
 /// copies the display of its `of` field's target, and `of` must be a ref field (`read_model`), so the label is
@@ -1403,6 +1469,13 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
         .counts
         .iter()
         .map(|c| (c.name.as_str(), c.entity.as_str(), true));
+    // A lookup is gated at read time like a count (null for a tenant with the target's module off).
+    let counts = counts.chain(
+        b.read_model
+            .lookups
+            .iter()
+            .map(|c| (c.name.as_str(), c.entity.as_str(), true)),
+    );
     refs.chain(relations).chain(counts).collect()
 }
 

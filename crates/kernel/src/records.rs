@@ -160,6 +160,7 @@ impl Kernel {
                 self.limits.list,
                 &[],
                 &masks,
+                &[],
             )?)
             .await?;
         rows.iter().map(|row| db::decode(t, row)).collect()

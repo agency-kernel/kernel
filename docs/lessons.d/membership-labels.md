@@ -1,0 +1,8 @@
+# Findings: kd4/membership-labels
+
+Same columns as [lessons.md](../lessons.md). G73: admin lists show a membership's person and unit by name.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| ml-1 | A membership names its person by user id, and `individual.actor_id` (the link) is not unique on purpose (lesson ia-1), so a stored label copy keyed by it would be ambiguous and could show one reader the name of a record they cannot see | A lookup (`read_model.lookups`) is read at list time, never stored: the display of the first related record in id order among those the reader sees (`view` rendered in the sub-select), null otherwise, so it shows no more than the record would; it sorts (the masked output) and never filters or searches; null for a tenant with the target's module off | `memberships_edge.rs` `admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view`; mutations `lookup-reader-view` (a tutor, parent or learner, who views no individual or unit, reads both null), `lookup-view-in-sql`, `lookup-sort-masked` | 004 | enforced |
+| ml-2 | A lookup reaches another entity's rows by a key and shows their display | Checked at load: the target has an access map and a display; `by` is a uuid field of the target and `on` one of the record, neither internal; no display field is a timestamp or json (an internal field is never in a display: `access internal`) | `manifest` `a_lookup_matches_and_shows_no_internal_field`; mutations `lookup-by-not-internal`, `lookup-display-no-timestamp`, `lookup-on-uuid`, `lookup-on-not-internal` | 004 | enforced |
