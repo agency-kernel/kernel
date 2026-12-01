@@ -34,15 +34,6 @@ mutations:
     fails_with: "moved to site B with the same user"
     needs: [db]
 
-  - id: individual-actor-on-set-kind
-    rule: ia-1
-    file: packs/tutoring/blueprints/individual.yaml
-    search: "on_set: [actor_id, site_id, kind] }"
-    replace: "on_set: [actor_id, site_id] }"
-    run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
-    fails_with: "a kind change keeps the rule"
-    needs: [db]
-
   # `read: visible`: a hidden row neither refuses the write (no 403)...
   - id: relation-visible-no-forbidden
     rule: ia-3

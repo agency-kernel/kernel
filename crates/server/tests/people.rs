@@ -21,6 +21,8 @@ use tower::ServiceExt;
 
 struct W {
     s: Shared,
+    /// The network: the parent of both sites.
+    net: Uuid,
     site_a: Uuid,
     site_b: Uuid,
     manager: String,
@@ -94,6 +96,7 @@ async fn world() -> Option<W> {
     let other_manager = s.auth.issue(other, ActorId(om), 3600).unwrap();
     Some(W {
         s,
+        net,
         site_a,
         site_b,
         manager,
@@ -670,21 +673,33 @@ async fn individuals_link_the_user_id_pickers_send() {
         "moved to site B with the same user: {j}"
     );
 
-    // The kind decides the role the rule asks for: a linked tutor individual turned into a learner one is refused.
-    let (_, cur) = w.get(&c, &ta).await;
-    let (st, j) = w
-        .call(
-            "PATCH",
-            &format!("/v1/records/individual/{ta}"),
-            &c,
-            Some(json!({ "kind": "learner", "version": cur["version"] })),
-        )
-        .await;
+    // The kind decides the role the rule asks for. A linked person's kind is locked (G6), so staff unlink, then send
+    // the new kind with the link: a tutor's user linked as a learner is refused. Linked back as a tutor, it passes.
+    let patch = |body: J| {
+        let (w, c, ta) = (&w, &c, &ta);
+        async move {
+            let (_, cur) = w.get(c, ta).await;
+            let mut body = body;
+            body["version"] = cur["version"].clone();
+            w.call(
+                "PATCH",
+                &format!("/v1/records/individual/{ta}"),
+                c,
+                Some(body),
+            )
+            .await
+        }
+    };
+    let (st, j) = patch(json!({ "actor_id": null })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = patch(json!({ "kind": "learner", "actor_id": tutor_a })).await;
     assert_eq!(
         (st, j["code"].clone()),
         rule,
         "a kind change keeps the rule: {j}"
     );
+    let (st, j) = patch(json!({ "actor_id": tutor_a })).await;
+    assert_eq!(st, StatusCode::OK, "linked back as a tutor: {j}");
 
     // Checked when the link changes: a rename that sends the same actor back passes after the membership is gone.
     w.db.exec(&format!(
@@ -1210,6 +1225,25 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
         [0, 4, 0, 3, 3, 4],
         "the manager's totals for the learner"
     );
+    // Under the self view (G6): each person lists only their own row, its counts under their own view of the
+    // counted records: their own pairs, sessions and attendances (the `*-own-*` policies, site B's included), so the
+    // manager's totals; the ended pair and planned sessions still do not count, nor another tutor's pair for the tutor.
+    let self_tok = |who: Uuid| w.s.auth.issue(w.tenant, ActorId(who), 3600).unwrap();
+    assert_eq!(
+        w.names(&self_tok(kid), "").await,
+        (vec!["Kim Count".to_string()], 1),
+        "the learner lists their own row only"
+    );
+    assert_eq!(
+        counts(k_ind.clone(), self_tok(kid)).await,
+        [0, 4, 0, 3, 3, 4],
+        "the learner's own counts under the self view"
+    );
+    assert_eq!(
+        counts(t_ind.clone(), self_tok(tutor)).await,
+        [3, 0, 3, 0, 0, 0],
+        "the tutor's own counts under the self view"
+    );
     // Sorted by a count: the learner with the most sessions attended first.
     let (st, j) = w
         .call(
@@ -1297,4 +1331,366 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
         !named.is_empty() && named.iter().all(|e| e.is_null()),
         "counts name no entity of an off module: {meta}"
     );
+}
+
+/// The self profile (G6, read only): a person reads their own individual, contacts included (`access.self_view`) but
+/// never the staff notes or exit reason, through the user it is linked to (`actor_id`), while they hold the
+/// membership its kind goes with and it is neither archived nor suspended; never another person's, nothing of
+/// another agency, and every refusal reads like an unknown id. A linked person's kind is locked.
+#[tokio::test]
+async fn a_person_reads_their_own_profile_only() {
+    let Some(w) = world().await else { return };
+    let (me, oli) = (Uuid::new_v4(), Uuid::new_v4());
+    for who in [me, oli] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, "learner", &[])
+            .await;
+    }
+    // The person is also a learner at the other site: they keep the learner role when their site A membership ends.
+    w.db.bootstrap_member(w.tenant, ActorId(me), w.site_b, "learner", &[])
+        .await;
+    let mine = w.person(w.site_a, "Mia", "Self", "learner").await;
+    let other = w.person(w.site_a, "Oli", "Else", "learner").await;
+    for (id, email) in [(&mine, "mia@example.test"), (&other, "oli@example.test")] {
+        let (_, cur) = w.get(&w.coord_a, id).await;
+        // Both linked, each to their own user: only "is it you" tells them apart.
+        let link = if *id == mine { json!(me) } else { json!(oli) };
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &format!("/v1/records/individual/{id}"),
+                &w.coord_a,
+                Some(json!({ "actor_id": link, "email": email, "version": cur["version"] })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    // Staff notes and the exit reason on the person's own record: never shown to them.
+    let (_, cur) = w.get(&w.coord_a, &mine).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{mine}"),
+            &w.coord_a,
+            Some(json!({ "notes": "Staff only note", "exit_reason": "Staff only reason", "phone": "+15550142", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let (st, j) = w.get(&tok, &mine).await;
+    assert_eq!(
+        (st, &j["email"], &j["phone"], &j["first_name"]),
+        (
+            StatusCode::OK,
+            &json!("mia@example.test"),
+            &json!("+15550142"),
+            &json!("Mia")
+        ),
+        "the person reads their own profile: {j}"
+    );
+    assert_eq!(
+        (&j["notes"], &j["exit_reason"]),
+        (&J::Null, &J::Null),
+        "the person reads staff fields: {j}"
+    );
+    // The list, the export and the history alike.
+    let (st, list) = w.call("GET", "/v1/records/individual", &tok, None).await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    let row = &list["items"][0];
+    assert_eq!(
+        (&row["email"], &row["notes"], &row["exit_reason"]),
+        (&json!("mia@example.test"), &J::Null, &J::Null),
+        "the list holds the person's own row: {row}"
+    );
+    let (st, _, csv) = w
+        .raw(
+            "GET",
+            "/v1/records/individual/export.csv?fields=first_name,email,notes,exit_reason",
+            &tok,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(csv.contains("mia@example.test"), "{csv}");
+    let (st, _, hist) = w
+        .raw("GET", &format!("/v1/history/individual/{mine}"), &tok, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{hist}");
+    for secret in ["Staff only note", "Staff only reason"] {
+        assert!(
+            !csv.contains(secret) && !hist.contains(secret),
+            "the person reads {secret}: {csv} {hist}"
+        );
+    }
+    // Another person: not found, like an id nobody holds, with the same body; the list holds the caller alone.
+    let path = |id: &str| format!("/v1/records/individual/{id}");
+    let unknown = w
+        .raw("GET", &path(&Uuid::new_v4().to_string()), &tok, None)
+        .await;
+    let (st, _, body) = w.raw("GET", &path(&other), &tok, None).await;
+    assert_eq!(
+        (st, &body),
+        (StatusCode::NOT_FOUND, &unknown.2),
+        "another person's profile reads like an unknown id"
+    );
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    // The history alike: another person's reads like an id nobody holds.
+    let hist = |id: String| format!("/v1/history/individual/{id}");
+    let unknown_hist = w
+        .raw("GET", &hist(Uuid::new_v4().to_string()), &tok, None)
+        .await;
+    let other_hist = w.raw("GET", &hist(other.clone()), &tok, None).await;
+    assert_eq!(
+        (other_hist.0, &other_hist.2),
+        (unknown_hist.0, &unknown_hist.2),
+        "another person's history reads like an unknown id"
+    );
+    assert_eq!(unknown_hist.0, StatusCode::NOT_FOUND);
+    let (names, total) = w.names(&tok, "").await;
+    assert_eq!((names, total), (vec!["Mia Self".to_string()], 1));
+    // Read only: no edit through the self profile.
+    let (_, cur) = w.get(&tok, &mine).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{mine}"),
+            &tok,
+            Some(json!({ "phone": "+15550199", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
+    // An archived or suspended person has no self view: the same answer as an unknown id.
+    for status in ["archived", "suspended", "active"] {
+        let (_, cur) = w.get(&w.coord_a, &mine).await;
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &path(&mine),
+                &w.coord_a,
+                Some(json!({ "status": status, "version": cur["version"] })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        let (st, _, body) = w.raw("GET", &path(&mine), &tok, None).await;
+        if status == "active" {
+            assert_eq!(st, StatusCode::OK, "{body}");
+        } else {
+            assert_eq!(
+                (st, &body),
+                (StatusCode::NOT_FOUND, &unknown.2),
+                "status {status}: the person reads their profile"
+            );
+        }
+    }
+    // A linked person's kind is locked: unlink first.
+    let (_, cur) = w.get(&w.coord_a, &mine).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &path(&mine),
+            &w.coord_a,
+            Some(json!({ "kind": "tutor", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::CONFLICT,
+            &json!("individual.kind_locked_while_linked")
+        ),
+        "the kind changes while linked: {j}"
+    );
+    // A person reference never names the system principal or an automation principal (a link to one grants
+    // nothing): an individual's link and a membership alike.
+    let principal = kernel::automations::principal_actor("reminders").0;
+    for actor in [Uuid::nil(), principal] {
+        let (_, cur) = w.get(&w.coord_a, &other).await;
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &path(&other),
+                &w.coord_a,
+                Some(json!({ "actor_id": actor, "version": cur["version"] })),
+            )
+            .await;
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("field.reserved_actor")
+            ),
+            "an individual links a principal: {j}"
+        );
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/membership",
+                &w.manager,
+                Some(json!({ "actor_id": actor, "org_unit_id": w.site_a, "role": "learner" })),
+            )
+            .await;
+        assert_eq!(
+            (st, &j["code"]),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &json!("field.reserved_actor")
+            ),
+            "a membership names a principal: {j}"
+        );
+    }
+    // The view lives with the membership: once it ends, the profile is gone.
+    w.db.exec(&format!(
+        "DELETE FROM memberships WHERE tenant_id = '{}' AND actor_id = '{me}' AND org_unit_id = '{}'",
+        w.tenant.0, w.site_a
+    ))
+    .await;
+    let (st, _, body) = w.raw("GET", &path(&mine), &tok, None).await;
+    let still = w
+        .raw("GET", &path(&Uuid::new_v4().to_string()), &tok, None)
+        .await;
+    assert_eq!(
+        (st, &body),
+        (StatusCode::NOT_FOUND, &still.2),
+        "the profile outlives the membership"
+    );
+    // Another agency's manager: not found.
+    let (st, _) = w.get(&w.other_manager, &mine).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+/// Every self policy (G6), one per role and the kind it goes with: the person linked to an individual of that kind
+/// at a site where they hold that role reads their own contacts. Units match exactly: a tutor membership at the
+/// network does not keep the self view of a site once the site's membership ends. And the self fields follow the
+/// self policies only (`view_self`): a remote coordinator, who reads every person, reads their own guardian
+/// record's contacts only while its parent membership lives and it is not archived.
+#[tokio::test]
+async fn every_self_policy_matches_its_kind_and_unit() {
+    let Some(w) = world().await else { return };
+    let net = w.net;
+    // Link `id` to `user` (by the site coordinator, or the manager, who see different memberships) with an email.
+    let link = |id: String, user: Uuid, email: String| {
+        let w = &w;
+        async move {
+            let mut last = J::Null;
+            for tok in [&w.coord_a, &w.manager] {
+                let (_, cur) = w.get(tok, &id).await;
+                let (st, j) = w
+                    .call(
+                        "PATCH",
+                        &format!("/v1/records/individual/{id}"),
+                        tok,
+                        Some(
+                            json!({ "actor_id": user, "email": email, "version": cur["version"] }),
+                        ),
+                    )
+                    .await;
+                if st == StatusCode::OK {
+                    return;
+                }
+                last = j;
+            }
+            panic!("link {id} to {user}: {last}");
+        }
+    };
+    for (role, kind) in [
+        ("tutor", "tutor"),
+        ("learner", "learner"),
+        ("parent", "guardian"),
+        ("referent", "staff"),
+        ("coordinator", "staff"),
+        ("remote_coordinator", "staff"),
+        ("manager", "staff"),
+    ] {
+        let user = Uuid::new_v4();
+        w.db.bootstrap_member(w.tenant, ActorId(user), w.site_a, role, &[w.site_a])
+            .await;
+        let id = w.person(w.site_a, "Selma", role, kind).await;
+        let email = format!("{role}@example.test");
+        link(id.clone(), user, email.clone()).await;
+        let tok = w.s.auth.issue(w.tenant, ActorId(user), 3600).unwrap();
+        let (st, j) = w.get(&tok, &id).await;
+        assert_eq!(
+            (st, &j["email"], &j["notes"]),
+            (StatusCode::OK, &json!(email), &J::Null),
+            "{role}/{kind}: the person reads their own contacts"
+        );
+        if role == "tutor" {
+            // A tutor membership at the network as well; the site's ends: the network's does not keep the view.
+            w.db.bootstrap_member(w.tenant, ActorId(user), net, "tutor", &[])
+                .await;
+            w.db.exec(&format!(
+                "DELETE FROM memberships WHERE tenant_id = '{}' AND actor_id = '{user}' AND org_unit_id = '{}'",
+                w.tenant.0, w.site_a
+            ))
+            .await;
+            let path = |x: &str| format!("/v1/records/individual/{x}");
+            let unknown = w
+                .raw("GET", &path(&Uuid::new_v4().to_string()), &tok, None)
+                .await;
+            let (st, _, body) = w.raw("GET", &path(&id), &tok, None).await;
+            assert_eq!(
+                (st, &body),
+                (StatusCode::NOT_FOUND, &unknown.2),
+                "a membership at a parent unit keeps the self view"
+            );
+        }
+    }
+
+    // A remote coordinator (who reads every person) linked to a guardian record through a parent membership.
+    let rc = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(rc), net, "remote_coordinator", &[net])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(rc), w.site_a, "parent", &[])
+        .await;
+    let g = w.person(w.site_a, "Remy", "Guardian", "guardian").await;
+    link(g.clone(), rc, "remy@example.test".into()).await;
+    let tok = w.s.auth.issue(w.tenant, ActorId(rc), 3600).unwrap();
+    assert_eq!(
+        self_email(&w, &tok, &g).await,
+        json!("remy@example.test"),
+        "the guardian reads their own contacts"
+    );
+    // Archived: still in the directory, but no self view.
+    let (_, cur) = w.get(&w.coord_a, &g).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{g}"),
+            &w.coord_a,
+            Some(json!({ "status": "archived", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        self_email(&w, &tok, &g).await,
+        J::Null,
+        "an archived guardian record shows its contacts through another grant"
+    );
+    let (_, cur) = w.get(&w.coord_a, &g).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{g}"),
+            &w.coord_a,
+            Some(json!({ "status": "active", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // The parent membership ends: the directory still shows the record, without the contacts.
+    w.db.exec(&format!(
+        "DELETE FROM memberships WHERE tenant_id = '{}' AND actor_id = '{rc}' AND role = 'parent'",
+        w.tenant.0
+    ))
+    .await;
+    assert_eq!(
+        self_email(&w, &tok, &g).await,
+        J::Null,
+        "an ended membership shows contacts through another grant"
+    );
+}
+
+/// The email a reader reads on a person they can see.
+async fn self_email(w: &W, tok: &str, id: &str) -> J {
+    let (st, j) = w.get(tok, id).await;
+    assert_eq!(st, StatusCode::OK, "the reader reads the person: {j}");
+    j["email"].clone()
 }

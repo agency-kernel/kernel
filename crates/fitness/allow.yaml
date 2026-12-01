@@ -54,7 +54,7 @@ allow:
   - { rule: H1, file: crates/kernel/src/automations/mod.rs, what: done, reason: "the kernel's job state `done` (closed list in migrations/0004_automations.sql, defined once in Settled::as_str), the same word as an occurrence state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }
   # H1: `OrgUnit` is the kernel's Cedar hierarchy type (ADR 004); the pack's org-unit entity shares its name.
-  - { rule: H1, file: crates/kernel/src/access/mod.rs, what: org_unit, max: 2, reason: "Cedar type OrgUnit of the principal's scope and of the hierarchy (core vocabulary, ADR 004), not the pack entity" }
+  - { rule: H1, file: crates/kernel/src/access/mod.rs, what: org_unit, max: 3, reason: "Cedar type OrgUnit of the principal's scope, its units and the hierarchy (core vocabulary, ADR 004), not the pack entity" }
   - { rule: H1, file: crates/kernel/src/schema.rs, what: org_unit, reason: "core Cedar schema header: entity OrgUnit and the principal's scope (ADR 004), not the pack entity" }
   - { rule: H1, file: crates/manifest/src/model/config.rs, what: org_unit, reason: "the config scope level org_unit (ADR 011, 024: Scope::as_str, the registry's spelling), core, not the pack entity" }
   - { rule: H1, file: crates/kernel-api/src/lib.rs, what: org_unit, reason: "the targeting dimension org_unit of the closed applies_when vocabulary (ADR 011, H10), core, not the pack entity" }

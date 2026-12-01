@@ -600,6 +600,18 @@ fn missing_fields<'a>(t: &'a Table, fields: &'a Record) -> impl Iterator<Item = 
 /// Checks a value against the field's blueprint rules (length, options, format; an int's range; a multi-select's
 /// options, each once).
 pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelError> {
+    if let Value::Uuid(u) = v
+        && crate::automations::reserved_actor(*u)
+        && t.access.as_ref().is_some_and(|m| {
+            m.attrs
+                .values()
+                .any(|a| a.column == col && a.ent_type == Some("User"))
+        })
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.reserved_actor").with("field", col),
+        ));
+    }
     let Some(r) = t.rules.get(col) else {
         return Ok(());
     };

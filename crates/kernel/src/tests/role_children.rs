@@ -34,6 +34,7 @@ fn parent_with(own: Uuid, role: &str, listed: Uuid) -> PrincipalInfo {
             (role.to_string(), vec![listed]),
         ]
         .into(),
+        units: Default::default(),
     }
 }
 

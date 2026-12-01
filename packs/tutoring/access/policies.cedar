@@ -597,3 +597,40 @@ when { resource.tenant == principal.tenant && Role::"parent".children.contains(r
 @id("no-system-reads-assessments")
 forbid (principal in Role::"system_timer", action, resource is Assessment);
 // ---- end: assessments (D16) ----
+
+// ---- begin: self profile (G6, lane KD1) ----
+// The self profile (G6, read only): a person views their own individual through the user it is linked to, while
+// they hold the membership that goes with its kind at its site exactly (a role's `units`: an ended membership ends
+// the view at once, and one at a parent unit does not count) and it is neither archived nor suspended. These are the
+// only grants of `view_self`: the contact fields, birth date and gender show through `access.self_view`
+// (individual.yaml) under it, never the notes or the exit reason, and never through another `view` grant (a remote
+// coordinator reads every person, but their own contacts only through their staff self policy). A self edit comes
+// with `self_update`. Staff read people through their own grants above.
+@id("self-profile-tutor")
+permit (principal in Role::"tutor", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "tutor" && Role::"tutor".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-profile-learner")
+permit (principal in Role::"learner", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "learner" && Role::"learner".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-profile-parent")
+permit (principal in Role::"parent", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "guardian" && Role::"parent".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-profile-referent")
+permit (principal in Role::"referent", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "staff" && Role::"referent".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-profile-coordinator")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "staff" && Role::"coordinator".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-profile-remote-coordinator")
+permit (principal in Role::"remote_coordinator", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "staff" && Role::"remote_coordinator".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-profile-manager")
+permit (principal in Role::"manager", action in [Action::"view", Action::"view_self"], resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "staff" && Role::"manager".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
+// ---- end: self profile ----

@@ -122,6 +122,13 @@ impl Kernel {
                         scope.push(s);
                     }
                 }
+                // The unit of the membership itself: where the caller holds this role.
+                if let Some(Value::Uuid(u)) = r.get("org_unit_id") {
+                    let units = p.units.entry(role.clone()).or_default();
+                    if !units.contains(u) {
+                        units.push(*u);
+                    }
+                }
                 // Children belong to their membership's role too: a staff membership that lists children makes
                 // nobody a parent of them. A system-role row gives neither.
                 let children = p.children.entry(role).or_default();

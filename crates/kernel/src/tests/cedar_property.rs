@@ -154,6 +154,7 @@ fn principal(w: &World, c: &Case) -> (TenantId, ActorId, PrincipalInfo) {
                 })
                 .collect(),
             roles,
+            units: Default::default(),
         },
     )
 }

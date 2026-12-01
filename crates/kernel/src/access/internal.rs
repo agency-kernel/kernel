@@ -6,7 +6,7 @@
 //!   same condition (the policy names `view_internal` itself, or a permit of the same principal, resource and
 //!   conditions does);
 //! - a permit granting `view_internal` that reads one other than in a form binding the record to the caller
-//!   (`resource.a == principal`, a role's own scope or children: `roles::bound_leaf`): `resource.a == "x"` or
+//!   (`resource.a == principal`, a role's own scope, children or units: `roles::bound_leaf`): `resource.a == "x"` or
 //!   `resource has a` would turn null against a value into the answer.
 //!
 //! The tutoring pack's tutor policies (view, edit and view_internal on `resource.author == principal`) pass.
@@ -156,7 +156,7 @@ pub(crate) fn check_internal_reads(
                 .any(|(_, b)| unbound_read(b, &attrs, role).is_some())
             {
                 return refuse(
-                    "in a view_internal grant other than as the caller's own (== principal, a role's scope or children)",
+                    "in a view_internal grant other than as the caller's own (== principal, a role's scope, children or units)",
                 );
             }
             continue;
