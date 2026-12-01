@@ -1,0 +1,296 @@
+# Mutation checks of area `queue-numbering` (lane P1: the merge queue numbers migrations and contract versions at
+# landing; format and rules: tests/mutations.d/README.md). Each refusal, with the test that guards it.
+format: mutations/1
+mutations:
+  # --- The queue's numbering step (tools/merge-queue/renumber.py), guarded by tools/merge-queue/selftest.py ---
+  - id: p1-stale-slug
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        if same:\n"
+    replace: "        if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  feat/again: a stale placeholder is refused"
+
+  - id: p1-stale-text
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        if text in landed_texts:\n"
+    replace: "        if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  feat/copy: a stale placeholder is refused"
+
+  - id: p1-main-placeholder
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    left = [p for p in placeholders(main) if t.has(p)]\n"
+    replace: "    left = []\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a placeholder on main is refused"
+
+  - id: p1-malformed-slug
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: 'r"NEXT_([a-z0-9_]+)\.sql\Z"'
+    replace: 'r"NEXT_([A-Za-z0-9_]+)\.sql\Z"'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a malformed placeholder name \\(NEXT_Shout.sql\\) is refused"
+
+  - id: p1-contract-clash
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    if p.returncode != 0:\n        raise Refused(f\"{what}: main froze"
+    replace: "    if False:\n        raise Refused(f\"{what}: main froze"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a contract file changed by both main and the branch is refused"
+
+  - id: p1-half-contract
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    if has_dir != has_doc:\n"
+    replace: "    if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  contracts/vnext without docs/contract-vnext.md is refused"
+
+  - id: p1-rewrite-scope
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: '    scope = set(p for p in _git("diff"'
+    replace: '    scope = set(t.listing()) or set(p for p in _git("diff"'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a file the branch did not change is never rewritten"
+
+  - id: p1-consecutive
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    n = max((num for num, _ in numbered.values()), default=0)\n"
+    replace: "    n = max((num for num, _ in numbered.values() if num < 3), default=0)\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  they take consecutive numbers 0003, 0004"
+
+  # --- The kernel's checks of a branch with a placeholder ---
+  - id: p1-list-placeholder-order
+    rule: P1
+    file: crates/kernel/src/tests/lint_kernel_sql.rs
+    search: "        if placeholder || prev.is_some_and(|p| n <= p) {\n"
+    replace: "        if prev.is_some_and(|p| n <= p) {\n"
+    run: cargo test -p kernel --all-features --lib tests::lint_kernel_sql::migration_list_is_the_folder
+    fails_with: 'NEXT_b\.sql", "0001_a\.sql", "9999_placement_schemas\.sql"\] must be refused'
+
+  - id: p1-list-slug
+    rule: P1
+    file: crates/kernel/src/tests/lint_kernel_sql.rs
+    search: "                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')\n"
+    replace: "                    .all(|b| b != b'.')\n"
+    run: cargo test -p kernel --all-features --lib tests::lint_kernel_sql::migration_list_is_the_folder
+    fails_with: 'NEXT_B\.sql", "9999_placement_schemas\.sql"\] must be refused'
+
+  - id: p1-lock-placeholder-locked
+    rule: GO2
+    file: crates/kernel/src/tests/migration_lock.rs
+    search: "            if locked.iter().any(|l| l == name) {\n"
+    replace: "            if false {\n"
+    run: cargo test -p kernel --all-features --lib tests::migration_lock::a_changed_removed_or_duplicate_migration_is_refused
+    fails_with: "a locked placeholder must be refused"
+
+  - id: p1-lock-placeholder-skipped
+    rule: GO2
+    file: crates/kernel/src/tests/migration_lock.rs
+    search: "        if placeholder_slug(name).is_some() {\n"
+    replace: "        if false {\n"
+    run: cargo test -p kernel --all-features --lib tests::migration_lock::a_changed_removed_or_duplicate_migration_is_refused
+    fails_with: "a placeholder must not be locked"
+
+  - id: p1-schema-pending
+    rule: mig-a-1
+    file: crates/kernel/src/tests/migration_schema.rs
+    search: "    if body != want && was_newest == newest && !pending {\n"
+    replace: "    if body != want && was_newest == newest {\n"
+    run: cargo test -p kernel --all-features --lib tests::migration_schema::a_schema_change_without_a_new_migration_is_named
+    fails_with: "a branch with a placeholder must not be told to add a migration"
+
+  # --- Contracts: the branch's vnext ---
+  - id: p1-vnext-document
+    rule: P1
+    file: crates/fitness/src/contract.rs
+    search: "        if !root.join(format!(\"docs/contract-{NEXT}.md\")).exists() {\n"
+    replace: "        if false {\n"
+    run: cargo test -p fitness --test contract an_edited_frozen_file_is_reported
+    fails_with: "a vnext without its document must be refused"
+
+  - id: p1-vnext-incomplete
+    rule: P1
+    file: tools/contract/bump.py
+    search: "            if not (root / f\"contracts/{NEXT}/{f}\").exists():\n"
+    replace: "            if False:\n"
+    run: python3 tools/contract/selftest.py
+    fails_with: "FAIL  --check: an incomplete vnext fails"
+
+  - id: p1-vnext-row
+    rule: P1
+    file: tools/contract/bump.py
+    search: '    if re.search(r"(?m)^  - version: (?!\d+$)", frozen):'
+    replace: '    if False:'
+    run: python3 tools/contract/selftest.py
+    fails_with: "FAIL  --check: a vnext row in frozen.yaml fails"
+
+  # --- Review fixes (lanef #5): a placeholder never ships, main's placeholder blocks without dropping tags ---
+  - id: p1-migrate-refuses-placeholder
+    rule: P1
+    file: crates/kernel/src/migrate.rs
+    search: "        Some(n) if !allow => Err(KernelError::Config(format!(\n"
+    replace: "        Some(n) if false && !allow => Err(KernelError::Config(format!(\n"
+    run: cargo test -p kernel --all-features --lib tests::migrate::a_placeholder_migration_never_ships
+    fails_with: "the migrate role must refuse a placeholder migration"
+
+  - id: p1-build-refuses-release
+    rule: P1
+    file: crates/kernel/build.rs
+    search: "    } else if profile == \"release\" {\n"
+    replace: "    } else if profile == \"never\" {\n"
+    run: cargo test -p kernel --all-features --lib tests::migrate::a_placeholder_migration_never_ships
+    fails_with: "a release build must refuse a placeholder migration"
+
+  - id: p1-build-refuses-main
+    rule: P1
+    file: crates/kernel/build.rs
+    search: "    } else if git_ref == \"refs/heads/main\" {\n"
+    replace: "    } else if git_ref == \"refs/heads/never\" {\n"
+    run: cargo test -p kernel --all-features --lib tests::migrate::a_placeholder_migration_never_ships
+    fails_with: "a build of main must refuse a placeholder migration"
+
+  - id: p1-vnext-on-main
+    rule: P1
+    file: crates/fitness/src/contract.rs
+    search: "    if git_ref == \"refs/heads/main\" && root.join(format!(\"contracts/{NEXT}\")).is_dir() {\n"
+    replace: "    if false {\n"
+    run: cargo test -p fitness --test contract an_edited_frozen_file_is_reported
+    fails_with: "a vnext on main must be refused"
+
+  - id: p1-contract-base-file
+    rule: P1
+    file: crates/fitness/src/contract.rs
+    search: "            version.bytes().all(|b| b.is_ascii_digit()).then(|| {\n"
+    replace: "            version.bytes().all(|b| b.is_ascii_digit() && false).then(|| {\n"
+    run: cargo test -p fitness --test contract a_changed_frozen_version_is_refused_against_the_base
+    fails_with: "an edited frozen file must be refused"
+
+  - id: p1-contract-base-rows
+    rule: P1
+    file: crates/fitness/src/contract.rs
+    search: "    if !rows(frozen).starts_with(&rows(base_frozen)) {\n"
+    replace: "    if false {\n"
+    run: cargo test -p fitness --test contract a_changed_frozen_version_is_refused_against_the_base
+    fails_with: "an edited frozen row must be refused"
+
+  - id: p1-main-placeholder-keeps-tag
+    rule: P1
+    file: tools/merge-queue/queue.py
+    search: '    keep_tag = outcome in ("main-moved", "gave-up", "incomplete", "gone", "main-placeholder")'
+    replace: '    keep_tag = outcome in ("main-moved", "gave-up", "incomplete", "gone")'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the approval keeps its tag while main is broken"
+
+  - id: p1-main-placeholder-merge-tree
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    left = [p for p in placeholders(main) if t.has(p)]\n"
+    replace: "    left = placeholders(main)\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the branch that renames main's placeholder lands"
+
+  - id: p1-prepare-refused
+    rule: P1
+    file: tools/merge-queue/queue.py
+    search: "        except renumber.Refused as e:\n            merge = False\n"
+    replace: "        except ZeroDivisionError as e:\n            merge = False\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  feat/again: a stale placeholder is refused"
+
+  - id: p1-left-placeholder
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    left = placeholders(t)\n    if left:\n"
+    replace: "    left = placeholders(t)\n    if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a placeholder left after numbering is refused"
+
+  - id: p1-next-version-exists
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    if tree.has(f\"docs/contract-v{new}.md\") or any(p.startswith(f\"contracts/v{new}/\") for p in tree.listing()):\n"
+    replace: "    if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  feat/v5: refused"
+
+  - id: p1-vnext-file-missing
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        if not tree.has(NEXT_DIR + f):\n"
+    replace: "        if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  feat/two-files: refused"
+
+  - id: p1-binary-skipped
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "            except UnicodeDecodeError:\n                continue\n"
+    replace: "            except UnicodeDecodeError:\n                hits.append(p)\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a branch with a binary file and CRLF text lands"
+
+  - id: p1-crlf-kept
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: '            return self.read_bytes(path).decode("utf-8")'
+    replace: '            return self.read_bytes(path).decode("utf-8").replace("\r\n", "\n")'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a CRLF text file is rewritten, its CRLF kept"
+
+  # --- Review lanef #6: numbers are the queue's only, and stop below 9999 ---
+  - id: p1-hand-numbered
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        if not main.has(f\"{MIGRATIONS}NEXT_{slug}.sql\"):\n"
+    replace: "        if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  feat/hand: a numbered migration a branch adds is refused"
+
+  - id: p1-hand-numbered-rename
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        if not main.has(f\"{MIGRATIONS}NEXT_{slug}.sql\"):\n"
+    replace: "        if True:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the branch that renames main's placeholder lands"
+
+  - id: p1-last-number
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        if n >= LAST:\n"
+    replace: "        if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a placeholder that would take 9999 is refused"
+
+  - id: p1-vnext-extra-file
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "    if extra:\n"
+    replace: "    if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  an extra file under contracts/vnext is refused"
+
+  - id: p1-exec-mode-kept
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "        self.modes[new] = self.modes.get(old, \"100644\")\n"
+    replace: "        pass\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a placeholder keeps its exec mode when it is numbered"
+
+  - id: p1-merge3-bytes
+    rule: P1
+    file: tools/merge-queue/renumber.py
+    search: "            f.write_bytes(data)\n"
+    replace: "            f.write_bytes(data.replace(b\"\\r\\n\", b\"\\n\"))\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a three-way merged contract file keeps CRLF"

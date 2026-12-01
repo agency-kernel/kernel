@@ -41,8 +41,13 @@ tier; only the manual work changes.
 - **At most 4 pull requests in flight.** Start new work only when one of yours merges.
 - **One review round for every pull request.** A second round only for core changes (tenancy, access, identity,
   money). New findings in a later round go to a follow-up pull request.
-- **Contracts** are bumped with `tools/contract/bump.py --redo` on top of main's latest frozen version; never edit a
-  frozen version.
+- **Numbers are the queue's (lane P1).** A branch never picks a migration number or a contract version: it adds
+  `crates/kernel/migrations/NEXT_<name>.sql` and, for a contract change, `contracts/vnext/` with
+  `docs/contract-vnext.md` (`tools/contract/bump.py`). The merge queue numbers them in the merge it tests and lands
+  (main's newest + 1, in landing order: `tools/merge-queue/renumber.py`), so no branch rebases to renumber. A
+  numbered migration a branch adds, a stale placeholder (already landed) or a contract file both main and the branch
+  changed is refused (`unnumbered`). Never
+  edit a frozen version or a landed migration.
 - **Mutation entries only for tier-1 walls** (tenancy, access, identity, messaging send rules, money), never for
   tooling or process scripts. They live in `tests/mutations.d/<area>.yaml`, one file per area (README there); a
   branch never edits another area's file.
@@ -57,15 +62,15 @@ tier; only the manual work changes.
   generated file, regenerate it: `tools/regen.sh` runs every generator listed in `tools/regen/generated.toml`, and
   `tools/regen.sh --check` (a CI step) fails when a committed generated file differs from what they write.
 - **Schema changes.** Change the blueprint, run `tools/regen.sh`; when it says `schema changed: add
-  migrations/NNNN_<name>.sql`, add that frozen-once-landed migration (reaching own-schema placements), regen again;
+  migrations/NEXT_<name>.sql`, add that placeholder migration (reaching own-schema placements), regen again;
   `cargo test -p kernel migration_schema` is the hard stop: the queue runs it, pull request CI does not, so run it
   locally (docs/deploy.md "Schema changes").
 - **Merge conflicts.** In a generated file (listed in `tools/regen/generated.toml`: pack names, closed values, the
   Cedar schema, golden files, the tenant schema `crates/kernel/generated/tenant_tables.sql`, lockfiles): take main's
   side, run `tools/regen.sh`, commit what it writes; never merge one by hand (the tenant schema holds the RLS
   policies: its diff is still reviewed at tier 1). In `contracts/`: `tools/contract/bump.py --redo`. Migrations are
-  all hand-written and frozen once landed, 0002 included: a schema change is a new `NNNN_<name>.sql`, numbered after
-  main's newest (two branches with the same number: the later one renumbers). In a
+  all hand-written and frozen once landed, 0002 included: a schema change is a new `NEXT_<name>.sql`, numbered by
+  the queue. In a
   migration, `crates/server/routes.yaml`, `crates/fitness/allow.yaml` or a Cedar policy: resolve by hand and get it
   reviewed. No `.gitattributes` merge driver for any of these: they must conflict loudly.
 

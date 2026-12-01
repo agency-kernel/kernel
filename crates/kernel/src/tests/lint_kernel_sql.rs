@@ -733,9 +733,9 @@ fn builder_refuses_what_modules_may_not_do() {
     );
 }
 
-/// Lesson msg-15: the migration list is the folder, in file-name order, and the placement upgrade is last (it
-/// brings own-schema placements up to every earlier migration). A file added to the folder and not to the list,
-/// or numbered after the upgrade, fails here.
+/// Lesson msg-15: the migration list is the folder (`build.rs` reads it), in order, and the placement upgrade is last
+/// (it brings own-schema placements up to every earlier migration). A file numbered after the upgrade, two files with
+/// one number or a malformed placeholder fails here.
 #[test]
 fn migration_list_is_the_folder() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
@@ -750,17 +750,20 @@ fn migration_list_is_the_folder() {
         .iter()
         .map(|(n, _)| n.to_string())
         .collect();
+    let mut sorted = listed.clone();
+    sorted.sort();
     assert_eq!(
-        listed, files,
-        "crate::migrate::MIGRATIONS must list migrations/ in order"
+        sorted, files,
+        "crate::migrate::MIGRATIONS must list every file of migrations/"
     );
-    assert_eq!(check_list(&files), Ok(()));
-    for (n, text) in crate::migrate::MIGRATIONS {
+    assert_eq!(check_list(&listed), Ok(()));
+    for &(n, text) in crate::migrate::MIGRATIONS {
         let on_disk = std::fs::read_to_string(dir.join(n)).unwrap();
         assert_eq!(on_disk, text, "{n}");
     }
+    let list = |l: &[&str]| -> Vec<String> { l.iter().map(|s| s.to_string()).collect() };
     // The check can fail: a migration numbered after the placement upgrade.
-    let mut late = files.clone();
+    let mut late = listed.clone();
     late.push("99991_late.sql".into());
     assert!(check_list(&late).is_err());
     // And can fail on the order: two files with one number, a file without a number, a number that goes back.
@@ -770,33 +773,74 @@ fn migration_list_is_the_folder() {
         &["0002_a.sql", "0001_b.sql", "9999_placement_schemas.sql"],
         &["0001_a.sql", "01_b.sql", "9999_placement_schemas.sql"],
     ] {
-        let bad: Vec<String> = bad.iter().map(|s| s.to_string()).collect();
-        assert!(check_list(&bad).is_err(), "{bad:?} must be refused");
+        assert!(check_list(&list(bad)).is_err(), "{bad:?} must be refused");
+    }
+    // Placeholders (lane P1): after the numbered migrations, before the upgrade, a lowercase slug each.
+    let ok = list(&[
+        "0001_a.sql",
+        "NEXT_b.sql",
+        "NEXT_c_d.sql",
+        "9999_placement_schemas.sql",
+    ]);
+    assert_eq!(check_list(&ok), Ok(()));
+    for bad in [
+        &["NEXT_b.sql", "0001_a.sql", "9999_placement_schemas.sql"][..],
+        &["0001_a.sql", "NEXT_.sql", "9999_placement_schemas.sql"],
+        &["0001_a.sql", "NEXT_B.sql", "9999_placement_schemas.sql"],
+        &["0001_a.sql", "NEXT_b-c.sql", "9999_placement_schemas.sql"],
+        &["0001_a.sql", "9999_placement_schemas.sql", "NEXT_b.sql"],
+    ] {
+        let e = check_list(&list(bad));
+        assert!(e.is_err(), "{bad:?} must be refused");
     }
 }
 
-/// Every migration starts with a numeric prefix and an underscore, the prefixes strictly increase in list order
-/// (so no two share a number and a new file can only go after the newest), and the placement upgrade is the last
-/// migration with nothing numbered after it.
+/// The slug of a placeholder migration (`NEXT_<slug>.sql`, lane P1), when `f` is one. Any name starting with `NEXT_`
+/// is meant as one: a malformed slug is refused, not read as a numbered migration.
+pub(crate) fn placeholder_slug(f: &str) -> Option<&str> {
+    f.strip_prefix("NEXT_")?.strip_suffix(".sql")
+}
+
+/// Every migration is numbered (a numeric prefix and an underscore, the prefixes strictly increasing in list order:
+/// no two share a number and a new numbered file can only go after the newest), or a placeholder
+/// `NEXT_<slug>.sql` (slug: lowercase letters, digits, `_`) after every numbered one, which the merge queue numbers
+/// when its branch lands (tools/merge-queue/renumber.py); the placement upgrade is last, nothing after it.
 fn check_list(files: &[String]) -> Result<(), String> {
     let mut prev: Option<u64> = None;
-    for f in files {
+    let mut placeholder = false;
+    let (last, versioned) = files.split_last().ok_or("no migration")?;
+    for f in versioned {
+        if f.starts_with("NEXT_") {
+            let slug = placeholder_slug(f).unwrap_or("");
+            if slug.is_empty()
+                || !slug
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(format!(
+                    "migration {f}: a placeholder is NEXT_<slug>.sql, the slug lowercase letters, digits and _"
+                ));
+            }
+            placeholder = true;
+            continue;
+        }
         let n = f
             .split_once('_')
             .filter(|(d, _)| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|(d, _)| d.parse::<u64>().ok())
             .ok_or_else(|| format!("migration {f} has no numeric prefix"))?;
-        if prev.is_some_and(|p| n <= p) {
+        if placeholder || prev.is_some_and(|p| n <= p) {
             return Err(format!(
-                "migration {f}: numeric prefixes must strictly increase (unique, in order)"
+                "migration {f}: numeric prefixes must strictly increase (unique, in order), before any placeholder"
             ));
         }
         prev = Some(n);
     }
-    match files.last() {
-        Some(l) if l.as_str() == "9999_placement_schemas.sql" => Ok(()),
-        other => Err(format!(
-            "last migration is {other:?}, not the placement upgrade"
-        )),
+    if last.as_str() == "9999_placement_schemas.sql" {
+        Ok(())
+    } else {
+        Err(format!(
+            "last migration is {last:?}, not the placement upgrade"
+        ))
     }
 }

@@ -25,7 +25,7 @@ mutations:
   - id: migrations-missing-migration
     rule: mig-a-1
     file: crates/kernel/src/tests/migration_schema.rs
-    search: "    if body != want && was_newest == newest {\n"
+    search: "    if body != want && was_newest == newest && !pending {\n"
     replace: "    if body != want && was_newest == newest && false {\n"
     run: cargo test -p kernel --all-features --lib tests::migration_schema::a_schema_change_without_a_new_migration_is_named
     fails_with: "is stale: run tools/regen.sh"

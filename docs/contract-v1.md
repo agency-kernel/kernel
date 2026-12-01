@@ -170,19 +170,22 @@ as `packs/tutoring` does.
 
 ## 5. Versioning
 
-- The contract version is the last row of `contracts/frozen.yaml`. A change of any frozen shape fails CI until it is
-  a new version: rerun the failing test with `CONTRACT_BLESS=1` (and `--all-features` for the HTTP ones), which writes `contracts/v<n+1>/<file>` (never over
-  an existing file) and prints its digest; copy the files that did not change; add the row; write
-  `docs/contract-v<n+1>.md` with what changed and who must follow (the check refuses a version without its document).
+- The contract version is the last row of `contracts/frozen.yaml`. A change of any frozen shape fails CI until the
+  branch has its next version, `contracts/vnext/` with `docs/contract-vnext.md` (what changed and who must follow; the
+  check refuses a version without its document): `tools/contract/bump.py` reruns the failing tests with
+  `CONTRACT_BLESS=1`, which writes `contracts/vnext/<file>`, copies the files that did not change and starts the
+  document. vnext is not frozen and has no row: bump again after a further change. The merge queue numbers it when
+  the branch lands (main's newest + 1), adds its row and renames the document (lane P1,
+  `tools/merge-queue/renumber.py`); main never has a vnext.
 - Never edit a frozen file or row: its digest is checked, so an edit in place fails as well.
 - File format strings (`blueprint/1`, `module/1`...) change only when old files stop loading (a key removed,
   renamed or made required). A new optional key is a new contract version with the same file format.
 - `CAPABILITIES` versions follow their own rule (minor when a port gains a method, major when one changes or
   goes); a capability change is also a contract version.
-- Bump with `tools/contract/bump.py`: it runs the three tests with `CONTRACT_BLESS=1`, copies the unchanged files,
-  adds the row as main's newest + 1 and starts `docs/contract-v<n+1>.md`. Two branches that change the contract both
-  add `n+1`: on the conflict in `contracts/`, the second runs `tools/contract/bump.py --redo` (main's contracts, then
-  the bump again). Nobody picks a number by hand.
+- Two branches that change the contract each have a vnext and never conflict on a number: the second to land gets
+  the next one. When main froze a version after the branch's base, the queue merges each file three ways (the
+  branch's base version, main's newest, vnext); a file both changed in the same lines is refused (`unnumbered`):
+  rebase and bump again. Nobody picks a number by hand.
 
 ## 6. Open items (shapes kept as they are, thought wrong)
 

@@ -1,7 +1,9 @@
 //! GO2 before any database: a migration that landed never changes. `generated/migrations.lock` records each
 //! versioned migration's SHA-256 once (append-only, like `packs/*/automations.lock`); a changed or removed one, or
 //! two migrations with the same number, fails here at test time, the same rule the `migrate` role enforces at deploy
-//! time against `kernel_migrations`. `KERNEL_WRITE_GENERATED=1` (tools/regen.sh) appends new migrations only.
+//! time against `kernel_migrations`. `KERNEL_WRITE_GENERATED=1` (tools/regen.sh) appends new migrations only. A
+//! placeholder (`NEXT_<slug>.sql`, lane P1) is never locked: it has not landed; the merge queue numbers it and appends
+//! its line when it lands (tools/merge-queue/renumber.py).
 //!
 //! The lock alone could be edited along with the migration, so [`landed_migrations_are_unchanged_against_the_base`]
 //! also checks against the commit the change lands on (the merge's first parent in the merge queue and pull request
@@ -9,6 +11,7 @@
 //! deleted or renamed, and the base's lock lines are the first lines of this lock.
 use crate::migrate::checksum;
 
+use super::lint_kernel_sql::placeholder_slug;
 use super::migration_schema::versioned;
 
 const LOCK_FILE: &str = "generated/migrations.lock";
@@ -46,6 +49,15 @@ pub(crate) fn lock_check(lock: &str, migrations: &[(&str, &str)]) -> (Vec<String
     }
     let newest_locked = locked.iter().max().cloned();
     for (name, sql) in migrations {
+        if placeholder_slug(name).is_some() {
+            if locked.iter().any(|l| l == name) {
+                problems.push(format!(
+                    "{LOCK_FILE}: placeholder {name} is locked: a placeholder never is (the merge queue locks it \
+                     under its number when it lands); remove its line"
+                ));
+            }
+            continue;
+        }
         if !locked.iter().any(|l| l == name) {
             if let Some(n) = newest_locked.as_deref().filter(|n| *name < *n) {
                 problems.push(format!(
@@ -57,6 +69,7 @@ pub(crate) fn lock_check(lock: &str, migrations: &[(&str, &str)]) -> (Vec<String
     }
     let mut numbers: Vec<&str> = migrations
         .iter()
+        .filter(|(n, _)| placeholder_slug(n).is_none())
         .map(|(n, _)| n.split('_').next().unwrap_or(n))
         .collect();
     numbers.sort();
@@ -117,6 +130,19 @@ fn a_changed_removed_or_duplicate_migration_is_refused() {
         p.iter()
             .any(|m| m.contains("0001_z.sql is new but sorts before the locked 0003_c.sql")),
         "{p:?}"
+    );
+    // A placeholder is not locked (the queue locks it under its number), and it is not a duplicate number.
+    let next = ("NEXT_d.sql", "CREATE TABLE d ();");
+    let (p, with_next) = lock_check(&more, &[a, b, c, next, ("NEXT_e.sql", "")]);
+    assert!(p.is_empty(), "{p:?}");
+    assert_eq!(with_next, more, "a placeholder must not be locked");
+    // Locked with its right checksum, so only the placeholder rule can refuse it.
+    let locked = format!("{more}NEXT_d.sql {}\n", checksum(next.1));
+    let (p, _) = lock_check(&locked, &[a, b, c, next]);
+    assert!(
+        p.iter()
+            .any(|m| m.contains("placeholder NEXT_d.sql is locked")),
+        "a locked placeholder must be refused: {p:?}"
     );
     // Two branches both took 0003.
     let (p, _) = lock_check(&more, &[a, b, c, ("0003_d.sql", "")]);

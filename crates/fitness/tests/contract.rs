@@ -275,15 +275,35 @@ fn an_edited_frozen_file_is_reported() {
         e.contains("contract v1 changed without a version bump"),
         "{e}"
     );
-    assert!(!dir.join("contracts/v2").exists(), "written without bless");
-    // Bless writes the next version, and never over a file that is there.
+    assert!(
+        !dir.join("contracts/vnext").exists(),
+        "written without bless"
+    );
+    // Bless writes the branch's next version (lane P1: the merge queue numbers it), never a numbered one.
     let e = contract::check(&dir, SURFACE, "b\n", true).unwrap_err();
-    assert!(e.contains("Wrote contracts/v2/surface.txt"), "{e}");
+    assert!(e.contains("Wrote contracts/vnext/surface.txt"), "{e}");
     assert!(e.contains(&contract::digest("b\n")), "{e}");
-    assert_eq!(read(&dir.join("contracts/v2/surface.txt")), "b\n");
-    let e = contract::check(&dir, SURFACE, "c\n", true).unwrap_err();
-    assert!(e.contains("exists already: not overwritten"), "{e}");
-    assert_eq!(read(&dir.join("contracts/v2/surface.txt")), "b\n");
+    assert_eq!(read(&dir.join("contracts/vnext/surface.txt")), "b\n");
+    assert!(!dir.join("contracts/v2").exists());
+    // A next version needs its document; then it is what the surface is compared with.
+    let e = contract::check(&dir, SURFACE, "b\n", false)
+        .expect_err("a vnext without its document must be refused");
+    assert!(e.contains("docs/contract-vnext.md is missing"), "{e}");
+    std::fs::write(dir.join("docs/contract-vnext.md"), "next").unwrap();
+    assert_eq!(contract::check(&dir, SURFACE, "b\n", false), Ok(()));
+    let e = contract::check(&dir, SURFACE, "c\n", false).unwrap_err();
+    assert!(e.contains("contract vnext changed"), "{e}");
+    // Not frozen yet: a second bless rewrites it; v1 stays as frozen.
+    let _ = contract::check(&dir, SURFACE, "c\n", true).unwrap_err();
+    assert_eq!(read(&dir.join("contracts/vnext/surface.txt")), "c\n");
+    assert_eq!(read(&dir.join("contracts/v1/surface.txt")), "a\n");
+    // Never on main (CI's GITHUB_REF), whatever the branch's own runs say.
+    assert_eq!(contract::next_on_main(&dir, "refs/pull/1/merge"), Ok(()));
+    let e = contract::next_on_main(&dir, "refs/heads/main")
+        .expect_err("a vnext on main must be refused");
+    assert!(e.contains("contracts/vnext/ on main"), "{e}");
+    std::fs::remove_dir_all(dir.join("contracts/vnext")).unwrap();
+    assert_eq!(contract::next_on_main(&dir, "refs/heads/main"), Ok(()));
     // Editing the frozen file to match is caught by its digest.
     std::fs::write(dir.join("contracts/v1/surface.txt"), "b\n").unwrap();
     let e = contract::check(&dir, SURFACE, "b\n", false).unwrap_err();
@@ -300,4 +320,78 @@ fn an_edited_frozen_file_is_reported() {
             .contains("version 2 at position 1")
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root())
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+}
+
+/// The commit this tree lands on, as for migrations (kernel `tests::migration_lock`): `KERNEL_MIGRATIONS_BASE`, else
+/// the first parent of a merge HEAD (the merge queue), else the merge base with `origin/main`, else HEAD's parent.
+fn base() -> Option<String> {
+    if let Ok(b) = std::env::var("KERNEL_MIGRATIONS_BASE") {
+        return git(&["rev-parse", "--verify", &format!("{b}^{{commit}}")]);
+    }
+    let parents = git(&["rev-list", "--parents", "-n", "1", "HEAD"])?;
+    let parents: Vec<&str> = parents.split_whitespace().skip(1).collect();
+    if parents.len() == 2 {
+        return Some(parents[0].to_string());
+    }
+    git(&["merge-base", "HEAD", "origin/main"]).or_else(|| parents.first().map(|p| p.to_string()))
+}
+
+#[test]
+fn frozen_versions_are_unchanged_against_the_base() {
+    let Some(base) = base() else {
+        eprintln!("skipped: no base commit (set KERNEL_MIGRATIONS_BASE or fetch origin/main)");
+        return;
+    };
+    let changed = git(&[
+        "diff",
+        "--name-status",
+        "--diff-filter=MDR",
+        &base,
+        "--",
+        "contracts/",
+    ])
+    .expect("git diff against the base");
+    let base_frozen = git(&["show", &format!("{base}:contracts/frozen.yaml")]).unwrap_or_default();
+    let p = contract::base_problems(
+        &changed,
+        &base_frozen,
+        &read(&root().join("contracts/frozen.yaml")),
+    );
+    assert!(p.is_empty(), "against {base}:\n{}", p.join("\n"));
+}
+
+#[test]
+fn a_changed_frozen_version_is_refused_against_the_base() {
+    let rows = "format: contracts/1\nversions:\n  - version: 1\n    files:\n      a: \"x\"\n";
+    let more = format!("{rows}  - version: 2\n    files:\n      a: \"y\"\n");
+    assert!(contract::base_problems("", rows, &more).is_empty());
+    assert!(contract::base_problems("M\tcontracts/vnext/surface.txt", rows, &more).is_empty());
+    let p = contract::base_problems("M\tcontracts/v1/surface.txt", rows, rows);
+    assert!(
+        p.iter()
+            .any(|m| m.contains("contracts/v1/surface.txt: frozen on the base")),
+        "an edited frozen file must be refused: {p:?}"
+    );
+    let p = contract::base_problems("R100\tcontracts/v1/a\tcontracts/v9/a", rows, rows);
+    assert!(
+        !p.is_empty(),
+        "a renamed frozen file must be refused: {p:?}"
+    );
+    let p = contract::base_problems("", &more, &more.replace("\"y\"", "\"z\""));
+    assert!(
+        p.iter().any(|m| m.contains("append only")),
+        "an edited frozen row must be refused: {p:?}"
+    );
 }

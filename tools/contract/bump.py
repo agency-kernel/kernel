@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Bump the contract: freeze the current surface as main's newest version + 1 (docs/contract-v1.md, "Versioning").
+"""Bump the contract: write the current surface as the branch's next version, `contracts/vnext/` with
+`docs/contract-vnext.md` (docs/contract-v1.md, "Versioning"). The merge queue numbers it (main's newest + 1) and
+freezes it when the branch lands (tools/merge-queue/renumber.py, lane P1): a branch never picks a number and never
+renumbers.
 
-    tools/contract/bump.py            # needs KERNEL_TEST_DB (two of the bless tests use the database)
-    tools/contract/bump.py --redo     # after a conflict in contracts/: take main's contracts, then bump again
-    tools/contract/bump.py --check    # read-only, seconds: every frozen file matches its row, no version without one
-    tools/contract/bump.py --differs  # exit 0 when contracts/frozen.yaml differs from main's (regen's run_if)
+    tools/contract/bump.py            # needs KERNEL_TEST_DB (two of the bless tests use the database); run it again
+                                      # after any further change: it rewrites vnext (not frozen yet), keeps the doc
+    tools/contract/bump.py --redo     # a branch that still has numbered versions of its own: take main's contracts,
+                                      # keep its notes as docs/contract-vnext.md, then bump
+    tools/contract/bump.py --check    # read-only, seconds: every frozen file matches its row, no version without one,
+                                      # a vnext is complete
+    tools/contract/bump.py --differs  # exit 0 when frozen.yaml differs from main's (numbered versions to redo)
 
 "Main" is kernel main as tools/mainref.py resolves it: origin/main by default; in a lane clone whose remote is the
 transport repository, KERNEL_MAIN_REF or KERNEL_MAIN_REMOTE, or the clone's only `<remote>/main`.
 
 What it does:
-  1. Reads the newest version n of contracts/frozen.yaml (with --redo: main's, after dropping this branch's own
-     versions, so the number is never picked by hand).
-  2. Runs the three contract tests with CONTRACT_BLESS=1; each one whose file changed writes contracts/v<n+1>/<file>.
-  3. Copies every file that did not change from contracts/v<n>/, appends the row with each file's digest, and starts
-     docs/contract-v<n+1>.md (what changed, who must follow: fill it in before the review).
-Nothing changed: it says so and writes nothing.
+  1. Reads the newest version n of contracts/frozen.yaml and drops this branch's earlier vnext files.
+  2. Runs the three contract tests with CONTRACT_BLESS=1; each one whose file changed writes contracts/vnext/<file>.
+  3. Copies every file that did not change from contracts/v<n>/ and starts docs/contract-vnext.md (what changed, who
+     must follow: fill it in before the review). No row in frozen.yaml: the queue writes it with the number.
+Nothing changed: it says so and leaves no vnext.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from mainref import NoMainRef, main_ref  # noqa: E402
 FILES = ("surface.txt", "http.json", "http-modules.json")
+NEXT = "vnext"  # the branch's version, numbered by the merge queue (crates/fitness/src/contract.rs `NEXT`)
 # The tests that compare each file with the newest frozen version (and write v<n+1> under CONTRACT_BLESS=1).
 BLESS = (
     ["cargo", "test", "-p", "fitness", "--test", "contract"],
@@ -59,9 +65,9 @@ def row(n: int, root: Path) -> str:
 
 
 def finish(root: Path, n: int, notes: str = "") -> list[str]:
-    """After the bless tests: fill contracts/v<n+1>/ from v<n>, add the row, write the document (the branch's own
-    notes, renumbered, when --redo kept them; else a start). Returns what it did."""
-    new, old = root / f"contracts/v{n + 1}", root / f"contracts/v{n}"
+    """After the bless tests: fill contracts/vnext/ from v<n> and write its document (the branch's own notes, titles
+    renumbered, when --redo kept them; else a start). Returns what it did."""
+    new, old = root / f"contracts/{NEXT}", root / f"contracts/v{n}"
     if not new.is_dir():
         return []
     done = []
@@ -69,22 +75,17 @@ def finish(root: Path, n: int, notes: str = "") -> list[str]:
         if not (new / f).exists():
             shutil.copyfile(old / f, new / f)
             done.append(f"copied unchanged {f} from v{n}")
-    frozen = root / "contracts/frozen.yaml"
-    text = frozen.read_text()
-    if not text.endswith("\n"):
-        text += "\n"
-    frozen.write_text(text + row(n + 1, root))
-    done.append(f"added version {n + 1} to contracts/frozen.yaml")
-    doc = root / f"docs/contract-v{n + 1}.md"
+    doc = root / f"docs/contract-{NEXT}.md"
     if notes:
-        doc.write_text(renumber(notes, n + 1))
-        done.append(f"kept this branch's contract notes as docs/contract-v{n + 1}.md")
+        doc.write_text(renumber(notes, "next"))
+        done.append(f"kept this branch's contract notes as docs/contract-{NEXT}.md")
     elif not doc.exists():
         changed = [f for f in FILES if (new / f).read_text() != (old / f).read_text()]
-        doc.write_text(f"# Contract v{n + 1}\n\nFrozen by `tools/contract/bump.py` from v{n}. Changed: "
-                       + ", ".join(f"`{f}`" for f in changed) + ".\n\n## What changed\n\nTODO before review.\n\n"
-                       "## Who must follow\n\nTODO before review.\n")
-        done.append(f"started docs/contract-v{n + 1}.md (fill in what changed and who must follow)")
+        doc.write_text(f"# Contract vnext\n\nFrozen by the merge queue from v{n} or later (it numbers it when the "
+                       "branch lands). Changed: " + ", ".join(f"`{f}`" for f in changed)
+                       + ".\n\n## What changed\n\nTODO before review.\n\n## Who must follow\n\nTODO before review.\n")
+        done.append(f"started docs/contract-{NEXT}.md (fill in what changed and who must follow)")
+    done.append(f"contracts/{NEXT}/: the merge queue numbers it v{n + 1} or later when it lands")
     return done
 
 
@@ -105,6 +106,14 @@ def check(root: Path) -> list[str]:
     for p in sorted((root / "contracts").glob("v*")):
         if p.is_dir() and re.fullmatch(r"v\d+", p.name) and int(p.name[1:]) not in listed:
             wrong.append(f"contracts/{p.name}/: no row in contracts/frozen.yaml")
+    if (root / f"contracts/{NEXT}").is_dir():
+        for f in FILES:
+            if not (root / f"contracts/{NEXT}/{f}").exists():
+                wrong.append(f"contracts/{NEXT}/{f}: missing (tools/contract/bump.py writes every file)")
+        if not (root / f"docs/contract-{NEXT}.md").exists():
+            wrong.append(f"docs/contract-{NEXT}.md: missing (tools/contract/bump.py starts it)")
+    if re.search(r"(?m)^  - version: (?!\d+$)", frozen):
+        wrong.append("contracts/frozen.yaml: a version that is not a number (vnext never has a row: the queue adds it)")
     return wrong
 
 
@@ -121,8 +130,10 @@ def own_versions(root: Path, ref: str) -> list[int]:
 
 
 def differs(root: Path, env: dict | None = None) -> int:
-    """--differs: 0 when contracts/frozen.yaml differs from main's (regen then runs --redo), 1 when it is main's.
-    With no main ref: 0, so the redo runs, fetches main and stops loudly if that fails too (never a silent skip)."""
+    """--differs: 0 when contracts/frozen.yaml differs from main's (a branch with numbered versions of its own, from
+    before lane P1: regen then runs --redo, which turns them into vnext); 1 otherwise, a vnext included (it needs no
+    redo: the queue numbers it). With no main ref: 0, so the redo runs, fetches main and stops loudly if that fails
+    too (never a silent skip)."""
     try:
         ref = main_ref(root, env=env)
     except NoMainRef as e:
@@ -143,15 +154,20 @@ def take_notes(root: Path, own: list[int]) -> str:
     return "\n".join(texts)
 
 
-def renumber(notes: str, n: int) -> str:
-    """Only the version number of each `# Contract v<k>` title changes; every other line is kept."""
-    return re.sub(r"(?m)^(# Contract v)\d+", rf"\g<1>{n}", notes)
+def renumber(notes: str, n: int | str) -> str:
+    """Only the version of each `# Contract v<k>` (or `vnext`) title changes; every other line is kept."""
+    return re.sub(r"(?m)^(# Contract v)(?:\d+|next)\b", lambda m: f"{m.group(1)}{n}", notes)
 
 
 def redo(root: Path) -> str:
-    """Take main's contracts, keeping this branch's contract notes to renumber. Returns the notes."""
+    """Take main's contracts, keeping this branch's contract notes (numbered versions of its own, from before lane
+    P1, and its vnext document) to carry into the vnext document. Returns the notes."""
     ref = main_ref(root, fetch=True)
     notes = take_notes(root, own_versions(root, ref))
+    doc = root / f"docs/contract-{NEXT}.md"
+    if doc.exists():
+        notes = "\n".join(filter(None, [notes, doc.read_text()]))
+        doc.unlink()
     subprocess.run(["git", "checkout", ref, "--", "contracts/"], cwd=root, check=True)
     return notes
 
@@ -175,17 +191,21 @@ def main(argv: list[str]) -> int:
     if notes:  # kept on disk too, in case the bump stops before writing the document
         (ROOT / ".git/contract-bump-notes.md").write_text(notes)
     n = max(versions((ROOT / "contracts/frozen.yaml").read_text()))
-    if (ROOT / f"contracts/v{n + 1}").exists():
-        print(f"contracts/v{n + 1} exists already without a row: remove it (or run with --redo)", file=sys.stderr)
-        return 1
     if not os.environ.get("KERNEL_TEST_DB"):
         print("set KERNEL_TEST_DB (two contract tests need the database)", file=sys.stderr)
         return 2
+    # vnext is not frozen: the bless writes it again from v<n>, so a file this branch no longer changes is v<n>'s.
+    shutil.rmtree(ROOT / f"contracts/{NEXT}", ignore_errors=True)
     env = {**os.environ, "CONTRACT_BLESS": "1"}
     for cmd in BLESS:
         subprocess.run(cmd, cwd=ROOT, env=env)  # a changed file fails its test after writing v<n+1>: expected
     done = finish(ROOT, n, notes)
     if not done:
+        doc = ROOT / f"docs/contract-{NEXT}.md"
+        if doc.exists():  # nothing to version; its text kept where --redo keeps notes
+            (ROOT / ".git/contract-bump-notes.md").write_text(doc.read_text())
+            doc.unlink()
+            print(f"moved docs/contract-{NEXT}.md to .git/contract-bump-notes.md (nothing to version)")
         print(f"no contract file changed: still v{n}" +
               (" (this branch's notes are in .git/contract-bump-notes.md)" if notes else ""))
         return 0
@@ -194,7 +214,7 @@ def main(argv: list[str]) -> int:
         if subprocess.run(cmd, cwd=ROOT).returncode != 0:
             print(f"still red after the bump: {' '.join(cmd)}", file=sys.stderr)
             return 1
-    print(f"contract v{n + 1}: commit contracts/ and docs/contract-v{n + 1}.md")
+    print(f"contract {NEXT}: commit contracts/{NEXT}/ and docs/contract-{NEXT}.md; the merge queue numbers them")
     return 0
 
 
