@@ -260,6 +260,85 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
     ))
 }
 
+/// A lookup selected with a list (read model, G73): the display of the first row of `table` (in id order) whose `by`
+/// holds the listed row's `on` (its id by default), among the rows of the caller's `view` of `table`.
+pub(crate) struct Lookup<'a> {
+    pub name: &'static str,
+    pub table: &'a Table,
+    pub by: &'static str,
+    pub on: Option<&'static str>,
+    pub view: Residual,
+}
+
+/// `(SELECT <display> FROM rel AS _lk WHERE _lk.tenant_id = $1 AND _lk.by = outer.on AND (view) ORDER BY _lk.id
+/// LIMIT 1)`: null when the reader sees no such row. The view's columns are unqualified and resolve to `_lk`.
+pub(crate) fn lookup_expr(
+    c: &Lookup,
+    outer: &Table,
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    let access = match &(c.view) {
+        Residual::Never => return Ok("NULL::text".into()),
+        Residual::Always => String::new(),
+        Residual::Conditional(r) => {
+            c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+            format!(" AND ({})", render(r, b)?)
+        }
+    };
+    let cfg = |what: &str| KernelError::Config(format!("lookup {}: {what}", c.name));
+    let by = c.table.column(c.by).ok_or_else(|| cfg(c.by))?.name;
+    let on = match c.on {
+        None => outer.id_column,
+        Some(f) => outer.column(f).ok_or_else(|| cfg(f))?.name,
+    };
+    let display = display_sql(c.table, "_lk", b)?;
+    Ok(format!(
+        "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access} \
+         ORDER BY _lk.{id} LIMIT 1)",
+        rel = c.table.name,
+        tc = c.table.tenant_column,
+        t1 = Binder::TENANT,
+        o = outer.name,
+        id = c.table.id_column,
+    ))
+}
+
+/// A table's display template as SQL text over the row `alias` (as `refs::display_of` renders it: a null field is
+/// empty, runs of whitespace are one space, trimmed; empty is null). Literal parts are bound, never inlined.
+fn display_sql(t: &Table, alias: &str, b: &mut Binder) -> Result<String, KernelError> {
+    let tpl = t
+        .display
+        .as_deref()
+        .ok_or_else(|| KernelError::Config(format!("{} declares no display", t.name)))?;
+    let mut parts = vec![];
+    let mut rest = tpl;
+    while let Some(i) = rest.find('{') {
+        let after = &rest[i + 1..];
+        let Some(j) = after.find('}') else { break };
+        if i > 0 {
+            parts.push(format!(
+                "{}::text",
+                b.bind(Param::Text(rest[..i].to_string()))
+            ));
+        }
+        let col = t
+            .column(&after[..j])
+            .ok_or_else(|| {
+                KernelError::Config(format!("{}: display field {}", t.name, &after[..j]))
+            })?
+            .name;
+        parts.push(format!("coalesce({alias}.{col}::text, '')"));
+        rest = &after[j + 1..];
+    }
+    if !rest.is_empty() {
+        parts.push(format!("{}::text", b.bind(Param::Text(rest.to_string()))));
+    }
+    Ok(format!(
+        "NULLIF(btrim(regexp_replace(concat({}), '\\s+', ' ', 'g')), '')",
+        parts.join(", ")
+    ))
+}
+
 /// `%text%` for `ILIKE`, with the pattern characters of `text` escaped (they match literally).
 pub(crate) fn like_pattern(text: &str) -> String {
     let esc = text
@@ -350,7 +429,7 @@ pub(crate) fn select_list(
     access: &Residual,
     limits: ListLimits,
 ) -> Result<Built, KernelError> {
-    select_list_with(t, tenant, q, None, access, limits, &[], &[])
+    select_list_with(t, tenant, q, None, access, limits, &[], &[], &[])
 }
 
 /// A list page with a typed filter inside the access residual (browse uses `select_list_with`).
@@ -363,11 +442,11 @@ pub(crate) fn select_filtered(
     access: &Residual,
     limits: ListLimits,
 ) -> Result<Built, KernelError> {
-    select_list_with(t, tenant, q, filter, access, limits, &[], &[])
+    select_list_with(t, tenant, q, filter, access, limits, &[], &[], &[])
 }
 
-/// `select_filtered` plus the given counts as extra output columns, after the table's own (in `counts` order);
-/// a count may be sorted by. Labels are masked for the reader; sorting on a label sorts the masked output column
+/// `select_filtered` plus the given counts, then lookups, as extra output columns, after the table's own (in their
+/// order); a count or a lookup may be sorted by. Labels are masked for the reader; sorting on a label sorts the masked output column
 /// (an output name wins over an input column in `ORDER BY`), so the order leaks nothing.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn select_list_with(
@@ -379,11 +458,17 @@ pub(crate) fn select_list_with(
     limits: ListLimits,
     counts: &[Count],
     masks: &[LabelMask],
+    lookups: &[Lookup],
 ) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
     let mut cols = projection(t, masks, &mut b)?;
     for c in counts {
         cols.push_str(&format!(", {} AS {}", count_expr(c, t, &mut b)?, c.name));
+    }
+    // Lookups after the counts (in `lookups` order); sorting on one sorts its output column, read under the
+    // reader's view, so the order leaks nothing.
+    for c in lookups {
+        cols.push_str(&format!(", {} AS {}", lookup_expr(c, t, &mut b)?, c.name));
     }
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
@@ -392,6 +477,7 @@ pub(crate) fn select_list_with(
             "{} {}",
             match counts.iter().find(|c| c.name == f) {
                 Some(c) => c.name,
+                None if lookups.iter().any(|k| k.name == f) => f.as_str(),
                 None => readable_field(t, f)?,
             },
             if *d == Dir::Desc { "DESC" } else { "ASC" }

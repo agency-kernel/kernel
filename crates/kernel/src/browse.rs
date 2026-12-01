@@ -61,10 +61,12 @@ impl Kernel {
     /// Turns a JSON value into a field value using the column type (generic edges).
     pub fn value_of(&self, entity: &str, field: &str, j: &serde_json::Value) -> PortResult<Value> {
         let t = self.exposed(entity)?;
-        // A count (read model) is an int, though not a column.
+        // A count (read model) is an int, though not a column; a lookup text.
         let ty = match t.column(field) {
             Some(c) => c.ty,
             None if t.counts.iter().any(|c| c.name == field) => SqlType::Int8,
+            // A lookup (G73) is text: read, sorted, never filtered (the list contract refuses that).
+            None if t.lookups.iter().any(|c| c.name == field) => SqlType::Text,
             None => {
                 return Err(PortError::Invalid(
                     Reason::new("field.unknown").with("field", field),
@@ -160,6 +162,8 @@ impl Kernel {
             let view = self.residual(&s, ctx, t, "view")?;
             // Counts of related records, each under the caller's own view of the related table.
             let counts = self.read_counts(&s, ctx, t).await?;
+            // Lookups (G73), each under the caller's own view of the looked-up table.
+            let lookups = self.read_lookups(&s, ctx, t).await?;
             let masks = self.label_masks(&s, ctx, t)?;
             let can_create = self.create_reachable(&s, ctx, t)?;
             if view == Residual::Never {
@@ -215,7 +219,7 @@ impl Kernel {
             };
             let rows =
                 s.tx.query(&query::select_list_with(
-                    t, ctx.tenant, &q, f, &view, limits, &counts, &masks,
+                    t, ctx.tenant, &q, f, &view, limits, &counts, &masks, &lookups,
                 )?)
                 .await?;
             let base = t.columns.len();
@@ -225,6 +229,11 @@ impl Kernel {
                     let mut r = db::decode(t, row)?;
                     for (i, c) in counts.iter().enumerate() {
                         r.insert(c.name.to_string(), Value::Int(row.get::<_, i64>(base + i)));
+                    }
+                    let base = base + counts.len();
+                    for (i, c) in lookups.iter().enumerate() {
+                        let v = row.get::<_, Option<String>>(base + i);
+                        r.insert(c.name.to_string(), v.map_or(Value::Null, Value::Text));
                     }
                     Ok(r)
                 })
@@ -302,6 +311,33 @@ impl Kernel {
             });
         }
         Ok(counts)
+    }
+
+    /// The read-model lookups of `t` as `ctx` reads them (G73): each under the caller's own view of the looked-up
+    /// table, and null for a tenant with that table's module off (as counts are gated).
+    pub(crate) async fn read_lookups<'a>(
+        &'a self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &'a Table,
+    ) -> Result<Vec<query::Lookup<'a>>, KernelError> {
+        let mut out = vec![];
+        for k in &t.lookups {
+            let target = self.exposed(k.table)?;
+            let module_on = self.module_on(&s.tx, ctx.tenant, target).await?;
+            let view = match module_on {
+                true => self.residual(s, ctx, target, "view")?,
+                false => Residual::Never,
+            };
+            out.push(query::Lookup {
+                name: k.name,
+                table: target,
+                by: k.by,
+                on: k.on,
+                view,
+            });
+        }
+        Ok(out)
     }
 
     pub(crate) async fn compile_filter<'a>(

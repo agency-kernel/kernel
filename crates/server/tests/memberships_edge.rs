@@ -720,3 +720,165 @@ async fn an_inviter_acting_for_someone_never_invites_a_network_admin() {
         "an invitation made acting for a coordinator redeems as a network admin"
     );
 }
+
+/// G73: admin lists show each membership's person (the individual linked to its user id) and unit by name, read at
+/// list time under the reader's own view of individuals and org units, so nobody reads a name they could not read on
+/// the record itself. The tutor's individual lives at site B: the manager reads its name, site A's coordinator (who
+/// sees the tutor's membership, not that individual) reads null. A person linked twice (an older individual at
+/// site B, first in id order) shows each reader the first one they see. The labels sort and do not filter.
+#[tokio::test]
+async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view() {
+    let Some(w) = world().await else { return };
+    let individual = |id: &str, site: Uuid, first: &str, last: &str, kind: &str, who: &str| {
+        format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
+             VALUES ('{}', '{id}', '{site}', '{first}', '{last}', '{kind}', '{}');",
+            w.tenant.0, w.id[who]
+        )
+    };
+    let fresh = || Uuid::new_v4().to_string();
+    w.db.exec(
+        &[
+            individual(&fresh(), w.site_b, "Tom", "Elsewhere", "tutor", "tutor"),
+            // coord_a, linked twice: the older entry (site B) comes first in id order.
+            individual(
+                "00000000-0000-4000-8000-000000000001",
+                w.site_b,
+                "Zed",
+                "Hidden",
+                "staff",
+                "coord_a",
+            ),
+            individual(
+                "ffffffff-ffff-4fff-bfff-ffffffffffff",
+                w.site_a,
+                "Cora",
+                "Coord",
+                "staff",
+                "coord_a",
+            ),
+            individual(&fresh(), w.site_b, "Bea", "Coord", "staff", "coord_b"),
+            individual(&fresh(), w.net, "Max", "Manager", "staff", "manager"),
+        ]
+        .concat(),
+    )
+    .await;
+    let unit = |u: Uuid| json!(format!("Unit {}", &u.to_string()[..8]));
+    // (person key, role) → (person_label, org_unit_label), as `who` lists them.
+    let labels = |who: &'static str, query: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/membership?limit=100{query}"),
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            let name = |u: &str| {
+                w.id.iter()
+                    .find(|(_, v)| v.to_string() == u)
+                    .map_or_else(|| u.to_string(), |(k, _)| (*k).to_string())
+            };
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    (
+                        name(r["actor_id"].as_str().unwrap()),
+                        (r["person_label"].clone(), r["org_unit_label"].clone()),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    // Readers who may view no individual and no unit (a tutor, a parent, a learner) list their own membership: both
+    // labels null, each with its own message. First, so losing the residual (not only its rendering) fails here.
+    for (who, what) in [
+        ("tutor", "a tutor reads a name or unit through a lookup"),
+        ("parent", "a parent reads a name or unit through a lookup"),
+        ("child", "a learner reads a name or unit through a lookup"),
+    ] {
+        let rows = labels(who, "").await;
+        assert_eq!(
+            rows.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>(),
+            [(J::Null, J::Null)],
+            "{what}: {rows:?}"
+        );
+    }
+    // Another agency lists its own membership only: no person of ours, its own unit's name.
+    let other = labels("other", "").await;
+    assert!(
+        other.len() == 1 && other[0].0 == "other" && other[0].1.0 == J::Null,
+        "another agency reads a name of ours through a lookup: {other:?}"
+    );
+    let manager: BTreeMap<_, _> = labels("manager", "").await.into_iter().collect();
+    assert_eq!(
+        manager["tutor"],
+        (json!("Tom Elsewhere"), unit(w.site_a)),
+        "the manager reads a tutor's name and unit: {manager:?}"
+    );
+    assert_eq!(
+        manager["coord_b"],
+        (json!("Bea Coord"), unit(w.site_b)),
+        "{manager:?}"
+    );
+    assert_eq!(
+        manager["coord_a"].0,
+        json!("Zed Hidden"),
+        "the manager reads the first individual of a person linked twice: {manager:?}"
+    );
+    assert_eq!(
+        manager["manager"],
+        (json!("Max Manager"), unit(w.net)),
+        "{manager:?}"
+    );
+    let coord: BTreeMap<_, _> = labels("coord_a", "").await.into_iter().collect();
+    assert_eq!(
+        coord["tutor"],
+        (J::Null, unit(w.site_a)),
+        "a coordinator reads the name of a person they may not see: {coord:?}"
+    );
+    assert_eq!(
+        coord["coord_a"],
+        (json!("Cora Coord"), unit(w.site_a)),
+        "a coordinator reads a hidden individual of a person linked twice: {coord:?}"
+    );
+    // Sorted by name, as each reader reads it: a hidden name sorts as null (last ascending), telling nothing.
+    let sorted = labels("coord_a", "&sort=person_label").await;
+    assert_eq!(
+        sorted.iter().map(|(_, l)| l.0.clone()).collect::<Vec<_>>(),
+        [json!("Cora Coord"), J::Null, J::Null, J::Null],
+        "sorting by a lookup orders by names the reader may not see: {sorted:?}"
+    );
+    let sorted = labels("manager", "&sort=-person_label").await;
+    assert_eq!(
+        sorted.iter().map(|(_, l)| l.0.clone()).collect::<Vec<_>>(),
+        [
+            json!("Zed Hidden"),
+            json!("Tom Elsewhere"),
+            json!("Max Manager"),
+            json!("Bea Coord")
+        ],
+        "the manager sorts by name, descending: {sorted:?}"
+    );
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/membership?f.person_label=Tom",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("list.not_filterable")
+        ),
+        "a lookup filters: {j}"
+    );
+}

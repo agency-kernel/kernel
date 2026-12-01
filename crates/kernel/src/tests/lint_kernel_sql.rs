@@ -169,6 +169,48 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         browsed += 1;
     }
     assert!(browsed >= 2, "browse builders linted on {browsed} tables");
+    // Read model: lookup sub-selects (selected and sorted on) under every residual of the looked-up table (G73).
+    let mut looked = 0;
+    for bt in cat.tables().filter(|bt| !bt.lookups.is_empty()) {
+        for c in &bt.lookups {
+            let rel = cat.table(c.table).unwrap();
+            let mut rs = vec![Residual::Always];
+            for p in principals() {
+                rs.push(
+                    eng.residual(rel.access.as_ref().unwrap(), tenant, actor, &p, "view", NOW)
+                        .unwrap(),
+                );
+            }
+            for r in rs {
+                let lookups = [query::Lookup {
+                    name: c.name,
+                    table: rel,
+                    by: c.by,
+                    on: c.on,
+                    view: r,
+                }];
+                let lq = ListQuery::default().order(c.name, Dir::Asc);
+                let lim = crate::Limits::declared().list;
+                sqls.push(
+                    query::select_list_with(
+                        bt,
+                        tenant,
+                        &lq,
+                        None,
+                        &Residual::Always,
+                        lim,
+                        &[],
+                        &[],
+                        &lookups,
+                    )
+                    .unwrap()
+                    .sql,
+                );
+            }
+            looked += 1;
+        }
+    }
+    assert!(looked >= 2, "lookups linted: {looked}");
     // Read model: count sub-selects (selected, filtered and sorted on) under every residual of the related
     // table, label copies on insert and update, and the label cascade.
     let mut counted = 0;
@@ -209,9 +251,19 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     }
                     let lim = crate::Limits::declared().list;
                     sqls.push(
-                        query::select_list_with(bt, tenant, &cq, None, &own, lim, &counts, &[])
-                            .unwrap()
-                            .sql,
+                        query::select_list_with(
+                            bt,
+                            tenant,
+                            &cq,
+                            None,
+                            &own,
+                            lim,
+                            &counts,
+                            &[],
+                            &[],
+                        )
+                        .unwrap()
+                        .sql,
                     );
                     sqls.push(
                         query::count_list(bt, tenant, &cq, None, &own, &counts, &[])
@@ -270,9 +322,19 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
             lq.search = Some((vec![l0.to_string()], "x".into()));
             let lim = crate::Limits::declared().list;
             sqls.push(
-                query::select_list_with(bt, tenant, &lq, None, &Residual::Always, lim, &[], &masks)
-                    .unwrap()
-                    .sql,
+                query::select_list_with(
+                    bt,
+                    tenant,
+                    &lq,
+                    None,
+                    &Residual::Always,
+                    lim,
+                    &[],
+                    &masks,
+                    &[],
+                )
+                .unwrap()
+                .sql,
             );
             sqls.push(
                 query::count_grouped(bt, tenant, &lq, None, &Residual::Always, l0, &[], &masks)
@@ -380,6 +442,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         lim,
                         &[],
                         &masks,
+                        &[],
                     )
                     .unwrap()
                     .sql,
@@ -397,7 +460,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     .order(text, Dir::Desc);
                 lq.search = Some((vec![text.to_string()], "x".into()));
                 sqls.push(
-                    query::select_list_with(bt, tenant, &lq, None, &v, lim, &[], &masks)
+                    query::select_list_with(bt, tenant, &lq, None, &v, lim, &[], &masks, &[])
                         .unwrap()
                         .sql,
                 );
@@ -429,6 +492,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         lim,
                         &[],
                         &masks,
+                        &[],
                     )
                     .unwrap()
                     .sql,

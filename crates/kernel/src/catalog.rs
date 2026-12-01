@@ -206,6 +206,9 @@ pub struct Table {
     pub label_dependents: Vec<LabelDependent>,
     /// Counts of related records (read model), computed per request under the caller's view of the related table.
     pub counts: Vec<CountCol>,
+    /// Lookups (read model, G73): the display of a related record, computed per request under the caller's view of
+    /// the related table, on list rows.
+    pub lookups: Vec<LookupCol>,
 }
 
 /// A stored reference label: `column` holds the display of the record `of` points at, in table `target`.
@@ -222,6 +225,16 @@ pub struct LabelDependent {
     pub table: &'static str,
     pub column: &'static str,
     pub of: &'static str,
+}
+
+/// `name` = the display of the first row of `table` (in id order) whose `by` column holds this record's `on` column
+/// (its id by default), among the rows the reader sees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LookupCol {
+    pub name: &'static str,
+    pub table: &'static str,
+    pub by: &'static str,
+    pub on: Option<&'static str>,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -436,6 +449,7 @@ fn internal(
         self_view: None,
         label_dependents: vec![],
         counts: vec![],
+        lookups: vec![],
     }
 }
 
@@ -1068,6 +1082,19 @@ impl Catalog {
                                 .iter()
                                 .map(|(k, v)| (intern(k), v.clone()))
                                 .collect(),
+                        })
+                    })
+                    .collect(),
+                lookups: b
+                    .read_model
+                    .lookups
+                    .iter()
+                    .filter_map(|c| {
+                        Some(LookupCol {
+                            name: intern(&c.name),
+                            table: table_of(&c.entity)?,
+                            by: intern(&c.by),
+                            on: c.on.as_deref().map(intern),
                         })
                     })
                     .collect(),

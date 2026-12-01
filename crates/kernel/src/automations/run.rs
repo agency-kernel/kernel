@@ -743,6 +743,7 @@ impl<H: TimerHandler> Automations<H> {
                 k.limits.list,
                 &[],
                 &[],
+                &[],
             )?)
             .await?;
         let more = rows.len() as i64 > lim;

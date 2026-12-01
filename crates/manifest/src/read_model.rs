@@ -1,5 +1,5 @@
 //! Read-model declarations of a blueprint (ref-labels, H8): the `display` template, reference labels, computed
-//! columns and counts of related records.
+//! columns, counts of related records and lookups (the display of a related record, read at list time).
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -15,6 +15,8 @@ pub struct ReadModel {
     pub computed: Vec<ComputedDecl>,
     #[serde(default)]
     pub counts: Vec<CountDecl>,
+    #[serde(default)]
+    pub lookups: Vec<LookupDecl>,
 }
 
 /// A stored copy of the `display` of the record a `ref` field points at. The kernel sets it on every write of
@@ -56,8 +58,27 @@ pub struct CountDecl {
     pub label: String,
 }
 
+/// The `display` of the first record of `entity` (in id order) whose `by` field holds this record's `on` field (its
+/// id by default), read on list rows at read time under the reader's own view of `entity`: a reader who may not see
+/// any such record reads null, so a lookup never shows more than the record itself would (G73: a membership's person
+/// and unit). Nothing is stored, so `by` need not be unique (a person's user id on `individual`) and nothing goes
+/// stale. Sortable (the masked output is sorted), never filtered or searched. Reads null for a tenant with the
+/// target's module off.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LookupDecl {
+    pub name: String,
+    pub entity: String,
+    /// A uuid field of `entity` (or its id) holding this record's `on`.
+    pub by: String,
+    /// The field of this record `by` holds (default: the id).
+    #[serde(default)]
+    pub on: Option<String>,
+    pub label: String,
+}
+
 impl Blueprint {
-    /// Names of the declared read-model columns (labels, computed, counts), in declaration order.
+    /// Names of the declared read-model columns (labels, computed, counts, lookups), in declaration order.
     pub fn read_columns(&self) -> impl Iterator<Item = &str> {
         let r = &self.read_model;
         r.labels
@@ -65,6 +86,7 @@ impl Blueprint {
             .map(|l| l.name.as_str())
             .chain(r.computed.iter().map(|c| c.name.as_str()))
             .chain(r.counts.iter().map(|c| c.name.as_str()))
+            .chain(r.lookups.iter().map(|c| c.name.as_str()))
     }
     /// The `{field}` placeholders of the display template.
     pub fn display_fields(&self) -> Vec<&str> {

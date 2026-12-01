@@ -26,9 +26,16 @@ create:
   fields: [actor_id, org_unit_id, role, scope, children]
 update:
   module_only: true
+# Admin lists show who and where (G73): the person's name (the individual linked to the user id, `actor_id`) and the
+# unit's name, read at list time under the reader's own view of individuals and org units. A reader who may not see
+# the person's individual (another site's) or the unit reads null there, as they would reading those records.
+read_model:
+  lookups:
+    - { name: person_label, entity: individual, by: actor_id, on: actor_id, label: field.membership.person_label }
+    - { name: org_unit_label, entity: org_unit, by: id, on: org_unit_id, label: field.membership.org_unit_label }
 list:
   filter: [actor_id, org_unit_id, role]
-  sort: [role]
+  sort: [role, person_label, org_unit_label]
   default_sort: role
 access:
   entity_type: Membership

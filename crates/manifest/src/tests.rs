@@ -4163,3 +4163,76 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
         "{e}"
     );
 }
+
+/// G73: a lookup shows the display of a record it finds by `by`, under the reader's view of that record. It may not
+/// find it by an internal field (which row matches would tell what it holds), nor show a timestamp (rendered in SQL,
+/// its text form would differ); `on` is a uuid field of the record (checked at load). An internal field is never in a
+/// display at all (`access internal`), so a lookup never shows one.
+#[test]
+fn a_lookup_matches_and_shows_no_internal_field() {
+    const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
+    const MEMBERSHIP: &str = "packs/tutoring/blueprints/membership.yaml";
+    // Each case names itself, so a mutation fails on its own case's message.
+    let refused_as =
+        |what: &str, path: &str, from: &str, to: &str, needle: &str| match tutoring_with(
+            path, from, to,
+        ) {
+            Ok(_) => panic!("{what}: loaded"),
+            Err(e) => assert!(e.to_string().contains(needle), "{what}: {e}"),
+        };
+    // By an internal uuid of the target (a report section's author), on a target given a display for the case.
+    match tutoring_with_all(&[
+        (
+            MEMBERSHIP,
+            "entity: individual, by: actor_id,",
+            "entity: report_section, by: author_id,",
+        ),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "label: entity.report_section\n",
+            "label: entity.report_section\ndisplay: \"{status}\"\n",
+        ),
+    ]) {
+        Ok(_) => panic!("a lookup by an internal field: loaded"),
+        Err(e) => assert!(
+            e.to_string().contains(
+                "lookup person_label: report_section.author_id is not a uuid field (or it is internal)"
+            ),
+            "a lookup by an internal field: {e}"
+        ),
+    }
+    refused_as(
+        "a lookup showing a timestamp",
+        INDIVIDUAL,
+        "display: \"{first_name} {last_name}\"",
+        "display: \"{first_name} {created_at}\"",
+        "lookup person_label: individual's display field created_at is not a plain field",
+    );
+    refused_as(
+        "a lookup on a field that is no uuid",
+        MEMBERSHIP,
+        "by: actor_id, on: actor_id,",
+        "by: actor_id, on: role,",
+        "lookup person_label: on role is not a uuid field of membership",
+    );
+    // `on` an internal uuid of the record (a field added for the case): each row's label would tell what it holds.
+    match tutoring_with_all(&[(
+        MEMBERSHIP,
+        "  - { name: role, type: text, label: field.membership.role }\n",
+        "  - { name: role, type: text, label: field.membership.role }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
+    ), (
+        MEMBERSHIP,
+        "by: actor_id, on: actor_id,",
+        "by: actor_id, on: buddy_id,",
+    ), (
+        MEMBERSHIP,
+        "    actor: { field: actor_id, ref: User }\n",
+        "    actor: { field: actor_id, ref: User }\n  internal: [buddy_id]\n",
+    )]) {
+        Ok(_) => panic!("a lookup on an internal field: loaded"),
+        Err(e) => assert!(
+            e.to_string().contains("lookup person_label: on buddy_id is not a uuid field of membership (or it is internal)"),
+            "a lookup on an internal field: {e}"
+        ),
+    }
+}
