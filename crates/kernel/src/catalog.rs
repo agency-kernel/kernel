@@ -222,12 +222,16 @@ pub struct LabelDependent {
     pub of: &'static str,
 }
 
-/// `name` = the number of rows of `table` whose `by` column holds this record's id.
+/// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
+/// and, with `where_in`, whose columns hold one of the listed values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountCol {
     pub name: &'static str,
     pub table: &'static str,
     pub by: &'static str,
+    /// This record's column `by` holds (`None`: the id column).
+    pub on: Option<&'static str>,
+    pub where_in: Vec<(&'static str, Vec<String>)>,
 }
 
 /// `related.<name>`: rows of `table` whose `to` column equals this record's `on` column.
@@ -1045,6 +1049,12 @@ impl Catalog {
                             name: intern(&c.name),
                             table: table_of(&c.entity)?,
                             by: intern(&c.by),
+                            on: c.on.as_deref().map(intern),
+                            where_in: c
+                                .where_in
+                                .iter()
+                                .map(|(k, v)| (intern(k), v.clone()))
+                                .collect(),
                         })
                     })
                     .collect(),

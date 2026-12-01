@@ -209,12 +209,16 @@ pub(crate) struct Count<'a> {
     pub name: &'static str,
     pub table: &'a Table,
     pub by: &'static str,
+    /// The listed row's column `by` holds (`None`: its id).
+    pub on: Option<&'static str>,
+    /// Columns of `table` that must hold one of the values (declared options or states, checked at load).
+    pub where_in: &'a [(&'static str, Vec<String>)],
     pub view: Residual,
 }
 
 /// `(SELECT count(*) FROM rel AS _rel WHERE _rel.tenant_id = $1 AND _rel.by = outer.id AND (view))`. The view's
 /// columns are unqualified and resolve to `_rel` (they are the related table's own columns).
-fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<String, KernelError> {
+pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<String, KernelError> {
     let access = match &c.view {
         Residual::Never => return Ok("0::int8".into()),
         Residual::Always => String::new(),
@@ -228,13 +232,31 @@ fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<String, Kernel
         .column(c.by)
         .ok_or_else(|| KernelError::Config(format!("count {}: no column {}", c.name, c.by)))?
         .name;
+    let on = match c.on {
+        None => outer.id_column,
+        Some(f) => {
+            outer
+                .column(f)
+                .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
+                .name
+        }
+    };
+    let mut narrow = String::new();
+    for (f, vals) in c.where_in {
+        let col = c
+            .table
+            .column(f)
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
+            .name;
+        let ph = b.bind(Param::TextArray(vals.clone()));
+        narrow.push_str(&format!(" AND _rel.{col} = ANY({ph})"));
+    }
     Ok(format!(
-        "(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{oid}{access})",
+        "(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{on}{narrow}{access})",
         rel = c.table.name,
         tc = c.table.tenant_column,
         t1 = Binder::TENANT,
         o = outer.name,
-        oid = outer.id_column,
     ))
 }
 

@@ -1,0 +1,100 @@
+# Mutation checks of the activity counts on a person (D2; lessons in docs/lessons.d/people-counts.md; format and
+# rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # `on`: the count matches this record's actor_id, not its id.
+  - id: count-on-field
+    rule: pc-1
+    file: crates/kernel/src/query.rs
+    search: "AND _rel.{by} = {o}.{on}{narrow}{access})\","
+    replace: "AND _rel.{by} = {o}.id{narrow}{access})\","
+    run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
+    fails_with: "the tutor's counts"
+    needs: [db]
+
+  # `where`: only the listed states count (an ended pair does not).
+  - id: count-where-values
+    rule: pc-1
+    file: crates/kernel/src/query.rs
+    search: "        narrow.push_str(&format!(\" AND _rel.{col} = ANY({ph})\"));"
+    replace: "        narrow.push_str(&format!(\" AND (_rel.{col} = ANY({ph}) OR true)\"));"
+    run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
+    fails_with: "the tutor's counts"
+    needs: [db]
+
+  # A count into a module's entity counts nothing for a tenant with that module off.
+  - id: count-module-gate
+    rule: pc-2
+    file: crates/kernel/src/browse.rs
+    search: "            let view = if self.module_on(&s.tx, ctx.tenant, rel).await? {"
+    replace: "            let view = if true || self.module_on(&s.tx, ctx.tenant, rel).await? {"
+    run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
+    fails_with: "counts with the scheduling module off"
+    needs: [db]
+
+  # Load: every `where` value is one of the field's declared values.
+  - id: count-where-declared
+    rule: pc-1
+    file: crates/manifest/src/validate.rs
+    search: "                    || vals.iter().any(|v| !declared.contains(&v.as_str()))"
+    replace: "                    || vals.is_empty()"
+    run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
+    fails_with: "an undeclared state"
+
+  # Counts filter (G28): without the count operand a filter on a count is refused.
+  - id: count-filter-operand
+    rule: pc-3
+    file: crates/kernel/src/filter.rs
+    search: "    if let Some(c) = t.counts.iter().find(|c| c.name == field) {"
+    replace: "    if let Some(c) = t.counts.iter().find(|c| c.name == field && false) {"
+    run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
+    fails_with: "count filter answer"
+    needs: [db]
+
+  # ... and under the reader's own view: counted with the kernel's rights, the remote coordinator would find people
+  # by pairs they cannot see.
+  - id: count-filter-view
+    rule: pc-3
+    file: crates/kernel/src/browse.rs
+    search: "                self.residual(s, ctx, rel, \"view\")?\n            } else {"
+    replace: "                self.residual(s, ctx, rel, \"view\").map(|_| Residual::Always)?\n            } else {"
+    run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
+    fails_with: "site B's pair and session not counted|a count filter under the reader's view"
+    needs: [db]
+
+  # Never an internal field: as `on`...
+  - id: count-on-not-internal
+    rule: pc-1
+    file: crates/manifest/src/validate.rs
+    search: "            && (!b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid) || internal(b, on))"
+    replace: "            && !b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid)"
+    run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
+    fails_with: "an internal on"
+
+  # ... or in `where`.
+  - id: count-where-not-internal
+    rule: pc-1
+    file: crates/manifest/src/validate.rs
+    search: "                    || internal(x, wf)"
+    replace: "                    || false"
+    run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
+    fails_with: "an internal where"
+
+  # A multi-select has no single value to match.
+  - id: count-where-not-multi
+    rule: pc-1
+    file: crates/manifest/src/validate.rs
+    search: "                    Some(fd) if !fd.rules.options.is_empty() && !fd.rules.multiple => {"
+    replace: "                    Some(fd) if !fd.rules.options.is_empty() => {"
+    run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
+    fails_with: "a multi-select where"
+
+  # The entity's description names no counted entity of an off module.
+  - id: count-meta-off-module
+    rule: pc-2
+    file: crates/server/src/records.rs
+    search: "            .is_none_or(|m| on.contains(&m.id))"
+    replace: "            .is_none_or(|_| true)"
+    run: cargo test -p server --all-features --test people a_person_counts_their_pairs_sessions_and_attendance
+    fails_with: "counts name no entity of an off module"
+    needs: [db]

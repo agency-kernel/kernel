@@ -500,8 +500,8 @@ mutations:
   - id: report-section-score-count-under-view
     rule: kd3-5
     file: crates/kernel/src/browse.rs
-    search: "                    view: self.residual(&s, ctx, rel, \"view\")?,"
-    replace: "                    view: crate::access::Residual::Always,"
+    search: "                self.residual(s, ctx, rel, \"view\")?\n            } else {"
+    replace: "                crate::access::Residual::Always\n            } else {"
     run: cargo test -p server --all-features --test reports a_section_counts_only_the_score_rows_its_reader_sees
     fails_with: "a reader who sees no score row"
     needs: [db]
@@ -590,8 +590,8 @@ mutations:
   - id: occurrence-head-count-under-view
     rule: kd3-1
     file: crates/kernel/src/query.rs
-    search: "        \"(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{oid}{access})\","
-    replace: "        \"(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{oid}{}){access:.0}\", \"\","
+    search: "    let access = match &c.view {"
+    replace: "    let access = match &Residual::Always {"
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
     fails_with: "the guardian's count"
     needs: [db]
