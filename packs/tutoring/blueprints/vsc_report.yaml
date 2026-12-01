@@ -99,10 +99,17 @@ create:
 # The period is the staff's (set at create); the person writes only their answers. Staff may correct them too.
 update:
   fields: [hours, activities, difficulties]
+# List labels (G65, the lookups of G73): the person's name (the individual linked to their user id,
+# `individual.actor_id`) and the site's name, read on list rows under the reader's own view of individuals and org
+# units. A reader who may not see that individual or that site reads null there, as they would reading those records.
+read_model:
+  lookups:
+    - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.vsc_report.person_label }
+    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.vsc_report.site_label }
 list:
   search: [activities]
   filter: [person_id, site_id, status, period_starts_on, period_ends_on, submitted_at, validated_at, returned_reason]
-  sort: [period_starts_on, submitted_at, validated_at, status]
+  sort: [period_starts_on, submitted_at, validated_at, status, person_label, site_label]
   default_sort: period_starts_on
 access:
   entity_type: VscReport

@@ -502,3 +502,74 @@ async fn only_the_current_moment_is_editable() {
     let (st, j) = w.create("coord_a", w.body("child", "end", levels())).await;
     assert_eq!(st, StatusCode::CREATED, "{j}");
 }
+
+/// G65: assessment list rows show the pupil's name (`person_label`, the individual linked to their user id) and the
+/// site's name (`site_label`); each reader reads them exactly where they read that individual and that site.
+#[tokio::test]
+async fn assessment_lists_name_the_pupil_and_site_under_the_readers_view() {
+    let Some(w) = world().await else { return };
+    // The pupil's individual, written past the kernel: staff cannot link a learner themselves (the link rule reads
+    // only the memberships they see, and a family's is not one of them).
+    let ind_id = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
+         VALUES ('{}', '{ind_id}', '{}', 'Grace', 'Hopper', 'learner', '{}')",
+        w.tenant.0, w.site_a, w.id["child"]
+    ))
+    .await;
+    let row = w.opened("child", "start").await;
+    let id = row["id"].clone();
+    let mut named = vec![];
+    for who in ["coord_a", "manager", "child", "parent"] {
+        let (st, l) = w.call("GET", PATH, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {l}");
+        let r = l["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{who} lists the assessment: {l}"));
+        let (sees_person, _) = w
+            .call(
+                "GET",
+                &format!("/v1/records/individual/{ind_id}"),
+                who,
+                None,
+            )
+            .await;
+        let (sees_site, _) = w
+            .call(
+                "GET",
+                &format!("/v1/records/org_unit/{}", w.site_a),
+                who,
+                None,
+            )
+            .await;
+        if sees_person == StatusCode::OK {
+            named.push(who);
+        }
+        let expect = (
+            if sees_person == StatusCode::OK {
+                json!("Grace Hopper")
+            } else {
+                J::Null
+            },
+            if sees_site == StatusCode::OK {
+                json!("North site")
+            } else {
+                J::Null
+            },
+        );
+        assert_eq!(
+            (r["person_label"].clone(), r["site_label"].clone()),
+            expect,
+            "{who} reads the pupil's name and the site's only where they read them: {r}"
+        );
+    }
+    // Staff in scope read the name; the pupil reads their own where the self profile (G6) lets them read it.
+    assert!(
+        named.contains(&"coord_a") && named.contains(&"manager"),
+        "staff in scope read the pupil's name: {named:?}"
+    );
+}

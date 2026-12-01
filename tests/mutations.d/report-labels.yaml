@@ -1,0 +1,26 @@
+# Mutation checks of area `report-labels` (format and rules: tests/mutations.d/README.md): back office lane KD6, G65:
+# the person and site list labels of vsc_report and assessment, read through G73's lookups. The walls are G73's
+# (crates/kernel/src/browse.rs, query.rs lookup_expr); these entries prove that G65's own tests catch each of them
+# on these two entities.
+format: mutations/1
+mutations:
+  # The reader's own view of the individual and the site: with every row visible to the lookup, the person (who does
+  # not read their own individual here) reads their name and the site's.
+  - id: report-labels-reader-view
+    rule: kd6-labels-1
+    file: crates/kernel/src/browse.rs
+    search: "                true => self.residual(s, ctx, target, \"view\")?,"
+    replace: "                true => Residual::Always,"
+    run: cargo test -p server --all-features --test vsc_reports report_lists_name_the_person_and_site_under_the_readers_view
+    fails_with: "tutor reads the person's name and the site's only where they read them"
+    needs: [db]
+
+  # The view inside the sub-select: without it, a family reader reads the pupil's name or the site's.
+  - id: report-labels-view-in-sql
+    rule: kd6-labels-1
+    file: crates/kernel/src/query.rs
+    search: "            format!(\" AND ({})\", render(r, b)?)\n        }\n    };\n    let cfg ="
+    replace: "            format!(\" AND (({}) OR true)\", render(r, b)?)\n        }\n    };\n    let cfg ="
+    run: cargo test -p server --all-features --test assessments assessment_lists_name_the_pupil_and_site_under_the_readers_view
+    fails_with: "reads the pupil's name and the site's only where they read them"
+    needs: [db]
