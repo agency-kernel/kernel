@@ -332,3 +332,11 @@ reason.ref_item.age_range: "The minimum age cannot be above the maximum age"
 reason.ref_item.parent_kind: "A parent item must be another item of the same kind"
 reason.ref_item.parent_depth: "Items nest one level only: a parent item has no parent, and an item with sub-items has none"
 reason.programme.dates: "A programme cannot end before it starts"
+# ---- service-commitment reports (back office lane KD6, D15) ----
+reason.vsc_report.own_report: "You cannot validate, return or delete a report about yourself"
+reason.vsc_report.period: "A report's period cannot end before it starts"
+reason.vsc_report.person_not_eligible: "The person must serve at the report's site (a tutor membership there)"
+# ---- assessments (back office lane KD6, D16) ----
+reason.assessment.person_not_learner: "The pupil must learn at the assessment's site (a learner membership there)"
+reason.assessment.moment_open: "End the pupil's current moment of this type before opening another"
+reason.assessment.moment_order: "A moment comes after the ones already ended (start, middle, end)"
