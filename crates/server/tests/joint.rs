@@ -164,6 +164,18 @@ impl W {
         uuid(&self.ok("POST", "/v1/occurrences", Some(body)).await["id"])
     }
 
+    /// A child of a joint session: it shares the session's room, slot and people (one group), so it is no conflict.
+    async fn child(&self, body: J) -> Uuid {
+        let (st, j) = self
+            .call("POST", "/v1/occurrences", &self.admin.clone(), Some(body))
+            .await;
+        assert!(
+            st.is_success(),
+            "a joint child shares its group's slot: {st} {j}"
+        );
+        uuid(&j["id"])
+    }
+
     async fn get(&self, id: Uuid) -> J {
         self.ok("GET", &format!("/v1/occurrences/{id}"), None).await
     }
@@ -208,8 +220,8 @@ impl W {
         b["beneficiary_id"] = json!(pupil_b);
         Joint {
             parent,
-            a: self.occurrence(a).await,
-            b: self.occurrence(b).await,
+            a: self.child(a).await,
+            b: self.child(b).await,
             room: uuid(&room["id"]),
             pupil_b,
             tutor_a,
@@ -612,12 +624,18 @@ async fn cascades_leave_children_out_of_their_states_alone() {
     w.ok("POST", &path(j.a, "cancel"), Some(cancel())).await;
     let a_before = w.get(j.a).await;
     // The joint session moves: B follows, the cancelled A stays where it is, unwritten.
-    w.ok(
-        "POST",
-        &path(j.parent, "move"),
-        Some(mv("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z")),
-    )
-    .await;
+    let (st, body) = w
+        .call(
+            "POST",
+            &path(j.parent, "move"),
+            &w.admin.clone(),
+            Some(mv("2026-12-09T16:00:00Z", "2026-12-09T17:00:00Z")),
+        )
+        .await;
+    assert!(
+        st.is_success(),
+        "a cancelled child does not refuse the move: {st} {body}"
+    );
     assert_eq!(w.get(j.b).await["starts_at"], json!("2026-12-09T16:00:00Z"));
     assert_eq!(
         w.get(j.a).await,

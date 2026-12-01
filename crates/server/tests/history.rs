@@ -198,7 +198,12 @@ async fn history_of_a_hidden_record_is_not_found() {
             None,
         )
         .await;
-    assert_eq!(hidden.0, StatusCode::NOT_FOUND, "{}", hidden.1);
+    assert_eq!(
+        hidden.0,
+        StatusCode::NOT_FOUND,
+        "a hidden record's history is not found: {}",
+        hidden.1
+    );
     assert_eq!(hidden, missing, "hidden and missing answer the same");
     let (st, j) = w
         .req(

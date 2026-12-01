@@ -45,7 +45,7 @@ mutations:
     search: "            && spec_of(&row)?.actor == ctx.actor.0;"
     replace: "            ;"
     run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
-    fails_with: 'right: 404'
+    fails_with: "someone else's bulk job is not found"
     needs: [db]
 
   - id: bulk-status-of-its-entity

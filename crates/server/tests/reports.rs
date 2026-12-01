@@ -471,7 +471,11 @@ impl W {
                 form(json!({ "summary": "Fractions", "progress": "on_track" })),
             )
             .await;
-        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "the author writes their own section: {who}: {j}"
+        );
         for s in self.scores(section, who).await {
             let (st, j) = self
                 .patch(

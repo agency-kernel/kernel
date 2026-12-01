@@ -39,7 +39,7 @@ mutations:
     search: "                    .linked(s, ctx, target, rel, w.rec, Some(&cmd.from))"
     replace: "                    .linked(s, ctx, target, rel, w.rec, None)"
     run: cargo test -p server --all-features --test joint cascades_leave_children_out_of_their_states_alone -- --test-threads=4
-    fails_with: "a cancelled child does not refuse the cascade|a cascade wrote a child that is not planned|/move: 409"
+    fails_with: "a cancelled child does not refuse the cascade|a cascade wrote a child that is not planned|a cancelled child does not refuse the move"
     needs: [db]
 
   # Review of #83 (F3): a field cascade writes only related records in its `in` states; without the filter a joint

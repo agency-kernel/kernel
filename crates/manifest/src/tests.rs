@@ -25,7 +25,7 @@ fn tutoring_with(path: &str, from: &str, to: &str) -> Result<Manifest, ManifestE
 }
 
 fn refused(path: &str, from: &str, to: &str, needle: &str) {
-    let e = tutoring_with(path, from, to).expect_err("should be refused");
+    let e = tutoring_with(path, from, to).expect_err(&format!("no refusal: {needle}"));
     assert!(
         e.to_string().contains(needle),
         "{e} does not mention {needle}"
@@ -372,7 +372,7 @@ fn set_cannot_target_a_subject_or_a_kernel_column() {
         (REPORT, "commands:\n  sign:", other),
         (SCHEDULING, "report.sign]", "report.sign, report.close]"),
     ])
-    .expect_err("should be refused");
+    .expect_err("no refusal: set author_id: the kernel owns this field");
     assert!(
         e.to_string()
             .contains("set author_id: the kernel owns this field"),
@@ -1067,7 +1067,7 @@ fn targeted_values_need_a_key_that_allows_the_dimension() {
     let e = tutoring_with_all(&[targeted(
         "  - { key: admin.roles, applies_when: { platform: mobile }, value: [coordinator, tutor] }\n",
     )])
-    .unwrap_err();
+    .expect_err("no refusal: admin.roles may not vary by platform");
     assert!(
         e.to_string()
             .contains("config.target_not_allowed: admin.roles may not vary by platform"),
@@ -1802,7 +1802,8 @@ fn changed_definition_needs_a_new_version() {
         "when: \"true\"",
     )
     .unwrap();
-    let e = check_automation_lock(&m, &lock_text()).unwrap_err();
+    let e = check_automation_lock(&m, &lock_text())
+        .expect_err("no refusal: session_reminder version 1 changed without a new version");
     assert!(
         e.contains("session_reminder version 1 changed without a new version"),
         "{e}"
@@ -2954,7 +2955,8 @@ fn conflicts_and_payloads_read_no_internal_field() {
         .iter()
         .map(|(p, t)| (*p, if *p == OCC { patched.as_str() } else { *t }))
         .collect();
-    let e = Manifest::from_sources(&Sources { files }).expect_err("should be refused");
+    let e = Manifest::from_sources(&Sources { files })
+        .expect_err("no refusal: conflicts: provider_id is internal");
     assert!(
         e.to_string().contains("conflicts: provider_id is internal"),
         "{e} does not mention conflicts: provider_id is internal"
@@ -2973,7 +2975,8 @@ fn conflicts_and_payloads_read_no_internal_field() {
         .iter()
         .map(|(p, t)| (*p, if *p == OCC { patched.as_str() } else { *t }))
         .collect();
-    let e = Manifest::from_sources(&Sources { files }).expect_err("should be refused");
+    let e = Manifest::from_sources(&Sources { files })
+        .expect_err("no refusal: payload mode reads internal field delivery_mode");
     assert!(
         e.to_string()
             .contains("payload mode reads internal field delivery_mode"),
@@ -3010,7 +3013,8 @@ fn selected_paths_of_comprehensions_and_counts() {
         std::collections::BTreeSet::from([
             ("scores".to_string(), Some("kind".to_string())),
             ("scores".to_string(), Some("score".to_string())),
-        ])
+        ]),
+        "a comprehension reads only the fields its loop variable selects"
     );
     // The variable used whole (passed on, compared as a record) reads every field of its element.
     assert_eq!(
@@ -3041,7 +3045,11 @@ fn selected_paths_never_undercount_a_comprehension() {
         |x: &str, f: &str| std::collections::BTreeSet::from([(x.to_string(), Some(f.to_string()))]);
     let paths = |src: &str| crate::cel::selected_paths(src, "related");
     // `filter` keeps the element itself (`accu + [v]`): whatever is read of it afterwards.
-    assert_eq!(paths("related.x.filter(v, true)[0].f == 1"), whole("x"));
+    assert_eq!(
+        paths("related.x.filter(v, true)[0].f == 1"),
+        whole("x"),
+        "a filter keeps its element whole"
+    );
     assert!(paths("related.x.filter(v, v.g == 1).size() > 0").contains(&("x".to_string(), None)));
     // `map` to the element is the element; to one of its fields, that field.
     assert_eq!(paths("related.x.map(v, v).size() > 0"), whole("x"));
@@ -3107,7 +3115,8 @@ fn labels_and_counts_match_by_no_internal_reference() {
         .iter()
         .map(|(p, t)| (*p, if *p == LEARNER { patched.as_str() } else { *t }))
         .collect();
-    let e = Manifest::from_sources(&Sources { files }).expect_err("should be refused");
+    let e = Manifest::from_sources(&Sources { files })
+        .expect_err("no refusal: count learner_count: learner.group_id is internal");
     assert!(
         e.to_string()
             .contains("count learner_count: learner.group_id is internal"),
@@ -3149,7 +3158,7 @@ fn a_relation_key_is_no_internal_field() {
             .map(|(p, t)| (p.as_str(), t.as_str()))
             .collect(),
     })
-    .expect_err("should be refused");
+    .expect_err("no refusal: relation scores: report_score.section_id is internal");
     assert!(
         e.to_string()
             .contains("relation scores: report_score.section_id is internal"),
@@ -3222,7 +3231,7 @@ fn automations_follow_no_internal_field() {
             "filter reads internal field returned_reason",
         ),
     ] {
-        let e = tutoring_with(AUTO, trigger, to).expect_err("should be refused");
+        let e = tutoring_with(AUTO, trigger, to).expect_err(&format!("no refusal: {needle}"));
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a run following a hidden field: {needle}"
@@ -3245,7 +3254,8 @@ fn record_changed_follows_no_hidden_update() {
     tutoring_with(AUTO, trigger, &on("due_at")).expect("a field no hidden write sets fires runs");
     // The section's update list names internal fields (the parent view), so an update is a hidden write: a run on a
     // visible field it may write would tell when it happened.
-    let e = tutoring_with(AUTO, trigger, &on("message_to_parent")).expect_err("should be refused");
+    let e = tutoring_with(AUTO, trigger, &on("message_to_parent"))
+        .expect_err("no refusal: record_changed on message_to_parent, written by an update");
     assert!(
         e.to_string().contains(
             "record_changed on message_to_parent, written by an update, which may set an internal field"
@@ -3302,7 +3312,7 @@ fn cascades_follow_no_hidden_write() {
                 1,
             );
         }
-        let e = tutoring_with(SECTION, update, &to).expect_err("should be refused");
+        let e = tutoring_with(SECTION, update, &to).expect_err(&format!("no refusal: {needle}"));
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a cascade following a hidden write: {needle}"
@@ -3371,7 +3381,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "cascade over sections: message_to_parent is written on report_section by an update",
         ),
     ] {
-        let e = with(cascade, &section).expect_err("should be refused");
+        let e = with(cascade, &section).expect_err(&format!("no refusal: {needle}"));
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a cascade writing a hidden field of its target: {needle}"
@@ -3434,7 +3444,7 @@ fn computed_answers_and_set_copies_read_no_internal_field() {
         ),
     ];
     for (from, to, needle) in cases {
-        let e = tutoring_with(SECTION, from, to).expect_err("should be refused");
+        let e = tutoring_with(SECTION, from, to).expect_err(&format!("no refusal: {needle}"));
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a computed answer reading a hidden field: {needle}"
@@ -3468,7 +3478,9 @@ fn a_cascade_run_checks_no_hidden_field_of_its_target() {
     let e = Manifest::from_sources(&Sources {
         files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
     })
-    .expect_err("should be refused");
+    .expect_err(
+        "no refusal: cascade over sections: approve sets or checks internal field author_id",
+    );
     assert!(
         e.to_string()
             .contains("cascade over sections: approve sets or checks internal field author_id"),
@@ -3522,7 +3534,9 @@ fn a_relation_keyed_by_an_internal_field_is_an_internal_read() {
             "timer probe reads internal field author_id",
         ),
     ] {
-        let e = with(&[extra]).expect_err("should be refused");
+        let e = with(&[extra]).expect_err(&format!(
+            "no refusal of a read through a hidden key: {needle}"
+        ));
         assert!(
             e.to_string().contains(needle),
             "{e} does not refuse a read through a relation keyed by a hidden field: {needle}"
@@ -3676,7 +3690,7 @@ fn a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused() {
     let e = Manifest::from_sources(&Sources {
         files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
     })
-    .expect_err("should be refused");
+    .expect_err("no refusal: cascade over sections: probe sets or checks internal field summary");
     assert!(
         e.to_string()
             .contains("cascade over sections: probe sets or checks internal field summary"),

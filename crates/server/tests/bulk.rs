@@ -311,7 +311,11 @@ async fn access_status_limits_and_replay() {
         (status.replace("occurrences", "reports"), tutor_tok.clone()),
     ] {
         let (st, j) = w.call("GET", &path, &tok, None, None).await;
-        assert_eq!(st, StatusCode::NOT_FOUND, "{path}: {j}");
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "someone else's bulk job is not found: {path}: {j}"
+        );
     }
     // Bounds: no items, more than the declared maximum, an undeclared command.
     for (path, items) in [

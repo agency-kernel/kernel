@@ -43,7 +43,7 @@ mutations:
     search: "        .chain(c.requires.iter())\n"
     replace: "\n"
     run: cargo test -p manifest --lib a_cascade_run_requiring_a_hidden_field_of_its_target_is_refused
-    fails_with: "should be refused|does not refuse a cascade run requiring a hidden field"
+    fails_with: "no refusal: cascade over sections: probe sets or checks internal field summary|does not refuse a cascade run requiring a hidden field"
 
   # The database refuses a multi-select value outside its options: its CHECK in the generated schema.
   - id: multi-select-check-generated
@@ -61,7 +61,7 @@ mutations:
     search: "            if !seen.insert(x.as_str()) {\n"
     replace: "            if false && !seen.insert(x.as_str()) {\n"
     run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
-    fails_with: "should be refused|does not mention"
+    fails_with: "no refusal: command hand_in: requires subject twice"
 
   - id: requires-not-given
     rule: rft-3
@@ -69,7 +69,7 @@ mutations:
     search: "            if c.fields.contains(x) {\n"
     replace: "            if false && c.fields.contains(x) {\n"
     run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
-    fails_with: "should be refused|does not mention"
+    fails_with: "no refusal: command hand_in: subject is both required and given with the command"
 
   - id: multi-select-default-options
     rule: rft-1
@@ -77,7 +77,7 @@ mutations:
     search: "                .all(|x| r.options.contains(x) && seen.insert(x.as_str()))\n"
     replace: "                .all(|x| seen.insert(x.as_str()))\n"
     run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
-    fails_with: "should be refused|does not mention"
+    fails_with: "(no refusal:|does not mention) activities: default is not a list of its options, each once"
 
   # The parent's report screen (packs/tutoring/ui/overlays.yaml): without its detail overlay a parent's screen names
   # the internal assessment, columns the parent can only read blank.

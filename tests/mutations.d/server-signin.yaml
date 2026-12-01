@@ -145,7 +145,7 @@ mutations:
     search: "            let n = u128::from(a) & !((1u128 << 64) - 1);"
     replace: "            let n = u128::from(a);"
     run: cargo test -p server --all-features --lib auth::tests::ipv6_clients_are_keyed_by_their_64_block
-    fails_with: "left == right"
+    fails_with: "two addresses of one /64 share a sign-in key"
 
   - id: signin-state-after-email
     rule: signin-6

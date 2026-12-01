@@ -10,7 +10,7 @@ mutations:
     replace: "\n"
     run: cargo test -p server --all-features --test history history_of_a_hidden_record_is_not_found
     needs: [db]
-    fails_with: "hidden and missing answer the same|left: 200"
+    fails_with: "a hidden record's history is not found|hidden and missing answer the same"
 
   # Review F1: an id input that names no reference field is left out (an input declares no target, so its record
   # cannot be checked against the reader's view); keeping it serves a referent's id to anyone who sees the pair.

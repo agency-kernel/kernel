@@ -2955,7 +2955,7 @@ async fn occurrence_details_organisers_and_delivery_mode() {
             "occurrence.organiser_required".into(),
             &json!("organisers")
         ),
-        "{j}"
+        "a field event needs an organiser: {j}"
     );
     let (st, j) = post(event(
         json!({ "kind": "meeting", "meeting_type": "collective" }),
@@ -2975,7 +2975,7 @@ async fn occurrence_details_organisers_and_delivery_mode() {
             StatusCode::UNPROCESSABLE_ENTITY,
             "occurrence.meeting_type_not_meeting".into()
         ),
-        "{j}"
+        "a meeting type is a meeting's: {j}"
     );
     // An organiser is a member of the agency the creator sees: an unknown id and another agency's member alike.
     let stranger_agency = TenantId(Uuid::new_v4());
@@ -3245,7 +3245,7 @@ async fn occurrence_details_organisers_and_delivery_mode() {
     assert_eq!(
         (st, code(&j)),
         (StatusCode::CONFLICT, "series.scope_this_only".into()),
-        "{j}"
+        "details are edited for this session only: {j}"
     );
     // The meeting type is fixed: the edit does not take it, and a plain write is refused.
     let (st, j) = edit(
@@ -3397,7 +3397,7 @@ async fn occurrence_details_organisers_and_delivery_mode() {
             StatusCode::UNPROCESSABLE_ENTITY,
             "occurrence.delivery_mode_mismatch".into()
         ),
-        "{j}"
+        "the delivery mode is the pair's: {j}"
     );
     let other = TenantId(Uuid::new_v4());
     w.db.add_tenant(other, true).await;
@@ -3622,7 +3622,11 @@ async fn attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider() 
     // Each roster row carries its session's provider.
     let staff = list(occ[0], coord.clone()).await;
     let crow = row_of(&staff, child);
-    assert_eq!(crow["provider_id"], json!(ta), "{crow}");
+    assert_eq!(
+        crow["provider_id"],
+        json!(ta),
+        "a roster row carries its session's provider: {crow}"
+    );
     let path = format!("/v1/records/participation/{}", crow["id"].as_str().unwrap());
     // The edge offers the attendance fields as its update.
     let (st, meta) = w.req("GET", "/v1/meta/participation", &coord, None).await;
@@ -3646,7 +3650,11 @@ async fn attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider() 
     assert_eq!(j["attendance"], json!("present"), "{j}");
     // The session's provider: every participant of their session, the edit flag on, and the write.
     let mine = list(occ[0], tok(ta)).await;
-    assert_eq!(mine["total"], json!(2), "{mine}");
+    assert_eq!(
+        mine["total"],
+        json!(2),
+        "the session's provider lists every participant: {mine}"
+    );
     let trow = row_of(&mine, child);
     assert_eq!(trow["_can"]["edit"], json!(true), "{trow}");
     let (st, j) = patch(
@@ -3757,7 +3765,11 @@ async fn attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider() 
     .await;
     let theirs = list(occ2[0], tok(t2)).await;
     assert_eq!(theirs["total"], json!(2), "{theirs}");
-    assert_eq!(row_of(&theirs, t2)["provider_id"], json!(t2), "{theirs}");
+    assert_eq!(
+        row_of(&theirs, t2)["provider_id"],
+        json!(t2),
+        "a row created by a join carries the session's provider: {theirs}"
+    );
     // Through the kernel: a participation names its session's provider or none, and keeps it; the session keeps
     // its provider.
     let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));

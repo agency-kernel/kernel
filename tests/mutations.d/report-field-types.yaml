@@ -58,7 +58,7 @@ mutations:
     search: "    if (r.min.is_some() || r.max.is_some()) && fd.ty != FieldType::Int {\n"
     replace: "    if false && fd.ty != FieldType::Int {\n"
     run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
-    fails_with: "should be refused|does not mention"
+    fails_with: "no refusal: rating_focus: min and max apply to int fields only"
 
   # ... and `multiple` a json field with options.
   - id: field-multiple-on-json-options
@@ -67,7 +67,7 @@ mutations:
     search: "    if r.multiple && (fd.ty != FieldType::Json || r.options.is_empty() || fd.schema.is_some()) {\n"
     replace: "    if false {\n"
     run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
-    fails_with: "should be refused|does not mention"
+    fails_with: "no refusal: activities: multiple needs a json field with options and no schema"
 
   # A command's declared `requires`: each empty field is refused, one reason per field ...
   - id: command-requires-checked
@@ -106,7 +106,7 @@ mutations:
     search: "        for x in &c.requires {\n            if b.field(x).is_none()\n                || x == \"id\"\n                || b.lifecycle.as_ref().is_some_and(|l| &l.field == x)\n"
     replace: "        for x in &c.requires {\n            if false\n"
     run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
-    fails_with: "should be refused|does not mention"
+    fails_with: "no refusal: requires nonsense, which is not a field it can require"
 
   # The coordinator's observation is staff's: the author is refused by the `observe` four-eyes guard.
   - id: report-observe-not-the-author

@@ -335,7 +335,7 @@ mutations:
     search: "                    (Some(x), None) => Some(x),"
     replace: "                    (Some(_), None) => None::<String>,"
     run: cargo test -p manifest --lib tests::selected_paths_of_comprehensions_and_counts
-    fails_with: "left == right"
+    fails_with: "a comprehension reads only the fields its loop variable selects"
 
   # ... which staff read and write: the site coordinator's view_internal on participations.
   - id: participation-note-staff-read
@@ -364,7 +364,7 @@ mutations:
     search: "            Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),"
     replace: "            Expr::List(_) => {}"
     run: cargo test -p manifest --lib tests::selected_paths_never_undercount_a_comprehension
-    fails_with: "left == right"
+    fails_with: "a filter keeps its element whole"
 
   # a1-4 and G18: attendance on the edge, by staff and the session's provider. The edge sets the attendance fields
   # only, whoever writes ...
@@ -384,7 +384,7 @@ mutations:
     search: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };"
     replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant && resource.party == principal };"
     run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
-    fails_with: "left == right"
+    fails_with: "the session's provider lists every participant"
     needs: [db]
 
   # ... and only those: a grant widened to every tutor of the agency is caught (the other tutor's session lists 0,
@@ -395,7 +395,7 @@ mutations:
     search: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };\n\n@id(\"provider-session-participations-internal\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Participation)\nwhen { resource.tenant == principal.tenant && resource has provider && resource.provider == principal };"
     replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"edit\"], resource is Participation)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"provider-session-participations-internal\")\npermit (principal in Role::\"tutor\", action == Action::\"view_internal\", resource is Participation)\nwhen { resource.tenant == principal.tenant };"
     run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
-    fails_with: "left == right|another tutor's participant"
+    fails_with: "another tutor's participant"
     needs: [db]
 
   # ... and the staff note on them ...
@@ -415,7 +415,7 @@ mutations:
     search: "                    (\"provider_id\".to_string(), provider.clone()),\n"
     replace: "\n"
     run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
-    fails_with: "left == right"
+    fails_with: "a roster row carries its session's provider"
     needs: [db]
 
   - id: participation-provider-join
@@ -424,7 +424,7 @@ mutations:
     search: "                        Value::Uuid(read::uuid(&o, \"provider_id\")?),"
     replace: "                        Value::Null,"
     run: cargo test -p server --all-features --test planning_server attendance_is_recorded_on_the_edge_by_staff_and_the_session_provider
-    fails_with: "left == right"
+    fails_with: "a row created by a join carries the session's provider"
     needs: [db]
 
   # ... which is the session's (a record rule) ...
@@ -464,7 +464,7 @@ mutations:
     search: "            if what == \"create\" || u.module_only {"
     replace: "            if false {"
     run: cargo test -p manifest --lib tests::edge_fields_are_an_update_the_edge_offers
-    fails_with: "should be refused"
+    fails_with: "no refusal: update: `edge_fields` is an update the edge offers"
 
   # KD3 D13 (reports_are_read_on_the_records_edge_with_their_counts): reports are read on the edge, never written
   # there ...
@@ -513,7 +513,7 @@ mutations:
     search: "        .any(|x| listed.iter().any(|l| l.as_str() == Some(x))))"
     replace: "        .any(|x| listed.iter().any(|l| l.as_str() == Some(x) && x.is_empty())))"
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
-    fails_with: "left == right"
+    fails_with: "a field event needs an organiser"
     needs: [db]
 
   # ... a meeting type is a meeting's ...
@@ -523,7 +523,7 @@ mutations:
     search: "  - { require: \"record.meeting_type == null || record.kind == 'meeting'\""
     replace: "  - { require: \"true\""
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
-    fails_with: "left == right"
+    fails_with: "a meeting type is a meeting's"
     needs: [db]
 
   # ... and fixed once created (a lock).
@@ -543,7 +543,7 @@ mutations:
     search: "        if details_only && !change.details.is_empty() {"
     replace: "        if false && details_only && !change.details.is_empty() {"
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
-    fails_with: "left == right|series.not_in_series"
+    fails_with: "an archived theme set on the edit: .*series\\.not_in_series"
     needs: [db]
 
   # ... and on "this" only ...
@@ -553,7 +553,7 @@ mutations:
     search: "        if scope != EditScope::This && !change.details.is_empty() {"
     replace: "        if false && scope != EditScope::This && !change.details.is_empty() {"
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
-    fails_with: "left == right"
+    fails_with: "details are edited for this session only"
     needs: [db]
 
   # ... details are staff's (the caller may create sessions), on any id alike ...
@@ -688,7 +688,7 @@ mutations:
     search: "        Some(a) if a != mode => Err(PortError::Invalid("
     replace: "        Some(a) if a.is_empty() => Err(PortError::Invalid("
     run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
-    fails_with: "left == right"
+    fails_with: "the delivery mode is the pair's"
     needs: [db]
 
   # ... every occurrence of a series takes its mode ...
