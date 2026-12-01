@@ -63,10 +63,17 @@ create:
   fields: [assessment_type, person_id, site_id, moment, autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
 update:
   fields: [autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
+# List labels (G65, the lookups of G73): the person's name (the individual linked to their user id,
+# `individual.actor_id`) and the site's name, read on list rows under the reader's own view of individuals and org
+# units. A reader who may not see that individual or that site reads null there, as they would reading those records.
+read_model:
+  lookups:
+    - { name: person_label, entity: individual, by: actor_id, on: person_id, label: field.assessment.person_label }
+    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.assessment.site_label }
 list:
   search: [remarks]
   filter: [assessment_type, person_id, site_id, moment, status]
-  sort: [moment, status, ended_at]
+  sort: [moment, status, ended_at, person_label, site_label]
   default_sort: moment
 access:
   entity_type: Assessment

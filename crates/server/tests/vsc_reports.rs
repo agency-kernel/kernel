@@ -843,3 +843,123 @@ async fn difficulties_are_read_by_the_person_and_managers_only() {
         "coord_a filters on the difficulties: {j}"
     );
 }
+
+/// G65: report list rows show the person's name (`person_label`, the individual linked to their user id) and the
+/// site's name (`site_label`), read under each reader's own view: a reader who does not see that individual or that
+/// site reads null there. The name follows the individual at once (nothing is stored), and the list sorts by it.
+#[tokio::test]
+async fn report_lists_name_the_person_and_site_under_the_readers_view() {
+    let Some(w) = world().await else { return };
+    let ind = "/v1/records/individual";
+    let id = w.opened("tutor").await;
+    let row = |j: &J| -> J {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!(id))
+            .cloned()
+            .unwrap_or(J::Null)
+    };
+    let labels = |r: &J| (r["person_label"].clone(), r["site_label"].clone());
+    let (_, l) = w.call("GET", PATH, "coord_a", None).await;
+    assert_eq!(
+        labels(&row(&l)),
+        (J::Null, json!("North site")),
+        "no individual linked yet: no name: {l}"
+    );
+    let (st, a) = w
+        .call(
+            "POST",
+            ind,
+            "manager",
+            Some(json!({ "site_id": w.site_a, "first_name": "Ada", "last_name": "Lovelace", "kind": "tutor",
+                         "actor_id": w.id["tutor"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{a}");
+    let a_id = a["id"].as_str().unwrap().to_string();
+    // Each reader of the report reads the name exactly when they read the individual, the site's name exactly when
+    // they read the site.
+    let mut named = vec![];
+    for who in ["coord_a", "coord_self", "manager", "tutor"] {
+        let (st, l) = w.call("GET", PATH, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {l}");
+        let (sees_person, _) = w.call("GET", &format!("{ind}/{a_id}"), who, None).await;
+        let (sees_site, _) = w
+            .call(
+                "GET",
+                &format!("/v1/records/org_unit/{}", w.site_a),
+                who,
+                None,
+            )
+            .await;
+        let expect = (
+            if sees_person == StatusCode::OK {
+                json!("Ada Lovelace")
+            } else {
+                J::Null
+            },
+            if sees_site == StatusCode::OK {
+                json!("North site")
+            } else {
+                J::Null
+            },
+        );
+        if sees_person == StatusCode::OK {
+            named.push(who);
+        }
+        assert_eq!(
+            labels(&row(&l)),
+            expect,
+            "{who} reads the person's name and the site's only where they read them: {l}"
+        );
+    }
+    assert!(
+        ["coord_a", "coord_self", "manager"]
+            .iter()
+            .all(|w| named.contains(w)),
+        "staff in scope read the name: {named:?}"
+    );
+    // Sorted by the name.
+    let (st, l) = w
+        .call("GET", &format!("{PATH}?sort=person_label"), "coord_a", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{l}");
+    assert_eq!(l["items"][0]["person_label"], "Ada Lovelace", "{l}");
+    // Renamed: the list follows at once.
+    let (st, a2) = w
+        .call(
+            "PATCH",
+            &format!("{ind}/{a_id}"),
+            "manager",
+            Some(json!({ "first_name": "Augusta", "version": a["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{a2}");
+    let (_, l) = w.call("GET", PATH, "coord_a", None).await;
+    assert_eq!(
+        row(&l)["person_label"],
+        "Augusta Lovelace",
+        "the new name: {l}"
+    );
+    // The individual moved (past the kernel) to site B: coord_a still lists the report but no longer reads the
+    // name; the manager does.
+    w.db.exec(&format!(
+        "UPDATE individuals SET site_id = '{}' WHERE id = '{a_id}'",
+        w.site_b
+    ))
+    .await;
+    let (_, l) = w.call("GET", PATH, "coord_a", None).await;
+    assert_eq!(
+        labels(&row(&l)),
+        (J::Null, json!("North site")),
+        "a reader who does not see the individual reads no name: {l}"
+    );
+    let (_, l) = w.call("GET", PATH, "manager", None).await;
+    assert_eq!(row(&l)["person_label"], "Augusta Lovelace", "{l}");
+    // Who does not see the report lists nothing of it.
+    for who in ["tutor2", "coord_b", "other"] {
+        w.hidden_from(who, &id).await;
+    }
+}
