@@ -125,3 +125,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-01 10:48 | `approved/feat/mutate-fails-with-check/67ac1437f608` | 1 | landed | main is now 8114cc8ea06c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46627774086 |
 | 2026-12-01 11:02 | `approved/kd6/report-labels/2ae1860d28e6` | 1 | landed | main is now b39d78561614; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46627981092 |
 | 2026-12-01 11:15 | `approved/fix/contract-selftest-vnext/db7f9b5f78cc` | 1 | landed | main is now 551075810d88; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46631052390 |
+| 2026-12-01 11:16 | `approved/docs/public-repo-rules/b8d7ec7b3e97` | 1 | merged | b8d7ec7b3e97 is already in main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46634781907 |
