@@ -260,3 +260,5 @@ reasons:
   - { code: assessment.person_not_learner, status: 422 }
   - { code: assessment.moment_open, status: 409 }
   - { code: assessment.moment_order, status: 409 }
+  # Media items (back office D11).
+  - { code: media_item.url, status: 422 }

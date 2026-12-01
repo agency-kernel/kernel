@@ -1,0 +1,54 @@
+# A picture or a video the agency shows in its pages (back office D11): a background or a video, from an https URL or
+# from an asset the pack ships (`asset:<path>`); nothing is uploaded here. `mode` narrows it to in-person or remote
+# pages (none: both), `roles` to the roles whose pages show it (none: every role). These narrow what the pages show;
+# they are not access: every member of the agency may read every item (no item is private), and managers keep them.
+# An item is archived, never deleted.
+format: blueprint/1
+entity: media_item
+table: media_items
+label: entity.media_item
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: kind, type: text, label: field.media_item.kind, rules: { options: [background, video] } }
+  - { name: name, type: text, label: field.media_item.name, rules: { min_len: 1, max_len: 120 } }
+  # An https URL or a pack asset (`asset:<path>`): the core format `https_or_asset` (no http, `javascript:`, `data:`,
+  # relative path, user info or `@`, IP literal, port, `..` or uppercase scheme) and the `url` rule (no localhost).
+  # The kernel never fetches it; the pages load it only as an image, a video or a CSS background, never in a frame.
+  - { name: url, type: text, label: field.media_item.url, rules: { min_len: 8, max_len: 2000, format: https_or_asset } }
+  - { name: mode, type: text, nullable: true, label: field.media_item.mode, rules: { options: [in_person, remote] } }
+  - { name: roles, type: json, nullable: true, label: field.media_item.roles, rules: { multiple: true, options: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
+  - { name: sort_order, type: int, default: 0, label: field.media_item.sort_order, rules: { min: 0, max: 100000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: media_items_kind_order, columns: [tenant_id, kind, sort_order] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.media_item.active }
+    - { id: archived, label: state.media_item.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.media_item.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.media_item.reactivate, from: [archived], to: active, by: [user] }
+rules:
+  # Never a `localhost` host (it resolves to the viewer's own machine): the format already refuses a bare `localhost`
+  # (no dot) and a trailing dot, so only a `*.localhost` name is left, ending the address or before its path.
+  - { require: "!(record.url.endsWith('.localhost') || record.url.contains('.localhost/'))", refused: media_item.url, on_set: [url] }
+create:
+  fields: [kind, name, url, mode, roles, sort_order]
+update:
+  fields: [name, url, mode, roles, sort_order]
+list:
+  search: [name]
+  filter: [kind, status, mode]
+  sort: [sort_order, name, kind]
+  default_sort: sort_order
+access:
+  entity_type: MediaItem
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }

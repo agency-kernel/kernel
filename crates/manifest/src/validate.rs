@@ -16,7 +16,20 @@ pub const REF_TYPES: [&str; 3] = ["Tenant", "OrgUnit", "User"];
 /// Named value formats a field rule may use (checked by the kernel, mirrored by clients).
 /// Named value formats and their pattern: the one source for the kernel's check and the clients' (served in the
 /// entity metadata). The pattern uses the syntax shared by Rust `regex` and JavaScript `RegExp`.
-pub const FORMATS: [(&str, &str); 1] = [("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$")];
+pub const FORMATS: [(&str, &str); 2] = [
+    ("email", r"^[^@\s]+@[^@\s.][^@\s]*\.[^@\s]*[^@\s.]$"),
+    // An address a page loads (an image, a video, a CSS background): `https://` and a lowercase DNS name whose last
+    // label starts with a letter, as every top-level domain does (never an IP literal, `0x` hex forms included, which
+    // browsers read as IPv4; never a bare `localhost`, a port, user info or a trailing dot; no overlapping repeats, so
+    // a client's backtracking engine stays linear), then a path
+    // without `@`, whitespace, quotes, parentheses or backslashes; or a pack asset, `asset:` and a relative path of
+    // `[a-z0-9_-]` names joined by single dots and slashes (never `..`, a leading `/`, a scheme or a host). The same
+    // pattern runs in the kernel and in clients (`format_pattern`).
+    (
+        "https_or_asset",
+        r"^(https://[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?|asset:[a-z0-9_-]+(\.[a-z0-9_-]+)*(/[a-z0-9_-]+(\.[a-z0-9_-]+)*)*)$",
+    ),
+];
 
 /// The pattern of a declared format.
 pub fn format_pattern(name: &str) -> Option<&'static str> {

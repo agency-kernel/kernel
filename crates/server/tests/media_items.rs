@@ -1,0 +1,447 @@
+//! Media items (back office D11, `packs/tutoring/blueprints/media_item.yaml`) over HTTP on a real database: every
+//! member reads them; only managers create, change, archive and reactivate them (on the edge and on the command
+//! routes); an archived item is read-only; the address is https or a pack asset with a strict path (core format
+//! `https_or_asset`, no `@`, IP literal or localhost); another agency reads, writes and lists none of ours. Every
+//! refusal follows the positive case.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// `coord`, `tutor`, `parent` and `child` are at the site, the manager on the network; `other` manages another agency.
+const PEOPLE: [&str; 6] = ["manager", "coord", "tutor", "parent", "child", "other"];
+/// Every member who may read but not write.
+const READERS: [&str; 4] = ["coord", "tutor", "parent", "child"];
+
+struct W {
+    s: Shared,
+    _db: TestDb,
+    tok: BTreeMap<&'static str, String>,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[(net, None, "Network"), (site, Some(net), "North site")],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    for (who, unit, role, scope) in [
+        ("manager", net, "manager", vec![]),
+        ("coord", site, "coordinator", vec![site]),
+        ("tutor", site, "tutor", vec![]),
+        ("parent", site, "parent", vec![]),
+        ("child", site, "learner", vec![]),
+    ] {
+        db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
+            .await;
+    }
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_site = Uuid::new_v4();
+    db.add_org(other_tenant, &[(other_site, None)]).await;
+    db.bootstrap_member(
+        other_tenant,
+        ActorId(id["other"]),
+        other_site,
+        "manager",
+        &[],
+    )
+    .await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        // The address test writes about ninety times as one manager: the edge's rate keys at their declared maximum.
+        kernel: Arc::new(server::edge::widest_rates(man).into_iter().fold(
+            db.kernel(clock.clone()).with_manifest(man),
+            |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
+        )),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who == "other" { other_tenant } else { tenant };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W { s, _db: db, tok })
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// Creates a record as `who`, expecting 201, and returns its id.
+    async fn create(&self, who: &str, entity: &str, body: J) -> String {
+        let (st, j) = self
+            .call(
+                "POST",
+                &format!("/v1/records/{entity}"),
+                who,
+                Some(body.clone()),
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "{who} creates {entity} {body}: {j}"
+        );
+        j["id"].as_str().expect("id").to_string()
+    }
+
+    /// A PATCH with the version the manager reads first.
+    async fn patch(&self, who: &str, entity: &str, id: &str, mut body: J) -> (StatusCode, J) {
+        let path = format!("/v1/records/{entity}/{id}");
+        let (_, cur) = self.call("GET", &path, "manager", None).await;
+        body["version"] = cur["version"].clone();
+        self.call("PATCH", &path, who, Some(body)).await
+    }
+
+    fn code(j: &J) -> Option<&str> {
+        j["code"].as_str()
+    }
+}
+
+/// Who keeps media items, and what an address may be.
+#[tokio::test]
+async fn who_keeps_media_items() {
+    let Some(w) = world().await else { return };
+    let bg = w
+        .create("manager", "media_item", json!({ "kind": "background", "name": "Sky", "url": "https://example.org/sky.jpg", "sort_order": 1 }))
+        .await;
+    let video = w
+        .create("manager", "media_item", json!({ "kind": "video", "name": "Welcome", "url": "asset:videos/welcome.mp4", "mode": "remote", "roles": ["learner", "parent"] }))
+        .await;
+    for who in READERS.iter().chain(["manager"].iter()) {
+        let (st, j) = w
+            .call("GET", &format!("/v1/records/media_item/{video}"), who, None)
+            .await;
+        assert_eq!(
+            (st, j["name"].as_str()),
+            (StatusCode::OK, Some("Welcome")),
+            "{who}: {j}"
+        );
+        let (st, j) = w
+            .call("GET", "/v1/records/media_item?f.kind=background", who, None)
+            .await;
+        assert_eq!(
+            (st, j["items"].as_array().map(Vec::len)),
+            (StatusCode::OK, Some(1)),
+            "{who}: {j}"
+        );
+    }
+    for who in READERS {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/media_item",
+                who,
+                Some(
+                    json!({ "kind": "video", "name": "Mine", "url": "https://example.org/m.mp4" }),
+                ),
+            )
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "media item: {who} create: {j}"
+        );
+        let (st, j) = w
+            .patch(who, "media_item", &bg, json!({ "name": "Renamed" }))
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "{who} edit: {j}"
+        );
+        for path in [
+            format!("/v1/records/media_item/{bg}/archive"),
+            format!("/v1/commands/media_items/{bg}/archive"),
+        ] {
+            let (st, j) = w.call("POST", &path, who, Some(json!({}))).await;
+            assert_eq!(
+                (st, W::code(&j)),
+                (StatusCode::FORBIDDEN, Some("access.forbidden")),
+                "{who} POST {path}: {j}"
+            );
+        }
+    }
+    // Closed lists: kind, mode, roles (each refused as not an option, naming its field).
+    for (field, bad) in [
+        (
+            "kind",
+            json!({ "kind": "audio", "name": "X", "url": "https://example.org/x" }),
+        ),
+        (
+            "mode",
+            json!({ "kind": "video", "name": "X", "url": "https://example.org/x", "mode": "hybrid" }),
+        ),
+        (
+            "roles",
+            json!({ "kind": "video", "name": "X", "url": "https://example.org/x", "roles": ["admin"] }),
+        ),
+    ] {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/media_item",
+                "manager",
+                Some(bad.clone()),
+            )
+            .await;
+        assert_eq!(
+            (st, W::code(&j), j["params"]["field"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("field.not_an_option"),
+                Some(field)
+            ),
+            "media item {field}: a value outside its list must be refused: {bad}: {j}"
+        );
+    }
+    // The kind is fixed; archive makes it read-only; reactivate brings it back (manager, command route).
+    let (st, j) = w
+        .patch("manager", "media_item", &bg, json!({ "kind": "video" }))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.not_updatable")
+        ),
+        "media item: the kind is fixed after create: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/media_items/{bg}/archive"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, j["record"]["status"].as_str()),
+        (StatusCode::OK, Some("archived")),
+        "{j}"
+    );
+    let (st, _) = w
+        .patch("manager", "media_item", &bg, json!({ "name": "Night" }))
+        .await;
+    assert!(st.is_client_error(), "an archived item is read-only: {st}");
+    for who in READERS {
+        let (st, j) = w
+            .call(
+                "POST",
+                &format!("/v1/commands/media_items/{bg}/reactivate"),
+                who,
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "{who} reactivate: {j}"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/media_items/{bg}/reactivate"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, j["record"]["status"].as_str()),
+        (StatusCode::OK, Some("active")),
+        "{j}"
+    );
+}
+
+/// Another agency reads, edits and lists none of our media items.
+#[tokio::test]
+async fn another_agency_never_reaches_our_media() {
+    let Some(w) = world().await else { return };
+    let item = w
+        .create(
+            "manager",
+            "media_item",
+            json!({ "kind": "video", "name": "Ours", "url": "https://example.org/o.mp4" }),
+        )
+        .await;
+    let path = format!("/v1/records/media_item/{item}");
+    let (st, j) = w.call("GET", &path, "other", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "{j}");
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &path,
+            "other",
+            Some(json!({ "version": 1, "name": "x" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "{j}");
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/media_items/{item}/archive"),
+            "other",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "{j}");
+    let (st, j) = w.call("GET", "/v1/records/media_item", "other", None).await;
+    assert_eq!(
+        (st, j["items"].as_array().map(Vec::len)),
+        (StatusCode::OK, Some(0)),
+        "{j}"
+    );
+}
+
+/// The address is an https URL or a pack asset, as the core format `https_or_asset` and the `url` rule hold it on
+/// every write that sets it (kd2 #8, #9; wall checklist "URLs"). Each family is refused after the positive case, on
+/// create and on update: a scheme other than https (any case), user info or `@` anywhere, an IP literal, localhost
+/// (with a trailing dot or as a parent name), a port, characters that would leave a CSS `url()`, whitespace, and an
+/// asset path outside `[a-z0-9_./-]` (`..`, a leading `/`, a scheme or a host, uppercase, a backslash).
+#[tokio::test]
+async fn addresses_are_https_or_a_pack_asset() {
+    let Some(w) = world().await else { return };
+    let mut ok = vec![];
+    for url in [
+        "https://example.org/sky.jpg",
+        "https://cdn.example.test/img/Sky-1.jpg?w=1200&h=800#top",
+        "https://xn--caf-dma.example.test",
+        "asset:backgrounds/sky-1.jpg",
+        "asset:videos/intro_v2.mp4",
+        "asset:logo.svg",
+    ] {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/media_item",
+                "manager",
+                Some(json!({ "kind": "background", "name": "Good", "url": url })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{url} is a good address: {j}");
+        ok.push(j["id"].as_str().expect("id").to_string());
+    }
+    const BAD_FORMAT: &str = "field.bad_format";
+    const LOCALHOST: &str = "media_item.url";
+    for (family, url, code) in [
+        ("scheme", "http://example.org/a.jpg", BAD_FORMAT),
+        ("scheme", "javascript:alert(1)", BAD_FORMAT),
+        ("scheme", "data:image/png;base64,AAAA", BAD_FORMAT),
+        ("scheme", "ftp://example.org/a", BAD_FORMAT),
+        ("scheme", "/static/a.jpg", BAD_FORMAT),
+        ("scheme", "//evil.example.test/a.jpg", BAD_FORMAT),
+        ("scheme", "HTTPS://example.org/a.jpg", BAD_FORMAT),
+        ("scheme", "Https://example.org/a.jpg", BAD_FORMAT),
+        (
+            "at",
+            "https://good.example.test@evil.example.test/",
+            BAD_FORMAT,
+        ),
+        ("at", "https://user:pass@example.test/a.jpg", BAD_FORMAT),
+        ("at", "https://example.test/a@b.jpg", BAD_FORMAT),
+        (
+            "at",
+            "https://example.test/a.jpg?u=x@evil.example.test",
+            BAD_FORMAT,
+        ),
+        ("ip", "https://127.0.0.1/a.jpg", BAD_FORMAT),
+        ("ip", "https://10.0.0.1", BAD_FORMAT),
+        ("ip", "https://[::1]/a.jpg", BAD_FORMAT),
+        ("ip", "https://2130706433/a.jpg", BAD_FORMAT),
+        ("ip", "https://127.0.0.0x1/", BAD_FORMAT),
+        ("ip", "https://0x7f.0.0.0x1/", BAD_FORMAT),
+        ("ip", "https://192.168.1.0x1/x.jpg", BAD_FORMAT),
+        ("ip", "https://169.254.169.0xfe/", BAD_FORMAT),
+        ("ip", "https://0.0.0.0x0/", BAD_FORMAT),
+        ("localhost", "https://localhost/a.jpg", BAD_FORMAT),
+        ("localhost", "https://localhost./a.jpg", BAD_FORMAT),
+        ("localhost", "https://example.test./a.jpg", BAD_FORMAT),
+        ("localhost", "https://app.localhost/a.jpg", LOCALHOST),
+        ("localhost", "https://app.localhost", LOCALHOST),
+        ("localhost", "https://LOCALHOST/a.jpg", BAD_FORMAT),
+        ("port", "https://example.test:8443/a.jpg", BAD_FORMAT),
+        ("css", "https://example.test/a'b.jpg", BAD_FORMAT),
+        ("css", "https://example.test/a(b).jpg", BAD_FORMAT),
+        ("css", "https://example.test/a\"b.jpg", BAD_FORMAT),
+        ("space", " https://example.test/a.jpg", BAD_FORMAT),
+        ("space", "https://example.test/a.jpg ", BAD_FORMAT),
+        ("space", "https://example.test/a b.jpg", BAD_FORMAT),
+        ("asset", "asset:../../x", BAD_FORMAT),
+        ("asset", "asset:a/../b.jpg", BAD_FORMAT),
+        ("asset", "asset:a/..", BAD_FORMAT),
+        ("asset", "asset:..", BAD_FORMAT),
+        ("asset", "asset://evil.example/v.mp4", BAD_FORMAT),
+        ("asset", "asset:javascript:alert(1)", BAD_FORMAT),
+        ("asset", "asset:/etc/passwd", BAD_FORMAT),
+        ("asset", "asset:a\\b.jpg", BAD_FORMAT),
+        ("asset", "asset:Sky.jpg", BAD_FORMAT),
+        ("asset", "asset:a//b.jpg", BAD_FORMAT),
+        ("asset", "asset:a/b.jpg/", BAD_FORMAT),
+        ("asset", "asset:a@b.jpg", BAD_FORMAT),
+        ("asset", "asset: a.jpg", BAD_FORMAT),
+        ("asset", "ASSET:a.jpg", BAD_FORMAT),
+    ] {
+        let (st, j) = w
+            .call(
+                "POST",
+                "/v1/records/media_item",
+                "manager",
+                Some(json!({ "kind": "background", "name": "Bad", "url": url })),
+            )
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{family}: {url:?} must be refused on create: {j}"
+        );
+        let (st, j) = w
+            .patch("manager", "media_item", &ok[0], json!({ "url": url }))
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{family}: {url:?} must be refused on update: {j}"
+        );
+    }
+}
