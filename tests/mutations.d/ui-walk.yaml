@@ -1,0 +1,362 @@
+# Mutation checks of the one generic schema walk (spikes/s4-ui/schema/src/walk.ts) and its uses in the compiler and
+# validator (UI foundations F0-a; format and rules: tests/mutations.d/README.md). Each entry removes one pruning or
+# checking protection and shows a test catches it. Lesson rows: docs/lessons.d/ui-f0a-walk.md.
+format: mutations/1
+mutations:
+  # A denied reference denies the object holding it, whatever key it sits under.
+  - id: ui-walk-ref-denies-holder
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "        if (f.meta.ref || !f.optional || f.meta.essential) return DENY;"
+    replace: "        if (false) return DENY;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a denied required ref under any name denies its holder"
+
+  # A reference is decided by the principal's answers, never kept by default.
+  - id: ui-walk-ref-decided
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "    return !hooks.ref || hooks.ref(meta.ref, value, path) ? value : DENY;"
+    replace: "    return value;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a reference the principal is refused is never kept"
+
+  # An essential part denied takes its holder with it (a command whose form the principal may not open).
+  - id: ui-walk-essential
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "        if (f.meta.ref || !f.optional || f.meta.essential) return DENY;"
+    replace: "        if (f.meta.ref || !f.optional) return DENY;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a command whose form the principal may not open is denied whole"
+
+  # The page is walked with this principal's answers: drawers and header actions are pruned.
+  - id: ui-walk-page-refs
+    rule: uif0a-2
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      const walked = this.walk(Page, page);"
+    replace: "      const walked = this.walk(Page, page, { refs: false });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "finance: the command, not a page it may not open|planner may not open invoices"
+
+  # The navigation is walked with this principal's answers: an item behind a refused query is gone.
+  - id: ui-walk-nav-refs
+    rule: uif0a-2
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    const walked = this.walk(Navigation, this.b.files.navigation);"
+    replace: "    const walked = this.walk(Navigation, this.b.files.navigation, { refs: false });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "planner may not read invoices: the gated item is gone"
+
+  # Reachability counts a node's actions: a page whose only usable part is a page header's command is linked.
+  - id: ui-walk-header-reachability
+    rule: uif0a-3
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "(typeof x === 'string' ? REF_KEYS.has(k) && k !== 'route' : !FREE.has(k) && hasBinding(x))"
+    replace: "(typeof x === 'string' ? REF_KEYS.has(k) && k !== 'route' : !FREE.has(k) && k !== 'actions' && hasBinding(x))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "finance may send invoices from the header: the page is linked"
+
+  # The validator walks the page by its schema: a reference inside a primitive (a drawer) is checked.
+  - id: ui-walk-validator-page
+    rule: uif0a-4
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    schemaChecks(pid, Page, page, page.data);"
+    replace: "    void Page;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    # the page walk checks node actions (fixture 13) as well as drawers (fixture 25): whichever the test meets first
+    fails_with: "(13-plugin-action-unknown.yaml: expected ui.ref.unknown_plugin|25-drawer-close-unknown-route.yaml: expected ui.ref.unknown_route)"
+
+  # Navigation items are counted per role set after pruning (G31), not over the configured list.
+  - id: ui-walk-nav-limit-per-role
+    rule: uif0a-7
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (top > LIMITS.nav_side_items)"
+    replace: "        if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "holds 13 entries"
+
+  # Deny by default: a value its schema does not describe (an undeclared key on a strict object) is not passed on.
+  - id: ui-walk-undeclared-key
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "          if (!d.catchall || d.catchall._zod?.def?.type === 'never') return DENY;"
+    replace: "          if (false) return DENY;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a key its strict schema does not declare denies the value"
+
+  # A group in a sidebar holds at most 12 items (the menu as a person sees it).
+  - id: ui-walk-nav-group-limit
+    rule: uif0a-7
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (k > LIMITS.nav_group_items)"
+    replace: "        if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "13 items in one group"
+
+  # A filter panel field's widget kind emits one operator: the validator checks it against the field's contract.
+  - id: ui-walk-panel-kind-operator
+    rule: uif0a-11
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        for (const op of fl.ops ?? (fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind)"
+    replace: "        for (const op of fl.ops ?? (false && Object.hasOwn(FILTER_PANEL_OP, fl.kind)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/panel-ops.test.ts
+    fails_with: "is refused at build"
+
+  # Deny by default, each denial of the walk (review SHOULD 6 and 7): a reference that is not a string id,
+  - id: ui-walk-ref-not-string
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "    if (typeof value !== 'string') return DENY; // deny by default: a reference is a string id"
+    replace: "    if (typeof value !== 'string') return value;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a reference that is not a string id"
+
+  # a value matching no option of a union,
+  - id: ui-walk-union-no-match
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      return opt ? walkValue(opt, value, hooks, path) : DENY; // matches no option: deny by default"
+    replace: "      return opt ? walkValue(opt, value, hooks, path) : value;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a value matching no option of a union"
+
+  # a denied list element (dropped alone),
+  - id: ui-walk-array-element
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      return value.map((x, i) => walkValue(d.element, x, hooks, `${path}[${i}]`)).filter((x) => x !== DENY);"
+    replace: "      return value.map((x, i) => walkValue(d.element, x, hooks, `${path}[${i}]`));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a denied list element is dropped"
+
+  # a denied tuple member (denies the tuple),
+  - id: ui-walk-tuple-member
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      return out.includes(DENY) ? DENY : out;"
+    replace: "      return out;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a denied tuple member denies the tuple"
+
+  # and a value of the wrong type (not the object, list or map the schema declares).
+  - id: ui-walk-wrong-type-object
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      if (typeof value !== 'object' || Array.isArray(value)) return DENY; // deny by default: not the object the schema says"
+    replace: "      if (typeof value !== 'object' || Array.isArray(value)) return value;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "an array where an object is declared"
+
+  - id: ui-walk-wrong-type-list
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      if (!Array.isArray(value)) return DENY; // deny by default: not a list"
+    replace: "      if (!Array.isArray(value)) return value;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "an object where a list is declared"
+
+  - id: ui-walk-wrong-type-map
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      if (!value || typeof value !== 'object' || Array.isArray(value)) return DENY; // deny by default: not a map"
+    replace: "      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a list where a map is declared"
+
+  # No reachable field holds a raw id without the ref role (review SHOULD 4).
+  - id: ui-walk-raw-id-fitness
+    rule: uif0a-5
+    file: spikes/s4-ui/schema/src/nav.ts
+    search: "    home: RouteRef,"
+    replace: "    home: PageId,"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "no reachable field holds a raw page, query, command, call or plugin id"
+
+  # f0a #10: free-key maps are skipped by the readers of compiled documents that go by key. A notice's reason params
+  # named `call` or `command` must not ship a module route or command labels, nor make the page worth linking.
+  - id: ui-walk-free-key-fitness
+    rule: uif0a-13
+    file: spikes/s4-ui/schema/src/refs.ts
+    search: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'params', 'values', 'fields_meta'] as const;"
+    replace: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'values', 'fields_meta'] as const;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a free-key map under a key the document readers do not skip"
+
+  - id: ui-walk-named-of-free
+    rule: uif0a-13
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      if (FREE.has(k)) continue;\n      typeof x === 'string' && k === key ? out.add(x) : namedOf(x, key, out);"
+    replace: "      typeof x === 'string' && k === key ? out.add(x) : namedOf(x, key, out);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "a reason param is not a module route the document posts to"
+
+  - id: ui-walk-reachability-free
+    rule: uif0a-13
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "REF_KEYS.has(k) && k !== 'route' : !FREE.has(k) && hasBinding(x)"
+    replace: "REF_KEYS.has(k) && k !== 'route' : hasBinding(x)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "a page with nothing usable is not linked"
+
+  # f0a #11: a records form's values are in its schema, each key a field its command writes.
+  - id: ui-form-values-schema
+    rule: uif0a-14
+    file: spikes/s4-ui/schema/src/refs.ts
+    search: "  .regex(/^(params\\.[a-z][a-z0-9_]*|row\\.[a-z][a-z0-9_]*|\"[^\"]*\"|'[^']*')$/, 'a binding: params.<name>, row.<field> or a quoted literal')"
+    replace: "  .regex(/.*/, 'a binding: params.<name>, row.<field> or a quoted literal')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a value is a binding: params\\.\\("
+
+  - id: ui-form-values-unknown-field
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (ent && !(k in ent) && !inputs.has(k)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: k } });"
+    replace: "            // unknown value keys accepted"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a key that is no field of the form"
+
+  - id: ui-form-values-not-writable
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              if (rc.fields[k] && writable && !writable.includes(k)) out.push({ code: 'ui.form.field_not_writable', params: { node: where, field: k, mode: props.mode } });"
+    replace: "              void k; // unwritable value keys accepted"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a field the command does not write"
+
+  # f0a #10 SHOULD 2: an edit form's record and a ref field's picker are essential to their holder.
+  - id: ui-form-record-essential
+    rule: uif0a-15
+    file: spikes/s4-ui/schema/src/blocks/form.ts
+    search: "    record: essential(z.object({ query: QueryRef, args: Args.optional() }).strict().optional()),"
+    replace: "    record: z.object({ query: QueryRef, args: Args.optional() }).strict().optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "no record to load: no edit form"
+
+  - id: ui-form-picker-essential
+    rule: uif0a-15
+    file: spikes/s4-ui/schema/src/blocks/form.ts
+    search: "      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional() }).strict().optional()),"
+    replace: "      picker: z.object({ query: QueryRef, placeholder: Label.optional() }).strict().optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "the ref field without its picker is not sent"
+
+  # f0a #10 nits: a null under a ref is denied; an undeclared key named like an Object prototype member is undeclared.
+  - id: ui-walk-null-ref
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "  if (value === null && meta.ref) return DENY;"
+    replace: "  if (value === null && meta.ref && false) return DENY;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a null reference is no string id"
+
+  - id: ui-walk-own-keys
+    rule: uif0a-1
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "(Object.hasOwn(d.shape, k) ? d.shape[k] : undefined)"
+    replace: "d.shape[k]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "an undeclared key named like an Object prototype member"
+
+  # f0a #13 MUST 1: a form value is a read the walk decides; a refused one denies the form; the validator checks them.
+  - id: ui-form-value-param-decided
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    if (root === 'params') return !!this.page?.params && Object.hasOwn(this.page.params, name);"
+    replace: "    if (root === 'params') return true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a parameter the page does not declare: no form, for anyone"
+
+  - id: ui-form-value-row-decided
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      return typeof q === 'string' && this.canQuery(q) && (this.b.files.tenant.queries?.[q]?.fields ?? []).includes(name);"
+    replace: "      return true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a record field the query does not return: no form, for anyone"
+
+  - id: ui-walk-map-ref-denies-map
+    rule: uif0a-14
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "        else if (refEntries) return DENY;"
+    replace: "        else if (refEntries && false) return DENY;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a refused binding denies the map holding it"
+
+  - id: ui-form-values-essential
+    rule: uif0a-14
+    file: spikes/s4-ui/schema/src/blocks/form.ts
+    search: "    values: essential(map(BindingRef).optional()),"
+    replace: "    values: map(BindingRef).optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/refs.test.ts
+    fails_with: "a refused form value denies the form"
+
+  - id: ui-form-value-unknown-param
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            if (root === 'params' && !(page.params && Object.hasOwn(page.params, name))) out.push"
+    replace: "            if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a route parameter the page does not declare"
+
+  - id: ui-form-value-no-row
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              if (typeof rq !== 'string') out.push"
+    replace: "              if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a row value on a form with no record to read it from"
+
+  - id: ui-form-value-row-field
+    rule: uif0a-14
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              else if (queries[rq] && !(queries[rq].fields ?? []).includes(name)) out.push"
+    replace: "              else if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "a field the record query does not return"
+
+  # f0a #13 SHOULD: a form that loses a required ref field to a refused picker is not sent.
+  - id: ui-form-required-picker
+    rule: uif0a-15
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      if (block.startsWith('form@') && this.lostRequiredField(props, walked)) return this.prune(n.id, 'access.required_field');"
+    replace: "      if (false) return this.prune(n.id, 'access.required_field');"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "a required ref field without its picker: no form"

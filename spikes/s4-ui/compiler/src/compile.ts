@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, BLOCK_PROPS, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, type RefKind, HOME_ROUTE } from '@s4/schema';
-import type { z } from 'zod';
+import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
+import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
 import type { Core, TenantFiles } from './load.ts';
@@ -43,9 +43,11 @@ export type CompileOptions = {
   unsafeMutation?: 'allow_all' | 'skip_prop_walk' | 'skip_target_binding' | 'ignore_modules';
 };
 
+// Compiled documents name every reference under its kind (the schema fitness test holds every reference prop to
+// that), so whether a compiled subtree still binds anything can be read from its keys.
 const REF_KEYS = new Set<string>(REF_KINDS);
 const FREE = new Set<string>(REF_FREE_KEYS);
-const DENY = Symbol('deny');
+const ACTIONS = z.array(Action);
 
 /** A client-time rule (form, row, item, ...) where the compiler cannot evaluate it and no renderer does. */
 export class ClientRuleNotAllowed extends Error {
@@ -66,9 +68,11 @@ export function blockSchema(b: Bundle, block: string): z.ZodTypeAny | null {
   }
 }
 
-/** Does a compiled subtree hold anything access-controlled (a binding or an action the principal kept)? */
+/** Does a compiled subtree hold anything access-controlled (a binding or an action the principal kept)? Free-key maps
+ * (the `map` role; REF_FREE_KEYS, held to the schema by the fitness test) are skipped: their entries are never refs. */
 function hasBinding(v: any): boolean {
   if (Array.isArray(v)) return v.some(hasBinding);
+  // a node's `actions` count: a page whose only usable part is a header's command is worth linking
   if (v && typeof v === 'object') return Object.entries(v).some(([k, x]) => (typeof x === 'string' ? REF_KEYS.has(k) && k !== 'route' : !FREE.has(k) && hasBinding(x)));
   return false;
 }
@@ -120,12 +124,14 @@ export class Compiler {
     if (isLabel(v)) return this.strings[v.t] ?? v.t;
     return '';
   }
-  /** Localise every `{t: key}` inside props. */
-  localise(v: any): any {
-    if (isLabel(v)) return this.t(v);
-    if (Array.isArray(v)) return v.map((x) => this.localise(x));
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, this.localise(x)]));
-    return v;
+  /**
+   * The one walk (schema/src/walk.ts) with this principal's answers: every reference the schema declares is checked
+   * (Cedar, modules, reachability), every label is localised. Returns the pruned value, or DENY.
+   */
+  walk(schema: z.ZodTypeAny, value: unknown, o: { refs?: boolean } = {}): any {
+    const hooks: WalkHooks = { label: (v) => this.t(v) };
+    if (o.refs !== false) hooks.ref = (kind, id) => this.refAllowed(kind, id);
+    return walkValue(schema, value, hooks);
   }
   celCtx() {
     const c = this.sel.client;
@@ -195,27 +201,43 @@ export class Compiler {
         return this.routeOk(id);
       case 'call':
         return this.canCall(id);
+      case 'asset':
+        return true; // a file the pack ships (path-checked by the loader): brand, not access
+      case 'binding':
+        return this.bindingOk(id);
     }
   }
   /**
-   * Deny-by-default prop walk: every string under a ref key (command, query, source, route, plugin),
-   * at any depth, must be allowed. A denied ref removes the object holding it (an action, a drag slot, an
-   * `on_success`); a denied ref directly on the props denies the whole block (DENY).
+   * A records form that lost a field the record cannot do without (not nullable in the blueprint, and not given by
+   * `values`) to the walk, a ref field whose picker the principal may not search: the form could only submit without
+   * it, so it is not sent.
    */
-  walkRefs(v: any): any {
-    if (Array.isArray(v)) return v.map((x) => this.walkRefs(x)).filter((x) => x !== DENY);
-    if (v && typeof v === 'object') {
-      for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && REF_KEYS.has(k) && !this.refAllowed(k as RefKind, x)) return DENY;
-      const out: Record<string, unknown> = {};
-      for (const [k, x] of Object.entries(v)) {
-        const y = typeof x === 'string' || FREE.has(k) ? x : this.walkRefs(x);
-        if (y !== DENY) out[k] = y;
-      }
-      return out;
-    }
-    return v;
+  lostRequiredField(before: any, after: any): boolean {
+    const rc = this.b.core.records?.[before.entity];
+    if (!rc || before.mode === 'filter') return false;
+    const names = (p: any) => new Set<string>((p.layout ?? []).flatMap((g: any) => g.fields ?? []).map((f: any) => (typeof f === 'string' ? f : f.field)));
+    const kept = names(after);
+    const given = new Set(Object.keys(after.values ?? {}));
+    return [...names(before)].some((f) => !kept.has(f) && !given.has(f) && rc.fields?.[f]?.nullable === false);
   }
-
+  /** The form whose props are being walked: its record is the row a `row.<field>` binding reads. */
+  private formProps: any = null;
+  /**
+   * A form value (`values`, G26) is a read: `params.<name>` reads the route, so the page must declare the parameter;
+   * `row.<field>` reads the form's record, so the principal must be allowed its query and the query must return the
+   * field; a quoted literal reads nothing. Anything else is denied (deny by default).
+   */
+  bindingOk(v: string): boolean {
+    if (/^"[^"]*"$|^'[^']*'$/.test(v)) return true;
+    const [root, name, ...rest] = v.split('.');
+    if (rest.length || !name) return false;
+    if (root === 'params') return !!this.page?.params && Object.hasOwn(this.page.params, name);
+    if (root === 'row') {
+      const q = this.formProps?.record?.query;
+      return typeof q === 'string' && this.canQuery(q) && (this.b.files.tenant.queries?.[q]?.fields ?? []).includes(name);
+    }
+    return false;
+  }
   resolveRoute(route: string): string {
     const r = this.b.files.screens.routes?.[route];
     // no route in the address: the tenant's landing page for this principal
@@ -258,22 +280,25 @@ export class Compiler {
     if (this.inProgress.has(page)) return true;
     this.inProgress.add(page);
     const p = this.b.pages[page];
-    const tree = p ? this.resolveTree(p, { record: false }) : null;
-    const ok = !!tree && hasBinding(tree);
+    const resolved = p ? this.resolvePage(p, { record: false }) : null;
+    // a page is worth linking when its tree still holds something this principal may use: a binding, or an action
+    // (a page header's included) it may run
+    const ok = !!resolved && !!resolved.root && hasBinding(resolved.root);
     this.inProgress.delete(page);
     this.routeMemo.set(page, ok);
     return ok;
   }
 
+  /**
+   * The document form of an action the walk already pruned (every reference in it allowed for this principal, an
+   * essential part denied taking the action with it): its kind, label and client-time rule. No access check here.
+   */
   action(a: any): DocAction | null {
-    if (!Action.safeParse(a).success) return null; // deny by default: only the closed action union
+    if (!a || !Action.safeParse(a).success) return null; // deny by default: only the closed action union
     const vis = this.showIf(a.show_if);
     if (vis === false) return null;
     const client_if = vis === 'client' ? { show_if: a.show_if } : {};
-    if (a.command) {
-      if (!this.canCommand(a.command)) return null;
-      if (a.input && !this.canQuery(a.input.query)) return null;
-      if (a.form && !this.routeOk(a.form.route)) return null; // a form the principal cannot open: no button
+    if (a.command)
       return {
         kind: 'command',
         command: a.command,
@@ -281,44 +306,52 @@ export class Compiler {
         label: a.label ? this.t(a.label) : (this.strings[`command.${a.command}`] ?? a.command),
         ...(a.confirm ? { confirm: { text: this.t({ t: a.confirm.t }), ...(a.confirm.danger ? { danger: true } : {}) } } : {}),
         ...(a.presentation ? { presentation: a.presentation } : {}),
-        ...(a.on_success && (typeof a.on_success === 'string' || this.routeOk(a.on_success.route)) ? { on_success: a.on_success } : {}),
+        ...(a.on_success ? { on_success: a.on_success } : {}),
         ...(a.form ? { form: a.form } : {}),
-        ...(a.input ? { input: { ...a.input, ...(a.input.prompt ? { prompt: this.t(a.input.prompt) } : {}) } } : {}),
+        ...(a.input ? { input: a.input } : {}),
         ...client_if,
       };
-    }
-    if (a.call) {
-      // the form is a route like any other; the call it posts to stays named on the action (pruning, labels)
-      if (!this.canCall(a.call) || !this.routeOk(a.form.route)) return null;
-      return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...client_if };
-    }
-    if (a.route) {
-      if (!this.routeOk(a.route)) return null;
-      return { kind: 'route', route: a.route, ...(a.args ? { args: a.args } : {}), ...(a.label ? { label: this.t(a.label) } : {}), ...client_if };
-    }
+    // the form is a route like any other; the call it posts to stays named on the action (pruning, labels)
+    if (a.call) return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...client_if };
+    if (a.route) return { kind: 'route', route: a.route, ...(a.args ? { args: a.args } : {}), ...(a.label ? { label: this.t(a.label) } : {}), ...client_if };
     if (a.link) return { kind: 'link', href: a.link, label: this.t(a.label) };
-    if (a.plugin) {
-      if (!this.canPlugin(a.plugin)) return null;
-      return { kind: 'plugin', plugin: a.plugin, ...(a.args ? { args: a.args } : {}), label: this.t(a.label) };
-    }
+    if (a.plugin) return { kind: 'plugin', plugin: a.plugin, ...(a.args ? { args: a.args } : {}), label: this.t(a.label) };
     return null;
+  }
+
+  /** Actions not yet walked (a block's fallback-free list, the navigation's): walked, then converted. */
+  actions(list: unknown): DocAction[] {
+    const w = this.walk(ACTIONS, list ?? []);
+    return (w === DENY ? [] : (w as any[])).map((a) => this.action(a)).filter((a): a is DocAction => !!a);
   }
 
   private page: any;
   private record = true;
 
-  resolveTree(page: any, o: { record: boolean } = { record: true }): DocNode | null {
+  /**
+   * A page for this principal: the authored page walked once (every reference its tree and data name is
+   * checked, every label localised; nodes, actions, drawers and data entries the principal may not use are gone),
+   * then laid out for the size class and client.
+   */
+  resolvePage(page: any, o: { record: boolean } = { record: true }): { root: DocNode | null } {
     const prevPage = this.page;
     const prevRecord = this.record;
-    this.page = page;
+    this.page = page; // page data entries (`source` refs) are checked against the authored page
     this.record = o.record;
     try {
-      const tree = page.layout ? this.node(page.layout) : null;
-      return tree ? this.bindControls(tree) : null;
+      const walked = this.walk(Page, page);
+      if (walked === DENY) return { root: null };
+      this.page = walked;
+      const tree = walked.layout ? this.node(walked.layout) : null;
+      return { root: tree ? this.bindControls(tree) : null };
     } finally {
       this.page = prevPage;
       this.record = prevRecord;
     }
+  }
+
+  resolveTree(page: any, o: { record: boolean } = { record: true }): DocNode | null {
+    return this.resolvePage(page, o).root;
   }
 
   /**
@@ -479,9 +512,13 @@ export class Compiler {
     // 3. access: every typed ref anywhere in the props (and the block's actions) is checked
     if (this.opts.unsafeMutation === 'skip_prop_walk') {
       if (['query', 'command'].some((k) => typeof props[k] === 'string' && !this.refAllowed(k as RefKind, props[k])) || (props.source && !this.canSource(props.source))) return this.prune(n.id, 'access');
+      props = this.walk(schema, props, { refs: false }); // labels only
     } else {
-      const walked = this.walkRefs(props);
+      this.formProps = block.startsWith('form@') ? props : null;
+      const walked = this.walk(schema, props);
+      this.formProps = null;
       if (walked === DENY) return this.prune(n.id, 'access');
+      if (block.startsWith('form@') && this.lostRequiredField(props, walked)) return this.prune(n.id, 'access.required_field');
       props = walked;
       if (!schema.safeParse(props).success) return this.prune(n.id, 'access.incomplete');
     }
@@ -501,6 +538,7 @@ export class Compiler {
       if (a) props.route = a;
       else delete props.route;
     }
+    // the node's actions were walked with the page (resolvePage): converted only
     const actions = notice ? [] : ((n.actions ?? []).map((a: any) => this.action(a)).filter(Boolean) as DocAction[]);
 
     // 4. form widgets that need a client widget
@@ -537,7 +575,7 @@ export class Compiler {
       type: 'block',
       id: n.id,
       block,
-      props: this.localise(props),
+      props, // labels localised by the walk
       actions,
       ...(o.variant ? { variant: o.variant } : {}),
       ...(fallback_of ? { fallback_of } : {}),
@@ -546,14 +584,15 @@ export class Compiler {
   }
 
   nav(): ScreenDoc['nav'] {
-    const nav = this.b.files.navigation;
-    const pattern = (cascade<string>(nav.pattern, this.sel.size) ?? 'bottom-tabs') as ScreenDoc['nav']['pattern'];
+    // the navigation walked once: items whose route or required query this principal may not use are gone, labels
+    // and quick actions are resolved, whatever keys they sit under
+    const walked = this.walk(Navigation, this.b.files.navigation);
+    const nav: any = walked === DENY ? { items: [], groups: [], quick_actions: [] } : walked;
+    const pattern = (cascade<string>(this.b.files.navigation.pattern, this.sel.size) ?? 'bottom-tabs') as ScreenDoc['nav']['pattern'];
     const items: DocNavItem[] = [];
-    for (const it of nav.items) {
+    for (const it of nav.items ?? []) {
       if (!this.staticIf(it.show_if, `nav ${it.id}`)) continue;
-      if (it.requires_query && !this.canQuery(it.requires_query)) continue;
-      if (it.route && !this.routeOk(it.route)) continue;
-      items.push({ id: it.id, label: this.t(it.label), icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}) });
+      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}) });
     }
     let shown = items;
     let more: DocNavItem[] = [];
@@ -565,7 +604,8 @@ export class Compiler {
       pattern,
       items: shown,
       more,
-      groups: (nav.groups ?? []).map((g: any) => ({ id: g.id, label: this.t(g.label), ...(g.collapsed ? { collapsed: true } : {}) })),
+      // a group none of whose items this principal sees is not sent
+      groups: (nav.groups ?? []).filter((g: any) => items.some((i) => i.group === g.id)).map((g: any) => ({ id: g.id, label: g.label, ...(g.collapsed ? { collapsed: true } : {}) })),
       quick_actions: (nav.quick_actions ?? []).map((a: any) => this.action(a)).filter(Boolean) as DocAction[],
     };
   }
@@ -587,10 +627,16 @@ export const DOWNGRADERS: Record<string, (p: any) => any> = {
 
 /** Runtime strings a renderer may need (fixed key families, resolved for the locale). */
 /** Every id a node tree names under `key`, wherever it sits (block props, create buttons, drag sources, actions): any
- * string under that key counts, so whatever survived the prop walk under a ref key is what gets labels and routes. */
+ * string under that key counts, so whatever survived the prop walk under a ref key is what gets labels and routes.
+ * Free-key maps (`args`, `params`, `values`...: the `map` role, held to these keys by the schema fitness test) are
+ * skipped: an entry named `call` or `command` there is a name or a binding, never a reference the walk decided. */
 function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> {
   if (Array.isArray(v)) v.forEach((x) => namedOf(x, key, out));
-  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) typeof x === 'string' && k === key ? out.add(x) : namedOf(x, key, out);
+  else if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v)) {
+      if (FREE.has(k)) continue;
+      typeof x === 'string' && k === key ? out.add(x) : namedOf(x, key, out);
+    }
   return out;
 }
 
@@ -630,7 +676,8 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
   const pageId = c.resolveRoute(sel.route);
   const page = b.pages[pageId];
   if (!page) throw new Error(`unknown page ${pageId}`);
-  const root = c.resolveTree(page) ?? ({ type: 'stack', id: 'root', gap: 4, children: [] } as DocNode);
+  const resolved = c.resolvePage(page);
+  const root = resolved.root ?? ({ type: 'stack', id: 'root', gap: 4, children: [] } as DocNode);
   // keep only page data entries still used by surviving nodes, and only those Cedar allows
   const used = new Set<string>();
   walkDoc(root, (n) => {

@@ -6,8 +6,8 @@ mutations:
   - id: ui-mode-switch-option-pruned
     rule: ms-1
     file: spikes/s4-ui/compiler/src/compile.ts
-    search: "      for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && REF_KEYS.has(k) && !this.refAllowed(k as RefKind, x)) return DENY;"
-    replace: "      for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && REF_KEYS.has(k) && k !== 'route' && !this.refAllowed(k as RefKind, x)) return DENY;"
+    search: "    if (o.refs !== false) hooks.ref = (kind, id) => this.refAllowed(kind, id);"
+    replace: "    if (o.refs !== false) hooks.ref = (kind, id) => kind === 'route' || this.refAllowed(kind, id);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/mode-switch.test.ts
     fails_with: "(✖|not ok [0-9]+ -) each option is pruned like a route"

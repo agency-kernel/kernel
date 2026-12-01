@@ -1,0 +1,22 @@
+import { z } from 'zod';
+import { Cel, IconName, Label, role, ToneName } from '../common.ts';
+import { RouteAction } from '../actions.ts';
+import { Binding } from './binding.ts';
+
+export const TileProps = z
+  .object({
+    ...Binding,
+    label: Label,
+    /** In a `repeat`, take the label from the item instead. */
+    label_field: z.string().optional(),
+    value: z.string(),
+    format: role(z.enum(['integer', 'hours', 'currency', 'percent']), 'format').optional(),
+    threshold: z.object({ warn: Cel.optional(), danger: Cel.optional() }).strict().optional(),
+    route: RouteAction.optional(),
+    /** Tiles (Phase 1): an icon registry name, a tone registry name for the tile's accent (a threshold that holds
+     * wins), and a muted caption under the label. */
+    icon: IconName.optional(),
+    tone: ToneName.optional(),
+    caption: Label.optional(),
+  })
+  .strict();

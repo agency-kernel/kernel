@@ -1,8 +1,9 @@
 // `chooser@1` (back-office block B6): "what do you want to create?" — a short list of options, each a label, an
 // optional description, icon and tone, and the one ref it leads to (a route, a command, or a call's form route).
 // The ref sits on the option itself, so the generic access walk removes a denied option whole; a chooser left with
-// no option is not sent. Prototype against the planned F0-a layout: shared types are passed in until the split.
+// no option is not sent.
 import { z } from 'zod';
+import { IconName, ToneName } from '../common.ts';
 
 export const CHOOSER_MAX_OPTIONS = 12;
 
@@ -12,9 +13,9 @@ export function chooserProps(t: { Label: z.ZodTypeAny; NodeId: z.ZodTypeAny; Rou
     label: t.Label,
     description: t.Label.optional(),
     /** A name from the icon registry; an unknown name draws nothing. */
-    icon: z.string().meta({ role: 'icon' }).optional(),
+    icon: IconName.optional(),
     /** A name from the tone registry (colours the icon); unknown is neutral. */
-    tone: z.string().meta({ role: 'tone' }).optional(),
+    tone: ToneName.optional(),
   };
   const Option = z.union([
     z.object({ ...common, route: t.RouteRef, args: t.Args.optional() }).strict(),

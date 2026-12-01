@@ -53,6 +53,10 @@ jobs:
           cache-dependency-path: spikes/s4-ui/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc -p tsconfig.json --noEmit
+      - name: JSON Schema generated from the zod modules, no drift (never edited by hand)
+        run: npx tsx schema/scripts/emit-json-schema.ts --check
+      - name: every reference prop declared by its kind (the oracle reads documents by key)
+        run: node --import tsx --test test/unit/refs.test.ts
       - name: names scan and asset-name comparator (H1, H6, GO5a)
         run: node --import tsx --test test/unit/fitness.test.ts test/unit/asset-names.test.ts
       - name: asset names across two builds (GO5a)

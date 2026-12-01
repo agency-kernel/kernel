@@ -3,14 +3,13 @@
 // principal sees only the commands and routes they may use). No data binding: a record's header is `detail@1`'s
 // header variant.
 import { z } from 'zod';
+import { IconName, Label } from '../common.ts';
 
-export function pageHeaderProps(t: { Label: z.ZodTypeAny }) {
-  return z
-    .object({
-      title: t.Label,
-      subtitle: t.Label.optional(),
-      /** An icon registry name (runtime/src/registry); an unknown name draws nothing. */
-      icon: z.string().optional(),
-    })
-    .strict();
-}
+export const PageHeaderProps = z
+  .object({
+    title: Label,
+    subtitle: Label.optional(),
+    /** An icon registry name (runtime/src/registry); an unknown name draws nothing. */
+    icon: IconName.optional(),
+  })
+  .strict();

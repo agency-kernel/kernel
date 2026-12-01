@@ -1,0 +1,5 @@
+# A navigation item gated on a query the bundle does not declare, under a key that is not a ref kind name
+# (`requires_query`): found by its schema role, not by its key.
+base: brightpath
+expect: ui.ref.unknown_query
+nav_items: [ { id: extra, label: { t: nav.planning }, icon: calendar, route: page.planning, requires_query: q.nowhere } ]

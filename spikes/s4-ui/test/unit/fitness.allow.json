@@ -3,7 +3,7 @@
   "allow": [
     {
       "rule": "H1",
-      "file": "schema/src/index.ts",
+      "file": "schema/src/blocks/form.ts",
       "what": "draft",
       "reason": "ui/1 vocabulary: the form autosave mode `draft`, not a report status"
     },
@@ -28,10 +28,15 @@
     },
     {
       "rule": "H1",
-      "file": "schema/src/index.ts",
+      "file": "schema/src/page.ts",
       "what": "close",
-      "max": 2,
-      "reason": "ui/1 vocabulary: the drawer's and dialog's `close` action (RouteAction, DocAction), a generic UI verb, not the programme command `close`"
+      "reason": "ui/1 vocabulary: the drawer's `close` action (a RouteAction), a generic UI verb, not the programme command `close`"
+    },
+    {
+      "rule": "H1",
+      "file": "schema/src/doc.ts",
+      "what": "close",
+      "reason": "ui/1 vocabulary: the compiled drawer's `close` action (a DocAction), a generic UI verb, not the programme command `close`"
     },
     {
       "rule": "H1",

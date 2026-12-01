@@ -1,0 +1,47 @@
+import { z } from 'zod';
+import { Args, BlockRef, Cel, essential, Label, map, NodeId, PerClass } from '../common.ts';
+import { BindingRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
+
+export const FormField = z.union([
+  z.string(),
+  z
+    .object({
+      field: z.string(),
+      label: Label.optional(),
+      widget: z.string().optional(),
+      show_if: Cel.optional(),
+      requires: z.object({ client: z.array(BlockRef) }).strict().optional(),
+      fallback: z.object({ widget: z.string(), label: Label.optional() }).strict().optional(),
+      /** The generic ref-picker: a reference field is chosen by searching its target entity through `query` (a
+       *  records list of the target, so the search runs under the caller's view of it) and shown by the target's
+       *  display. Required for every `ref` field of a records form; checked against the blueprints. Essential: a
+       *  field whose picker the principal may not search is not sent (never a ref field with no way to choose). */
+      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional() }).strict().optional()),
+    })
+    .strict(),
+]);
+export const FormProps = z
+  .object({
+    entity: z.string(),
+    mode: z.enum(['create', 'edit', 'filter']),
+    title: Label.optional(),
+    command: CommandRef.optional(),
+    args: Args.optional(),
+    targets: z.array(NodeId).optional(),
+    layout: z.array(z.object({ group: Label.optional(), columns: PerClass(z.number().int().min(1).max(4)).optional(), fields: z.array(FormField).min(1) }).strict()).min(1),
+    autosave: z.enum(['draft', 'off']).optional(),
+    submit_label: Label.optional(),
+    /** Edit mode: the record to load (a query + args); validation rules come from the entity metadata. Essential: a
+     *  principal who may not read the record gets no form (never an edit form that submits blind). */
+    record: essential(z.object({ query: QueryRef, args: Args.optional() }).strict().optional()),
+    /** Edit mode: the loaded record's field naming its IANA zone; timestamp inputs are wall times in that zone. */
+    zone_field: z.string().optional(),
+    on_success: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
+    /** Records forms (G26): values from the route or the record, by field name: `params.<name>` (a parameter the page
+     *  declares), `row.<field>` (a field of the form's record) or a quoted literal, as the renderer reads it. A field
+     *  the form lays out starts with its value and stays editable; any other is fixed and sent with every preview and
+     *  write. Every key is a field the form's command writes, every value a binding the walk decides: one the
+     *  principal may not read denies the form (checked by the validator and the compiler). */
+    values: essential(map(BindingRef).optional()),
+  })
+  .strict();

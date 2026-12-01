@@ -1,0 +1,5 @@
+# A drawer closing to a page that does not exist: a reference inside a primitive (not a block's props), found by the
+# schema walk of the page.
+base: brightpath
+expect: ui.ref.unknown_route
+page_patch: { page: page.planning, ops: [ { set: { node: filters_col, drawer: { open_on: id, close: { route: page.nowhere } } } } ] }

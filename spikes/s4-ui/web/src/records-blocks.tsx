@@ -529,9 +529,10 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const meta = useMeta(ctx, undefined, p.entity);
   const src = useBinding({ query: p.record?.query, args: p.record?.args }, ctx).res.rows[0];
-  // Values from the route or the row (`values`, G26): a field the form lays out starts with its value; any other is
+  // Values from the route or the record (`values`, G26): a field the form lays out starts with its value; any other is
   // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
-  const given = evalArgs(p.values, ctx.scope);
+  // `row.<field>` reads the form's record (the compiler sends the form only to whom may read it).
+  const given = evalArgs(p.values, { ...ctx.scope, row: src });
   const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
   /** Labels of references chosen in this form (until saved, the record's stored label is the old one). */
   const [labels, setLabels] = useState<Record<string, string>>({});

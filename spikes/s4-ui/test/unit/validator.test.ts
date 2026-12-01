@@ -171,3 +171,52 @@ test('a command form may lay out exactly what its command takes', () => {
   assert.deepEqual(formErrors(['first_name']).map((e) => e.code), ['ui.form.field_not_writable']);
   assert.deepEqual(formErrors(['no_such_input']).map((e) => e.code), ['ui.ref.unknown_field']);
 });
+
+test('a records form takes values from the route or its record: each a field its command writes, each a read the page or record can serve (f0a #11)', async () => {
+  const { compileScreen } = await import('@s4/compiler');
+  const { core, bundleFor } = await import('./helpers.ts');
+  // the edit form runs learner.assign_group (writes group_id) on its record q.learner.one; the page declares `group`
+  const patch = (values: Record<string, string>, o: { record?: boolean; params?: boolean } = {}) => (files: any) => {
+    const p = files.pages['page.learners'];
+    if (o.params !== false) p.params = { group: { type: 'uuid' } };
+    const set: any = { 'props.command': 'learner.assign_group', 'props.layout': [{ fields: [{ field: 'group_id', picker: { query: 'q.cohorts.list' } }] }], 'props.values': values };
+    if (o.record === false) set['props.record'] = undefined;
+    p.patch = [...(p.patch ?? []), { set: { node: 'edit_form', ...set } }];
+    if (o.record === false) files.pages['page.learners'].patch.push({ set: { node: 'edit_form', 'props.mode': 'create' } });
+  };
+  const codes = (e: any) => e.code.startsWith('ui.form.') || e.code.startsWith('ui.ref.') || e.code.startsWith('ui.schema.');
+  const errs = (values: Record<string, string>, o?: { record?: boolean; params?: boolean }) => bundleFor('oakridge-tutoring', patch(values, o)).errors.filter(codes);
+  const brief = (e: any[]) => e.map((x) => [x.code, x.params.field, x.params.param].filter(Boolean));
+  assert.deepEqual(errs({ group_id: 'params.group' }), [], 'the schema takes values: a declared route parameter');
+  assert.deepEqual(errs({ group_id: 'row.group_id' }), [], 'a field the record query returns');
+  assert.deepEqual(errs({ group_id: "'g1'" }), [], 'a quoted literal');
+  assert.deepEqual(brief(errs({ group_id: 'params.nope' })), [['ui.form.value_unknown_param', 'group_id', 'nope']], 'a route parameter the page does not declare');
+  assert.deepEqual(brief(errs({ group_id: 'params.group' }, { params: false })), [['ui.form.value_unknown_param', 'group_id', 'group']], 'a page with no parameters');
+  assert.deepEqual(brief(errs({ group_id: 'row.no_such' })), [['ui.ref.unknown_field', 'row.no_such']], 'a field the record query does not return');
+  assert.ok(brief(errs({ group_id: 'row.group_id' }, { record: false })).some((e) => e[0] === 'ui.form.value_no_row'), 'a row value on a form with no record to read it from');
+  assert.deepEqual(brief(errs({ first_name: "'x'" })), [['ui.form.field_not_writable', 'first_name']], 'a field the command does not write');
+  assert.deepEqual(brief(errs({ no_such_field: "'x'" })), [['ui.ref.unknown_field', 'no_such_field']], 'a key that is no field of the form');
+  for (const bad of ['params.(', 'principal.id', 'params.a.b', '42'])
+    assert.ok(errs({ group_id: bad }).some((e) => e.code === 'ui.schema.invalid'), `a value is a binding: ${bad}`);
+  // compiled: the form goes with its values to whom it may serve, and is not sent when a value cannot be read
+  const formOf = (values: Record<string, string>, o?: { params?: boolean }) => {
+    const { bundle } = bundleFor('oakridge-tutoring', patch(values, o));
+    const found: any[] = [];
+    for (const r of bundle.files.tenant.roles as string[]) {
+      const d: any = compileScreen(bundle, { roles: [r], size: 'large', client: core.clients[0], locale: 'en', route: 'page.learners' }).doc;
+      const visit = (x: any): void => {
+        if (!x || typeof x !== 'object') return;
+        if (Array.isArray(x)) return x.forEach(visit);
+        if (x.id === 'edit_form' && x.props) found.push(x.props);
+        Object.values(x).forEach(visit);
+      };
+      visit(d.root);
+    }
+    return found;
+  };
+  const ok = formOf({ group_id: 'row.group_id' });
+  assert.ok(ok.length > 0 && ok.every((p) => p.values.group_id === 'row.group_id'), 'some role gets the form with its values');
+  assert.ok(formOf({ group_id: 'params.group' }).length > 0, 'a declared parameter is served');
+  assert.deepEqual(formOf({ group_id: 'row.no_such' }), [], 'a record field the query does not return: no form, for anyone');
+  assert.deepEqual(formOf({ group_id: 'params.group' }, { params: false }), [], 'a parameter the page does not declare: no form, for anyone');
+});

@@ -1,0 +1,52 @@
+// Compiled documents: what clients receive.
+import type { SizeClass } from './common.ts';
+
+// ---------------------------------------------------------------------------------------------
+// Compiled screen document (`screen/1`): what clients receive. Labels are resolved for the locale,
+// `at:` overrides are resolved for the size class, pruned nodes are gone.
+export type ReasonCode = { code: string; params: Record<string, string> };
+export type DocAction =
+  | { kind: 'command'; command: string; args?: Record<string, string>; label: string; confirm?: { text: string; danger?: boolean }; presentation?: string; on_success?: unknown; show_if?: string; form?: { route: string; args?: Record<string, string> } }
+  | { kind: 'route'; route: string; args?: Record<string, string>; label?: string; show_if?: string; call?: string }
+  | { kind: 'link'; href: string; label: string }
+  | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string };
+export type DocNode =
+  | { type: 'stack'; id: string; gap: number; children: DocNode[] }
+  | { type: 'grid'; id: string; gap: number; children: (DocNode & { span: number })[] }
+  | { type: 'split'; id: string; ratio: [number, number]; collapse?: 'stack' | 'tabs'; labels: { primary: string; secondary: string }; primary: DocNode[]; secondary: DocNode[] }
+  | { type: 'tabs'; id: string; variant?: string; tabs: { id: string; label: string; children: DocNode[] }[] }
+  | { type: 'region'; id: string; label: string; collapse?: 'sheet'; drawer?: { open_on: string; close: DocAction }; children: DocNode[] }
+  | { type: 'repeat'; id: string; source: string; max: number; template: DocNode }
+  | { type: 'block'; id: string; block: string; props: Record<string, any>; actions: DocAction[]; variant?: string; density?: string; show_if?: string; fallback_of?: string };
+export type DocNavItem = { id: string; label: string; icon: string; route?: string; args?: Record<string, string>; href?: string; group?: string };
+export type ScreenDoc = {
+  format: 'screen/1';
+  kind: 'screen';
+  tenant: string;
+  page: string;
+  route: string;
+  title: string;
+  key: { bundle: string; roles: string[]; size_class: SizeClass; client: string; caps: string; locale: string };
+  theme: { scheme: string; density: string; ref: string };
+  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[] };
+  data: Record<string, { query: string; args?: Record<string, string> }>;
+  root: DocNode;
+  fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];
+  strings: Record<string, string>;
+  /** Each declared module route the document still names (after pruning): how to post to it and its input. */
+  calls?: Record<string, DocCall>;
+};
+/** One input of a module route's request body. `only_if`: shown and sent only while another input has one of these values. */
+export type CallInput = { name: string; type: 'choice' | 'date' | 'time' | 'datetime' | 'int' | 'text' | 'ref'; required?: boolean; options?: string[]; only_if?: Record<string, string[]> };
+/**
+ * `at`: the input a refusal is about, by reason code, for the reasons that name none. `preview`: the routes manifest
+ * marks the route as honouring `?dry_run=true` (never sent otherwise). `affects`: the key of the answer's list of the
+ * records the write makes or changes (a preview shows how many and the last one's start). `conflicts`: the reason code
+ * whose `conflicts` (visible ones) and `hidden` (a count) params list clashing records.
+ */
+export type DocCall = { method: string; path: string; input: CallInput[]; at?: Record<string, string>; preview?: boolean; affects?: string; conflicts?: string };
+export type UpdateRequiredDoc = { format: 'screen/1'; kind: 'update_required'; tenant: string; reason: ReasonCode; text: string };
+
+/** The route a renderer asks for when the address names none: the tenant's home (`screens.home`, or its variants
+ *  when `screens.routes` declares this route). */
+export const HOME_ROUTE = 'page.home';
