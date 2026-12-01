@@ -137,3 +137,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-01 15:42 | `approved/feat/media-item/40610867722b` | 1 | incomplete | not passed: s4=cancelled | https://github.com/agency-kernel/kernel/actions/runs/46655476494 |
 | 2026-12-01 17:14 | `approved/feat/media-item/6de2b35cdcda` | 1 | incomplete | not passed: s4=cancelled | https://github.com/agency-kernel/kernel/actions/runs/46692560226 |
 | 2026-12-01 17:14 | `approved/feat/media-item/40610867722b` | 1 | stale | feat/media-item moved to 6de2b35cdcda after the approval of 40610867722b: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46692560226 |
+| 2026-12-01 17:53 | `approved/ci/s4-shard-balance/6fd037d8a6b6` | 1 | landed | main is now 40ec36aca4ed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46704751509 |
