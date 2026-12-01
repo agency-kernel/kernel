@@ -715,7 +715,8 @@ async fn cross_entity_guards_that_deadlock_are_retried() {
         (
             "packs/tutoring/blueprints/report.yaml",
             "rules:\n  - require: \"related.occurrence.beneficiary_id == record.beneficiary_id && related.occurrence.site_id == record.site_id\"\n    refused: report.occurrence_mismatch\n",
-            "",
+            // The list keeps its other rules (the pair's, checked only when the report's own links are written).
+            "rules:\n",
         ),
     ]);
     let k = w.kernel(both, NOW);

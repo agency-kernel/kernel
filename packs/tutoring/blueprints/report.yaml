@@ -16,6 +16,8 @@ fields:
   - { name: status, type: text, label: field.common.status }
   - { name: body, type: json, schema: report_body, default: "{}", label: field.report.body }
   - { name: signed_at, type: timestamp, nullable: true, label: field.report.signed_at }
+  # The pair its session serves (D14): copied from the session at create, so a pair counts its reports.
+  - { name: engagement_id, type: uuid, nullable: true, label: field.occurrence.engagement, ref: engagement }
   # Typed report fields (the free answers stay in `body`). Sections per participant are step 13.
   - { name: summary, type: text, nullable: true, label: field.report.summary, rules: { max_len: 4000 } }
   - { name: progress, type: text, nullable: true, label: field.report.progress, rules: { options: [behind, on_track, ahead] } }
@@ -53,6 +55,10 @@ relations:
 rules:
   - require: "related.occurrence.beneficiary_id == record.beneficiary_id && related.occurrence.site_id == record.site_id"
     refused: report.occurrence_mismatch
+  # ... and the same pair (or none), checked when the report is written for its session; it never changes after.
+  - require: "related.occurrence.engagement_id == record.engagement_id"
+    refused: report.occurrence_mismatch
+    on_set: [occurrence_id, engagement_id]
 # A signed report is frozen: no field changes, whoever writes (409; the Cedar forbid stays as a second wall).
 locks:
   - { when: "record.status == 'signed'" }
@@ -60,6 +66,7 @@ locks:
   # refused, whoever writes. A lock, not a record rule: a rule would be checked again when the session is written,
   # so a session with a draft report could not be cancelled (the cascade dropping that draft is step 8).
   - { when: "related.occurrence.status == 'cancelled'", refused: occurrence.cancelled }
+  - { fields: [engagement_id], when: "true" }
 access:
   entity_type: Report
   attrs:

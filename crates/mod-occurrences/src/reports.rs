@@ -66,6 +66,11 @@ pub async fn draft<R: Records>(
             "beneficiary_id".to_string(),
             Value::Uuid(read::uuid(occurrence, "beneficiary_id")?),
         ),
+        // Its session's pair, so the pair counts its reports (D14).
+        (
+            crate::PAIR_FIELD.to_string(),
+            read::opt_uuid(occurrence, crate::PAIR_FIELD)?.map_or(Value::Null, Value::Uuid),
+        ),
     ]);
     match records.create(ctx, ENTITY, r).await {
         Ok(_) => Ok(()),

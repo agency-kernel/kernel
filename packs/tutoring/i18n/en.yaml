@@ -628,3 +628,8 @@ field.assessment.ended_at: "Ended at"
 state.assessment.ongoing: "Current"
 state.assessment.ended: "Ended"
 command.assessment.end_moment: "End this moment"
+# ---- begin: pair counts (KD3, D14) ----
+field.engagement.sessions_done: "Sessions done"
+field.engagement.sessions_planned: "Sessions planned"
+field.engagement.report_count: "Reports"
+# ---- end: pair counts ----
