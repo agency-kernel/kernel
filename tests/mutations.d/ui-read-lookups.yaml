@@ -1,0 +1,12 @@
+# Mutation checks of the compiler's record contracts (spikes/s4-ui compiler; format and rules: tests/mutations.d/README.md).
+# G107: a blueprint's read_model lookups (G73) are readable fields in queries, like labels, computed and counts.
+format: mutations/1
+mutations:
+  - id: ui-read-lookups
+    rule: g107
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "read: ['labels', 'computed', 'counts', 'lookups'].flatMap"
+    replace: "read: ['labels', 'computed', 'counts'].flatMap"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/record-contracts.test.ts
+    fails_with: "membership lookups person_label and org_unit_label are readable in queries"
