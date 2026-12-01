@@ -129,3 +129,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-01 11:46 | `approved/fix/ui-read-lookups/d2f9edd311e4` | 1 | landed | main is now 65621eaeecc6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46635720546 |
 | 2026-12-01 12:10 | `approved/kd6/inbox/d215f5e68e6e` | 1 | landed | main is now c29b754392bd; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46637620484 |
 | 2026-12-01 12:10 | `approved/feat/period-holidays/1a1a9c0dc011` | 1 | conflict | feat/period-holidays does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46639803287 |
+| 2026-12-01 12:37 | `approved/feat/ui-f0a-walk/4e268a8986be` | 1 | landed | main is now 90e6ea341722; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46643560944 |
