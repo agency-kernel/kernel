@@ -32,6 +32,8 @@ struct W {
     other_manager: String,
     other_site: Uuid,
     tenant: TenantId,
+    /// A coordinator of the whole network: tenant settings (modules on or off) are theirs to set.
+    admin: kernel_api::RequestCtx,
     /// The test database (kept for the world's lifetime; owner access for set-up).
     db: TestDb,
 }
@@ -54,6 +56,9 @@ async fn world() -> Option<W> {
     db.bootstrap_member(tenant, ActorId(m), net, "manager", &[])
         .await;
     db.bootstrap_member(tenant, ActorId(c), site_a, "coordinator", &[site_a])
+        .await;
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
         .await;
     let rc = Uuid::new_v4();
     db.bootstrap_member(tenant, ActorId(rc), net, "remote_coordinator", &[net])
@@ -97,6 +102,7 @@ async fn world() -> Option<W> {
         other_manager,
         other_site,
         tenant,
+        admin: kernel_api::RequestCtx::user(tenant, ActorId(admin)),
         db,
     })
 }
@@ -1054,5 +1060,241 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
             Some("filter.not_an_option")
         ),
         "an undeclared option: {j}"
+    );
+}
+
+/// Activity counts on a person (D2): pairs, sessions and attendances keyed on the user id the person holds
+/// (`actor_id`), only in the listed states, each under the reader's own view of the counted records, sortable, and 0
+/// for a tenant with the scheduling module off (a platform entity counting a module's records, gated at read time).
+#[tokio::test]
+async fn a_person_counts_their_pairs_sessions_and_attendance() {
+    let Some(w) = world().await else { return };
+    let (tutor, kid) = (Uuid::new_v4(), Uuid::new_v4());
+    for (who, role) in [(tutor, "tutor"), (kid, "learner")] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, role, &[])
+            .await;
+    }
+    let link = |kind: &'static str, first: &'static str, actor: Uuid| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/records/individual",
+                    &w.manager,
+                    Some(json!({ "site_id": w.site_a, "first_name": first, "last_name": "Count", "kind": kind })),
+                )
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            let id = j["id"].as_str().unwrap().to_string();
+            let (st, j) = w
+                .call(
+                    "PATCH",
+                    &format!("/v1/records/individual/{id}"),
+                    &w.coord_a,
+                    Some(json!({ "actor_id": actor, "version": j["version"] })),
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            id
+        }
+    };
+    let t_ind = link("tutor", "Tom", tutor).await;
+    let k_ind = link("learner", "Kim", kid).await;
+    // Pairs: one active, one paused, one ended (not counted); one of another site's tutor (not this person).
+    let t = w.tenant.0;
+    let pair = |status: &str, provider: Uuid| {
+        format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+             VALUES ('{t}', '{}', '{}', 'Pair', '{}', '{provider}', '{kid}', '2026-09-01', '{status}');",
+            Uuid::new_v4(),
+            w.site_a,
+            Uuid::new_v4()
+        )
+    };
+    let mut sql = [
+        pair("active", tutor),
+        pair("paused", tutor),
+        pair("ended", tutor),
+        pair("active", Uuid::new_v4()),
+    ]
+    .concat();
+    // Sessions: two done, one planned; attendances: present, late, absent, and one not recorded.
+    let mut occ = vec![];
+    for status in ["done", "done", "planned", "planned"] {
+        let id = Uuid::new_v4();
+        occ.push(id);
+        sql.push_str(&format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at) \
+             VALUES ('{t}', '{id}', '{}', '{tutor}', '{kid}', '{status}', 'Session', now(), now() + interval '1 hour');",
+            w.site_a
+        ));
+    }
+    for (o, attendance) in occ
+        .iter()
+        .zip(["'present'", "'late'", "'absent_unexcused'", "NULL"])
+    {
+        sql.push_str(&format!(
+            "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance) \
+             VALUES ('{t}', '{}', '{o}', '{}', '{kid}', 'beneficiary', {attendance});",
+            Uuid::new_v4(),
+            w.site_a
+        ));
+    }
+    let occ_b = Uuid::new_v4();
+    // At site B, which the site-A coordinator does not manage: an active pair and a done session of the same two
+    // people. A narrower reader counts only what they see, so the site-A coordinator's counts below leave them out.
+    sql.push_str(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+         VALUES ('{t}', '{}', '{}', 'Pair B', '{}', '{tutor}', '{kid}', '2026-09-01', 'active'); \
+         INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at) \
+         VALUES ('{t}', '{occ_b}', '{}', '{tutor}', '{kid}', 'done', 'Session B', now(), now() + interval '1 hour'); \
+         INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role, attendance) \
+         VALUES ('{t}', '{}', '{occ_b}', '{}', '{kid}', 'beneficiary', 'present');",
+        Uuid::new_v4(),
+        w.site_b,
+        Uuid::new_v4(),
+        w.site_b,
+        Uuid::new_v4(),
+        w.site_b
+    ));
+    w.db.exec(&sql).await;
+
+    let counts = |id: String, tok: String| {
+        let w = &w;
+        async move {
+            // Counts are read-model columns of a list.
+            let (st, list) = w
+                .call("GET", "/v1/records/individual?limit=100", &tok, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{list}");
+            let j = list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == json!(id))
+                .cloned()
+                .unwrap_or(J::Null);
+            [
+                "pairs_provided",
+                "pairs_received",
+                "sessions_given",
+                "sessions_attended",
+                "attendance_present",
+                "attendance_recorded",
+            ]
+            .map(|f| j[f].as_i64().unwrap_or(-1))
+        }
+    };
+    // The site's coordinator sees the site's pairs, sessions and attendance.
+    assert_eq!(
+        counts(t_ind.clone(), w.coord_a.clone()).await,
+        [2, 0, 2, 0, 0, 0],
+        "the tutor's counts (site B's pair and session not counted)"
+    );
+    assert_eq!(
+        counts(k_ind.clone(), w.coord_a.clone()).await,
+        [0, 3, 0, 2, 2, 3],
+        "the learner's counts (site B's pair, session and attendance not counted)"
+    );
+    let tutor_a = counts(t_ind.clone(), w.coord_a.clone()).await;
+    assert_eq!(tutor_a[0], 2, "an ended pair does not count");
+    // The manager reads every site: the totals.
+    assert_eq!(
+        counts(t_ind.clone(), w.manager.clone()).await,
+        [3, 0, 3, 0, 0, 0],
+        "the manager's totals for the tutor"
+    );
+    assert_eq!(
+        counts(k_ind.clone(), w.manager.clone()).await,
+        [0, 4, 0, 3, 3, 4],
+        "the manager's totals for the learner"
+    );
+    // Sorted by a count: the learner with the most sessions attended first.
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/individual?sort=-sessions_attended&limit=1",
+            &w.coord_a,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["items"][0]["id"]),
+        (StatusCode::OK, &json!(k_ind)),
+        "{j}"
+    );
+    // Filtered by a count (G28), typed and plain: the people with at least one active pair as the beneficiary.
+    let with_pairs = |tok: String, q: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("GET", &format!("/v1/records/individual{q}"), &tok, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "count filter answer: {j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    let typed = format!(
+        "?filter={}",
+        urlencode(r#"{"field":"pairs_received","op":"range","from":1}"#)
+    );
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), typed.clone()).await,
+        vec![k_ind.clone()],
+        "filtered by a count"
+    );
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), "?f.pairs_provided=2".into()).await,
+        vec![t_ind.clone()],
+        "a plain filter on a count"
+    );
+    // The same plain filter under two readers: the manager counts three pairs for the tutor, the site-A coordinator
+    // two (site B's is not theirs), so `f.pairs_provided=3` finds the tutor for the manager only.
+    assert_eq!(
+        with_pairs(w.manager.clone(), "?f.pairs_provided=3".into()).await,
+        vec![t_ind.clone()],
+        "the manager filters on the totals"
+    );
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), "?f.pairs_provided=3".into()).await,
+        Vec::<String>::new(),
+        "a count filter under the reader's view (site A only)"
+    );
+    // The filter counts under the reader's view: a remote coordinator, who sees remote pairs only, finds nobody.
+    assert_eq!(
+        with_pairs(w.remote.clone(), typed).await,
+        Vec::<String>::new(),
+        "a count filter under the reader's view"
+    );
+    // With the scheduling module off for the tenant, every count reads 0, the directory still answers.
+    // (Every module off: the others need scheduling.)
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "modules.enabled", json!([]))
+        .await
+        .unwrap();
+    assert_eq!(
+        counts(k_ind.clone(), w.coord_a.clone()).await,
+        [0, 0, 0, 0, 0, 0],
+        "counts with the scheduling module off"
+    );
+    // ... and the entity's description names no counted entity of an off module.
+    let (st, meta) = w.call("GET", "/v1/meta/individual", &w.coord_a, None).await;
+    assert_eq!(st, StatusCode::OK, "{meta}");
+    let named: Vec<&J> = meta["read_model"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] == "count")
+        .map(|c| &c["entity"])
+        .collect();
+    assert!(
+        !named.is_empty() && named.iter().all(|e| e.is_null()),
+        "counts name no entity of an off module: {meta}"
     );
 }

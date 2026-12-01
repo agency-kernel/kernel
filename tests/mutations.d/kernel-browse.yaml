@@ -34,8 +34,8 @@ mutations:
   - id: count-related-view
     rule: S65
     file: crates/kernel/src/browse.rs
-    search: '                    view: self.residual(&s, ctx, rel, "view")?,'
-    replace: '                    view: self.residual(&s, ctx, rel, "view").map(|_| Residual::Always)?,'
+    search: "                self.residual(s, ctx, rel, \"view\")?\n            } else {"
+    replace: "                self.residual(s, ctx, rel, \"view\").map(|_| Residual::Always)?\n            } else {"
     run: cargo test -p server --all-features --test records reference_labels_and_computed_columns
     fails_with: "counts a learner they cannot see"
     needs: [db]

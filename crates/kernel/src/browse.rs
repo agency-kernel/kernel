@@ -159,16 +159,7 @@ impl Kernel {
             self.module_gate(&s.tx, ctx.tenant, t).await?;
             let view = self.residual(&s, ctx, t, "view")?;
             // Counts of related records, each under the caller's own view of the related table.
-            let mut counts = vec![];
-            for c in &t.counts {
-                let rel = self.exposed(c.table)?;
-                counts.push(query::Count {
-                    name: c.name,
-                    table: rel,
-                    by: c.by,
-                    view: self.residual(&s, ctx, rel, "view")?,
-                });
-            }
+            let counts = self.read_counts(&s, ctx, t).await?;
             let masks = self.label_masks(&s, ctx, t)?;
             let can_create = self.create_reachable(&s, ctx, t)?;
             if view == Residual::Never {
@@ -284,11 +275,40 @@ impl Kernel {
 
     /// A checked filter with the caller's view residual of every reference target (as `ref:` writes check them)
     /// and, for relative periods, the tenant's calendar, all read in the request's transaction.
+    /// The read-model counts of `t` as `ctx` reads them: each under the caller's own view of the counted table, and
+    /// counting nothing for a tenant with the counted table's module off (C118: a platform entity may count a
+    /// module's entity, gated here). One place for the list's columns and the filters on them.
+    pub(crate) async fn read_counts<'a>(
+        &'a self,
+        s: &crate::Session,
+        ctx: &RequestCtx,
+        t: &'a Table,
+    ) -> Result<Vec<query::Count<'a>>, KernelError> {
+        let mut counts = vec![];
+        for c in &t.counts {
+            let rel = self.exposed(c.table)?;
+            let view = if self.module_on(&s.tx, ctx.tenant, rel).await? {
+                self.residual(s, ctx, rel, "view")?
+            } else {
+                Residual::Never
+            };
+            counts.push(query::Count {
+                name: c.name,
+                table: rel,
+                by: c.by,
+                on: c.on,
+                where_in: &c.where_in,
+                view,
+            });
+        }
+        Ok(counts)
+    }
+
     pub(crate) async fn compile_filter<'a>(
         &'a self,
         s: &crate::Session,
         ctx: &RequestCtx,
-        t: &Table,
+        t: &'a Table,
         plan: crate::filter::Plan,
     ) -> Result<crate::filter::Compiled<'a>, KernelError> {
         let mut names = vec![];
@@ -314,8 +334,15 @@ impl Kernel {
         } else {
             self.residual(s, ctx, t, "view_internal")?
         };
+        let counts = if plan.reads_counts() {
+            self.read_counts(s, ctx, t).await?
+        } else {
+            vec![]
+        };
         Ok(crate::filter::Compiled {
             plan,
+            outer: t,
+            counts,
             targets,
             calendar,
             internal_view,

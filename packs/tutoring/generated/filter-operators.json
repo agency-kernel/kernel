@@ -311,6 +311,22 @@
       "range",
       "is_empty",
       "is_not_empty"
+    ],
+    "pairs_provided": [
+      "eq",
+      "range"
+    ],
+    "pairs_received": [
+      "eq",
+      "range"
+    ],
+    "sessions_given": [
+      "eq",
+      "range"
+    ],
+    "sessions_attended": [
+      "eq",
+      "range"
     ]
   },
   "cohort": {

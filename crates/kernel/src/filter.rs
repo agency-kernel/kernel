@@ -289,22 +289,27 @@ pub(crate) enum Operand {
         ty: SqlType,
         nullable: bool,
     },
+    /// A read-model count (D2, G28): rendered as the same correlated count under the reader's view the list shows,
+    /// so a filter on it sees nothing the reader does not.
+    Count { name: &'static str },
 }
 
 impl Operand {
     fn sql(&self) -> &'static str {
         match self {
-            Operand::Column { name, .. } => name,
+            Operand::Column { name, .. } | Operand::Count { name } => name,
         }
     }
     fn ty(&self) -> SqlType {
         match self {
             Operand::Column { ty, .. } => *ty,
+            Operand::Count { .. } => SqlType::Int8,
         }
     }
     fn nullable(&self) -> bool {
         match self {
             Operand::Column { nullable, .. } => *nullable,
+            Operand::Count { .. } => false,
         }
     }
 }
@@ -312,6 +317,9 @@ impl Operand {
 /// The operand a field name resolves to on `t` (never the tenant column, never a stored reference label: a label
 /// is masked per reader, so filtering on its stored value would reveal a hidden target's name, S66).
 pub(crate) fn operand(t: &Table, field: &str) -> Option<Operand> {
+    if let Some(c) = t.counts.iter().find(|c| c.name == field) {
+        return Some(Operand::Count { name: c.name });
+    }
     let c = t
         .column(field)
         .filter(|c| c.name != t.tenant_column && !t.labels.iter().any(|l| l.column == c.name))?;
@@ -390,7 +398,9 @@ pub fn operator_table(cat: &crate::Catalog, m: &manifest::Manifest) -> J {
         let fields: Map<String, J> = t
             .columns
             .iter()
-            .map(|c| (c.name.to_string(), operators(t, c.name)))
+            .map(|c| c.name)
+            .chain(t.counts.iter().map(|c| c.name))
+            .map(|n| (n.to_string(), operators(t, n)))
             .filter(|(_, ops)| !ops.is_empty())
             .map(|(f, ops)| (f, json!(ops)))
             .collect();
@@ -436,6 +446,14 @@ enum Test {
 }
 
 impl Plan {
+    /// Whether a term filters on a read-model count (its rendering needs the reader's counts).
+    pub(crate) fn reads_counts(&self) -> bool {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_counts),
+            Plan::Leaf(l) => matches!(l.operand, Operand::Count { .. }),
+        }
+    }
+
     /// Target tables of the reference terms (each needs the caller's view residual to render).
     pub(crate) fn targets(&self, out: &mut Vec<String>) {
         match self {
@@ -849,6 +867,9 @@ pub(crate) fn local_midnight(zone: Tz, d: NaiveDate) -> Option<DateTime<Utc>> {
 /// A checked filter with what rendering needs: each reference target's view residual and the calendar.
 pub(crate) struct Compiled<'a> {
     pub plan: Plan,
+    /// The filtered table and its counts under the reader's view (terms on a count render the list's count).
+    pub outer: &'a Table,
+    pub counts: Vec<crate::query::Count<'a>>,
     pub targets: BTreeMap<String, (&'a Table, Residual)>,
     pub calendar: Option<Calendar>,
     /// The caller's `view_internal` on the filtered table, for terms on internal fields.
@@ -938,7 +959,18 @@ impl Compiled<'_> {
     }
 
     fn term(&self, l: &Leaf, b: &mut Binder) -> Result<String, KernelError> {
-        let col = l.operand.sql();
+        let col = match l.operand {
+            Operand::Column { name, .. } => name.to_string(),
+            Operand::Count { name } => {
+                let c = self
+                    .counts
+                    .iter()
+                    .find(|c| c.name == name)
+                    .ok_or_else(|| KernelError::Config(format!("count {name} not read")))?;
+                crate::query::count_expr(c, self.outer, b)?
+            }
+        };
+        let col = col.as_str();
         Ok(match &l.test {
             Test::Eq(v) => {
                 let ph = b.bind(param(v)?);

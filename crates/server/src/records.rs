@@ -497,8 +497,17 @@ async fn meta(
     Path(e): Path<String>,
     Query(p): Query<BTreeMap<String, String>>,
 ) -> Res {
-    ctx(&s, &h, signed.as_deref()).await?;
+    let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
+    // A count into a module that is off for the tenant reads 0 and names no entity (an off module is not there,
+    // and its name is not given away).
+    let on = s.kernel.enabled_modules(&c).await.map_err(Problem)?;
+    let counted = |entity: &str| {
+        s.manifest
+            .module_of_entity(entity)
+            .is_none_or(|m| on.contains(&m.id))
+            .then(|| entity.to_string())
+    };
     let locale = p.get(LOCALE).map(String::as_str);
     let label = |k: &str| {
         s.manifest
@@ -567,7 +576,7 @@ async fn meta(
         "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": "text", "of": l.of, "label": label(&l.label) }))
             .chain(b.read_model.computed.iter().map(|c| json!({ "name": c.name, "kind": "computed",
                 "type": manifest::column_type(b, &c.name).map(|t| format!("{t:?}").to_lowercase()), "label": label(&c.label) })))
-            .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": c.entity, "label": label(&c.label) })))
+            .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": counted(&c.entity), "label": label(&c.label) })))
             .collect::<Vec<_>>(),
         // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
         "messages": s.manifest.labels.keys().filter(|k| k.starts_with("reason.")).map(|k| (k, label(k))).collect::<BTreeMap<_, _>>(),

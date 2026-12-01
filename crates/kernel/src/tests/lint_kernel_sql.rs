@@ -193,6 +193,8 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     name: c.name,
                     table: rel,
                     by: c.by,
+                    on: c.on,
+                    where_in: &c.where_in,
                     view: r,
                 };
                 let cq = ListQuery::default()
@@ -409,6 +411,8 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         .unwrap();
                 let c = crate::filter::Compiled {
                     plan: crate::filter::check(bt, &f, &crate::Limits::declared().filter).unwrap(),
+                    outer: bt,
+                    counts: vec![],
                     targets: Default::default(),
                     calendar: None,
                     internal_view: view.clone(),

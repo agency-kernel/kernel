@@ -168,8 +168,8 @@ mutations:
     file: crates/manifest/src/validate.rs
     search: "    refs.chain(relations).chain(counts).collect()"
     replace: "    refs.chain(relations).collect()"
-    run: cargo test -p manifest a_platform_entity_reaching_a_module_entity_is_refused_at_load
-    fails_with: "org_unit\\.learners refers to module roster: Manifest"
+    run: cargo test -p manifest an_entity_referring_to_another_module_needs_it
+    fails_with: "count: Manifest"
 
   # Record rules and optimistic concurrency (planning steps 3b, 3c; lessons gc-*).
   - id: record-rules-typed-at-load

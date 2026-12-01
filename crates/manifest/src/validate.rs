@@ -1068,16 +1068,18 @@ fn blueprint(
     ] {
         for x in xs {
             // A json field has no filter operator (docs/filters.md) unless it is a multi-select (`contains_any`), and
-            // search is over text. Read-model labels and counts sort only: a label is masked per reader (S66) and a
-            // count is no column a typed filter can read; a computed column filters and searches like a field of
-            // its type.
+            // search is over text. Read-model labels sort only (a label is masked per reader, S66); a count sorts and
+            // filters (rendered as the list's own count under the reader's view); a computed column filters and
+            // searches like a field of its type.
             let base = b.field(x).is_some() || b.read_model.computed.iter().any(|c| &c.name == x);
             let multi = b
                 .field(x)
                 .is_some_and(|fd| fd.rules.multiple && !fd.rules.options.is_empty());
+            // A count filters too (`eq`, `range`): the kernel renders the list's own count under the reader's view.
+            let count = b.read_model.counts.iter().any(|c| &c.name == x);
             let ok = match column_type(b, x) {
                 Some(t) if what == "search" => base && t == FieldType::Text,
-                Some(t) if what == "filter" => base && (t != FieldType::Json || multi),
+                Some(t) if what == "filter" => (base && (t != FieldType::Json || multi)) || count,
                 Some(_) => true,
                 None => false,
             };
@@ -1270,23 +1272,69 @@ fn read_model(
     }
     for c in &r.counts {
         label(f, &c.label)?;
-        let ok = m
-            .blueprints
-            .iter()
-            .find(|x| x.entity == c.entity)
-            .is_some_and(|x| {
+        let target = m.blueprints.iter().find(|x| x.entity == c.entity);
+        let ok = match &c.on {
+            // By default `by` points at this record: a ref to this entity.
+            None => target.is_some_and(|x| {
                 x.access.is_some()
                     && x.field(&c.by)
                         .is_some_and(|fd| fd.ref_to.as_deref() == Some(b.entity.as_str()))
-            });
+            }),
+            // With `on`, a uuid `by` of the target holds it.
+            Some(_) => target.is_some_and(|x| {
+                x.access.is_some() && x.field(&c.by).is_some_and(|fd| fd.ty == FieldType::Uuid)
+            }),
+        };
         if !ok {
             return Err(err(
                 f,
                 format!(
-                    "count {}: {}.{} must be a ref to {} on an entity with access",
+                    "count {}: {}.{} must be a ref to {} (with `on`, a uuid) on an entity with access",
                     c.name, c.entity, c.by, b.entity
                 ),
             ));
+        }
+        // `on`: a uuid field of this record, never internal (which rows match would tell what it holds).
+        if let Some(on) = &c.on
+            && (!b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid) || internal(b, on))
+        {
+            return Err(err(
+                f,
+                format!(
+                    "count {}: on {on} is not a uuid field of {} (or it is internal)",
+                    c.name, b.entity
+                ),
+            ));
+        }
+        // `where`: a field of the target with declared values (options or the lifecycle's states), each listed value
+        // one of them, never internal.
+        if let Some(x) = target {
+            for (wf, vals) in &c.where_in {
+                let declared: Vec<&str> = match x.field(wf) {
+                    Some(fd) if !fd.rules.options.is_empty() && !fd.rules.multiple => {
+                        fd.rules.options.iter().map(String::as_str).collect()
+                    }
+                    Some(_) if x.lifecycle.as_ref().is_some_and(|lc| &lc.field == wf) => x
+                        .lifecycle
+                        .as_ref()
+                        .map(|lc| lc.states.iter().map(|st| st.id.as_str()).collect())
+                        .unwrap_or_default(),
+                    _ => vec![],
+                };
+                if declared.is_empty()
+                    || vals.is_empty()
+                    || internal(x, wf)
+                    || vals.iter().any(|v| !declared.contains(&v.as_str()))
+                {
+                    return Err(err(
+                        f,
+                        format!(
+                            "count {}: where {wf}: not a field with declared values of {} (or a value is not one of them, or it is internal)",
+                            c.name, c.entity
+                        ),
+                    ));
+                }
+            }
         }
         // ADR 004 field masks: the count matches rows by `by`, which a reader without `view_internal` there may not
         // see: it would tell which record a hidden reference points at.
@@ -1309,37 +1357,41 @@ fn read_model(
 /// copies the display of its `of` field's target, and `of` must be a ref field (`read_model`), so the label is
 /// gated exactly when its field is. Computed columns and the display template read only the blueprint's own
 /// fields (`base_type`, `display_fields`), so they reach no other entity.
-fn reaches(b: &Blueprint) -> Vec<(&str, &str)> {
+fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
     let refs = b
         .fields
         .iter()
-        .filter_map(|fd| fd.ref_to.as_deref().map(|t| (fd.name.as_str(), t)));
+        .filter_map(|fd| fd.ref_to.as_deref().map(|t| (fd.name.as_str(), t, false)));
     let relations = b
         .relations
         .iter()
-        .map(|(n, r)| (n.as_str(), r.entity.as_str()));
+        .map(|(n, r)| (n.as_str(), r.entity.as_str(), false));
     let counts = b
         .read_model
         .counts
         .iter()
-        .map(|c| (c.name.as_str(), c.entity.as_str()));
+        .map(|c| (c.name.as_str(), c.entity.as_str(), true));
     refs.chain(relations).chain(counts).collect()
 }
 
 /// A declaration that reaches a module's entity is gated by that module: it belongs to an entity the same module
 /// provides, or to one of a module that needs it (resolution then keeps the target's module on whenever the
-/// declaring one is). A platform entity is always on, so it may reach no module's entity at all: for a tenant with
-/// that module off, the kernel would check, copy or count records that are not there for it.
+/// declaring one is). A platform entity is always on, so it may reach no module's entity by a reference or a
+/// relation: for a tenant with that module off, the kernel would check or copy records that are not there for it.
+/// Its counts may: the kernel gates each count at read time and counts nothing when the target's module is off.
 fn module_reach(m: &Manifest) -> Result<(), ManifestError> {
     for b in &m.blueprints {
         let own = m.module_of_entity(&b.entity);
-        for (name, target) in reaches(b) {
+        for (name, target, count) in reaches(b) {
             let Some(other) = m.module_of_entity(target) else {
                 continue;
             };
             let e = &b.entity;
             match own {
                 Some(md) if md.id == other.id || md.needs.modules.contains_key(&other.id) => {}
+                // A platform entity's count into a module's entity: the kernel counts nothing for a tenant with that
+                // module off (`browse`, the count's view is then never), so no record that is not there is read.
+                None if count => {}
                 Some(md) => {
                     return Err(err(
                         &md.id,

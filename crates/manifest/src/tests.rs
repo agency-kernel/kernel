@@ -1523,16 +1523,17 @@ fn read_model_declarations_are_checked() {
             "search: [name, site_label]",
             "list.search: site_label",
         ),
-        (
-            COHORT,
-            "filter: [site_id]",
-            "filter: [site_id, learner_count]",
-            "list.filter: learner_count",
-        ),
     ];
     for (path, from, to, needle) in cases {
         refused(path, from, to, needle);
     }
+    // A count filters (D2, G28): the kernel renders the list's own count under the reader's view.
+    tutoring_with(
+        COHORT,
+        "filter: [site_id]",
+        "filter: [site_id, learner_count]",
+    )
+    .expect("a count in list.filter");
 }
 
 #[test]
@@ -2253,7 +2254,7 @@ fn an_entity_referring_to_another_module_needs_it() {
 #[test]
 fn a_platform_entity_reaching_a_module_entity_is_refused_at_load() {
     // Org units are a platform contract (no module provides them), so they are on for every tenant; learners
-    // (roster) and sessions (scheduling) can be off. Each declaration that reaches their records is refused.
+    // (roster) and sessions (scheduling) can be off. A reference or a relation that reaches their records is refused.
     const ORG: &str = "packs/tutoring/blueprints/org_unit.yaml";
     const AT: &str = "display: \"{name}\"\n";
     let ref_field = (
@@ -2275,14 +2276,18 @@ fn a_platform_entity_reaching_a_module_entity_is_refused_at_load() {
             "display: \"{name}\"\nrelations:\n  sessions: { entity: occurrence, on: id, to: site_id, many: true }\n",
             "org_unit.sessions refers to module scheduling",
         ),
-        // A count of records of a module's entity.
-        (
+    ];
+    // A count of records of a module's entity loads: the kernel counts nothing for a tenant with that module off
+    // (D2, read-time gate in `browse`; `people.rs::a_person_counts_their_pairs_sessions_and_attendance`).
+    tutoring_edited(
+        &[(
             ORG,
             AT,
             "display: \"{name}\"\nread_model:\n  counts:\n    - { name: learners, entity: learner, by: site_id, label: field.cohort.learner_count }\n",
-            "org_unit.learners refers to module roster",
-        ),
-    ];
+        )],
+        &[],
+    )
+    .expect("a platform entity counts a module's entity, gated at read time");
     for (file, from, to, needle) in cases {
         let e = tutoring_edited(&[(file, from, to)], &[]).expect_err(needle);
         assert!(
@@ -4005,5 +4010,93 @@ fn a_visible_relation_is_only_asked_whether_a_seen_row_matches() {
         e.to_string()
             .contains("relation seen (read: visible): read by lock"),
         "{e}"
+    );
+}
+
+/// Counts keyed on another field of the record (`on`, a uuid) and narrowed by `where` (a target field with declared
+/// values: options or the lifecycle's states, each listed value one of them).
+#[test]
+fn a_count_keys_on_a_uuid_and_narrows_by_declared_values() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    let from = "by: provider_id, on: actor_id, where: { status: [active, paused] }";
+    tutoring_with(IND, from, from).expect("the pack's own count loads");
+    for (to, why) in [
+        (
+            "by: provider_id, on: actor_id, where: { status: [active, sleeping] }",
+            "an undeclared state",
+        ),
+        (
+            "by: provider_id, on: actor_id, where: { title: [x] }",
+            "a field without declared values",
+        ),
+        (
+            "by: provider_id, on: actor_id, where: { status: [] }",
+            "no value",
+        ),
+        (
+            "by: provider_id, on: first_name, where: { status: [active] }",
+            "a text `on`",
+        ),
+        (
+            "by: title, on: actor_id, where: { status: [active] }",
+            "a text `by`",
+        ),
+    ] {
+        let e = tutoring_with(IND, from, to).expect_err(why);
+        assert!(e.to_string().contains("count pairs_provided"), "{why}: {e}");
+    }
+    // Never an internal field: a count keyed on one, or narrowed by one, would tell what it holds.
+    let e = tutoring_edited(
+        &[
+            (
+                IND,
+                "  - { name: notes, type: text,",
+                "  - { name: buddy_id, type: uuid, nullable: true, label: field.individual.actor }\n  - { name: notes, type: text,",
+            ),
+            (IND, "  internal: [email,", "  internal: [buddy_id, email,"),
+            (
+                IND,
+                from,
+                "by: provider_id, on: buddy_id, where: { status: [active, paused] }",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("an internal on");
+    assert!(
+        e.to_string().contains("count pairs_provided: on buddy_id"),
+        "an internal on: {e}"
+    );
+    let e = tutoring_edited(
+        &[
+            (
+                "packs/tutoring/blueprints/engagement.yaml",
+                "    status: { field: status, kind: string }\n",
+                "    status: { field: status, kind: string }\n  internal: [end_kind]\n",
+            ),
+            (
+                IND,
+                from,
+                "by: provider_id, on: actor_id, where: { end_kind: [completed] }",
+            ),
+        ],
+        &[],
+    )
+    .expect_err("an internal where");
+    assert!(
+        e.to_string()
+            .contains("count pairs_provided: where end_kind"),
+        "an internal where: {e}"
+    );
+    // A multi-select has no single value to match.
+    let e = tutoring_with(
+        IND,
+        "  counts:\n",
+        "  counts:\n    - { name: followed_remote, entity: individual, by: managed_by, where: { modes: [remote] }, label: field.individual.modes }\n",
+    )
+    .expect_err("a multi-select where");
+    assert!(
+        e.to_string().contains("count followed_remote: where modes"),
+        "a multi-select where: {e}"
     );
 }
