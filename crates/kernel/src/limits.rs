@@ -23,6 +23,10 @@ pub(crate) const FILTER_MAX_VALUE_LENGTH: ConfigKey = ConfigKey("records.filter_
 /// Saved views: longest name, most views read for one list.
 pub(crate) const VIEW_NAME_MAX: ConfigKey = ConfigKey("views.name_max_length");
 pub(crate) const VIEWS_READ_MAX: ConfigKey = ConfigKey("views.read_max");
+/// Most messages one inbox read answers (D19).
+pub(crate) const INBOX_MAX: ConfigKey = ConfigKey("messaging.inbox_max");
+/// Most of the reader's own rows one inbox read scans to fill that list under their view (D19, bounded paging).
+pub(crate) const INBOX_SCAN_MAX: ConfigKey = ConfigKey("messaging.inbox_scan_max");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
@@ -36,6 +40,10 @@ pub(crate) struct Limits {
     pub filter: filter::FilterLimits,
     pub view_name: u32,
     pub views_read: u32,
+    /// Most messages one inbox read answers.
+    pub inbox: u32,
+    /// Most rows one inbox read scans (its declared minimum is above `inbox`'s maximum).
+    pub inbox_scan: u32,
 }
 
 impl Limits {
@@ -74,6 +82,8 @@ impl Limits {
             },
             view_name: get(VIEW_NAME_MAX),
             views_read: get(VIEWS_READ_MAX),
+            inbox: get(INBOX_MAX),
+            inbox_scan: get(INBOX_SCAN_MAX),
         }
     }
 

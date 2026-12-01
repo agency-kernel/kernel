@@ -23,6 +23,7 @@ use manifest::targets::{Dimension, Vocabulary};
 use manifest::{Fallback, FieldType, Manifest, TemplateDecl};
 use uuid::Uuid;
 
+pub(crate) use dispatch::INBOX_CHANNELS;
 pub use dispatch::{Claimed, DispatchReport, Dispatcher, Outcome};
 
 use crate::{Kernel, KernelError, Session, query};
@@ -48,6 +49,10 @@ pub(crate) struct StepDecl {
     pub fallback: Fallback,
     /// Variable to type, from the step's payload and its blueprint's fields.
     pub payload: BTreeMap<String, FieldType>,
+    /// The blueprint whose record the step is about (an inbox item is read under the reader's view of it).
+    pub entity: String,
+    /// Its table (the catalog's key).
+    pub table: String,
 }
 
 /// The pack's messaging declarations, compiled once per manifest.
@@ -72,6 +77,8 @@ impl Declarations {
                         purpose: s.notify.purpose.clone(),
                         fallback: s.notify.fallback,
                         payload: s.payload_types(),
+                        entity: s.blueprint.entity.clone(),
+                        table: s.blueprint.table.clone(),
                     },
                 )
             })

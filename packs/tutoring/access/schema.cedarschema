@@ -162,8 +162,12 @@ entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
 };
+entity Inbox {
+  tenant: Tenant,
+  owner: User,
+};
 action "view", "edit", "create", "view_internal", "view_self" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, RefItem, Programme, VscReport, Assessment, Settings],
+  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, RefItem, Programme, VscReport, Assessment, Settings, Inbox],
   context: { now: Long },
 };

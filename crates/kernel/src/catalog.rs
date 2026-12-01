@@ -650,6 +650,8 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 col("provider_ref", Text, true),
                 col("reason", Jsonb, true),
                 col("sent_at", Timestamptz, true),
+                // The owner's read mark of an inbox message (`crate::inbox`); NULL is unread.
+                col("read_at", Timestamptz, true),
                 Column {
                     default: Some("now()"),
                     ..col("created_at", Timestamptz, false)

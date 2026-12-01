@@ -93,7 +93,7 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         .unwrap()
         .captures_iter(&cedar)
         .map(|c| c[1].to_string())
-        .filter(|t| t == "Settings")
+        .filter(|t| t == "Settings" || t == "Inbox")
         .collect();
     for section in [
         "routes",

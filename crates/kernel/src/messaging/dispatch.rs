@@ -41,7 +41,7 @@ use crate::query::Binder;
 use crate::{Kernel, KernelError};
 
 const TEST_RECIPIENTS: ConfigKey = ConfigKey("messaging.test_recipients");
-const INBOX_CHANNELS: ConfigKey = ConfigKey("messaging.inbox_channels");
+pub(crate) const INBOX_CHANNELS: ConfigKey = ConfigKey("messaging.inbox_channels");
 const QUIET_START: ConfigKey = ConfigKey("messaging.quiet_hours_start");
 const QUIET_END: ConfigKey = ConfigKey("messaging.quiet_hours_end");
 const QUIET_CHANNELS: ConfigKey = ConfigKey("messaging.quiet_hours_channels");

@@ -225,7 +225,13 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
     assert_eq!(st, 200, "{d}");
     let reg: serde_yaml_ng::Value =
         serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
-    let routes = reg["kernel"].as_sequence().unwrap();
+    // The settings routes; the inbox routes (resource Inbox, everyone's own) are probed in tests/inbox.rs.
+    let routes: Vec<_> = reg["kernel"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter(|r| r["resource"] == "Settings")
+        .collect();
     assert!(!routes.is_empty());
     for r in routes {
         let method = r["method"].as_str().unwrap();

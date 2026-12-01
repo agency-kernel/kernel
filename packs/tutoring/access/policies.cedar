@@ -634,3 +634,21 @@ when { resource.tenant == principal.tenant && resource has actor && resource.act
 permit (principal in Role::"manager", action in [Action::"view", Action::"view_self"], resource is Individual)
 when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == "staff" && Role::"manager".units.contains(resource.site) && resource.status != "archived" && resource.status != "suspended" };
 // ---- end: self profile ----
+
+// ---- begin: inbox (back office lane KD6, D19) ----
+// The signed-in person's inbox (kernel entity `Inbox`, crates/kernel/src/inbox.rs): every person lists and marks
+// their own messages, and only their own (the same owner-only walls as a post-it); the kernel lists only the messages
+// reached to the caller whose record the caller sees. System principals have no inbox.
+@id("own-inbox")
+permit (principal, action in [Action::"view", Action::"edit"], resource is Inbox)
+when { resource.owner == principal && resource.tenant == principal.tenant };
+@id("inbox-owner-only")
+forbid (principal, action, resource is Inbox)
+unless { resource.owner == principal };
+@id("no-system-inbox")
+forbid (principal, action, resource is Inbox)
+when {
+  principal in Role::"system_timer" || principal in Role::"system_flow" || principal in Role::"system_reminders" ||
+  principal in Role::"system_planning" || principal in Role::"system_webhook"
+};
+// ---- end: inbox ----

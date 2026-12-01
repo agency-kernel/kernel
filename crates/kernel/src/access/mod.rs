@@ -44,6 +44,8 @@ pub const ACTIONS: [&str; 5] = ["view", "edit", "create", "view_internal", "view
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).
 pub const SETTINGS: &str = "Settings";
+/// The signed-in person's inbox (`crate::inbox`): a kernel entity whose `owner` is the caller.
+pub const INBOX: &str = "Inbox";
 
 /// What the policies may know about a principal. Comes from roles and relationships stored as tenant data.
 ///
@@ -352,15 +354,44 @@ impl AccessEngine {
         if !ACTIONS.contains(&action) {
             return false;
         }
+        let attrs = json!({
+            "tenant": ent("Tenant", &tenant.to_string()),
+            "editors": editors.iter().map(|r| ent("Role", r)).collect::<Vec<_>>(),
+        });
+        self.kernel_entity_allowed(
+            tenant,
+            actor,
+            p,
+            action,
+            now,
+            SETTINGS,
+            &tenant.to_string(),
+            attrs,
+        )
+    }
+
+    /// One decision on a kernel entity (`Settings`, `Inbox`): `principal` doing `action` on the entity `kind`/`id`
+    /// with `attrs`. Anything but a clear allow (an error, a policy that cannot be evaluated) is a deny: fail closed.
+    #[allow(clippy::too_many_arguments)]
+    fn kernel_entity_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+        kind: &str,
+        id: &str,
+        attrs: Value,
+    ) -> bool {
         let decide = || -> Option<bool> {
             let ctx =
                 Context::from_pairs([("now".to_string(), RestrictedExpression::new_long(now))])
                     .ok()?;
-            let resource = uid(SETTINGS, &tenant.to_string()).ok()?;
             let req = Request::new(
                 uid("User", &actor.0.to_string()).ok()?,
                 uid("Action", action).ok()?,
-                resource,
+                uid(kind, id).ok()?,
                 ctx,
                 Some(&self.schema),
             )
@@ -369,19 +400,42 @@ impl AccessEngine {
                 Value::Array(v) => v,
                 _ => return None,
             };
-            ents.push(json!({
-                "uid": {"type": SETTINGS, "id": tenant.to_string()},
-                "attrs": {
-                    "tenant": ent("Tenant", &tenant.to_string()),
-                    "editors": editors.iter().map(|r| ent("Role", r)).collect::<Vec<_>>(),
-                },
-                "parents": [],
-            }));
+            ents.push(json!({"uid": {"type": kind, "id": id}, "attrs": attrs, "parents": []}));
             let ents = Entities::from_json_value(Value::Array(ents), Some(&self.schema)).ok()?;
             let resp = Authorizer::new().is_authorized(&req, &self.policies, &ents);
             Some(resp.decision() == Decision::Allow && resp.diagnostics().errors().next().is_none())
         };
         decide().unwrap_or(false)
+    }
+
+    /// The decision for `principal` doing `action` on their own inbox (the kernel entity `Inbox`, id the caller,
+    /// attributes the tenant and `owner`, the caller): a pack's policy says who has an inbox with
+    /// `resource.owner == principal`, as for a post-it. Anything but a clear allow is a deny: fail closed.
+    pub(crate) fn inbox_allowed(
+        &self,
+        tenant: TenantId,
+        actor: ActorId,
+        p: &PrincipalInfo,
+        action: &str,
+        now: i64,
+    ) -> bool {
+        if !ACTIONS.contains(&action) {
+            return false;
+        }
+        let attrs = json!({
+            "tenant": ent("Tenant", &tenant.to_string()),
+            "owner": ent("User", &actor.0.to_string()),
+        });
+        self.kernel_entity_allowed(
+            tenant,
+            actor,
+            p,
+            action,
+            now,
+            INBOX,
+            &actor.0.to_string(),
+            attrs,
+        )
     }
 
     /// Publish-time check (ADR 004): every exposed table and action must translate for each probe principal.
