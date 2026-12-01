@@ -236,7 +236,7 @@ async fn staff_the_pupil_and_their_guardian_read_it() {
         assert_eq!(
             (st, &j["autonomy"]),
             (StatusCode::OK, &json!("low")),
-            "{who} reads the assessment: {j}"
+            "{who} cannot read the assessment: {j}"
         );
         assert!(w.listed(who).await.contains(&id), "{who} lists it");
     }
