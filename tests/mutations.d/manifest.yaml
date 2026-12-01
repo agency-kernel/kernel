@@ -8,7 +8,7 @@ mutations:
     search: "            Some(want) if *want == fp => {}"
     replace: "            Some(want) if *want == fp || !want.is_empty() => {}"
     run: cargo test -p manifest --lib tests::changed_definition_needs_a_new_version
-    fails_with: "unwrap_err"
+    fails_with: "no refusal: session_reminder version 1 changed without a new version"
 
   # --- Review round 1 of feat/automations-timers ---
   - id: config-int-bounds
@@ -29,7 +29,7 @@ mutations:
     search: "            if !settled {\n"
     replace: "            if false && !settled {\n"
     run: cargo test -p manifest --lib tests::ambiguous_targets_are_refused_at_publish
-    fails_with: "should be refused"
+    fails_with: "no refusal: overlay page.learners list fields: config.ambiguous_target"
 
   - id: target-unknown-value
     rule: H10
@@ -37,7 +37,7 @@ mutations:
     search: "    pub fn check(&self, w: &AppliesWhen, kind: Audiences) -> Result<(), String> {\n        for (d, v) in w.conditions() {\n"
     replace: "    pub fn check(&self, w: &AppliesWhen, kind: Audiences) -> Result<(), String> {\n        for (d, v) in w.conditions().filter(|_| false) {\n"
     run: cargo test -p manifest --lib tests::target_vocabulary_comes_from_the_manifests
-    fails_with: "should be refused"
+    fails_with: "no refusal: config.unknown_target: org_unit north is not declared"
 
   - id: target-in-name
     rule: H10
@@ -53,7 +53,7 @@ mutations:
     search: "            if !d.targets.iter().any(|x| x == dim.as_str()) {\n"
     replace: "            if false {\n"
     run: cargo test -p manifest --lib tests::targeted_values_need_a_key_that_allows_the_dimension
-    fails_with: "called `Result::unwrap_err\\(\\)` on an `Ok` value"
+    fails_with: "no refusal: admin.roles may not vary by platform"
 
   - id: target-most-specific
     rule: H10
@@ -70,7 +70,7 @@ mutations:
     search: "                .find(|x| !n.fields.contains(x) || !seen.insert(*x))\n"
     replace: "                .find(|x| false && (!n.fields.contains(x) || !seen.insert(*x)))\n"
     run: cargo test -p manifest --lib tests::overlays_never_widen_a_page
-    fails_with: "should be refused"
+    fails_with: "no refusal: field notes is not one of the node's own"
 
   - id: caller-audience-refused
     rule: H10
@@ -96,7 +96,7 @@ mutations:
     search: "            || b.commands\n                .values()\n                .any(|o| o.subject_field.as_deref() == Some(field.as_str()))"
     replace: "            || c.subject_field.as_deref() == Some(field.as_str())"
     run: cargo test -p manifest set_cannot_target_a_subject_or_a_kernel_column
-    fails_with: "should be refused"
+    fails_with: "no refusal: set author_id: the kernel owns this field"
 
   - id: set-kernel-columns
     rule: S12
@@ -112,7 +112,7 @@ mutations:
     search: "if r.retryable && ![409, 503].contains(&r.status)"
     replace: "if false"
     run: cargo test -p manifest retryable_reason_needs_a_conflict_or_unavailable_status
-    fails_with: "should be refused"
+    fails_with: "no refusal: retryable needs status 409 or 503"
 
   - id: update-fields-subject
     rule: S12
@@ -120,7 +120,7 @@ mutations:
     search: "                        && !fd.kernel_owned()\n                        && (what == \"create\" || !subject(name)) => {}"
     replace: "                        && !fd.kernel_owned() => {}"
     run: cargo test -p manifest subjects_and_set_fields_stay_out_of_update_and_command_fields
-    fails_with: "should be refused"
+    fails_with: "no refusal: update: author_id is unknown, the id, the lifecycle field, kernel-owned or a command's subject"
 
   - id: command-fields-set-overlap
     rule: S12
@@ -128,7 +128,7 @@ mutations:
     search: "                || c.set.contains_key(x)\n"
     replace: "                || false\n"
     run: cargo test -p manifest subjects_and_set_fields_stay_out_of_update_and_command_fields
-    fails_with: "should be refused"
+    fails_with: "no refusal: command sign: field signed_at cannot be set"
 
   # Gap 4 (module-wiring): modules switched on per tenant through config.
   - id: module-set-at-load
@@ -178,7 +178,7 @@ mutations:
     search: "        crate::cel::check_bool(&r.require, &crate::cel::rule_env(m, b))"
     replace: "        crate::cel::check_bool(\"true\", &crate::cel::rule_env(m, b))"
     run: cargo test -p manifest record_rules_are_type_checked_and_their_codes_declared
-    fails_with: "should be refused"
+    fails_with: "no refusal: record has no field `ends_att`"
 
   - id: record-rules-status-at-load
     rule: gc-1
@@ -186,7 +186,7 @@ mutations:
     search: "            Some(d) if d.status == 409 || d.status == 422 => {}"
     replace: "            Some(_) => {}"
     run: cargo test -p manifest record_rules_are_type_checked_and_their_codes_declared
-    fails_with: "should be refused"
+    fails_with: "no refusal: status 404, not 409 or 422"
 
   - id: derived-rules-typed-at-load
     rule: gc-3
@@ -194,7 +194,7 @@ mutations:
     search: "            crate::cel::check_bool(&r.when, &env)"
     replace: "            crate::validate::cel_parses(&r.when)"
     run: cargo test -p manifest derived_rules_and_timers_are_type_checked
-    fails_with: "should be refused"
+    fails_with: "no refusal: unknown variable `startz_at`"
 
   - id: timers-typed-at-load
     rule: gc-3
@@ -202,7 +202,7 @@ mutations:
     search: "        crate::cel::check_bool(&t.when, &crate::cel::derived_env(m, b, true))"
     replace: "        cel_parses(&t.when)"
     run: cargo test -p manifest derived_rules_and_timers_are_type_checked
-    fails_with: "should be refused"
+    fails_with: "no refusal: unknown variable `deadlin`"
 
   # Lifecycle variants (ADR 018, planning step 9): the fields that chose a record's variant are fixed at creation,
   # and every write runs the record's own variant.
@@ -212,7 +212,7 @@ mutations:
     search: ".find(|(_, c)| c.fields.contains(field) || c.set.contains_key(field))"
     replace: ".find(|(_, c)| false && c.fields.contains(field))"
     run: cargo test -p manifest --all-features --lib tests::variant_fields_are_fixed_typed_and_known_to_the_vocabulary
-    fails_with: "should be refused"
+    fails_with: "no refusal: command cancel sets it"
 
   # Contract v1 (docs/contract-v1.md): a change of a frozen shape fails until the contract version is bumped.
   - id: flow-set-additive
@@ -232,7 +232,7 @@ mutations:
     search: "            kernel_read_is_a_fixed_parent_link(b, name, r).map_err(|e| err(f, e))?;"
     replace: "            let _ = kernel_read_is_a_fixed_parent_link;"
     run: cargo test -p manifest --all-features --lib tests::kernel_read_relations_are_fixed_parent_links
-    fails_with: "should be refused"
+    fails_with: "no refusal: relation report: read: kernel needs an update list without report_id"
 
   # Review F3 of #86: a `create`/`update` declaration gives `fields` or `module_only: true`; without the load
   # check, one that closes nothing loads and opens every writable field to the generic edge.
@@ -242,7 +242,7 @@ mutations:
     search: ".is_some_and(|u| u.fields.is_none() && !u.module_only && u.edge_fields.is_none())"
     replace: ".is_some_and(|_| false)"
     run: cargo test -p manifest a_write_declaration_closes_fields_or_is_module_only
-    fails_with: "should be refused"
+    fails_with: "no refusal: update: give `fields`, `edge_fields` or `module_only: true`"
 
   # ADR 004 field masks: the lifecycle field, a variant field or a display field cannot be internal.
   - id: field-mask-validate-shown
@@ -251,7 +251,7 @@ mutations:
     search: '            if shown_everywhere {'
     replace: '            if false {'
     run: cargo test -p manifest internal_fields_are_maskable_fields_only
-    fails_with: 'should be refused'
+    fails_with: "no refusal: status is the lifecycle field"
 
   # ADR 004 field masks: a stored computed column cannot read an internal field.
   - id: field-mask-validate-computed
@@ -260,7 +260,7 @@ mutations:
     search: '            if crate::expr::compile(&c.expr, &open).is_err() {'
     replace: '            if false {'
     run: cargo test -p manifest internal_fields_are_maskable_fields_only
-    fails_with: 'should be refused'
+    fails_with: "no refusal: computed full_name: reads an internal field"
 
   # ADR 004 field masks (review of agency-kernel/kernel#14): an overlap rule answers from other rows' values, so it reads no internal
   # field (checked at load).
@@ -270,7 +270,7 @@ mutations:
     search: '        if internal.contains(name) {'
     replace: '        if false && internal.contains(name) {'
     run: cargo test -p manifest --lib conflicts_and_payloads_read_no_internal_field
-    fails_with: 'should be refused|does not mention conflicts: provider_id is internal'
+    fails_with: "(no refusal:|does not mention) conflicts: provider_id is internal"
 
   # A message carries its payload to a recipient whose `view_internal` the loader cannot prove: no internal field.
   - id: field-mask-validate-payload
@@ -288,7 +288,7 @@ mutations:
     search: '        if internal(b, &l.of) {'
     replace: '        if false && internal(b, &l.of) {'
     run: cargo test -p manifest --lib labels_and_counts_match_by_no_internal_reference
-    fails_with: 'should be refused|label site_label'
+    fails_with: "(no refusal:|does not mention) label site_label: site_id is internal"
 
   # A count of another entity's records matches by its `by` field: `by` may not be internal there.
   - id: field-mask-validate-count
@@ -297,7 +297,7 @@ mutations:
     search: '            .is_some_and(|x| internal(x, &c.by))'
     replace: '            .is_some_and(|x| internal(x, &c.by) && false)'
     run: cargo test -p manifest --lib labels_and_counts_match_by_no_internal_reference
-    fails_with: 'should be refused|does not refuse the count by an internal reference'
+    fails_with: "no refusal: count learner_count: learner.group_id is internal|does not refuse the count by an internal reference"
 
   # A relation finds its records by `to`: it may not be internal on the target.
   - id: field-mask-validate-relation-key
@@ -306,7 +306,7 @@ mutations:
     search: '            .is_some_and(|a| a.internal.contains(&r.to))'
     replace: '            .is_some_and(|a| a.internal.contains(&r.to) && false)'
     run: cargo test -p manifest --lib a_relation_key_is_no_internal_field
-    fails_with: 'should be refused|relation scores'
+    fails_with: "no refusal: relation scores: report_score.section_id is internal"
 
   # ADR 004 field masks (third review of agency-kernel/kernel#14): an automation's run entry is on its record's trail;
   # a run that follows an internal field (its trigger, condition or fan-out filter) is refused at load.
@@ -316,7 +316,7 @@ mutations:
     search: '        hidden_run(b, a).map_err(|e| err(f, format!("{what}: {e}")))?;'
     replace: '        let _ = hidden_run;'
     run: cargo test -p manifest --lib automations_follow_no_internal_field
-    fails_with: 'should be refused|does not refuse a run following a hidden field'
+    fails_with: "no refusal: relative_time on internal field returned_at"
 
   # ADR 004 field masks (fourth review of agency-kernel/kernel#14): a record_changed run on a field a hidden command
   # writes (its `set`, `fields` or the lifecycle field) would tell when it ran.
@@ -326,7 +326,7 @@ mutations:
     search: '    for (name, c) in b.commands.iter().filter(|(_, c)| sets_internal(b, c)) {'
     replace: '    for (name, c) in b.commands.iter().filter(|_| false) {'
     run: cargo test -p manifest --lib automations_follow_no_internal_field
-    fails_with: 'should be refused|does not refuse a run following a hidden field'
+    fails_with: "no refusal: record_changed on status, written by"
 
   # The same for a field a hidden update (its list names an internal field, or is open) may write.
   - id: field-mask-validate-changed-by-update
@@ -335,7 +335,7 @@ mutations:
     search: '    let hidden_update = update.is_none_or(|fs| fs.iter().any(|f| internal.contains(f)));'
     replace: '    let hidden_update = false;'
     run: cargo test -p manifest --lib record_changed_follows_no_hidden_update
-    fails_with: 'should be refused|does not refuse a run after a hidden update'
+    fails_with: "no refusal: record_changed on message_to_parent, written by an update|does not refuse a run after a hidden update"
 
   # ADR 004 field masks (fifth review of agency-kernel/kernel#14): a cascade writes the records its relation links,
   # whose histories other readers see. A command cascade on a command that may set an internal field is refused.
@@ -345,7 +345,7 @@ mutations:
     search: '        && b.commands.get(cmd).is_some_and(|x| sets_internal(b, x))'
     replace: '        && b.commands.get(cmd).is_some_and(|x| sets_internal(b, x) && false)'
     run: cargo test -p manifest --lib cascades_follow_no_hidden_write
-    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+    fails_with: "(no refusal|does not refuse a cascade following a hidden write): cascade over scores: send_back may set an internal field"
 
   # A fields cascade copying an internal field is refused.
   - id: field-mask-validate-cascade-internal
@@ -354,7 +354,7 @@ mutations:
     search: '        if internal.contains(n) {'
     replace: '        if false && internal.contains(n) {'
     run: cargo test -p manifest --lib cascades_follow_no_hidden_write
-    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+    fails_with: "(no refusal|does not refuse a cascade following a hidden write): cascade over scores: returned_reason is internal"
 
   # A fields cascade copying a field a hidden write sets is refused.
   - id: field-mask-validate-cascade-written
@@ -363,7 +363,7 @@ mutations:
     search: '        if let Some(w) = hidden_writer(b, n) {'
     replace: '        if let Some(w) = hidden_writer(b, n).filter(|_| false) {'
     run: cargo test -p manifest --lib cascades_follow_no_hidden_write
-    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+    fails_with: "(no refusal|does not refuse a cascade following a hidden write): cascade over scores: validated_at is written by reopen"
 
   # A rederive on a blueprint where a hidden command moves the state is refused.
   - id: field-mask-validate-cascade-rederive
@@ -372,7 +372,7 @@ mutations:
     search: '    if c.rederive'
     replace: '    if false && c.rederive'
     run: cargo test -p manifest --lib cascades_follow_no_hidden_write
-    fails_with: 'should be refused|does not refuse a cascade following a hidden write'
+    fails_with: "(no refusal|does not refuse a cascade following a hidden write): cascade over report: rederive follows state changes"
 
   # No automation condition reads a write's changed fields on an entity with internal fields.
   - id: field-mask-validate-event-fields
@@ -381,7 +381,7 @@ mutations:
     search: '        .is_some_and(|w| crate::cel::selected(w, "event").contains("fields"))'
     replace: '        .is_some_and(|w| crate::cel::selected(w, "event").contains("fields") && false)'
     run: cargo test -p manifest --lib automations_follow_no_internal_field
-    fails_with: 'should be refused|does not refuse a run following a hidden field'
+    fails_with: "no refusal: when reads event.fields, which may name internal fields"
 
   # ADR 004 field masks (sixth review of agency-kernel/kernel#14): a cascade may not write a hidden field of its target.
   # A command cascade whose `run` may set an internal field of the target is refused.
@@ -391,7 +391,7 @@ mutations:
     search: '                .and_then(|x| command_touches(m, target, x))'
     replace: '                .and_then(|x| command_touches(m, target, x).filter(|_| false))'
     run: cargo test -p manifest --lib cascades_write_no_hidden_field_of_their_target
-    fails_with: 'should be refused|does not refuse a cascade writing a hidden field of its target'
+    fails_with: "(no refusal|does not refuse a cascade writing a hidden field of its target): cascade over sections: send_back sets or checks internal field"
 
   # A fields cascade onto a field internal on the target is refused.
   - id: field-mask-validate-cascade-target-internal
@@ -400,7 +400,7 @@ mutations:
     search: '            if theirs.contains(n) {'
     replace: '            if false && theirs.contains(n) {'
     run: cargo test -p manifest --lib cascades_write_no_hidden_field_of_their_target
-    fails_with: 'should be refused|does not refuse a cascade writing a hidden field of its target'
+    fails_with: "(no refusal|does not refuse a cascade writing a hidden field of its target): cascade over sections: message_to_pupil is internal on report_section"
 
   # A fields cascade onto a target field a hidden write of the target writes is refused.
   - id: field-mask-validate-cascade-target-written
@@ -409,7 +409,7 @@ mutations:
     search: '            if let Some(w) = hidden_writer(target, n) {'
     replace: '            if let Some(w) = hidden_writer(target, n).filter(|_| false) {'
     run: cargo test -p manifest --lib cascades_write_no_hidden_field_of_their_target
-    fails_with: 'should be refused|does not refuse a cascade writing a hidden field of its target'
+    fails_with: "(no refusal|does not refuse a cascade writing a hidden field of its target): cascade over sections: message_to_parent is written on report_section by an update"
 
   # ADR 004 field masks (seventh review of agency-kernel/kernel#14): what the kernel computes from stored values and shows every reader reads no
   # internal field: a derived `at`, a derived rule, an instant, a timer, a participation (checked at load).
@@ -419,7 +419,7 @@ mutations:
     search: '        if let Some(f) = d.at.iter().find(|f| internal.contains(f)) {'
     replace: '        if let Some(f) = d.at.iter().find(|f| internal.contains(f) && false) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: derived at returned_at is internal"
 
   - id: field-mask-validate-derived-rule
     rule: S66
@@ -427,7 +427,7 @@ mutations:
     search: '            if let Some(f) = reads(&r.when) {'
     replace: '            if let Some(f) = reads(&r.when).filter(|_| false) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: derived rule for validated reads internal field returned_reason"
 
   - id: field-mask-validate-instant
     rule: S66
@@ -435,7 +435,7 @@ mutations:
     search: '    if let Some(i) = b.instants.iter().find(|i| internal.contains(&i.field)) {'
     replace: '    if let Some(i) = b.instants.iter().find(|i| internal.contains(&i.field) && false) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: instant back is on internal field returned_at"
 
   - id: field-mask-validate-timer-field
     rule: S66
@@ -443,7 +443,7 @@ mutations:
     search: '        if internal.contains(&t.field) {'
     replace: '        if false && internal.contains(&t.field) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: timer probe is on internal field returned_at"
 
   - id: field-mask-validate-timer-when
     rule: S66
@@ -451,7 +451,7 @@ mutations:
     search: '        if let Some(f) = reads(&t.when) {'
     replace: '        if let Some(f) = reads(&t.when).filter(|_| false) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: timer probe reads internal field returned_reason"
 
   - id: field-mask-validate-participants
     rule: S66
@@ -459,7 +459,7 @@ mutations:
     search: '        if let Some(f) = fields.iter().find(|f| internal.contains(f)) {'
     replace: '        if let Some(f) = fields.iter().find(|f| internal.contains(f) && false) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: participant role author names internal field author_id"
 
   # A command `set` of a visible field reading an internal one would copy the hidden value.
   - id: field-mask-validate-set-copy
@@ -468,7 +468,7 @@ mutations:
     search: '            if let Some(f) = record_internal(m, b, expr) {'
     replace: '            if let Some(f) = record_internal(m, b, expr).filter(|_| false) {'
     run: cargo test -p manifest --lib computed_answers_and_set_copies_read_no_internal_field
-    fails_with: 'should be refused|does not refuse a computed answer reading a hidden field'
+    fails_with: "no refusal: command approve: set message_to_parent reads internal field author_id"
 
   # ADR 004 field masks (eighth review of agency-kernel/kernel#14): a relation keyed by an internal field reads it (which record it finds), for a
   # `set` of a visible field and a derived rule or timer as for a command's checks.
@@ -478,5 +478,5 @@ mutations:
     search: '            if mine.contains(&r.on) {'
     replace: '            if false && mine.contains(&r.on) {'
     run: cargo test -p manifest --lib a_relation_keyed_by_an_internal_field_is_an_internal_read
-    fails_with: 'should be refused|does not refuse a read through a relation keyed by a hidden field'
+    fails_with: "no refusal of a read through a hidden key: command approve: set message_to_parent reads internal field author_id"
 

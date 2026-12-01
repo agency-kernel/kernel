@@ -74,7 +74,7 @@ mutations:
     search: "                if same_group(t, c, f, rec, &r) {\n                    continue;\n                }\n"
     replace: "\n"
     run: cargo test -p server --all-features --test joint t4_cancelling_a_joint_session_cancels_its_children_atomically -- --test-threads=4
-    fails_with: "POST /v1/occurrences: 409"
+    fails_with: "a joint child shares its group's slot"
     needs: [db]
 
   # The group is only the group: a stranger booking the joint session's room for its slot is still refused.

@@ -646,7 +646,11 @@ mod tests {
             h.insert(&name, v.parse().unwrap());
             client_address(&h, &name).unwrap()
         };
-        assert_eq!(key("2001:db8:1:2:aaaa::1"), key("2001:db8:1:2:bbbb::9"));
+        assert_eq!(
+            key("2001:db8:1:2:aaaa::1"),
+            key("2001:db8:1:2:bbbb::9"),
+            "two addresses of one /64 share a sign-in key"
+        );
         assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
         assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
     }

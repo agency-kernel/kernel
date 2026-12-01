@@ -255,13 +255,14 @@ mod tests {
 
     #[test]
     fn a_translation_must_match_an_english_label() {
-        let e = with(&[(FR, "entity.nothing: \"Rien\"\n")]).unwrap_err();
+        let e = with(&[(FR, "entity.nothing: \"Rien\"\n")])
+            .expect_err("no refusal: a translation with no English label");
         assert!(e.to_string().contains("has no English label"), "{e}");
         let e = with(&[(
             FR,
             "reason.membership.too_many_children: \"Trop d'enfants\"\n",
         )])
-        .unwrap_err();
+        .expect_err("no refusal: a translation that drops a placeholder");
         assert!(e.to_string().contains("placeholders"), "{e}");
         assert!(
             with(&[(

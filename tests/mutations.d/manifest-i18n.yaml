@@ -17,7 +17,7 @@ mutations:
     search: "        i18n::check(&m)?;\n"
     replace: "\n"
     run: cargo test -p manifest --lib i18n::tests::a_translation_must_match_an_english_label
-    fails_with: "called `Result::unwrap_err\\(\\)` on an `Ok` value"
+    fails_with: "no refusal: a translation with no English label"
 
   - id: i18n-placeholders-kept
     rule: i18n-1
@@ -25,7 +25,7 @@ mutations:
     search: "            if placeholders(v) != placeholders(en) {"
     replace: "            if false && placeholders(v) != placeholders(en) {"
     run: cargo test -p manifest --lib i18n::tests::a_translation_must_match_an_english_label
-    fails_with: "called `Result::unwrap_err\\(\\)` on an `Ok` value"
+    fails_with: "no refusal: a translation that drops a placeholder"
 
   - id: i18n-english-fallback
     rule: i18n-1

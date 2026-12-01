@@ -65,7 +65,7 @@ mutations:
     search: "            if !ok || internal(tf) {"
     replace: "            if !ok {"
     run: cargo test -p manifest --lib tests::a_relation_narrows_by_declared_fields_only
-    fails_with: "should be refused"
+    fails_with: "no refusal: where attendance_note"
 
   - id: relation-also-not-own-internal
     rule: pal-3
@@ -73,7 +73,7 @@ mutations:
     search: "            if !ok || internal(tf) || own_internal {"
     replace: "            if !ok || internal(tf) {"
     run: cargo test -p manifest --lib tests::a_relation_narrows_by_declared_fields_only
-    fails_with: "should be refused"
+    fails_with: "no refusal: also section_id: author_id"
 
   # The site decides what the learner rule reads: without it in `on_set`, moving a linked record to a site where the
   # person is no learner passes on a whole-form edit.
@@ -93,4 +93,4 @@ mutations:
     search: "            if !ok || internal(tf) || own_internal {"
     replace: "            if !ok || own_internal {"
     run: cargo test -p manifest --lib tests::a_relation_narrows_by_declared_fields_only
-    fails_with: "should be refused"
+    fails_with: "no refusal: also attendance_note: title"

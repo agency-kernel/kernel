@@ -90,7 +90,7 @@ mutations:
     search: "                _ if rel.kernel_read => Residual::Always,"
     replace: "                _ if rel.kernel_read && false => Residual::Always,"
     run: cargo test -p server --all-features --test reports a_co_provider_writes_and_hands_in_their_own_section
-    fails_with: '403|access\.forbidden'
+    fails_with: "the author writes their own section: tutor2"
     needs: [db]
 
   # Row flags read related records only under the caller's view: a record hidden from the caller never changes a flag.
