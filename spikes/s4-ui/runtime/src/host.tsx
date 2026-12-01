@@ -6,6 +6,7 @@ import type { DocAction, DocNode, PrimitiveType, ScreenDoc, SizeClass, UpdateReq
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
 import { createRecordsApi, type RecordsApi } from './records.ts';
 import { evalArgs, interpolate, sizeClassFor } from './core.ts';
+import { withControls } from './filters.ts';
 
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {
@@ -93,11 +94,12 @@ export function bindingResult(props: Record<string, any>, ctx: RenderCtx): Query
 }
 
 /** Block data for any API: synchronous for the mock, fetched (and re-fetched on `extra` or after a command) for
- * the records API. `extra` carries the block's own list controls (search, filters, sort, page). */
+ * the records API. `extra` carries the block's own list controls (search, filters, sort, page); its `filter` is ANDed
+ * with a fixed `filter` arg, never put in its place (`withControls`). */
 export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { res: QueryResult & { total?: number; more?: boolean }; loading: boolean } {
   const q = query ?? props.query;
   const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query);
-  const args = { ...evalArgs(query ? undefined : props.args, ctx.scope), ...(extra ?? {}) };
+  const args = withControls(evalArgs(query ? undefined : props.args, ctx.scope), extra);
   const key = JSON.stringify([q, args, ctx.tick]);
   const [st, setSt] = useState<{ key: string; res: QueryResult & { total?: number; more?: boolean } } | null>(null);
   useEffect(() => {

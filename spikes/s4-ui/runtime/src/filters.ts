@@ -89,3 +89,30 @@ export function viewSort(param: string): ViewSort | null {
 
 /** Page state keys a control block shares with its target table. */
 export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}` };
+
+/** Two wire filters (JSON text) that must both hold: a block's fixed `filter` arg and the one its controls add (filter
+ * bar, saved view, calendar window). Neither replaces the other: `{"and":[fixed, added]}`, top-level ANDs flattened.
+ * One empty: the other unchanged. Text that is not JSON is wrapped as is, so the server refuses it rather than the
+ * page silently widening to the added filter alone. */
+export function andFilters(fixed: string | undefined, added: string | undefined): string {
+  if (!fixed) return added ?? '';
+  if (!added) return fixed;
+  let a: unknown, b: unknown;
+  try {
+    a = JSON.parse(fixed);
+    b = JSON.parse(added);
+  } catch {
+    return `{"and":[${fixed},${added}]}`;
+  }
+  const parts = (n: unknown): unknown[] => (n && typeof n === 'object' && !Array.isArray(n) && Object.keys(n).length === 1 && Array.isArray((n as any).and) ? (n as any).and : [n]);
+  return JSON.stringify({ and: [...parts(a), ...parts(b)] });
+}
+
+/** A block's query args: its fixed args, then its own list controls (`extra`: search, sort, page, filters). A control's
+ * `filter` is ANDed with a fixed one (G104), never put in its place; every other control key wins as before. */
+export function withControls(fixed: Record<string, string>, extra: Record<string, string> = {}): Record<string, string> {
+  const out = { ...fixed, ...extra };
+  const f = andFilters(fixed.filter, extra.filter);
+  if (f) out.filter = f;
+  return out;
+}
