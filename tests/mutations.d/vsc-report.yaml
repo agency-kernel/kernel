@@ -141,3 +141,14 @@ mutations:
     fails_with: "coord_a reads the difficulties"
 
     needs: [db]
+
+  # Review of D15 (kd6 #6): the write side of the difficulties mask. Without the kernel's refusal, a coordinator's
+  # patch of the masked field is taken instead of 403 field.hidden.
+  - id: vsc-report-difficulties-write-mask
+    rule: kd6-vsc-3
+    file: crates/kernel/src/records.rs
+    search: 'crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;'
+    replace: 'let _ = touched;'
+    run: cargo test -p server --all-features --test vsc_reports difficulties_are_read_by_the_person_and_managers_only
+    fails_with: "coord_a wrote the difficulties"
+    needs: [db]

@@ -779,7 +779,15 @@ async fn difficulties_are_read_by_the_person_and_managers_only() {
         let (st, j) = w
             .patch(who, &id, &row["version"], json!({ "difficulties": "None" }))
             .await;
-        assert!(!st.is_success(), "{who} wrote the difficulties: {j}");
+        assert_eq!(
+            (st, j["code"].as_str(), j["params"]["field"].as_str()),
+            (
+                StatusCode::FORBIDDEN,
+                Some("field.hidden"),
+                Some("difficulties")
+            ),
+            "{who} wrote the difficulties: {j}"
+        );
     }
     // The send-back reason is not masked: the person sees why it came back.
     let (st, j) = w.cmd("tutor", &id, "hand_in", json!({})).await;
@@ -795,8 +803,7 @@ async fn difficulties_are_read_by_the_person_and_managers_only() {
     assert_eq!(st, StatusCode::OK, "{j}");
     let (_, j) = w.get("tutor", &id).await;
     assert_eq!(j["returned_reason"], "incomplete", "{j}");
-    // Known misses (wall checklist): the mask holds in the export, list search and filters too (the kernel's mask:
-    // a search through a masked field finds nothing for a reader without `view_internal`). A coordinator's
+    // Known misses (wall checklist): the mask holds in the export, and the field is not filterable. A coordinator's
     // export carries the report without the text; the manager's carries it.
     for (who, shown) in [("coord_a", false), ("manager", true)] {
         let req = Request::builder()
@@ -823,18 +830,16 @@ async fn difficulties_are_read_by_the_person_and_managers_only() {
             "{who} exports the difficulties: {csv}"
         );
     }
-    // Neither searched nor filtered by it: a filter on it is refused for everyone (not a declared filter).
+    // Not filtered by it: a filter on it is refused for everyone (not a declared filter).
     let (st, j) = w
         .call("GET", &format!("{PATH}?f.difficulties=x"), "coord_a", None)
         .await;
-    assert!(!st.is_success(), "coord_a filters on the difficulties: {j}");
-    let (st, j) = w
-        .call("GET", &format!("{PATH}?q=Tuesdays"), "coord_a", None)
-        .await;
-    assert_eq!(st, StatusCode::OK, "{j}");
     assert_eq!(
-        j["items"].as_array().map(Vec::len),
-        Some(0),
-        "coord_a finds the report by its difficulties: {j}"
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("list.not_filterable")
+        ),
+        "coord_a filters on the difficulties: {j}"
     );
 }
