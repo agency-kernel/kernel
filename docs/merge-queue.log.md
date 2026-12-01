@@ -119,3 +119,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-01 08:48 | `approved/fix/fails-with-own-messages/037f17167607` | 1 | landed | main is now f2378efcfbd8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46607723661 |
 | 2026-12-01 09:04 | `approved/feat/self-profile/97efb864bd84` | 1 | landed | main is now bc17a4efa4e9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46608302798 |
 | 2026-12-01 09:21 | `approved/feat/engagement-counts/92289662dc08` | 1 | landed | main is now ce350d166478; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46610380317 |
+| 2026-12-01 09:44 | `approved/fix/ui-fixed-filter-and/42c1c608fbba` | 1 | landed | main is now f3cd9ab2a0f9; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46616855499 |
