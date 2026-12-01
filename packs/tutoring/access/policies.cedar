@@ -539,3 +539,61 @@ when { resource.tenant == principal.tenant };
 permit (principal in Role::"coordinator", action == Action::"view_internal", resource is Individual)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 // ---- end: people profile ----
+// ---- begin: service-commitment reports (back office lane KD6, D15 vsc_report) ----
+// The person a report is about reads it and writes their answers while it is to enter, then submits it (their own
+// act, subject_only). Coordinators see, write, open and validate the reports of the sites under the org units they
+// manage; managers those of the whole agency. The person's `difficulties` (internal) are read by the person and
+// managers only (`view_internal`), not by coordinators. Nobody validates, sends back or deletes a report about themselves
+// (blueprint guard `vsc_report.own_report`). Guardians and everyone else get nothing (deny by default): a report reads
+// like an unknown id.
+@id("own-vsc-reports")
+permit (principal, action in [Action::"view", Action::"edit", Action::"view_internal"], resource is VscReport)
+when { resource.tenant == principal.tenant && resource.person == principal };
+
+@id("coordinator-vsc-reports")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is VscReport)
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+
+@id("manager-vsc-reports")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create", Action::"view_internal"], resource is VscReport)
+when { resource.tenant == principal.tenant };
+
+// A deleted report reads like an unknown id to the person it is about. Staff who may see it keep seeing it (state
+// `deleted`), as coordinators keep archived occurrences: the kernel refuses a write that moves a row out of its
+// writer's own view, and nobody discards a report about themselves (blueprint guard). Nobody else reads one anyway
+// (deny by default; the timer below). It takes no update (lifecycle `read_only`) and no command (none runs from
+// `deleted`).
+@id("deleted-vsc-reports-hidden")
+forbid (principal, action == Action::"view", resource is VscReport)
+when { resource.status == "deleted" && resource.person == principal };
+
+// The system timer reads every record of the agency (`system-timer-read`); it has no job on these reports, so it reads
+// none of them (blanket readers stay out of private rows).
+@id("no-system-reads-vsc-reports")
+forbid (principal in Role::"system_timer", action, resource is VscReport);
+// ---- end: service-commitment reports (D15) ----
+
+// ---- begin: assessments (back office lane KD6, D16 assessment) ----
+// Staff write a pupil's assessments: coordinators at the sites under the org units they manage, managers in the whole
+// agency (open, rate, end a moment). The assessed pupil reads their own, and a guardian those of the children they
+// have legal authority for; neither writes (view only). Tutors and everyone else get nothing (deny by default): an
+// assessment reads like an unknown id. The system timer's blanket read stays out (no job reads them).
+@id("coordinator-assessments")
+permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Assessment)
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+
+@id("manager-assessments")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Assessment)
+when { resource.tenant == principal.tenant };
+
+@id("learner-own-assessments")
+permit (principal in Role::"learner", action == Action::"view", resource is Assessment)
+when { resource.tenant == principal.tenant && resource.person == principal };
+
+@id("parent-children-assessments")
+permit (principal in Role::"parent", action == Action::"view", resource is Assessment)
+when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.person) };
+
+@id("no-system-reads-assessments")
+forbid (principal in Role::"system_timer", action, resource is Assessment);
+// ---- end: assessments (D16) ----

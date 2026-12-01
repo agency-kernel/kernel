@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0014_people_profile.sql
+-- Newest migration when written: 0015_follow_up_data.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -772,6 +772,56 @@ CREATE UNIQUE INDEX IF NOT EXISTS programmes_code ON programmes (tenant_id, code
 CREATE INDEX IF NOT EXISTS programmes_order ON programmes (tenant_id, sort_order, label);
 SELECT kernel_protect('programmes');
 
+CREATE TABLE IF NOT EXISTS vsc_reports (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  person_id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  period_starts_on date NOT NULL,
+  period_ends_on date NOT NULL,
+  hours int8 CHECK (hours BETWEEN 0 AND 744),
+  activities text,
+  difficulties text,
+  status text NOT NULL,
+  submitted_at timestamptz,
+  validated_at timestamptz,
+  returned_reason text CHECK (returned_reason IN ('incomplete', 'inaccurate', 'other')),
+  returned_at timestamptz,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT vsc_reports_status_values CHECK (status IN ('to_enter', 'submitted', 'validated', 'deleted')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS vsc_reports_person ON vsc_reports (tenant_id, person_id, period_starts_on);
+CREATE INDEX IF NOT EXISTS vsc_reports_site_status ON vsc_reports (tenant_id, site_id, status);
+SELECT kernel_protect('vsc_reports');
+
+CREATE TABLE IF NOT EXISTS assessments (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  assessment_type text NOT NULL CHECK (assessment_type IN ('learning', 'social')),
+  person_id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  moment text NOT NULL CHECK (moment IN ('start', 'middle', 'end')),
+  autonomy text CHECK (autonomy IN ('low', 'medium', 'high')),
+  motivation text CHECK (motivation IN ('low', 'medium', 'high')),
+  organisation text CHECK (organisation IN ('low', 'medium', 'high')),
+  understanding text CHECK (understanding IN ('low', 'medium', 'high')),
+  participation text CHECK (participation IN ('low', 'medium', 'high')),
+  behaviour text CHECK (behaviour IN ('low', 'medium', 'high')),
+  confidence text CHECK (confidence IN ('low', 'medium', 'high')),
+  remarks text,
+  status text NOT NULL,
+  ended_at timestamptz,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT assessments_status_values CHECK (status IN ('ongoing', 'ended')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS assessments_once ON assessments (tenant_id, site_id, person_id, assessment_type, moment);
+CREATE INDEX IF NOT EXISTS assessments_person ON assessments (tenant_id, person_id, assessment_type);
+SELECT kernel_protect('assessments');
+
 -- Own-schema placement: the same tenant tables in a schema of their own, same policy. The router sets
 -- search_path transaction-locally, so the kernel's unqualified queries land here. Idempotent: it also
 -- upgrades an existing schema (missing tables and indexes, CHECK constraints as in public), and
@@ -1017,10 +1067,24 @@ BEGIN
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS programmes_code ON %I.programmes (tenant_id, code)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS programmes_order ON %I.programmes (tenant_id, sort_order, label)', s);
+  IF to_regclass(format('%I.vsc_reports', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.vsc_reports (LIKE public.vsc_reports INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.vsc_reports ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.vsc_reports', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS vsc_reports_person ON %I.vsc_reports (tenant_id, person_id, period_starts_on)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS vsc_reports_site_status ON %I.vsc_reports (tenant_id, site_id, status)', s);
+  IF to_regclass(format('%I.assessments', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.assessments (LIKE public.assessments INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.assessments ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.assessments', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS assessments_once ON %I.assessments (tenant_id, site_id, person_id, assessment_type, moment)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS assessments_person ON %I.assessments (tenant_id, person_id, assessment_type)', s);
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

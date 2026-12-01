@@ -18,6 +18,8 @@ export type ClosedValues = {
   'session_feedback.status': 'draft' | 'complete';
   'ref_items.status': 'active' | 'archived';
   'programmes.status': 'draft' | 'active' | 'suspended' | 'closed';
+  'vsc_reports.status': 'to_enter' | 'submitted' | 'validated' | 'deleted';
+  'assessments.status': 'ongoing' | 'ended';
 };
 
 export type ClosedOption<K extends keyof ClosedValues> = { value: ClosedValues[K]; label: string };
@@ -101,5 +103,15 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
     { value: 'active', label: 'state.programme.active' },
     { value: 'suspended', label: 'state.programme.suspended' },
     { value: 'closed', label: 'state.programme.closed' },
+  ],
+  'vsc_reports.status': [
+    { value: 'to_enter', label: 'state.vsc_report.to_enter' },
+    { value: 'submitted', label: 'state.vsc_report.submitted' },
+    { value: 'validated', label: 'state.vsc_report.validated' },
+    { value: 'deleted', label: 'state.vsc_report.deleted' },
+  ],
+  'assessments.status': [
+    { value: 'ongoing', label: 'state.assessment.ongoing' },
+    { value: 'ended', label: 'state.assessment.ended' },
   ],
 };

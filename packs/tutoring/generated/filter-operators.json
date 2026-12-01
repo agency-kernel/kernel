@@ -728,5 +728,82 @@
       "in",
       "not_in"
     ]
+  },
+  "vsc_report": {
+    "person_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "period_starts_on": [
+      "range",
+      "relative"
+    ],
+    "period_ends_on": [
+      "range",
+      "relative"
+    ],
+    "activities": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "submitted_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "validated_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "returned_reason": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
+  "assessment": {
+    "assessment_type": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "person_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "moment": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "remarks": [
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
   }
 }

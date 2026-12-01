@@ -437,3 +437,5 @@ message.report.section_overdue: "Votre partie de compte rendu était attendue le
 message.report.daily_digest: "Le résumé des comptes rendus du jour pour vos sites est prêt"
 automation.report_section_overdue: "Rappel de partie de compte rendu en retard"
 automation.staff_report_digest: "Résumé quotidien des comptes rendus pour l'équipe du site"
+# ---- assessments (back office lane KD6, D16) ----
+field.assessment.remarks: "Remarques (visibles par l'élève et sa famille)"

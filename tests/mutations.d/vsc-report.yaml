@@ -1,0 +1,143 @@
+# Mutation checks of area `vsc-report` (format and rules: tests/mutations.d/README.md): back office lane KD6,
+# service-commitment reports (D15, packs/tutoring/blueprints/vsc_report.yaml): the person submits their own, staff in
+# scope validate, nobody validates, sends back or deletes their own, a deleted report is hidden from the person.
+format: mutations/1
+mutations:
+  # Four eyes dropped on approve (validate): the person validates their own report.
+  - id: vsc-report-validate-own
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "\"record.person_id != actor\", refused: vsc_report.own_report }  # four eyes: approve"
+    replace: "\"true\", refused: vsc_report.own_report }  # four eyes: approve"
+    run: cargo test -p server --all-features --test vsc_reports staff_validate_and_nobody_their_own
+    fails_with: "ran approve on their own report"
+    needs: [db]
+
+  - id: vsc-report-send-back-own
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "\"record.person_id != actor\", refused: vsc_report.own_report }  # four eyes: send_back"
+    replace: "\"true\", refused: vsc_report.own_report }  # four eyes: send_back"
+    run: cargo test -p server --all-features --test vsc_reports staff_validate_and_nobody_their_own
+    fails_with: "ran send_back on their own report"
+    needs: [db]
+
+  - id: vsc-report-delete-own
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "\"record.person_id != actor\", refused: vsc_report.own_report }  # four eyes: discard"
+    replace: "\"true\", refused: vsc_report.own_report }  # four eyes: discard"
+    run: cargo test -p server --all-features --test vsc_reports staff_validate_and_nobody_their_own
+    fails_with: "ran discard on their own report"
+    needs: [db]
+
+  # Submitting opened to staff: a coordinator submits in the person's name.
+  - id: vsc-report-submit-subject-only
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "    subject_only: true\n    subject_field: person_id\n"
+    replace: "    subject_only: false\n"
+    run: cargo test -p server --all-features --test vsc_reports only_the_person_submits_their_own
+    fails_with: "submitted the person's report"
+    needs: [db]
+
+  # The person may rewrite the period staff set.
+  - id: vsc-report-update-closed
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "  fields: [hours, activities, difficulties]"
+    replace: "  fields: [period_starts_on, hours, activities, difficulties]"
+    run: cargo test -p server --all-features --test vsc_reports only_the_person_submits_their_own
+    fails_with: "the person set"
+    needs: [db]
+
+  # A submitted report writable again.
+  - id: vsc-report-read-only
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "  read_only: [submitted, validated, deleted]"
+    replace: "  read_only: [validated, deleted]"
+    run: cargo test -p server --all-features --test vsc_reports only_the_person_submits_their_own
+    fails_with: "changed a submitted report"
+    needs: [db]
+
+  # A report about someone who does not serve at the report's site (a pupil, a guardian, an unknown id, another
+  # agency's own site naming our person: the rule is also what refuses that).
+  - id: vsc-report-person-eligible
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "\"related.person_site_tutor.size() > 0\""
+    replace: "\"true\""
+    run: cargo test -p server --all-features --test vsc_reports staff_in_scope_open_reports_for_people_who_serve
+    fails_with: "another agency opened a report|a report about"
+    needs: [db]
+
+  - id: vsc-report-period
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "\"record.period_starts_on <= record.period_ends_on\""
+    replace: "\"true\""
+    run: cargo test -p server --all-features --test vsc_reports staff_in_scope_open_reports_for_people_who_serve
+    fails_with: "vsc_report\\.period"
+    needs: [db]
+
+  # A coordinator reads and validates the reports of every site, not only those under the units they manage.
+  - id: vsc-report-coordinator-scope
+    rule: kd6-vsc-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is VscReport)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "resource is VscReport)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test vsc_reports only_the_person_and_staff_in_scope_read_it
+    fails_with: "coord_b reads the report"
+    needs: [db]
+
+  # Everyone in the agency reads and writes every report as if it were their own (guardians, other tutors).
+  - id: vsc-report-own-only
+    rule: kd6-vsc-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is VscReport)\nwhen { resource.tenant == principal.tenant && resource.person == principal };"
+    replace: "resource is VscReport)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test vsc_reports only_the_person_and_staff_in_scope_read_it
+    fails_with: "tutor2 reads the report"
+    needs: [db]
+
+  # A deleted report read by the person it is about again.
+  - id: vsc-report-deleted-hidden
+    rule: kd6-vsc-1
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.status == \"deleted\" && resource.person == principal };"
+    replace: "when { false };"
+    run: cargo test -p server --all-features --test vsc_reports delete_hides_the_report_and_bulk_runs_the_same_checks
+    fails_with: "tutor reads the report"
+    needs: [db]
+
+  # The system timer's blanket read reaches the reports again.
+  - id: vsc-report-timer-forbid
+    rule: kd6-vsc-2
+    file: packs/tutoring/access/policies.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is VscReport);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is VscReport) when { false };"
+    run: cargo test -p server --all-features --test vsc_reports only_the_person_and_staff_in_scope_read_it
+    fails_with: "the timer reads a report"
+    needs: [db]
+
+  # Review of D15, SHOULD 1: the guard judged against the subject a delegate acts for, not the actor.
+  - id: vsc-report-own-is-the-actor
+    rule: kd6-vsc-1
+    file: packs/tutoring/blueprints/vsc_report.yaml
+    search: "\"record.person_id != actor\", refused: vsc_report.own_report }  # four eyes: approve"
+    replace: "\"record.person_id != subject\", refused: vsc_report.own_report }  # four eyes: approve"
+    run: cargo test -p server --all-features --test vsc_reports acting_for_someone_never_approves_ones_own_report
+    fails_with: "approve of one's own report while acting for coord_a"
+    needs: [db]
+
+  # Review of D15, SHOULD 3: coordinators read the person's difficulties.
+  - id: vsc-report-difficulties-internal
+    rule: kd6-vsc-3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is VscReport)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\", Action::\"create\", Action::\"view_internal\"], resource is VscReport)"
+    run: cargo test -p server --all-features --test vsc_reports difficulties_are_read_by_the_person_and_managers_only
+    fails_with: "coord_a reads the difficulties"
+
+    needs: [db]

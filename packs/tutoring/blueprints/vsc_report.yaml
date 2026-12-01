@@ -1,0 +1,117 @@
+# A periodic service-commitment report (back office D15): what a person serving a commitment (a volunteer on a civic
+# service contract, for example) did over one period. Staff open it for the person (`to_enter`); the person fills it
+# in and hands it in (`hand_in`), their own act (subject_only); staff (coordinators in their scope, managers) validate it or send
+# it back to the person with a reason. Nobody validates, sends back or deletes a report about themselves (a guard,
+# four eyes): a coordinator who also serves a commitment cannot validate their own. Submitted and validated reports
+# are read-only; a sent-back one is open again. `approve` (validate) and `discard` (delete) are plain blueprint
+# commands (named apart from the UI's own words, fitness H1), so the bulk
+# route (`/v1/bulk/vsc_report/{command}`) runs them item by item with the same checks. A deleted report reads like an
+# unknown id to the person and the system principals (a Cedar forbid); staff in scope still see it, state `deleted`.
+format: blueprint/1
+entity: vsc_report
+table: vsc_reports
+label: entity.vsc_report
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # The person the report is about (the one who serves the commitment). Fixed after create.
+  - { name: person_id, type: uuid, label: field.vsc_report.person }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  - { name: period_starts_on, type: date, label: field.vsc_report.period_starts_on }
+  - { name: period_ends_on, type: date, label: field.vsc_report.period_ends_on }
+  # What the person writes: hours served over the period, what they did, what was hard.
+  - { name: hours, type: int, nullable: true, label: field.vsc_report.hours, rules: { min: 0, max: 744 } }
+  - { name: activities, type: text, nullable: true, label: field.vsc_report.activities, rules: { max_len: 4000 } }
+  - { name: difficulties, type: text, nullable: true, label: field.vsc_report.difficulties, rules: { max_len: 2000 } }
+  - { name: status, type: text, label: field.common.status }
+  - { name: submitted_at, type: timestamp, nullable: true, label: field.vsc_report.submitted_at }
+  - { name: validated_at, type: timestamp, nullable: true, label: field.vsc_report.validated_at }
+  # The last send-back: why the report came back to the person.
+  - { name: returned_reason, type: text, nullable: true, label: field.vsc_report.returned_reason, rules: { options: [incomplete, inaccurate, other] } }
+  - { name: returned_at, type: timestamp, nullable: true, label: field.vsc_report.returned_at }
+indexes:
+  - { name: vsc_reports_person, columns: [tenant_id, person_id, period_starts_on] }
+  - { name: vsc_reports_site_status, columns: [tenant_id, site_id, status] }
+lifecycle:
+  field: status
+  initial: to_enter
+  states:
+    - { id: to_enter, label: state.vsc_report.to_enter }
+    - { id: submitted, label: state.vsc_report.submitted }
+    - { id: validated, label: state.vsc_report.validated }
+    - { id: deleted, label: state.vsc_report.deleted }
+  transitions: []
+  # Only `to_enter` takes updates; the other states change through their commands only.
+  read_only: [submitted, validated, deleted]
+commands:
+  # The person hands their report in: the hours and what they did must be filled in.
+  hand_in:
+    label: command.vsc_report.hand_in
+    from: [to_enter]
+    to: submitted
+    by: [user]
+    subject_only: true
+    subject_field: person_id
+    requires: [hours, activities]
+    set:
+      submitted_at: now
+  approve:
+    label: command.vsc_report.approve
+    from: [submitted]
+    to: validated
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: vsc_report.own_report }  # four eyes: approve
+    set:
+      validated_at: now
+  # Back to the person before validation, with a reason ("other" needs a detail, kept in the trail).
+  send_back:
+    label: command.vsc_report.send_back
+    from: [submitted]
+    to: to_enter
+    by: [user]
+    inputs:
+      - { name: reason, type: text, required: true, options: [incomplete, inaccurate, other], label: input.vsc_report.send_back.reason }
+      - { name: detail, type: text, max: 500, required_when: "inputs.reason == 'other'", label: input.vsc_report.send_back.detail }
+    guards:
+      - { require: "record.person_id != actor", refused: vsc_report.own_report }  # four eyes: send_back
+    set:
+      returned_reason: inputs.reason
+      returned_at: now
+      submitted_at: "null"
+  # A report opened by mistake or twice: staff remove it before it is validated. A validated report stays.
+  discard:
+    label: command.vsc_report.discard
+    from: [to_enter, submitted]
+    to: deleted
+    by: [user]
+    guards:
+      - { require: "record.person_id != actor", refused: vsc_report.own_report }  # four eyes: discard
+relations:
+  person_site_tutor: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: tutor }, also: { org_unit_id: site_id } }
+rules:
+  - { require: "record.period_starts_on <= record.period_ends_on", refused: vsc_report.period, on_set: [period_starts_on, period_ends_on] }
+  # The person serves at the report's site: a tutor membership there that the writer sees (staff see the memberships
+  # of their scope), so a report cannot name an unknown id, a family member or someone serving elsewhere.
+  - { require: "related.person_site_tutor.size() > 0", refused: vsc_report.person_not_eligible, on_set: [person_id, site_id] }
+create:
+  fields: [person_id, site_id, period_starts_on, period_ends_on, hours, activities, difficulties]
+# The period is the staff's (set at create); the person writes only their answers. Staff may correct them too.
+update:
+  fields: [hours, activities, difficulties]
+list:
+  search: [activities]
+  filter: [person_id, site_id, status, period_starts_on, period_ends_on, submitted_at, validated_at, returned_reason]
+  sort: [period_starts_on, submitted_at, validated_at, status]
+  default_sort: period_starts_on
+access:
+  entity_type: VscReport
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    person: { field: person_id, ref: User }
+    status: { field: status, kind: string }
+  # Personal free text: what was hard for the person. Shown only where `view_internal` is permitted (the person and
+  # managers); coordinators read the rest of the report without it, and a write of it by them is refused
+  # (`field.hidden`, ADR 004 field masks).
+  internal: [difficulties]

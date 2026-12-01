@@ -247,3 +247,11 @@ reasons:
   - { code: ref_item.parent_kind, status: 422 }
   - { code: ref_item.parent_depth, status: 422 }
   - { code: programme.dates, status: 422 }
+  # Service-commitment reports (back office lane KD6, D15).
+  - { code: vsc_report.own_report, status: 409 }
+  - { code: vsc_report.period, status: 422 }
+  - { code: vsc_report.person_not_eligible, status: 422 }
+  # Assessments (back office lane KD6, D16).
+  - { code: assessment.person_not_learner, status: 422 }
+  - { code: assessment.moment_open, status: 409 }
+  - { code: assessment.moment_order, status: 409 }

@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 37] = [
+    const UNPROBED: [(&str, &str); 42] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -690,6 +690,26 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/programmes/{id}/close",
             "reference data is not in this world: covered by reference_data.rs non_managers_cannot_run_the_reference_commands (403 for coordinator, tutor, parent and pupil on this route)",
+        ),
+        (
+            "/v1/commands/vsc_reports/{id}/hand_in",
+            "service-commitment reports are not in this world: covered by vsc_reports.rs only_the_person_submits_their_own (another tutor, a guardian, a coordinator and the manager cannot)",
+        ),
+        (
+            "/v1/commands/vsc_reports/{id}/approve",
+            "service-commitment reports are not in this world: covered by vsc_reports.rs staff_validate_and_nobody_their_own (404 outside scope, 409 own_report for the person)",
+        ),
+        (
+            "/v1/commands/vsc_reports/{id}/send_back",
+            "service-commitment reports are not in this world: covered by vsc_reports.rs staff_validate_and_nobody_their_own (404 outside scope, 409 own_report for the person)",
+        ),
+        (
+            "/v1/commands/vsc_reports/{id}/discard",
+            "service-commitment reports are not in this world: covered by vsc_reports.rs delete_hides_the_report_and_bulk_runs_the_same_checks (404 outside scope, 409 own_report for the person)",
+        ),
+        (
+            "/v1/commands/assessments/{id}/end_moment",
+            "assessments are not in this world: covered by assessments.rs only_staff_in_scope_write (the pupil, a guardian, a tutor, another site and another agency cannot end a moment)",
         ),
         (
             "/v1/matching/proposals/{id}/accept",

@@ -1,0 +1,77 @@
+# A pupil's assessment at one moment of the year (back office D16): seven points rated on three levels, with remarks.
+# Staff (coordinators of the site, managers) write it; the assessed pupil and their guardians read it, never write it.
+# One row per pupil, type, site and moment. Only the current moment is editable: staff end a moment (`end_moment`) when
+# it is over, and an ended moment is read-only for good (lifecycle `read_only`). A pupil has at most one current
+# moment of each type: a new moment opens only once the earlier one has ended.
+format: blueprint/1
+entity: assessment
+table: assessments
+label: entity.assessment
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # What is assessed (the agency's assessment grid). Fixed after create.
+  - { name: assessment_type, type: text, label: field.assessment.assessment_type, rules: { options: [learning, social] } }
+  # The assessed pupil. Fixed after create.
+  - { name: person_id, type: uuid, label: field.assessment.person }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  # The moment of the year this row is about. Fixed after create.
+  - { name: moment, type: text, label: field.assessment.moment, rules: { options: [start, middle, end] } }
+  - { name: autonomy, type: text, nullable: true, label: field.assessment.autonomy, rules: { options: [low, medium, high] } }
+  - { name: motivation, type: text, nullable: true, label: field.assessment.motivation, rules: { options: [low, medium, high] } }
+  - { name: organisation, type: text, nullable: true, label: field.assessment.organisation, rules: { options: [low, medium, high] } }
+  - { name: understanding, type: text, nullable: true, label: field.assessment.understanding, rules: { options: [low, medium, high] } }
+  - { name: participation, type: text, nullable: true, label: field.assessment.participation, rules: { options: [low, medium, high] } }
+  - { name: behaviour, type: text, nullable: true, label: field.assessment.behaviour, rules: { options: [low, medium, high] } }
+  - { name: confidence, type: text, nullable: true, label: field.assessment.confidence, rules: { options: [low, medium, high] } }
+  - { name: remarks, type: text, nullable: true, label: field.assessment.remarks, rules: { max_len: 4000 } }
+  - { name: status, type: text, label: field.common.status }
+  - { name: ended_at, type: timestamp, nullable: true, label: field.assessment.ended_at }
+indexes:
+  # Unique per site: whoever may write at a site sees every row of it, so a duplicate never answers about a hidden row.
+  - { name: assessments_once, columns: [tenant_id, site_id, person_id, assessment_type, moment], unique: true }
+  - { name: assessments_person, columns: [tenant_id, person_id, assessment_type] }
+lifecycle:
+  field: status
+  initial: ongoing
+  states:
+    - { id: ongoing, label: state.assessment.ongoing }
+    - { id: ended, label: state.assessment.ended }
+  transitions: []
+  read_only: [ended]
+commands:
+  end_moment:
+    label: command.assessment.end_moment
+    from: [ongoing]
+    to: ended
+    by: [user]
+    set:
+      ended_at: now
+relations:
+  # The pupil is a learner of this site.
+  person_site_learner: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: learner }, also: { org_unit_id: site_id } }
+  # The pupil's other moments of the same type at this site.
+  same_type: { entity: assessment, on: person_id, to: person_id, many: true, also: { assessment_type: assessment_type, site_id: site_id } }
+rules:
+  - { require: "related.person_site_learner.size() > 0", refused: assessment.person_not_learner, on_set: [person_id, site_id] }
+  # One current moment of each type: a new moment opens only once the earlier ones have ended, and after them (start,
+  # middle, end). The four fields are fixed after create, so these hold from the create on. Two creates at once for
+  # the same pupil and type can both pass (lesson kd6-assess-2); the unique index still refuses the same moment twice.
+  - { require: "related.same_type.all(a, a.id == record.id || a.status == 'ended')", refused: assessment.moment_open, on_set: [person_id, site_id, assessment_type, moment] }
+  - { require: "related.same_type.all(a, a.id == record.id || {'start': 1, 'middle': 2, 'end': 3}[a.moment] < {'start': 1, 'middle': 2, 'end': 3}[record.moment])", refused: assessment.moment_order, on_set: [person_id, site_id, assessment_type, moment] }
+create:
+  fields: [assessment_type, person_id, site_id, moment, autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
+update:
+  fields: [autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
+list:
+  search: [remarks]
+  filter: [assessment_type, person_id, site_id, moment, status]
+  sort: [moment, status, ended_at]
+  default_sort: moment
+access:
+  entity_type: Assessment
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    person: { field: person_id, ref: User }
+    status: { field: status, kind: string }

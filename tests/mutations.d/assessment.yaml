@@ -1,0 +1,107 @@
+# Mutation checks of area `assessment` (format and rules: tests/mutations.d/README.md): back office lane KD6,
+# assessments (D16, packs/tutoring/blueprints/assessment.yaml): staff in scope write, the pupil and their guardians
+# read only, only the current moment is editable, one current moment per pupil and type, in order.
+format: mutations/1
+mutations:
+  - id: assessment-coordinator-scope
+    rule: kd6-assess-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Assessment)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "resource is Assessment)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test assessments staff_the_pupil_and_their_guardian_read_it
+    fails_with: "coord_b reads the assessment"
+    needs: [db]
+
+  - id: assessment-learner-own
+    rule: kd6-assess-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Assessment)\nwhen { resource.tenant == principal.tenant && resource.person == principal };"
+    replace: "resource is Assessment)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test assessments staff_the_pupil_and_their_guardian_read_it
+    fails_with: "child2 reads the assessment|child reads the assessment"
+    needs: [db]
+
+  - id: assessment-parent-children
+    rule: kd6-assess-1
+    file: packs/tutoring/access/policies.cedar
+    search: "Role::\"parent\".children.contains(resource.person) };"
+    replace: "true };"
+    run: cargo test -p server --all-features --test assessments staff_the_pupil_and_their_guardian_read_it
+    fails_with: "parent reads the assessment|the guardian exports another pupil"
+    needs: [db]
+
+  # The family reads only: a pupil who may edit their own assessment.
+  - id: assessment-family-view-only
+    rule: kd6-assess-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"learner\", action == Action::\"view\", resource is Assessment)"
+    replace: "permit (principal in Role::\"learner\", action in [Action::\"view\", Action::\"edit\"], resource is Assessment)"
+    run: cargo test -p server --all-features --test assessments only_staff_in_scope_write
+    fails_with: "child changed the assessment|child ended the moment"
+    needs: [db]
+
+  - id: assessment-timer-forbid
+    rule: kd6-assess-1
+    file: packs/tutoring/access/policies.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is Assessment);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is Assessment) when { false };"
+    run: cargo test -p server --all-features --test assessments staff_the_pupil_and_their_guardian_read_it
+    fails_with: "the timer reads an assessment"
+    needs: [db]
+
+  # An ended moment editable again.
+  - id: assessment-ended-read-only
+    rule: kd6-assess-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "  read_only: [ended]"
+    replace: "  read_only: []"
+    run: cargo test -p server --all-features --test assessments only_the_current_moment_is_editable
+    fails_with: "changed an ended moment"
+    needs: [db]
+
+  # The moment, pupil, site or type of a row rewritten after create.
+  - id: assessment-update-closed
+    rule: kd6-assess-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "  fields: [autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]"
+    replace: "  fields: [moment, autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]"
+    run: cargo test -p server --all-features --test assessments only_staff_in_scope_write
+    fails_with: "coord_a set"
+    needs: [db]
+
+  - id: assessment-person-learner
+    rule: kd6-assess-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "\"related.person_site_learner.size() > 0\""
+    replace: "\"true\""
+    run: cargo test -p server --all-features --test assessments a_pupil_of_the_site_on_three_levels
+    fails_with: "an assessment of|a pupil of another site"
+    needs: [db]
+
+  - id: assessment-moment-open
+    rule: kd6-assess-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "\"related.same_type.all(a, a.id == record.id || a.status == 'ended')\""
+    replace: "\"true\""
+    run: cargo test -p server --all-features --test assessments only_the_current_moment_is_editable
+    fails_with: "a second current moment"
+    needs: [db]
+
+  - id: assessment-moment-order
+    rule: kd6-assess-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "{'start': 1, 'middle': 2, 'end': 3}[a.moment] < {'start': 1, 'middle': 2, 'end': 3}[record.moment]"
+    replace: "true"
+    run: cargo test -p server --all-features --test assessments only_the_current_moment_is_editable
+    fails_with: "a start before it was accepted"
+    needs: [db]
+
+  # Review of D16: an ended moment ended again (its end date rewritten).
+  - id: assessment-end-once
+    rule: kd6-assess-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "    from: [ongoing]"
+    replace: "    from: [ongoing, ended]"
+    run: cargo test -p server --all-features --test assessments only_the_current_moment_is_editable
+    fails_with: "ended twice"
+    needs: [db]
