@@ -11,7 +11,8 @@
 #            None changed: nothing to prove, exit 0 (without --changed, no selected entry is an error).
 #   --jobs N  run N entries at a time (default 2, the shared runner's two job slots; --jobs 1 is serial). Each job has
 #            its own scratch copy and cargo target dir, so mutations never clash; results are the same as serial ones.
-#   --check  only check that every selected entry's file exists and its search text occurs exactly once there
+#   --check  only check that every selected entry's file exists and its search text occurs exactly once there,
+#            and that no `fails_with` of the registry is generic or shared (tools/mutations/fails_with.py)
 #            (seconds, no build): run it after moving code.
 # Env: MUTATE_LIST (a registry directory or one file; default tests/mutations.d); KERNEL_TEST_DB for `needs: [db]` entries (an admin URL to a throwaway Postgres 17);
 #      MUTATE_SCRATCH (scratch dir, default a temp dir removed at the end; a given one keeps its logs, and its builds
@@ -98,8 +99,11 @@ for l in sys.stdin:
         bad += 1
         print("  %s: %s" % (m["id"], "no file " + m["file"] if c < 0 else "search text occurs %d times in %s" % (c, m["file"])))
 print("[mutate] %d of %d entries apply" % (n - bad, n))
-sys.exit(1 if bad else 0)' "$ROOT"
-  exit $?
+sys.exit(1 if bad else 0)' "$ROOT" && applies=0 || applies=$?
+  # fails_with names the wall's own assertion: not a line any failing test prints, not another entry's (whole registry,
+  # whatever --only / --ci / --changed selected; tools/mutations/fails_with.py).
+  python3 "$ROOT/tools/mutations/fails_with.py" "$LIST" && own=0 || own=$?
+  exit $(( applies > own ? applies : own ))
 fi
 
 # A read loop, not mapfile: bash 3.2 (macOS) has no mapfile.

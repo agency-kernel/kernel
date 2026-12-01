@@ -19,8 +19,11 @@
    share one group without sha or run id and are never cancelled, pull requests cancel their older run, merge-queue
    runs keep one group per merge commit; a planted violation of each fails.
 8. Mutation registry: the pre-commit hook and ci.yml's `check` job (unconditionally) run `scripts/mutate.sh --check`,
-   which refuses an entry whose search text is not exactly once in its file (a planted stale entry fails it); no
-   `fails_with` pins a contract version.
+   which refuses an entry whose search text is not exactly once in its file (a planted stale entry fails it), and a
+   `fails_with` that is generic (`left == right`, any line every failing test prints, an alternation with one, or an
+   alternative that is only an HTTP status) or
+   shared with another entry (older ones: tools/mutations/fails_with_allow.yaml, only shrinks); no `fails_with` pins
+   a contract version.
 """
 from __future__ import annotations
 
@@ -549,6 +552,95 @@ def registry_case(d: Path) -> None:
     want = f"{stale['mutations'][0]['id']}: search text occurs 0 times"
     expect(bad.returncode != 0 and want in bad.stdout + bad.stderr,
            f"--check refuses a stale entry (exit {bad.returncode}, wants '{want}')")
+    fails_with_case(d, entries)
+
+
+def fails_with_case(d: Path, entries: list[dict]) -> None:
+    """scripts/mutate.sh --check refuses a generic or shared fails_with (tools/mutations/fails_with.py): planted
+    registries built from a real entry, so only fails_with differs; each refusal is matched on its own message."""
+    print("mutation registry: fails_with")
+    import fails_with  # noqa: E402  (tools/mutations, on the path with registry)
+
+    base = copy.deepcopy(next(e for e in entries if e["id"] not in set().union(*fails_with.load_allow().values())))
+
+    def check(name: str, fws: list[str], ids: list[str] | None = None) -> subprocess.CompletedProcess:
+        ms = []
+        for i, fw in enumerate(fws):
+            m = copy.deepcopy(base)
+            m["id"], m["fails_with"] = (ids or [f"planted-{name}-{i}" for i in range(len(fws))])[i], fw
+            ms.append(m)
+        f = d / f"fails-with-{name}.yaml"
+        f.write_text(yaml.safe_dump({"format": "mutations/1", "mutations": ms}, sort_keys=False, allow_unicode=True))
+        return subprocess.run([str(ROOT / "scripts/mutate.sh"), "--check"], cwd=ROOT, capture_output=True, text=True,
+                              env={**os.environ, "MUTATE_LIST": str(f)})
+
+    r = check("specific", ["a planted wall's own message", "another planted wall's own message"])
+    expect(r.returncode == 0, f"two distinct specific fails_with pass ({r.stdout.strip().splitlines()[-1:]})")
+    # Specific texts that only contain a refused word or a status: the wall's name, a status inside its own message.
+    for name, fw in [("refused-named", "a ref to an archived item should be refused"),
+                     ("unwrap-named", "unwrap_err on the archived ref"),
+                     ("status-named", "a second booking of the slot is refused with 409"),
+                     ("status-and-code", "409 slot\\.taken"),
+                     ("status-in-path", "/v1/rooms/409/book refused")]:
+        r = check(name, [fw])
+        expect(r.returncode == 0, f"the specific fails_with /{fw}/ passes ({r.stdout.strip().splitlines()[:1]})")
+    for name, fw, want in [
+        ("eq", "left == right", "matches the generic line 'assertion `left == right` failed'"),
+        ("ne", "left != right", "matches the generic line 'assertion `left != right` failed'"),
+        ("value", "right: ", "matches the generic line ' right: 1'"),
+        ("alternation", "a planted wall's own message|left == right", "matches the generic line 'assertion `left == right` failed'"),
+        ("group", "(the wall's message|panicked)", "matches the generic line \"thread 'tests::x' panicked"),
+        ("node", "not ok [0-9]+ -", "matches the generic line 'not ok 1 - x'"),
+        ("empty-branch", "the wall's message|", "matches the generic line"),
+        ("bad-regex", "the wall's (message", "is not a pattern grep -E accepts"),
+        ("refused", "should be refused", "matches the generic line 'should be refused'"),
+        ("unwrap-err-panic", "called `Result::unwrap_err\\(\\)` on an `Ok` value",
+         "matches the generic line 'called `Result::unwrap_err()` on an `Ok` value'"),
+        ("unwrap-panic", "called `Result::unwrap\\(\\)` on an `Err` value",
+         "matches the generic line 'called `Result::unwrap()` on an `Err` value'"),
+        ("option-panic", "called `Option::unwrap\\(\\)` on a `None` value",
+         "matches the generic line 'called `Option::unwrap()` on a `None` value'"),
+        ("unwrap-err", "unwrap_err", "matches the generic line 'called `Result::unwrap_err()` on an `Ok` value'"),
+        ("status-route", "a planted wall's own message|/move: 409", "has the alternative '/move: 409', which is only an HTTP status"),
+        ("status-method", "POST /v1/occurrences: 409", "has the alternative 'POST /v1/occurrences: 409', which is only an HTTP status"),
+        ("status-bare", "403|access\\.forbidden", "has the alternative '403', which is only an HTTP status"),
+        ("status-group", "^(the wall's message|status 409 Conflict)$", "has the alternative 'status 409 Conflict', which is only an HTTP status"),
+    ]:
+        r = check(name, [fw])
+        expect(r.returncode != 0 and f"planted-{name}-0 (fails-with-{name}.yaml): fails_with /{fw}/ {want}" in r.stdout,
+               f"--check refuses the generic fails_with /{fw}/ (exit {r.returncode}: {r.stdout.strip().splitlines()[:1]})")
+    r = check("shared", ["one planted message", "one planted message"])
+    expect(r.returncode != 0 and "planted-shared-0, planted-shared-1: fails_with /one planted message/ is shared with each other" in r.stdout,
+           f"--check refuses two entries with the same fails_with ({r.stdout.strip().splitlines()[:1]})")
+    allow = fails_with.load_allow()
+    old_shared = next(iter(sorted(allow["shared"])))
+    old_fw = next(e["fails_with"] for e in entries if e["id"] == old_shared)
+    r = check("joins-old", [old_fw, old_fw], ids=[old_shared, "planted-joins-old"])
+    expect(r.returncode != 0 and f"planted-joins-old: fails_with /{old_fw}/ is shared with {old_shared}" in r.stdout,
+           f"a new entry reusing a listed entry's fails_with is refused ({r.stdout.strip().splitlines()[:1]})")
+    # The real list only shrinks (it may hold no generic id), so a listed generic id is planted in a synthetic list.
+    planted = {"generic": {"planted-old"}, "shared": set()}
+    fixed = fails_with.problems([(Path("x.yaml"), {"id": "planted-old", "fails_with": "a fixed wall's own message"})],
+                                planted, whole=False)
+    expect(fixed == ["planted-old: listed under `generic` in fails_with_allow.yaml but no longer breaks that rule (or is gone): remove it from the list"],
+           f"a listed generic entry that was fixed must leave the list ({fixed})")
+    still = fails_with.problems([(Path("x.yaml"), {"id": "planted-old", "fails_with": "left == right"})], planted, whole=False)
+    expect(still == [], f"a listed older generic entry still passes ({still})")
+    by_fw: dict[str, list[str]] = {}
+    for e in entries:
+        if e["id"] in allow["shared"]:
+            by_fw.setdefault(e["fails_with"], []).append(e["id"])
+    pair = next(ids[:2] for ids in by_fw.values() if len(ids) >= 2)
+    pair_fw = next(e["fails_with"] for e in entries if e["id"] == pair[0])
+    r = check("old-shared", [pair_fw, pair_fw], ids=pair)
+    expect(r.returncode == 0, f"a listed older shared pair still passes ({r.stdout.strip().splitlines()[-1:]})")
+    r = check("fixed", ["a fixed wall's own message"], ids=[pair[0]])
+    expect(r.returncode != 0 and f"{pair[0]}: listed under `shared` in fails_with_allow.yaml but no longer breaks" in r.stdout,
+           f"a listed shared entry that was fixed must leave the list ({r.stdout.strip().splitlines()[:1]})")
+    whole = fails_with.problems(registry.load_with_source(ROOT / "tests/mutations.d"),
+                                {"generic": allow["generic"] | {"planted-gone"}, "shared": allow["shared"]}, whole=True)
+    expect(whole == ["planted-gone: listed under `generic` in fails_with_allow.yaml but no longer breaks that rule (or is gone): remove it from the list"],
+           f"a listed id gone from the registry is refused ({whole})")
 
 
 def main() -> int:
