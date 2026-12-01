@@ -12,6 +12,7 @@
 //  - for the real configs and for an adversarial overlay (below), each with all show_if / when kept and
 //    with all of them stripped;
 //  - mutation check: with pruning disabled the same test must find violations.
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SIZE_CLASSES, type ClientManifest, type ScreenDoc } from '@s4/schema';
@@ -21,17 +22,27 @@ import { allowed, CALL_ENTITY, moduleMap, ORACLE, type Oracle } from './oracle.t
 
 const MODULES = moduleMap();
 
-// CI runs this file in parallel jobs, one per tenant and part (.github/workflows/s4-checks.yml, job `security`, which
-// reads PARTS below): S4_SECURITY_TENANT keeps one tenant, S4_SECURITY_PART one part (each test names its part with
-// `inPart`). Unset (npm run test:unit): every tenant, every part. A value that names no tenant or part stops the
-// file: a typo must never pass as zero tests. A test without `inPart` runs in every job, never in none.
-const PARTS = ['oracle', 'adversarial', 'mutation', 'modules'] as const;
+// CI runs this file in parallel jobs (.github/workflows/s4-checks.yml, job `security`, which reads SHARDS below): one
+// job per part and shard. Each part is split into units, one tenant's one check (one module switched off, one client
+// of the stripped adversarial run, one mutation...), and a part's units are dealt to its shards by their measured cost
+// (security-weights.json: seconds from a CI run; longest first, each to the least loaded shard; a unit with no weight
+// counts as the part's median), so every unit runs in exactly one job of its part and the jobs take about the same
+// time. S4_SECURITY_PART and S4_SECURITY_SHARD (`k/n`, n = SHARDS[part]) pick one job; S4_SECURITY_TENANT keeps one
+// tenant (local runs). Unset (npm run test:unit): everything. A value that names no tenant, part or shard stops the
+// file, and so does a job left with no test: a typo must never pass as zero tests.
+const SHARDS = { oracle: 1, adversarial: 4, mutation: 3, modules: 5 } as const;
+type Part = keyof typeof SHARDS;
+const PARTS = Object.keys(SHARDS) as Part[];
 const ONLY = process.env.S4_SECURITY_TENANT ?? '';
 if (ONLY && !listTenants().includes(ONLY)) throw new Error(`S4_SECURITY_TENANT=${ONLY}: no such tenant (have ${listTenants().join(', ')})`);
 const TENANTS = ONLY ? [ONLY] : listTenants();
 const PART = process.env.S4_SECURITY_PART ?? '';
-if (PART && !(PARTS as readonly string[]).includes(PART)) throw new Error(`S4_SECURITY_PART=${PART}: no such part (have ${PARTS.join(', ')})`);
-const inPart = (p: (typeof PARTS)[number]) => !PART || PART === p;
+if (PART && !(PARTS as string[]).includes(PART)) throw new Error(`S4_SECURITY_PART=${PART}: no such part (have ${PARTS.join(', ')})`);
+const SHARD = process.env.S4_SECURITY_SHARD ?? '';
+const shardMatch = /^([1-9][0-9]*)\/([1-9][0-9]*)$/.exec(SHARD);
+if (SHARD && !(PART && shardMatch && Number(shardMatch[2]) === SHARDS[PART as Part] && Number(shardMatch[1]) <= Number(shardMatch[2])))
+  throw new Error(`S4_SECURITY_SHARD=${SHARD}: needs S4_SECURITY_PART and k/n with n = that part's count (${JSON.stringify(SHARDS)})`);
+const K = shardMatch ? Number(shardMatch[1]) : 0;
 
 const subsets = (xs: string[]) => Array.from({ length: 2 ** xs.length - 1 }, (_, m) => xs.filter((_, i) => (m + 1) & (1 << i)));
 const stripRules = (v: any): any => {
@@ -305,9 +316,27 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
 
 const summary = (r: Run) => `${r.docs} documents, ${r.refs} references (${Object.entries(r.byKind).map(([k, n]) => `${k} ${n}`).join(', ')})`;
 
-for (const t of TENANTS) {
+type Unit = { part: Part; tenant: string; id: string; name: string; fn: () => void };
+/** Every unit of every part, for every tenant (whatever S4_SECURITY_TENANT says: the deal must not depend on it). */
+const UNITS: Unit[] = [];
+const unit = (part: Part, tenant: string, id: string, name: string, fn: () => void) =>
+  UNITS.push({ part, tenant, id: tenant ? `${tenant}/${part}${id ? `/${id}` : ''}` : `${part}/${id}`, name, fn });
+
+/** The clients of the stripped adversarial run, in groups of one job unit each (the self-test checks they are CLIENTS). */
+const STRIPPED_GROUPS: string[][] = [['web-1'], ['web-1-plugins'], ['native-1.4'], ['native-1.0', 'native-0.9']];
+const MUTATIONS = ['allow_all', 'skip_prop_walk', 'skip_target_binding'] as const;
+const adversarialRun = (t: string, label: 'rules' | 'stripped', clients: ClientManifest[] = CLIENTS) => {
+  const { bundle, oracle: ext } = adversarial(bundleFor(t).bundle, ORACLE[t], { stripped: label === 'stripped' });
+  if (label === 'stripped') strip(bundle);
+  const r = run(bundle, ext, `${t}+evil/${label}`, {}, clients);
+  console.log(`ADVERSARIAL ${t} ${label}${clients === CLIENTS ? '' : ` ${clients.map((c) => c.id).join(',')}`}: ${summary(r)}, ${r.violations.length} violations`);
+  assert.deepEqual(r.violations.slice(0, 20), []);
+  assert.ok(r.refs > 1000, 'the overlay must actually put references in front of the checker');
+};
+
+for (const t of listTenants()) {
   const oracle = ORACLE[t];
-  if (inPart('oracle')) test(`${t}: every reference in every document is allowed by the oracle (rules kept and stripped)`, () => {
+  unit('oracle', t, '', `${t}: every reference in every document is allowed by the oracle (rules kept and stripped)`, () => {
     for (const [label, b] of [['rules', bundleFor(t).bundle], ['stripped', strip(bundleFor(t).bundle)]] as const) {
       const r = run(b, oracle, `${t}/${label}`);
       console.log(`SECURITY ${t} ${label}: ${summary(r)}, ${r.violations.length} violations`);
@@ -316,31 +345,29 @@ for (const t of TENANTS) {
     }
   });
 
-  if (inPart('adversarial')) test(`${t}: adversarial overlay (repeat, tabs, fallbacks, plugin blocks, variants, nav) exposes nothing beyond the oracle`, () => {
-    for (const label of ['rules', 'stripped'] as const) {
-      const { bundle, oracle: ext } = adversarial(bundleFor(t).bundle, oracle, { stripped: label === 'stripped' });
-      if (label === 'stripped') strip(bundle);
-      const r = run(bundle, ext, `${t}+evil/${label}`);
-      console.log(`ADVERSARIAL ${t} ${label}: ${summary(r)}, ${r.violations.length} violations`);
-      assert.deepEqual(r.violations.slice(0, 20), []);
-      assert.ok(r.refs > 1000, 'the overlay must actually put references in front of the checker');
-    }
-  });
+  // The adversarial overlay with its rules kept, then stripped: one unit per client group (each group's run is the
+  // same check on its own documents; together they are every client, as in one run). Each group must still put over
+  // 1000 references in front of the checker: native-0.9 compiles nothing with rules stripped, so it shares a group.
+  const what = 'adversarial overlay (repeat, tabs, fallbacks, plugin blocks, variants, nav) exposes nothing beyond the oracle';
+  unit('adversarial', t, 'rules', `${t}: ${what} (rules kept)`, () => adversarialRun(t, 'rules'));
+  for (const g of STRIPPED_GROUPS)
+    unit('adversarial', t, `stripped/${g.join('+')}`, `${t}: ${what} (rules stripped, clients ${g.join(', ')})`,
+      () => adversarialRun(t, 'stripped', CLIENTS.filter((c) => g.includes(c.id))));
 
-  if (inPart('mutation')) test(`${t}: mutation check: with pruning disabled the security check goes red`, () => {
-    const { bundle, oracle: ext } = adversarial(bundleFor(t).bundle, oracle, { stripped: true });
-    strip(bundle);
-    for (const m of ['allow_all', 'skip_prop_walk', 'skip_target_binding'] as const) {
+  for (const m of MUTATIONS)
+    unit('mutation', t, m, `${t}: mutation check: with pruning disabled (${m}) the security check goes red`, () => {
+      const { bundle, oracle: ext } = adversarial(bundleFor(t).bundle, oracle, { stripped: true });
+      strip(bundle);
       const r = run(bundle, ext, `${t}+evil/${m}`, { unsafeMutation: m }, CLIENTS.filter((c) => c.id === 'web-1' || c.id === 'native-1.0'));
       console.log(`MUTATION ${t} ${m}: ${r.violations.length} violations, e.g. ${r.violations[0]}`);
       assert.ok(r.violations.length > 0, `${m}: the checker found nothing with pruning disabled`);
-    }
-  });
+    });
 }
 
 // Modules (gap 4): each tenant again with each module its config uses switched off. Nothing that module provides may
 // reach a document (oracle: the pack's module manifests, read by the test itself), with the adversarial overlay
-// putting every query and command everywhere; with module pruning disabled the same check goes red.
+// putting every query and command everywhere; with module pruning disabled the same check goes red. One unit for the
+// check and one for the mutation, per tenant and module.
 const usedModules = (b: Bundle) => {
   const t = b.files.tenant;
   const ents = [...Object.values<any>(t.queries).map((q) => q.entity), ...t.commands.map((c: string) => c.split('.')[0])];
@@ -350,28 +377,35 @@ const without = (b: Bundle, m: string): Bundle => {
   b.files.tenant.modules = (b.files.tenant.modules ?? []).filter((x: string) => x !== m);
   return b;
 };
-for (const t of TENANTS) {
+const evilWithout = (t: string, m: string) => {
+  const { bundle, oracle: ext } = adversarial(without(bundleFor(t).bundle, m), ORACLE[t], { stripped: true });
+  strip(bundle);
+  return { bundle, ext };
+};
+for (const t of listTenants()) {
   const oracle = ORACLE[t];
-  if (inPart('modules')) test(`${t}: with a module switched off, nothing it provides reaches any document (adversarial overlay, oracle)`, () => {
-    const mods = usedModules(bundleFor(t).bundle);
-    assert.ok(mods.length > 0, 'the tenant uses a module');
-    for (const m of mods) {
+  const mods = usedModules(bundleFor(t).bundle);
+  if (mods.length === 0) unit('modules', t, 'none', `${t}: the tenant uses a module`, () => assert.ok(false, 'the tenant uses a module'));
+  for (const m of mods) {
+    unit('modules', t, `${m}/check`, `${t}: with module ${m} switched off, nothing it provides reaches any document (adversarial overlay, oracle)`, () => {
       const plain = run(without(bundleFor(t).bundle, m), oracle, `${t}-${m}/rules`);
-      const { bundle, oracle: ext } = adversarial(without(bundleFor(t).bundle, m), oracle, { stripped: true });
-      strip(bundle);
+      const { bundle, ext } = evilWithout(t, m);
       const evil = run(bundle, ext, `${t}-${m}+evil/stripped`, {}, CLIENTS.filter((c) => c.id === 'web-1' || c.id === 'native-1.0'));
       console.log(`MODULE OFF ${t} -${m}: ${summary(plain)}; adversarial ${summary(evil)}; ${plain.violations.length + evil.violations.length} violations`);
       assert.deepEqual([...plain.violations, ...evil.violations].slice(0, 20), []);
-      // Not vacuous even when nothing is left (a tenant made only of this module): the mutation below must go red.
+      // Not vacuous even when nothing is left (a tenant made only of this module): the mutation unit must go red.
       assert.ok(evil.docs > 0, 'documents were compiled');
+    });
+    unit('modules', t, `${m}/mutation`, `${t}: with module ${m} switched off and module pruning disabled, the check goes red`, () => {
+      const { bundle, ext } = evilWithout(t, m);
       const mutated = run(bundle, ext, `${t}-${m}+evil/ignore_modules`, { unsafeMutation: 'ignore_modules' }, CLIENTS.filter((c) => c.id === 'web-1'));
       console.log(`MUTATION ${t} -${m} ignore_modules: ${mutated.violations.length} violations, e.g. ${mutated.violations[0]}`);
       assert.ok(mutated.violations.length > 0, 'ignore_modules: the checker found nothing with module pruning disabled');
-    }
-  });
+    });
+  }
 }
 
-if (inPart('oracle')) test('oracle covers every query, command, plugin and module route the tenants declare', () => {
+unit('oracle', '', 'coverage', 'oracle covers every query, command, plugin and module route the tenants declare', () => {
   for (const t of TENANTS) {
     const { bundle } = bundleFor(t);
     for (const q of Object.keys(bundle.files.tenant.queries)) assert.ok(q in ORACLE[t].queries, `${t}: ${q}`);
@@ -380,3 +414,58 @@ if (inPart('oracle')) test('oracle covers every query, command, plugin and modul
     for (const c of bundle.files.tenant.calls ?? []) assert.ok(c in ORACLE[t].calls && c in CALL_ENTITY, `${t}: ${c}`);
   }
 });
+
+const WEIGHTS: Record<string, number> = JSON.parse(readFileSync(new URL('./security-weights.json', import.meta.url), 'utf8'));
+/** A unit's measured seconds; a unit not measured yet counts as its part's median (60 when none is measured). */
+const weightOf = (part: Part) => {
+  const known = UNITS.filter((u) => u.part === part && u.id in WEIGHTS).map((u) => WEIGHTS[u.id]).sort((a, b) => a - b);
+  const median = known.length ? known[Math.floor(known.length / 2)] : 60;
+  return (id: string) => WEIGHTS[id] ?? median;
+};
+/** Longest first, each to the least loaded shard (ties: the lower shard, then the unit id): shards 1..n. */
+export function deal(ids: string[], n: number, weight: (id: string) => number): Map<string, number> {
+  const order = [...ids].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const load = new Array<number>(n).fill(0);
+  const out = new Map<string, number>();
+  for (const id of order) {
+    let k = 0;
+    for (let i = 1; i < n; i++) if (load[i] < load[k]) k = i;
+    out.set(id, k + 1);
+    load[k] += weight(id);
+  }
+  return out;
+}
+const dealt = (part: Part) => {
+  const ids = UNITS.filter((u) => u.part === part).map((u) => u.id);
+  return { ids, shardOf: deal(ids, SHARDS[part], weightOf(part)) };
+};
+
+let registered = 0;
+for (const part of PARTS) {
+  if (PART && PART !== part) continue;
+  const { shardOf } = dealt(part);
+  for (const u of UNITS.filter((x) => x.part === part)) {
+    if (K && shardOf.get(u.id) !== K) continue;
+    if (ONLY && u.tenant && u.tenant !== ONLY) continue;
+    test(u.name, u.fn);
+    registered++;
+  }
+}
+
+// The deal itself (cheap, in the one oracle job and in a full local run): every unit of a part runs in exactly one of
+// its shards, unit ids are unique, and no shard is empty (an empty job would pass with zero tests).
+if (!PART || PART === 'oracle') {
+  registered++;
+  test('every unit of every security part runs in exactly one of its shards, and every shard has units', () => {
+    const grouped = STRIPPED_GROUPS.flat();
+    assert.deepEqual([...grouped].sort(), CLIENTS.map((c) => c.id).sort(), 'the stripped client groups are every client, once each');
+    for (const part of PARTS) {
+      const { ids, shardOf } = dealt(part);
+      assert.equal(new Set(ids).size, ids.length, `${part}: unit ids are unique`);
+      assert.deepEqual([...shardOf.keys()].sort(), [...ids].sort(), `${part}: every unit is dealt`);
+      for (let k = 1; k <= SHARDS[part]; k++) assert.ok([...shardOf.values()].includes(k), `${part}: shard ${k}/${SHARDS[part]} has units`);
+      assert.ok([...shardOf.values()].every((k) => k >= 1 && k <= SHARDS[part]), `${part}: shards 1..${SHARDS[part]} only`);
+    }
+  });
+}
+if (registered === 0) throw new Error(`no security test in this job (part ${PART || 'all'}, shard ${SHARD || 'all'}, tenant ${ONLY || 'all'})`);
