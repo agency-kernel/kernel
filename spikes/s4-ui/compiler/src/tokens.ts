@@ -117,6 +117,25 @@ export function contrastPairs(core: any): [string, string][] {
   return dedupe([...declared, ...TONE_NAMES.flatMap((t) => TONE_GROUNDS.map((bg): [string, string] => [TONE_TOKENS[t].token, bg]))]);
 }
 
+/** The surfaces a part with a clear (transparent) background shows through to: its text is checked on each of them. */
+export const CLEAR_GROUNDS = ['color.surface.base', 'color.surface.raised', 'panel.background'];
+/** True for a fully transparent colour value. */
+export function isClear(v: string | undefined): boolean {
+  return typeof v === 'string' && (v.trim() === 'transparent' || /^rgba?\([^)]*[,/]\s*0(\.0+)?\s*\)$/.test(v.trim()));
+}
+
+/**
+ * The pairs to check in one compiled theme: a pair whose background is clear (a tab or menu group drawn with no fill,
+ * the default) is checked on every surface it can show through to instead, so a transparent ground never hides a
+ * pair and never fails as an unreadable colour.
+ */
+export function themePairs(theme: Record<string, string>, pairs: [string, string][]): [string, string][] {
+  // a ground that is itself clear (a panel with no tint) shows the surface under it: check the others
+  const solid = CLEAR_GROUNDS.filter((g) => !isClear(theme[g]));
+  const grounds = solid.length > 0 ? solid : CLEAR_GROUNDS;
+  return dedupe(pairs.flatMap(([fg, bg]): [string, string][] => (isClear(theme[bg]) ? grounds.map((g): [string, string] => [fg, g]) : [[fg, bg]])));
+}
+
 export function validateTheme(core: any, resolver: any, overlay: any, pack?: any): ReasonCode[] {
   const errs: ReasonCode[] = [];
   const names = new Set(tokenNames(core));
@@ -132,8 +151,7 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
   const min = resolver.constraints.min_contrast.text;
   for (const scheme of Object.keys(resolver.modifiers.scheme)) {
     const t = compileTheme(core, resolver, overlay, scheme, 'comfortable', pack);
-    const pairs = contrastPairs(core);
-    for (const [fg, bg] of pairs) {
+    for (const [fg, bg] of themePairs(t, contrastPairs(core))) {
       const r = contrast(t[fg], t[bg]);
       if (!(r >= min)) errs.push({ code: 'ui.theme.contrast_low', params: { scheme, pair: `${fg}/${bg}`, ratio: r.toFixed(2), min: String(min) } });
     }

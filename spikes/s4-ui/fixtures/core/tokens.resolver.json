@@ -1,6 +1,6 @@
 {
   "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density. Token tiers: `ref.*` is the reference palette (literal values, never read by a renderer); the component groups name block parts and alias system tokens; every other name is a system token. A scheme layer maps system colour and shadow tokens to the reference palette: every one of them has a dark value. A colour token names the tokens it must stay readable on in `$extensions.org.s4.contrast` (WCAG AA): the contrast pairs come from the token set.",
-  "tiers": { "reference": ["ref"], "component": ["pill", "progress"] },
+  "tiers": { "reference": ["ref"], "component": ["nav", "tab", "table", "button", "tile", "panel", "pill", "progress"] },
   "modifiers": {
     "scheme": {
       "light": {},
@@ -8,6 +8,7 @@
         "color.neutral.0": "{ref.color.neutral.950}", "color.neutral.50": "{ref.color.neutral.800}", "color.neutral.200": "{ref.color.neutral.700}",
         "color.neutral.600": "{ref.color.neutral.300}", "color.neutral.900": "{ref.color.neutral.100}",
         "color.surface.base": "{ref.color.neutral.950}", "color.surface.raised": "{ref.color.neutral.800}", "color.surface.border": "{ref.color.neutral.700}",
+        "color.surface.clear": "{ref.color.transparent}",
         "color.text.default": "{ref.color.neutral.100}", "color.text.muted": "{ref.color.neutral.300}",
         "color.brand.primary": "{ref.color.primary.600}", "color.brand.onPrimary": "{ref.color.white}",
         "color.brand.secondary": "{ref.color.secondary.700}", "color.brand.onSecondary": "{ref.color.white}",
