@@ -60,6 +60,8 @@ reason.membership.too_many_children: "A membership can list at most {max} childr
 reason.membership.self_grant: "You cannot give yourself a role"
 reason.membership.admin_grant: "Only an administrator of the whole organisation can make one"
 reason.membership.children_role: "Only a guardian role can list children"
+reason.delegation.admin_subject: "Nobody can act for an administrator of the whole organisation"
+reason.delegation.same_person: "A person cannot act for themselves"
 config.access.children_roles: "Roles that give authority over children"
 reason.identity.unknown_account: "This sign-in is not linked to any organisation yet; open your invitation link"
 reason.identity.not_member: "You are not a member of this organisation"
@@ -329,6 +331,7 @@ reason.session_feedback.session_not_done: "Feedback is given on a session that t
 reason.bulk.item_count: "A bulk command takes at least one item and at most {max}"
 config.bulk.max_items: "Items one bulk command may carry"
 config.bulk.chunk_items: "Items one run of a bulk job takes"
+config.bulk.create_max_items: "Rows one bulk create (import) may carry"
 # ---- reference data (back office lane KD2) ----
 reason.ref_item.age_range: "The minimum age cannot be above the maximum age"
 reason.ref_item.parent_kind: "A parent item must be another item of the same kind"

@@ -194,3 +194,86 @@ mutations:
     run: cargo test -p server --all-features --test memberships_edge escalations_through_a_grant_are_refused
     fails_with: "a tutor membership with children"
     needs: [db]
+
+  # Review of lane KD4's bulk create (decided): a delegation lends its subject's roles, so a user writes one only
+  # over a subject within their reach ...
+  - id: reach-delegation-subject
+    rule: bulk-create-4
+    file: crates/kernel/src/reach.rs
+    search: "        if t.name == DELEGATIONS {\n            return self.check_delegation_write(s, ctx, row).await;\n        }"
+    replace: "        let _ = DELEGATIONS;"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a delegation every check refuses was written"
+    needs: [db]
+
+  # ... a subject with no membership (an unknown id) is beyond reach, never vacuously reached (kd4 #12) ...
+  - id: reach-delegation-no-membership
+    rule: bulk-create-4
+    file: crates/kernel/src/reach.rs
+    search: "        if rows.is_empty() {\n            return Ok(None);\n        }"
+    replace: "        let _ = rows.is_empty();"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a coordinator acts for a person of no membership"
+    needs: [db]
+
+  # ... no membership of the writer reaching the subject is beyond reach (kd4 #12) ...
+  - id: reach-delegation-reach
+    rule: bulk-create-4
+    file: crates/kernel/src/reach.rs
+    search: "        Ok(None)\n    }\n\n    /// Refuses (`membership.too_many_children`"
+    replace: "        Ok(Some(rows))\n    }\n\n    /// Refuses (`membership.too_many_children`"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a coordinator acts for a tutor of another site"
+    needs: [db]
+
+  # ... the delegate (actor) is the writer or within their reach too (kd4 #12, SHOULD) ...
+  - id: reach-delegation-actor
+    rule: bulk-create-4
+    file: crates/kernel/src/reach.rs
+    search: "        if *actor != ctx.actor.0 && self.reached_wholly(s, ctx, *actor).await?.is_none() {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a coordinator lends a tutor of their site to a tutor of another site"
+    needs: [db]
+
+  # ... nobody is delegated to themselves ...
+  - id: reach-delegation-same-person
+    rule: bulk-create-5
+    file: crates/kernel/src/reach.rs
+    search: "        if actor == subject {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a coordinator delegates a tutor to themselves"
+    needs: [db]
+
+  # ... nobody, an admin neither, delegates a tenant-wide admin (kd4 #12, MUST 1) ...
+  - id: reach-delegation-admin
+    rule: bulk-create-5
+    file: crates/kernel/src/reach.rs
+    search: "            if self.tenant_wide_admin(&s.tx, ctx.tenant, m).await? {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "an admin delegates a tenant-wide admin"
+    needs: [db]
+
+  # ... and the admin check runs after the reach check: an outsider probing an admin's id gets the unknown id's
+  # answer (kd4 #12, MUST 2). The mutation checks the admin first.
+  - id: reach-delegation-admin-after-reach
+    rule: bulk-create-5
+    file: crates/kernel/src/reach.rs
+    search: "        let Some(rows) = self.reached_wholly(s, ctx, *subject).await? else {"
+    replace: "        for m in self.memberships_of(&s.tx, ctx.tenant, *subject).await? {\n            if self.tenant_wide_admin(&s.tx, ctx.tenant, &m).await? {\n                return Err(KernelError::Refused(Reason::new(\"delegation.admin_subject\")));\n            }\n        }\n        let Some(rows) = self.reached_wholly(s, ctx, *subject).await? else {"
+    run: cargo test -p server --all-features --test bulk_create a_delegation_lends_no_more_than_the_writer_may_grant
+    fails_with: "a coordinator probing an admin's id gets the unknown id's answer"
+    needs: [db]
+
+  # kd4 #15: a person with more memberships than one read takes is never reached. A tenant-wide admin writer reaches
+  # every row, so only this refusal keeps the admin check from judging a partial list.
+  - id: reach-delegation-cut-read
+    rule: bulk-create-5
+    file: crates/kernel/src/reach.rs
+    search: "        if cut {\n            return Ok(None);\n        }"
+    replace: "        let _ = cut;"
+    run: cargo test -p server --all-features --test bulk_create a_person_with_more_memberships_than_one_read_is_never_lent
+    fails_with: "an admin delegates a person whose admin row is past one read"
+    needs: [db]

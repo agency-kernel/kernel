@@ -33,8 +33,8 @@ mutations:
   - id: bulk-replay-same-request
     rule: bulk-3
     file: crates/kernel/src/bulk/mod.rs
-    search: "            && first.items == spec.items;"
-    replace: "            ;"
+    search: "        return a == b;"
+    replace: "        return true;"
     run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
     fails_with: 'command\.replay_mismatch'
     needs: [db]
@@ -55,4 +55,55 @@ mutations:
     replace: "            if false {"
     run: cargo test -p server --all-features --test bulk access_status_limits_and_replay
     fails_with: 'jobs/[0-9a-f-]+: '
+    needs: [db]
+
+  # Bulk create (lane KD4, D18): a caller who may create none of the table plans no job.
+  - id: bulk-create-needs-create-right
+    rule: bulk-create-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        if spec.create && self.residual(s, ctx, t, \"create\")? == Residual::Never {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test bulk_create who_imports_how_much_and_replay
+    fails_with: "coordinator imports learners"
+    needs: [db]
+
+  # An import carries at most `bulk.create_max_items` rows.
+  - id: bulk-create-ceiling
+    rule: bulk-create-2
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            max = max.min(settings::int(self, ctx, CREATE_MAX_ITEMS).await?);"
+    replace: "            let _ = CREATE_MAX_ITEMS;"
+    run: cargo test -p server --all-features --test bulk_create who_imports_how_much_and_replay
+    fails_with: "an import over the ceiling"
+    needs: [db]
+
+  # A new record's id is the kernel's: a row naming one is refused, as the single create refuses it.
+  - id: bulk-create-no-chosen-id
+    rule: bulk-create-1
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            if item.fields.contains_key(id_column) {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test bulk_create an_import_makes_the_good_rows_and_explains_each_bad_one
+    fails_with: "the row with its own id was taken"
+    needs: [db]
+
+  # A replay key answers the same import only: other rows under it are refused, not answered with the first job.
+  - id: bulk-create-replay-same-rows
+    rule: bulk-create-2
+    file: crates/kernel/src/bulk/mod.rs
+    search: "            .all(|(x, y)| x.fields == y.fields && x.inputs == y.inputs)"
+    replace: "            .all(|_| true)"
+    run: cargo test -p server --all-features --test bulk_create who_imports_how_much_and_replay
+    fails_with: "other rows under a used key"
+    needs: [db]
+
+  # Review of lane KD4's bulk create (MUST 2; kd4 #12 SHOULD): a module's create is not written in bulk. The kernel
+  # refuses it (`bulk_submit`), whoever calls: the edge is not the only door.
+  - id: bulk-create-module-only
+    rule: bulk-create-3
+    file: crates/kernel/src/bulk/mod.rs
+    search: "        if create && t.create_module_only {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test bulk_create the_bulk_route_writes_only_what_the_records_edge_serves
+    fails_with: "a module's create in bulk"
     needs: [db]
