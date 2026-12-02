@@ -25,7 +25,7 @@ const MODULES = moduleMap();
 // CI runs this file in parallel jobs (.github/workflows/s4-checks.yml, job `security`, which reads SHARDS below): one
 // job per part and shard. Each part is split into units, one tenant's one check (one module switched off, one client
 // of the stripped adversarial run, one mutation...), and a part's units are dealt to its shards by their measured cost
-// (security-weights.json: seconds from a CI run; longest first, each to the least loaded shard; a unit with no weight
+// (security-weights.json: mean seconds per unit from the CI runs of #134, 1 Dec; longest first, each to the least loaded shard; a unit with no weight
 // counts as the part's median), so every unit runs in exactly one job of its part and the jobs take about the same
 // time. S4_SECURITY_PART and S4_SECURITY_SHARD (`k/n`, n = SHARDS[part]) pick one job; S4_SECURITY_TENANT keeps one
 // tenant (local runs). Unset (npm run test:unit): everything. A value that names no tenant, part or shard stops the
@@ -457,6 +457,10 @@ for (const part of PARTS) {
 if (!PART || PART === 'oracle') {
   registered++;
   test('every unit of every security part runs in exactly one of its shards, and every shard has units', () => {
+    const ids = new Set(UNITS.map((u) => u.id));
+    const stale = Object.keys(WEIGHTS).filter((k) => !ids.has(k));
+    assert.deepEqual(stale, [], 'every security-weights.json key is a unit id (a stale weight places nothing)');
+    assert.ok(Object.values(WEIGHTS).every((v) => Number.isFinite(v) && v >= 0), 'every weight is a number of seconds');
     const grouped = STRIPPED_GROUPS.flat();
     assert.deepEqual([...grouped].sort(), CLIENTS.map((c) => c.id).sort(), 'the stripped client groups are every client, once each');
     for (const part of PARTS) {
