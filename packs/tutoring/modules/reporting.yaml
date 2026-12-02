@@ -20,6 +20,7 @@ provides:
   reasons:
     - report_section.incomplete
     - report_section.own_section
+    - report_section.subject_invalid
     - report_section.locked
     - report_section.not_open
     - report_section.no_participant

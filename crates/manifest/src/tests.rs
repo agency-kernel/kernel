@@ -2700,7 +2700,7 @@ fn kernel_read_relations_are_fixed_parent_links() {
     // The link written by a plain update.
     refused(
         SECTION,
-        "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]\nlist:",
+        "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]\nlist:",
         "  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, report_id]\nlist:",
         "relation report: read: kernel needs an update list without report_id",
     );
@@ -3147,7 +3147,7 @@ fn a_relation_key_is_no_internal_field() {
     );
     // ... and so does its relation to them (refused on its own once the count is gone).
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
-    let count = "    - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }\n";
+    let count = "    - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }\n    # ... and those not scored yet: scoring completeness (D13).\n    - { name: unscored_count, entity: report_score, by: section_id, where: { score: [null] }, label: field.report_section.unscored_count }\n";
     let mut owned: Vec<(String, String)> = tutoring_sources()
         .files
         .iter()
@@ -3282,7 +3282,7 @@ fn cascades_follow_no_hidden_write() {
             .is_some_and(|b| !b.cascades.is_empty()),
         "the pack's cascades load"
     );
-    let update = "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]\n";
+    let update = "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]\n";
     for (cascade, hidden_update, needle) in [
         (
             "  - { relation: scores, command: send_back, run: x }\n",
@@ -3312,11 +3312,7 @@ fn cascades_follow_no_hidden_write() {
     ] {
         let mut to = format!("{update}cascades:\n{cascade}");
         if hidden_update {
-            to = to.replacen(
-                "message_to_parent]",
-                "message_to_parent, returned_reason]",
-                1,
-            );
+            to = to.replacen("feeling, comment]", "feeling, comment, returned_reason]", 1);
         }
         let e = tutoring_with(SECTION, update, &to).expect_err(&format!("no refusal: {needle}"));
         assert!(
@@ -3363,7 +3359,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]\n";
+    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -3374,15 +3370,15 @@ fn cascades_write_no_hidden_field_of_their_target() {
             "  - { relation: sections, fields: [message_to_pupil] }\n",
             vec![(
                 internal,
-                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, message_to_pupil]\n",
+                "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, message_to_pupil]\n",
             )],
             "cascade over sections: message_to_pupil is internal on report_section",
         ),
         (
             "  - { relation: sections, fields: [message_to_parent] }\n",
             vec![(
-                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
-                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
+                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]",
+                "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment, returned_reason]",
             )],
             "cascade over sections: message_to_parent is written on report_section by an update",
         ),
@@ -4029,6 +4025,52 @@ fn a_visible_relation_is_only_asked_whether_a_seen_row_matches() {
     assert!(
         e.to_string()
             .contains("relation seen (read: visible): read by lock"),
+        "{e}"
+    );
+}
+
+/// KD3b, D13 part 2: a count's `where` list may hold `null` (the rows where the field holds no value: a section's
+/// unscored rows), only on a field that may hold none; listed values beside it are still declared values.
+#[test]
+fn a_count_where_null_is_on_a_nullable_field_only() {
+    let section = crate::tutoring().blueprint("report_section").unwrap();
+    let unscored = section
+        .read_model
+        .counts
+        .iter()
+        .find(|c| c.name == "unscored_count")
+        .expect("the section's unscored count");
+    assert_eq!(unscored.where_in.get("score"), Some(&vec![None]));
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    let from = "by: provider_id, on: actor_id, where: { status: [active, paused] }";
+    // A nullable field with declared values: null alone, or with values.
+    for to in [
+        "by: provider_id, on: actor_id, where: { end_kind: [null] }",
+        "by: provider_id, on: actor_id, where: { end_kind: [null, completed], status: [active] }",
+    ] {
+        tutoring_with(IND, from, to).expect(to);
+    }
+    let e = tutoring_with(
+        IND,
+        from,
+        "by: provider_id, on: actor_id, where: { status: [null] }",
+    )
+    .expect_err("null on a field that is never null loads");
+    assert!(
+        e.to_string().contains(
+            "count pairs_provided: where status: null on a field of engagement that always holds a value"
+        ),
+        "{e}"
+    );
+    let e = tutoring_with(
+        IND,
+        from,
+        "by: provider_id, on: actor_id, where: { end_kind: [null, finished] }",
+    )
+    .expect_err("an undeclared value beside null loads");
+    assert!(
+        e.to_string()
+            .contains("count pairs_provided: where end_kind: not a field with declared values"),
         "{e}"
     );
 }

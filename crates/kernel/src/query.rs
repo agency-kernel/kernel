@@ -211,8 +211,9 @@ pub(crate) struct Count<'a> {
     pub by: &'static str,
     /// The listed row's column `by` holds (`None`: its id).
     pub on: Option<&'static str>,
-    /// Columns of `table` that must hold one of the values (declared options or states, checked at load).
-    pub where_in: &'a [(&'static str, Vec<String>)],
+    /// Columns of `table` that must hold one of the values (declared options or states, checked at load; `None`:
+    /// no value, on a nullable column).
+    pub where_in: &'a [(&'static str, Vec<Option<String>>)],
     pub view: Residual,
 }
 
@@ -248,7 +249,14 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             .column(f)
             .ok_or_else(|| KernelError::Config(format!("count {}: no column {f}", c.name)))?
             .name;
-        let ph = b.bind(Param::TextArray(vals.clone()));
+        let ph = b.bind(Param::TextArray(vals.iter().flatten().cloned().collect()));
+        if vals.contains(&None) {
+            // `null`: the rows where the column holds no value, too (a nullable field, checked at load).
+            narrow.push_str(&format!(
+                " AND (_rel.{col} = ANY({ph}) OR _rel.{col} IS NULL)"
+            ));
+            continue;
+        }
         narrow.push_str(&format!(" AND _rel.{col} = ANY({ph})"));
     }
     Ok(format!(

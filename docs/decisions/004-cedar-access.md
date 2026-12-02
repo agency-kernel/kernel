@@ -95,7 +95,8 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
   - *Writes.* A write by a caller without `view_internal` on the record is refused (`field.hidden`, 403) when it
     sets an internal field or one of its checks reads one (a guard, a lock, a record rule, a command's subject
     field or `set`, a relation keyed by it, a dependent's rule reading it through a relation where the write
-    changes what that rule reads), right after the record is found visible and before any check reads the stored
+    changes what that rule reads; a record rule with `on_set` only on a write that names one of its fields, as it
+    runs only then, every rule on a create), right after the record is found visible and before any check reads the stored
     value: the same answer whatever the field holds. Checks that read a related record's internal field
     (`related.<rel>.<field>`) are refused the same way where the caller may see that record but not
     `view_internal` it: through a relation read with the caller's rights, a record they cannot see is not found

@@ -1,0 +1,148 @@
+# Mutation checks of area `reports-part2` (format and rules: tests/mutations.d/README.md): lane KD3b, D13 part 2
+# (G58, G61): a count's `null` condition, the in-person form on a report section (subjects, feeling, comment) and the
+# session's kind copied at open. Lessons in docs/lessons.d/reports-part2.md (kd3-7).
+format: mutations/1
+mutations:
+  # KD3b D13 part 2 (G58, G61). A count's `where` list may hold `null`: the rows where the field holds no value ...
+  - id: count-null-in-query
+    rule: kd3-7
+    file: crates/kernel/src/query.rs
+    search: "                \" AND (_rel.{col} = ANY({ph}) OR _rel.{col} IS NULL)\""
+    replace: "                \" AND (_rel.{col} = ANY({ph}))\""
+    run: cargo test -p server --all-features --test reports a_section_counts_only_the_score_rows_its_reader_sees
+    fails_with: "the author counts every row unscored before scoring"
+    needs: [db]
+
+  # ... inside its own parentheses: without them `OR ... IS NULL` escapes the section's own key, the tenant and the
+  # reader's view, and a section counts every unscored row its author sees ...
+  - id: count-null-parenthesised
+    rule: kd3-7
+    file: crates/kernel/src/query.rs
+    search: "                \" AND (_rel.{col} = ANY({ph}) OR _rel.{col} IS NULL)\""
+    replace: "                \" AND _rel.{col} = ANY({ph}) OR _rel.{col} IS NULL\""
+    run: cargo test -p server --all-features --test reports a_section_counts_only_the_score_rows_its_reader_sees
+    fails_with: "a section counts no unscored row of another section"
+    needs: [db]
+
+  # ... and only on a field that may hold none (load check).
+  - id: count-null-nullable-only
+    rule: kd3-7
+    file: crates/manifest/src/validate.rs
+    search: "                if listed.contains(&None) && !x.field(wf).is_some_and(|fd| fd.nullable) {"
+    replace: "                if false {"
+    run: cargo test -p manifest --lib tests::a_count_where_null_is_on_a_nullable_field_only
+    fails_with: "null on a field that is never null loads"
+
+  # A section's subjects are the agency's subjects (kind) and active when set, on each of its three slots.
+  - id: report-section-subject-1-kind
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "related.subject_1.kind == 'subject' && "
+    replace: "true && "
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "subject_1_id: another kind is refused"
+    needs: [db]
+
+  - id: report-section-subject-1-active
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: " && related.subject_1.status == 'active'"
+    replace: " && true"
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "subject_1_id: an archived subject is refused"
+    needs: [db]
+
+  - id: report-section-subject-2-kind
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "related.subject_2.kind == 'subject' && "
+    replace: "true && "
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "subject_2_id: another kind is refused"
+    needs: [db]
+
+  - id: report-section-subject-2-active
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: " && related.subject_2.status == 'active'"
+    replace: " && true"
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "subject_2_id: an archived subject is refused"
+    needs: [db]
+
+  - id: report-section-subject-3-kind
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "related.subject_3.kind == 'subject' && "
+    replace: "true && "
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "subject_3_id: another kind is refused"
+    needs: [db]
+
+  - id: report-section-subject-3-active
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: " && related.subject_3.status == 'active'"
+    replace: " && true"
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "subject_3_id: an archived subject is refused"
+    needs: [db]
+
+  # Handed in, the in-person form is locked with the other written fields.
+  - id: report-section-form-locked
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment], when: \"record.status != 'draft'\""
+    replace: "message_to_pupil, message_to_parent], when: \"record.status != 'draft'\""
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "the in-person form is frozen once handed in"
+    needs: [db]
+
+  # The section copies its session's kind when it opens (the list filters on it).
+  - id: report-section-copies-the-kind
+    rule: kd3-7
+    file: crates/mod-reports/src/lib.rs
+    search: "                        read::opt_text(&occ, f::KIND)?.map_or(Value::Null, Value::Text),"
+    replace: "                        { let _ = read::opt_text(&occ, f::KIND)?; Value::Null },"
+    run: cargo test -p server --all-features --test reports a_section_names_its_subjects_feeling_and_session
+    fails_with: "copied at open"
+    needs: [db]
+
+  # The in-person form and the session's kind are internal: a family reading a validated section sees none of them.
+  - id: report-section-form-internal
+    rule: kd3-7
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]"
+    replace: "coordinator_observation]"
+    run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
+    fails_with: "the parent reads none of the in-person form"
+    needs: [db]
+
+  # Field masks and `on_set` rules (kd3-9): an `on_set` rule reads its fields only on a write that names one of them.
+  # Counted on every write, a manager without view_internal could not write a section's visible fields ...
+  - id: mask-on-set-rule-every-write
+    rule: kd3-9
+    file: crates/kernel/src/masks.rs
+    search: "        Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),"
+    replace: "        Some(w) if false => r.on_set.iter().any(|f| w.contains(f.as_str())),"
+    run: cargo test -p server --all-features --test reports staff_without_view_internal_learn_nothing_from_a_write
+    fails_with: "a write beside the in-person form's rules goes through"
+    needs: [db]
+
+  # ... never counted, a write naming its field would let the rule answer from a hidden value ...
+  - id: mask-on-set-rule-never
+    rule: kd3-9
+    file: crates/kernel/src/masks.rs
+    search: "        Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),"
+    replace: "        Some(w) if !r.on_set.is_empty() => w.is_empty() && false,"
+    run: cargo test -p kernel --lib masks::tests::an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
+    fails_with: "an on_set rule reads its fields when the write names one"
+
+  # ... and a command's own writes (its `set`, its lifecycle field) set off the rules on them.
+  - id: mask-on-set-rule-command-writes
+    rule: kd3-9
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(row_checks(t, Some(&command_writes(t, c, fields))));"
+    replace: "    let _ = command_writes(t, c, fields);"
+    run: cargo test -p kernel --lib masks::tests::an_on_set_rule_reads_only_on_the_writes_that_set_its_fields
+    fails_with: "a command's lifecycle write brings in its on_set rules"

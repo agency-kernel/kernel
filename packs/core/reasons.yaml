@@ -119,6 +119,7 @@ reasons:
   - { code: occurrence.organiser_required, status: 422 }
   - { code: occurrence.reference_kind, status: 422 }
   - { code: occurrence.reference_archived, status: 422 }
+  - { code: report_section.subject_invalid, status: 422 }
   - { code: occurrence.organiser_not_a_member, status: 422 }
   - { code: occurrence.delivery_mode_mismatch, status: 422 }
   - { code: occurrence.cancelled, status: 409 }
