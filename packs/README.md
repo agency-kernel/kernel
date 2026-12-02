@@ -10,6 +10,7 @@ values, messaging, targets, UI and module manifests. Layout of one pack director
   i18n/en.yaml              English labels: the reference, every key the pack names has one
   i18n/<lang>.yaml          other languages (BCP-47: fr, pt-BR, zh-Hant), optional and partial
   access/policies.cedar     config.yaml  messaging.yaml  schemas.yaml  targets.yaml  automations.yaml
+  access/policies.d/<name>.cedar   more rules blocks, one file each, read after policies.cedar in file-name order
   automations.lock          one line per automation version (ADR 008), required when the pack has automations
   modules/<id>.yaml  ui/screens.yaml  ui/overlays.yaml  ui/pages/<page>.yaml
 ```

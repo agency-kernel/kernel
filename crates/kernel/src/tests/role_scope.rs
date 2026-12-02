@@ -263,7 +263,8 @@ async fn a_published_set_reads_each_roles_own_scope_only() {
         .kernel(Arc::new(StaticDirectory::default()), NOW, 4, &[])
         .roles_from_tenant_data()
         .unwrap();
-    let source = include_str!("../../../../packs/tutoring/access/policies.cedar");
+    // The pack's whole policy text (policies.cedar, then access/policies.d in file-name order).
+    let source: &'static str = manifest::tutoring().policies.as_str();
     let publish = |extra: &str| {
         let src = format!("{source}\n{extra}\n");
         let k = &k;

@@ -2,6 +2,10 @@
 //! blueprint is a YAML change only (back-office finding B20: the list used to be written by hand).
 use std::path::Path;
 
+#[allow(dead_code)]
+#[path = "src/pack_files.rs"]
+mod pack_files;
+
 fn walk(root: &Path, rel: &str, out: &mut Vec<String>) {
     // Every directory walked, not just the pack root: a file added to a subdirectory (`ui/pages/`) changes only that
     // directory, and the embedded list must be rebuilt for it.
@@ -17,7 +21,7 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<String>) {
         let r = format!("{rel}/{name}");
         if e.path().is_dir() {
             walk(root, &r, out);
-        } else if name.ends_with(".yaml") || name.ends_with(".cedar") {
+        } else if pack_files::is_pack_file(rel, &name) {
             out.push(r);
         }
     }

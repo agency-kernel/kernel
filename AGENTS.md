@@ -58,7 +58,10 @@ tier; only the manual work changes.
 - **Lanes report through PR comments**, not session messages.
 - **A red nightly goes first.** While a `nightly-red` issue is open, the next worker brief starts with it: fix the
   cause on its own branch before new feature work, or name who owns it. No separate job watches it.
-- **Shared files: one file per branch.** Lessons (optional) go in `docs/lessons.d/<branch-slug>.md`; never hand-edit a
+- **Shared files: one file per branch.** A new rules block goes in its own file,
+  `packs/<pack>/access/policies.d/<entity or feature>.cedar` (loaded after `policies.cedar` in file-name order,
+  `join_policies` in crates/manifest/src/lib.rs), never appended to `policies.cedar`; change a block where it lives. Lessons (optional)
+  go in `docs/lessons.d/<branch-slug>.md`; never hand-edit a
   generated file, regenerate it: `tools/regen.sh` runs every generator listed in `tools/regen/generated.toml`, and
   `tools/regen.sh --check` (a CI step) fails when a committed generated file differs from what they write.
 - **Schema changes.** Change the blueprint, run `tools/regen.sh`; when it says `schema changed: add
@@ -68,7 +71,8 @@ tier; only the manual work changes.
 - **Merge conflicts.** In a generated file (listed in `tools/regen/generated.toml`: pack names, closed values, the
   Cedar schema, golden files, the tenant schema `crates/kernel/generated/tenant_tables.sql`, lockfiles): take main's
   side, run `tools/regen.sh`, commit what it writes; never merge one by hand (the tenant schema holds the RLS
-  policies: its diff is still reviewed at tier 1). In `contracts/`: `tools/contract/bump.py --redo`. Migrations are
+  policies: its diff is still reviewed at tier 1). In `contracts/`: `tools/contract/bump.py --redo`; a branch's own `contracts/vnext/` never needs a refresh onto a
+  newer main: its pull request CI and the queue both test the numbered merge (`queue.py pr-build`, renumber.py). Migrations are
   all hand-written and frozen once landed, 0002 included: a schema change is a new `NEXT_<name>.sql`, numbered by
   the queue. In a
   migration, `crates/server/routes.yaml`, `crates/fitness/allow.yaml` or a Cedar policy: resolve by hand and get it

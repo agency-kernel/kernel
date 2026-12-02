@@ -215,11 +215,14 @@ pub fn cedar_schema(c: &Catalog) -> String {
         .iter()
         .map(|a| format!("\"{a}\""))
         .collect();
+    // One entity type per line, in name order: branches adding different entities add different lines, so they do
+    // not conflict here (the list's order means nothing to Cedar: a set of types).
+    types.sort_unstable();
     let _ = write!(
         out,
-        "action {} appliesTo {{\n  principal: [User],\n  resource: [{}],\n  context: {{ now: Long }},\n}};\n",
+        "action {} appliesTo {{\n  principal: [User],\n  resource: [\n    {}\n  ],\n  context: {{ now: Long }},\n}};\n",
         actions.join(", "),
-        types.join(", ")
+        types.join(",\n    ")
     );
     out
 }

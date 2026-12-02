@@ -13,6 +13,7 @@ pub mod i18n;
 pub mod matching;
 mod model;
 pub mod modules;
+mod pack_files;
 pub mod packs;
 mod read_model;
 pub mod targets;
@@ -60,7 +61,8 @@ impl Manifest {
     /// Parses and validates a pack from its files. Paths decide what a file is: `packs/core/config-registry.yaml`,
     /// `packs/core/reasons.yaml`, `packs/core/i18n/<lang>.yaml`, `packs/<pack>/pack.yaml`,
     /// `packs/<pack>/blueprints/<entity>.yaml`, `packs/<pack>/config.yaml`, `packs/<pack>/i18n/<lang>.yaml`,
-    /// `packs/<pack>/access/policies.cedar`, `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
+    /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`),
+    /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
     /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
@@ -72,6 +74,7 @@ impl Manifest {
         let mut labels: BTreeMap<String, String> = BTreeMap::new();
         let mut translations: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         let mut policies = String::new();
+        let mut policy_blocks: BTreeMap<String, String> = BTreeMap::new();
         let mut schemas = BTreeMap::new();
         let mut messaging: Option<MessagingFile> = None;
         let mut modules: BTreeMap<String, Module> = BTreeMap::new();
@@ -101,6 +104,11 @@ impl Manifest {
                 [_, _, "pack.yaml"] => pack = Some(yaml(path, text)?),
                 [_, _, "config.yaml"] => overlay = Some(yaml(path, text)?),
                 [_, _, "access", "policies.cedar"] => policies = text.to_string(),
+                // One file per rules block: a branch that adds an entity adds its own file, never a line in a
+                // file another branch also appends to (no merge conflicts between parallel lanes).
+                [_, _, "access", "policies.d", f] if f.ends_with(".cedar") => {
+                    policy_blocks.insert((*f).to_string(), text.to_string());
+                }
                 [_, _, "schemas.yaml"] => {
                     let f: SchemasFile = yaml(path, text)?;
                     if f.format != "schemas/1" {
@@ -154,6 +162,7 @@ impl Manifest {
                 _ => return Err(err(path, "unknown file")),
             }
         }
+        let policies = join_policies(policies, &policy_blocks);
         let pack = pack.ok_or_else(|| err("pack.yaml", "missing"))?;
         let registry = registry.ok_or_else(|| err("config-registry.yaml", "missing"))?;
         let reasons = reasons.ok_or_else(|| err("reasons.yaml", "missing"))?;
@@ -366,6 +375,20 @@ fn uuid_like(s: &str) -> bool {
                 c.is_ascii_hexdigit()
             }
         })
+}
+
+/// A pack's policy text: `access/policies.cedar`, then each `access/policies.d/<name>.cedar` in file-name order,
+/// each starting on a line of its own. With no `policies.d` file it is `policies.cedar` byte for byte, so the
+/// policy set the kernel compiles is the same whichever file a rules block lives in.
+pub(crate) fn join_policies(base: String, blocks: &BTreeMap<String, String>) -> String {
+    let mut out = base;
+    for text in blocks.values() {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(text);
+    }
+    out
 }
 
 /// The tutoring pack, embedded at build time.

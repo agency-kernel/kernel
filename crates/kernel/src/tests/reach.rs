@@ -415,7 +415,8 @@ async fn guardian_authority_only_over_children_the_writer_manages() {
 #[tokio::test]
 async fn only_a_tenant_wide_admin_publishes_policies_and_no_policy_names_a_person() {
     let Some(w) = world().await else { return };
-    let source = include_str!("../../../../packs/tutoring/access/policies.cedar");
+    // The pack's whole policy text (policies.cedar, then access/policies.d in file-name order).
+    let source: &'static str = manifest::tutoring().policies.as_str();
     async fn publish(w: &World, c: &RequestCtx, src: String) -> String {
         w.k.publish_policies(c, &src)
             .await
@@ -668,7 +669,8 @@ async fn only_a_tenant_wide_admin_sets_a_tenant_value() {
 #[tokio::test]
 async fn tenant_wide_needs_one_membership_over_every_root() {
     let Some(w) = world().await else { return };
-    let source = include_str!("../../../../packs/tutoring/access/policies.cedar");
+    // The pack's whole policy text (policies.cedar, then access/policies.d in file-name order).
+    let source: &'static str = manifest::tutoring().policies.as_str();
     let publish = |c: RequestCtx| {
         let k = &w.k;
         async move {

@@ -68,3 +68,52 @@ fn generated_filter_operator_table_is_current() {
         format!("{}\n", serde_json::to_string_pretty(&table).unwrap()),
     );
 }
+
+/// The Cedar resource list is written one entity type per line in name order, so branches adding different
+/// entities touch different lines. To Cedar it is a set: the schema parses to the same entity types and the same
+/// resources per action as the earlier form, all types on one line in table (declaration) order.
+#[test]
+fn cedar_resource_list_compiles_like_one_line_in_table_order() {
+    use cedar_policy::{EntityUid, Schema};
+    use std::collections::BTreeSet;
+    let text = cedar_schema(&Catalog::from_manifest(manifest::tutoring()));
+    let start = text.find("  resource: [\n").expect("the resource list");
+    let tail = "\n  ],\n";
+    let end = start + text[start..].find(tail).expect("the list's end") + tail.len();
+    let declared: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("entity "))
+        .filter_map(|l| l.split([' ', ';']).next())
+        .filter(|t| !["Tenant", "OrgUnit", "Role", "User"].contains(t))
+        .collect();
+    let one_line = format!(
+        "{}  resource: [{}],\n{}",
+        &text[..start],
+        declared.join(", "),
+        &text[end..]
+    );
+    let parse = |s: &str| {
+        Schema::from_cedarschema_str(s)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .0
+    };
+    let (new, old) = (parse(&text), parse(&one_line));
+    for a in crate::access::ACTIONS {
+        let uid: EntityUid = format!("Action::\"{a}\"").parse().unwrap();
+        let resources = |s: &Schema| -> BTreeSet<String> {
+            s.resources_for_action(&uid)
+                .expect("the action is declared")
+                .map(|t| t.to_string())
+                .collect()
+        };
+        assert_eq!(resources(&new), resources(&old), "{a}");
+        assert_eq!(
+            resources(&new).len(),
+            declared.len(),
+            "{a}: every record type, once"
+        );
+    }
+    let types =
+        |s: &Schema| -> BTreeSet<String> { s.entity_types().map(|t| t.to_string()).collect() };
+    assert_eq!(types(&new), types(&old));
+}

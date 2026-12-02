@@ -61,6 +61,13 @@ every 6 hours for approvals whose own run was dropped (with no tags it is one jo
 
 ## Numbers at landing (lane P1)
 
+A pull request is tested the same way: when its branch carries a placeholder, its own CI run
+(`.github/actions/merge-queue-merge`, `queue.py pr-build`) checks out the queue's numbered merge of the same two
+parents instead of GitHub's merge ref, so a branch's `contracts/vnext/` is compared with main's newest version
+merged three ways (never a stale snapshot that needs a refresh), and a branch the queue would refuse as `unnumbered`
+fails on its pull request already. Without a placeholder the checkout is GitHub's merge ref, as before. Self-test:
+`case_pr_build`.
+
 A branch adds a migration as `crates/kernel/migrations/NEXT_<slug>.sql` and a contract version as `contracts/vnext/`
 with `docs/contract-vnext.md`. `build_merge` numbers them in the merge's own tree (`renumber.py`, git plumbing only,
 so prepare, every check job and land build the same commit): main's newest migration + 1 per placeholder in slug
