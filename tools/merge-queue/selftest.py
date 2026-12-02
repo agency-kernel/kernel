@@ -772,6 +772,59 @@ def check_toml_reader() -> None:
     expect(refused, "a value the fallback reader does not know is refused, not misread")
 
 
+def pr_checkout(w: World, n: int, branch: str) -> Path:
+    """GitHub's merge ref for a pull request (main + branch, an ordinary merge commit) and a runner's shallow
+    checkout of it, as actions/checkout leaves it (fetch-depth 2)."""
+    w.git("fetch", "--quiet", "origin")
+    w.git("checkout", "--quiet", "--detach", f"origin/{CFG['target']}")
+    w.git("merge", "--quiet", "--no-ff", "--no-edit", f"origin/{branch}")
+    w.git("push", "--quiet", "origin", f"HEAD:refs/pull/{n}/merge")
+    w.git("checkout", "--quiet", CFG["target"])
+    r = w.tmp / f"runner-pr-{n}"
+    sh("git", "clone", "--quiet", "--depth", "1", f"file://{w.origin}", str(r), cwd=w.tmp)
+    sh("git", "fetch", "--quiet", "--depth", "2", "origin", f"refs/pull/{n}/merge", cwd=r)
+    sh("git", "checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=r)
+    return r
+
+
+def case_pr_build(w: World) -> None:
+    print("a pull request with a placeholder is tested as the queue's numbered merge (pr-build)")
+    # A world of its own: case_numbering leaves main at the last number below the placement upgrade.
+    sub = w.tmp / "pr-build"
+    sub.mkdir()
+    w = World(sub)
+    setup_numbering(w)
+    n = 1
+    surface = show(w, "contracts/v1/surface.txt")
+    # Both fork from the same main; the first lands, so the second's contracts/vnext is a stale snapshot.
+    placeholder_branch(w, "feat/pr-delta", "pr_delta", "CREATE TABLE pr_delta ();\n", surface.replace("fn d", "fn d3"))
+    placeholder_branch(w, "feat/pr-first", "pr_first", "CREATE TABLE pr_first ();\n", surface.replace("fn f", "fn f3"))
+    expect(w.run(w.approve("feat/pr-first")) == ["landed"], "another placeholder branch lands first")
+    r = pr_checkout(w, 1, "feat/pr-delta")
+    _, p = w.queue(r, "pr-build", "--branch", "feat/pr-delta", env={"GITHUB_REF": "refs/pull/1/merge"}, check=False)
+    expect(p.returncode == 0, f"pr-build numbers a shallow pull request checkout ({p.stdout}{p.stderr})")
+    names = sh("git", "ls-tree", "-r", "--name-only", "HEAD", cwd=r).stdout.split()
+    got = sh("git", "show", f"HEAD:contracts/v{n + 2}/surface.txt", cwd=r, check=False).stdout
+    expect(not any("NEXT_" in x or "vnext" in x for x in names) and "fn d3" in got and "fn f3" in got,
+           f"the pull request is tested numbered, its contract merged with the version main froze since ({got!r})")
+    head = sh("git", "rev-parse", "HEAD", cwd=r).stdout.strip()
+    expect(w.run(w.approve("feat/pr-delta")) == ["landed"] and w.remote(CFG["target"]) == head,
+           "the commit pr-build tested is the very commit the queue lands")
+    # No placeholder: GitHub's merge ref is tested as it is.
+    w.branch("feat/pr-plain", {"plain.txt": "plain\n"})
+    r = pr_checkout(w, 2, "feat/pr-plain")
+    before = sh("git", "rev-parse", "HEAD", cwd=r).stdout.strip()
+    _, p = w.queue(r, "pr-build", "--branch", "feat/pr-plain", env={"GITHUB_REF": "refs/pull/2/merge"}, check=False)
+    expect(p.returncode == 0 and sh("git", "rev-parse", "HEAD", cwd=r).stdout.strip() == before,
+           "a pull request without a placeholder keeps GitHub's merge ref")
+    # A branch the queue would refuse fails on its own pull request already.
+    placeholder_branch(w, "feat/pr-stale", "pr_delta", "CREATE TABLE pr_delta_again ();\n")
+    r = pr_checkout(w, 3, "feat/pr-stale")
+    _, p = w.queue(r, "pr-build", "--branch", "feat/pr-stale", env={"GITHUB_REF": "refs/pull/3/merge"}, check=False)
+    expect(p.returncode != 0 and "already landed" in p.stderr,
+           f"a stale placeholder fails the pull request's own run ({p.stderr.strip()[-120:]})")
+
+
 def main() -> int:
     if shutil.which("git") is None:
         print("git is required")
@@ -779,7 +832,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         w = World(Path(d))
         for case in (case_clean, case_red, case_stale, case_push_during_checks, case_moved, case_conflict,
-                     case_required, case_build_mismatch, case_select_and_names, case_numbering):
+                     case_required, case_build_mismatch, case_select_and_names, case_numbering,
+                     case_pr_build):
             try:
                 case(w)
             except Exception as e:  # one broken case must not hide the others' results

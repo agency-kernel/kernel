@@ -4342,3 +4342,91 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
     ])
     .expect("untracked nodes with a closed create load");
 }
+/// Rules blocks may live in `access/policies.d/<name>.cedar`: the pack's policy text is `policies.cedar` and then
+/// each of them in file-name order (whatever order the files are listed in), each on a line of its own.
+#[test]
+fn policy_blocks_follow_policies_cedar_in_file_name_order() {
+    let mut files = tutoring_sources().files;
+    let base = files
+        .iter()
+        .find(|(p, _)| *p == "packs/tutoring/access/policies.cedar")
+        .unwrap()
+        .1;
+    let b = "// ---- begin b\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Inbox);\n// ---- end b";
+    let a = "// ---- begin a\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Settings);\n// ---- end a\n";
+    files.push(("packs/tutoring/access/policies.d/b_second.cedar", b));
+    files.push(("packs/tutoring/access/policies.d/a_first.cedar", a));
+    let m = Manifest::from_sources(&Sources { files }).unwrap();
+    let sep = if base.ends_with('\n') { "" } else { "\n" };
+    assert_eq!(m.policies, format!("{base}{sep}{a}{b}"));
+    // Only `.cedar` files there: anything else is an unknown file, as anywhere in a pack.
+    let mut files = tutoring_sources().files;
+    files.push(("packs/tutoring/access/policies.d/notes.yaml", "a: b\n"));
+    let e = Manifest::from_sources(&Sources { files }).unwrap_err();
+    assert!(e.to_string().contains("unknown file"), "{e}");
+}
+
+/// Both pack walkers (`build.rs` for the built-in packs, `packs.rs` for external ones) read every file under
+/// `access/policies.d/`, whatever its extension, so a misnamed rules block is refused as an unknown file instead of
+/// being skipped (a skipped `forbid` would widen access). Elsewhere only `.yaml` and `.cedar` files are read.
+#[test]
+fn every_file_under_policies_d_reaches_the_loader() {
+    use crate::pack_files::is_pack_file;
+    for (dir, name) in [
+        ("packs/tutoring/access/policies.d", "inbox.ceder"),
+        ("packs/tutoring/access/policies.d", "x.cedar.off"),
+        ("packs/tutoring/access/policies.d", "notes.txt"),
+        ("packs/tutoring/access/policies.d/old", "x.bak"),
+        ("access/policies.d", "inbox.ceder"),
+        ("packs/tutoring/access/policies.d", "inbox.cedar"),
+        ("packs/tutoring/access", "policies.cedar"),
+        ("packs/tutoring/blueprints", "site.yaml"),
+    ] {
+        assert!(is_pack_file(dir, name), "{dir}/{name} must be read");
+    }
+    for (dir, name) in [
+        ("packs/tutoring/blueprints", "README.md"),
+        ("packs/tutoring/access", "notes.txt"),
+        ("packs/tutoring/access/policies.d", ".DS_Store"),
+    ] {
+        assert!(!is_pack_file(dir, name), "{dir}/{name} is not a pack file");
+    }
+    // And the loader refuses what the walker passes on.
+    let mut files = tutoring_sources().files;
+    files.push((
+        "packs/tutoring/access/policies.d/inbox.ceder",
+        "forbid (principal, action, resource);\n",
+    ));
+    let e = Manifest::from_sources(&Sources { files }).unwrap_err();
+    assert!(e.to_string().contains("unknown file"), "{e}");
+}
+
+/// The embedded pack's policy text is exactly its policy files joined in that order: moving a rules block from
+/// `policies.cedar` into `policies.d/` (or adding one there) changes nothing else.
+#[test]
+fn tutoring_policies_are_its_policy_files_joined() {
+    let files = tutoring_sources().files;
+    let base = files
+        .iter()
+        .find(|(p, _)| *p == "packs/tutoring/access/policies.cedar")
+        .unwrap()
+        .1;
+    let blocks: BTreeMap<String, String> = files
+        .iter()
+        .filter_map(|(p, t)| {
+            p.strip_prefix("packs/tutoring/access/policies.d/")
+                .map(|f| (f.to_string(), t.to_string()))
+        })
+        .collect();
+    assert_eq!(
+        tutoring().policies,
+        join_policies(base.to_string(), &blocks)
+    );
+    if blocks.is_empty() {
+        assert_eq!(
+            tutoring().policies,
+            base,
+            "no policies.d file: policies.cedar byte for byte"
+        );
+    }
+}

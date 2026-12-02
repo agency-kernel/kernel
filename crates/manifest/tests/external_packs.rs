@@ -232,6 +232,17 @@ fn an_external_pack_gets_the_built_in_validation_with_its_real_path() {
         "{e}"
     );
     assert!(e.message.contains("unknown file"), "{e}");
+    std::fs::remove_file(p.join("stray.yaml")).unwrap();
+    // A misnamed rules block under access/policies.d/ is read and refused, never skipped (it may hold a forbid).
+    std::fs::create_dir_all(p.join("access/policies.d")).unwrap();
+    for name in ["inbox.ceder", "x.cedar.off", "x.txt"] {
+        let f = p.join("access/policies.d").join(name);
+        std::fs::write(&f, "forbid (principal, action, resource);\n").unwrap();
+        let e = load_external(&p).expect_err(name);
+        assert!(e.file.ends_with(name), "{name}: {e}");
+        assert!(e.message.contains("unknown file"), "{name}: {e}");
+        std::fs::remove_file(&f).unwrap();
+    }
 }
 
 #[test]

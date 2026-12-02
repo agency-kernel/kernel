@@ -5,6 +5,9 @@ An approval is a tag <prefix><branch>/<short-sha> on the approved commit. For ea
   prepare  checks the tag still names the branch head, builds the merge of target + branch (reproducible: fixed
            identity, message and dates) and says which checks the merge needs;
   build    rebuilds that same merge commit in another runner (the checks run on it) and refuses a different hash;
+  pr-build (a pull request's own CI run) when the branch carries a placeholder, checks out the merge the queue
+           would build from the same two parents (numbered by renumber.py), so the pull request is tested as it
+           will land: contracts/vnext merged three ways onto main's newest version, never a stale snapshot;
   land     takes the check results; pushes the tested merge commit to the target only if every required check
            passed, the branch head is still the approved commit and the target has not moved (a plain push, never
            forced: git refuses it if the target moved). Every decision is logged; a stale, conflicting or red
@@ -390,6 +393,31 @@ def cmd_build(a) -> None:
     print(merge)
 
 
+def cmd_pr_build(a) -> None:
+    """A pull request's own CI run checks out GitHub's merge ref (first parent main, second the branch head). When
+    the branch adds a placeholder (a NEXT_ migration, contracts/vnext), check out the queue's numbered merge of the
+    same parents instead: the contract tests then compare with main's newest version merged three ways with the
+    branch's change, as at landing, and a branch the queue would refuse (`unnumbered`) fails here, before any review
+    or approval. Without a placeholder the checkout is left exactly as it is."""
+    if git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        # The 3-way merge needs the branch's fork point; the whole history is a few MiB.
+        ref = os.environ.get("GITHUB_REF", "")
+        git("fetch", "--quiet", "--no-tags", "--unshallow", REMOTE, *([ref] if ref.startswith("refs/pull/") else []))
+    parents = git("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    if len(parents) != 2:
+        raise QueueError(f"pr-build: HEAD is not a pull request's merge ref ({len(parents)} parent(s))")
+    found = renumber.placeholders(renumber.Tree(git("rev-parse", "HEAD^{tree}").stdout.strip()))
+    if not found:
+        print("[merge-queue] pr-build: no placeholder; the pull request's merge is tested as it is")
+        return
+    base, head = parents
+    merge = build_merge(base, head, a.branch, worktree=True)
+    if merge is None:
+        raise QueueError("pr-build: the branch does not merge cleanly into main")
+    print(f"[merge-queue] pr-build: {len(found)} placeholder file(s); testing the queue's numbered merge {merge}")
+    print(git("log", "-1", "--format=%B", merge).stdout.strip())
+
+
 def parse_results(s: str) -> dict:
     res = {}
     for part in filter(None, s.split(",")):
@@ -459,6 +487,7 @@ def main(argv: list[str]) -> int:
     for k in ("base", "head", "branch"):
         s.add_argument(f"--{k}", required=True)
     s.add_argument("--expect", default=""); s.set_defaults(f=cmd_build)
+    s = sub.add_parser("pr-build"); s.add_argument("--branch", required=True); s.set_defaults(f=cmd_pr_build)
     s = sub.add_parser("land")
     for k in ("tag", "status"):
         s.add_argument(f"--{k}", required=True)

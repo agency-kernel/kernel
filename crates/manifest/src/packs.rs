@@ -214,7 +214,7 @@ pub fn load_external(dir: &Path) -> Result<Manifest, ManifestError> {
     Ok(m)
 }
 
-/// Relative paths of the `.yaml` and `.cedar` files under `root`, sorted, like `build.rs`.
+/// Relative paths of the pack files under `root` (`pack_files::is_pack_file`), sorted, like `build.rs`.
 fn walk(root: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), ManifestError> {
     let dir = root.join(rel);
     let mut entries = vec![];
@@ -236,7 +236,7 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<String>) -> Result<(), ManifestErr
         };
         if path.is_dir() {
             walk(root, &r, out)?;
-        } else if name.ends_with(".yaml") || name.ends_with(".cedar") {
+        } else if crate::pack_files::is_pack_file(rel, &name) {
             out.push(r);
         }
     }
