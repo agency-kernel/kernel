@@ -171,6 +171,10 @@ entity SiteContact {
   tenant: Tenant,
   unit: OrgUnit,
 };
+entity Partner {
+  status: String,
+  tenant: Tenant,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
@@ -198,6 +202,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update" app
     Occurrence,
     OrgUnitRecord,
     Participation,
+    Partner,
     Period,
     Programme,
     Proposal,

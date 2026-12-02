@@ -1,0 +1,135 @@
+# Mutation checks of area `partners` (format and rules: tests/mutations.d/README.md): back office lane KD5, D9:
+# partners and sport clubs, read by staff only (managers, coordinators, remote coordinators), written by managers
+# only, the contacts internal; their rules hold for every writer. Each entry fails on its own assertion message.
+format: mutations/1
+mutations:
+  # Writing partners opened to every member of the agency.
+  - id: partners-managers-write
+    rule: partners-1
+    file: packs/tutoring/access/policies.d/partner.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Partner)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Partner)"
+    run: cargo test -p server --all-features --test partners managers_keep_the_partners
+    fails_with: "WRITE: (coord|remote) creates a partner"
+    needs: [db]
+
+  # A subject or a level accepted as a club's sport.
+  - id: partners-sport-kind
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "record.sport_id == null || related.sport.kind == 'sport'"
+    replace: "true"
+    run: cargo test -p server --all-features --test partners managers_keep_the_partners
+    fails_with: "SPORT: a subject accepted as a club's sport"
+    needs: [db]
+
+  # A website that is not https accepted.
+  - id: partners-website
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))"
+    replace: "true"
+    run: cargo test -p server --all-features --test partners managers_keep_the_partners
+    fails_with: "PARTNER WEBSITE: plain http accepted"
+    needs: [db]
+
+  # A website with a user part accepted (`https://club.example.test@elsewhere.example.test/` opens another host).
+  - id: partners-website-user
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: " && !record.website.contains('@')"
+    replace: " && true"
+    run: cargo test -p server --all-features --test partners managers_keep_the_partners
+    fails_with: "PARTNER WEBSITE: a user part accepted"
+    needs: [db]
+
+  # `https:` without `//` taken for an https address.
+  - id: partners-website-prefix
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "record.website.startsWith('https://') && !record"
+    replace: "record.website.startsWith('https:') && !record"
+    run: cargo test -p server --all-features --test partners managers_keep_the_partners
+    fails_with: "PARTNER WEBSITE: https without // accepted"
+    needs: [db]
+
+  # Partners read by every member again (kd5 #9): a tutor, a guardian or a learner reads them. One mutation for the
+  # refusal: the remote coordinators' read policy is the same permit for another staff role and fails the same
+  # assertion, so a second entry would share this one's message.
+  - id: partners-staff-only-read
+    rule: partners-1
+    file: packs/tutoring/access/policies.d/partner.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is Partner)"
+    replace: "permit (principal, action == Action::\"view\", resource is Partner)"
+    run: cargo test -p server --all-features --test partners partners_answer_non_staff_like_an_unknown_id
+    fails_with: "HIDDEN: (tutor|parent|child) reads a partner"
+    needs: [db]
+
+  # The system timer reads partners again (past system-timer-read).
+  - id: partners-no-timer-reads
+    rule: partners-1
+    file: packs/tutoring/access/policies.d/partner.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is Partner);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is Partner) when { false };"
+    run: cargo test -p server --all-features --test partners the_timer_reads_no_partner
+    fails_with: "TIMER: the timer reads a partner"
+    needs: [db]
+
+  # The partner contacts' mask opened to every reader (a remote coordinator reads the person to call).
+  - id: partners-contacts-staff-only
+    rule: partners-1
+    file: packs/tutoring/access/policies.d/partner.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Partner)"
+    replace: "permit (principal, action == Action::\"view_internal\", resource is Partner)"
+    run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
+    fails_with: "MASKED: remote reads"
+    needs: [db]
+
+  # The mask dropped from the blueprint: the contacts are no longer internal.
+  - id: partners-contacts-internal
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "  internal: [contact_name, contact_email, contact_phone, notes]"
+    replace: "  internal: []"
+    run: cargo test -p server --all-features --test partners partner_contacts_are_declared_internal
+    fails_with: "INTERNAL: contact_name is not declared internal"
+
+  # A contact searchable again: a search would tell what a masked field holds.
+  - id: partners-contacts-not-searched
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "  search: [name, code, city]"
+    replace: "  search: [name, code, city, contact_name]"
+    run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
+    fails_with: "SEARCH: (manager|coord|remote) finds a partner by its contact"
+    needs: [db]
+
+  # A contact sortable: the order would tell a masked reader what it holds.
+  - id: partners-contacts-not-sorted
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "  sort: [name, code, kind, city, sport_label]"
+    replace: "  sort: [name, code, kind, city, sport_label, contact_name]"
+    run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
+    fails_with: "SORT: (manager|coord|remote) sorts on a contact"
+    needs: [db]
+
+  # A contact filterable: a match would tell a masked reader what it holds.
+  - id: partners-contacts-not-filtered
+    rule: partners-1
+    file: packs/tutoring/blueprints/partner.yaml
+    search: "  filter: [kind, status, sport_id, city, postal_code]"
+    replace: "  filter: [kind, status, sport_id, city, postal_code, contact_email]"
+    run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
+    fails_with: "FILTER: (manager|coord|remote) filters on a contact"
+    needs: [db]
+
+  # A count grouped by any text field, not only a declared filter: the groups would list the contacts.
+  - id: partners-contacts-not-grouped
+    rule: partners-1
+    file: crates/kernel/src/browse.rs
+    search: "if !l.filter.contains(g) || !text {"
+    replace: "if !text {"
+    run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
+    fails_with: "GROUP: (manager|coord|remote) counts by a contact"
+    needs: [db]

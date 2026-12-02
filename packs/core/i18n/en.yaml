@@ -349,6 +349,9 @@ reason.vsc_report.person_not_eligible: "The person must serve at the report's si
 reason.assessment.person_not_learner: "The pupil must learn at the assessment's site (a learner membership there)"
 reason.assessment.moment_open: "End the pupil's current moment of this type before opening another"
 reason.assessment.moment_order: "A moment comes after the ones already ended (start, middle, end)"
+# ---- partners (back office lane KD5) ----
+reason.partner.sport_kind: "Choose a sport from the agency's sport list"
+reason.partner.website: "Use an https address for the website"
 # ---- media items (back office D11) ----
 reason.media_item.url: "This address points to the viewer's own machine (localhost): use a public https address or an asset of the pack (asset:...)"
 # ---- sites (back office lane KD5) ----

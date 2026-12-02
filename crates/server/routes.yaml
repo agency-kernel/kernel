@@ -194,6 +194,8 @@ routes:
       vsc_report.send_back: { inputs: { reason: incomplete } }
       vsc_report.discard: {}
       assessment.end_moment: {}
+      partner.archive: {}
+      partner.reactivate: {}
 # Generic records edge (blueprints with `generic_api: true`): the entity comes from the path; each request is
 # checked with the declared action on that entity (or the named blueprint command) by the kernel.
 generic_api:

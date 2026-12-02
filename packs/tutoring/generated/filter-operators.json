@@ -944,5 +944,45 @@
     "main": [
       "eq"
     ]
+  },
+  "partner": {
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ],
+    "code": [
+      "contains"
+    ],
+    "sport_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "postal_code": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "city": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty",
+      "contains"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
   }
 }
