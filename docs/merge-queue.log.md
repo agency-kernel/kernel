@@ -144,3 +144,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-02 10:57 | `approved/ci/s4-measured-weights/33393e672816` | 1 | landed | main is now 4021a64b76ef; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46864096778 |
 | 2026-12-02 11:21 | `approved/kd5/site-profile/22df59427356` | 1 | landed | main is now ced0e23112af; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46864861017 |
 | 2026-12-02 11:39 | `approved/fix/ui-person-picker-actor/150010e348a9` | 1 | landed | main is now 4e92994a8b25; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46871267891 |
+| 2026-12-02 12:05 | `approved/feat/period-holidays/27b9953680ea` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46874823487 |
