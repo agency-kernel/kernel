@@ -454,8 +454,9 @@ pub fn next_on_main(root: &Path, git_ref: &str) -> Result<(), String> {
 /// Compares the current text of one contract file with the newest version: the branch's `contracts/vnext/` when
 /// there is one (not frozen yet), else the latest frozen `contracts/v<n>/`. On a difference, with `bless`
 /// (`CONTRACT_BLESS=1`, read by the caller), writes it as `contracts/vnext/<file>` (a frozen file is never written).
+/// It does not read the environment: the repository test calls [`next_on_main`] with `GITHUB_REF` itself, so the
+/// unit tests on temporary trees give the same answer on main and on a pull request.
 pub fn check(root: &Path, file: &str, current: &str, bless: bool) -> Result<(), String> {
-    next_on_main(root, &std::env::var("GITHUB_REF").unwrap_or_default())?;
     let versions = frozen(root).map_err(|e| e.join("\n"))?;
     let latest = versions.last().expect("checked non-empty");
     let n = latest.version;

@@ -252,6 +252,7 @@ pub fn access_read(cat: &Catalogue, m: &Metric) -> Result<AccessRead, Refusal> {
                     .iter()
                     .map(|r| (r.clone(), children.clone()))
                     .collect(),
+                units: BTreeMap::new(),
             };
             let r = cat
                 .access
