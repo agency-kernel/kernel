@@ -2,7 +2,7 @@
 # (H1, H6 / GA1) and the asset-name check (GO5a), about 2 minutes; and the UI security oracle
 # (test/unit/security.test.ts, lessons S5 and C75), one parallel job per part of the file and shard of that part: the
 # whole file takes over 90 job-minutes, so each part's units (one tenant's one check) are dealt to its shards by
-# measured cost (test/unit/security-weights.json), about 8 minutes a job. The full S4 suite (Playwright) stays manual.
+# measured cost (test/unit/security-weights.json), about 11 minutes a job. The full S4 suite (Playwright) stays manual.
 name: s4-checks
 
 # Branches are checked through their pull request only (a push to main runs it once more), so one push runs it once.
@@ -65,7 +65,8 @@ jobs:
 
   # The parts of the security file and each part's shard count (its `SHARDS` line), read from the tree under test: a
   # new part or a new shard count gets its jobs without editing this file. The file itself deals every unit of a part
-  # (every tenant's checks) to exactly one of its shards, and refuses a job with no test.
+  # (every tenant's checks) to exactly one of its shards, and refuses a job with no test. (Named `tenants` from when
+  # the matrix was per tenant: it still fails when spikes/s4-ui/fixtures/tenants has no tenant, but no longer lists them.)
   tenants:
     runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
     timeout-minutes: 5
@@ -85,15 +86,16 @@ jobs:
         # No tenant or no shard is an error, never an empty (passing) matrix.
         run: |
           list=$(python3 -c 'import json, pathlib; print(json.dumps(sorted(p.name for p in pathlib.Path("fixtures/tenants").iterdir() if p.is_dir())))')
-          shards=$(python3 -c 'import json, re, pathlib; m = re.search(r"^const SHARDS = \{([^}]*)\} as const;$", pathlib.Path("test/unit/security.test.ts").read_text(), re.M); print(json.dumps([{"part": p, "shard": f"{k}/{n}"} for p, n in re.findall(r"([a-z]+): ([1-9][0-9]*)", m.group(1)) for k in range(1, int(n) + 1)] if m else []))')
+          shards=$(python3 -c 'import json, re, pathlib; m = re.search(r"^const SHARDS = \{([^}]*)\} as const;$", pathlib.Path("test/unit/security.test.ts").read_text(), re.M); print(json.dumps([{"part": p, "shard": f"{k}/{n}"} for p, n in re.findall(r"([A-Za-z_][A-Za-z0-9_]*): ([1-9][0-9]*)", m.group(1)) for k in range(1, int(n) + 1)] if m and re.fullmatch(r"\s*[A-Za-z_][A-Za-z0-9_]*: [1-9][0-9]*(\s*,\s*[A-Za-z_][A-Za-z0-9_]*: [1-9][0-9]*)*\s*,?\s*", m.group(1)) else []))')
           echo "tenants: $list; shards: $shards"
           [ "$list" != "[]" ] || { echo "no fixture tenant under spikes/s4-ui/fixtures/tenants" >&2; exit 1; }
-          [ "$shards" != "[]" ] || { echo "no 'const SHARDS = { part: n, ... } as const;' line in test/unit/security.test.ts" >&2; exit 1; }
+          # Strict: an entry the parser cannot read (`modules:5`, a quoted key) would drop that whole part from CI.
+          [ "$shards" != "[]" ] || { echo "no 'const SHARDS = { part: n, ... } as const;' line in test/unit/security.test.ts, or an entry not written as 'part: n'" >&2; exit 1; }
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
   # The UI security oracle for one part and one shard of it (S4_SECURITY_PART, S4_SECURITY_SHARD: the units the file
   # deals to that shard, every tenant). Every job runs, whatever another one's result (fail-fast off); the workflow is
-  # red if any is. Longest job planned from the 1 Dec timings: about 8 minutes (it was 25 for one tenant's modules).
+  # red if any is. Longest job planned from the measured weights: about 11 minutes (it was 25 for one tenant's modules).
   security:
     needs: tenants
     runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
