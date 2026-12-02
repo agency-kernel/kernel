@@ -1645,6 +1645,29 @@ fn rules(
     {
         return Err(err(f, format!("{}: default is not an option", fd.name)));
     }
+    // Value labels (G106): names for known values of an open text field; never also a closed list.
+    if !r.value_labels.is_empty() && (fd.ty != FieldType::Text || !r.options.is_empty()) {
+        return Err(err(
+            f,
+            format!(
+                "{}: value_labels is for a text field without options",
+                fd.name
+            ),
+        ));
+    }
+    let mut labelled: BTreeSet<&str> = BTreeSet::new();
+    for v in &r.value_labels {
+        if !ident(v) || !labelled.insert(v.as_str()) {
+            return Err(err(
+                f,
+                format!(
+                    "{}: value label {v} is not an identifier, or listed twice",
+                    fd.name
+                ),
+            ));
+        }
+        label(f, &format!("option.{}.{}.{v}", b.entity, fd.name))?;
+    }
     Ok(())
 }
 

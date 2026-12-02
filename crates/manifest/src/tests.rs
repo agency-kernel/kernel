@@ -4208,8 +4208,9 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
 
 /// G73: a lookup shows the display of a record it finds by `by`, under the reader's view of that record. It may not
 /// find it by an internal field (which row matches would tell what it holds), nor show a timestamp (rendered in SQL,
-/// its text form would differ); `on` is a uuid field of the record (checked at load). An internal field is never in a
-/// display at all (`access internal`), so a lookup never shows one.
+/// its text form would differ); `on` is a uuid field of the record and never internal (a uuid field added and made
+/// internal for that case). All checked at load. An internal field is never in a display at all (`access internal`),
+/// so a lookup never shows one.
 #[test]
 fn a_lookup_matches_and_shows_no_internal_field() {
     const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
@@ -4260,8 +4261,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     // `on` an internal uuid of the record (a field added for the case): each row's label would tell what it holds.
     match tutoring_with_all(&[(
         MEMBERSHIP,
-        "  - { name: role, type: text, label: field.membership.role }\n",
-        "  - { name: role, type: text, label: field.membership.role }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
+        "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit }\n",
+        "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
     ), (
         MEMBERSHIP,
         "by: actor_id, on: actor_id,",
@@ -4471,4 +4472,47 @@ fn tutoring_policies_are_its_policy_files_joined() {
             "no policies.d file: policies.cedar byte for byte"
         );
     }
+}
+/// G106: `value_labels` names known values of an open text field; never beside a closed list, never on another type
+/// (a uuid field), and each value an identifier listed once (checked at load), each case named.
+#[test]
+fn value_labels_name_values_of_an_open_text_field() {
+    const MEMBERSHIP: &str = "packs/tutoring/blueprints/membership.yaml";
+    const ROLE: &str = "rules: { value_labels: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] }";
+    tutoring_with(MEMBERSHIP, ROLE, ROLE).expect("the pack's role names load");
+    let refused_as = |what: &str, to: &str, needle: &str| match tutoring_with(MEMBERSHIP, ROLE, to)
+    {
+        Ok(_) => panic!("{what}: loaded"),
+        Err(e) => assert!(e.to_string().contains(needle), "{what}: {e}"),
+    };
+    refused_as(
+        "value labels beside a closed list",
+        "rules: { options: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager], value_labels: [learner] }",
+        "role: value_labels is for a text field without options",
+    );
+    // On a uuid field (with its label present, so only the type refusal can stop it).
+    match tutoring_with_all(&[
+        (
+            MEMBERSHIP,
+            "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit }\n",
+            "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, rules: { value_labels: [x] } }\n",
+        ),
+        (
+            "packs/tutoring/i18n/en.yaml",
+            "field.membership.role: \"Role\"\n",
+            "field.membership.role: \"Role\"\noption.membership.org_unit_id.x: \"X\"\n",
+        ),
+    ]) {
+        Ok(_) => panic!("value labels on a uuid field: loaded"),
+        Err(e) => assert!(
+            e.to_string()
+                .contains("org_unit_id: value_labels is for a text field without options"),
+            "value labels on a uuid field: {e}"
+        ),
+    }
+    refused_as(
+        "a value labelled twice",
+        "rules: { value_labels: [learner, learner] }",
+        "role: value label learner is not an identifier, or listed twice",
+    );
 }

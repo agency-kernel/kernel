@@ -480,3 +480,29 @@ mutations:
     run: cargo test -p manifest --lib a_relation_keyed_by_an_internal_field_is_an_internal_read
     fails_with: "no refusal of a read through a hidden key: command approve: set message_to_parent reads internal field author_id"
 
+  # G106: value labels only on an open text field ...
+  - id: value-labels-open-text-only
+    rule: rl-1
+    file: crates/manifest/src/validate.rs
+    search: "if !r.value_labels.is_empty() && (fd.ty != FieldType::Text || !r.options.is_empty()) {"
+    replace: "if false {"
+    run: cargo test -p manifest --lib tests::value_labels_name_values_of_an_open_text_field
+    fails_with: "value labels beside a closed list: loaded"
+
+  # ... each value listed once.
+  - id: value-labels-once
+    rule: rl-1
+    file: crates/manifest/src/validate.rs
+    search: "if !ident(v) || !labelled.insert(v.as_str()) {"
+    replace: "if !ident(v) {"
+    run: cargo test -p manifest --lib tests::value_labels_name_values_of_an_open_text_field
+    fails_with: "a value labelled twice: loaded"
+
+  # ... never on another type (a uuid field), the type test alone (REV kd4 #21) ...
+  - id: value-labels-text-only
+    rule: rl-1
+    file: crates/manifest/src/validate.rs
+    search: "if !r.value_labels.is_empty() && (fd.ty != FieldType::Text || !r.options.is_empty()) {"
+    replace: "if !r.value_labels.is_empty() && !r.options.is_empty() {"
+    run: cargo test -p manifest --lib tests::value_labels_name_values_of_an_open_text_field
+    fails_with: "value labels on a uuid field: loaded"

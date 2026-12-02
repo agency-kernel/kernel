@@ -281,9 +281,18 @@ async fn export(
             .map(|f| {
                 let v = &j[&f.name];
                 match v.as_str() {
-                    Some(x) if f.rules.options.iter().any(|o| o == x) => csv_cell(&J::String(
-                        label(&format!("option.{}.{}.{x}", b.entity, f.name)),
-                    )),
+                    Some(x)
+                        if f.rules
+                            .options
+                            .iter()
+                            .chain(&f.rules.value_labels)
+                            .any(|o| o == x) =>
+                    {
+                        csv_cell(&J::String(label(&format!(
+                            "option.{}.{}.{x}",
+                            b.entity, f.name
+                        ))))
+                    }
                     _ => csv_cell(v),
                 }
             })
@@ -525,7 +534,8 @@ async fn meta(
                 "label": label(&f.label), "rules": f.rules,
                 // The kernel's own pattern for a named format, so clients pre-check with the same rule.
                 "format_pattern": f.rules.format.as_deref().and_then(manifest::format_pattern),
-                "options": f.rules.options.iter().map(|o| json!({ "value": o,
+                // A closed list, or the labelled known values of an open field (`value_labels`; `rules` tells which).
+                "options": f.rules.options.iter().chain(&f.rules.value_labels).map(|o| json!({ "value": o,
                     "label": label(&format!("option.{}.{}.{o}", b.entity, f.name)) })).collect::<Vec<_>>(),
                 // A reference: its target entity and the read-model column holding the target's label.
                 "ref": f.ref_to,

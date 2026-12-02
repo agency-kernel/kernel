@@ -14,7 +14,9 @@ fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: actor_id, type: uuid, label: field.membership.actor }
   - { name: org_unit_id, type: uuid, label: field.membership.org_unit }
-  - { name: role, type: text, label: field.membership.role }
+  # The roles of `access.role_order` (lowest first) carry a name, so admin lists show names, not codes (G106). Value
+  # labels, not a closed list: roles are tenant data (ADR 004), and reach decides which a writer may grant.
+  - { name: role, type: text, label: field.membership.role, rules: { value_labels: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
   # Org units this membership manages (uuid strings), for scoped roles.
   - { name: scope, type: json, schema: uuid_list, default: "[]", label: field.membership.scope }
   # Parties this person has legal authority for (uuid strings).

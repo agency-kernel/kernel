@@ -203,3 +203,23 @@ mutations:
     run: cargo test -p server --all-features --test bulk_create the_bulk_route_writes_only_what_the_records_edge_serves
     fails_with: "the bulk route serves an entity off the records edge"
     needs: [db]
+
+  # G106: meta serves an open field's value labels as its options, so the admins page reads role names.
+  - id: meta-value-labels
+    rule: rl-1
+    file: crates/server/src/records.rs
+    search: "                \"options\": f.rules.options.iter().chain(&f.rules.value_labels).map("
+    replace: "                \"options\": f.rules.options.iter().map("
+    run: cargo test -p server --all-features --test memberships_edge every_listed_role_has_a_name
+    fails_with: "the admins page reads a role code, not its name"
+    needs: [db]
+
+  # G106: the CSV export writes an open field's value labels too (REV kd4 #21).
+  - id: export-value-labels
+    rule: rl-1
+    file: crates/server/src/records.rs
+    search: "                            .iter()\n                            .chain(&f.rules.value_labels)\n                            .any(|o| o == x) =>"
+    replace: "                            .iter()\n                            .any(|o| o == x) =>"
+    run: cargo test -p server --all-features --test memberships_edge the_membership_export_names_each_role
+    fails_with: "the export writes a role code, not its name"
+    needs: [db]
