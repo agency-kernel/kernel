@@ -92,7 +92,10 @@ fn contract_v1_surface_is_unchanged_or_bumped() {
     if let Ok(p) = std::env::var("CONTRACT_DUMP") {
         std::fs::write(p, &text).unwrap();
     }
-    if let Err(e) = contract::check(&root(), SURFACE, &text, bless()) {
+    let git_ref = std::env::var("GITHUB_REF").unwrap_or_default();
+    if let Err(e) = contract::next_on_main(&root(), &git_ref)
+        .and_then(|()| contract::check(&root(), SURFACE, &text, bless()))
+    {
         panic!("{e}");
     }
 }
