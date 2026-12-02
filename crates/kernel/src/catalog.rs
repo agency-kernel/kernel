@@ -204,6 +204,8 @@ pub struct Table {
     pub internal: Vec<&'static str>,
     /// Internal fields the row's own person reads too (`access.self_view`): the person attribute and the fields.
     pub self_view: Option<(&'static str, Vec<&'static str>)>,
+    /// Fields the row's own person may change themself (`access.self_update`): the person attribute and the fields.
+    pub self_update: Option<(&'static str, Vec<&'static str>)>,
     /// Label columns of other tables that copy this table's display: rewritten when a record here changes.
     pub label_dependents: Vec<LabelDependent>,
     /// Counts of related records (read model), computed per request under the caller's view of the related table.
@@ -459,6 +461,7 @@ fn internal(
         labels: vec![],
         internal: vec![],
         self_view: None,
+        self_update: None,
         label_dependents: vec![],
         counts: vec![],
         lookups: vec![],
@@ -1063,6 +1066,16 @@ impl Catalog {
                         (
                             intern(&sv.by),
                             sv.fields.iter().map(|f| intern(f)).collect(),
+                        )
+                    }),
+                self_update: b
+                    .access
+                    .as_ref()
+                    .and_then(|a| a.self_update.as_ref())
+                    .map(|su| {
+                        (
+                            intern(&su.by),
+                            su.fields.iter().map(|f| intern(f)).collect(),
                         )
                     }),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),

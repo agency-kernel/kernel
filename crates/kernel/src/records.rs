@@ -185,12 +185,42 @@ impl Kernel {
         entity: &str,
         id: RecordId,
     ) -> Result<Record, KernelError> {
+        self.s_get_in(s, ctx, entity, id, false).await
+    }
+
+    /// The caller's own record (G86 "my profile"): one whose person attribute is the caller, inside their view;
+    /// another person's reads as not found, like an id nobody holds.
+    pub async fn get_own(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+    ) -> PortResult<Record> {
+        let s = self.open(ctx, false).await?;
+        let r = self.s_get_in(&s, ctx, entity, id, true).await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    async fn s_get_in(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        own: bool,
+    ) -> Result<Record, KernelError> {
         let t = self.exposed(entity)?;
         self.module_gate(&s.tx, ctx.tenant, t).await?;
         let r = self.residual(s, ctx, t, "view")?;
         if r == Residual::Never {
             return Err(KernelError::NotFound);
         }
+        // G86: only the caller's own record.
+        let r = if own {
+            crate::self_edit::mine(t, ctx, r)?
+        } else {
+            r
+        };
         let masks = self.label_masks(s, ctx, t)?;
         let rows =
             s.tx.query(&query::select_by_id_masked(
@@ -447,7 +477,10 @@ impl Kernel {
         // before the state, locks and rules read them (ADR 004 field masks).
         let mut touched = crate::masks::update_touches(t, &fields);
         touched.extend(self.dependent_reads(t, &fields.keys().map(String::as_str).collect())?);
-        if !touched.is_empty() {
+        // A person sees (and so may write) their own `self_view` fields (G6 self edit); anything else needs
+        // `view_internal`.
+        let list: Vec<&str> = touched.iter().copied().collect();
+        if !touched.is_empty() && !self.own_fields_shown(s, ctx, t, id.0, &list).await? {
             crate::masks::refuse_hidden(self.internal_shown(s, ctx, t, id.0).await?, touched)?;
         }
         // Internal fields of related records its locks and rules read (`related.<rel>.<field>`), on the row before
@@ -504,6 +537,8 @@ impl Kernel {
         self.check_children_count(t, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
+        // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
+        let edit = self.update_residual(s, ctx, t, &fields, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
         self.trail(

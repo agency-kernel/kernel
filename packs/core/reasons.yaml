@@ -26,6 +26,7 @@ reasons:
   - { code: list.not_filterable, status: 422, params: [field] }
   - { code: list.not_sortable, status: 422, params: [field] }
   - { code: list.no_search, status: 422, params: [entity] }
+  - { code: list.no_self, status: 422, params: [entity] }
   - { code: command.field_not_allowed, status: 422, params: [command, field] }
   - { code: command.field_required, status: 409, params: [command, field] }
   - { code: field.not_updatable, status: 422, params: [field] }

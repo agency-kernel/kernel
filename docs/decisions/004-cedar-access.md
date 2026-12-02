@@ -136,6 +136,17 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     filter, sort or search (checked at load). A role's `units` (the org units of the caller's memberships in that role)
     lets a self policy hold only while the membership does: read as `Role::"x".units.contains(resource.attr)` (that unit
     exactly), only under the head that binds the role.
+  - *Self edit and "mine" (amendment, 1 Dec 2026, G6 second half and G86).* `access.self_update { by, fields }` names
+    a `User` attribute and some fields a plain update sets: an update that sets only those fields runs under `edit`
+    OR (`self_update` AND `by` = the caller acting as themself: a user cause, no acting-for), with the row still in
+    the caller's `view` and every other check of a plain update unchanged; any other field needs `edit` (a visible
+    record the caller may not change answers 403, as before). `self_update` is a sixth kernel action, granted by a
+    pack's self policies only. Checked at load: never an access attribute's field (a self edit changes neither who
+    sees the record nor whose it is), and an internal field only if `self_view` shows it to the same person; a
+    person writes, and reads in the write's answer, exactly the `self_view` fields they read. A list or record read
+    with `self=true` is narrowed to the rows whose person attribute (`self_view`'s or `self_update`'s `by`) is the
+    caller, inside their view: another person's record reads as not found; an entity without one refuses it
+    (`list.no_self`).
 
 ## How it is enforced or revisited
 

@@ -1,0 +1,90 @@
+//! The person's own record (G6 self edit, G86 "my profile"): what a person may change on the record that names them,
+//! and the reads narrowed to the records that do.
+//!
+//! - Self edit (`access.self_update { by, fields }`): an update that sets only those fields is allowed where the
+//!   caller may `edit` the row, or may `self_update` it (granted by a pack's self policies only) and is the person its
+//!   `by` attribute names, acting as themself (a user cause, no `X-Acting-For`). Any other field needs `edit`, as
+//!   before. The row must still be in the caller's `view` (another person's record is not found), and every other
+//!   check of a plain update (version, rules, locks, read-only states, field masks) runs unchanged.
+//! - "Mine" (`self`): a list or a record read narrowed to the rows whose person attribute (`self_view`'s or
+//!   `self_update`'s `by`) is the caller, inside their view. Another person's record reads as not found.
+//!   Acting for someone (`X-Acting-For`), the caller is still the actor (ADR 004: their policies, their person):
+//!   `self` lists the actor's own rows, never the subject's; a self edit is refused outright.
+use kernel_api::{Cause, Reason, Record, RequestCtx};
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::catalog::Table;
+use crate::{Kernel, KernelError, Session, query};
+
+/// The person attribute of `t`: `self_view`'s `by`, else `self_update`'s.
+pub(crate) fn person_attr(t: &Table) -> Option<&'static str> {
+    t.self_view
+        .as_ref()
+        .or(t.self_update.as_ref())
+        .map(|(by, _)| *by)
+}
+
+/// `view` narrowed to the rows whose person attribute is the caller (`self`); `list.no_self` for a table without one.
+pub(crate) fn mine(t: &Table, ctx: &RequestCtx, view: Residual) -> Result<Residual, KernelError> {
+    let by = person_attr(t)
+        .ok_or_else(|| KernelError::Invalid(Reason::new("list.no_self").with("entity", t.name)))?;
+    crate::access::own_rows(t, by, ctx.actor, view)
+}
+
+impl Kernel {
+    /// The residual an update of `fields` runs under: `edit`, or, when every field is a `self_update` field and the
+    /// caller acts as themself, `edit` OR (`self_update` AND the row's person is the caller).
+    pub(crate) fn update_residual(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        fields: &Record,
+        edit: Residual,
+    ) -> Result<Residual, KernelError> {
+        let Some((by, allowed)) = &t.self_update else {
+            return Ok(edit);
+        };
+        let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));
+        if !own_fields || ctx.cause != Cause::User || ctx.subject != ctx.actor {
+            return Ok(edit);
+        }
+        let grant = self.residual(s, ctx, t, "self_update")?;
+        crate::access::self_or_internal(t, by, ctx.actor, edit, grant)
+    }
+
+    /// Whether the internal fields `touched` of row `id` are all `self_view` fields the caller reads as the row's
+    /// own person (`view_internal`, or `view_self` and its `by` is the caller): they write only what they read. False
+    /// when any is not a `self_view` field (the plain `view_internal` check decides then).
+    pub(crate) async fn own_fields_shown(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+        touched: &[&str],
+    ) -> Result<bool, KernelError> {
+        let own = match &t.self_view {
+            Some((by, fields)) if touched.iter().all(|f| fields.contains(f)) => {
+                crate::access::self_or_internal(
+                    t,
+                    by,
+                    ctx.actor,
+                    self.residual(s, ctx, t, "view_internal")?,
+                    self.residual(s, ctx, t, "view_self")?,
+                )?
+            }
+            _ => return Ok(false),
+        };
+        Ok(match own {
+            Residual::Always => true,
+            Residual::Never => false,
+            r => !s
+                .tx
+                .query(&query::ids_matching(t, ctx.tenant, &[id], &r)?)
+                .await?
+                .is_empty(),
+        })
+    }
+}

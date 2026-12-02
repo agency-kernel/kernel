@@ -137,3 +137,7 @@ access:
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
   self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }
+  # The person changes their own first and last name and phone themself (G6 self edit, D49): where they may view the
+  # row, may `self_update` it (the self-edit policies) and are its `actor`, acting as themself. Anything else, and
+  # anyone else's record, stays with staff.
+  self_update: { by: actor, fields: [first_name, last_name, phone] }

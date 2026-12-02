@@ -40,7 +40,17 @@ use crate::catalog::{AccessMap, Catalog};
 /// `view_internal`: may read the fields a blueprint declares internal (`access.internal`) on a record.
 /// `view_self`: may read the record's `access.self_view` fields as its own person (G6); granted by the self-profile
 /// policies only, and still bound to `by` = the caller by the kernel.
-pub const ACTIONS: [&str; 5] = ["view", "edit", "create", "view_internal", "view_self"];
+/// `self_update`: may change the record's `access.self_update` fields as its own person (G6 self edit); granted by
+/// the self policies only, bound to `by` = the caller acting as themself by the kernel, and only for an update that
+/// sets nothing else.
+pub const ACTIONS: [&str; 6] = [
+    "view",
+    "edit",
+    "create",
+    "view_internal",
+    "view_self",
+    "self_update",
+];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).
 pub const SETTINGS: &str = "Settings";
@@ -491,5 +501,29 @@ pub(crate) fn self_or_internal(
         Residual::Always => Residual::Always,
         Residual::Never => Residual::Conditional(own),
         Residual::Conditional(i) => Residual::Conditional(Cond::Or(Box::new(i), Box::new(own))),
+    })
+}
+
+/// `view` narrowed to the rows whose person attribute `by` (a `User` attribute) is `actor` (G86 "mine").
+pub(crate) fn own_rows(
+    t: &crate::catalog::Table,
+    by: &str,
+    actor: ActorId,
+    view: Residual,
+) -> Result<Residual, KernelError> {
+    let map = t.access.as_ref().ok_or(KernelError::Forbidden)?;
+    let attr = map
+        .attrs
+        .get(by)
+        .ok_or_else(|| KernelError::Config(format!("self: {by} is not an access attribute")))?
+        .clone();
+    let own = Cond::Applies(Box::new(Cond::AnyOf {
+        attr,
+        ids: vec![actor.0.to_string()],
+    }));
+    Ok(match view {
+        Residual::Never => Residual::Never,
+        Residual::Always => Residual::Conditional(own),
+        Residual::Conditional(v) => Residual::Conditional(Cond::And(Box::new(v), Box::new(own))),
     })
 }

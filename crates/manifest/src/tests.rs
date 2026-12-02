@@ -4206,6 +4206,52 @@ fn a_self_view_names_a_person_and_unlisted_internal_fields() {
     );
 }
 
+/// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain
+/// update sets, not an access attribute's field, and internal only if the same person reads it through `self_view`.
+#[test]
+fn a_self_update_names_a_person_and_their_own_plain_fields() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const SU: &str = "self_update: { by: actor, fields: [first_name, last_name, phone] }";
+    tutoring_with(IND, SU, SU).expect("the pack's self update loads");
+    let cases = [
+        (
+            "self_update: { by: site, fields: [first_name] }",
+            "self_update: by site is not an access attribute of type User",
+        ),
+        (
+            "self_update: { by: actor, fields: [] }",
+            "self_update: names no field",
+        ),
+        (
+            "self_update: { by: actor, fields: [first_name, nope] }",
+            "self_update: nope is not a field a plain update sets",
+        ),
+        // `kind` and `actor_id` are access attributes' fields: a self edit would change who sees or owns the record.
+        (
+            "self_update: { by: actor, fields: [kind] }",
+            "self_update: kind is an access attribute's field",
+        ),
+        (
+            "self_update: { by: actor, fields: [actor_id] }",
+            "self_update: actor_id is an access attribute's field",
+        ),
+        // `notes` is internal and no self view shows it.
+        (
+            "self_update: { by: actor, fields: [notes] }",
+            "self_update: notes is internal and not in self_view for the same person",
+        ),
+    ];
+    for (to, needle) in cases {
+        match tutoring_with(IND, SU, to) {
+            Ok(_) => panic!("self update case {to} loads"),
+            Err(e) => assert!(
+                e.to_string().contains(needle),
+                "self update case {to}: {e} does not mention {needle}"
+            ),
+        }
+    }
+}
+
 /// G73: a lookup shows the display of a record it finds by `by`, under the reader's view of that record. It may not
 /// find it by an internal field (which row matches would tell what it holds), nor show a timestamp (rendered in SQL,
 /// its text form would differ); `on` is a uuid field of the record (checked at load). An internal field is never in a
