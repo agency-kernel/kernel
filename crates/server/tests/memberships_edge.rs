@@ -882,3 +882,93 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
         "a lookup filters: {j}"
     );
 }
+
+/// G106: the admins page shows role names, not codes. Every role the manager's membership list returns has a value
+/// label in the entity's meta (English, and French with `locale=fr`). The labels name known values; they close
+/// nothing: which role a writer may grant stays reach's answer (a_collaborator_gets_only_a_role_the_writer_may_grant).
+#[tokio::test]
+async fn every_listed_role_has_a_name() {
+    let Some(w) = world().await else { return };
+    let roles: Vec<String> = w
+        .listed("manager")
+        .await
+        .into_iter()
+        .map(|(_, r)| r)
+        .collect();
+    assert!(!roles.is_empty());
+    for (locale, coordinator) in [("", "Coordinator"), ("?locale=fr", "Coordinateur")] {
+        let (st, meta) = w
+            .call(
+                "GET",
+                &format!("/v1/meta/membership{locale}"),
+                "manager",
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{meta}");
+        let role = meta["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "role")
+            .cloned()
+            .unwrap_or_default();
+        // The blueprint declares the names (an open list: value labels, not options) ...
+        assert!(
+            role["rules"]["value_labels"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|x| x == "coordinator"))
+                && role["rules"]["options"].is_null(),
+            "the membership blueprint names no role: {role}"
+        );
+        // ... and meta serves each with its label.
+        let options = role["options"].as_array().cloned().unwrap_or_default();
+        let name = |r: &str| {
+            options
+                .iter()
+                .find(|o| o["value"] == r)
+                .and_then(|o| o["label"].as_str())
+                .map(str::to_string)
+        };
+        for r in &roles {
+            let n = name(r);
+            assert!(
+                n.as_deref().is_some_and(|n| !n.starts_with("option.")),
+                "the admins page reads a role code, not its name: {r} ({locale}) {n:?}"
+            );
+        }
+        assert_eq!(
+            name("coordinator").as_deref(),
+            Some(coordinator),
+            "{locale}"
+        );
+    }
+}
+
+/// G106: the CSV export writes a role's name, not its code (the same value labels as meta).
+#[tokio::test]
+async fn the_membership_export_names_each_role() {
+    let Some(w) = world().await else { return };
+    let req = Request::builder()
+        .uri("/v1/records/membership/export.csv?fields=role")
+        .header("authorization", format!("Bearer {}", w.tok["manager"]))
+        .body(Body::empty())
+        .unwrap();
+    let resp = app(w.s.clone()).oneshot(req).await.unwrap();
+    let st = resp.status();
+    let csv = String::from_utf8(
+        resp.into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    let cells: Vec<&str> = csv.lines().skip(1).map(|l| l.trim_matches('"')).collect();
+    assert!(
+        cells.contains(&"Coordinator") && !cells.contains(&"coordinator"),
+        "the export writes a role code, not its name: {csv}"
+    );
+}

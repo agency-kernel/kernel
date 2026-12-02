@@ -71,6 +71,11 @@ pub struct FieldRules {
     /// Several values (a json field with `options`): a list of distinct options, any number of them (a multi-select).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiple: bool,
+    /// Known values with a display label (`option.<entity>.<field>.<value>`), served like options to show names, but
+    /// NOT a closed list: no write refusal, no database check (G106: a membership's role is tenant data, ADR 004).
+    /// Text only, never with `options`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_labels: Vec<String>,
 }
 
 /// What a generic list may search, filter and sort on. Anything else is refused at the edge.

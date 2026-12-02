@@ -330,3 +330,13 @@ mutations:
     replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && (Role::\"parent\".children.contains(resource.beneficiary) || (principal in Role::\"tutor\" && Role::\"tutor\".children.contains(resource.beneficiary))) };"
     run: cargo test -p kernel --all-features --lib tests::role_children::a_role_never_lends_its_children_to_another_role
     fails_with: "reads Role::.{1,2}tutor.{1,2}\\.children but its head is not"
+
+  # G106: a membership's role values carry names (value labels, an open list), so the admins page reads names.
+  - id: membership-role-labels
+    rule: rl-1
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "label: field.membership.role, rules: { value_labels: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }"
+    replace: "label: field.membership.role }"
+    run: cargo test -p server --all-features --test memberships_edge every_listed_role_has_a_name
+    fails_with: "the membership blueprint names no role"
+    needs: [db]
