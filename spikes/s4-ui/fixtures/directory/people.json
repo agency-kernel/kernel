@@ -1,5 +1,5 @@
 {
- "_comment": "Test fixture of the people directory (kernel#36: GET /v1/records/<entity>, the generic records list over the people blueprint). Read only by tests (test/people-fixture.ts), never bundled: unit tests inject it as the records API's directory transport, browser tests serve it on the route. The list's total and a hidden count are what a server might add; the UI never shows a count.",
+ "_comment": "Test fixture of the people directory (kernel#36: GET /v1/records/<entity>, the generic records list over the people blueprint). Read only by tests (test/people-fixture.ts), never bundled. `actor_id` (G16) is the user id a person is linked to; Ada and Hal have none. Unit tests inject it as the records API's directory transport, browser tests serve it on the route. The list's total and a hidden count are what a server might add; the UI never shows a count.",
  "entity": "individual",
  "items": [
   {
@@ -17,6 +17,7 @@
   },
   {
    "id": "00000000-0000-4000-8000-00000000a002",
+   "actor_id": "00000000-0000-4000-8000-0000000ac002",
    "first_name": "Bram",
    "last_name": "Sample",
    "display_name": "Bram Sample",
@@ -30,6 +31,7 @@
   },
   {
    "id": "00000000-0000-4000-8000-00000000a003",
+   "actor_id": "00000000-0000-4000-8000-0000000ac003",
    "first_name": "Cleo",
    "last_name": "Placeholder",
    "display_name": "Cleo Placeholder",
@@ -82,6 +84,7 @@
   },
   {
    "id": "00000000-0000-4000-8000-00000000b001",
+   "actor_id": "00000000-0000-4000-8000-0000000bc001",
    "first_name": "Finn",
    "last_name": "Learner",
    "display_name": "Finn Learner",
@@ -95,6 +98,7 @@
   },
   {
    "id": "00000000-0000-4000-8000-00000000b002",
+   "actor_id": "00000000-0000-4000-8000-0000000bc002",
    "first_name": "Gia",
    "last_name": "Learner",
    "display_name": "Gia Learner",

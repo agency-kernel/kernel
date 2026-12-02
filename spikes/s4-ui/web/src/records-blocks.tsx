@@ -372,11 +372,14 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
 
 /** The generic ref-picker: searches the reference's target through the picker query (a records list of the
  *  target, so the server applies the caller's view to the search) and shows each record by the target's display.
- *  The value is the chosen id; the current choice is shown by the record's stored label. */
+ *  The value is the chosen id; the current choice is shown by the record's stored label.
+ *  A people picker (`picker.send`, G16) searches a directory query instead: it shows each person by name and sends
+ *  their link field (`actor_id`), never the directory's own id; a person without one is never offered. */
 export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
-  const target = useMeta(ctx, f.picker.query);
+  const send: string | undefined = f.picker.send;
+  const target = useMeta(ctx, send ? undefined : f.picker.query);
   const dq = useDebounced(q, 300);
   const rows = useBinding({}, ctx, dq ? { q: dq } : {}, open ? f.picker.query : undefined).res.rows;
   const list = `${id}-options`;
@@ -398,11 +401,13 @@ export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldM
       />
       {open && (
         <ul id={list} role="listbox" className="ref-options">
-          {rows.map((r) => {
-            const text = displayOf(target?.display, r as any);
+          {rows.flatMap((r) => {
+            const sent = send ? (r as any)[send] : r.id;
+            if (send && (typeof sent !== 'string' || sent === '')) return [];
+            const text = send ? String((r as any).display_name ?? '') : displayOf(target?.display, r as any);
             return (
-              <li key={String(r.id)} role="option" aria-selected={String(r.id) === String(value)}>
-                <button type="button" onClick={() => (set(String(r.id), text), setOpen(false), setQ(''))}>
+              <li key={String(r.id)} role="option" aria-selected={String(sent) === String(value)}>
+                <button type="button" onClick={() => (set(String(sent), text), setOpen(false), setQ(''))}>
                   {text}
                 </button>
               </li>

@@ -1,0 +1,124 @@
+# Mutation checks of people pickers (G16, renderer half of kernel c2be527; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/ui-person-picker-actor.md. A people picker on a uuid person
+# field sends the person's link field (`actor_id`) from a directory query that returns it and lists linked people only.
+format: mutations/1
+mutations:
+  # The validator refuses a people picker whose query does not return the field it sends.
+  - id: ui-people-picker-send-returned
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "for (const need of ['id', 'display_name', String(picker.send)])"
+    replace: "for (const need of ['id', 'display_name'])"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "a people picker whose query does not return actor_id"
+
+  # ... and one whose query also lists people with no link field (they would send nothing).
+  - id: ui-people-picker-send-not-empty
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (dq.args?.[`is_not_empty.${picker.send}`] !== 'true')"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "a people picker whose query lists unlinked people"
+
+  # It sends a link field only, never the directory's own id (lesson ia-1).
+  - id: ui-people-picker-link-field-only
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (!(DIRECTORY_LINK_FIELDS as readonly string[]).includes(picker.send))"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "a people picker sending the directory id"
+
+  # It reads a directory query, never a records list of another entity.
+  - id: ui-people-picker-directory-only
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "                  if (dq.kind !== 'directory') {"
+    replace: "                  if (false) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "a people picker on a records list"
+
+  # A directory query's non-empty filter is "true" only.
+  - id: ui-directory-not-empty-true-only
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (v !== 'true' || !dc.list.filter.includes(fl)"
+    replace: "if (!dc.list.filter.includes(fl)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "is_not_empty with a value other than true"
+
+  # The directory route asks the kernel for linked people (a typed is_not_empty term).
+  - id: ui-directory-route-not-empty
+    rule: upp-1
+    file: spikes/s4-ui/runtime/src/people.ts
+    search: "  if (query.present?.length) p.set('filter',"
+    replace: "  if (false) p.set('filter',"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "the route sends is_not_empty on actor_id"
+
+  # The records API runs the directory query's own non-empty filter.
+  - id: ui-directory-query-not-empty
+    rule: upp-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "present: presentOf(a),"
+    replace: "present: [],"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "only linked learners, with their actor_id"
+
+  # The form sends the chosen person's link field, not the directory id.
+  - id: ui-people-picker-sends-link
+    rule: upp-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "onClick={() => (set(String(sent), text), setOpen(false), setQ(''))}"
+    replace: "onClick={() => (set(String(r.id), text), setOpen(false), setQ(''))}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off person-picker
+    fails_with: "the people picker sends the person's actor_id, not the directory id"
+
+  # The form never offers a person with no link field, even one the server answers despite the filter.
+  - id: ui-people-picker-skips-unlinked
+    rule: upp-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "            if (send && (typeof sent !== 'string' || sent === '')) return [];"
+    replace: "            if (false) return [];"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off person-picker
+    fails_with: "an unlinked person is never offered"
+
+  # A reference picker sends the target record's id: it declares no field to send.
+  - id: ui-ref-picker-no-send
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "                if (picker.send !== undefined) out.push({ code: 'ui.form.picker_bad_send'"
+    replace: "                if (false) out.push({ code: 'ui.form.picker_bad_send'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "a reference picker declaring a send field"
+
+  # A directory query's non-empty filter is on a field the list filters ...
+  - id: ui-directory-not-empty-filtered-field
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (v !== 'true' || !dc.list.filter.includes(fl) || !(dc.operators"
+    replace: "if (v !== 'true' || !(dc.operators"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "is_not_empty on a field the list does not filter"
+
+  # ... and whose kernel operators include is_not_empty.
+  - id: ui-directory-not-empty-operator
+    rule: upp-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: " || !(dc.operators?.[fl] ?? []).includes('is_not_empty')) out.push"
+    replace: ") out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/person-picker.test.ts
+    fails_with: "is_not_empty on a field the kernel never finds empty"

@@ -40,18 +40,21 @@ export function fixtureAnswer(query: PeopleQuery): { items: any[]; total: number
   const key = query.sort?.replace(/^-/, '');
   const dir = query.sort?.startsWith('-') ? -1 : 1;
   const all = (fixture.items as any[])
-    .filter((x) => Object.entries(query.filters ?? {}).every(([k, v]) => String(x[k]) === v) && (!q || has(x.first_name) || has(x.last_name)))
+    .filter((x) => Object.entries(query.filters ?? {}).every(([k, v]) => String(x[k]) === v) && (query.present ?? []).every((k) => x[k] != null && x[k] !== '') && (!q || has(x.first_name) || has(x.last_name)))
     .sort((a, b) => (key ? String(a[key] ?? '').localeCompare(String(b[key] ?? '')) * dir : 0));
   const offset = query.offset ?? 0;
   const limit = query.limit ?? 20;
   return { items: all.slice(offset, offset + limit), total: all.length + fixture.hidden, hidden: fixture.hidden, can: { create: false } };
 }
 
-/** The read of a route URL's query string (`q`, `f.<field>`, `sort`, `offset`, `limit`) for `entity`. */
+/** The read of a route URL's query string (`q`, `f.<field>`, the `is_not_empty` terms of `filter`, `sort`, `offset`,
+ *  `limit`) for `entity`. */
 export function queryOfUrl(entity: string, params: URLSearchParams): PeopleQuery {
   const filters: Record<string, string> = {};
   for (const [k, v] of params) if (k.startsWith('f.')) filters[k.slice(2)] = v;
-  return { entity, filters, sort: params.get('sort') ?? undefined, q: params.get('q') ?? undefined, offset: Number(params.get('offset') ?? 0), limit: Number(params.get('limit') ?? 20) };
+  const terms: any[] = params.has('filter') ? (JSON.parse(params.get('filter')!).and ?? []) : [];
+  const present = terms.filter((t) => t.op === 'is_not_empty').map((t) => String(t.field));
+  return { entity, filters, ...(present.length ? { present } : {}), sort: params.get('sort') ?? undefined, q: params.get('q') ?? undefined, offset: Number(params.get('offset') ?? 0), limit: Number(params.get('limit') ?? 20) };
 }
 
 /** The fixture as the records API's directory transport (a list it does not hold is refused). */

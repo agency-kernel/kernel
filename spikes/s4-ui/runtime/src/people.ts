@@ -13,11 +13,12 @@
 // list and is shown as a tag; it is not access (Cedar decides the query, the server's residual the rows).
 import type { ReasonCode } from '@s4/schema';
 
-/** One person the directory shows. `site` is the label of their site, when the reader may see it. */
-export type Person = { id: string; display_name: string; kind: string; site: string | null };
-/** What a directory read asks: the records list (`entity`), its fixed equality filters and sort (the query's), the
- *  text typed and a page. */
-export type PeopleQuery = { entity: string; filters?: Record<string, string>; sort?: string; q?: string; offset?: number; limit?: number };
+/** One person the directory shows. `site` is the label of their site, when the reader may see it. `actor_id` is the
+ *  user id the person is linked to (G16: what a people picker sends), present only when the row carries one. */
+export type Person = { id: string; display_name: string; kind: string; site: string | null; actor_id?: string };
+/** What a directory read asks: the records list (`entity`), its fixed equality filters, the fields that must not be
+ *  empty (`present`: the kernel's `is_not_empty`) and sort (the query's), the text typed and a page. */
+export type PeopleQuery = { entity: string; filters?: Record<string, string>; present?: string[]; sort?: string; q?: string; offset?: number; limit?: number };
 /** One page of the answer: the people on it, and whether another page follows. Never how many there are. */
 export type PeoplePage = { items: Person[]; more: boolean };
 export type PeopleAnswer = { ok: true; page: PeoplePage } | { ok: false; error: ReasonCode };
@@ -25,10 +26,16 @@ export type PeopleAnswer = { ok: true; page: PeoplePage } | { ok: false; error: 
 export type DirectoryTransport = (base: string, token: string, query: PeopleQuery) => Promise<unknown>;
 
 /** Fields a directory query may declare (the columns of a person). */
-export const DIRECTORY_FIELDS = ['id', 'display_name', 'kind', 'site'] as const;
-/** Whether a directory query may fix an argument: equality filters (`f.<field>`), the sort, the page size. The text
- *  and the page come from the reader. */
-export const directoryArg = (k: string) => k === 'sort' || k === 'limit' || /^f\.[a-z][a-z0-9_]*$/.test(k);
+export const DIRECTORY_FIELDS = ['id', 'display_name', 'kind', 'site', 'actor_id'] as const;
+/** The link fields of a person: the user id the rest of the pack names people by (lesson ia-1). A people picker on a
+ *  person field sends one of these, never the directory's own `id`. */
+export const DIRECTORY_LINK_FIELDS = ['actor_id'] as const;
+/** Whether a directory query may fix an argument: equality filters (`f.<field>`), a field that must not be empty
+ *  (`is_not_empty.<field>: "true"`), the sort, the page size. The text and the page come from the reader. */
+export const directoryArg = (k: string) => k === 'sort' || k === 'limit' || /^(f|is_not_empty)\.[a-z][a-z0-9_]*$/.test(k);
+/** The fields a directory query's arguments ask to be non-empty (`is_not_empty.<field>: "true"`). */
+export const presentOf = (args: Record<string, string>): string[] =>
+  Object.entries(args).flatMap(([k, v]) => (k.startsWith('is_not_empty.') && v === 'true' ? [k.slice('is_not_empty.'.length)] : []));
 export const DIRECTORY_PAGE = 20;
 /** The most a single read returns; past it, the reader narrows the search. */
 export const DIRECTORY_MAX_PAGE = 100;
@@ -41,6 +48,8 @@ export const routeTransport: DirectoryTransport = async (base, token, query) => 
   const p = new URLSearchParams();
   if (query.q) p.set('q', query.q);
   for (const [k, v] of Object.entries(query.filters ?? {})) p.set(`f.${k}`, v);
+  // a non-empty field is a term of the kernel's typed filter, ANDed with the `f.` equalities (docs/filters.md)
+  if (query.present?.length) p.set('filter', JSON.stringify({ and: query.present.map((field) => ({ field, op: 'is_not_empty' })) }));
   if (query.sort) p.set('sort', query.sort);
   p.set('offset', String(query.offset ?? 0));
   p.set('limit', String(query.limit ?? DIRECTORY_PAGE));
@@ -56,7 +65,9 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !
 export function personOf(x: any): Person | null {
   const id = text(x?.id);
   const name = text(x?.display_name) ?? ([text(x?.first_name), text(x?.last_name)].filter(Boolean).join(' ') || null);
-  return id && name ? { id, display_name: name, kind: text(x.kind) ?? '', site: text(x.site_label) } : null;
+  if (!id || !name) return null;
+  const actor = text(x.actor_id);
+  return { id, display_name: name, kind: text(x.kind) ?? '', site: text(x.site_label), ...(actor ? { actor_id: actor } : {}) };
 }
 
 /** The answer to a read of `limit + 1` rows as the UI may use it: the first `limit` well-formed people, and whether a

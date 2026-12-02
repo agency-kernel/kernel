@@ -15,8 +15,10 @@ export const FormField = z.union([
       /** The generic ref-picker: a reference field is chosen by searching its target entity through `query` (a
        *  records list of the target, so the search runs under the caller's view of it) and shown by the target's
        *  display. Required for every `ref` field of a records form; checked against the blueprints. Essential: a
-       *  field whose picker the principal may not search is not sent (never a ref field with no way to choose). */
-      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional() }).strict().optional()),
+       *  field whose picker the principal may not search is not sent (never a ref field with no way to choose).
+       *  A people picker (G16): on a uuid person field with no ref, `query` is a directory query and `send` the
+       *  person's link field the form sends (`actor_id`), which the query returns and never leaves empty. */
+      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional() }).strict().optional()),
     })
     .strict(),
 ]);

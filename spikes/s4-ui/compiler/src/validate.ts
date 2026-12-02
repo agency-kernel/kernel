@@ -2,7 +2,7 @@
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
 import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, REF_FREE_KEYS, Navigation, Page, pluginBlockSchema, Screens, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
-import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
+import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
 import { validateTheme } from './tokens.ts';
@@ -79,6 +79,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         for (const [k, v] of Object.entries<any>(q.args ?? {})) {
           if (!directoryArg(k)) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k } });
           else if (k.startsWith('f.') && !dc.list.filter.includes(k.slice(2))) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: k.slice(2) } });
+          // a field that must not be empty: `"true"` only, on a field whose kernel operators include is_not_empty
+          else if (k.startsWith('is_not_empty.')) {
+            const fl = k.slice('is_not_empty.'.length);
+            if (v !== 'true' || !dc.list.filter.includes(fl) || !(dc.operators?.[fl] ?? []).includes('is_not_empty')) out.push({ code: 'ui.query.not_filterable', params: { query: id, field: fl } });
+          }
           else if (k === 'sort' && !dc.list.sort.includes(String(v).replace(/^-/, ''))) out.push({ code: 'ui.query.not_sortable', params: { query: id, field: String(v).replace(/^-/, '') } });
         }
         if (q.params) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: Object.keys(q.params)[0] ?? '' } });
@@ -387,10 +392,27 @@ export function validateBundle(b: Bundle): ReasonCode[] {
                 const picker = typeof fl === 'object' ? fl.picker : undefined;
                 if (fm.ref && !picker && props.mode !== 'filter') out.push({ code: 'ui.form.ref_needs_picker', params: { node: where, field: name } });
                 if (!picker) continue;
+                // A people picker (G16): a uuid person field with no ref picks from a directory query and sends the
+                // person's link field (`send`), which the query returns and never leaves empty.
+                if (!fm.ref && fm.type === 'uuid' && picker.send !== undefined) {
+                  const dq = queries[picker.query];
+                  if (!(DIRECTORY_LINK_FIELDS as readonly string[]).includes(picker.send)) out.push({ code: 'ui.form.picker_bad_send', params: { node: where, field: name, send: String(picker.send) } });
+                  if (!dq) continue; // reported as an unknown query
+                  if (dq.kind !== 'directory') {
+                    out.push({ code: 'ui.form.picker_wrong_query', params: { node: where, field: name, query: picker.query, entity: String(dq.entity) } });
+                    continue;
+                  }
+                  for (const need of ['id', 'display_name', String(picker.send)])
+                    if (!(dq.fields ?? []).includes(need)) out.push({ code: 'ui.form.picker_missing_field', params: { node: where, query: picker.query, field: need } });
+                  if (dq.args?.[`is_not_empty.${picker.send}`] !== 'true') out.push({ code: 'ui.form.picker_send_may_be_empty', params: { node: where, query: picker.query, field: String(picker.send) } });
+                  continue;
+                }
                 if (!fm.ref) {
                   out.push({ code: 'ui.form.picker_not_a_ref', params: { node: where, field: name } });
                   continue;
                 }
+                // a reference picker sends the target record's id: it declares no other field to send
+                if (picker.send !== undefined) out.push({ code: 'ui.form.picker_bad_send', params: { node: where, field: name, send: String(picker.send) } });
                 const pq = queries[picker.query];
                 if (!pq) continue; // reported as an unknown query
                 const tc = core.records?.[fm.ref];

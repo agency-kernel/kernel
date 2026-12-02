@@ -1,0 +1,7 @@
+# Findings: fix/ui-person-picker-actor (people pickers in forms, renderer half of G16)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| upp-1 | Kernel c2be527 linked each individual to the user id the pack names people by (`actor_id`, ia-1), but a form could not use it: a person field (a uuid with no `ref`, like a pair's provider or a learner's `person_id`) took no picker (`ui.form.picker_not_a_ref`), and a directory query could neither return `actor_id` nor ask for linked people only | A people picker is a form field's `picker` with `send` (a link field of the directory, `actor_id` only) on a uuid field with no ref. It reads a directory query that returns `id`, `display_name` and the sent field and fixes `is_not_empty.<field>: "true"` (sent to the kernel as a typed `is_not_empty` term, the reader cannot widen it); the form sends the chosen person's link field, never the directory id. The validator refuses the rest (`ui.form.picker_bad_send`, `picker_wrong_query`, `picker_missing_field`, `picker_send_may_be_empty`; `is_not_empty` only as `"true"` where the kernel offers it, else `ui.query.not_filterable`); the access walk drops a denied people picker like any picker | `test/unit/person-picker.test.ts` (5 tests), `test/e2e/person-picker.spec.ts` (an unlinked row answered anyway is not offered); mutations `tests/mutations.d/ui-person-picker.yaml` (12) | 004 | enforced |
