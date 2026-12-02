@@ -33,6 +33,9 @@ pub struct Browse {
     pub export: bool,
     /// Text fields to count by (each must be filterable): one grouped count per field, same filters and access.
     pub group_by: Vec<String>,
+    /// Only the caller's own rows (G86 "my profile"): those whose person attribute (`access.self_view` or
+    /// `self_update` `by`) is the caller, inside their view; `list.no_self` for an entity without one.
+    pub self_only: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -160,6 +163,11 @@ impl Kernel {
         let r = async {
             self.module_gate(&s.tx, ctx.tenant, t).await?;
             let view = self.residual(&s, ctx, t, "view")?;
+            let view = if b.self_only {
+                crate::self_edit::mine(t, ctx, view)?
+            } else {
+                view
+            };
             // Counts of related records, each under the caller's own view of the related table.
             let counts = self.read_counts(&s, ctx, t).await?;
             // Lookups (G73), each under the caller's own view of the looked-up table.
@@ -563,6 +571,27 @@ impl Kernel {
             .update_fields
             .as_ref()
             .is_some_and(|fs| !fs.is_empty() && fs.iter().all(|f| unique_off.contains(f.as_str())));
+        // G6 self edit: the rows whose own person (the caller, acting as themself) may set the `self_update` fields.
+        let self_ok: BTreeSet<Uuid> = match &t.self_update {
+            Some((_, fields)) => {
+                let own: Record = fields
+                    .iter()
+                    .map(|f| (f.to_string(), Value::Null))
+                    .collect();
+                match self.update_residual(s, ctx, t, &own, Residual::Never)? {
+                    Residual::Never => BTreeSet::new(),
+                    Residual::Always => ids.iter().copied().collect(),
+                    r => {
+                        s.tx.query(&query::ids_matching(t, ctx.tenant, &ids, &r)?)
+                            .await?
+                            .iter()
+                            .map(|row| row.get::<_, Uuid>(0))
+                            .collect()
+                    }
+                }
+            }
+            None => BTreeSet::new(),
+        };
         let cause = crate::cause_name(ctx.cause);
         let mut out = Vec::with_capacity(rows.len());
         for (row, id) in rows.iter().zip(&ids) {
@@ -591,6 +620,12 @@ impl Kernel {
             // No relation is read where the flag is off anyway (no edit access, a read-only state, a hidden field).
             let updatable = !edit_off && self.update_ok(s, ctx, t, row, &mut rel).await?;
             let mut p = BTreeMap::from([("edit".to_string(), updatable)]);
+            if t.self_update.is_some() {
+                let own = self_ok.contains(id)
+                    && !read_only
+                    && self.update_ok(s, ctx, t, row, &mut rel).await?;
+                p.insert("self_update".to_string(), own);
+            }
             for (name, c) in &t.commands {
                 let none = Record::new();
                 let writes = crate::masks::command_writes(t, c, &none);

@@ -475,12 +475,28 @@ impl Kernel {
         if t.internal.is_empty() {
             return Ok(rec);
         }
-        let shown = match rec.get(t.id_column) {
-            Some(Value::Uuid(id)) => self.internal_shown(s, ctx, t, *id).await?,
-            _ => false,
+        let id = match rec.get(t.id_column) {
+            Some(Value::Uuid(id)) => Some(*id),
+            _ => None,
+        };
+        let shown = match id {
+            Some(id) => self.internal_shown(s, ctx, t, id).await?,
+            None => false,
         };
         if !shown {
+            // The `self_view` fields show to the row's own person as a read shows them (G6), the rest stays null.
+            let own: Vec<&str> = match (&t.self_view, id) {
+                (Some((_, fields)), Some(id))
+                    if self.own_fields_shown(s, ctx, t, id, fields).await? =>
+                {
+                    fields.clone()
+                }
+                _ => vec![],
+            };
             for f in &t.internal {
+                if own.contains(f) {
+                    continue;
+                }
                 if let Some(v) = rec.get_mut(*f) {
                     *v = Value::Null;
                 }

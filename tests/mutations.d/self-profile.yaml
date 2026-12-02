@@ -144,8 +144,8 @@ mutations:
   - id: self-profile-units-exact
     rule: sp-3
     file: packs/tutoring/access/policies.cedar
-    search: "Role::\"tutor\".units.contains(resource.site)"
-    replace: "resource.site in Role::\"tutor\".units"
+    search: "resource.kind == \"tutor\" && Role::\"tutor\".units.contains(resource.site)"
+    replace: "resource.kind == \"tutor\" && resource.site in Role::\"tutor\".units"
     run: cargo test -p server --all-features --test people every_self_policy_matches_its_kind_and_unit
     fails_with: "a membership at a parent unit keeps the self view"
     needs: [db]

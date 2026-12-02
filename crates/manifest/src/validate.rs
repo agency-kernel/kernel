@@ -808,6 +808,65 @@ fn blueprint(
         }
     }
 
+    // `self_update` (G6 self edit): a person attribute (type User) and plain-update fields that are neither an access
+    // attribute's field nor internal unless the same person reads them through `self_view`.
+    if let Some(a) = &b.access
+        && let Some(su) = &a.self_update
+    {
+        let person =
+            matches!(a.attrs.get(&su.by), Some(x) if x.ref_type.as_deref() == Some("User"));
+        if !person {
+            return Err(err(
+                f,
+                format!(
+                    "self_update: by {} is not an access attribute of type User",
+                    su.by
+                ),
+            ));
+        }
+        if su.fields.is_empty() {
+            return Err(err(f, "self_update: names no field".to_string()));
+        }
+        let lifecycle = b.lifecycle.as_ref().map(|l| l.field.as_str());
+        let plain = |x: &str| {
+            b.field(x).is_some_and(|fd| !fd.kernel_owned())
+                && Some(x) != lifecycle
+                && b.update
+                    .as_ref()
+                    .and_then(|u| u.edge_list())
+                    .is_none_or(|l| l.iter().any(|y| y == x))
+                && !b.update.as_ref().is_some_and(|u| u.module_only)
+        };
+        for x in &su.fields {
+            if !plain(x) {
+                return Err(err(
+                    f,
+                    format!("self_update: {x} is not a field a plain update sets"),
+                ));
+            }
+            if a.attrs.values().any(|at| &at.field == x) {
+                return Err(err(
+                    f,
+                    format!(
+                        "self_update: {x} is an access attribute's field (who sees or owns the record)"
+                    ),
+                ));
+            }
+            let shown = a
+                .self_view
+                .as_ref()
+                .is_some_and(|sv| sv.by == su.by && sv.fields.contains(x));
+            if a.internal.contains(x) && !shown {
+                return Err(err(
+                    f,
+                    format!(
+                        "self_update: {x} is internal and not in self_view for the same person"
+                    ),
+                ));
+            }
+        }
+    }
+
     for (name, r) in &b.relations {
         let target = m
             .blueprint(&r.entity)

@@ -138,6 +138,32 @@ impl W {
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         (st, h, String::from_utf8_lossy(&bytes).to_string())
     }
+    /// `raw` with `X-Acting-For: subject`.
+    async fn raw_for(
+        &self,
+        method: &str,
+        path: &str,
+        tok: &str,
+        subject: Uuid,
+        body: Option<J>,
+    ) -> (StatusCode, axum::http::HeaderMap, String) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .header("x-acting-for", subject.to_string());
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let (st, h) = (resp.status(), resp.headers().clone());
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, h, String::from_utf8_lossy(&bytes).to_string())
+    }
     async fn get(&self, tok: &str, id: &str) -> (StatusCode, J) {
         self.call("GET", &format!("/v1/records/individual/{id}"), tok, None)
             .await
@@ -1447,14 +1473,14 @@ async fn a_person_reads_their_own_profile_only() {
     assert_eq!(unknown_hist.0, StatusCode::NOT_FOUND);
     let (names, total) = w.names(&tok, "").await;
     assert_eq!((names, total), (vec!["Mia Self".to_string()], 1));
-    // Read only: no edit through the self profile.
+    // Read only beyond the self edit (first name, last name and phone: a_person_edits_their_own_name_and_phone_only).
     let (_, cur) = w.get(&tok, &mine).await;
     let (st, j) = w
         .call(
             "PATCH",
             &format!("/v1/records/individual/{mine}"),
             &tok,
-            Some(json!({ "phone": "+15550199", "version": cur["version"] })),
+            Some(json!({ "email": "mia2@example.test", "version": cur["version"] })),
         )
         .await;
     assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
@@ -1693,4 +1719,377 @@ async fn self_email(w: &W, tok: &str, id: &str) -> J {
     let (st, j) = w.get(tok, id).await;
     assert_eq!(st, StatusCode::OK, "the reader reads the person: {j}");
     j["email"].clone()
+}
+
+impl W {
+    /// A person added and linked to user `actor` by the manager; returns its id.
+    async fn linked(&self, site: Uuid, first: &str, last: &str, kind: &str, actor: Uuid) -> String {
+        let id = self.person(site, first, last, kind).await;
+        let (_, cur) = self.get(&self.manager, &id).await;
+        let (st, j) = self
+            .call(
+                "PATCH",
+                &format!("/v1/records/individual/{id}"),
+                &self.manager,
+                Some(json!({ "actor_id": actor, "version": cur["version"] })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "link {first}: {j}");
+        id
+    }
+    /// Ids of a list answer, in order, and its total.
+    async fn ids(&self, tok: &str, query: &str) -> (StatusCode, Vec<String>, J) {
+        let (st, j) = self
+            .call("GET", &format!("/v1/records/individual{query}"), tok, None)
+            .await;
+        let ids = j["items"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|r| r["id"].as_str().unwrap_or_default().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        (st, ids, j)
+    }
+}
+
+/// G86 "my profile": `self=true` narrows a list (and its count and export) to the caller's own individual, the one
+/// linked to their user, inside their view; a coordinator who reads every person of their site lists only their own.
+/// A record read with `self=true` answers another person's id like an id nobody holds. An entity without a person
+/// attribute refuses it (`list.no_self`), and only `true` or `false` is taken.
+#[tokio::test]
+async fn self_narrows_a_list_and_a_read_to_the_callers_own_entry() {
+    let Some(w) = world().await else { return };
+    let cs = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(cs), w.site_a, "coordinator", &[w.site_a])
+        .await;
+    let tok = w.s.auth.issue(w.tenant, ActorId(cs), 3600).unwrap();
+    let own = w.linked(w.site_a, "Cora", "Self", "staff", cs).await;
+    let other = w.person(w.site_a, "Tia", "Other", "tutor").await;
+    // Without `self` the coordinator reads both; with it, their own entry only.
+    let (st, all, j) = w.ids(&tok, "").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(all.contains(&own) && all.contains(&other), "{all:?}");
+    let (st, mine, j) = w.ids(&tok, "?self=true").await;
+    assert_eq!(
+        (st, mine.clone(), j["total"].clone()),
+        (StatusCode::OK, vec![own.clone()], json!(1)),
+        "a coordinator lists only their own entry with self: {j}"
+    );
+    let (st, j) = w
+        .call("GET", "/v1/records/individual/count?self=true", &tok, None)
+        .await;
+    assert_eq!(
+        (st, &j["total"]),
+        (StatusCode::OK, &json!(1)),
+        "the count: {j}"
+    );
+    let (st, _, csv) = w
+        .raw(
+            "GET",
+            "/v1/records/individual/export.csv?fields=first_name&self=true",
+            &tok,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{csv}");
+    assert!(
+        csv.contains("Cora") && !csv.contains("Tia"),
+        "the export: {csv}"
+    );
+    // The manager, who reads everybody, has no entry of their own: an empty list.
+    let (st, mine, j) = w.ids(&w.manager, "?self=true").await;
+    assert_eq!((st, mine.len()), (StatusCode::OK, 0), "{j}");
+    // A read with `self`: their own, yes; another person's like an id nobody holds.
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/individual/{own}?self=true"),
+            &tok,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["first_name"]),
+        (StatusCode::OK, &json!("Cora")),
+        "{j}"
+    );
+    let unknown = w
+        .call(
+            "GET",
+            &format!("/v1/records/individual/{}?self=true", Uuid::new_v4()),
+            &tok,
+            None,
+        )
+        .await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    let theirs = w
+        .call(
+            "GET",
+            &format!("/v1/records/individual/{other}?self=true"),
+            &tok,
+            None,
+        )
+        .await;
+    assert_eq!(
+        theirs, unknown,
+        "another person's entry read with self answers like an unknown id"
+    );
+    // No person attribute, a bad value.
+    let (st, j) = w
+        .call("GET", "/v1/records/org_unit?self=true", &tok, None)
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("list.no_self")),
+        "an entity without a person attribute refuses self: {j}"
+    );
+    let (st, j) = w
+        .call("GET", "/v1/records/individual?self=yes", &tok, None)
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("field.wrong_type")),
+        "self takes only true or false: {j}"
+    );
+}
+
+/// G6 self edit (D49): a person changes their own first name, last name and phone, and nothing else: another field,
+/// alone or with theirs, needs `edit` (403, as any visible record the caller may not change); another person's
+/// record answers like an id nobody holds; the name rules still hold; a
+/// suspended person's own record is out of their reach. Staff edit as before.
+#[tokio::test]
+async fn a_person_edits_their_own_name_and_phone_only() {
+    let Some(w) = world().await else { return };
+    let (me, oli) = (Uuid::new_v4(), Uuid::new_v4());
+    for who in [me, oli] {
+        w.db.bootstrap_member(w.tenant, ActorId(who), w.site_a, "tutor", &[])
+            .await;
+    }
+    let mine = w.linked(w.site_a, "Mia", "Self", "tutor", me).await;
+    let other = w.linked(w.site_a, "Oli", "Else", "tutor", oli).await;
+    let tok = w.s.auth.issue(w.tenant, ActorId(me), 3600).unwrap();
+    let patch = |id: &str, body: J| {
+        let (tok, id) = (tok.clone(), id.to_string());
+        let w = &w;
+        async move {
+            let (_, cur) = w.get(&w.manager, &id).await;
+            let mut b = body;
+            b["version"] = cur["version"].clone();
+            w.call(
+                "PATCH",
+                &format!("/v1/records/individual/{id}"),
+                &tok,
+                Some(b),
+            )
+            .await
+        }
+    };
+    // Their own name: through the self-edit grant (they may not `edit` the record).
+    let (st, j) = patch(&mine, json!({ "first_name": "Mira", "last_name": "Selfe" })).await;
+    // Its rules read the birth date, a field only they (through their self view) and staff read.
+    assert_ne!(
+        j["code"], "field.hidden",
+        "a self edit reads the self-view fields its rules read: {j}"
+    );
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a person edits their own name, through the self-edit grant: {j}"
+    );
+    // Their phone: an internal field only they (through their self view) and staff read.
+    let (st, j) = patch(&mine, json!({ "phone": "+15550199" })).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a person edits their own phone, a field only they and staff read: {j}"
+    );
+    assert_eq!(
+        (&j["first_name"], &j["last_name"], &j["phone"]),
+        (&json!("Mira"), &json!("Selfe"), &json!("+15550199")),
+        "the answer shows their own name and phone: {j}"
+    );
+    let (_, staff) = w.get(&w.manager, &mine).await;
+    assert_eq!(staff["phone"], "+15550199", "stored: {staff}");
+    // The flag the screens read.
+    let (_, _, list) = w.ids(&tok, "?self=true").await;
+    assert_eq!(
+        (
+            &list["items"][0]["_can"]["self_update"],
+            &list["items"][0]["_can"]["edit"]
+        ),
+        (&json!(true), &json!(false)),
+        "{list}"
+    );
+    // Any other field, alone or with theirs: not theirs to change.
+    // A field they read (email) or not (the staff notes: refused first as a hidden field, as for any reader without
+    // `view_internal`), alone or with theirs.
+    for (body, code) in [
+        (json!({ "email": "mira@example.test" }), "access.forbidden"),
+        (
+            json!({ "first_name": "Mira", "email": "mira@example.test" }),
+            "access.forbidden",
+        ),
+        (
+            json!({ "first_name": "Mira", "notes": "mine now" }),
+            "field.hidden",
+        ),
+        (json!({ "department": "75" }), "access.forbidden"),
+        (json!({ "status": "active" }), "access.forbidden"),
+    ] {
+        let (st, j) = patch(&mine, body.clone()).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some(code)),
+            "a self edit beyond first name, last name and phone ({body}) is refused: {j}"
+        );
+    }
+    let (_, stored) = w.get(&w.manager, &mine).await;
+    assert_eq!(
+        (&stored["email"], &stored["department"], &stored["notes"]),
+        (&J::Null, &J::Null, &J::Null),
+        "nothing beyond the self fields was written: {stored}"
+    );
+    // Another person's record: like an id nobody holds.
+    let unknown = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{}", Uuid::new_v4()),
+            &tok,
+            Some(json!({ "first_name": "Probe", "version": 1 })),
+        )
+        .await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    let (st, j) = patch(&other, json!({ "first_name": "Probe" })).await;
+    assert_eq!(
+        (st, &j),
+        (unknown.0, &unknown.1),
+        "another person's record answers a self edit like an unknown id"
+    );
+    let (_, o) = w.get(&w.manager, &other).await;
+    assert_eq!(o["first_name"], "Oli", "{o}");
+    // The rules of a plain update hold for a self edit.
+    let (st, j) = patch(&mine, json!({ "first_name": "M" })).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("individual.name_too_short")
+        ),
+        "{j}"
+    );
+    // Acting for someone: a_guardian_acting_for_their_child_never_self_edits.
+    // Suspended: their own record is out of their reach, as an unknown id.
+    let (_, cur) = w.get(&w.manager, &mine).await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{mine}"),
+            &w.manager,
+            Some(json!({ "status": "suspended", "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = patch(&mine, json!({ "first_name": "Late" })).await;
+    assert_eq!(
+        (st, &j),
+        (unknown.0, &unknown.1),
+        "a suspended person's self edit answers like an unknown id"
+    );
+    // Staff edit as before, beyond the self fields.
+    let (st, j) = patch_as(&w, &w.coord_a, &mine, json!({ "notes": "staff note" })).await;
+    assert_eq!(st, StatusCode::OK, "staff edit as before: {j}");
+}
+
+/// G6 self edit, acting for someone (review of lane KD6): a self edit is the caller's own, acting as themself. A
+/// guardian acting for their child (`X-Acting-For`, a real guardianship, so the acting-for check lets it through) is
+/// judged by their own policies (ADR 004), which grant them `self_update` on their own record: still, while acting for
+/// the child, they may not self-edit it (403, as any visible record the caller may not change), though they do
+/// without the header; the child's record stays out of their sight (404, like an id nobody holds). Nothing written.
+#[tokio::test]
+async fn a_guardian_acting_for_their_child_never_self_edits() {
+    let Some(w) = world().await else { return };
+    let (kid, parent) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, ActorId(kid), w.site_a, "learner", &[])
+        .await;
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid])
+        .await;
+    let mut ids = vec![];
+    for (first, kind, who) in [("Lea", "learner", kid), ("Gus", "guardian", parent)] {
+        let id = w.person(w.site_a, first, "Home", kind).await;
+        let (st, j) = patch_as(&w, &w.coord_a, &id, json!({ "actor_id": who })).await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "the site's coordinator links {first}: {j}"
+        );
+        ids.push(id);
+    }
+    let (child_rec, own_rec) = (&ids[0], &ids[1]);
+    let tok = w.s.auth.issue(w.tenant, ActorId(parent), 3600).unwrap();
+    let patch_for = |id: &str, first: &str| {
+        let (tok, id, first) = (tok.clone(), id.to_string(), first.to_string());
+        let w = &w;
+        async move {
+            let (_, cur) = w.get(&w.manager, &id).await;
+            let body = json!({ "first_name": first, "version": cur["version"] });
+            let path = format!("/v1/records/individual/{id}");
+            let (st, _, text) = w.raw_for("PATCH", &path, &tok, kid, Some(body)).await;
+            (st, serde_json::from_str::<J>(&text).unwrap_or(J::Null))
+        }
+    };
+    // Acting for the child: the acting-for check passes (they read their own record so).
+    let (st, _, text) = w
+        .raw_for(
+            "GET",
+            &format!("/v1/records/individual/{own_rec}"),
+            &tok,
+            kid,
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the guardian acts for their child: {text}"
+    );
+    // Their own first name, acting for the child: refused, the grant notwithstanding.
+    let (st, j) = patch_for(own_rec, "Probe").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("access.forbidden")),
+        "a guardian acting for their child never self-edits, not even their own record: {j}"
+    );
+    // The child's first name, acting for the child: out of the guardian's sight, like an unknown id.
+    let (st, j) = patch_for(child_rec, "Probe").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("record.not_found")),
+        "a guardian acting for their child does not reach the child's record: {j}"
+    );
+    for (id, first) in [(child_rec, "Lea"), (own_rec, "Gus")] {
+        let (_, stored) = w.get(&w.manager, id).await;
+        assert_eq!(stored["first_name"], first, "nothing written: {stored}");
+    }
+    // As themself, the same edit of their own record goes through: the refusal above is the acting-for one.
+    let (st, j) = patch_as(&w, &tok, own_rec, json!({ "first_name": "Gust" })).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the guardian self-edits their own name as themself: {j}"
+    );
+}
+
+async fn patch_as(w: &W, tok: &str, id: &str, body: J) -> (StatusCode, J) {
+    let (_, cur) = w.get(&w.manager, id).await;
+    let mut b = body;
+    b["version"] = cur["version"].clone();
+    w.call(
+        "PATCH",
+        &format!("/v1/records/individual/{id}"),
+        tok,
+        Some(b),
+    )
+    .await
 }

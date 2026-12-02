@@ -1,0 +1,137 @@
+# Mutation checks of the self edit and "my profile" (G6 second half, G86; back office lane KD6; lessons in
+# docs/lessons.d/kd6-self-profile-2.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Only the self fields: without the field condition, a self edit sets the email too.
+  - id: self-edit-fields-only
+    rule: kd6-self-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        let own_fields = !fields.is_empty() && fields.keys().all(|f| allowed.contains(&f.as_str()));\n"
+    replace: "        let own_fields = !fields.is_empty() && !allowed.is_empty();\n"
+    run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
+    fails_with: "a self edit beyond first name, last name and phone"
+    needs: [db]
+
+  # The grant: without the pack's self-edit permit, a tutor edits nothing of their own.
+  - id: self-edit-policy
+    rule: kd6-self-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"self_update\", resource is Individual)"
+    replace: "permit (principal in Role::\"tutor\", action == Action::\"create\", resource is Individual)"
+    run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
+    fails_with: "a person edits their own name, through the self-edit grant"
+    needs: [db]
+
+  # A person writes what they read: without the self view in the write's mask check, the birth date their record's
+  # rules read (and the phone) are hidden fields, and even a name edit is refused.
+  - id: self-edit-own-fields-shown
+    rule: kd6-self-1
+    file: crates/kernel/src/records.rs
+    search: "        if !touched.is_empty() && !self.own_fields_shown(s, ctx, t, id.0, &list).await? {\n"
+    replace: "        if !touched.is_empty() {\n"
+    run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
+    fails_with: "a self edit reads the self-view fields its rules read"
+    needs: [db]
+
+  # The write's answer shows the self-view fields as a read does: without it, their own phone reads null.
+  - id: self-edit-answer-shows-own
+    rule: kd6-self-1
+    file: crates/kernel/src/masks.rs
+    search: "                if own.contains(f) {\n"
+    replace: "                if own.contains(f) && false {\n"
+    run: cargo test -p server --all-features --test people a_person_edits_their_own_name_and_phone_only
+    fails_with: "the answer shows their own name and phone"
+    needs: [db]
+
+  # Acting for someone: a self edit is the caller's own, acting as themself. Without the clause, a guardian acting for
+  # their child (a real guardianship) self-edits their own record, since their own policies grant it.
+  - id: self-edit-not-acting-for
+    rule: kd6-self-1
+    file: crates/kernel/src/self_edit.rs
+    search: "        if !own_fields || ctx.cause != Cause::User || ctx.subject != ctx.actor {\n"
+    replace: "        if !own_fields || ctx.cause != Cause::User {\n"
+    run: cargo test -p server --all-features --test people a_guardian_acting_for_their_child_never_self_edits
+    fails_with: "a guardian acting for their child never self-edits, not even their own record"
+    needs: [db]
+
+  # "My profile" list: without the narrowing, a coordinator lists every person of their site.
+  - id: self-list-narrowed
+    rule: kd6-self-2
+    file: crates/kernel/src/browse.rs
+    search: "                crate::self_edit::mine(t, ctx, view)?\n"
+    replace: "                view\n"
+    run: cargo test -p server --all-features --test people self_narrows_a_list_and_a_read_to_the_callers_own_entry
+    fails_with: "a coordinator lists only their own entry with self"
+    needs: [db]
+
+  # "My profile" read: without the narrowing, another person's entry reads with self.
+  - id: self-read-narrowed
+    rule: kd6-self-2
+    file: crates/kernel/src/records.rs
+    search: "            crate::self_edit::mine(t, ctx, r)?\n"
+    replace: "            r\n"
+    run: cargo test -p server --all-features --test people self_narrows_a_list_and_a_read_to_the_callers_own_entry
+    fails_with: "another person's entry read with self answers like an unknown id"
+    needs: [db]
+
+  # No person attribute, no self: narrowing by another attribute would answer an empty list instead of the refusal.
+  - id: self-needs-a-person
+    rule: kd6-self-2
+    file: crates/kernel/src/self_edit.rs
+    search: "    let by = person_attr(t)\n"
+    replace: "    let by = person_attr(t).or(Some(\"tenant\"))\n"
+    run: cargo test -p server --all-features --test people self_narrows_a_list_and_a_read_to_the_callers_own_entry
+    fails_with: "an entity without a person attribute refuses self"
+    needs: [db]
+
+  # Only true or false: any other value would read as false and list every row.
+  - id: self-value-checked
+    rule: kd6-self-2
+    file: crates/server/src/records.rs
+    search: "        Some(\"true\") => Ok(true),\n        Some(_) => Err(Problem(PortError::Invalid(\n            Reason::new(\"field.wrong_type\").with(\"field\", SELF),\n"
+    replace: "        Some(\"true\") => Ok(true),\n        Some(_) if SELF.is_empty() || true => Ok(false),\n        Some(_) => Err(Problem(PortError::Invalid(\n            Reason::new(\"field.wrong_type\").with(\"field\", SELF),\n"
+    run: cargo test -p server --all-features --test people self_narrows_a_list_and_a_read_to_the_callers_own_entry
+    fails_with: "self takes only true or false"
+    needs: [db]
+
+  # Load checks of `access.self_update` (crates/manifest/src/validate.rs), one per case of
+  # a_self_update_names_a_person_and_their_own_plain_fields.
+  - id: self-update-by-user
+    rule: kd6-self-1
+    file: crates/manifest/src/validate.rs
+    search: "matches!(a.attrs.get(&su.by), Some(x) if x.ref_type.as_deref() == Some(\"User\"));"
+    replace: "a.attrs.contains_key(&su.by);"
+    run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "self update case self_update: \\{ by: site, fields: \\[first_name\\] \\} loads"
+
+  - id: self-update-fields-required
+    rule: kd6-self-1
+    file: crates/manifest/src/validate.rs
+    search: "        if su.fields.is_empty() {\n"
+    replace: "        if su.fields.is_empty() && false {\n"
+    run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[\\] \\} loads"
+
+  - id: self-update-plain-fields
+    rule: kd6-self-1
+    file: crates/manifest/src/validate.rs
+    search: "            if !plain(x) {\n"
+    replace: "            if !plain(x) && false {\n"
+    run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[first_name, nope\\] \\} loads"
+
+  - id: self-update-no-access-attr
+    rule: kd6-self-1
+    file: crates/manifest/src/validate.rs
+    search: "            if a.attrs.values().any(|at| &at.field == x) {\n"
+    replace: "            if a.attrs.values().any(|at| &at.field == x) && false {\n"
+    run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[kind\\] \\} loads"
+
+  - id: self-update-internal-self-viewed
+    rule: kd6-self-1
+    file: crates/manifest/src/validate.rs
+    search: "            if a.internal.contains(x) && !shown {\n"
+    replace: "            if a.internal.contains(x) && !shown && false {\n"
+    run: cargo test -p manifest --lib a_self_update_names_a_person_and_their_own_plain_fields
+    fails_with: "self update case self_update: \\{ by: actor, fields: \\[notes\\] \\} loads"

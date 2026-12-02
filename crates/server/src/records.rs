@@ -95,9 +95,23 @@ const COUNT_BY: &str = "by";
 /// `/export.csv?fields=a,b`: the columns of the export.
 const EXPORT_FIELDS: &str = "fields";
 /// The query parameters every list route reads (besides `f.<field>`).
-const BROWSE_PARAMS: [&str; 5] = ["q", "filter", "sort", "offset", "limit"];
+const BROWSE_PARAMS: [&str; 6] = ["q", "filter", "sort", "offset", "limit", SELF];
+/// `self=true`: only the caller's own records (G86 "my profile": those whose person attribute is the caller).
+const SELF: &str = "self";
 
-/// `q`, `f.<field>`, `filter` (typed filter JSON, docs/filters.md), `sort` (`field` or `-field`), `offset`, `limit`
+/// `self=true` or `false` (absent: false); any other value is `field.wrong_type`.
+fn self_of(p: &BTreeMap<String, String>) -> Result<bool, Problem> {
+    match p.get(SELF).map(String::as_str) {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", SELF),
+        ))),
+    }
+}
+
+/// `q`, `f.<field>`, `filter` (typed filter JSON, docs/filters.md), `sort` (`field` or `-field`), `offset`, `limit`,
+/// `self` (the caller's own records only)
 /// → a browse request. The client's `limit` (default: the kernel's declared default) is clamped to `1..=max`.
 /// Any other parameter, except the route's own `extra` ones, is refused (`field.unknown`), and a `limit` or `offset`
 /// that is not a number is `field.wrong_type`: a mistyped filter (`report_id=` for `f.report_id=`) would otherwise
@@ -118,6 +132,7 @@ fn browse_of(
     }
     let mut out = Browse {
         search: p.get("q").cloned(),
+        self_only: self_of(p)?,
         ..Browse::default()
     };
     for (k, v) in p {
@@ -323,10 +338,16 @@ async fn detail(
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path((e, i)): Path<(String, String)>,
+    Query(p): Query<BTreeMap<String, String>>,
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
-    let r = s.kernel.get(&c, &b.table, bad_id(&i)?).await?;
+    // `self=true`: the caller's own record only; another person's reads as not found (G86).
+    let r = if self_of(&p)? {
+        s.kernel.get_own(&c, &b.table, bad_id(&i)?).await?
+    } else {
+        s.kernel.get(&c, &b.table, bad_id(&i)?).await?
+    };
     // Same action flags as a list row, so a detail screen gates its form and buttons on the server's answer.
     let can = s.kernel.record_permits(&c, &b.table, &r).await?;
     let mut j = record_json(&r);

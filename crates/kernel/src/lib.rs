@@ -43,6 +43,7 @@ mod records;
 mod refs;
 mod replay;
 pub mod schema;
+mod self_edit;
 mod session;
 mod settings;
 mod targets;

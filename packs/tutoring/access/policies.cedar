@@ -703,3 +703,37 @@ when { resource.tenant == principal.tenant && resource.unit in Role::"coordinato
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is SiteContact)
 when { resource.tenant == principal.tenant };
 // ---- end: sites (D10) ----
+
+// ---- begin: self edit (G6 second half, D49, lane KD6) ----
+// A person changes their own first name, last name and phone (individual.yaml `access.self_update`): `self_update`
+// on their own individual, under exactly the conditions of their self profile above (the role that goes with its
+// kind, held at its site exactly, not archived or suspended). These are the only grants of `self_update`; the kernel
+// still binds it to `actor` = the caller acting as themself, and to an update that sets nothing but those fields.
+@id("self-edit-tutor")
+permit (principal in Role::"tutor", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"tutor".units.contains(resource.site) && resource.kind == "tutor" && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-edit-learner")
+permit (principal in Role::"learner", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"learner".units.contains(resource.site) && resource.kind == "learner" && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-edit-parent")
+permit (principal in Role::"parent", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"parent".units.contains(resource.site) && resource.kind == "guardian" && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-edit-referent")
+permit (principal in Role::"referent", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"referent".units.contains(resource.site) && resource.kind == "staff" && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-edit-coordinator")
+permit (principal in Role::"coordinator", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"coordinator".units.contains(resource.site) && resource.kind == "staff" && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-edit-remote-coordinator")
+permit (principal in Role::"remote_coordinator", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"remote_coordinator".units.contains(resource.site) && resource.kind == "staff" && resource.status != "archived" && resource.status != "suspended" };
+
+@id("self-edit-manager")
+permit (principal in Role::"manager", action == Action::"self_update", resource is Individual)
+when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && Role::"manager".units.contains(resource.site) && resource.kind == "staff" && resource.status != "archived" && resource.status != "suspended" };
+// ---- end: self edit ----

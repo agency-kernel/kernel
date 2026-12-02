@@ -436,9 +436,16 @@ pub struct AccessDecl {
     /// `view` is and the record's `by` attribute (a `User`) is the caller. Never a filter, a sort or a search field.
     #[serde(default)]
     pub self_view: Option<SelfView>,
+    /// Fields the record's own person may change themself (G6 self edit): where they may `view` the row, may
+    /// `self_update` it (a pack's self policies only) and its `by` attribute (a `User`) is the caller, acting as
+    /// themself; an update that sets any other field needs `edit`. Plain-update fields only, never an access
+    /// attribute's field (a self edit changes neither who sees the record nor whose it is), and an internal one only
+    /// if `self_view` shows it to the same person (checked at load).
+    #[serde(default)]
+    pub self_update: Option<SelfView>,
 }
 
-/// See [`AccessDecl::self_view`].
+/// See [`AccessDecl::self_view`] and [`AccessDecl::self_update`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelfView {
