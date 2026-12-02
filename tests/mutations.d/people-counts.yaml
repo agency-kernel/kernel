@@ -37,7 +37,7 @@ mutations:
     rule: pc-1
     file: crates/manifest/src/validate.rs
     search: "                    || vals.iter().any(|v| !declared.contains(&v.as_str()))"
-    replace: "                    || vals.is_empty()"
+    replace: "                    || false"
     run: cargo test -p manifest --lib tests::a_count_keys_on_a_uuid_and_narrows_by_declared_values
     fails_with: "an undeclared state"
 

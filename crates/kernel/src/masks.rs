@@ -43,9 +43,16 @@ fn among<'a>(t: &Table, keys: impl Iterator<Item = &'a str>) -> BTreeSet<&'stati
         .collect()
 }
 
-/// What every write of `t` checks on the row: its record rules and its overlap rule.
-fn row_checks(t: &Table) -> BTreeSet<&'static str> {
-    let mut out = record_reads(t, t.record_rules.iter().map(|r| r.require.as_str()));
+/// What a write of `t` checks on the row: its record rules and its overlap rule. `written` is what the write names
+/// (`None` for a create, which sets every field): a rule with `on_set` runs only when the write changes one of its
+/// fields (`RecordRule::applies`), so it reads nothing on a write that names none of them. Decided on the fields
+/// named, never on the stored values: the same answer whatever the row holds.
+fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static str> {
+    let rules = t.record_rules.iter().filter(|r| match written {
+        Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),
+        _ => true,
+    });
+    let mut out = record_reads(t, rules.map(|r| r.require.as_str()));
     if let Some(c) = &t.conflicts {
         out.extend(among(
             t,
@@ -61,7 +68,7 @@ pub(crate) fn create_touches(t: &Table, fields: &Record) -> BTreeSet<&'static st
         return BTreeSet::new();
     }
     let mut out = among(t, fields.keys().map(String::as_str));
-    out.extend(row_checks(t));
+    out.extend(row_checks(t, None));
     out
 }
 
@@ -71,9 +78,10 @@ pub(crate) fn update_touches(t: &Table, fields: &Record) -> BTreeSet<&'static st
     if t.internal.is_empty() {
         return BTreeSet::new();
     }
-    let mut out = among(t, fields.keys().map(String::as_str));
+    let written: BTreeSet<&str> = fields.keys().map(String::as_str).collect();
+    let mut out = among(t, written.iter().copied());
     out.extend(record_reads(t, t.locks.iter().map(|l| l.when.as_str())));
-    out.extend(row_checks(t));
+    out.extend(row_checks(t, Some(&written)));
     out
 }
 
@@ -88,6 +96,8 @@ pub(crate) fn command_touches(
         return BTreeSet::new();
     }
     let mut out = update_touches(t, fields);
+    // The rules a command's own writes (its `set`, its lifecycle field) bring in.
+    out.extend(row_checks(t, Some(&command_writes(t, c, fields))));
     out.extend(among(t, c.set.keys().map(String::as_str)));
     // A required field is read (whether it holds a value).
     out.extend(among(t, c.requires.iter().map(String::as_str)));
@@ -523,8 +533,8 @@ mod tests {
                 let mut text = text.to_string();
                 if *p == SECTION {
                     text = text.replacen(
-                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]\n",
-                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, report_id]\n",
+                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n",
+                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, report_id]\n",
                         1,
                     );
                 }
@@ -540,6 +550,64 @@ mod tests {
         assert!(
             update_touches(t, &Record::new()).contains("report_id"),
             "a lock or rule through an internal key is not counted"
+        );
+    }
+
+    /// An `on_set` rule runs only on a write that changes one of its fields (`RecordRule::applies`), so it reads its
+    /// internal fields only then: a write naming none of them is not refused for what the rule would read, one naming
+    /// one is (a patched pack: a rule set off by `advice_to_pupil` reads the internal `summary`). A create sets every
+    /// field: every rule counts.
+    #[test]
+    fn an_on_set_rule_reads_only_on_the_writes_that_set_its_fields() {
+        let src = manifest::tutoring_sources();
+        const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+        let files: Vec<(&str, String)> = src
+            .files
+            .iter()
+            .map(|(p, text)| {
+                let mut text = text.to_string();
+                if *p == SECTION {
+                    text = text.replacen(
+                        "# Handed in or validated:",
+                        "  - { require: \"record.summary != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n  - { require: \"record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [status] }\n# Handed in or validated:",
+                        1,
+                    );
+                }
+                (*p, text)
+            })
+            .collect();
+        let m = manifest::Manifest::from_sources(&manifest::Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+        .expect("patched pack");
+        let cat = Catalog::from_manifest(&m);
+        let t = cat.table("report_sections").unwrap();
+        let write = |f: &str| {
+            let mut r = Record::new();
+            r.insert(f.into(), Value::Null);
+            r
+        };
+        assert!(
+            update_touches(t, &write("advice_to_pupil")).contains("summary"),
+            "an on_set rule reads its fields when the write names one"
+        );
+        assert!(
+            !update_touches(t, &write("message_to_pupil")).contains("summary"),
+            "an on_set rule reads nothing on a write that names none of its fields"
+        );
+        assert!(
+            create_touches(t, &Record::new()).contains("summary"),
+            "a create checks every rule"
+        );
+        // A command's own writes (its lifecycle field) bring in the rules set off by them.
+        let hand_in = &t.commands["hand_in"];
+        assert!(
+            !update_touches(t, &Record::new()).contains("homework"),
+            "a plain update names no lifecycle field"
+        );
+        assert!(
+            command_touches(t, hand_in, &Record::new()).contains("homework"),
+            "a command's lifecycle write brings in its on_set rules"
         );
     }
 

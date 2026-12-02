@@ -1357,9 +1357,10 @@ fn read_model(
             ));
         }
         // `where`: a field of the target with declared values (options or the lifecycle's states), each listed value
-        // one of them, never internal.
+        // one of them or `null` (no value: only on a field that may hold none), never internal.
         if let Some(x) = target {
-            for (wf, vals) in &c.where_in {
+            for (wf, listed) in &c.where_in {
+                let vals: Vec<&String> = listed.iter().flatten().collect();
                 let declared: Vec<&str> = match x.field(wf) {
                     Some(fd) if !fd.rules.options.is_empty() && !fd.rules.multiple => {
                         fd.rules.options.iter().map(String::as_str).collect()
@@ -1372,7 +1373,7 @@ fn read_model(
                     _ => vec![],
                 };
                 if declared.is_empty()
-                    || vals.is_empty()
+                    || listed.is_empty()
                     || internal(x, wf)
                     || vals.iter().any(|v| !declared.contains(&v.as_str()))
                 {
@@ -1380,6 +1381,15 @@ fn read_model(
                         f,
                         format!(
                             "count {}: where {wf}: not a field with declared values of {} (or a value is not one of them, or it is internal)",
+                            c.name, c.entity
+                        ),
+                    ));
+                }
+                if listed.contains(&None) && !x.field(wf).is_some_and(|fd| fd.nullable) {
+                    return Err(err(
+                        f,
+                        format!(
+                            "count {}: where {wf}: null on a field of {} that always holds a value",
                             c.name, c.entity
                         ),
                     ));

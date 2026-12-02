@@ -249,7 +249,7 @@ pub struct LookupCol {
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
-/// and, with `where_in`, whose columns hold one of the listed values.
+/// and, with `where_in`, whose columns hold one of the listed values (`None`: no value, `IS NULL`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountCol {
     pub name: &'static str,
@@ -257,7 +257,7 @@ pub struct CountCol {
     pub by: &'static str,
     /// This record's column `by` holds (`None`: the id column).
     pub on: Option<&'static str>,
-    pub where_in: Vec<(&'static str, Vec<String>)>,
+    pub where_in: Vec<(&'static str, Vec<Option<String>>)>,
 }
 
 /// `related.<name>`: rows of `table` whose `to` column equals this record's `on` column.

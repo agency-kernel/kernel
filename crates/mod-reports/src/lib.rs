@@ -56,6 +56,9 @@ pub(crate) mod f {
     pub const VALIDATED: &str = "validated_at";
     pub const SECTION: &str = "section_id";
     pub const PARTICIPATION: &str = "participation_id";
+    /// The session's kind, copied onto each section it opens (summaries list event reports apart).
+    pub const OCCURRENCE_KIND: &str = "occurrence_kind";
+    pub const KIND: &str = "kind";
     pub const BENEFICIARY: &str = "beneficiary_id";
     pub const PARTY: &str = "party_id";
     pub const ENDS: &str = "ends_at";
@@ -290,6 +293,10 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                     (f::BENEFICIARY.into(), Value::Uuid(beneficiary)),
                     (f::ROLE.into(), Value::Text(role.clone())),
                     (f::DUE.into(), Value::Time(due)),
+                    (
+                        f::OCCURRENCE_KIND.into(),
+                        read::opt_text(&occ, f::KIND)?.map_or(Value::Null, Value::Text),
+                    ),
                 ]),
             });
         }

@@ -56,7 +56,7 @@ fn form(mut extra: J) -> J {
 }
 
 /// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
-const HIDDEN_FROM_FAMILIES: [&str; 19] = [
+const HIDDEN_FROM_FAMILIES: [&str; 25] = [
     "author_id",
     "returned_reason",
     "returned_at",
@@ -76,6 +76,13 @@ const HIDDEN_FROM_FAMILIES: [&str; 19] = [
     "activities",
     "cross_curricular",
     "coordinator_observation",
+    // The in-person form and the session's kind (G58, G61).
+    "subject_1_id",
+    "subject_2_id",
+    "subject_3_id",
+    "feeling",
+    "comment",
+    "occurrence_kind",
 ];
 
 /// The eight ratings of the report form.
@@ -774,6 +781,17 @@ async fn a_section_counts_only_the_score_rows_its_reader_sees() {
         )
         .await;
     assert_eq!(w.open(rep, "coord_a").await.0, StatusCode::OK);
+    // Another open section of the same author, its row unscored too: it never counts on this one.
+    let (_, other) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[("tutor", "provider"), ("child", "beneficiary")],
+            "2026-10-24T14:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(other, "coord_a").await.0, StatusCode::OK);
     let count = |who: &str| {
         let w = &w;
         let who = who.to_string();
@@ -786,14 +804,239 @@ async fn a_section_counts_only_the_score_rows_its_reader_sees() {
                     None,
                 )
                 .await;
-            rows["items"][0]["score_count"].clone()
+            let r = &rows["items"][0];
+            (r["score_count"].clone(), r["unscored_count"].clone())
         }
     };
-    assert_eq!(count("tutor").await, json!(2), "the author");
+    let (scored, unscored) = count("tutor").await;
+    assert!(
+        unscored.as_i64() <= scored.as_i64(),
+        "a section counts no unscored row of another section: {unscored} of {scored}"
+    );
+    assert_eq!(
+        count("tutor").await,
+        (json!(2), json!(2)),
+        "the author counts every row unscored before scoring"
+    );
     assert_eq!(
         count("coord_a").await,
-        json!(0),
-        "a reader who sees no score row"
+        (json!(0), json!(0)),
+        "a reader who sees no score row counts none, scored or not"
+    );
+    // D13 part 2: once the author scores one row, they count one unscored; the coordinator still none.
+    let secs = w.sections(rep, "tutor").await;
+    let rows = w.scores(&secs["tutor"], "tutor").await;
+    let (st, j) = w
+        .patch(
+            "report_score",
+            &rows[0]["id"],
+            "tutor",
+            json!({ "score": "secure" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        count("tutor").await,
+        (json!(2), json!(1)),
+        "the author counts one unscored row"
+    );
+    assert_eq!(
+        count("coord_a").await,
+        (json!(0), json!(0)),
+        "the coordinator"
+    );
+    w.done().await;
+}
+
+/// KD3, D13 part 2 (G58, G61): a section takes up to three subjects of the agency's reference list (kind `subject`,
+/// active: another kind or an archived one is refused, another agency's answers like an unknown id), how the session
+/// felt (one of its options) and a comment; it carries its session's title as a label and the session's kind,
+/// copied when the section opens, which its list filters on. Its unscored count follows the author's scoring.
+#[tokio::test]
+async fn a_section_names_its_subjects_feeling_and_session() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-10-24T17:00:00Z")).await;
+    let (_, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[("tutor", "provider"), ("child", "beneficiary")],
+            "2026-10-24T16:00:00Z",
+        )
+        .await;
+    assert_eq!(w.open(rep, "coord_a").await.0, StatusCode::OK);
+    let item = |tenant: Uuid, kind: &str, status: &str| {
+        let (w, kind, status) = (&w, kind.to_string(), status.to_string());
+        async move {
+            let id = Uuid::now_v7();
+            w.db.exec(&format!(
+                "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+                 VALUES ('{tenant}', '{id}', '{kind}', '{kind}-{id}', 'Item {kind} {status}', '{status}')"
+            ))
+            .await;
+            id
+        }
+    };
+    let maths = item(w.tenant.0, "subject", "active").await;
+    let french = item(w.tenant.0, "subject", "active").await;
+    let level = item(w.tenant.0, "level", "active").await;
+    let old = item(w.tenant.0, "subject", "archived").await;
+    let other = Uuid::new_v4();
+    w.db.add_tenant(TenantId(other), true).await;
+    let foreign = item(other, "subject", "active").await;
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    // Copied at open: the session's kind (its default) and title.
+    assert_eq!(
+        (&sec["occurrence_kind"], &sec["occurrence_title"]),
+        (&json!("tutorial"), &json!("Maths")),
+        "copied at open: {sec}"
+    );
+    assert_eq!(sec["unscored_count"], json!(1), "{sec}");
+    // Each slot: another kind or an archived subject is refused by its rule; another agency's subject answers
+    // like an unknown id.
+    let invalid = (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!("report_section.subject_invalid"),
+    );
+    let missing = (StatusCode::NOT_FOUND, json!("field.ref_not_found"));
+    for slot in ["subject_1_id", "subject_2_id", "subject_3_id"] {
+        let answer = async |bad: Uuid| {
+            w.patch("report_section", &sec["id"], "tutor", json!({ slot: bad }))
+                .await
+        };
+        let try_set = async |bad: Uuid| {
+            let (st, j) = answer(bad).await;
+            (st, j["code"].clone())
+        };
+        assert_eq!(
+            try_set(level).await,
+            invalid,
+            "{slot}: another kind is refused by its rule"
+        );
+        assert_eq!(
+            try_set(old).await,
+            invalid,
+            "{slot}: an archived subject is refused by its rule"
+        );
+        // Another agency's subject: the very answer of an unknown id, status and whole body.
+        let (st, j) = answer(Uuid::now_v7()).await;
+        assert_eq!(
+            (st, j["code"].clone()),
+            missing,
+            "{slot}: an unknown id: {j}"
+        );
+        assert_eq!(
+            answer(foreign).await,
+            (st, j),
+            "{slot}: another agency's subject answers like an unknown id"
+        );
+    }
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &sec["id"],
+            "tutor",
+            json!({ "feeling": "great" }),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a feeling not offered: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &sec["id"],
+            "tutor",
+            json!({
+                "subject_1_id": maths,
+                "subject_3_id": french,
+                "feeling": "good",
+                "comment": "A calm session.",
+            }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let got = w.get("report_section", &sec["id"], "coord_a").await.1;
+    assert_eq!(
+        (
+            &got["subject_1_id"],
+            &got["subject_2_id"],
+            &got["subject_3_id"],
+            &got["feeling"],
+            &got["comment"]
+        ),
+        (
+            &json!(maths),
+            &J::Null,
+            &json!(french),
+            &json!("good"),
+            &json!("A calm session.")
+        ),
+        "{got}"
+    );
+    // A subject archived later stays on the section (its link is kept); a write that leaves it alone passes.
+    w.db.exec(&format!(
+        "UPDATE ref_items SET status = 'archived' WHERE id = '{maths}'"
+    ))
+    .await;
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &sec["id"],
+            "tutor",
+            json!({ "feeling": "mixed" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "an untouched archived subject: {j}");
+    // The list filters on the copied kind and the feeling.
+    let n = |q: &str| {
+        let (w, q) = (&w, q.to_string());
+        async move {
+            w.ok(
+                "GET",
+                &format!("/v1/records/report_section?{q}"),
+                "coord_a",
+                None,
+            )
+            .await["items"]
+                .as_array()
+                .unwrap()
+                .len()
+        }
+    };
+    assert_eq!(n("f.occurrence_kind=tutorial").await, 1);
+    assert_eq!(n("f.occurrence_kind=meeting").await, 0);
+    assert_eq!(n("f.feeling=mixed").await, 1);
+    assert_eq!(n("f.feeling=good").await, 0);
+    // Scoring the one row leaves none unscored (counts are read on lists).
+    w.complete(&sec, "tutor").await;
+    let got = w.sections(rep, "tutor").await["tutor"].clone();
+    assert_eq!(
+        (&got["score_count"], &got["unscored_count"]),
+        (&json!(1), &json!(0)),
+        "{got}"
+    );
+    // Handed in, the in-person form is frozen with the rest of the written fields (each went through as a draft).
+    let (st, j) = w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let mut seen = Vec::new();
+    for body in [
+        json!({ "subject_1_id": french }),
+        json!({ "subject_2_id": french }),
+        json!({ "subject_3_id": maths }),
+        json!({ "feeling": "difficult" }),
+        json!({ "comment": "Changed." }),
+    ] {
+        let (st, j) = w.patch("report_section", &sec["id"], "tutor", body).await;
+        seen.push((st, j["code"].clone()));
+    }
+    assert_eq!(
+        seen,
+        vec![(StatusCode::CONFLICT, json!("report_section.locked")); 5],
+        "the in-person form is frozen once handed in"
     );
     w.done().await;
 }
@@ -1994,6 +2237,23 @@ async fn families_read_validated_sections_without_internal_fields() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+    // The in-person form (G58): the tutor's own view of the session, for staff only.
+    let maths = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+         VALUES ('{}', '{maths}', 'subject', 'maths', 'Maths', 'active')",
+        w.tenant.0
+    ))
+    .await;
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &own["id"],
+            "tutor",
+            json!({ "subject_1_id": maths, "feeling": "difficult", "comment": "Tired today" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
     // Own child's section: handed in, returned with a reason, handed in again, observed, validated. The other:
     // validated.
     run(&own, "hand_in", "tutor", json!({})).await;
@@ -2050,9 +2310,73 @@ async fn families_read_validated_sections_without_internal_fields() {
         ),
         "staff read the assessment: {staff}"
     );
+    assert_eq!(
+        (
+            &staff["subject_1_id"],
+            &staff["feeling"],
+            &staff["comment"],
+            &staff["occurrence_kind"]
+        ),
+        (
+            &json!(maths),
+            &json!("difficult"),
+            &json!("Tired today"),
+            &json!("tutorial")
+        ),
+        "staff read the in-person form: {staff}"
+    );
     // The parent: what is written for the family, never the assessment, the author or the review.
     let (st, mine) = w.get("report_section", &own["id"], "parent").await;
     assert_eq!(st, StatusCode::OK, "{mine}");
+    // ... nor the in-person form or the session's kind, on the record, in the list or through a filter on them.
+    let form = [
+        "subject_1_id",
+        "subject_2_id",
+        "subject_3_id",
+        "feeling",
+        "comment",
+        "occurrence_kind",
+    ];
+    let listed = w
+        .ok(
+            "GET",
+            "/v1/records/report_section?limit=100",
+            "parent",
+            None,
+        )
+        .await;
+    let shown: Vec<(String, &str)> = std::iter::once(&mine)
+        .chain(listed["items"].as_array().unwrap())
+        .flat_map(|r| {
+            form.iter()
+                .filter(|f| r[**f] != J::Null)
+                .map(move |f| (r["id"].to_string(), *f))
+        })
+        .collect();
+    assert_eq!(shown, vec![], "the parent reads none of the in-person form");
+    for q in ["f.feeling=difficult", "f.occurrence_kind=tutorial"] {
+        let n = |who: &'static str| {
+            let w = &w;
+            async move {
+                w.ok(
+                    "GET",
+                    &format!("/v1/records/report_section?limit=100&{q}"),
+                    who,
+                    None,
+                )
+                .await["items"]
+                    .as_array()
+                    .unwrap()
+                    .len()
+            }
+        };
+        assert!(n("coord_a").await >= 1, "staff filter {q}");
+        assert_eq!(
+            n("parent").await,
+            0,
+            "the parent filters by the in-person form: {q}"
+        );
+    }
     assert_eq!(
         (
             &mine["status"],
@@ -2354,8 +2678,8 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
@@ -2522,7 +2846,21 @@ async fn staff_without_view_internal_learn_nothing_from_a_write() {
     assert_eq!(
         (st, &j["advice_to_pupil"]),
         (StatusCode::OK, &json!("Decimals")),
-        "{j}"
+        "a write beside the in-person form's rules goes through: {j}"
+    );
+    // ... while setting the in-person form, internal and read by its subject rules, is refused before any rule runs.
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &a["id"],
+            "manager",
+            json!({ "subject_1_id": Uuid::now_v7(), "feeling": "good" }),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::FORBIDDEN, json!("field.hidden")),
+        "a writer without view_internal sets the in-person form: {j}"
     );
     for f in HIDDEN_FROM_FAMILIES {
         assert_eq!(j[f], J::Null, "manager's update answer shows {f}: {j}");
@@ -3015,8 +3353,8 @@ async fn a_unique_index_naming_a_hidden_field_answers_alike() {
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]",
-            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, returned_reason]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]",
+            "update:\n  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment, returned_reason]",
         ),
         (
             "packs/tutoring/blueprints/report_section.yaml",

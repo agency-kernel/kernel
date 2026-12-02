@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0019_sites.sql
+-- Newest migration when written: 0020_report_followups.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -666,11 +666,18 @@ CREATE TABLE IF NOT EXISTS report_sections (
   message_to_pupil text,
   message_to_parent text,
   coordinator_observation text,
+  subject_1_id uuid,
+  subject_2_id uuid,
+  subject_3_id uuid,
+  feeling text CHECK (feeling IN ('very_good', 'good', 'mixed', 'difficult')),
+  comment text,
+  occurrence_kind text,
   due_at timestamptz NOT NULL,
   submitted_at timestamptz,
   validated_at timestamptz,
   returned_reason text CHECK (returned_reason IN ('incomplete', 'inaccurate', 'correction', 'other')),
   returned_at timestamptz,
+  occurrence_title text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT report_sections_status_values CHECK (status IN ('draft', 'submitted', 'validated')),

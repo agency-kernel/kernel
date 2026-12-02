@@ -3,6 +3,8 @@ format: blueprint/1
 entity: occurrence
 table: occurrences
 label: entity.occurrence
+# How a reference to a session reads (a report section's session title, D13).
+display: "{title}"
 partitioned: true
 # Served by the generic records edge for reads, commands (cancel, move) and their metadata (planning step 14). Creates
 # and plain updates stay the occurrences module's (`create`, `update` below): its routes check titles, closed days

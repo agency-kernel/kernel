@@ -44,6 +44,16 @@ fields:
   - { name: message_to_pupil, type: text, nullable: true, label: field.report_section.message_to_pupil, rules: { max_len: 2000 } }
   - { name: message_to_parent, type: text, nullable: true, label: field.report_section.message_to_parent, rules: { max_len: 2000 } }
   - { name: coordinator_observation, type: text, nullable: true, label: field.report_section.coordinator_observation, rules: { max_len: 2000 } }
+  # The in-person form (G58): up to three subjects worked on (the agency's active reference items of kind subject,
+  # record rules below), how the session felt, and a comment.
+  - { name: subject_1_id, type: uuid, nullable: true, label: field.report_section.subject_1, ref: ref_item }
+  - { name: subject_2_id, type: uuid, nullable: true, label: field.report_section.subject_2, ref: ref_item }
+  - { name: subject_3_id, type: uuid, nullable: true, label: field.report_section.subject_3, ref: ref_item }
+  - { name: feeling, type: text, nullable: true, label: field.report_section.feeling, rules: { options: [very_good, good, mixed, difficult] } }
+  - { name: comment, type: text, nullable: true, label: field.report_section.comment, rules: { max_len: 2000 } }
+  # The session's kind, copied when the section is opened (a session's kind never changes): summaries list event
+  # reports apart (G61).
+  - { name: occurrence_kind, type: text, nullable: true, label: field.report_section.occurrence_kind }
   # When the section is due: the occurrence's end plus `report.section_due_days` local days, fixed when the
   # section is opened (a later change of the key moves no open deadline; the reminder is keyed by this instant).
   - { name: due_at, type: timestamp, label: field.report_section.due_at }
@@ -135,30 +145,42 @@ commands:
 relations:
   report: { entity: report, on: report_id, read: kernel }
   scores: { entity: report_score, on: id, to: section_id, many: true }
+  subject_1: { entity: ref_item, on: subject_1_id }
+  subject_2: { entity: ref_item, on: subject_2_id }
+  subject_3: { entity: ref_item, on: subject_3_id }
 # A section is about its report's occurrence, site and beneficiary, whoever writes it.
 rules:
   - require: "related.report.occurrence_id == record.occurrence_id && related.report.site_id == record.site_id && related.report.beneficiary_id == record.beneficiary_id"
     refused: report.occurrence_mismatch
+  # Each subject is an active subject of the agency when it is set (G58; a section keeps one archived later).
+  - { require: "record.subject_1_id == null || (related.subject_1.kind == 'subject' && related.subject_1.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_1_id] }
+  - { require: "record.subject_2_id == null || (related.subject_2.kind == 'subject' && related.subject_2.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_2_id] }
+  - { require: "record.subject_3_id == null || (related.subject_3.kind == 'subject' && related.subject_3.status == 'active')", refused: report_section.subject_invalid, on_set: [subject_3_id] }
 # Handed in or validated: the written fields are frozen until it is returned or reopened.
 locks:
-  - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent], when: "record.status != 'draft'", refused: report_section.locked }
+  - { fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment], when: "record.status != 'draft'", refused: report_section.locked }
   # A signed report freezes its sections whole: no field, no command (no reopening a section of a signed report).
   - { when: "related.report.status == 'signed'", refused: report_section.report_signed }
 # No `create` list: the module writes a section and its score rows in one unit of work, so it gives the section's
 # id. Nobody but the flow principal may create one (no create policy for any role; probed in the reports tests).
 update:
-  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent]
+  fields: [summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, advice_to_pupil, message_to_pupil, message_to_parent, subject_1_id, subject_2_id, subject_3_id, feeling, comment]
 list:
   # Internal fields filter, search, group and sort through their mask: a reader who may not see them finds nothing
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
-  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason]
-  sort: [due_at, submitted_at, validated_at, returned_at]
+  filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason, occurrence_kind, feeling]
+  sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title]
   default_sort: due_at
 # Its score rows (one per pupil to score) as its reader sees them: scoring progress on the reports list (D13).
 read_model:
+  labels:
+    # Its session's title (G61), filterable with its kind: summaries list event reports apart.
+    - { name: occurrence_title, of: occurrence_id, label: field.report_section.occurrence_title }
   counts:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
+    # ... and those not scored yet: scoring completeness (D13).
+    - { name: unscored_count, entity: report_score, by: section_id, where: { score: [null] }, label: field.report_section.unscored_count }
 access:
   entity_type: ReportSection
   attrs:
@@ -168,7 +190,8 @@ access:
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
   # Shown only where `view_internal` is permitted (the author, staff, the module's principals): staff identity, the
-  # internal review, and the form's assessment (summary, ratings, activities, the coordinator's observation). A
+  # internal review, and the form's assessment (summary, ratings, activities, the coordinator's observation; the
+  # in-person form's subjects, feeling and comment, and the session's kind, G58/G61). A
   # family reading their child's validated section sees only what is written for them: the advice and messages to
   # the pupil and the parent, with the section's state and dates (ADR 004 field masks).
-  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation]
+  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]
