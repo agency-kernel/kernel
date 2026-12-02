@@ -16,6 +16,7 @@ pub mod modules;
 pub mod packs;
 mod read_model;
 pub mod targets;
+mod tree;
 pub mod ui;
 mod validate;
 mod variants;

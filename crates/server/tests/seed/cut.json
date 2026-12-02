@@ -5,7 +5,7 @@
       "org": [["net", null, "Network"], ["north", "net", "North site"], ["south", "net", "South site"]],
       "members": [
         { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
-        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "manager", "role": "manager", "unit": "net", "scope": ["net"] },
         { "key": "coord_north", "role": "coordinator", "unit": "north", "scope": ["north"] },
         { "key": "coord_south", "role": "coordinator", "unit": "south", "scope": ["south"] },
         { "key": "tutor_a", "role": "tutor", "unit": "north" },
@@ -55,7 +55,7 @@
       "org": [["net", null, "Network"], ["online", "net", "Online site"]],
       "members": [
         { "key": "admin", "role": "coordinator", "unit": "net", "scope": ["net"], "extra_roles": ["test_admin"] },
-        { "key": "manager", "role": "manager", "unit": "net" },
+        { "key": "manager", "role": "manager", "unit": "net", "scope": ["net"] },
         { "key": "remote", "role": "remote_coordinator", "unit": "net" },
         { "key": "referent", "role": "referent", "unit": "online" },
         { "key": "tutor_r", "role": "tutor", "unit": "online" },

@@ -35,4 +35,5 @@ mod row_flags;
 mod settings;
 mod skewed_plan;
 mod targets;
+mod tree;
 mod variants;

@@ -349,3 +349,7 @@ reason.assessment.moment_open: "End the pupil's current moment of this type befo
 reason.assessment.moment_order: "A moment comes after the ones already ended (start, middle, end)"
 # ---- media items (back office D11) ----
 reason.media_item.url: "This address points to the viewer's own machine (localhost): use a public https address or an asset of the pack (asset:...)"
+# ---- sites (back office lane KD5) ----
+reason.org_unit.parent_required: "A new unit sits under a parent unit"
+reason.site_profile.website: "Use an https address for the website"
+reason.site_profile.agreement_dates: "The agreement cannot end before it is signed"

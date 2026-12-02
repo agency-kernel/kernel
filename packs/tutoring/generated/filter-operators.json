@@ -843,5 +843,92 @@
       "in",
       "not_in"
     ]
+  },
+  "site_profile": {
+    "org_unit_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "category": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "code": [
+      "contains"
+    ],
+    "postal_code": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty",
+      "contains"
+    ],
+    "city": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty",
+      "contains"
+    ],
+    "region": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "head_name": [
+      "contains"
+    ],
+    "accessible": [
+      "eq"
+    ],
+    "capacity": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "zone": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "priority_area": [
+      "eq"
+    ],
+    "agreement_ends_on": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ]
+  },
+  "site_contact": {
+    "org_unit_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ],
+    "job_title": [
+      "contains"
+    ],
+    "email": [
+      "contains"
+    ],
+    "main": [
+      "eq"
+    ]
   }
 }

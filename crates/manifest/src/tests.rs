@@ -1421,7 +1421,7 @@ fn create_allow_list_follows_the_update_rule() {
 fn ref_target_needs_an_access_map() {
     refused(
         "packs/tutoring/blueprints/org_unit.yaml",
-        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n",
+        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n",
         "",
         "ref org_unit must be a uuid field to a known entity with access",
     );
@@ -4235,4 +4235,110 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "a lookup on an internal field: {e}"
         ),
     }
+}
+
+// `tree:` (back office D10): the nodes of a known closure, one blueprint per closure, a parent that is a uuid ref to
+// the same entity (and so an access map) and that no plain update or command sets; a closure's node table without
+// `tree` keeps its create closed. Each refusal names itself in the panic (one mutation per check: sites.yaml).
+#[test]
+fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
+    const OU: &str = "packs/tutoring/blueprints/org_unit.yaml";
+    let refuses =
+        |what: &str, edits: &[(&str, &str, &str)], needle: &str| match tutoring_with_all(edits) {
+            Ok(_) => panic!("tree refusal missing: {what}"),
+            Err(e) => assert!(e.to_string().contains(needle), "tree refusal {what}: {e}"),
+        };
+    let tree = "tree: { closure: org_closure, parent: parent_id }";
+    refuses(
+        "unknown closure",
+        &[(
+            OU,
+            tree,
+            "tree: { closure: site_closure, parent: parent_id }",
+        )],
+        "tree: unknown closure site_closure",
+    );
+    refuses(
+        "parent not a uuid ref",
+        &[(OU, tree, "tree: { closure: org_closure, parent: name }")],
+        "tree: name must be a uuid field with `ref: org_unit`",
+    );
+    refuses(
+        "parent without ref",
+        &[(
+            OU,
+            "label: field.org_unit.parent, ref: org_unit }",
+            "label: field.org_unit.parent }",
+        )],
+        "tree: parent_id must be a uuid field with `ref: org_unit`",
+    );
+    refuses(
+        "parent updatable",
+        &[(
+            OU,
+            "update:\n  fields: [name]",
+            "update:\n  fields: [name, parent_id]",
+        )],
+        "tree: `update.fields` must be declared and leave parent_id out",
+    );
+    refuses(
+        "update not closed",
+        &[(
+            OU,
+            "update:\n  fields: [name]",
+            "update:\n  module_only: true",
+        )],
+        "tree: `update.fields` must be declared and leave parent_id out",
+    );
+    refuses(
+        "command sets the parent",
+        &[(
+            OU,
+            tree,
+            "tree: { closure: org_closure, parent: parent_id }\ncommands:\n  graft: { label: field.org_unit.parent, from: [], to: x, by: [user], set: { parent_id: \"record.id\" } }",
+        )],
+        "tree: command graft sets parent_id",
+    );
+    refuses(
+        "a second node blueprint",
+        &[(
+            "packs/tutoring/blueprints/ref_item.yaml",
+            "generic_api: true\n",
+            "generic_api: true\ntree: { closure: org_closure, parent: parent_id }\n",
+        )],
+        "already holds the nodes of org_closure",
+    );
+    // A tree with no access map: its parent's `ref` to its own entity needs one.
+    refuses(
+        "no access map",
+        &[(
+            OU,
+            "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n",
+            "",
+        )],
+        "ref org_unit must be a uuid field to a known entity with access",
+    );
+    // The closure's node table without `tree`: an open create is refused, a closed one loads.
+    refuses(
+        "untracked nodes",
+        &[(
+            OU,
+            "tree: { closure: org_closure, parent: parent_id }\n",
+            "",
+        )],
+        "its records are the nodes of org_closure: declare `tree` or keep `create: { fields: [] }`",
+    );
+    tutoring_with_all(&[
+        (
+            OU,
+            "tree: { closure: org_closure, parent: parent_id }\n",
+            "",
+        ),
+        (
+            OU,
+            "create:\n  fields: [parent_id, kind, name]",
+            "create: { fields: [] }",
+        ),
+    ])
+    .expect("untracked nodes with a closed create load");
 }
