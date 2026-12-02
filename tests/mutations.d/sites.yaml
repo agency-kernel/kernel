@@ -1,0 +1,224 @@
+# Mutation checks of area `sites` (format and rules: tests/mutations.d/README.md): back office lane KD5, D10: org units
+# created by managers inside their scope and never moved, the org closure kept by the kernel (`tree`), site profiles
+# and contacts read by the unit's reach and written by managers only, and their rules.
+format: mutations/1
+mutations:
+  # A manager creates units anywhere in the agency, outside their manager scope.
+  - id: sites-unit-create-in-scope
+    rule: sites-1
+    file: packs/tutoring/access/policies.cedar
+    search: "resource has parent && resource.parent in Role::\"manager\".scope"
+    replace: "resource has parent"
+    run: cargo test -p server --all-features --test sites managers_create_units_inside_their_scope
+    fails_with: "narrow manager creates under"
+    needs: [db]
+
+  # The blueprint's rule gone: a policy that allows it creates a second root.
+  - id: sites-unit-root-rule
+    rule: sites-1
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "require: \"record.parent_id != null\""
+    replace: "require: \"true\""
+    run: cargo test -p server --all-features --test sites a_new_root_is_refused_even_where_the_policies_allow_it
+    fails_with: "ROOT: a second root accepted"
+    needs: [db]
+
+  # A manager renames units outside their manager scope.
+  - id: sites-unit-rename-in-scope
+    rule: sites-1
+    file: packs/tutoring/access/policies.cedar
+    search: "action == Action::\"edit\", resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
+    replace: "action == Action::\"edit\", resource is OrgUnitRecord)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites nobody_moves_a_unit_and_managers_rename_inside_their_scope
+    fails_with: "narrow renames south"
+    needs: [db]
+
+  # A created unit gets no closure rows: it is in nobody's scope (a unit under it is refused, a coordinator of its
+  # parent does not see it).
+  - id: sites-tree-closure-rows
+    rule: sites-2
+    file: crates/kernel/src/integrity.rs
+    search: "crate::tree::add_node(s, ctx, t, id, fields).await?;"
+    replace: "let _ = crate::tree::add_node;"
+    run: cargo test -p server --all-features --test sites managers_create_units_inside_their_scope
+    fails_with: "coordinator of north sees the new unit"
+    needs: [db]
+
+  # Only the parent's own link is copied, not its ancestors: a unit two levels down falls out of the scope above.
+  - id: sites-tree-ancestors
+    rule: sites-2
+    file: crates/kernel/src/tree.rs
+    search: "\"SELECT ancestor FROM org_closure WHERE tenant_id = $1 AND descendant = $2\""
+    replace: "\"SELECT ancestor FROM org_closure WHERE tenant_id = $1 AND descendant = $2 AND ancestor = $2\""
+    run: cargo test -p server --all-features --test sites managers_create_units_inside_their_scope
+    fails_with: "two levels under north"
+    needs: [db]
+
+  # The parent no longer fixed for every writer (commands, cascades, modules).
+  - id: sites-tree-parent-fixed
+    rule: sites-2
+    file: crates/kernel/src/tree.rs
+    search: "Some(v) if cur.get(tree.parent).unwrap_or(&Value::Null) != v =>"
+    replace: "Some(v) if cur.get(tree.parent).unwrap_or(&Value::Null) != v && false =>"
+    run: cargo test -p kernel --lib tree::tests::a_node_keeps_its_parent
+    fails_with: "a move must be refused"
+
+  # Site profiles writable by every member.
+  - id: sites-profile-managers-write
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteProfile)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteProfile)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "WRITE: (coord|remote|tutor|parent|child) creates a site_profile"
+    needs: [db]
+
+  # Site contacts writable by every member.
+  - id: sites-contact-managers-write
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteContact)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is SiteContact)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "WRITE: (coord|remote|tutor|parent|child) creates a site_contact"
+    needs: [db]
+
+  # A coordinator reads the profiles of units outside their scope.
+  - id: sites-profile-coordinator-reach
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"coordinator\".scope };"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "coord reads site_profile"
+    needs: [db]
+
+  # A coordinator reads the contacts of units outside their scope.
+  - id: sites-contact-coordinator-reach
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteContact)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"coordinator\".scope };"
+    replace: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteContact)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "coord reads site_contact"
+    needs: [db]
+
+  # A website that is not https accepted.
+  - id: sites-profile-website
+    rule: sites-3
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))"
+    replace: "true"
+    run: cargo test -p server --all-features --test sites profiles_hold_their_rules_and_stay_in_their_agency
+    fails_with: "WEBSITE: plain http accepted"
+    needs: [db]
+
+  # An agreement ending before it is signed accepted.
+  - id: sites-profile-agreement-dates
+    rule: sites-3
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "record.agreement_signed_on == null || record.agreement_ends_on == null || record.agreement_signed_on <= record.agreement_ends_on"
+    replace: "true"
+    run: cargo test -p server --all-features --test sites profiles_hold_their_rules_and_stay_in_their_agency
+    fails_with: "AGREEMENT: an end before the signature accepted"
+    needs: [db]
+
+  # A website with a user part accepted (`https://site.example.test@elsewhere.example.test/` opens another host).
+  - id: sites-profile-website-user
+    rule: sites-3
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: " && !record.website.contains('@')"
+    replace: " && true"
+    run: cargo test -p server --all-features --test sites profiles_hold_their_rules_and_stay_in_their_agency
+    fails_with: "WEBSITE: a user part accepted"
+    needs: [db]
+
+  # `https:` without `//` taken for an https address.
+  - id: sites-profile-website-prefix
+    rule: sites-3
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "record.website.startsWith('https://') && !record"
+    replace: "record.website.startsWith('https:') && !record"
+    run: cargo test -p server --all-features --test sites profiles_hold_their_rules_and_stay_in_their_agency
+    fails_with: "WEBSITE: https without // accepted"
+    needs: [db]
+
+  # A manager reads and writes the profiles of units outside their manager scope.
+  - id: sites-profile-manager-scope
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is SiteProfile)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
+    replace: "resource is SiteProfile)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "narrow (reads|edits south) site_profile|scopeless reads site_profile"
+    needs: [db]
+
+  # A manager reads and writes the contacts of units outside their manager scope.
+  - id: sites-contact-manager-scope
+    rule: sites-3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is SiteContact)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
+    replace: "resource is SiteContact)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_records_follow_the_unit_reach
+    fails_with: "narrow (reads|edits south) site_contact|narrow creates a south contact"
+    needs: [db]
+
+  # A parent row the closure does not hold accepted as a parent: the new unit gets only its self link.
+  - id: sites-tree-closure-backstop
+    rule: sites-2
+    file: crates/kernel/src/tree.rs
+    search: "            if rows.is_empty() {"
+    replace: "            if false {"
+    run: cargo test -p kernel --all-features --lib tests::tree::a_parent_outside_the_closure_is_not_found
+    fails_with: "a parent outside the closure must be not found"
+    needs: [db]
+
+  # Manifest `tree` checks, one each.
+  - id: sites-manifest-tree-closure
+    rule: sites-2
+    file: crates/manifest/src/tree.rs
+    search: "if !CLOSURES.contains(&t.closure.as_str()) {"
+    replace: "if CLOSURES.is_empty() {"
+    run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
+    fails_with: "tree refusal (missing: )?unknown closure"
+
+  - id: sites-manifest-tree-one-node-table
+    rule: sites-2
+    file: crates/manifest/src/tree.rs
+    search: ".find(|o| o.entity != b.entity && o.tree"
+    replace: ".find(|o| o.entity == \"-\" && o.tree"
+    run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
+    fails_with: "tree refusal (missing: )?a second node blueprint"
+
+  - id: sites-manifest-tree-parent-ref
+    rule: sites-2
+    file: crates/manifest/src/tree.rs
+    search: "Some(p) if p.ty == FieldType::Uuid && p.ref_to.as_deref() == Some(f) => {}"
+    replace: "Some(p) if p.ty == FieldType::Uuid || p.ref_to.as_deref() != Some(f) => {}"
+    run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
+    fails_with: "tree refusal (missing: )?parent (not a uuid ref|without ref)"
+
+  - id: sites-manifest-tree-update-closed
+    rule: sites-2
+    file: crates/manifest/src/tree.rs
+    search: "Some(fields) if !fields.contains(&t.parent) => {}"
+    replace: "Some(fields) if fields.len() < 100 => {}"
+    run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
+    fails_with: "tree refusal (missing: )?parent updatable"
+
+  - id: sites-manifest-tree-command-set
+    rule: sites-2
+    file: crates/manifest/src/tree.rs
+    search: ".find(|(_, c)| c.set.contains_key(&t.parent))"
+    replace: ".find(|(_, c)| c.set.contains_key(\"-\"))"
+    run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
+    fails_with: "tree refusal (missing: )?command sets the parent"
+
+  # A closure's node table without `tree` and with an open create accepted.
+  - id: sites-manifest-untracked-nodes
+    rule: sites-2
+    file: crates/manifest/src/tree.rs
+    search: "    if closed {"
+    replace: "    if closed || b.create.is_some() {"
+    run: cargo test -p manifest --lib tests::a_tree_parent_is_a_fixed_ref_to_its_own_entity
+    fails_with: "tree refusal (missing: )?untracked nodes"

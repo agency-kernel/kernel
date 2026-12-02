@@ -1,0 +1,1061 @@
+//! Sites (back office lane KD5, D10: `packs/tutoring/blueprints/org_unit.yaml` create, `site_profile.yaml`,
+//! `site_contact.yaml`) over HTTP on a real database. Managers create org units under the units their manager
+//! membership manages, never a root and never elsewhere; nobody moves a unit; a created unit is in the org closure at
+//! once (a coordinator of its parent sees it). A site's profile and contacts are read by whoever sees the unit and
+//! written by managers only. Probes per role, another agency (the same answer as an unknown id), the timer principal,
+//! the rules and their boundaries. Every refusal follows the positive case on the same data.
+#![cfg(feature = "testkit")]
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Cause, Clock, ListQuery, Records, RequestCtx, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// `manager` manages the whole network (scope: the root), `narrow` the north site only, `scopeless` nothing; `coord`
+/// coordinates the north site; `admin` is a tenant-wide coordinator (the pack's admin role, publishes policies);
+/// `other` manages another agency.
+const PEOPLE: [&str; 11] = [
+    "manager",
+    "narrow",
+    "scopeless",
+    "coord",
+    "remote",
+    "tutor",
+    "parent",
+    "child",
+    "admin",
+    "other",
+    "other_coord",
+];
+/// Members who see no unit (no org reach): every site record is "not found" for them.
+const UNREACHED: [&str; 3] = ["tutor", "parent", "child"];
+/// Members who are not managers: no unit, profile or contact write.
+const NOT_MANAGERS: [&str; 5] = ["coord", "remote", "tutor", "parent", "child"];
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    id: BTreeMap<&'static str, Uuid>,
+    tok: BTreeMap<&'static str, String>,
+    net: Uuid,
+    north: Uuid,
+    south: Uuid,
+    other_root: Uuid,
+    other_tenant: TenantId,
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, north, south) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (north, Some(net), "North site"),
+            (south, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let id: BTreeMap<&'static str, Uuid> = PEOPLE.iter().map(|k| (*k, Uuid::new_v4())).collect();
+    for (who, unit, role, scope) in [
+        ("manager", net, "manager", vec![net]),
+        ("narrow", north, "manager", vec![north]),
+        ("scopeless", net, "manager", vec![]),
+        ("coord", north, "coordinator", vec![north]),
+        ("remote", net, "remote_coordinator", vec![]),
+        ("tutor", north, "tutor", vec![]),
+        ("parent", north, "parent", vec![]),
+        ("child", north, "learner", vec![]),
+        ("admin", net, "coordinator", vec![net]),
+    ] {
+        db.bootstrap_member(tenant, ActorId(id[who]), unit, role, &scope)
+            .await;
+    }
+    let other_tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(other_tenant, true).await;
+    let other_root = Uuid::new_v4();
+    db.add_org_named(other_tenant, &[(other_root, None, "Other network")])
+        .await;
+    for (who, role) in [("other", "manager"), ("other_coord", "coordinator")] {
+        db.bootstrap_member(
+            other_tenant,
+            ActorId(id[who]),
+            other_root,
+            role,
+            &[other_root],
+        )
+        .await;
+    }
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone())),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        test_clock,
+        edge: Default::default(),
+    });
+    let mut tok = BTreeMap::new();
+    for who in PEOPLE {
+        let t = if who.starts_with("other") {
+            other_tenant
+        } else {
+            tenant
+        };
+        tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
+    }
+    Some(W {
+        s,
+        db,
+        tenant,
+        id,
+        tok,
+        net,
+        north,
+        south,
+        other_root,
+        other_tenant,
+    })
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, who: &str, body: Option<J>) -> (StatusCode, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// The raw body of a GET (exports are CSV).
+    async fn raw(&self, path: &str, who: &str) -> (StatusCode, String) {
+        let req = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("authorization", format!("Bearer {}", self.tok[who]))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, String::from_utf8_lossy(&bytes).to_string())
+    }
+
+    async fn post(&self, who: &str, entity: &str, body: J) -> (StatusCode, J) {
+        self.call("POST", &format!("/v1/records/{entity}"), who, Some(body))
+            .await
+    }
+
+    /// Creates a record as `who`, expecting 201, and returns its id.
+    async fn create(&self, who: &str, entity: &str, body: J) -> String {
+        let (st, j) = self.post(who, entity, body.clone()).await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "{who} creates {entity} {body}: {j}"
+        );
+        j["id"].as_str().expect("id").to_string()
+    }
+
+    /// A PATCH with the version the manager reads first.
+    async fn patch(&self, who: &str, entity: &str, id: &str, mut body: J) -> (StatusCode, J) {
+        let path = format!("/v1/records/{entity}/{id}");
+        let (_, cur) = self.call("GET", &path, "manager", None).await;
+        body["version"] = cur["version"].clone();
+        self.call("PATCH", &path, who, Some(body)).await
+    }
+
+    async fn get(&self, who: &str, entity: &str, id: &str) -> (StatusCode, J) {
+        self.call("GET", &format!("/v1/records/{entity}/{id}"), who, None)
+            .await
+    }
+
+    /// The ids `who` lists of `entity` (empty when the list is refused).
+    async fn listed(&self, who: &str, entity: &str) -> Vec<String> {
+        let (st, j) = self
+            .call("GET", &format!("/v1/records/{entity}"), who, None)
+            .await;
+        if st != StatusCode::OK {
+            return vec![];
+        }
+        j["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no items: {j}"))
+            .iter()
+            .map(|r| r["id"].as_str().unwrap_or("-").to_string())
+            .collect()
+    }
+
+    fn code(j: &J) -> Option<&str> {
+        j["code"].as_str()
+    }
+
+    fn other_tenant(&self) -> TenantId {
+        self.other_tenant
+    }
+
+    fn ctx(&self, who: &str) -> RequestCtx {
+        RequestCtx::user(self.tenant, ActorId(self.id[who]))
+    }
+}
+
+fn unit(parent: Option<Uuid>, name: &str) -> J {
+    match parent {
+        Some(p) => json!({ "parent_id": p.to_string(), "kind": "site", "name": name }),
+        None => json!({ "kind": "network", "name": name }),
+    }
+}
+
+/// D10: a manager creates units under the units their manager membership manages, at any depth, and the new unit is
+/// in the org closure at once; a unit outside that scope, a root, a manager without a scope and every other role are
+/// refused (403); an unknown parent and another agency's unit give the same 404.
+#[tokio::test]
+async fn managers_create_units_inside_their_scope() {
+    let Some(w) = world().await else { return };
+    // The narrow manager creates under the north site, and the north site's coordinator sees the new unit at once:
+    // it sits under north in the closure. (First: a unit
+    // created without its closure rows fails here, under a parent that has them.)
+    let north_annex = w
+        .create("narrow", "org_unit", unit(Some(w.north), "North annex"))
+        .await;
+    let (st, j) = w.get("coord", "org_unit", &north_annex).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "coordinator of north sees the new unit: {j}"
+    );
+    let east = w
+        .create("manager", "org_unit", unit(Some(w.net), "East site"))
+        .await;
+    let annex = w
+        .create(
+            "manager",
+            "org_unit",
+            unit(Some(east.parse().unwrap()), "East annex"),
+        )
+        .await;
+    let (st, j) = w.get("manager", "org_unit", &annex).await;
+    assert_eq!(
+        (st, j["parent_id"].as_str(), j["name"].as_str()),
+        (StatusCode::OK, Some(east.as_str()), Some("East annex")),
+        "{j}"
+    );
+    // The coordinator of north does not see the east units (outside their scope).
+    for id in [&east, &annex] {
+        let (st, j) = w.get("coord", "org_unit", id).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "coordinator of north reads {id}: {j}"
+        );
+    }
+    // A unit under the new one is under north too (ancestors copied, not only the parent).
+    let deeper = w
+        .create(
+            "narrow",
+            "org_unit",
+            unit(Some(north_annex.parse().unwrap()), "North annex room"),
+        )
+        .await;
+    let (st, j) = w.get("coord", "org_unit", &deeper).await;
+    assert_eq!(st, StatusCode::OK, "two levels under north: {j}");
+    // Outside the narrow manager's scope: the network itself, the south site, the east units.
+    for parent in [w.net, w.south, east.parse().unwrap()] {
+        let (st, j) = w
+            .post("narrow", "org_unit", unit(Some(parent), "Elsewhere"))
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "narrow manager creates under {parent}: {j}"
+        );
+    }
+    // No root, whatever the manager's scope; no unit for a manager without a scope.
+    for who in ["manager", "narrow"] {
+        let (st, j) = w.post(who, "org_unit", unit(None, "Second network")).await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "{who} creates a root: {j}"
+        );
+    }
+    let (st, j) = w
+        .post("scopeless", "org_unit", unit(Some(w.north), "Nowhere"))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a manager without a scope: {j}");
+    // Every other role is refused, its own site included.
+    for who in NOT_MANAGERS {
+        let (st, j) = w.post(who, "org_unit", unit(Some(w.north), "Mine")).await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+            "{who} creates a unit: {j}"
+        );
+    }
+    // An unknown parent and another agency's unit: one answer.
+    let (st_unknown, j_unknown) = w
+        .post("manager", "org_unit", unit(Some(Uuid::new_v4()), "Ghost"))
+        .await;
+    let (st_other, j_other) = w
+        .post("manager", "org_unit", unit(Some(w.other_root), "Ghost"))
+        .await;
+    assert_eq!(st_unknown, StatusCode::NOT_FOUND, "{j_unknown}");
+    assert_eq!(
+        (st_other, W::code(&j_other)),
+        (st_unknown, W::code(&j_unknown)),
+        "another agency's unit as a parent answers like an unknown one: {j_other}"
+    );
+    // Another agency's manager cannot hang a unit under ours: the same 404 as an unknown parent. Their coordinator
+    // creates no unit in any agency (403 before any reference is read).
+    let (st, j) = w
+        .post("other", "org_unit", unit(Some(w.north), "Intruder"))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (st_unknown, W::code(&j_unknown)),
+        "another agency's manager under our unit: {j}"
+    );
+    let (st, j) = w
+        .post("other_coord", "org_unit", unit(Some(w.north), "Intruder"))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "another agency's coordinator: {j}"
+    );
+    // Nothing was created by any refusal: the units are as the successes left them (their closure rows are read
+    // above, through the coordinator's view of the north units).
+    let names: Vec<String> = {
+        let (_, j) = w
+            .call("GET", "/v1/records/org_unit?limit=100", "manager", None)
+            .await;
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        [
+            "East annex",
+            "East site",
+            "Network",
+            "North annex",
+            "North annex room",
+            "North site",
+            "South site"
+        ],
+        "{names:?}"
+    );
+}
+
+/// D10: nobody moves a unit (the parent is fixed for every writer); a manager renames the units inside their scope,
+/// nobody else; another agency gets 404.
+#[tokio::test]
+async fn nobody_moves_a_unit_and_managers_rename_inside_their_scope() {
+    let Some(w) = world().await else { return };
+    let annex = w
+        .create("narrow", "org_unit", unit(Some(w.north), "North annex"))
+        .await;
+    let (st, j) = w
+        .patch(
+            "narrow",
+            "org_unit",
+            &annex,
+            json!({ "name": "North annex (new)" }),
+        )
+        .await;
+    assert_eq!(
+        (st, j["name"].as_str()),
+        (StatusCode::OK, Some("North annex (new)")),
+        "{j}"
+    );
+    let (st, j) = w
+        .patch(
+            "manager",
+            "org_unit",
+            &w.north.to_string(),
+            json!({ "name": "North" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // Moves: refused for every manager, wherever the new parent is.
+    for (who, id, to) in [
+        ("manager", annex.clone(), w.south),
+        ("manager", w.south.to_string(), w.north),
+        ("narrow", annex.clone(), w.north),
+        ("manager", w.net.to_string(), w.north),
+    ] {
+        let (st, j) = w
+            .patch(who, "org_unit", &id, json!({ "parent_id": to.to_string() }))
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("field.not_updatable")
+            ),
+            "{who} moves {id} under {to}: {j}"
+        );
+    }
+    let (st, j) = w.get("manager", "org_unit", &annex).await;
+    assert_eq!(
+        j["parent_id"].as_str(),
+        Some(w.north.to_string().as_str()),
+        "{st} {j}"
+    );
+    // Renames outside the narrow manager's scope; by a coordinator (who sees north but may not edit it).
+    let (st, j) = w
+        .patch(
+            "narrow",
+            "org_unit",
+            &w.south.to_string(),
+            json!({ "name": "Mine now" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "narrow renames south: {j}");
+    let (st, j) = w
+        .patch(
+            "coord",
+            "org_unit",
+            &w.north.to_string(),
+            json!({ "name": "Mine now" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "coordinator renames north: {j}");
+    for who in UNREACHED.iter().chain(["other"].iter()) {
+        let (st, j) = w
+            .patch(
+                who,
+                "org_unit",
+                &w.north.to_string(),
+                json!({ "name": "Mine now" }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} renames north: {j}");
+    }
+    let (_, j) = w.get("manager", "org_unit", &w.south.to_string()).await;
+    assert_eq!(j["name"], "South site", "{j}");
+}
+
+/// D10: a second root is refused by the blueprint's rule even where a tenant's own policies would let a manager create
+/// one (a root would leave every tenant-wide membership short of the new branch); the tenant-wide admin stays
+/// tenant-wide after the units managers create.
+#[tokio::test]
+async fn a_new_root_is_refused_even_where_the_policies_allow_it() {
+    let Some(w) = world().await else { return };
+    let base = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packs/tutoring/access/policies.cedar"),
+    )
+    .unwrap();
+    let open = format!(
+        "{base}\n@id(\"test-open-unit-create\")\npermit (principal in Role::\"manager\", action == Action::\"create\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n"
+    );
+    w.s.kernel
+        .publish_policies(&w.ctx("admin"), &open)
+        .await
+        .expect("the tenant-wide admin publishes");
+    // The positive case on the same policies: a unit under a parent.
+    w.create("scopeless", "org_unit", unit(Some(w.south), "South annex"))
+        .await;
+    let (st, j) = w
+        .post("manager", "org_unit", unit(None, "Second network"))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("org_unit.parent_required")
+        ),
+        "ROOT: a second root accepted: {j}"
+    );
+    // The admin still manages every unit: they publish again.
+    w.s.kernel
+        .publish_policies(&w.ctx("admin"), &base)
+        .await
+        .expect("still tenant-wide after the units managers created");
+}
+
+fn profile(unit: Uuid) -> J {
+    json!({
+        "org_unit_id": unit.to_string(),
+        "category": "school",
+        "code": "N-01",
+        "registry_code": "R-123",
+        "address_line1": "1 Main Street",
+        "address_line2": "Building B",
+        "postal_code": "75001",
+        "city": "Paris",
+        "region": "Île-de-France",
+        "country": "France",
+        "phone": "+33 1 00 00 00 00",
+        "email": "office@example.test",
+        "website": "https://school.example.test",
+        "head_name": "A. Head",
+        "head_title": "Head teacher",
+        "head_email": "head@example.test",
+        "head_phone": "+33 1 00 00 00 01",
+        "opening_hours": "Mon-Fri 8:00-18:00",
+        "access_notes": "Side gate, ask the caretaker",
+        "public_transport": "Bus 21",
+        "accessible": true,
+        "parking": false,
+        "capacity": 0,
+        "rooms_count": 12,
+        "pupils_count": 100000,
+        "zone": "North",
+        "priority_area": true,
+        "equipment": "Projector",
+        "agreement_signed_on": "2026-09-01",
+        "agreement_ends_on": "2026-09-01",
+        "notes": "Demo"
+    })
+}
+
+/// D10: a site's profile and contacts are read by whoever sees the unit (managers and remote coordinators every
+/// unit, a coordinator the units they manage) and by nobody else; only managers create and change them; the unit's
+/// name is copied and follows a rename.
+#[tokio::test]
+async fn site_records_follow_the_unit_reach() {
+    let Some(w) = world().await else { return };
+    let north = w.create("manager", "site_profile", profile(w.north)).await;
+    let mut south_body = profile(w.south);
+    south_body["code"] = json!("S-01");
+    let south = w.create("manager", "site_profile", south_body).await;
+    let contact = w
+        .create(
+            "manager",
+            "site_contact",
+            json!({ "org_unit_id": w.north.to_string(), "name": "C. Caretaker", "job_title": "Caretaker", "email": "caretaker@example.test", "phone": "+33 1 00 00 00 02", "main": true }),
+        )
+        .await;
+    let south_contact = w
+        .create(
+            "manager",
+            "site_contact",
+            json!({ "org_unit_id": w.south.to_string(), "name": "S. Secretary", "sort_order": 1 }),
+        )
+        .await;
+    let (st, j) = w.get("manager", "site_profile", &north).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (k, v) in profile(w.north).as_object().unwrap() {
+        assert_eq!(&j[k], v, "{k}: {j}");
+    }
+    assert_eq!(j["org_unit_label"], "North site", "{j}");
+    // Writes first (so a write policy opened to everyone fails here, on its own message): only managers create a
+    // profile or a contact, even for a unit they see.
+    let annex = w
+        .create("manager", "org_unit", unit(Some(w.north), "North annex"))
+        .await;
+    for who in NOT_MANAGERS {
+        let (st, j) = w
+            .post(who, "site_profile", json!({ "org_unit_id": annex }))
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "WRITE: {who} creates a site_profile: {j}"
+        );
+    }
+    for who in NOT_MANAGERS {
+        let (st, j) = w
+            .post(
+                who,
+                "site_contact",
+                json!({ "org_unit_id": annex, "name": "Me" }),
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "WRITE: {who} creates a site_contact: {j}"
+        );
+    }
+    // Readers by reach.
+    for (who, entity, id, seen) in [
+        ("remote", "site_profile", &north, true),
+        ("remote", "site_profile", &south, true),
+        ("coord", "site_profile", &north, true),
+        ("coord", "site_profile", &south, false),
+        ("remote", "site_contact", &contact, true),
+        ("coord", "site_contact", &contact, true),
+        ("coord", "site_contact", &south_contact, false),
+        ("narrow", "site_profile", &south, false),
+        ("narrow", "site_profile", &north, true),
+        ("narrow", "site_contact", &south_contact, false),
+        ("scopeless", "site_profile", &north, false),
+    ] {
+        let (st, j) = w.get(who, entity, id).await;
+        let want = if seen {
+            StatusCode::OK
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(st, want, "{who} reads {entity} {id}: {j}");
+        assert_eq!(
+            w.listed(who, entity).await.contains(id),
+            seen,
+            "{who} lists {entity}"
+        );
+    }
+    for who in UNREACHED.iter().chain(["other"].iter()) {
+        for (entity, id) in [("site_profile", &north), ("site_contact", &contact)] {
+            let (st, j) = w.get(who, entity, id).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{who} reads {entity}: {j}");
+            assert!(
+                w.listed(who, entity).await.is_empty(),
+                "{who} lists {entity}"
+            );
+            let (st, j) = w.patch(who, entity, id, json!({ "notes": "x" })).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{who} edits {entity}: {j}");
+        }
+    }
+    // A hidden row answers like an unknown id on every read route: history (status and body), search, count (filtered
+    // on its unit, grouped by unit) and export. Each reader below sees no row of that unit.
+    let unknown = Uuid::new_v4().to_string();
+    let mut hidden: Vec<(&str, &str, &String, Uuid, &str)> = vec![
+        ("coord", "site_profile", &south, w.south, "S-01"),
+        (
+            "coord",
+            "site_contact",
+            &south_contact,
+            w.south,
+            "S. Secretary",
+        ),
+        ("narrow", "site_profile", &south, w.south, "S-01"),
+        (
+            "narrow",
+            "site_contact",
+            &south_contact,
+            w.south,
+            "S. Secretary",
+        ),
+        ("scopeless", "site_profile", &north, w.north, "N-01"),
+        (
+            "scopeless",
+            "site_contact",
+            &contact,
+            w.north,
+            "C. Caretaker",
+        ),
+    ];
+    for who in UNREACHED.iter().chain(["other"].iter()) {
+        hidden.push((who, "site_profile", &north, w.north, "N-01"));
+        hidden.push((who, "site_contact", &contact, w.north, "C. Caretaker"));
+    }
+    for (who, entity, id, unit, term) in hidden {
+        let (st_u, j_u) = w
+            .call("GET", &format!("/v1/history/{entity}/{unknown}"), who, None)
+            .await;
+        let (st, j) = w
+            .call("GET", &format!("/v1/history/{entity}/{id}"), who, None)
+            .await;
+        assert_eq!(
+            st_u,
+            StatusCode::NOT_FOUND,
+            "{who} {entity} unknown history: {j_u}"
+        );
+        assert_eq!(
+            (st, &j),
+            (st_u, &j_u),
+            "HIDDEN: {who} reads the history of {entity}"
+        );
+        // The search for the hidden row's own term answers exactly like a search for a term nothing holds.
+        let q: String = term.replace(' ', "%20");
+        let (st_u, j_u) = w
+            .call(
+                "GET",
+                &format!("/v1/records/{entity}?q=Nothing%20holds%20this"),
+                who,
+                None,
+            )
+            .await;
+        assert_eq!(st_u, StatusCode::OK, "{who} searches {entity}: {j_u}");
+        let (st, j) = w
+            .call("GET", &format!("/v1/records/{entity}?q={q}"), who, None)
+            .await;
+        assert_eq!(
+            (st, &j),
+            (st_u, &j_u),
+            "HIDDEN: {who} finds {entity} by search"
+        );
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/{entity}/count?f.org_unit_id={unit}"),
+                who,
+                None,
+            )
+            .await;
+        assert_eq!(
+            (st, &j["total"]),
+            (StatusCode::OK, &json!(0)),
+            "HIDDEN: {who} counts {entity} of a hidden unit: {j}"
+        );
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/{entity}/count?by=org_unit_id"),
+                who,
+                None,
+            )
+            .await;
+        // A unit id is not a text field: the grouping is refused for every reader alike (no row decides it), so this
+        // probe proves only that the answer is row-independent; the filtered count above is the one that counts.
+        assert_eq!(
+            (st, W::code(&j)),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("list.not_filterable")
+            ),
+            "HIDDEN: {who} groups {entity} by unit: {j}"
+        );
+        // The export answers 200 with the reader's own rows only: neither the hidden row's id nor its term.
+        let (st, csv) = w
+            .raw(&format!("/v1/records/{entity}/export.csv"), who)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who} exports {entity}: {csv}");
+        assert!(
+            !csv.contains(id.as_str()) && !csv.contains(term),
+            "HIDDEN: {who} exports {entity}: {csv}"
+        );
+    }
+    // The grouping by unit is refused for the manager who sees every unit too: the same answer for all.
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/site_profile/count?by=org_unit_id",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("list.not_filterable")
+        ),
+        "{j}"
+    );
+    // The same count, filtered on a unit the reader sees, does count it (the probes above compare with this).
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/site_profile/count?f.org_unit_id={}", w.north),
+            "coord",
+            None,
+        )
+        .await;
+    assert_eq!((st, &j["total"]), (StatusCode::OK, &json!(1)), "{j}");
+    // A code is unique in the agency, so the north manager who reuses the south profile's code learns that the code
+    // is taken (409), but nothing about the row: not its id, its unit or its name.
+    let (st, j) = w
+        .post(
+            "narrow",
+            "site_profile",
+            json!({ "org_unit_id": annex, "code": "S-01" }),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::CONFLICT, Some("record.duplicate")),
+        "{j}"
+    );
+    let body = j.to_string();
+    for v in [south.as_str(), &w.south.to_string(), "South"] {
+        assert!(
+            !body.contains(v),
+            "CODE: the duplicate names the hidden row ({v}): {body}"
+        );
+    }
+    // Writes: managers only. A coordinator who sees the north profile may not change it.
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_profile",
+            &north,
+            json!({ "city": "Lyon", "capacity": 100000 }),
+        )
+        .await;
+    assert_eq!(
+        (st, j["city"].as_str()),
+        (StatusCode::OK, Some("Lyon")),
+        "{j}"
+    );
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_contact",
+            &contact,
+            json!({ "phone": "+33 1 00 00 00 03" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // A manager writes only inside their manager scope: the north manager neither reads nor edits the south site's
+    // records (404, like any record outside the reader's view) and creates none there (403).
+    for (entity, id) in [("site_profile", &south), ("site_contact", &south_contact)] {
+        let (st, j) = w.patch("narrow", entity, id, json!({ "notes": "x" })).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "narrow edits south {entity}: {j}"
+        );
+    }
+    let (st, j) = w
+        .post(
+            "narrow",
+            "site_contact",
+            json!({ "org_unit_id": w.south.to_string(), "name": "Mine" }),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "narrow creates a south contact: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "narrow",
+            "site_contact",
+            &contact,
+            json!({ "notes": "north" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "narrow edits a north contact: {j}");
+    for who in ["coord", "remote"] {
+        for (entity, id) in [("site_profile", &north), ("site_contact", &contact)] {
+            let (st, j) = w.patch(who, entity, id, json!({ "notes": "x" })).await;
+            assert_eq!(
+                (st, W::code(&j)),
+                (StatusCode::FORBIDDEN, Some("access.forbidden")),
+                "{who} edits {entity}: {j}"
+            );
+        }
+    }
+    // A minimal profile: every field but the unit is optional.
+    let annex_profile = w
+        .create("manager", "site_profile", json!({ "org_unit_id": annex }))
+        .await;
+    let (_, j) = w.get("coord", "site_profile", &annex_profile).await;
+    assert_eq!(j["org_unit_label"], "North annex", "{j}");
+    // The unit's name follows a rename (H8).
+    let (st, j) = w
+        .patch(
+            "manager",
+            "org_unit",
+            &w.north.to_string(),
+            json!({ "name": "North school" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = w.get("coord", "site_profile", &north).await;
+    assert_eq!(j["org_unit_label"], "North school", "{j}");
+    let (_, j) = w.get("coord", "site_contact", &contact).await;
+    assert_eq!(j["org_unit_label"], "North school", "{j}");
+}
+
+/// D10: one profile per unit, the unit fixed once created, an https website, an agreement that does not end before it
+/// is signed (one day is a range), the declared bounds; another agency can neither read, write nor reference ours, and
+/// reuses our codes.
+#[tokio::test]
+async fn profiles_hold_their_rules_and_stay_in_their_agency() {
+    let Some(w) = world().await else { return };
+    let north = w.create("manager", "site_profile", profile(w.north)).await;
+    let (st, j) = w
+        .post(
+            "manager",
+            "site_profile",
+            json!({ "org_unit_id": w.north.to_string() }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "a second profile for north: {j}");
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_profile",
+            &north,
+            json!({ "org_unit_id": w.south.to_string() }),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.not_updatable")
+        ),
+        "{j}"
+    );
+    // Each case names itself, so a mutation is proved on its own case (tests/mutations.d/sites.yaml).
+    for (body, code, wall) in [
+        (
+            json!({ "website": "http://school.example.test" }),
+            "site_profile.website",
+            "WEBSITE: plain http accepted",
+        ),
+        (
+            json!({ "website": "javascript:alert(1)" }),
+            "site_profile.website",
+            "WEBSITE: a script address accepted",
+        ),
+        // A user part sends the browser to another host; `https:` without `//` is no https address.
+        (
+            json!({ "website": "https://school.example.test@evil.example.test/" }),
+            "site_profile.website",
+            "WEBSITE: a user part accepted",
+        ),
+        (
+            json!({ "website": "https:x" }),
+            "site_profile.website",
+            "WEBSITE: https without // accepted",
+        ),
+        (
+            json!({ "agreement_signed_on": "2026-09-02", "agreement_ends_on": "2026-09-01" }),
+            "site_profile.agreement_dates",
+            "AGREEMENT: an end before the signature accepted",
+        ),
+    ] {
+        let (st, j) = w
+            .patch("manager", "site_profile", &north, body.clone())
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{wall}: {body}: {j}"
+        );
+    }
+    for body in [
+        json!({ "capacity": 100001 }),
+        json!({ "capacity": -1 }),
+        json!({ "email": "not an address" }),
+        json!({ "head_email": "a@b" }),
+    ] {
+        let (st, j) = w
+            .patch("manager", "site_profile", &north, body.clone())
+            .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}: {j}");
+    }
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_profile",
+            &north,
+            json!({ "website": null, "agreement_signed_on": null }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "clearing is allowed: {j}");
+    // Another agency: references to our unit answer like an unknown unit; it reuses our code for its own site.
+    for entity in ["site_profile", "site_contact"] {
+        let mut ours = json!({ "org_unit_id": w.north.to_string(), "name": "X" });
+        let mut unknown = json!({ "org_unit_id": Uuid::new_v4().to_string(), "name": "X" });
+        if entity == "site_profile" {
+            ours = json!({ "org_unit_id": w.north.to_string() });
+            unknown = json!({ "org_unit_id": Uuid::new_v4().to_string() });
+        }
+        let (st_o, j_o) = w.post("other", entity, ours).await;
+        let (st_u, j_u) = w.post("other", entity, unknown).await;
+        assert_eq!(st_u, StatusCode::NOT_FOUND, "{j_u}");
+        assert_eq!(
+            (st_o, W::code(&j_o)),
+            (st_u, W::code(&j_u)),
+            "{entity}: our unit answers like an unknown one: {j_o}"
+        );
+        // And our own managers cannot reference the other agency's unit.
+        let (st, j) = w
+            .post(
+                "manager",
+                entity,
+                json!({ "org_unit_id": w.other_root.to_string(), "name": "X" })
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .filter(|(k, _)| entity == "site_contact" || *k != "name")
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect::<serde_json::Map<_, _>>()
+                    .into(),
+            )
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{entity}: {j}");
+    }
+    let mut theirs = profile(w.other_root);
+    theirs["code"] = json!("N-01");
+    w.create("other", "site_profile", theirs).await;
+}
+
+/// Blanket readers: the timer principal reads every record of its own agency by design (`system-timer-read`; site
+/// records are agency data, not private rows), and nothing of another agency: another agency's timer lists none of
+/// our profiles or contacts, and neither lists nor reads one by id.
+#[tokio::test]
+async fn the_timer_reads_site_records_of_its_own_agency_only() {
+    let Some(w) = world().await else { return };
+    let profile_id = w.create("manager", "site_profile", profile(w.north)).await;
+    let contact_id = w
+        .create(
+            "manager",
+            "site_contact",
+            json!({ "org_unit_id": w.north.to_string(), "name": "C. Caretaker" }),
+        )
+        .await;
+    let other_tenant = w.other_tenant();
+    let ours = RequestCtx::system(w.tenant, Cause::Timer);
+    let theirs = RequestCtx::system(other_tenant, Cause::Timer);
+    for (table, id) in [
+        ("site_profiles", &profile_id),
+        ("site_contacts", &contact_id),
+    ] {
+        let seen =
+            w.s.kernel
+                .list(&ours, table, ListQuery::default())
+                .await
+                .expect("own timer");
+        assert_eq!(seen.len(), 1, "our timer lists {table}");
+        let seen =
+            w.s.kernel
+                .list(&theirs, table, ListQuery::default())
+                .await
+                .unwrap_or_default();
+        assert!(
+            seen.is_empty(),
+            "another agency's timer lists {table}: {seen:?}"
+        );
+        let got =
+            w.s.kernel
+                .get(&theirs, table, kernel_api::RecordId(id.parse().unwrap()))
+                .await;
+        assert!(
+            got.is_err(),
+            "another agency's timer reads {table} {id}: {got:?}"
+        );
+    }
+    let _ = &w.db;
+}

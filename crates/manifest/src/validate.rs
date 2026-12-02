@@ -684,6 +684,7 @@ fn blueprint(
             }
         }
     }
+    crate::tree::check(m, b)?;
     // A command's subject (who may perform it) never changes after create, by a plain update or by a command.
     let subject = |x: &str| {
         b.commands

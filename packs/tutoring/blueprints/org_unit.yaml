@@ -1,6 +1,9 @@
 # A unit of the agency's org tree (network, site): the record behind `ref: org_unit`. Who sees a unit is the
 # caller's org reach, declared in the policies like any other view, so a reference to a unit outside it is
-# "not found" whether or not the unit exists. The hierarchy itself is the kernel's org closure.
+# "not found" whether or not the unit exists. The hierarchy itself is the kernel's org closure: the units are its
+# nodes (`tree`), so a unit created here gets its closure rows in the same write, under its parent, and its parent
+# never changes afterwards (no move: the kernel refuses it for every writer). Managers create units under the units
+# their manager membership manages (`scope`), never a root and never elsewhere (back office D10).
 format: blueprint/1
 entity: org_unit
 table: org_units
@@ -9,14 +12,22 @@ generic_api: true
 display: "{name}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: parent_id, type: uuid, nullable: true, label: field.org_unit.parent }
-  - { name: kind, type: text, label: field.org_unit.kind, rules: { max_len: 40 } }
+  # Null for the agency's root only (created with the agency, never through the edge: see the rule).
+  - { name: parent_id, type: uuid, nullable: true, label: field.org_unit.parent, ref: org_unit }
+  - { name: kind, type: text, label: field.org_unit.kind, rules: { min_len: 1, max_len: 40 } }
   - { name: name, type: text, label: field.org_unit.name, rules: { min_len: 1, max_len: 120 } }
 indexes:
   - { name: org_units_tenant_name, columns: [tenant_id, name] }
-# The tree is written with its closure (not through the generic edge); only the name may change here.
-create: { fields: [] }
-update: { fields: [name] }
+tree: { closure: org_closure, parent: parent_id }
+rules:
+  # A unit created through the record paths sits under a parent: a second root would leave every tenant-wide
+  # membership short of the new branch.
+  - { require: "record.parent_id != null", refused: org_unit.parent_required, on_set: [parent_id] }
+create:
+  fields: [parent_id, kind, name]
+# The parent is fixed once created (`tree`); only the name may change.
+update:
+  fields: [name]
 list:
   search: [name]
   filter: [kind, parent_id]
@@ -27,3 +38,5 @@ access:
   attrs:
     tenant: { field: tenant_id, ref: Tenant }
     unit: { field: id, ref: OrgUnit, closure: org_closure }
+    # The unit a new unit is created under (create policies read it: the parent is fixed once created).
+    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }

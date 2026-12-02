@@ -48,6 +48,7 @@ mod settings;
 mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
+mod tree;
 mod views;
 
 use std::collections::HashMap;

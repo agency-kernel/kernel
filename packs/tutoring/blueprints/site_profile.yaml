@@ -1,0 +1,85 @@
+# What the agency knows about one of its sites (back office D10): one profile per org unit, beside the unit itself
+# (the unit keeps its name and place in the tree). Address, how to reach the site and who heads it, opening details,
+# capacity and the agreement with the site: every field but the unit is optional. The people to call at the site
+# are `site_contact` rows. Remote coordinators read every profile and coordinators those of the units they manage, so a
+# profile never shows a unit the reader cannot see; a manager reads, creates and changes the profiles of the units
+# their manager membership's `scope` covers, like unit create and rename (outside it: not found).
+format: blueprint/1
+entity: site_profile
+table: site_profiles
+label: entity.site_profile
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: org_unit_id, type: uuid, label: field.site_profile.org_unit, ref: org_unit }
+  # What kind of site it is, as the agency names it (a school, a community centre, a library).
+  - { name: category, type: text, nullable: true, label: field.site_profile.category, rules: { max_len: 80 } }
+  # A short stable key (imports and exports match on it); unique in the agency when set.
+  - { name: code, type: text, nullable: true, label: field.site_profile.code, rules: { min_len: 1, max_len: 40 } }
+  # The site's number in an official register, where it has one.
+  - { name: registry_code, type: text, nullable: true, label: field.site_profile.registry_code, rules: { max_len: 40 } }
+  - { name: address_line1, type: text, nullable: true, label: field.site_profile.address_line1, rules: { max_len: 200 } }
+  - { name: address_line2, type: text, nullable: true, label: field.site_profile.address_line2, rules: { max_len: 200 } }
+  - { name: postal_code, type: text, nullable: true, label: field.site_profile.postal_code, rules: { max_len: 20 } }
+  - { name: city, type: text, nullable: true, label: field.site_profile.city, rules: { max_len: 120 } }
+  - { name: region, type: text, nullable: true, label: field.site_profile.region, rules: { max_len: 120 } }
+  - { name: country, type: text, nullable: true, label: field.site_profile.country, rules: { max_len: 80 } }
+  # The site's own switchboard and mailbox.
+  - { name: phone, type: text, nullable: true, label: field.site_profile.phone, rules: { max_len: 40 } }
+  - { name: email, type: text, nullable: true, label: field.site_profile.email, rules: { max_len: 254, format: email } }
+  # An https address only (see the rules).
+  - { name: website, type: text, nullable: true, label: field.site_profile.website, rules: { max_len: 500 } }
+  # Who heads the site (a head teacher, a centre manager), and how to reach them.
+  - { name: head_name, type: text, nullable: true, label: field.site_profile.head_name, rules: { max_len: 120 } }
+  - { name: head_title, type: text, nullable: true, label: field.site_profile.head_title, rules: { max_len: 80 } }
+  - { name: head_email, type: text, nullable: true, label: field.site_profile.head_email, rules: { max_len: 254, format: email } }
+  - { name: head_phone, type: text, nullable: true, label: field.site_profile.head_phone, rules: { max_len: 40 } }
+  - { name: opening_hours, type: text, nullable: true, label: field.site_profile.opening_hours, rules: { max_len: 2000 } }
+  # How to get in: entrance, code, who opens.
+  - { name: access_notes, type: text, nullable: true, label: field.site_profile.access_notes, rules: { max_len: 2000 } }
+  - { name: public_transport, type: text, nullable: true, label: field.site_profile.public_transport, rules: { max_len: 500 } }
+  # Step-free access for wheelchairs and pushchairs.
+  - { name: accessible, type: bool, default: false, label: field.site_profile.accessible }
+  - { name: parking, type: bool, default: false, label: field.site_profile.parking }
+  # People the site takes at once for the agency's activities.
+  - { name: capacity, type: int, nullable: true, label: field.site_profile.capacity, rules: { min: 0, max: 100000 } }
+  - { name: rooms_count, type: int, nullable: true, label: field.site_profile.rooms_count, rules: { min: 0, max: 1000 } }
+  # Pupils or members the site has (its own figure, not the agency's).
+  - { name: pupils_count, type: int, nullable: true, label: field.site_profile.pupils_count, rules: { min: 0, max: 100000 } }
+  # The area the site belongs to, as the agency names it.
+  - { name: zone, type: text, nullable: true, label: field.site_profile.zone, rules: { max_len: 80 } }
+  # A site in an area the agency gives priority to.
+  - { name: priority_area, type: bool, default: false, label: field.site_profile.priority_area }
+  - { name: equipment, type: text, nullable: true, label: field.site_profile.equipment, rules: { max_len: 2000 } }
+  # The agreement between the agency and the site.
+  - { name: agreement_signed_on, type: date, nullable: true, label: field.site_profile.agreement_signed_on }
+  - { name: agreement_ends_on, type: date, nullable: true, label: field.site_profile.agreement_ends_on }
+  - { name: notes, type: text, nullable: true, label: field.site_profile.notes, rules: { max_len: 4000 } }
+indexes:
+  # One profile per unit.
+  - { name: site_profiles_unit, columns: [tenant_id, org_unit_id], unique: true }
+  - { name: site_profiles_code, columns: [tenant_id, code], unique: true }
+  - { name: site_profiles_city, columns: [tenant_id, city] }
+rules:
+  # An https address with no user part: `https://site.example.test@elsewhere.example.test/` would open another host.
+  - { require: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))", refused: site_profile.website, on_set: [website] }
+  - { require: "record.agreement_signed_on == null || record.agreement_ends_on == null || record.agreement_signed_on <= record.agreement_ends_on", refused: site_profile.agreement_dates, on_set: [agreement_signed_on, agreement_ends_on] }
+create:
+  fields: [org_unit_id, category, code, registry_code, address_line1, address_line2, postal_code, city, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes]
+# The unit is fixed once created: a profile belongs to its unit for good.
+update:
+  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city, region, country, phone, email, website, head_name, head_title, head_email, head_phone, opening_hours, access_notes, public_transport, accessible, parking, capacity, rooms_count, pupils_count, zone, priority_area, equipment, agreement_signed_on, agreement_ends_on, notes]
+# The unit's name, copied on each write of `org_unit_id` and rewritten when the unit is renamed (H8).
+read_model:
+  labels:
+    - { name: org_unit_label, of: org_unit_id, label: field.site_profile.org_unit_label }
+list:
+  search: [code, city, postal_code, head_name]
+  filter: [org_unit_id, category, city, postal_code, region, zone, priority_area, accessible, capacity, agreement_ends_on]
+  sort: [org_unit_label, code, city, postal_code, capacity, pupils_count, agreement_ends_on]
+  default_sort: org_unit_label
+access:
+  entity_type: SiteProfile
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }

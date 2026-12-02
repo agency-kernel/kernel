@@ -211,6 +211,15 @@ pub struct Table {
     /// Lookups (read model, G73): the display of a related record, computed per request under the caller's view of
     /// the related table, on list rows.
     pub lookups: Vec<LookupCol>,
+    /// The nodes of a kernel closure (blueprint `tree`): a create adds the node's closure rows (kernel `tree`).
+    pub tree: Option<Tree>,
+}
+
+/// Records that are the nodes of a closure: `parent` names the parent node, fixed once created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tree {
+    pub closure: &'static str,
+    pub parent: &'static str,
 }
 
 /// A stored reference label: `column` holds the display of the record `of` points at, in table `target`.
@@ -453,6 +462,7 @@ fn internal(
         label_dependents: vec![],
         counts: vec![],
         lookups: vec![],
+        tree: None,
     }
 }
 
@@ -1104,6 +1114,10 @@ impl Catalog {
                         })
                     })
                     .collect(),
+                tree: b.tree.as_ref().map(|x| Tree {
+                    closure: intern(&x.closure),
+                    parent: intern(&x.parent),
+                }),
             });
         }
         // Reverse index of the label copies: who must be rewritten when a target changes.

@@ -162,6 +162,8 @@ impl Kernel {
         // before the statement for a caller who may not `view_internal` every row, duplicate or not.
         self.refuse_unique_internal(s, ctx, t, t.columns.iter().map(|c| c.name))?;
         let rows = s.tx.query(&built).await?;
+        // A node of a closure gets its closure rows before the create condition judges it (kernel `tree`).
+        crate::tree::add_node(s, ctx, t, id, fields).await?;
         if matches!(create, Residual::Conditional(_))
             && s.tx
                 .query(&query::exists_by_id(t, ctx.tenant, id, create)?)
@@ -218,6 +220,8 @@ impl Kernel {
         // ADR 004 field masks: as on a create, a write of a column of a unique index naming an internal field is
         // refused before the statement for a caller who may not `view_internal` every row, duplicate or not.
         self.refuse_unique_internal(s, ctx, t, fields.keys().map(String::as_str))?;
+        // A node's parent is fixed once created, for every writer (kernel `tree`).
+        crate::tree::parent_fixed(t, cur, fields)?;
         let rows =
             s.tx.query(&query::update_with(
                 t,

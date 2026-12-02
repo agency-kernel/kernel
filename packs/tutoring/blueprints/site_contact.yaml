@@ -1,0 +1,41 @@
+# A person to call at one of the agency's sites (back office D10): the site's child table beside its profile, any
+# number per unit, in the agency's order. Read like the profile: remote coordinators every unit's, coordinators those
+# of the units they manage, a manager those inside their manager `scope`, where only they create and change them.
+# The unit is fixed once created.
+format: blueprint/1
+entity: site_contact
+table: site_contacts
+label: entity.site_contact
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: org_unit_id, type: uuid, label: field.site_contact.org_unit, ref: org_unit }
+  - { name: name, type: text, label: field.site_contact.name, rules: { min_len: 1, max_len: 120 } }
+  # What they do at the site (head teacher, caretaker, secretary).
+  - { name: job_title, type: text, nullable: true, label: field.site_contact.job_title, rules: { max_len: 80 } }
+  - { name: email, type: text, nullable: true, label: field.site_contact.email, rules: { max_len: 254, format: email } }
+  - { name: phone, type: text, nullable: true, label: field.site_contact.phone, rules: { max_len: 40 } }
+  # The first person to call (shown first, offered by default).
+  - { name: main, type: bool, default: false, label: field.site_contact.main }
+  - { name: sort_order, type: int, default: 0, label: field.site_contact.sort_order, rules: { min: 0, max: 100000 } }
+  - { name: notes, type: text, nullable: true, label: field.site_contact.notes, rules: { max_len: 2000 } }
+indexes:
+  - { name: site_contacts_unit, columns: [tenant_id, org_unit_id, sort_order] }
+create:
+  fields: [org_unit_id, name, job_title, email, phone, main, sort_order, notes]
+update:
+  fields: [name, job_title, email, phone, main, sort_order, notes]
+read_model:
+  labels:
+    - { name: org_unit_label, of: org_unit_id, label: field.site_contact.org_unit_label }
+list:
+  search: [name, job_title, email]
+  filter: [org_unit_id, main]
+  sort: [sort_order, name, org_unit_label]
+  default_sort: sort_order
+access:
+  entity_type: SiteContact
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }

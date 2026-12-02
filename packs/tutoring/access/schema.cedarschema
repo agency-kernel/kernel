@@ -10,6 +10,7 @@ entity User in [Role] {
   tenant: Tenant,
 };
 entity OrgUnitRecord {
+  parent?: OrgUnit,
   tenant: Tenant,
   unit: OrgUnit,
 };
@@ -162,6 +163,14 @@ entity MediaItem {
   status: String,
   tenant: Tenant,
 };
+entity SiteProfile {
+  tenant: Tenant,
+  unit: OrgUnit,
+};
+entity SiteContact {
+  tenant: Tenant,
+  unit: OrgUnit,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
@@ -172,6 +181,6 @@ entity Inbox {
 };
 action "view", "edit", "create", "view_internal", "view_self" appliesTo {
   principal: [User],
-  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, RefItem, Programme, VscReport, Assessment, MediaItem, Settings, Inbox],
+  resource: [OrgUnitRecord, Membership, Delegation, Invitation, Period, Series, Occurrence, Participation, Report, Learner, Individual, Cohort, ServiceType, Classroom, Engagement, Availability, Capacity, Proposal, ReportSection, ReportScore, SessionFeedback, RefItem, Programme, VscReport, Assessment, MediaItem, SiteProfile, SiteContact, Settings, Inbox],
   context: { now: Long },
 };

@@ -503,6 +503,21 @@ pub struct Blueprint {
     /// expressions and counts of related records. Filterable, sortable or searchable only through `list`.
     #[serde(default)]
     pub read_model: ReadModel,
+    /// The nodes of a kernel closure (the org tree): each record created here gets its closure rows in the same
+    /// write (its own and its parent's ancestors), so a policy on the closure covers it at once. The parent is
+    /// fixed once created: no writer changes it (`tree.parent_fixed`), so the closure never needs a rewrite and no
+    /// chain can loop.
+    pub tree: Option<TreeDecl>,
+}
+
+/// `tree:` of a blueprint (see [`Blueprint::tree`]).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TreeDecl {
+    /// The kernel closure the records are nodes of (`CLOSURES`).
+    pub closure: String,
+    /// The uuid field naming the parent node, a `ref` to this same entity. Null only for a root.
+    pub parent: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]

@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0018_media_items.sql
+-- Newest migration when written: 0019_sites.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -842,6 +842,69 @@ CREATE TABLE IF NOT EXISTS media_items (
 CREATE INDEX IF NOT EXISTS media_items_kind_order ON media_items (tenant_id, kind, sort_order);
 SELECT kernel_protect('media_items');
 
+CREATE TABLE IF NOT EXISTS site_profiles (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  org_unit_id uuid NOT NULL,
+  category text,
+  code text,
+  registry_code text,
+  address_line1 text,
+  address_line2 text,
+  postal_code text,
+  city text,
+  region text,
+  country text,
+  phone text,
+  email text,
+  website text,
+  head_name text,
+  head_title text,
+  head_email text,
+  head_phone text,
+  opening_hours text,
+  access_notes text,
+  public_transport text,
+  accessible boolean NOT NULL DEFAULT false,
+  parking boolean NOT NULL DEFAULT false,
+  capacity int8 CHECK (capacity BETWEEN 0 AND 100000),
+  rooms_count int8 CHECK (rooms_count BETWEEN 0 AND 1000),
+  pupils_count int8 CHECK (pupils_count BETWEEN 0 AND 100000),
+  zone text,
+  priority_area boolean NOT NULL DEFAULT false,
+  equipment text,
+  agreement_signed_on date,
+  agreement_ends_on date,
+  notes text,
+  org_unit_label text,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS site_profiles_unit ON site_profiles (tenant_id, org_unit_id);
+CREATE UNIQUE INDEX IF NOT EXISTS site_profiles_code ON site_profiles (tenant_id, code);
+CREATE INDEX IF NOT EXISTS site_profiles_city ON site_profiles (tenant_id, city);
+SELECT kernel_protect('site_profiles');
+
+CREATE TABLE IF NOT EXISTS site_contacts (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  org_unit_id uuid NOT NULL,
+  name text NOT NULL,
+  job_title text,
+  email text,
+  phone text,
+  main boolean NOT NULL DEFAULT false,
+  sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
+  notes text,
+  org_unit_label text,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS site_contacts_unit ON site_contacts (tenant_id, org_unit_id, sort_order);
+SELECT kernel_protect('site_contacts');
+
 -- Own-schema placement: the same tenant tables in a schema of their own, same policy. The router sets
 -- search_path transaction-locally, so the kernel's unqualified queries land here. Idempotent: it also
 -- upgrades an existing schema (missing tables and indexes, CHECK constraints as in public), and
@@ -1107,10 +1170,24 @@ BEGIN
     PERFORM kernel_protect(format('%I.media_items', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS media_items_kind_order ON %I.media_items (tenant_id, kind, sort_order)', s);
+  IF to_regclass(format('%I.site_profiles', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.site_profiles (LIKE public.site_profiles INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.site_profiles ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.site_profiles', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS site_profiles_unit ON %I.site_profiles (tenant_id, org_unit_id)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS site_profiles_code ON %I.site_profiles (tenant_id, code)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS site_profiles_city ON %I.site_profiles (tenant_id, city)', s);
+  IF to_regclass(format('%I.site_contacts', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.site_contacts (LIKE public.site_contacts INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.site_contacts ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.site_contacts', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE INDEX IF NOT EXISTS site_contacts_unit ON %I.site_contacts (tenant_id, org_unit_id, sort_order)', s);
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

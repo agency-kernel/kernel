@@ -663,3 +663,43 @@ when {
   principal in Role::"system_planning" || principal in Role::"system_webhook"
 };
 // ---- end: inbox ----
+
+// ---- begin: sites (back office lane KD5, D10 org_unit create, site_profile, site_contact) ----
+// Managers create units under the units their manager membership manages (`scope`), never a root (a unit without
+// a parent has no `parent`) and never under a unit outside it; they rename the units inside it. The parent is fixed
+// once created (blueprint `tree`): nobody moves a unit.
+@id("manager-creates-org-units")
+permit (principal in Role::"manager", action == Action::"create", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant && resource has parent && resource.parent in Role::"manager".scope };
+
+@id("manager-renames-org-units")
+permit (principal in Role::"manager", action == Action::"edit", resource is OrgUnitRecord)
+when { resource.tenant == principal.tenant && resource.unit in Role::"manager".scope };
+
+// A site's profile and contacts are read by whoever sees the unit (the org reach above), so they never show a unit
+// the reader cannot see; a manager reads, creates and changes them for the units their manager membership manages
+// (`scope`), like unit create and rename. Nobody else writes them (deny by default).
+@id("manager-site-profiles")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is SiteProfile)
+when { resource.tenant == principal.tenant && resource.unit in Role::"manager".scope };
+
+@id("coordinator-sees-site-profiles")
+permit (principal in Role::"coordinator", action == Action::"view", resource is SiteProfile)
+when { resource.tenant == principal.tenant && resource.unit in Role::"coordinator".scope };
+
+@id("remote-coordinator-sees-site-profiles")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is SiteProfile)
+when { resource.tenant == principal.tenant };
+
+@id("manager-site-contacts")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is SiteContact)
+when { resource.tenant == principal.tenant && resource.unit in Role::"manager".scope };
+
+@id("coordinator-sees-site-contacts")
+permit (principal in Role::"coordinator", action == Action::"view", resource is SiteContact)
+when { resource.tenant == principal.tenant && resource.unit in Role::"coordinator".scope };
+
+@id("remote-coordinator-sees-site-contacts")
+permit (principal in Role::"remote_coordinator", action == Action::"view", resource is SiteContact)
+when { resource.tenant == principal.tenant };
+// ---- end: sites (D10) ----

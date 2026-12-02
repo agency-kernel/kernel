@@ -262,3 +262,7 @@ reasons:
   - { code: assessment.moment_order, status: 409 }
   # Media items (back office D11).
   - { code: media_item.url, status: 422 }
+  # Sites (back office lane KD5: org_unit create, site_profile).
+  - { code: org_unit.parent_required, status: 422 }
+  - { code: site_profile.website, status: 422 }
+  - { code: site_profile.agreement_dates, status: 422 }
