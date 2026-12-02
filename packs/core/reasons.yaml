@@ -261,6 +261,9 @@ reasons:
   - { code: assessment.person_not_learner, status: 422 }
   - { code: assessment.moment_open, status: 409 }
   - { code: assessment.moment_order, status: 409 }
+  # Partners (back office lane KD5: partner).
+  - { code: partner.sport_kind, status: 422 }
+  - { code: partner.website, status: 422 }
   # Media items (back office D11).
   - { code: media_item.url, status: 422 }
   # Sites (back office lane KD5: org_unit create, site_profile).

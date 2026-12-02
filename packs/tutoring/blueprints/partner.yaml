@@ -1,0 +1,77 @@
+# An organisation the agency works with (back office D9): a partner (a company, a foundation, a public body) or a
+# sport club, with the sport it plays (a `ref_item` of kind sport), its address, the person to call and its website.
+# Partners are staff-only (inbox kd5 #9): managers, coordinators and remote coordinators read them; tutors, guardians
+# and learners get nothing, a partner answering them like an unknown id. The person to call and the notes are also
+# internal (`access.internal`): managers and coordinators read them, a remote coordinator reads them as null.
+# Managers keep partners. A partner is archived, never deleted: records that name it keep their link.
+format: blueprint/1
+entity: partner
+table: partners
+label: entity.partner
+generic_api: true
+display: "{name}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: kind, type: text, label: field.partner.kind, rules: { options: [partner, sport_club] } }
+  - { name: name, type: text, label: field.partner.name, rules: { min_len: 1, max_len: 120 } }
+  # A short stable key (imports and exports match on it); unique in the agency when set.
+  - { name: code, type: text, nullable: true, label: field.partner.code, rules: { min_len: 1, max_len: 40 } }
+  - { name: description, type: text, nullable: true, label: field.partner.description, rules: { max_len: 4000 } }
+  # The sport a club plays: an item of the agency's sport list (see the rules).
+  - { name: sport_id, type: uuid, nullable: true, label: field.partner.sport, ref: ref_item }
+  - { name: address_line1, type: text, nullable: true, label: field.partner.address_line1, rules: { max_len: 200 } }
+  - { name: address_line2, type: text, nullable: true, label: field.partner.address_line2, rules: { max_len: 200 } }
+  - { name: postal_code, type: text, nullable: true, label: field.partner.postal_code, rules: { max_len: 20 } }
+  - { name: city, type: text, nullable: true, label: field.partner.city, rules: { max_len: 120 } }
+  - { name: country, type: text, nullable: true, label: field.partner.country, rules: { max_len: 80 } }
+  # The person to call there.
+  - { name: contact_name, type: text, nullable: true, label: field.partner.contact_name, rules: { max_len: 120 } }
+  - { name: contact_email, type: text, nullable: true, label: field.partner.contact_email, rules: { max_len: 254, format: email } }
+  - { name: contact_phone, type: text, nullable: true, label: field.partner.contact_phone, rules: { max_len: 40 } }
+  # An https address only (see the rules).
+  - { name: website, type: text, nullable: true, label: field.partner.website, rules: { max_len: 500 } }
+  - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  - { name: partners_code, columns: [tenant_id, code], unique: true }
+  - { name: partners_kind_name, columns: [tenant_id, kind, name] }
+  - { name: partners_sport, columns: [tenant_id, sport_id] }
+lifecycle:
+  field: status
+  initial: active
+  states:
+    - { id: active, label: state.partner.active }
+    - { id: archived, label: state.partner.archived }
+  transitions: []
+  read_only: [archived]
+commands:
+  archive: { label: command.partner.archive, from: [active], to: archived, by: [user] }
+  reactivate: { label: command.partner.reactivate, from: [archived], to: active, by: [user] }
+relations:
+  sport: { entity: ref_item, on: sport_id }
+rules:
+  # The sport is an item of the sport list, not a subject or a level.
+  - { require: "record.sport_id == null || related.sport.kind == 'sport'", refused: partner.sport_kind, on_set: [sport_id] }
+  # An https address with no user part: `https://club.example.test@elsewhere.example.test/` would open another host.
+  - { require: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))", refused: partner.website, on_set: [website] }
+create:
+  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, contact_name, contact_email, contact_phone, website, notes]
+update:
+  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, contact_name, contact_email, contact_phone, website, notes]
+# The sport's label, copied on each write of `sport_id` and rewritten when the item's label changes (H8).
+read_model:
+  labels:
+    - { name: sport_label, of: sport_id, label: field.partner.sport_label }
+list:
+  # Never an internal field: a search would tell a masked reader what it holds.
+  search: [name, code, city]
+  filter: [kind, status, sport_id, city, postal_code]
+  sort: [name, code, kind, city, sport_label]
+  default_sort: name
+access:
+  entity_type: Partner
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    status: { field: status, kind: string }
+  # Staff-only (ADR 004 field masks): read as null without `view_internal`, and never searched, filtered or sorted.
+  internal: [contact_name, contact_email, contact_phone, notes]

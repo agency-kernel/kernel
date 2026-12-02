@@ -1271,6 +1271,12 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\".units",
             "Role::\"coordinator\".units",
         ),
+        // ... and the rules blocks under policies.d that name the role (partners).
+        (
+            "packs/tutoring/access/policies.d/partner.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -4396,11 +4402,29 @@ fn policy_blocks_follow_policies_cedar_in_file_name_order() {
         .1;
     let b = "// ---- begin b\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Inbox);\n// ---- end b";
     let a = "// ---- begin a\npermit (principal in Role::\"manager\", action == Action::\"view\", resource is Settings);\n// ---- end a\n";
+    // The pack's own blocks under policies.d take their place in the same order.
+    let mut blocks: std::collections::BTreeMap<&str, &str> = files
+        .iter()
+        .filter(|(p, _)| p.starts_with("packs/tutoring/access/policies.d/"))
+        .map(|(p, t)| (*p, *t))
+        .collect();
     files.push(("packs/tutoring/access/policies.d/b_second.cedar", b));
     files.push(("packs/tutoring/access/policies.d/a_first.cedar", a));
+    blocks.insert("packs/tutoring/access/policies.d/b_second.cedar", b);
+    blocks.insert("packs/tutoring/access/policies.d/a_first.cedar", a);
     let m = Manifest::from_sources(&Sources { files }).unwrap();
-    let sep = if base.ends_with('\n') { "" } else { "\n" };
-    assert_eq!(m.policies, format!("{base}{sep}{a}{b}"));
+    let mut want = base.to_string();
+    for text in blocks.values() {
+        if !want.ends_with('\n') {
+            want.push('\n');
+        }
+        want.push_str(text);
+    }
+    assert_eq!(m.policies, want);
+    assert!(
+        m.policies.contains(&format!("{a}{b}")),
+        "a_first before b_second"
+    );
     // Only `.cedar` files there: anything else is an unknown file, as anywhere in a pack.
     let mut files = tutoring_sources().files;
     files.push(("packs/tutoring/access/policies.d/notes.yaml", "a: b\n"));

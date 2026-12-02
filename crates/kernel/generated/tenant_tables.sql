@@ -912,6 +912,36 @@ CREATE TABLE IF NOT EXISTS site_contacts (
 CREATE INDEX IF NOT EXISTS site_contacts_unit ON site_contacts (tenant_id, org_unit_id, sort_order);
 SELECT kernel_protect('site_contacts');
 
+CREATE TABLE IF NOT EXISTS partners (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('partner', 'sport_club')),
+  name text NOT NULL,
+  code text,
+  description text,
+  sport_id uuid,
+  address_line1 text,
+  address_line2 text,
+  postal_code text,
+  city text,
+  country text,
+  contact_name text,
+  contact_email text,
+  contact_phone text,
+  website text,
+  notes text,
+  status text NOT NULL,
+  sport_label text,
+  version int8 NOT NULL DEFAULT 1,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT partners_status_values CHECK (status IN ('active', 'archived')),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS partners_code ON partners (tenant_id, code);
+CREATE INDEX IF NOT EXISTS partners_kind_name ON partners (tenant_id, kind, name);
+CREATE INDEX IF NOT EXISTS partners_sport ON partners (tenant_id, sport_id);
+SELECT kernel_protect('partners');
+
 -- Own-schema placement: the same tenant tables in a schema of their own, same policy. The router sets
 -- search_path transaction-locally, so the kernel's unqualified queries land here. Idempotent: it also
 -- upgrades an existing schema (missing tables and indexes, CHECK constraints as in public), and
@@ -1191,10 +1221,18 @@ BEGIN
     PERFORM kernel_protect(format('%I.site_contacts', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS site_contacts_unit ON %I.site_contacts (tenant_id, org_unit_id, sort_order)', s);
+  IF to_regclass(format('%I.partners', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.partners (LIKE public.partners INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.partners ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.partners', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS partners_code ON %I.partners (tenant_id, code)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS partners_kind_name ON %I.partners (tenant_id, kind, name)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS partners_sport ON %I.partners (tenant_id, sport_id)', s);
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

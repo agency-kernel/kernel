@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 44] = [
+    const UNPROBED: [(&str, &str); 46] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -710,6 +710,14 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/assessments/{id}/end_moment",
             "assessments are not in this world: covered by assessments.rs only_staff_in_scope_write (the pupil, a guardian, a tutor, another site and another agency cannot end a moment)",
+        ),
+        (
+            "/v1/commands/partners/{id}/archive",
+            "partners are not in this world: covered by partners.rs managers_keep_the_partners (403 for a coordinator and a remote coordinator on this route), partners_answer_non_staff_like_an_unknown_id (a tutor, a parent and a pupil get the unknown id's status and body on this route) and another_agency_never_reaches_our_partners (404 for another agency)",
+        ),
+        (
+            "/v1/commands/partners/{id}/reactivate",
+            "partners are not in this world: covered by partners.rs partners_answer_non_staff_like_an_unknown_id (a tutor, a parent and a pupil get the unknown id's status and body on this route); reactivate is the manager's only (managers_keep_the_partners, on the records route)",
         ),
         (
             "/v1/commands/media_items/{id}/archive",
