@@ -147,3 +147,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-02 12:05 | `approved/feat/period-holidays/27b9953680ea` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46874823487 |
 | 2026-12-02 15:00 | `approved/ci/split-hot-files/506fd780c8e1` | 1 | landed | main is now a43e0673af99; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46906453405 |
 | 2026-12-02 15:24 | `approved/feat/reports-part2/18a0e19ee17c` | 1 | landed | main is now 107c6626cf7d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46909876507 |
+| 2026-12-02 16:10 | `approved/kd4/role-labels/d1e94c2adf01` | 1 | landed | main is now 73adc975e88c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46919561155 |
