@@ -140,3 +140,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-01 17:53 | `approved/ci/s4-shard-balance/6fd037d8a6b6` | 1 | landed | main is now 40ec36aca4ed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46704751509 |
 | 2026-12-01 18:12 | `approved/feat/media-item/6de2b35cdcda` | 1 | landed | main is now 9ec60e621d47; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46704751509 |
 | 2026-12-02 10:09 | `approved/kd5/site-profile/af833108b702` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46855989593 |
+| 2026-12-02 10:27 | `approved/fix/main-red-1dec/d26278e3a9ba` | 1 | landed | main is now ae6b86075305; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/46856848484 |
