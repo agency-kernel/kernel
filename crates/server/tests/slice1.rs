@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 46] = [
+    const UNPROBED: [(&str, &str); 49] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -718,6 +718,18 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/partners/{id}/reactivate",
             "partners are not in this world: covered by partners.rs partners_answer_non_staff_like_an_unknown_id (a tutor, a parent and a pupil get the unknown id's status and body on this route); reactivate is the manager's only (managers_keep_the_partners, on the records route)",
+        ),
+        (
+            "/v1/commands/site_profiles/{id}/suspend",
+            "site profiles are not in this world: covered by sites.rs site_profiles_suspend_reactivate_and_close (403 for a coordinator and a remote coordinator; a manager outside the unit's scope, a tutor, a parent and another agency get the unknown id's status and body on this route)",
+        ),
+        (
+            "/v1/commands/site_profiles/{id}/reactivate",
+            "site profiles are not in this world: covered by sites.rs site_profiles_suspend_reactivate_and_close (403 for a coordinator and a remote coordinator; a manager outside the unit's scope, a tutor, a parent and another agency get the unknown id's status and body on this route)",
+        ),
+        (
+            "/v1/commands/site_profiles/{id}/close",
+            "site profiles are not in this world: covered by sites.rs site_profiles_suspend_reactivate_and_close (403 for a coordinator and a remote coordinator; a manager outside the unit's scope, a tutor, a parent and another agency get the unknown id's status and body on this route)",
         ),
         (
             "/v1/commands/media_items/{id}/archive",

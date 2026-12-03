@@ -196,6 +196,9 @@ routes:
       assessment.end_moment: {}
       partner.archive: {}
       partner.reactivate: {}
+      site_profile.suspend: {}
+      site_profile.reactivate: {}
+      site_profile.close: {}
 # Generic records edge (blueprints with `generic_api: true`): the entity comes from the path; each request is
 # checked with the declared action on that entity (or the named blueprint command) by the kernel.
 generic_api:

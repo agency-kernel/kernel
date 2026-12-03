@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0021_partners.sql
+-- Newest migration when written: 0023_site_lifecycle.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -883,9 +883,23 @@ CREATE TABLE IF NOT EXISTS site_profiles (
   agreement_signed_on date,
   agreement_ends_on date,
   notes text,
+  school_type text CHECK (school_type IN ('primary', 'lower_secondary', 'upper_secondary', 'vocational', 'other')),
+  prospection_status text CHECK (prospection_status IN ('none', 'contacted', 'meeting_planned', 'partner', 'declined')),
+  next_prospect_meeting date,
+  target_volunteers int8 CHECK (target_volunteers BETWEEN 0 AND 1000),
+  target_pupils int8 CHECK (target_pupils BETWEEN 0 AND 1000),
+  target_service_volunteers int8 CHECK (target_service_volunteers BETWEEN 0 AND 1000),
+  backdating_days int8 CHECK (backdating_days BETWEEN 0 AND 60),
+  renewal_next_year boolean,
+  homework_scheme boolean,
+  boarding boolean,
+  involvement_level int8 CHECK (involvement_level BETWEEN 1 AND 5),
+  relationship_quality text CHECK (relationship_quality IN ('good', 'average', 'difficult')),
+  status text NOT NULL DEFAULT 'active',
   org_unit_label text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT site_profiles_status_values CHECK (status IN ('active', 'suspended', 'closed')),
   PRIMARY KEY (tenant_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS site_profiles_unit ON site_profiles (tenant_id, org_unit_id);

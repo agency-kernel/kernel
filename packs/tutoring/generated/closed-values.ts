@@ -21,6 +21,7 @@ export type ClosedValues = {
   'vsc_reports.status': 'to_enter' | 'submitted' | 'validated' | 'deleted';
   'assessments.status': 'ongoing' | 'ended';
   'media_items.status': 'active' | 'archived';
+  'site_profiles.status': 'active' | 'suspended' | 'closed';
   'partners.status': 'active' | 'archived';
 };
 
@@ -119,6 +120,11 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
   'media_items.status': [
     { value: 'active', label: 'state.media_item.active' },
     { value: 'archived', label: 'state.media_item.archived' },
+  ],
+  'site_profiles.status': [
+    { value: 'active', label: 'state.site_profile.active' },
+    { value: 'suspended', label: 'state.site_profile.suspended' },
+    { value: 'closed', label: 'state.site_profile.closed' },
   ],
   'partners.status': [
     { value: 'active', label: 'state.partner.active' },

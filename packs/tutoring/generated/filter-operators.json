@@ -924,6 +924,43 @@
       "relative",
       "is_empty",
       "is_not_empty"
+    ],
+    "school_type": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "prospection_status": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "renewal_next_year": [
+      "eq",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "involvement_level": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "relationship_quality": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
     ]
   },
   "site_contact": {
