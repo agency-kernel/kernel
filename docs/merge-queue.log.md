@@ -155,3 +155,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-03 12:08 | `approved/kd4/reach-role-rank/c8d20104c209` | 1 | landed | main is now 1a56f94f9444; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47098434858 |
 | 2026-12-03 12:27 | `approved/process/g-batch-landing/423d312efcf9` | 1 | landed | main is now 42ffec3cc095; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47102724188 |
 | 2026-12-03 12:58 | `approved/proc/watchdog-hosted/5f8c81b8ac24` | 1 | landed | main is now 6cf9f318157e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47102800142 |
+| 2026-12-03 13:21 | `approved/kv/calendar-views/522fd6612689` | 1 | landed | main is now 4e9c36526761; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47109298510 |
