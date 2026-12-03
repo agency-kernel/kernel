@@ -18,6 +18,54 @@ mutations:
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  a push during the checks makes it stale"
 
+  - id: mq-batch-recheck-before-push
+    rule: S61
+    file: tools/merge-queue/queue.py
+    search: '            now = approval_state(tag)'
+    replace: '            now = {**approval_state(tag), "status": "ready", "base": a.base}'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a member pushed during the batch's checks stops the batch"
+
+  - id: mq-batch-path-checks
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: '    req = required_checks(base, merge, root)'
+    replace: '    req = always_checks()'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a batch requires the path check of a member that is not its last link"
+
+  - id: mq-batch-always-checks-required
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: "        refuse_without_always_checks(required)\n        for tag in tags:\n"
+    replace: "        for tag in tags:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a batch run that did not require every always-check is refused"
+
+  - id: mq-batch-tested-is-pushed
+    rule: C85
+    file: tools/merge-queue/queue.py
+    search: "            if merge != a.merge:\n                raise QueueError(f\"rebuilt batch merge"
+    replace: "            if False:\n                raise QueueError(f\"rebuilt batch merge"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a batch whose rebuilt merge is not the tested one is refused"
+
+  - id: mq-land-tested-is-pushed
+    rule: C85
+    file: tools/merge-queue/queue.py
+    search: "            if merge != a.merge:\n                raise QueueError(f\"rebuilt merge {merge}"
+    replace: "            if False:\n                raise QueueError(f\"rebuilt merge {merge}"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a single merge whose rebuilt merge is not the tested one is refused"
+
+  - id: mq-batch-keeps-tags
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: "    if outcome == \"landed\":\n        for tag in tags:\n"
+    replace: "    for tag in tags:\n        delete_tag(tag)\n    if outcome == \"landed\":\n        for tag in tags:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a red batch keeps every tag"
+
   - id: mq-only-success-is-green
     rule: C84
     file: tools/merge-queue/queue.py
@@ -37,8 +85,8 @@ mutations:
   - id: mq-always-checks-required
     rule: C84
     file: tools/merge-queue/queue.py
-    search: '        missing = [c for c in always_checks() if c not in required]'
-    replace: '        missing = []'
+    search: '    missing = [c for c in always_checks() if c not in required]'
+    replace: '    missing = []'
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  land refuses a run where leaks was not required"
 
@@ -82,6 +130,14 @@ mutations:
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  the target moving once is retried and lands"
 
+  - id: mq-batch-retry-moved-target
+    rule: S62
+    file: tools/merge-queue/queue.py
+    search: '    if a.attempt >= attempts and outcome == "main-moved":'
+    replace: '    if outcome == "main-moved":'
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a batch whose target moved is rebuilt and lands"
+
   - id: mq-branch-name-charset
     rule: S63
     file: tools/merge-queue/queue.py
@@ -98,3 +154,27 @@ mutations:
     replace: "        if wf not in checks and wf not in skipped and False:\n"
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  a new triggered workflow outside the queue is reported"
+
+  - id: mq-batch-only-valid-tags
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: "    return len(tags) >= 2 and all(is_tag(t) for t in tags)"
+    replace: "    return len(tags) >= 2"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a spec of words that are not all valid tags is no batch"
+
+  - id: mq-batch-space-separated
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: "    return spec.split()"
+    replace: "    return [t.strip() for t in spec.replace(\",\", \" \").split() if t.strip()]"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a tag that is two valid tags joined by a comma is no batch"
+
+  - id: mq-select-skips-junk
+    rule: C84
+    file: tools/merge-queue/queue.py
+    search: "    valid = [t for t in tags if is_tag(t)]"
+    replace: "    valid = list(tags)"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a junk tag next to two valid ones"
