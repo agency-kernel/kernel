@@ -1,0 +1,28 @@
+// The records calendar's views as plain functions (no React): which view it opens on, the days a view shows, and the
+// step of Previous / Next. Month, week, day and agenda (a week as a list); the block (calendar-block.tsx) draws them.
+
+const DAY = 86_400_000;
+/** The views the records calendar draws (the config's `views` gives which and in what order). */
+export const VIEWS: readonly string[] = ['month', 'week', 'day', 'agenda'];
+export const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+export const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
+/** Monday on or before a day. */
+export const monday = (d: string) => dayMs(d) - ((new Date(dayMs(d)).getUTCDay() + 6) % 7) * DAY;
+/** The view a calendar opens on: its `view` prop when it is one of the views offered, else the first one offered. */
+export const initialView = (views: readonly string[], prop: unknown): string => (typeof prop === 'string' && views.includes(prop) ? prop : views[0]);
+/** The days a view shows around its anchor day: a month's six weeks from the Monday on or before the 1st, a week
+ * from its Monday (week and agenda), or the one day. */
+export function viewDays(view: string, anchor: string): string[] {
+  if (view === 'day') return [anchor];
+  const weekly = view !== 'month';
+  const first = weekly ? monday(anchor) : monday(`${anchor.slice(0, 7)}-01`);
+  return Array.from({ length: weekly ? 7 : 42 }, (_, i) => isoDay(first + i * DAY));
+}
+/** The anchor one step before or after (`n` = -1 or 1): a day, a week, or a month (to its 1st). */
+export function shiftAnchor(view: string, anchor: string, n: number): string {
+  const a = new Date(dayMs(anchor));
+  if (view === 'day') a.setUTCDate(a.getUTCDate() + n);
+  else if (view !== 'month') a.setUTCDate(a.getUTCDate() + 7 * n);
+  else a.setUTCMonth(a.getUTCMonth() + n, 1);
+  return isoDay(a.getTime());
+}

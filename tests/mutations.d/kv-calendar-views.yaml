@@ -1,0 +1,33 @@
+# Mutation checks of lane KV's calendar views in spikes/s4-ui (format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kv-calendar-views.md.
+format: mutations/1
+mutations:
+  # The day view shows its one day (not the week around it).
+  - id: kv-calendar-day-days
+    rule: kv-5
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "  if (view === 'day') return [anchor];"
+    replace: "  if (view === 'day') return [anchor, anchor];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/calendar-views.test.ts
+    fails_with: "the day view shows its one day"
+
+  # Previous / Next in the day view step one day.
+  - id: kv-calendar-day-step
+    rule: kv-5
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "  if (view === 'day') a.setUTCDate(a.getUTCDate() + n);"
+    replace: "  if (view === 'day') a.setUTCDate(a.getUTCDate() + 7 * n);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/calendar-views.test.ts
+    fails_with: "day: the next day, across a month end"
+
+  # `view` picks the opening view; a view not offered at this size class gives way to the first.
+  - id: kv-calendar-view-offered
+    rule: kv-6
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "(typeof prop === 'string' && views.includes(prop) ? prop : views[0]);"
+    replace: "(typeof prop === 'string' && prop !== '' ? prop : views[0]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/calendar-views.test.ts
+    fails_with: "a view not offered here \\(this size class\\) gives way to the first"

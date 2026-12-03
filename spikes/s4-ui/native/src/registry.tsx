@@ -15,6 +15,7 @@ import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
+import { initialView } from '../../web/src/calendar-views.ts';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -499,8 +500,8 @@ function Calendar({ node, ctx }: NodeProps) {
   const th = useT();
   const res = bindingResult(p, ctx);
   const views: string[] = p.views ?? ['agenda'];
-  const [view, setView] = useState(views[0]);
-  const cur = views.includes(view) ? view : views[0];
+  const [view, setView] = useState(() => initialView(views, p.view));
+  const cur = views.includes(view) ? view : initialView(views, p.view);
   const ev = p.event;
   const day = (iso: string) => iso.slice(0, 10);
   const days = [...new Set(res.rows.map((r) => day(getPath(r, ev.start))))].sort();
