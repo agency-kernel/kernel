@@ -268,3 +268,5 @@ filter.panel.custom: "Personnalisé"
 filter.panel.last_days: "{n} derniers jours"
 filter.panel.next_days: "{n} prochains jours"
 calendar.layers: "Afficher"
+# The shell (navigation, search, inbox, toasts).
+shell.toast.close: Fermer

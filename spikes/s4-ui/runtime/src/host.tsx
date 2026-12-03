@@ -128,7 +128,7 @@ export function useScreenHost(opts: {
   home: string;
   location: { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
   openLink?: (href: string) => void;
-}): State & { toast: string | null; loc: Loc } {
+}): State & { toast: string | null; toastId: number; loc: Loc } {
   const { base, sel, width, registry, location } = opts;
   const sizeClass = sizeClassFor(width);
   const [loc, setLoc] = useState<Loc>(() => location.get());
@@ -137,6 +137,8 @@ export function useScreenHost(opts: {
   const [doc, setDoc] = useState<ScreenDoc | UpdateRequiredDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // one per command result: the same text twice is still two results (the shell's toast stack keys on this)
+  const [toastId, setToastId] = useState(0);
   const [tick, setTick] = useState(0);
   const [pageState, setPageState] = useState<{ page: string; vals: Record<string, string> }>({ page: '', vals: {} });
 
@@ -217,6 +219,7 @@ export function useScreenHost(opts: {
         if (action.kind === 'command') {
           const done = (res: { ok: true } | { ok: false; error: { code: string; params: Record<string, string> } }) => {
             setToast(res.ok ? s('toast.done') : interpolate(s(`reason.${res.error.code}`), res.error.params));
+            setToastId((n) => n + 1);
             setTick((t) => t + 1);
             const os = (action as any).on_success;
             if (res.ok && os && typeof os === 'object') navigate(os.route, evalArgs(os.args, sc));
@@ -244,12 +247,12 @@ export function useScreenHost(opts: {
     };
   }, [api, doc, loc, tick]);
 
-  if (error) return { status: 'error', message: error, toast, loc };
-  if (doc && doc.kind === 'update_required') return { status: 'update', doc, toast, loc };
-  if (!ctx || !doc || doc.kind !== 'screen' || !theme) return { status: 'loading', toast, loc };
+  if (error) return { status: 'error', message: error, toast, toastId, loc };
+  if (doc && doc.kind === 'update_required') return { status: 'update', doc, toast, toastId, loc };
+  if (!ctx || !doc || doc.kind !== 'screen' || !theme) return { status: 'loading', toast, toastId, loc };
   // test hook: which document is on screen (key, fallbacks), read by the Playwright specs
   (globalThis as any).__s4 = { key: doc.key, page: doc.page, fallbacks: doc.fallbacks };
-  return { status: 'ready', doc, theme, ctx, toast, loc };
+  return { status: 'ready', doc, theme, ctx, toast, toastId, loc };
 }
 
 export function hashLocation(home: string) {

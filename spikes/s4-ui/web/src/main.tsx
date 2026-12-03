@@ -6,6 +6,7 @@ import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS } from '@s4/runtime';
 import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
 import { webRegistry } from './registry.tsx';
+import { Toasts } from './shell/toasts.tsx';
 import './styles.css';
 
 // the token first: it may come in the fragment, which the hash router would otherwise read as a route
@@ -120,11 +121,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
           )}
         </header>
         <main>{ctx.render(doc.root)}</main>
-        {st.toast && (
-          <p role="status" className="toast">
-            {st.toast}
-          </p>
-        )}
+        <Toasts message={st.toast} resultId={st.toastId} strings={doc.strings} />
       </div>
       {pattern === 'bottom-tabs' && qa.length > 0 && (
         <button type="button" className="fab" aria-label={qa[0].kind === 'command' ? qa[0].label : ''} onClick={() => ctx.run(qa[0])}>

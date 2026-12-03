@@ -650,7 +650,7 @@ function runtimeStrings(all: Record<string, string>, root: DocNode): Record<stri
   return Object.fromEntries(
     Object.entries(all).filter(
       ([k]) =>
-        /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker)\./.test(k) ||
+        /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker|shell)\./.test(k) ||
         (k.startsWith('command.') && commands.has(k.slice('command.'.length))) ||
         (k.startsWith('call.') && callOf(k)),
     ),
