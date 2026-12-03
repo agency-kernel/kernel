@@ -158,3 +158,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-03 13:21 | `approved/kv/calendar-views/522fd6612689` | 1 | landed | main is now 4e9c36526761; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47109298510 |
 | 2026-12-03 13:40 | `approved/kd5/site-education/7200b38d1dae` | 1 | landed | main is now 29c932709dfb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47109298510 |
 | 2026-12-03 13:42 | `approved/proc/main-red-alert/118fff1d53e8` | 1 | conflict | proc/main-red-alert does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47109298510 |
+| 2026-12-03 14:06 | `approved/kt/theme-pack/d28403391649` | 1 | landed | in a batch of 3; main is now 9c128e38286d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47113351287 |
