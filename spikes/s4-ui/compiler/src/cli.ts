@@ -12,7 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
-import { FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
+import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
 import { compileTheme } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
@@ -22,12 +22,16 @@ const arg = (name: string) => {
   return i > 0 ? process.argv[i + 1] : undefined;
 };
 const TENANTS = resolve(arg('--tenants') ?? join(FIXTURES, 'tenants'));
+// `--pack-root <dir>` (repeatable): more pack roots, searched after the kernel's packs (a private pack's theme for
+// `theme_pack`); each is made absolute, and every file read from it goes through the loader's path guard.
+const PACK_ROOTS = [...DEFAULT_PACK_ROOTS, ...process.argv.flatMap((a, i) => (a === '--pack-root' && process.argv[i + 1] ? [resolve(process.argv[i + 1])] : []))];
 const OUT = resolve(arg('--out') ?? join(FIXTURES, '..', 'out', 'public'));
 const stop = (msg: string) => {
   console.error(msg);
   process.exit(2);
 };
 if (!existsSync(TENANTS)) stop(`--tenants: no directory ${TENANTS}`);
+for (const r of PACK_ROOTS) if (!existsSync(r)) stop(`--pack-root: no directory ${r}`);
 const ONLY = arg('--tenant');
 if (PRODUCT && (!ONLY || !arg('--out'))) stop('--product builds one tenant: give --tenant <name> and --out <dir>');
 if (ONLY && !listTenants(TENANTS).includes(ONLY)) stop(`--tenant: no tenant ${ONLY} in ${TENANTS}`);
@@ -47,7 +51,7 @@ const rows: any[] = [];
 let failed = false;
 
 for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
-  const files = loadTenant(name, join(TENANTS, name));
+  const files = loadTenant(name, join(TENANTS, name), PACK_ROOTS);
   if (PRODUCT && files.tenant.api !== 'records') stop(`--product: ${name} does not read the records API (api: records)`);
   const t0 = performance.now();
   const { bundle, errors } = buildBundle(core, files);

@@ -1,0 +1,26 @@
+# Toast stack catalogue cases (shell): each case pushes `push` in order; `shown` is the stack after the last push.
+cases:
+  - id: success
+    title: A command ran (polite, closes itself after 5 s)
+    push: [ { text: Done, tone: success } ]
+    shown: [ Done ]
+  - id: refusal
+    title: A command was refused (assertive, stays until closed)
+    push: [ { text: "You cannot do this (invoice.send).", tone: danger } ]
+    shown: [ "You cannot do this (invoice.send)." ]
+  - id: info
+    title: A neutral notice
+    push: [ { text: Saved as a draft, tone: info } ]
+    shown: [ Saved as a draft ]
+  - id: overflow
+    title: Four results in a row; at most three are shown and the refusal is kept
+    push:
+      - { text: "The slot is taken.", tone: danger }
+      - { text: Done, tone: success }
+      - { text: Saved, tone: success }
+      - { text: Sent, tone: info }
+    shown: [ "The slot is taken.", Saved, Sent ]
+  - id: unknown-tone
+    title: A tone the stack does not take reads as info
+    push: [ { text: Heads up, tone: category.3 } ]
+    shown: [ Heads up ]

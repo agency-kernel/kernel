@@ -2130,6 +2130,10 @@
      "type": "string",
      "pattern": "^[a-z][a-z0-9_-]*$"
     },
+    "theme_pack": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_-]*$"
+    },
     "link_hosts": {
      "default": [],
      "type": "array",

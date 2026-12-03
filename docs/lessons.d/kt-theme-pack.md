@@ -1,0 +1,7 @@
+# Findings: kt/theme-pack
+
+Same columns as [lessons.md](../lessons.md). Lane KT, G-THEME-22: a tenant's theme from a pack other than its blueprint pack (`spikes/s4-ui`).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kt-5 | A tenant's theme came only from its blueprint pack (`pack`), and the UI build searched only the kernel's `packs/`: a private pack's theme reached no tenant running the platform's blueprints | `tenant.yaml` may name `theme_pack: <id>`; the loader finds it in the build's pack roots through the same guard as `pack` (`findPack`/`packFile`: plain names, real path inside the root, else `ui.pack.path_escape`) and refuses one no root holds (`ui.pack.unknown`, `key: theme_pack`) and one without `ui/theme.yaml` (`ui.pack.no_theme`, never a silent fall back to the core defaults); the theme file itself is read through `packFile`, so a `ui/` or `theme.yaml` symlinked out of the root is `ui.pack.path_escape`; a theme pack's schema issues name `packs/<theme_pack>/ui/theme.yaml` (`TenantFiles.packThemeId`); the compile CLI and `build:app` take `--pack-root <dir>` (repeatable, made absolute, searched after the kernel's packs); without `theme_pack` the blueprint pack's theme as before | `test/unit/theme-pack.test.ts` (8 tests); mutations `kt-theme-pack-read`, `kt-theme-pack-unknown-refused`, `kt-theme-pack-path-guard`, `kt-theme-pack-default`, `kt-theme-pack-cli-roots`, `kt-theme-pack-no-theme`, `kt-theme-pack-file-guard`, `kt-theme-pack-issue-label` | 011, 012 | enforced |

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { compileScreen, validateBundle, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, FILTER_PANEL_MAX_FIELDS, type ScreenDoc } from '@s4/schema';
 import type { EntityMeta } from '@s4/runtime';
-import { filterOf, presetsOf, shown, stateOf, termOf, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
+import { assign, filterOf, presetsOf, shown, splitMore, stateOf, termOf, wireType, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 const F: PanelField[] = [
@@ -85,6 +85,60 @@ test('a widget shows only for a known kind on a fitting field whose operator the
   assert.equal(shown({ field: 'level', kind: 'chips' }, null), null, 'no meta yet');
   assert.deepEqual(presetsOf({ field: 'created', kind: 'presets' }, meta), ['today', 'this_week'], 'defaults narrowed to served spans');
   assert.deepEqual(presetsOf(F[3], meta), ['today', { span: 'last_days', n: 7 }]);
+});
+
+// G76: "has a related record" is a yes/no over a reference: yes keeps rows that hold one, no rows that hold none.
+test('a yes/no over a reference filters on presence, round-trips, and shows only where both operators are served', () => {
+  const has: PanelField = { field: 'group_ref', kind: 'yes_no', label: 'Has a group' };
+  assert.deepEqual(termOf(has, { present: 'false' }, 'ref'), { field: 'group_ref', op: 'is_empty' });
+  assert.equal(termOf(has, { present: '' }, 'ref'), null, 'Any is no term');
+  // a boolean keeps its `eq`
+  assert.deepEqual(termOf(F[5], { value: 'true' }, 'bool'), { field: 'active_flag', op: 'eq', value: true });
+  const fields = [F[0], has];
+  assert.deepEqual(termOf(has, { present: 'true' }, 'ref'), { field: 'group_ref', op: 'is_not_empty' });
+  assert.equal(termOf(has, { value: 'true' }, 'ref'), null, 'a picker value on the same field is not a presence answer');
+  for (const v of ['true', 'false']) {
+    const state = { level: { values: ['a'] }, group_ref: { present: v } };
+    const f = filterOf(fields, state, (x) => (x === 'group_ref' ? 'ref' : 'text'));
+    assert.deepEqual(stateOf(fields, JSON.parse(JSON.stringify(f))), state);
+  }
+  assert.equal(stateOf([has], { field: 'group_ref', op: 'is_empty', value: 'x' }), null, 'a presence term with a value');
+  // a picker and a "has one" on the same reference keep their own answers, both ways
+  const both = [F[4], has];
+  const s2 = { group_ref: { value: 'u1', present: 'true' } };
+  const f2 = filterOf(both, s2, () => 'ref');
+  assert.deepEqual(f2, { and: [{ field: 'group_ref', op: 'eq', value: 'u1' }, { field: 'group_ref', op: 'is_not_empty' }] });
+  assert.deepEqual(stateOf(both, f2), s2);
+  assert.deepEqual(stateOf(both, { and: [{ field: 'group_ref', op: 'is_empty' }, { field: 'group_ref', op: 'eq', value: 'u1' }] }), { group_ref: { present: 'false', value: 'u1' } });
+  assert.equal(stateOf(both, { and: [{ field: 'group_ref', op: 'is_empty' }, { field: 'group_ref', op: 'is_not_empty' }] }), null, 'the same widget twice');
+  assert.deepEqual(assign({ present: 'true', value: 'u1' }, { value: 'u2' }), { value: 'u2', present: 'true' }, 'picking keeps the presence answer');
+  assert.deepEqual(assign({ present: 'true' }, { present: '' }), { present: '' });
+  assert.deepEqual(assign({ from: '2026-01-01' }, { preset: 'today' }), { preset: 'today' }, 'other widgets still replace each other');
+  assert.equal(stateOf([has], { field: 'group_ref', op: 'eq', value: 'u1' }), null, 'an eq on a reference is not a yes/no');
+  const metaWith = (ops: string[]) =>
+    ({
+      entity: 'e',
+      label: 'E',
+      states: [],
+      commands: {},
+      fields: [{ name: 'group_ref', type: 'uuid', ref: 'group', label: 'Group', nullable: true, required: false, rules: {}, options: [] }],
+      list: { search: [], filter: [], sort: [], operators: { group_ref: ops } },
+    }) as unknown as EntityMeta;
+  assert.ok(shown(has, metaWith(['eq', 'in', 'not_in', 'is_empty', 'is_not_empty'])));
+  assert.equal(shown(has, metaWith(['eq', 'in', 'not_in', 'is_not_empty'])), null, 'no is_empty served');
+  assert.equal(shown(has, metaWith(['eq', 'in', 'not_in'])), null, 'a required reference serves no presence');
+  assert.equal(wireType(metaWith([]).fields[0]), 'ref');
+  assert.equal(wireType({ type: 'uuid', ref: null }), 'uuid', 'a plain uuid is not a reference');
+  assert.equal(shown({ field: 'n', kind: 'yes_no' }, { ...metaWith([]), fields: [{ name: 'n', type: 'int', label: 'N', nullable: true, required: false, rules: {}, options: [] }], list: { search: [], filter: [], sort: [], operators: { n: ['eq', 'is_empty', 'is_not_empty'] } } } as any), null, 'yes/no on a number');
+});
+
+test('more_after folds the fields from that index behind "More filters"; absent or invalid keeps them all', () => {
+  const xs = [1, 2, 3, 4, 5];
+  assert.deepEqual(splitMore(xs, 3), { main: [1, 2, 3], more: [4, 5] });
+  assert.deepEqual(splitMore(xs, undefined), { main: xs, more: [] }, 'default: today\'s panel');
+  assert.deepEqual(splitMore(xs, 5), { main: xs, more: [] });
+  assert.deepEqual(splitMore(xs, 9), { main: xs, more: [] });
+  for (const bad of [0, -1, 2.5, '2', null]) assert.deepEqual(splitMore(xs, bad), { main: xs, more: [] }, String(bad));
 });
 
 test('limits: a panel offers up to 20 fields, and a table up to 20 list filters', () => {

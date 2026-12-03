@@ -14,6 +14,11 @@ export const Tenant = z
     role_sets: z.array(z.array(z.string()).min(1)).min(1),
     /** The pack the agency runs (`packs/<pack>/`): its theme is the base under the agency's overlay. */
     pack: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
+    /**
+     * The pack whose theme (`ui/theme.yaml`) is the base under the agency's overlay, when it is not `pack` (a private
+     * pack's look on the platform's blueprints). Found in the build's pack roots like `pack`; absent: `pack`'s theme.
+     */
+    theme_pack: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
     link_hosts: z.array(z.string()).default([]),
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
