@@ -7,8 +7,10 @@ mutations:
     file: crates/kernel/src/reach.rs
     search: "        if own < rank {\n            return Ok(false);"
     replace: "        if own < rank && false {\n            return Ok(false);"
-    run: cargo test -p kernel --all-features --lib tests::reach::a_coordinator_grants_roles_up_to_their_own_inside_their_scope
-    fails_with: "a manager seated at the coordinator's own site refused"
+    # A pack variant ranks `referent` above `coordinator`: only the rank refuses it (a manager is refused by the
+    # tenant-wide guard as well, so it never showed a lost rank check).
+    run: cargo test -p kernel --all-features --lib tests::reach::the_rank_alone_refuses_a_role_above_the_granter_s
+    fails_with: "a role ranked above the coordinator's, at their own site, refused"
     needs: [db]
 
   - id: reach-unranked-role

@@ -731,3 +731,33 @@ async fn tenant_wide_needs_one_membership_over_every_root() {
     );
     assert_eq!(publish(ctx(forest, one)).await, "published v1");
 }
+
+/// The rank wall on its own (REV, kd4 #21 follow-up). In the pack, every role above a coordinator's is also one not
+/// limited to a unit (a manager), so the tenant-wide guard refuses it first and a lost rank check went unseen. Here the
+/// role order of a pack variant ranks `referent` above `coordinator`: a site coordinator, whom the policies let create
+/// any membership in their scope, grants a referent at their own site, and only the rank refuses it. Each refusal
+/// follows an allowed grant on the same data (a tutor there).
+#[tokio::test]
+async fn the_rank_alone_refuses_a_role_above_the_granter_s() {
+    let Some(w) = world().await else { return };
+    let m = super::commands::pack_with(&[(
+        "packs/tutoring/config.yaml",
+        "access.role_order: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]",
+        "access.role_order: [learner, parent, tutor, remote_coordinator, coordinator, referent, manager]",
+    )]);
+    let k =
+        w.db.kernel_for(Arc::new(StaticDirectory::default()), NOW, m)
+            .roles_from_tenant_data()
+            .unwrap();
+    let grant = |role: &str| k.create(&w.site_coord, "memberships", membership(w.site, role, &[]));
+    assert_eq!(
+        code(grant("tutor").await),
+        "created",
+        "a coordinator grants a tutor at their own site"
+    );
+    assert_eq!(
+        code(grant("referent").await),
+        "membership.beyond_reach",
+        "a role ranked above the coordinator's, at their own site, refused"
+    );
+}
