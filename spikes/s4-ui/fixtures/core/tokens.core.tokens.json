@@ -266,7 +266,13 @@
     "header": {
       "text":      { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised"]  } },
       "rule":      { "$type": "color", "$value": "{color.surface.border}" },
-      "ruleWidth": { "$type": "dimension", "$value": "{border.width.thin}" }
+      "ruleWidth": { "$type": "dimension", "$value": "{border.width.thin}" },
+      "size":      { "$type": "dimension", "$value": "{font.size.small}" },
+      "weight":    { "$type": "fontWeight", "$value": "{font.weight.strong}" }
+    },
+    "cell": {
+      "paddingX": { "$type": "dimension", "$value": "{space.2}" },
+      "paddingY": { "$type": "dimension", "$value": "{space.2}" }
     },
     "row":   { "divider": { "$type": "color", "$value": "{color.surface.border}" } },
     "frame": {
