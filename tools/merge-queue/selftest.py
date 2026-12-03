@@ -297,8 +297,15 @@ def case_select_and_names(w: World) -> None:
     expect(json.loads(out["tags"])[-2:] == [t1, t2], f"select lists every approval, oldest first ({out['tags']})")
     out, _ = w.queue(w.runner(), "select", "--tag", f"refs/tags/{t2}")
     sel = json.loads(out["tags"])
-    expect(sel[0] == t2 and t1 in sel and len(sel) == len(set(sel)),
-           f"a pushed tag goes first and every other waiting approval follows, once ({out['tags']})")
+    batch, singles = sel[0].split(), sel[1:]
+    expect(batch[0] == t2 and singles[0] == t2 and sorted(batch) == sorted(singles) and t1 in singles
+           and len(singles) == len(set(singles)),
+           f"two or more waiting: their batch first, then each alone; a pushed tag first in both ({out['tags']})")
+    junk_pair = f"{t1},{t2}"  # legal as a ref name: git accepts commas
+    out, _ = w.queue(w.runner(), "select", "--tag", f"refs/tags/{junk_pair}")
+    sel = json.loads(out["tags"])
+    expect(sel[0].split() == [t1, t2] and junk_pair in sel[1:],
+           f"a junk tag next to two valid ones: the batch is the two valid ones, the junk runs alone ({out['tags']})")
     for t in (t1, t2):
         w.git("push", "--quiet", "origin", f":refs/tags/{t}")
     n, p = CFG["short_sha_len"], CFG["tag_prefix"]
@@ -306,6 +313,131 @@ def case_select_and_names(w: World) -> None:
                 f"{p}feat/x/{'a' * (n - 1)}", f"{p}feat/x/{'A' * n}", f"other/feat/x/{'a' * n}"):
         out, _ = w.queue(w.runner(), "prepare", "--tag", bad, "--root", str(w.dev))
         expect(out["status"] == "invalid", f"tag {bad!r} is refused")
+
+
+def parents(w: World, ref: str) -> list:
+    return sh("git", "rev-list", "--parents", "-n1", ref, cwd=w.origin).stdout.split()[1:]
+
+
+def drop_tags(w: World, *tags: str) -> None:
+    for t in tags:
+        w.git("push", "--quiet", "origin", f":refs/tags/{t}", check=False)
+
+
+def case_batch(w: World) -> None:
+    print("batches")
+    base = w.remote(CFG["target"])
+    ha = w.branch("feat/ba", {"ba.txt": "a\n"})
+    hb = w.branch("feat/bb", {"bb.txt": "b\n"})
+    ta, tb = w.approve("feat/ba"), w.approve("feat/bb")
+    got = w.run(f"{ta} {tb}")
+    expect(got == ["landed"], f"a green batch of two lands in one run ({got})")
+    new = w.remote(CFG["target"])
+    expect(parents(w, new) == [base, ha, hb],
+           "the target gets ONE merge of the old target and every member: no untested intermediate commit")
+    body = sh("git", "show", "-s", "--format=%B", new, cwd=w.origin).stdout
+    expect(f"Merge feat/ba ({ha[:CFG['short_sha_len']]}) via merge queue" in body
+           and f"Merge feat/bb ({hb[:CFG['short_sha_len']]}) via merge queue" in body,
+           "its message names each member as its own queue merge would")
+    expect(not w.tag_exists(ta) and not w.tag_exists(tb), "every landed member's tag is deleted")
+    expect(w.log_text().count("in a batch of 2") == 2, "the log has a 'landed' row per member")
+    expect(w.run(ta) == ["gone"] and w.run(tb) == ["gone"], "the same run's single entries then find nothing to do")
+
+    print("red batch")
+    before = w.remote(CFG["target"])
+    w.branch("feat/bc", {"bc.txt": "c\n"})
+    w.branch("feat/bd", {"bd.txt": "RED\n"})
+    tc, td = w.approve("feat/bc"), w.approve("feat/bd")
+    got = w.run(f"{tc} {td}")
+    expect(got == ["red"], f"a batch with a red member is red ({got})")
+    expect(w.remote(CFG["target"]) == before, "a red batch lands nothing")
+    expect(w.tag_exists(tc) and w.tag_exists(td), "a red batch keeps every tag")
+    expect("| batch-red |" in w.log_text(), "the log has one 'batch-red' row")
+    expect(w.run(tc) == ["landed"] and w.run(td) == ["red"], "then each runs alone: the green one lands, the red one is red")
+    expect(not w.tag_exists(td), "the red member loses its tag on its own run")
+
+    print("batch member that conflicts, member not ready")
+    w.git("fetch", "--quiet", "origin")
+    w.branch("feat/be", {"same.txt": "e\n"})
+    w.branch("feat/bf", {"same.txt": "f\n"})
+    w.branch("feat/bg", {"bg.txt": "g\n"})
+    te, tf, tg = w.approve("feat/be"), w.approve("feat/bf"), w.approve("feat/bg")
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", f"{te} {tf} {tg}", "--root", str(w.dev))
+    expect(prep["branch"] == "feat/be feat/bg" and tf in prep["reason"],
+           f"a member that does not merge onto the batch is left to its own run ({prep['branch']}; {prep['reason']})")
+    expect(w.run(f"{te} {tf} {tg}") == ["landed"], "the rest of the batch lands")
+    expect(w.tag_exists(tf), "the left-out member keeps its tag")
+    expect(w.run(tf) == ["conflict"], "and is reported on its own run")
+    w.branch("feat/bh", {"bh.txt": "h\n"})
+    th = w.approve("feat/bh")
+    w.branch("feat/bh", {"bh.txt": "h2\n"}, base="origin/feat/bh")
+    w.branch("feat/bi", {"bi.txt": "i\n"})
+    ti = w.approve("feat/bi")
+    before = w.remote(CFG["target"])
+    expect(w.run(f"{th} {ti}") == ["batch-skip"], "one ready member is no batch: skipped, no checks")
+    expect(w.tag_exists(th) and w.tag_exists(ti) and w.remote(CFG["target"]) == before, "a skipped batch touches nothing")
+    expect(w.run(th) == ["stale"] and w.run(ti) == ["landed"], "each then runs alone")
+
+    print("batch: path checks of every member")
+    w.branch("feat/bn", {"deny.toml": "# licences\n"})
+    w.branch("feat/bo", {"bo.txt": "o\n"})
+    tn, to = w.approve("feat/bn"), w.approve("feat/bo")
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", f"{tn} {to}", "--root", str(w.dev))
+    expect("licences" in prep["required"].split(","),
+           f"a batch requires the path check of a member that is not its last link ({prep['required']})")
+    before = w.remote(CFG["target"])
+    got = w.run(f"{tn} {to}", results={"licences": "failure"})
+    expect(got == ["red"] and w.remote(CFG["target"]) == before, f"that check failing makes the batch red ({got})")
+    expect(w.tag_exists(tn) and w.tag_exists(to), "and keeps both tags")
+    print("batch: land refuses what was not tested")
+    before = w.remote(CFG["target"])
+    prep, _ = w.queue(w.runner(), "prepare", "--tag", f"{tn} {to}", "--root", str(w.dev))
+    land = lambda req, merge, tag=f"{tn} {to}", p=prep: w.queue(
+        w.runner(), "land", "--attempt", "1", "--tag", tag, "--status", "ready", "--reason", "",
+        "--branch", p["branch"], "--base", p["base"], "--head", p["head"], "--merge", merge, "--required", req,
+        "--results", ",".join(f"{c}=success" for c in req.split(",")), check=False)[1]
+    p = land(ALWAYS[0], prep["merge"])
+    expect(p.returncode != 0 and "not among the required checks" in p.stdout + p.stderr
+           and w.remote(CFG["target"]) == before, "a batch run that did not require every always-check is refused")
+    p = land(prep["required"], "0" * 40)
+    expect(p.returncode != 0 and "is not the tested" in p.stdout + p.stderr and w.remote(CFG["target"]) == before,
+           "a batch whose rebuilt merge is not the tested one is refused")
+    sp, _ = w.queue(w.runner(), "prepare", "--tag", tn, "--root", str(w.dev))
+    p = land(sp["required"], "0" * 40, tag=tn, p=sp)
+    expect(p.returncode != 0 and "is not the tested" in p.stdout + p.stderr and w.remote(CFG["target"]) == before,
+           "a single merge whose rebuilt merge is not the tested one is refused")
+    junk = f"{CFG['tag_prefix']}x,y/{'a' * CFG['short_sha_len']}"
+    out, _ = w.queue(w.runner(), "prepare", "--tag", junk, "--root", str(w.dev))
+    expect(out["status"] == "invalid", f"a junk tag holding a comma is no batch: refused as invalid ({out['status']})")
+    n2, p2 = CFG["short_sha_len"], CFG["tag_prefix"]
+    comma_pair = f"{p2}feat/a/{'1' * n2},{p2}feat/b/{'2' * n2}"  # two valid tags joined by a comma: one ref name
+    out, _ = w.queue(w.runner(), "prepare", "--tag", comma_pair, "--root", str(w.dev))
+    expect(out["status"] == "invalid",
+           f"a tag that is two valid tags joined by a comma is no batch: refused as invalid ({out['status']})")
+
+    two_junk = f"{p2}x;id/{'a' * n2} {p2}a..b/{'b' * n2}"  # two words, neither a valid tag: no batch
+    out, _ = w.queue(w.runner(), "prepare", "--tag", two_junk, "--root", str(w.dev))
+    expect(out["status"] == "invalid",
+           f"a spec of words that are not all valid tags is no batch: refused as invalid ({out['status']})")
+
+    print("batch: target moves, member pushed during the checks")
+    w.branch("feat/bj", {"bj.txt": "j\n"})
+    w.branch("feat/bk", {"bk.txt": "k\n"})
+    tj, tk = w.approve("feat/bj"), w.approve("feat/bk")
+    got = w.run(f"{tj} {tk}", between=lambda i: i == 1 and w.move_target("batch"))
+    expect(got == ["main-moved", "landed"], f"a batch whose target moved is rebuilt and lands ({got})")
+    files = sh("git", "ls-tree", "--name-only", CFG["target"], cwd=w.origin).stdout.split()
+    expect({"bj.txt", "bk.txt", "moved-batch.txt"} <= set(files), "the landed batch keeps the commit that moved the target")
+    w.branch("feat/bl", {"bl.txt": "l\n"})
+    w.branch("feat/bm", {"bm.txt": "m\n"})
+    tl, tm = w.approve("feat/bl"), w.approve("feat/bm")
+    before = w.remote(CFG["target"])
+    got = w.run(f"{tl} {tm}", between=lambda i: w.branch("feat/bm", {"bm.txt": "m2\n"}, base="origin/feat/bm"))
+    expect(got == ["batch-stale"], f"a member pushed during the batch's checks stops the batch ({got})")
+    expect(w.remote(CFG["target"]) == before and w.tag_exists(tl) and w.tag_exists(tm),
+           "nothing lands and every tag stays")
+    expect(w.run(tl) == ["landed"] and w.run(tm) == ["stale"], "each then runs alone")
+    drop_tags(w, ta, tb, tc, td, te, tf, tg, th, ti, tj, tk, tl, tm, tn, to)
 
 
 # ---- lane P1: placeholders numbered at landing (renumber.py) -----------------------------------------------------
@@ -833,7 +965,7 @@ def main() -> int:
         w = World(Path(d))
         for case in (case_clean, case_red, case_stale, case_push_during_checks, case_moved, case_conflict,
                      case_required, case_build_mismatch, case_select_and_names, case_numbering,
-                     case_pr_build):
+                     case_pr_build, case_batch):
             try:
                 case(w)
             except Exception as e:  # one broken case must not hide the others' results

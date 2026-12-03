@@ -59,6 +59,34 @@ every 6 hours for approvals whose own run was dropped (with no tags it is one jo
 | `main-moved` | no | kept | main moved during the attempt; the next attempt retries |
 | `gave-up` | no | kept | main moved in all 3 attempts; the next fallback or dispatched run retries |
 
+## Batches
+
+When two or more approvals wait, `select` puts **the batch of all of them** first (one approval spec: the tags joined
+by spaces, which no ref name can hold), then each tag alone, as before. The batch goes through the same attempts:
+
+- **prepare** keeps the members that are ready on the same `main` and merge onto each other, in order: `main` + A,
+  then that + B, and so on, each numbered by `renumber.py` in turn. Those links never land: the batch is **one** merge
+  commit of `main` and every member (parents: `main`, then each member's head) with the last link's tree, and its
+  message keeps a `Merge <branch> (<sha>) via merge queue` line per member. So every commit `main` gets is a commit the
+  checks ran on; a member that is red alone but green with another member never leaves a red commit on `main`'s
+  first-parent history. Fewer than two such members: `batch-skip`, no checks run and no tag is touched. A member left
+  out is named in the reason and lands (or fails) on its own entry. Only tags that parse join a batch; any other tag, one holding a comma included (git allows commas in ref names), runs alone and is refused as invalid and deleted.
+- **checks** run once, on that merge commit: every check any member needs (chosen from `main`..merge). `--expect`
+  checks each runner rebuilds the same commit.
+- **land** pushes it only if every required check is `success` (ci and leaks among them), every member is still its
+  approved head and `main` has not moved, and only if it rebuilds the very commit that was tested. Then each member's
+  tag is deleted and gets its own `landed` row ("in a batch of N").
+
+A batch that does not land deletes **no** tag and logs one row (`batch-red`, `batch-stale`, `batch-incomplete`,
+`batch-gave-up`...; a `batch-skip` logs nothing, it ran no check). The same run's single entries then take each approval alone, exactly as without batches: a red
+member is found and dropped the usual way and the green ones land. After a landed batch those entries find their tag
+gone and end in seconds (prepare and land only). So a batch never skips a check for any branch: it either passed all
+of them together on the very commit that lands, or nothing changed.
+
+Cost: one set of checks for N approvals (from N sets) when the batch is green; one extra set when it is red. A batch
+always gets the full ci run (`tools/ci/changes.py` narrows only two-parent merges), even when every member changes
+documents only. A batch is tested as a whole: a member that only passes together with another lands with it.
+
 ## Numbers at landing (lane P1)
 
 A pull request is tested the same way: when its branch carries a placeholder, its own CI run
@@ -107,7 +135,7 @@ warm, 7 min 7 s with a cold cache):
 
 | Part | Billed minutes |
 |---|---|
-| select + prepare + land | 3 |
+| select + prepare + land | 3 (a batch: the same 3 once, plus about 2 per member for its no-op single entry) |
 | ci.yml | 3 (warm cache) to 8 (cold); 1 when the merge changes documents only (tools/ci/README.md) |
 | leaks.yml | 1 |
 | licences.yml, only when a manifest, lockfile or `deny.toml` changes | +2 to 3 |
@@ -139,7 +167,7 @@ python3 tools/merge-queue/selftest.py        # seconds, no network; also a step 
 A bare repository stands in for GitHub; the script runs the workflow's steps (prepare, build + checks in another
 clone, land, with retries) for: a clean branch (lands), a planted failing check (red, not merged), an approval on a
 stale sha and a push during the checks (stale, not merged), main moving once (retried, lands) and every time (gives
-up, tag kept), a conflict, skipped required checks, `!` path patterns, reproducible merge hashes and hostile tag
+up, tag kept), a conflict, skipped required checks, batches (a green batch lands as a chain, a red or skipped or stale one keeps every tag and each member then runs alone, a member that conflicts is left out, main moving), `!` path patterns, reproducible merge hashes and hostile tag
 names, and `approve.sh`'s choice of Python (fake interpreters on a PATH of their own). It also checks the workflow
 wiring: generated files fresh, every called workflow takes the queue's merge,
 queue-only concurrency groups, write access only in land jobs, no `${{ }}` spliced into scripts. The walls are

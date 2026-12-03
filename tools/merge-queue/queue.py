@@ -12,6 +12,12 @@ An approval is a tag <prefix><branch>/<short-sha> on the approved commit. For ea
            passed, the branch head is still the approved commit and the target has not moved (a plain push, never
            forced: git refuses it if the target moved). Every decision is logged; a stale, conflicting or red
            approval loses its tag.
+Batches: when several approvals wait, a run first tries them all as ONE batch (an approval spec of tags joined by
+commas): prepare chains the merges (main + A, then + B, ...: numbered in turn) and makes one merge commit of main and
+every member with the last link's tree, the checks run once on it (every check any member needs), and land pushes it
+only if all of them passed and every member is still its approved head on an unmoved main. A batch that is not green touches no tag and
+logs one row: the same run then takes each approval alone, exactly as without batches, so no check is ever skipped
+for a branch and a red member is found and dropped the usual way.
 Values come from config.toml next to this file. Inputs from tags and workflow fields arrive as arguments or
 environment variables, never spliced into shell text.
 """
@@ -178,10 +184,40 @@ def approval_state(tag: str) -> dict:
     return {**st, "status": "ready", "head": head, "base": base, "reason": ""}
 
 
+def batch_tags(spec: str) -> list[str]:
+    """The tags of an approval spec: one tag, or a batch of tags joined by spaces. No ref name can hold a space, so a
+    remote tag is never read as a batch (a comma, by contrast, is legal in a ref name)."""
+    return spec.split()
+
+
+def is_tag(tag: str) -> bool:
+    try:
+        parse_tag(tag)
+        return True
+    except QueueError:
+        return False
+
+
+def is_batch(spec: str) -> bool:
+    """A batch is two or more space-separated pieces that each parse as an approval tag (as select builds it).
+    Anything else, any tag holding a comma included, takes the single path: refused as invalid, logged, its tag
+    deleted."""
+    tags = batch_tags(spec)
+    return len(tags) >= 2 and all(is_tag(t) for t in tags)
+
+
+def members(branch: str, head: str) -> list[tuple[str, str]]:
+    """(branch, head) per member from prepare's space-separated lists; refuses lists of different lengths."""
+    bs, hs = branch.split(), head.split()
+    if len(bs) != len(hs) or not all(bs) or not all(hs):
+        raise QueueError(f"branch list {branch!r} and head list {head!r} do not pair up")
+    return list(zip(bs, hs))
+
+
 # ---- the merge commit --------------------------------------------------------------------------------------------
 
-def merge_env(base: str, head: str) -> dict:
-    when = max(int(git("show", "-s", "--format=%ct", c).stdout.strip()) for c in (base, head))
+def merge_env(*commits: str) -> dict:
+    when = max(int(git("show", "-s", "--format=%ct", c).stdout.strip()) for c in commits)
     stamp = f"@{when} +0000"
     return {
         "GIT_AUTHOR_NAME": CFG["committer_name"], "GIT_AUTHOR_EMAIL": CFG["committer_email"],
@@ -208,6 +244,33 @@ def build_merge(base: str, head: str, branch: str, worktree: bool = True) -> str
     if numbered:
         msg += "\nNumbered by the merge queue: " + "; ".join(numbered) + "\n"
     merge = git("commit-tree", tree, "-p", base, "-p", head, env=env, input=msg).stdout.strip()
+    if worktree:
+        git("checkout", "--quiet", "--detach", merge)
+    return merge
+
+
+def build_chain(base: str, pairs: list[tuple[str, str]], worktree: bool = True) -> str | None:
+    """A batch's merge (one member: build_merge itself). Each member is merged onto the previous merge in order, each
+    numbered by renumber.py in turn, but those links never land: the result is ONE merge commit of target + every
+    member (parents: base, then each member's head) with the last link's tree. So every commit the target gets is the
+    commit the checks ran on; no untested intermediate state reaches it. Its message keeps one `Merge <branch>
+    (<sha>) via merge queue` line per member. None if any member conflicts."""
+    if len(pairs) == 1:
+        branch, head = pairs[0]
+        return build_merge(base, head, branch, worktree=worktree)
+    cur, notes = base, []
+    for branch, head in pairs:
+        cur = build_merge(cur, head, branch, worktree=False)
+        if cur is None:
+            return None
+        notes.append(git("show", "-s", "--format=%B", cur).stdout.strip())
+    n = CFG["short_sha_len"]
+    msg = (f"Merge a batch of {len(pairs)} via merge queue: "
+           + ", ".join(f"{b} ({h[:n]})" for b, h in pairs) + "\n\n" + "\n\n".join(notes) + "\n")
+    tree = git("rev-parse", f"{cur}^{{tree}}").stdout.strip()
+    parents = [x for _, h in pairs for x in ("-p", h)]
+    merge = git("commit-tree", tree, "-p", base, *parents, env={**merge_env(base, *[h for _, h in pairs]), **ISOLATED},
+                input=msg).stdout.strip()
     if worktree:
         git("checkout", "--quiet", "--detach", merge)
     return merge
@@ -354,10 +417,54 @@ def cmd_select(a) -> None:
     if a.tag:
         own = a.tag.removeprefix("refs/tags/")
         tags = [own] + [t for t in tags if t != own]
+    # Two or more waiting: the batch of all of them first, then each alone (a no-op for a tag the batch landed).
+    valid = [t for t in tags if is_tag(t)]  # a junk tag only runs alone (refused as invalid there)
+    if len(valid) >= 2:
+        tags = [" ".join(valid)] + tags
     out(tags=json.dumps(tags, separators=(",", ":")), count=str(len(tags)))
 
 
+def prepare_batch(spec: str, root: Path) -> dict:
+    """A batch's prepare: its members are the ready approvals that chain cleanly, in spec order (any other approval
+    is left to its own run). Fewer than two members: status batch-skip (no checks, no tag touched)."""
+    res = {"status": "batch-skip", "reason": "", "branch": "", "base": "", "head": "", "merge": "", "required": ""}
+    base, cur, pairs, left = None, None, [], []
+    for tag in batch_tags(spec):
+        st = approval_state(tag)
+        if st["status"] != "ready" or (base is not None and st["base"] != base):
+            left.append(f"{tag} ({st['status'] if st['status'] != 'ready' else 'main moved'})")
+            continue
+        base = st["base"]
+        try:
+            m = build_merge(cur or base, st["head"], st["branch"], worktree=False)
+        except renumber.Refused as e:  # MainHasPlaceholder included: that approval's own run reports it
+            m = None
+            left.append(f"{tag} (unnumbered: {e})")
+        if m is None:
+            if not left or not left[-1].startswith(tag):
+                left.append(f"{tag} (does not merge onto the batch)")
+            continue
+        cur = m
+        pairs.append((st["branch"], st["head"]))
+    note = ("; left to their own runs: " + ", ".join(left)) if left else ""
+    if len(pairs) < 2:
+        res["reason"] = f"{len(pairs)} member(s) ready, a batch needs two" + note
+        return res
+    merge = build_chain(base, pairs, worktree=False)  # the one commit build and land rebuild (same code path)
+    req = required_checks(base, merge, root)
+    res.update(status="ready", reason=f"batch of {len(pairs)}" + note, branch=" ".join(b for b, _ in pairs),
+               base=base, head=" ".join(h for _, h in pairs), merge=merge, required=",".join(req))
+    res.update({f"check_{c}": "true" for c in req})
+    return res
+
+
 def cmd_prepare(a) -> None:
+    if is_batch(a.tag):
+        res = prepare_batch(a.tag, Path(a.root))
+        for c in all_checks():
+            res.setdefault(f"check_{c}", "false")
+        out(**res)
+        return
     st = approval_state(a.tag)
     res = {"status": st["status"], "reason": st.get("reason", ""), "branch": st.get("branch", ""),
            "base": st.get("base", ""), "head": st.get("head", ""), "merge": "", "required": ""}
@@ -384,8 +491,9 @@ def cmd_prepare(a) -> None:
 
 
 def cmd_build(a) -> None:
-    fetch(a.base, a.head)
-    merge = build_merge(a.base, a.head, a.branch, worktree=True)
+    pairs = members(a.branch, a.head)
+    fetch(a.base, *[h for _, h in pairs])
+    merge = build_chain(a.base, pairs, worktree=True)
     if merge is None:
         raise QueueError("the merge conflicts here although prepare built it")
     if a.expect and merge != a.expect:
@@ -440,14 +548,69 @@ def decide(status: str, required: list[str], results: dict) -> tuple[str, str]:
     return "green", ""
 
 
+def refuse_without_always_checks(required: list[str]) -> None:
+    """Land never pushes a merge whose run did not require every always-check (single or batch)."""
+    missing = [c for c in always_checks() if c not in required]
+    if missing:
+        raise QueueError(f"{', '.join(missing)} not among the required checks: refusing to land")
+
+
+def land_batch(a) -> None:
+    """A batch's land: push the tested chain only if every required check passed, every member is still its approved
+    head and main has not moved. Landed: each member's tag is deleted and logged. Anything else keeps every tag (each
+    approval then runs alone, as without batches) and logs one row for the batch."""
+    attempts = CFG["attempts"]
+    if a.status == "batch-skip":
+        print(f"[merge-queue] batch skipped: {a.reason}")
+        out(outcome="batch-skip")
+        return
+    pairs = members(a.branch, a.head) if a.status == "ready" else []
+    tags = [tag_name(b, h) for b, h in pairs]
+    outcome, detail = decide(a.status, [c for c in a.required.split(",") if c], parse_results(a.results))
+    if outcome == "green":
+        required = [c for c in a.required.split(",") if c]
+        refuse_without_always_checks(required)
+        for tag in tags:
+            now = approval_state(tag)
+            if now["status"] != "ready":
+                outcome, detail = "batch-stale", f"{tag}: {now['status']}: {now['reason']}"
+                break
+            if now["base"] != a.base:
+                outcome, detail = "main-moved", f"{CFG['target']} moved to {now['base'][:12]} during the checks"
+                break
+        if outcome == "green":
+            merge = build_chain(a.base, pairs, worktree=False)
+            if merge != a.merge:
+                raise QueueError(f"rebuilt batch merge {merge} is not the tested {a.merge}: refusing to push")
+            p = git("push", "--porcelain", REMOTE, f"{merge}:refs/heads/{CFG['target']}", check=False)
+            if p.returncode == 0:
+                outcome, detail = "landed", f"{CFG['target']} is now {merge[:12]}"
+            elif remote_ref(f"refs/heads/{CFG['target']}") != a.base:
+                outcome, detail = "main-moved", f"{CFG['target']} moved before the push"
+            else:
+                raise QueueError(f"push refused: {p.stdout.strip()} {p.stderr.strip()}")
+    if a.attempt >= attempts and outcome == "main-moved":
+        outcome = "gave-up"
+    if outcome == "landed":
+        for tag in tags:
+            delete_tag(tag)
+            log(tag, a.attempt, "landed", f"in a batch of {len(tags)}; {detail}; tag deleted")
+    else:
+        why = detail or a.reason
+        log(a.tag, a.attempt, f"batch-{outcome}" if not outcome.startswith("batch-") else outcome,
+            f"{why}; every tag kept: each approval runs alone next")
+    out(outcome=outcome)
+
+
 def cmd_land(a) -> None:
+    if is_batch(a.tag):
+        land_batch(a)
+        return
     attempts = CFG["attempts"]
     required = [c for c in a.required.split(",") if c]
     outcome, detail = decide(a.status, required, parse_results(a.results))
     if outcome == "green":
-        missing = [c for c in always_checks() if c not in required]
-        if missing:
-            raise QueueError(f"{', '.join(missing)} not among the required checks: refusing to land")
+        refuse_without_always_checks(required)
         now = approval_state(a.tag)  # again: the branch may have moved, or the tag gone, during the checks
         if now["status"] != "ready":
             outcome, detail = now["status"], now["reason"]
