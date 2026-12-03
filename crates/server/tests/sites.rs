@@ -1012,6 +1012,410 @@ async fn profiles_hold_their_rules_and_stay_in_their_agency() {
     w.create("other", "site_profile", theirs).await;
 }
 
+/// G103: the school details on a site profile. Every one is optional, kept at its bounds, refused past them with the
+/// field's exact code, cleared by null, and the marked ones filter the list.
+#[tokio::test]
+async fn school_details_keep_their_bounds_and_filter() {
+    let Some(w) = world().await else { return };
+    let mut body = json!({ "org_unit_id": w.north.to_string() });
+    let details = json!({
+        "school_type": "lower_secondary",
+        "prospection_status": "meeting_planned",
+        "next_prospect_meeting": "2027-01-15",
+        "target_volunteers": 1000,
+        "target_pupils": 0,
+        "target_service_volunteers": 12,
+        "backdating_days": 60,
+        "renewal_next_year": true,
+        "homework_scheme": false,
+        "boarding": true,
+        "involvement_level": 5,
+        "relationship_quality": "average"
+    });
+    for (k, v) in details.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    let north = w.create("manager", "site_profile", body).await;
+    let (st, j) = w.get("manager", "site_profile", &north).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for (k, v) in details.as_object().unwrap() {
+        assert_eq!(&j[k], v, "{k} kept: {j}");
+    }
+    // A profile with none of them: every one is optional.
+    let south = w
+        .create(
+            "manager",
+            "site_profile",
+            json!({ "org_unit_id": w.south.to_string(), "involvement_level": 1, "backdating_days": 0 }),
+        )
+        .await;
+    let (_, j) = w.get("manager", "site_profile", &south).await;
+    for k in [
+        "school_type",
+        "prospection_status",
+        "renewal_next_year",
+        "boarding",
+    ] {
+        assert_eq!(j[k], J::Null, "{k} unset: {j}");
+    }
+    // Each case names itself, so a mutation is proved on its own case (tests/mutations.d/site-education.yaml).
+    for (body, code, wall) in [
+        (
+            json!({ "school_type": "university" }),
+            "field.not_an_option",
+            "SCHOOL TYPE: an unknown type accepted",
+        ),
+        (
+            json!({ "prospection_status": "won" }),
+            "field.not_an_option",
+            "PROSPECTION: an unknown status accepted",
+        ),
+        (
+            json!({ "relationship_quality": "great" }),
+            "field.not_an_option",
+            "RELATIONSHIP: an unknown quality accepted",
+        ),
+        (
+            json!({ "target_volunteers": 1001 }),
+            "field.too_large",
+            "TARGET: over 1000 volunteers accepted",
+        ),
+        (
+            json!({ "target_pupils": -1 }),
+            "field.too_small",
+            "TARGET: a negative pupil target accepted",
+        ),
+        (
+            json!({ "target_service_volunteers": 1001 }),
+            "field.too_large",
+            "TARGET: over 1000 service volunteers accepted",
+        ),
+        (
+            json!({ "backdating_days": 61 }),
+            "field.too_large",
+            "BACKDATING: over 60 days accepted",
+        ),
+        (
+            json!({ "backdating_days": -1 }),
+            "field.too_small",
+            "BACKDATING: negative days accepted",
+        ),
+        (
+            json!({ "involvement_level": 0 }),
+            "field.too_small",
+            "INVOLVEMENT: level 0 accepted",
+        ),
+        (
+            json!({ "involvement_level": 6 }),
+            "field.too_large",
+            "INVOLVEMENT: level 6 accepted",
+        ),
+        (
+            json!({ "boarding": "yes" }),
+            "field.wrong_type",
+            "BOARDING: a text accepted as yes or no",
+        ),
+        (
+            json!({ "next_prospect_meeting": "soon" }),
+            "field.wrong_type",
+            "MEETING: a text accepted as a date",
+        ),
+    ] {
+        let (st, j) = w
+            .patch("manager", "site_profile", &north, body.clone())
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{wall}: {body}: {j}"
+        );
+    }
+    // Null clears each of them.
+    let cleared: serde_json::Map<String, J> = details
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|k| (k.clone(), J::Null))
+        .collect();
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_profile",
+            &north,
+            J::Object(cleared.clone()),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "clearing is allowed: {j}");
+    for k in cleared.keys() {
+        assert_eq!(j[k], J::Null, "{k} cleared: {j}");
+    }
+    // The marked fields filter the list: each filter keeps the matching profile and drops the other.
+    let (st, j) = w
+        .patch(
+            "manager",
+            "site_profile",
+            &north,
+            json!({ "school_type": "primary", "prospection_status": "partner", "renewal_next_year": true,
+                    "involvement_level": 4, "relationship_quality": "good" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for q in [
+        "f.school_type=primary",
+        "f.prospection_status=partner",
+        "f.renewal_next_year=true",
+        "f.involvement_level=4",
+        "f.relationship_quality=good",
+    ] {
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/site_profile?{q}"),
+                "manager",
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{q}: {j}");
+        let ids: Vec<&str> = j["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{q}: {j}"))
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        assert_eq!(ids, vec![north.as_str()], "{q} keeps north only: {j}");
+    }
+}
+
+/// G103: a site profile is active, suspended or closed. Managers of the profile's unit suspend, reactivate and close
+/// it on both command routes; a coordinator who reads it is refused, a manager outside the unit's scope and a reader
+/// who does not see it get the unknown id's answer. A suspended or closed profile refuses every change with
+/// `lifecycle.read_only` and reads as before; closed is final.
+#[tokio::test]
+async fn site_profiles_suspend_reactivate_and_close() {
+    let Some(w) = world().await else { return };
+    let north = w
+        .create(
+            "manager",
+            "site_profile",
+            json!({ "org_unit_id": w.north.to_string() }),
+        )
+        .await;
+    let south = w
+        .create(
+            "manager",
+            "site_profile",
+            json!({ "org_unit_id": w.south.to_string() }),
+        )
+        .await;
+    let (_, j) = w.get("manager", "site_profile", &north).await;
+    assert_eq!(j["status"], "active", "a new profile is active: {j}");
+    let cmd = |route: &str, id: &str, name: &str| match route {
+        "records" => format!("/v1/records/site_profile/{id}/{name}"),
+        _ => format!("/v1/commands/site_profiles/{id}/{name}"),
+    };
+    let status = |j: &J| {
+        let r = if j.get("record").is_some() {
+            &j["record"]
+        } else {
+            j
+        };
+        r["status"].as_str().map(str::to_string)
+    };
+    // Who may not: a coordinator and a remote coordinator read north but run nothing on it; the narrow manager (north
+    // only) gets the unknown id's answer on south, and so do a tutor, a parent and another agency's manager on north.
+    // Each command is tried where it is a valid transition (the state check comes first for a reader of the record,
+    // who sees the state anyway): suspend and close on active north, reactivate once north is suspended.
+    let unknown = Uuid::new_v4().to_string();
+    macro_rules! refused {
+        ($names:expr) => {
+            for route in ["records", "commands"] {
+                for name in $names {
+                    for who in ["coord", "remote"] {
+                        let (st, j) = w
+                            .call("POST", &cmd(route, &north, name), who, Some(json!({})))
+                            .await;
+                        assert_eq!(
+                            (st, W::code(&j)),
+                            (StatusCode::FORBIDDEN, Some("access.forbidden")),
+                            "LIFECYCLE WRITE: {who} runs {name} on {route}: {j}"
+                        );
+                    }
+                    for (who, id) in [
+                        ("narrow", &south),
+                        ("tutor", &north),
+                        ("parent", &north),
+                        ("other", &north),
+                    ] {
+                        let (st_u, j_u) = w
+                            .call("POST", &cmd(route, &unknown, name), who, Some(json!({})))
+                            .await;
+                        let (st, j) = w
+                            .call("POST", &cmd(route, id, name), who, Some(json!({})))
+                            .await;
+                        assert_eq!(st_u, StatusCode::NOT_FOUND, "{who} {name} unknown: {j_u}");
+                        assert_eq!(
+                            (st, &j),
+                            (st_u, &j_u),
+                            "LIFECYCLE SCOPE: {who} runs {name} on {route} outside their reach: {j}"
+                        );
+                    }
+                }
+            }
+        };
+    }
+    refused!(["suspend", "close"]);
+    let (_, j) = w.get("manager", "site_profile", &north).await;
+    assert_eq!(
+        status(&j).as_deref(),
+        Some("active"),
+        "nothing changed: {j}"
+    );
+
+    // Suspend (records route): read-only, reads unchanged.
+    let (st, j) = w
+        .call(
+            "POST",
+            &cmd("records", &north, "suspend"),
+            "narrow",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, status(&j).as_deref()),
+        (StatusCode::OK, Some("suspended")),
+        "{j}"
+    );
+    let (st, j) = w
+        .patch("manager", "site_profile", &north, json!({ "city": "Lyon" }))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::CONFLICT, Some("lifecycle.read_only")),
+        "READ ONLY: a suspended profile changed: {j}"
+    );
+    refused!(["reactivate"]);
+    for who in ["manager", "coord", "remote"] {
+        let (st, j) = w.get(who, "site_profile", &north).await;
+        assert_eq!(
+            (st, status(&j).as_deref()),
+            (StatusCode::OK, Some("suspended")),
+            "{who} still reads a suspended profile: {j}"
+        );
+    }
+    // Suspending again is no transition.
+    let (st, j) = w
+        .call(
+            "POST",
+            &cmd("records", &north, "suspend"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::CONFLICT,
+            Some("lifecycle.transition_not_allowed")
+        ),
+        "SUSPENDED: suspend runs on a suspended profile: {j}"
+    );
+    // Reactivate (commands route): writable again.
+    let (st, j) = w
+        .call(
+            "POST",
+            &cmd("commands", &north, "reactivate"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, status(&j).as_deref()),
+        (StatusCode::OK, Some("active")),
+        "{j}"
+    );
+    let (st, j) = w
+        .patch("manager", "site_profile", &north, json!({ "city": "Lyon" }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "an active profile changes again: {j}");
+    // Close from active (north) and from suspended (south): final.
+    let (st, j) = w
+        .call(
+            "POST",
+            &cmd("records", &north, "close"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, status(&j).as_deref()),
+        (StatusCode::OK, Some("closed")),
+        "{j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            &cmd("records", &south, "suspend"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w
+        .call(
+            "POST",
+            &cmd("commands", &south, "close"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (st, status(&j).as_deref()),
+        (StatusCode::OK, Some("closed")),
+        "CLOSE: a suspended profile does not close: {j}"
+    );
+    for id in [&north, &south] {
+        let (st, j) = w
+            .patch("manager", "site_profile", id, json!({ "city": "Nice" }))
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::CONFLICT, Some("lifecycle.read_only")),
+            "READ ONLY: a closed profile changed: {j}"
+        );
+        for name in ["reactivate", "suspend", "close"] {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    &cmd("records", id, name),
+                    "manager",
+                    Some(json!({})),
+                )
+                .await;
+            assert_eq!(
+                (st, W::code(&j)),
+                (
+                    StatusCode::CONFLICT,
+                    Some("lifecycle.transition_not_allowed")
+                ),
+                "CLOSED: {name} leaves a closed profile: {j}"
+            );
+        }
+        let (st, j) = w.get("coord", "site_profile", &north).await;
+        assert_eq!(st, StatusCode::OK, "a closed profile reads as before: {j}");
+    }
+    // The list filters by state.
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/site_profile?f.status=closed",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["items"].as_array().map(Vec::len), Some(2), "{j}");
+}
+
 /// Blanket readers: the timer principal reads every record of its own agency by design (`system-timer-read`; site
 /// records are agency data, not private rows), and nothing of another agency: another agency's timer lists none of
 /// our profiles or contacts, and neither lists nor reads one by id.

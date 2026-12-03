@@ -1,0 +1,125 @@
+# Mutation checks of area `site-education` (format and rules: tests/mutations.d/README.md): back office lane KD5,
+# G103: the school details on a site profile keep their closed options and bounds for every writer, and its state
+# (active, suspended, closed) moves only by its commands for managers in scope. Each entry fails on its own assertion
+# message.
+format: mutations/1
+mutations:
+  # The school type's closed list dropped: any text accepted.
+  - id: site-education-school-type
+    rule: site-education-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "label: field.site_profile.school_type, rules: { options: [primary, lower_secondary, upper_secondary, vocational, other] }"
+    replace: "label: field.site_profile.school_type"
+    run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
+    fails_with: "SCHOOL TYPE: an unknown type accepted"
+    needs: [db]
+
+  # The prospection status's closed list dropped: any text accepted.
+  - id: site-education-prospection
+    rule: site-education-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "label: field.site_profile.prospection_status, rules: { options: [none, contacted, meeting_planned, partner, declined] }"
+    replace: "label: field.site_profile.prospection_status"
+    run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
+    fails_with: "PROSPECTION: an unknown status accepted"
+    needs: [db]
+
+  # The relationship quality's closed list dropped: any text accepted.
+  - id: site-education-relationship
+    rule: site-education-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "label: field.site_profile.relationship_quality, rules: { options: [good, average, difficult] }"
+    replace: "label: field.site_profile.relationship_quality"
+    run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
+    fails_with: "RELATIONSHIP: an unknown quality accepted"
+    needs: [db]
+
+  # Backdating past 60 days accepted.
+  - id: site-education-backdating-max
+    rule: site-education-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "label: field.site_profile.backdating_days, rules: { min: 0, max: 60 }"
+    replace: "label: field.site_profile.backdating_days, rules: { min: 0, max: 61 }"
+    run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
+    fails_with: "BACKDATING: over 60 days accepted"
+    needs: [db]
+
+  # An involvement level above 5 accepted.
+  - id: site-education-involvement-max
+    rule: site-education-1
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "label: field.site_profile.involvement_level, rules: { min: 1, max: 5 }"
+    replace: "label: field.site_profile.involvement_level, rules: { min: 1, max: 6 }"
+    run: cargo test -p server --all-features --test sites school_details_keep_their_bounds_and_filter
+    fails_with: "INVOLVEMENT: level 6 accepted"
+    needs: [db]
+
+  # G103 slice 2 (lifecycle). A suspended profile left writable.
+  - id: site-lifecycle-suspended-read-only
+    rule: site-education-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "read_only: [suspended, closed]"
+    replace: "read_only: [closed]"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "READ ONLY: a suspended profile changed"
+    needs: [db]
+
+  # A closed profile left writable.
+  - id: site-lifecycle-closed-read-only
+    rule: site-education-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "read_only: [suspended, closed]"
+    replace: "read_only: [suspended]"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "READ ONLY: a closed profile changed"
+    needs: [db]
+
+  # Closed no longer final: reactivate reopens it.
+  - id: site-lifecycle-closed-final
+    rule: site-education-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "from: [suspended], to: active"
+    replace: "from: [suspended, closed], to: active"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "CLOSED: reactivate leaves a closed profile"
+    needs: [db]
+
+  # Suspend accepted on a suspended profile.
+  - id: site-lifecycle-suspend-twice
+    rule: site-education-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "from: [active], to: suspended"
+    replace: "from: [active, suspended], to: suspended"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "SUSPENDED: suspend runs on a suspended profile"
+    needs: [db]
+
+  # Close accepted from active only.
+  - id: site-lifecycle-close-from-suspended
+    rule: site-education-2
+    file: packs/tutoring/blueprints/site_profile.yaml
+    search: "from: [active, suspended], to: closed"
+    replace: "from: [active], to: closed"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "CLOSE: a suspended profile does not close"
+    needs: [db]
+
+  # A manager runs the commands on profiles of units outside their manager scope.
+  - id: site-lifecycle-manager-scope
+    rule: site-education-2
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is SiteProfile)\nwhen { resource.tenant == principal.tenant && resource.unit in Role::\"manager\".scope };"
+    replace: "resource is SiteProfile)\nwhen { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "LIFECYCLE SCOPE: narrow runs"
+    needs: [db]
+
+  # A coordinator who reads a profile also runs its commands.
+  - id: site-lifecycle-coordinator-reads-only
+    rule: site-education-2
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"coordinator\", action == Action::\"view\", resource is SiteProfile)"
+    replace: "permit (principal in Role::\"coordinator\", action in [Action::\"view\", Action::\"edit\"], resource is SiteProfile)"
+    run: cargo test -p server --all-features --test sites site_profiles_suspend_reactivate_and_close
+    fails_with: "LIFECYCLE WRITE: coord runs"
+    needs: [db]
