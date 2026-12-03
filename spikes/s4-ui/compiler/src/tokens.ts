@@ -64,14 +64,14 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
   layer(overlay?.set);
   const dens = resolver.modifiers.density[density] ?? {};
   const out: Record<string, string> = {};
+  const alias = (v: unknown) => (typeof v === 'string' && /^\{[^}]+\}$/.test(v) ? v.slice(1, -1) : null);
   const resolve = (k: string, seen = new Set<string>()): string => {
-    const v = raw[k];
-    if (typeof v === 'string' && /^\{[^}]+\}$/.test(v)) {
-      const ref = v.slice(1, -1);
+    const ref = alias(raw[k]);
+    if (ref) {
       if (seen.has(ref)) throw new Error(`token cycle at ${ref}`);
       return resolve(ref, new Set([...seen, ref]));
     }
-    return toCss(defs[k]?.$type ?? 'string', v);
+    return toCss(defs[k]?.$type ?? 'string', raw[k]);
   };
   for (const k of Object.keys(raw)) if (tierOf(k, resolver) !== 'reference') out[k] = resolve(k);
   for (const [group, factor] of Object.entries(dens.$scale ?? {})) {
@@ -80,6 +80,18 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
     }
   }
   for (const [k, v] of Object.entries(dens)) if (!k.startsWith('$')) out[k] = String(v);
+  // An alias follows density: a token naming one that density changed (`field.height` -> `control.height.md`) takes
+  // the density value of the first link in its chain that changed, as if the renderer read that token itself.
+  const changed = new Set(Object.keys(out).filter((k) => k in dens || (k in raw && out[k] !== resolve(k))));
+  for (const k of Object.keys(out)) {
+    if (changed.has(k)) continue;
+    for (let link = alias(raw[k]), hops = 0; link && hops < 64; link = alias(raw[link]), hops++) {
+      if (changed.has(link)) {
+        out[k] = out[link];
+        break;
+      }
+    }
+  }
   out['target.min.pointer'] = `${resolver.constraints.min_target_px.pointer}px`;
   out['target.min.touch'] = `${resolver.constraints.min_target_px.touch}px`;
   out['mode.scheme'] = scheme;

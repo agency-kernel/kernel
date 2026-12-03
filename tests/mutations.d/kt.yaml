@@ -1,0 +1,43 @@
+# Mutation checks of lane KT's theme tokens (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kt.md.
+format: mutations/1
+mutations:
+  # Each field token defaults to what the form input rule read before it: a tenant that sets none renders as before.
+  - id: kt-field-defaults-unchanged
+    rule: kt-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"height\":     { \"$type\": \"dimension\", \"$value\": \"{control.height.md}\" },"
+    replace: "\"height\":     { \"$type\": \"dimension\", \"$value\": \"{space.8}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) field tokens default to what form inputs read before them"
+
+  # An alias follows density: field.height in compact is control.height.md's compact value, not its comfortable one.
+  - id: kt-alias-follows-density
+    rule: kt-2
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "        out[k] = out[link];"
+    replace: "        out[k] = out[k];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) an alias follows density"
+
+  # Input text is checked on the field background: a dark field fill under dark text is refused at publish.
+  - id: kt-field-text-pair
+    rule: kt-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"color.brand.soft\", \"panel.background\", \"field.background\"]"
+    replace: "\"color.brand.soft\", \"panel.background\"]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) field text pair: input text must stay readable on the field background"
+
+  # The web form input rule reads the field tokens, not the system tokens behind them.
+  - id: kt-inputs-read-field-tokens
+    rule: kt-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: "min-height: var(--field-height); border: 1px solid var(--field-border); border-radius: var(--field-radius);"
+    replace: "min-height: var(--field-height); border: 1px solid var(--field-border); border-radius: var(--radius-sm);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) form inputs read the field tokens in the web renderer"
