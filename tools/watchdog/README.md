@@ -1,6 +1,6 @@
 # Flow watchdog
 
-A plain script, not a model (ADR 028, step 6). Every hour, and on demand, `.github/workflows/watchdog.yml` runs
+A plain script, not a model (ADR 028, step 6). Every 15 minutes, and on demand, `.github/workflows/watchdog.yml` runs
 `watchdog.py`, which reads GitHub's REST API (curl, the run's `GITHUB_TOKEN`, no GitHub CLI) and keeps **one** issue
 labelled `flow-watchdog` up to date. It lists:
 
@@ -41,9 +41,10 @@ GITHUB_TOKEN=... GITHUB_REPOSITORY=org/repo python3 tools/watchdog/watchdog.py -
 Needs Python 3.11 or newer (`tomllib`). The token reaches curl on stdin, never on its command line. Reads are
 retried by curl; writes are not (a lost answer must not open a second issue).
 
-## Minutes
+## Runner and minutes
 
-One job of a few seconds per run, on the self-hosted runner only (`AP_RUNS_ON` set), where it costs no Actions
-minutes. It never falls back to GitHub-hosted runners, where each run bills one minute (hourly is about 720 minutes a
-month of the free plan's 2,000): with `AP_RUNS_ON` unset the job is skipped. `tools/ci/selftest.py` "routing" fails
-on any hosted label in its `runs-on` or a missing `if: AP_RUNS_ON` gate.
+One job of a few seconds every 15 minutes, on a GitHub-hosted `ubuntu-latest` runner only. The repository is public,
+so hosted minutes cost nothing, and a self-hosted runner must never be attached to a public repository (a fork's pull
+request could run its code there). The job is never gated on or routed by `AP_RUNS_ON`: setting it neither moves the
+watchdog to the self-hosted runner nor skips it. `tools/ci/selftest.py` "routing" (`HOSTED_ONLY`) fails on any other
+`runs-on` or an `AP_RUNS_ON` gate.
