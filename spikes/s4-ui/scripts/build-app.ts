@@ -6,6 +6,7 @@
 //
 //   npm run build:app -- --tenant oakridge-tutoring
 //   npm run build:app -- --tenants ../pack/ui/tenants --tenant <agency>
+//   npm run build:app -- --tenants ../pack/ui/tenants --pack-root ../pack/packs --tenant <agency>   # theme_pack there
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +15,7 @@ const args = process.argv.slice(2);
 const at = args.indexOf('--tenant');
 const tenant = at >= 0 ? args[at + 1] : undefined;
 if (!tenant || !/^[a-z0-9][a-z0-9_-]*$/.test(tenant)) {
-  console.error('build:app builds one tenant: npm run build:app -- [--tenants <dir>] --tenant <name>');
+  console.error('build:app builds one tenant: npm run build:app -- [--tenants <dir>] [--pack-root <dir>]... --tenant <name>');
   process.exit(2);
 }
 const publicDir = `${root}out/app-public/${tenant}`;

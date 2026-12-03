@@ -126,6 +126,8 @@ export type TenantFiles = {
   theme: any;
   /** The pack's theme (`packs/<pack>/ui/theme.yaml`) when the tenant names a pack that declares one. */
   packTheme: any | null;
+  /** The pack `packTheme` was read from: `theme_pack` when the tenant names one, else the blueprint pack (or null). */
+  packThemeId: string | null;
   /** The pack the tenant names, whether a pack root holds it, and which root (an external one or the kernel's). */
   pack: { id: string; exists: boolean; root?: string } | null;
   navigation: any;
@@ -225,6 +227,19 @@ function resolved(raw: any, base: any | null, what: 'navigation' | 'screens', pa
   return what === 'navigation' ? patchNavigation(base, raw, errors) : patchScreens(base, raw, errors);
 }
 
+/**
+ * The pack a tenant takes its theme from: `theme_pack` when set (a plain name, found in the same roots through
+ * `packFile`, or `ui.pack.unknown` with `key: theme_pack`; one without `ui/theme.yaml` is `ui.pack.no_theme`), else the
+ * blueprint pack. A name that is not plain throws `ui.pack.path_escape` like any other pack path.
+ */
+function themePack(tenant: any, packId: string | null, found: { root: string } | null, roots: readonly string[], errors: ReasonCode[]): { id: string; found: { root: string } | null; named: boolean } | null {
+  if (!Object.hasOwn(tenant, 'theme_pack')) return packId ? { id: packId, found, named: false } : null;
+  const id = String(tenant.theme_pack);
+  const hit = findPack(id, roots);
+  if (!hit) errors.push({ code: 'ui.pack.unknown', params: { pack: id, key: 'theme_pack' } });
+  return { id, found: hit, named: true };
+}
+
 export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name), roots: readonly string[] = DEFAULT_PACK_ROOTS): TenantFiles {
   const pages: Record<string, any> = {};
   for (const f of readdirSync(join(dir, 'pages')).sort()) {
@@ -242,11 +257,18 @@ export function loadTenant(name: string, dir = join(FIXTURES, 'tenants', name), 
   const errors: ReasonCode[] = [];
   const navigation = resolved(y(join(dir, 'navigation.yaml')), packId ? packYaml(found, packId, 'ui', 'navigation.yaml') : null, 'navigation', packId, errors);
   const screens = resolved(y(join(dir, 'screens.yaml')), packId ? packYaml(found, packId, 'ui', 'routes.yaml') : null, 'screens', packId, errors);
+  // the theme's pack: `theme_pack` when the tenant names one (same roots, same path guard), else the blueprint pack
+  const theme = themePack(tenant, packId, found, roots, errors);
+  // read through `packFile` like every pack file: a `ui/` or `theme.yaml` symlinked out of the root is a path escape
+  const packTheme = theme ? packYaml(theme.found, theme.id, 'ui', 'theme.yaml') : null;
+  // a named theme pack must have a theme: never a silent fall back to the core defaults
+  if (theme?.named && theme.found && packTheme === null) errors.push({ code: 'ui.pack.no_theme', params: { pack: theme.id, key: 'theme_pack' } });
   if (errors.length) throw new PackResolveError(errors);
   return {
     tenant,
     theme: y(join(dir, 'theme.overlay.yaml')),
-    packTheme: packId ? packYaml(found, packId, 'ui', 'theme.yaml') : null,
+    packTheme,
+    packThemeId: packTheme === null ? null : theme!.id,
     pack: packId ? { id: packId, exists: !!found, ...(found ? { root: found.root } : {}) } : null,
     navigation,
     screens,

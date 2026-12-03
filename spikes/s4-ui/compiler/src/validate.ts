@@ -37,7 +37,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   zodIssues('screens.yaml', Screens, f.screens, out);
   zodIssues('theme.overlay.yaml', ThemeOverlay, f.theme, out);
   if (f.pack && !f.pack.exists) out.push({ code: 'ui.pack.unknown', params: { pack: f.pack.id } });
-  if (f.packTheme) zodIssues(`packs/${f.pack?.id}/ui/theme.yaml`, PackTheme, f.packTheme, out);
+  if (f.packTheme) zodIssues(`packs/${f.packThemeId}/ui/theme.yaml`, PackTheme, f.packTheme, out);
   out.push(...validateTheme(core.tokens, core.resolver, f.theme, f.packTheme));
 
   const queries = f.tenant.queries ?? {};

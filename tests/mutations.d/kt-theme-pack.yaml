@@ -1,0 +1,83 @@
+# Mutation checks of a tenant's theme pack (G-THEME-22, lane KT; spikes/s4-ui; format: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kt-theme-pack.md.
+format: mutations/1
+mutations:
+  # theme_pack is read: the theme comes from the named pack, not the blueprint pack.
+  - id: kt-theme-pack-read
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  const theme = themePack(tenant, packId, found, roots, errors);"
+    replace: "  const theme = packId ? { id: packId, found } : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) theme_pack takes the theme from another pack in an external root"
+
+  # A theme_pack no root holds is refused, never silently themeless.
+  - id: kt-theme-pack-unknown-refused
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  if (!hit) errors.push({ code: 'ui.pack.unknown', params: { pack: id, key: 'theme_pack' } });"
+    replace: "  if (!hit) void 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) an unknown theme_pack is refused"
+
+  # The theme pack is looked up through the path guard (plain names, real path inside the root).
+  - id: kt-theme-pack-path-guard
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  const hit = findPack(id, roots);"
+    replace: "  const hit = roots.map((root) => ({ root, dir: join(root, id) })).find((r) => existsSync(r.dir)) ?? null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a theme_pack that is not a plain name or that leaves its root is refused"
+
+  # Without theme_pack, the blueprint pack's theme as before.
+  - id: kt-theme-pack-default
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  if (!Object.hasOwn(tenant, 'theme_pack')) return packId ? { id: packId, found, named: false } : null;"
+    replace: "  if (!Object.hasOwn(tenant, 'theme_pack')) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) default unchanged: without theme_pack"
+
+  # The compile CLI (and build:app through it) passes --pack-root to the loader.
+  - id: kt-theme-pack-cli-roots
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "  const files = loadTenant(name, join(TENANTS, name), PACK_ROOTS);"
+    replace: "  const files = loadTenant(name, join(TENANTS, name));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the compile CLI takes --pack-root"
+
+  # A named theme pack without ui/theme.yaml is refused, never a silent fall back to the core defaults (inbox kt #4 F1).
+  - id: kt-theme-pack-no-theme
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  if (theme?.named && theme.found && packTheme === null) errors.push({ code: 'ui.pack.no_theme', params: { pack: theme.id, key: 'theme_pack' } });"
+    replace: "  void 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a theme_pack naming a pack without ui/theme.yaml is refused"
+
+  # The theme FILE is read through packFile: a direct read of <pack dir>/ui/theme.yaml follows a symlink out (kt #4 F2).
+  - id: kt-theme-pack-file-guard
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/load.ts
+    search: "  const packTheme = theme ? packYaml(theme.found, theme.id, 'ui', 'theme.yaml') : null;"
+    replace: "  const packTheme = theme?.found && existsSync(join((theme.found as any).dir, 'ui', 'theme.yaml')) ? y(join((theme.found as any).dir, 'ui', 'theme.yaml')) : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the theme file is read through the path guard"
+
+  # A theme pack's schema issues name the theme pack's file (kt #4 F3).
+  - id: kt-theme-pack-issue-label
+    rule: kt-5
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "zodIssues(`packs/${f.packThemeId}/ui/theme.yaml`"
+    replace: "zodIssues(`packs/${f.pack?.id}/ui/theme.yaml`"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-pack.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a theme pack's schema issues are labelled with the theme pack"
