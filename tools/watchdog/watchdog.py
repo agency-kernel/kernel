@@ -191,7 +191,7 @@ def check_bypass(gh, cfg: dict, now: dt.datetime, state: dict) -> tuple[list[dic
     else:
         if last is not None:
             note = (f"the last head seen, {last[:12]}, is not among the last {cfg['max_scan_commits']} first-parent "
-                    f"commits of `{target}`: history rewritten, or more than that landed in one hour")
+                    f"commits of `{target}`: history rewritten, or more than that landed since the last run")
     return found, head["sha"], note
 
 

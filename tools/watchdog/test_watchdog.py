@@ -363,7 +363,10 @@ class Workflow(unittest.TestCase):
         crons = [s["cron"] for s in on["schedule"]]
         self.assertEqual(len(crons), 1)
         minute, hour, *rest = crons[0].split()
-        self.assertTrue(minute.isdigit() and hour == "*" and rest == ["*", "*", "*"], f"hourly ({crons[0]})")
+        minutes = [int(m) for m in minute.split(",")]
+        self.assertEqual(sorted(m % 15 for m in minutes), [minutes[0] % 15] * 4, f"every 15 minutes ({crons[0]})")
+        self.assertEqual(len(set(minutes)), 4, f"every 15 minutes ({crons[0]})")
+        self.assertTrue(hour == "*" and rest == ["*", "*", "*"], f"every hour of every day ({crons[0]})")
 
     def test_permissions_and_token(self):
         self.assertEqual(self.doc["permissions"], {"contents": "read", "pull-requests": "read", "issues": "write"})
@@ -375,13 +378,13 @@ class Workflow(unittest.TestCase):
         self.assertIn("tools/watchdog/watchdog.py", runs)
         self.assertNotIn("${{", runs, "values reach scripts through env")
 
-    def test_self_hosted_runner_only_never_hosted(self):
-        """Hourly on hosted runners would use about 720 of 2,000 free minutes a month: with AP_RUNS_ON unset the job
-        is skipped, and its runs-on names no label of its own (no hosted fallback)."""
+    def test_hosted_runner_only_never_self_hosted(self):
+        """The repository is public: hosted minutes are free, and a self-hosted runner must never be attached to it.
+        The job runs on ubuntu-latest, is never gated on AP_RUNS_ON (it would be skipped) and never routed by it."""
         for name, job in self.doc["jobs"].items():
-            self.assertEqual(str(job.get("if")), "${{ vars.AP_RUNS_ON }}", f"{name}: gated on AP_RUNS_ON")
-            self.assertEqual(job["runs-on"], "${{ fromJSON(vars.AP_RUNS_ON) }}", f"{name}: the runner AP_RUNS_ON names")
-            self.assertNotRegex(str(job["runs-on"]), r"\|\||ubuntu|macos|windows|'", f"{name}: no hosted label")
+            self.assertEqual(job["runs-on"], "ubuntu-latest", f"{name}: GitHub-hosted")
+            self.assertNotIn("if", job, f"{name}: no gate that could skip it")
+        self.assertNotIn("AP_RUNS_ON", self.text, "never routed to the self-hosted runner")
 
     def test_one_run_at_a_time(self):
         conc = self.doc["concurrency"]

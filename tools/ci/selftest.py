@@ -12,7 +12,7 @@
    that has it, under `runner.environment == 'self-hosted'`.
 5. Routing: every workflow job can run on the self-hosted runner when repository variable AP_RUNS_ON is set
    (docs/runner.md), or is one of the listed exceptions with its reason; a planted plain `runs-on` job fails it.
-   Self-hosted-only workflows (the hourly watchdog) never name a hosted label: unset AP_RUNS_ON skips them.
+   Hosted-only workflows (the 15-minute watchdog) run on `ubuntu-latest` and never on the self-hosted runner.
 6. Script paths: a `run:` that calls a repository script by a root-relative path (tools/, scripts/, tests/, .github/)
    runs from the repository root, or calls it through $GITHUB_WORKSPACE; a planted spike-directory step fails it.
 7. Concurrency (concurrency.py): every workflow's group and cancel-in-progress, evaluated for a run: pushes to main
@@ -319,16 +319,23 @@ ROUTING_EXCEPTIONS = {
     ("deploy.yml", r"dev|staging|prod"): "manual deployment holding environment secrets: stays GitHub-hosted until the owner decides",
     ("demo-binary.yml", r"bundle"): "manual demo-laptop build for aarch64-apple-darwin: needs a macOS runner, the self-hosted one is Linux",
 }
-# Workflows whose every job runs on the self-hosted runner or not at all: gated `if: AP_RUNS_ON` with the fromJSON
-# runs-on and no hosted label, so an unset AP_RUNS_ON skips the job instead of sending it to a paid hosted runner.
-SELF_HOSTED_ONLY = {
-    "watchdog.yml": "hourly: on hosted runners it would use about 720 of the 2,000 free Actions minutes a month",
+# Workflows whose every job runs GitHub-hosted, never on the self-hosted runner: `runs-on: ubuntu-latest` and no
+# AP_RUNS_ON anywhere in the job (no gate, no routed runs-on), so setting AP_RUNS_ON never moves or skips them.
+HOSTED_ONLY = {
+    "watchdog.yml": "scheduled every 15 minutes: the repository is public, so hosted minutes are free, and a "
+                    "self-hosted runner must never be attached to a public repository",
 }
+HOSTED_LABEL = "ubuntu-latest"
 
 
 def self_hosted_only(job: dict) -> bool:
     """The gated form: runs only while AP_RUNS_ON is set, and then only on the runner it names."""
     return str(job.get("if")) == TWIN_AP_IF and job.get("runs-on") == TWIN_AP_RUNS_ON
+
+
+def hosted_only(job: dict) -> bool:
+    """Always GitHub-hosted: the plain hosted label, and nothing in the job reads AP_RUNS_ON."""
+    return job.get("runs-on") == HOSTED_LABEL and "AP_RUNS_ON" not in str(job.get("if", ""))
 
 
 def routing_problems(workflows: dict[str, dict]) -> list[str]:
@@ -341,10 +348,10 @@ def routing_problems(workflows: dict[str, dict]) -> list[str]:
             if "uses" in job and "runs-on" not in job:
                 continue  # a reusable workflow call: the called workflow's own jobs are checked
             runs_on = job.get("runs-on")
-            if wf in SELF_HOSTED_ONLY:
-                if not self_hosted_only(job):
-                    bad.append(f"{where}: runs-on {runs_on!r} could run hosted (self-hosted only: if {TWIN_AP_IF}, "
-                               f"runs-on {TWIN_AP_RUNS_ON}, no hosted label)")
+            if wf in HOSTED_ONLY:
+                if not hosted_only(job):
+                    bad.append(f"{where}: runs-on {runs_on!r} could run self-hosted or be skipped (hosted only: "
+                               f"runs-on {HOSTED_LABEL}, no AP_RUNS_ON gate)")
                 continue
             if isinstance(runs_on, str) and ROUTED.match(runs_on):
                 continue
@@ -385,8 +392,8 @@ def routing() -> None:
     used = [(f, pat) for f, pat in ROUTING_EXCEPTIONS
             if any(re.fullmatch(pat, j) for j in (workflows.get(f, {}).get("jobs") or {}))]
     expect(len(used) == len(ROUTING_EXCEPTIONS), f"every routing exception still names a job ({used})")
-    for wf in SELF_HOSTED_ONLY:
-        expect(bool((workflows.get(wf) or {}).get("jobs")), f"self-hosted-only {wf} still exists with jobs")
+    for wf in HOSTED_ONLY:
+        expect(bool((workflows.get(wf) or {}).get("jobs")), f"hosted-only {wf} still exists with jobs")
 
     def planted(change) -> list[str]:
         w = copy.deepcopy(workflows)
@@ -411,15 +418,17 @@ def routing() -> None:
     expect(len(r) == 1 and "merge-queue-approval.yml planted-1" in r[0], f"an exception covers its named jobs only ({r})")
     r = planted(lambda w: w["leaks.yml"]["jobs"]["check"].update({"if": TWIN_AP_IF, "runs-on": TWIN_AP_RUNS_ON}))
     expect(r == [], f"a job gated on AP_RUNS_ON with the fromJSON runs-on is routed ({r})")
-    for wf in SELF_HOSTED_ONLY:
+    for wf in HOSTED_ONLY:
         job = next(iter(workflows[wf]["jobs"]))
         r = planted(lambda w: w[wf]["jobs"][job].__setitem__(
             "runs-on", "${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}"))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: a hosted fallback label fails ({r})")
-        r = planted(lambda w: w[wf]["jobs"][job].pop("if", None))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: dropping the AP_RUNS_ON gate fails ({r})")
-        r = planted(lambda w: w[wf]["jobs"][job].__setitem__("runs-on", "ubuntu-latest"))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: a hosted runs-on fails ({r})")
+        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: the routed runs-on (self-hosted under AP_RUNS_ON) fails ({r})")
+        r = planted(lambda w: w[wf]["jobs"][job].update({"if": TWIN_AP_IF, "runs-on": TWIN_AP_RUNS_ON}))
+        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: the self-hosted-only gated form fails ({r})")
+        r = planted(lambda w: w[wf]["jobs"][job].__setitem__("if", TWIN_HOSTED_IF))
+        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: an AP_RUNS_ON gate that skips the hosted job fails ({r})")
+        r = planted(lambda w: w[wf]["jobs"][job].__setitem__("runs-on", ["self-hosted", "ap"]))
+        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: a self-hosted label fails ({r})")
 
 # A repository script named by a root-relative path; `$GITHUB_WORKSPACE/tools/...` and `../tools/...` do not match.
 REPO_SCRIPT = re.compile(r"(?<![\w/$.-])(?:\./)?(?:tools|scripts|tests|\.github)/[\w./-]+")
