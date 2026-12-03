@@ -1,0 +1,8 @@
+# Findings: lane KT (kernel theme tokens)
+
+Same columns as [lessons.md](../lessons.md). UI theme tokens for form inputs, tables and per-scheme overlays (`spikes/s4-ui`).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kt-1 | Form inputs (text, select, text area) read system tokens directly (`control.height.md`, `radius.sm`, `space.2`, `color.surface.border`, `color.surface.base`), so a tenant could not change their shape or fill without changing every other part that reads those tokens | Every form input reads `field.{height,radius,paddingX,paddingY,border,background}`, component tokens settable by a pack or a tenant overlay, each defaulting to what the input rule read before (a text area keeps at least `space.2` above and below); input text is checked on `field.background` | `test/unit/tokens.test.ts` "field tokens default to what form inputs read before them", "field text pair", "form inputs read the field tokens in the web renderer"; mutations `kt-field-defaults-unchanged`, `kt-field-text-pair`, `kt-inputs-read-field-tokens`; compiled themes of every fixture tenant, scheme and density compared with main (no existing value changed) and tenant preview shots compared before/after | 012 | enforced |
+| kt-2 | Density was applied after aliases were resolved, so a component token aliasing a density token (`field.height` -> `control.height.md`) kept its comfortable value in compact and spacious | A token whose alias chain reaches a token density changed takes the density value of the first changed link; a literal value stays as set | `test/unit/tokens.test.ts` "an alias follows density"; mutation `kt-alias-follows-density` | 012 | enforced |

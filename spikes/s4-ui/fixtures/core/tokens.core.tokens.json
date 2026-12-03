@@ -34,7 +34,7 @@
       "clear":  { "$type": "color", "$value": "{ref.color.transparent}" }
     },
     "text": {
-      "default": { "$type": "color", "$value": "{ref.color.neutral.900}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "color.brand.soft", "panel.background"]  } },
+      "default": { "$type": "color", "$value": "{ref.color.neutral.900}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "color.brand.soft", "panel.background", "field.background"]  } },
       "muted":   { "$type": "color", "$value": "{ref.color.neutral.600}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "panel.background"]  } },
       "heading": { "$type": "color", "$value": "{ref.color.neutral.900}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised"]  } },
       "inverse": { "$type": "color", "$value": "{ref.color.white}", "$extensions": { "org.s4.contrast": ["color.text.default"]  } }
@@ -296,6 +296,14 @@
   },
   "panel": {
     "background": { "$type": "color", "$value": "{color.surface.raised}" }
+  },
+  "field": {
+    "height":     { "$type": "dimension", "$value": "{control.height.md}" },
+    "radius":     { "$type": "dimension", "$value": "{radius.sm}" },
+    "paddingX":   { "$type": "dimension", "$value": "{space.2}" },
+    "paddingY":   { "$type": "dimension", "$value": "{space.0}" },
+    "border":     { "$type": "color", "$value": "{color.surface.border}" },
+    "background": { "$type": "color", "$value": "{color.surface.base}" }
   },
   "pill": {
     "radius":     { "$type": "dimension", "$value": "{radius.pill}" },

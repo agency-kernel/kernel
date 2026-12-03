@@ -166,3 +166,63 @@ test('component chrome pairs: each text colour is checked on its own ground, and
   // a tinted panel must keep body text readable
   assert.ok(codes({ set: { 'panel.background': '#475467' } }).includes('ui.theme.contrast_low:light:color.text.default/panel.background'));
 });
+
+// Field tokens (lane KT): every form input (text, select, text area) reads `field.*`, each defaulting to what the
+// input rule read before, in every density, so a tenant that sets none renders as before.
+const FIELD_WAS: Record<string, string> = {
+  'field.height': 'control.height.md',
+  'field.radius': 'radius.sm',
+  'field.paddingX': 'space.2',
+  'field.paddingY': 'space.0',
+  'field.border': 'color.surface.border',
+  'field.background': 'color.surface.base',
+};
+const DENSITIES = Object.keys(core.resolver.modifiers.density);
+
+test('field tokens default to what form inputs read before them, in every tenant, scheme and density', () => {
+  const diff: string[] = [];
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    for (const scheme of SCHEMES)
+      for (const density of DENSITIES) {
+        const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, density, f.packTheme);
+        for (const [tok, was] of Object.entries(FIELD_WAS)) if (t[tok] !== t[was]) diff.push(`${name} ${scheme} ${density} ${tok}=${t[tok]} was ${was}=${t[was]}`);
+      }
+  }
+  assert.deepEqual(diff, []);
+  assert.equal(compileTheme(core.tokens, core.resolver, { set: {} }, 'light', 'comfortable')['field.paddingY'], '0px');
+});
+
+test('an alias follows density: a token naming a density-changed token takes its density value', () => {
+  const at = (density: string, overlay: any = { set: {} }) => compileTheme(core.tokens, core.resolver, overlay, 'light', density);
+  assert.equal(at('compact')['field.height'], at('compact')['control.height.md'], 'compact field height');
+  assert.equal(at('spacious')['field.height'], '48px', 'spacious field height');
+  assert.equal(at('compact')['field.paddingX'], at('compact')['space.2'], 'scaled space reaches the alias');
+  assert.notEqual(at('compact')['field.paddingX'], at('comfortable')['field.paddingX']);
+  // a tenant aliasing another density token follows that one; a literal value stays as set
+  assert.equal(at('compact', { set: { 'field.paddingX': '{space.4}' } })['field.paddingX'], at('compact')['space.4']);
+  assert.equal(at('compact', { set: { 'field.height': '36px' } })['field.height'], '36px');
+});
+
+test('a tenant overlay or a pack restyles every form input through the field tokens; unknown names are refused', () => {
+  const set = { 'field.radius': '{radius.lg}', 'field.height': '44px', 'field.paddingX': '{space.3}', 'field.paddingY': '{space.1}', 'field.border': '{color.text.muted}', 'field.background': '{color.surface.raised}' };
+  const t = compileTheme(core.tokens, core.resolver, { set }, 'light', 'comfortable');
+  assert.deepEqual([t['field.height'], t['field.radius'], t['field.paddingX'], t['field.paddingY'], t['field.border'], t['field.background']], ['44px', '12px', '12px', '4px', '#475467', '#f5f6f8']);
+  assert.deepEqual(validateTheme(core.tokens, core.resolver, { set }, undefined), []);
+  const codes = validateTheme(core.tokens, core.resolver, { set: { 'field.shadow': '0 0 0 1px red' } }).map((e) => `${e.code}:${e.params.token}`);
+  assert.ok(codes.includes('ui.theme.unknown_token:field.shadow'), codes.join(' '));
+});
+
+test('field text pair: input text must stay readable on the field background', () => {
+  assert.ok(contrastPairs(core.tokens).some(([f, b]) => f === 'color.text.default' && b === 'field.background'), 'color.text.default/field.background is checked');
+  const codes = validateTheme(core.tokens, core.resolver, { set: { 'field.background': '#475467' } }).map((e) => `${e.code}:${e.params.scheme}:${e.params.pair}`);
+  assert.ok(codes.includes('ui.theme.contrast_low:light:color.text.default/field.background'), codes.join(' '));
+});
+
+test('form inputs read the field tokens in the web renderer', () => {
+  const css = readFileSync(join(SPIKE, 'web', 'src', 'styles.css'), 'utf8');
+  const rule = /\.app :is\(input, select, textarea\):not\(\[type='checkbox'\]\):not\(\[type='radio'\]\) \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  for (const decl of ['background: var(--field-background)', 'padding: var(--field-paddingY) var(--field-paddingX)', 'min-height: var(--field-height)', 'border: 1px solid var(--field-border)', 'border-radius: var(--field-radius)'])
+    assert.ok(rule.split(';').map((d) => d.trim()).includes(decl), `form input rule has ${decl}`);
+  assert.match(css, /\.app textarea \{ padding: max\(var\(--field-paddingY\), var\(--space-2\)\) var\(--field-paddingX\); \}/, 'text area padding reads the field tokens');
+});

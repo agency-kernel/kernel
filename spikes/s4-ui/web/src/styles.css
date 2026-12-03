@@ -113,8 +113,13 @@ a { color: var(--color-link); }
 .ff { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ff-check { flex-direction: row; align-items: center; min-height: var(--target-min-touch); }
 .ff-check input { width: 24px; height: 24px; }
-.app :is(input, select, textarea):not([type='checkbox']):not([type='radio']) { font: inherit; color: var(--color-text-default); background: var(--color-surface-base); padding: 0 var(--space-2); min-height: var(--control-height-md); border: 1px solid var(--color-surface-border); border-radius: var(--radius-sm); }
-.app textarea { padding: var(--space-2); }
+/* every form input reads the field tokens (height, padding, frame, fill), so a tenant restyles them all at once */
+.app :is(input, select, textarea):not([type='checkbox']):not([type='radio']) {
+  font: inherit; color: var(--color-text-default); background: var(--field-background); padding: var(--field-paddingY) var(--field-paddingX);
+  min-height: var(--field-height); border: 1px solid var(--field-border); border-radius: var(--field-radius);
+}
+/* a text area keeps at least a line's breathing room above and below its text */
+.app textarea { padding: max(var(--field-paddingY), var(--space-2)) var(--field-paddingX); }
 .ff :is(input, textarea, select):not([type='checkbox']):not([type='radio']) { width: 100%; }
 .filter-group, .filter-term, .view-save { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .filter-group { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
