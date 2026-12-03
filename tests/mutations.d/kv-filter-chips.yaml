@@ -1,0 +1,34 @@
+# Mutation checks of lane KV's UI blocks in spikes/s4-ui (format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kv-filter-chips.md.
+format: mutations/1
+mutations:
+  # A "has one" yes/no and a picker over the same reference keep their own answers: picking does not drop the
+  # presence answer (both sat in one `value` before, so a yes sent `eq "true"` too).
+  - id: kv-filter-presence-kept
+    rule: kv-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  return prev?.present !== undefined && !('present' in next) ? { ...next, present: prev.present } : next;"
+    replace: "  return next;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "picking keeps the presence answer"
+
+  # A presence yes/no shows only where the server serves both is_not_empty and is_empty for the field.
+  - id: kv-filter-presence-served
+    rule: kv-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  return ops && opsOf(f.kind, t).every((op) => ops.includes(op)) ? fm : null;"
+    replace: "  return ops && opsOf(f.kind, t).some((op) => ops.includes(op)) ? fm : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "no is_empty served"
+
+  # Without `more_after` every field shows as before (the default keeps today's panel).
+  - id: kv-filter-more-default
+    rule: kv-2
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  const n = typeof moreAfter === 'number' && Number.isInteger(moreAfter) && moreAfter >= 1 ? moreAfter : fields.length;"
+    replace: "  const n = typeof moreAfter === 'number' && Number.isInteger(moreAfter) && moreAfter >= 1 ? moreAfter : 4;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "default: today's panel"

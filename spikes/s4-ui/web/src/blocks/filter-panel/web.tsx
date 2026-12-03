@@ -1,11 +1,12 @@
-// `filter-panel@1` on the web: one widget per field (chips, a date range, preset spans, a reference picker, yes/no),
+// `filter-panel@1` on the web: one widget per field (chips, a date range, preset spans, a reference picker, yes/no;
+// yes/no over a reference is "has one"), fields past `more_after` folded behind "More filters",
 // applied as soon as it changes, to the page state its target tables read. A widget whose kind does not fit the field
 // or whose operator the server does not serve for it renders nothing; so does an unknown kind.
 import { useEffect, useState } from 'react';
 import { interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useEntityMeta } from './hooks.ts';
-import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, stateOf, targetQuery, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, targetQuery, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 import './styles.css';
 
 export function presetLabel(ctx: RenderCtx, p: Preset): string {
@@ -65,17 +66,20 @@ function Widget({ f, v, set, ctx, id, meta }: WidgetProps & { meta: any }) {
         </div>
       );
     }
-    case 'yes_no':
+    case 'yes_no': {
+      // a boolean, or "has one" over a reference (kept beside a picker on the same field)
+      const k = yesNoKey(wireType(fm));
       return (
         <fieldset className="fp-field" data-field={f.field} data-kind="yes_no">
           <legend>{name}</legend>
           <div className="chips">
             {(['', 'true', 'false'] as const).map((x) => (
-              <Toggle key={x} on={(v.value ?? '') === x} label={x === '' ? ctx.s('filter.any', 'Any') : x === 'true' ? ctx.s('filter.panel.yes', 'Yes') : ctx.s('filter.panel.no', 'No')} onClick={() => set({ value: x })} />
+              <Toggle key={x} on={(v[k] ?? '') === x} label={x === '' ? ctx.s('filter.any', 'Any') : x === 'true' ? ctx.s('filter.panel.yes', 'Yes') : ctx.s('filter.panel.no', 'No')} onClick={() => set(k === 'present' ? { ...v, present: x } : { value: x })} />
             ))}
           </div>
         </fieldset>
       );
+    }
     case 'date_range':
       return (
         <fieldset className="fp-field" data-field={f.field} data-kind="date_range">
@@ -139,7 +143,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     if (s) setPanel(s);
   }, [current]);
   if (!targets.length || (ctx.api as RecordsApi).kind !== 'records') return null;
-  const typeOf = (name: string) => meta?.fields.find((x) => x.name === name)?.type ?? 'text';
+  const typeOf = (name: string) => wireType(meta?.fields.find((x) => x.name === name));
   const emit = (next: PanelState) => {
     setPanel(next);
     const f = filterOf(fields, next, typeOf);
@@ -150,11 +154,27 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   };
   const title: string = p.title ?? ctx.s('filter.title', 'Filters');
   const n = activeCount(fields, state, typeOf);
+  // Fields past `more_after` fold behind "More filters" (open while one of them holds a value).
+  const { main, more } = splitMore(fields.map((f, i) => ({ f, i })), p.more_after);
+  const widget = ({ f, i }: { f: PanelField; i: number }) => (
+    <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} set={(v) => emit({ ...state, [f.field]: assign(state[f.field], v) })} />
+  );
+  const nMore = activeCount(more.map((x) => x.f), state, typeOf);
+  const moreLabel = ctx.s('filter.panel.more', 'More filters');
   const body = (
     <>
-      {fields.map((f, i) => (
-        <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} set={(v) => emit({ ...state, [f.field]: v })} />
-      ))}
+      {main.map(widget)}
+      {more.length > 0 && (
+        <details className="fp-more" data-more open={nMore > 0 || undefined}>
+          <summary>
+            {moreLabel}
+            {nMore > 0 && <span className="badge">{interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(nMore) })}</span>}
+          </summary>
+          <div role="group" aria-label={moreLabel} className="fp-body">
+            {more.map(widget)}
+          </div>
+        </details>
+      )}
       {custom && <p role="status">{ctx.s('filter.panel.custom', 'A filter this panel cannot show is in use.')}</p>}
       {(n > 0 || custom) && (
         <button type="button" className="btn" onClick={() => emit({})}>

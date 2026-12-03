@@ -6,30 +6,68 @@ import type { EntityMeta, FieldMeta, FilterNode, Term } from '@s4/runtime';
 
 export type Preset = string | { span: string; n: number };
 export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[] };
-/** What a widget holds, as its inputs hold it (strings): chip values, a date range (inclusive days), a preset key, a value. */
-export type PanelValue = { values?: string[]; from?: string; to?: string; preset?: string; value?: string };
+/** The panel's own props the renderers read besides `fields` (`more_after`: fields from this index on fold behind
+ * "More filters"; absent: every field shows, as before). */
+export type PanelProps = { fields?: PanelField[]; more_after?: number };
+/** What a widget holds, as its inputs hold it (strings): chip values, a date range (inclusive days), a preset key, a
+ * value; `present` is a yes/no over a reference ("has one"), kept apart so a picker on the same field does not read it. */
+export type PanelValue = { values?: string[]; from?: string; to?: string; preset?: string; value?: string; present?: string };
+
+/** The key a yes/no widget keeps its answer under, by the field's shape. */
+export const yesNoKey = (t: string): 'present' | 'value' => (t === 'ref' ? 'present' : 'value');
+
+/** A field's next value when one of its widgets changes: the widget's own value replaces the others' (as before),
+ * except a presence answer, which another widget on the same field leaves as it is. */
+export function assign(prev: PanelValue | undefined, next: PanelValue): PanelValue {
+  return prev?.present !== undefined && !('present' in next) ? { ...next, present: prev.present } : next;
+}
 export type PanelState = Record<string, PanelValue>;
 
 export const DEFAULT_PRESETS: Preset[] = ['today', 'this_week', 'this_month'];
 export const presetKey = (p: Preset): string => (typeof p === 'string' ? p : `${p.span}:${p.n}`);
 const isKind = (k: string): k is FilterPanelKind => (FILTER_PANEL_KINDS as readonly string[]).includes(k);
 
-/** The field types each kind fits (a kind on another type renders nothing). */
-const FITS: Record<FilterPanelKind, (type: string) => boolean> = {
+/** The shape a widget reads from a field: `ref` for a reference, else the field's type. Terms are built from it, so
+ * the renderers pass it as the field's type. */
+export function wireType(fm: Pick<FieldMeta, 'type' | 'ref'> | undefined): string {
+  if (!fm) return 'text';
+  if (fm.ref) return 'ref';
+  return fm.type;
+}
+
+/** The field shapes each kind fits (a kind on another shape renders nothing). */
+const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
   chips: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp',
   date_range: (t) => t === 'date' || t === 'timestamp',
   presets: (t) => t === 'date' || t === 'timestamp',
   ref: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp',
-  yes_no: (t) => t === 'bool',
+  // a boolean, or "has a related record" over a reference (yes: is set, no: is empty)
+  yes_no: (t) => t === 'bool' || t === 'ref',
 };
 
-/** Whether a field's widget is shown: a known kind, a field the entity serves, its operator served for the field. */
+/** The operators a kind emits over a field shape: the kind's one operator, except yes/no over a reference
+ * (`is_not_empty` for yes, `is_empty` for no). */
+export function opsOf(kind: FilterPanelKind, t: string): string[] {
+  if (kind === 'yes_no' && t === 'ref') return ['is_not_empty', 'is_empty'];
+  return [FILTER_PANEL_OP[kind]];
+}
+
+/** Whether a field's widget is shown: a known kind, a field the entity serves, every operator it emits served for
+ * the field. */
 export function shown(f: PanelField, meta: EntityMeta | null): FieldMeta | null {
   if (!meta || !isKind(f.kind)) return null;
   const fm = meta.fields.find((x) => x.name === f.field);
-  if (!fm || !FITS[f.kind](fm.type)) return null;
+  const t = wireType(fm);
+  if (!fm || !FITS[f.kind](t)) return null;
   const ops = meta.list?.operators?.[f.field];
-  return ops && ops.includes(FILTER_PANEL_OP[f.kind]) ? fm : null;
+  return ops && opsOf(f.kind, t).every((op) => ops.includes(op)) ? fm : null;
+}
+
+/** Up to 20 fields: those before `more_after` always show, the rest fold behind "More filters". Indexes into the
+ * configured fields; no `more_after` (or one past the end) keeps every field in the main group. */
+export function splitMore<T>(fields: T[], moreAfter: unknown): { main: T[]; more: T[] } {
+  const n = typeof moreAfter === 'number' && Number.isInteger(moreAfter) && moreAfter >= 1 ? moreAfter : fields.length;
+  return { main: fields.slice(0, n), more: fields.slice(n) };
 }
 
 /** Presets a field offers: the configured ones (or the defaults) whose span the server serves. */
@@ -65,7 +103,7 @@ function dayOfBound(v: unknown, exclusiveEnd: boolean): string | null {
   return ymd(exclusiveEnd ? prevDay(d) : d);
 }
 
-/** One widget's value as a wire term, or null while it holds nothing. `type` is the field's type. */
+/** One widget's value as a wire term, or null while it holds nothing. `type` is the field's shape (`wireType`). */
 export function termOf(f: PanelField, v: PanelValue | undefined, type: string): Term | null {
   if (!v || !isKind(f.kind)) return null;
   const conv = (s: string): unknown => (type === 'int' ? Number(s) : s);
@@ -74,8 +112,12 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
       return v.values?.length ? { field: f.field, op: 'in', values: v.values.map(conv) } : null;
     case 'ref':
       return v.value ? { field: f.field, op: 'eq', value: conv(v.value) } : null;
-    case 'yes_no':
-      return v.value === 'true' || v.value === 'false' ? { field: f.field, op: 'eq', value: v.value === 'true' } : null;
+    case 'yes_no': {
+      const a = v[yesNoKey(type)];
+      if (a !== 'true' && a !== 'false') return null;
+      if (type === 'ref') return { field: f.field, op: a === 'true' ? 'is_not_empty' : 'is_empty' };
+      return { field: f.field, op: 'eq', value: a === 'true' };
+    }
     case 'date_range': {
       const from = v.from ? bound(v.from, type, false) : null;
       const to = v.to ? bound(v.to, type, true) : null;
@@ -97,6 +139,15 @@ export function filterOf(fields: PanelField[], state: PanelState, typeOf: (field
   return terms.length === 1 ? terms[0] : { and: terms };
 }
 
+/** Every operator a kind may have written (over any field shape), to read a filter back into the widgets. */
+const READS: Record<FilterPanelKind, string[]> = {
+  chips: ['in'],
+  date_range: ['range'],
+  presets: ['relative'],
+  ref: ['eq'],
+  yes_no: ['eq', 'is_not_empty', 'is_empty'],
+};
+
 /** A wire filter back into the panel's state when every term is one widget's (its field and operator, once each);
  * else null (a filter set elsewhere, e.g. a saved view with OR groups: the panel says so instead of guessing). */
 export function stateOf(fields: PanelField[], filter: unknown): PanelState | null {
@@ -104,18 +155,28 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
   if (typeof filter !== 'object') return null;
   const terms: any[] = Array.isArray((filter as any).and) ? (filter as any).and : [filter];
   const out: PanelState = {};
+  const seen = new Set<PanelField>();
   for (const t of terms) {
-    const f = t && typeof t === 'object' ? fields.find((x) => x.field === t.field && isKind(x.kind) && FILTER_PANEL_OP[x.kind] === t.op) : undefined;
-    if (!f || out[f.field]) return null;
+    const f = t && typeof t === 'object' ? fields.find((x) => x.field === t.field && isKind(x.kind) && READS[x.kind].includes(t.op)) : undefined;
+    if (!f || seen.has(f)) return null;
+    seen.add(f);
+    // a presence answer sits beside the field's other widget (a picker); anything else is the field's one value
+    const presence = f.kind === 'yes_no' && (t.op === 'is_not_empty' || t.op === 'is_empty');
+    if (!presence && Object.keys(out[f.field] ?? {}).some((k) => k !== 'present')) return null;
     switch (f.kind) {
       case 'chips':
-        if (!Array.isArray(t.values)) return null;
-        out[f.field] = { values: t.values.map(String) };
+        if (!Array.isArray(t.values) || !t.values.length) return null;
+        out[f.field] = { ...out[f.field], values: t.values.map(String) };
         break;
       case 'ref':
-        out[f.field] = { value: String(t.value) };
+        out[f.field] = { ...out[f.field], value: String(t.value) };
         break;
       case 'yes_no':
+        if (presence) {
+          if ('value' in t) return null;
+          out[f.field] = { ...out[f.field], present: String(t.op === 'is_not_empty') };
+          break;
+        }
         if (typeof t.value !== 'boolean') return null;
         out[f.field] = { value: String(t.value) };
         break;
@@ -123,13 +184,13 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
         const from = t.from === undefined ? '' : dayOfBound(t.from, false);
         const to = t.to === undefined ? '' : dayOfBound(t.to, true);
         if (from === null || to === null) return null;
-        out[f.field] = { from, to };
+        out[f.field] = { ...out[f.field], from, to };
         break;
       }
       case 'presets': {
         const key = t.n === undefined ? String(t.span) : `${t.span}:${t.n}`;
         if (!(f.presets ?? DEFAULT_PRESETS).some((p) => presetKey(p) === key)) return null;
-        out[f.field] = { preset: key };
+        out[f.field] = { ...out[f.field], preset: key };
         break;
       }
     }

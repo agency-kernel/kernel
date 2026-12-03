@@ -182,3 +182,72 @@ test('native: the same widgets, pressed states and count; unknown kinds render n
   await expect(panel.getByRole('group')).toHaveCount(4);
   expect(errors).toEqual([]);
 });
+
+// G76: "has a related record" (a yes/no over a reference) and fields folded behind "More filters" (`more_after`). The
+// props go into the compiled document, as a server with the schema line sends them.
+const withMore = (d: any) => {
+  const visit = (n: any) => {
+    if (n?.id === 'panel') {
+      n.props.fields.push({ field: 'group_id', kind: 'yes_no', label: 'Has a group' });
+      n.props.more_after = 2;
+    }
+    for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+  };
+  visit(d.root);
+};
+
+test('web: a yes/no over a reference sends is_not_empty / is_empty; fields past more_after fold behind More filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const api = await setUp(page, withMore);
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.getByRole('group', { name: 'Level' })).toBeVisible();
+  const more = panel.locator('details[data-more]');
+  await expect(more).not.toHaveAttribute('open');
+  await expect(panel.getByRole('group', { name: 'Has a group' })).toBeHidden();
+  await more.locator('summary').click();
+  const has = panel.getByRole('group', { name: 'Has a group' });
+  await has.getByRole('button', { name: 'Yes' }).click();
+  await expect.poll(api.last).toEqual({ field: 'group_id', op: 'is_not_empty' });
+  await has.getByRole('button', { name: 'No' }).click();
+  await expect.poll(api.last).toEqual({ field: 'group_id', op: 'is_empty' });
+  await expect(more.locator('summary')).toHaveText(/More filters.*1 set/);
+  // the group picker on the same field keeps the answer, and adds its own term
+  await panel.getByLabel('Group').selectOption({ label: 'Thursday group' });
+  await expect.poll(api.last).toEqual({ and: [{ field: 'group_id', op: 'eq', value: COHORTS[1].id }, { field: 'group_id', op: 'is_empty' }] });
+  await expect(has.getByRole('button', { name: 'No' })).toHaveAttribute('aria-pressed', 'true');
+  await has.getByRole('button', { name: 'Any' }).click();
+  await expect.poll(api.last).toEqual({ field: 'group_id', op: 'eq', value: COHORTS[1].id });
+  expect(errors).toEqual([]);
+});
+
+test('web: a saved presence filter opens More filters with the widget set', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, withMore);
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.locator('details[data-more]')).not.toHaveAttribute('open');
+  // the filter bar holds the same term; the panel reads it back into its folded widget
+  const bar = page.getByRole('form', { name: 'Filters' });
+  await bar.getByRole('group', { name: 'Group' }).getByLabel('Group: Filters').selectOption('is_not_empty');
+  await bar.getByRole('button', { name: 'Apply' }).click();
+  await expect(panel.locator('details[data-more]')).toHaveAttribute('open');
+  await expect(panel.getByRole('group', { name: 'Has a group' }).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('native: More filters toggles the folded fields, and a presence yes/no counts', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, withMore);
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const toggle = panel.getByRole('button', { name: /More filters/ });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel.getByRole('group', { name: 'Has a group' })).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await panel.getByRole('group', { name: 'Has a group' }).getByRole('button', { name: 'Yes' }).click();
+  await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
+  await expect(toggle).toHaveText(/1 set/);
+  expect(errors).toEqual([]);
+});

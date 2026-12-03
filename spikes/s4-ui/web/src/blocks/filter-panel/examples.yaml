@@ -22,6 +22,18 @@ cases:
       id: panel
       block: filter-panel@1
       props: { targets: [list], fields: [ { field: is_flagged, kind: yes_no } ] }
+  - id: has-related
+    title: '"Has a related record": a yes/no over a reference (Yes = is_not_empty, No = is_empty), beside a picker on the same field'
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        fields:
+          - { field: group_id, kind: ref, query: q.cohorts.list, value: id, option_label: name }
+          - { field: group_id, kind: yes_no, label: Has a group }
+  # `more_after: n` (fields from index n fold behind "More filters") joins this list once the panel's schema has it.
   - id: collapsible
     title: Folded behind its title, with the count of active filters
     node:

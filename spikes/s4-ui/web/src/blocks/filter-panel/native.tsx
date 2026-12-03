@@ -6,7 +6,7 @@ import { interpolate, stateKey, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useEntityMeta } from './hooks.ts';
-import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, stateOf, targetQuery, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, targetQuery, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 
 function presetLabel(ctx: RenderCtx, p: Preset): string {
   if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
@@ -77,14 +77,17 @@ function Widget({ f, v, set, ctx, meta }: { f: PanelField; v: PanelValue; set: (
         </Group>
       );
     }
-    case 'yes_no':
+    case 'yes_no': {
+      // a boolean, or "has one" over a reference (kept beside a picker on the same field)
+      const k = yesNoKey(wireType(fm));
       return (
         <Group name={name} field={f.field} kind="yes_no">
           {(['', 'true', 'false'] as const).map((x) => (
-            <Chip key={x} on={(v.value ?? '') === x} label={x === '' ? ctx.s('filter.any', 'Any') : x === 'true' ? ctx.s('filter.panel.yes', 'Yes') : ctx.s('filter.panel.no', 'No')} onPress={() => set({ value: x })} />
+            <Chip key={x} on={(v[k] ?? '') === x} label={x === '' ? ctx.s('filter.any', 'Any') : x === 'true' ? ctx.s('filter.panel.yes', 'Yes') : ctx.s('filter.panel.no', 'No')} onPress={() => set(k === 'present' ? { ...v, present: x } : { value: x })} />
           ))}
         </Group>
       );
+    }
     case 'date_range':
       return (
         <Group name={name} field={f.field} kind="date_range">
@@ -119,6 +122,7 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
   const [state, setPanel] = useState<PanelState>({});
   const [emitted, setEmitted] = useState('');
   const [custom, setCustom] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   useEffect(() => {
     if (current === emitted) return;
     setEmitted(current);
@@ -131,7 +135,7 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
     if (s) setPanel(s);
   }, [current]);
   if (!targets.length || (ctx.api as any).kind !== 'records') return null;
-  const typeOf = (name: string) => meta?.fields.find((x) => x.name === name)?.type ?? 'text';
+  const typeOf = (name: string) => wireType(meta?.fields.find((x) => x.name === name));
   // A typed day is applied once it is a whole day (or empty): a half-typed one would be no filter at all.
   const whole = (v: PanelValue) => [v.from, v.to].every((d) => !d || /^\d{4}-\d{2}-\d{2}$/.test(d));
   const emit = (next: PanelState) => {
@@ -145,15 +149,32 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
   };
   const title: string = p.title ?? ctx.s('filter.title', 'Filters');
   const n = activeCount(fields, state, typeOf);
+  // Fields past `more_after` fold behind a "More filters" toggle (open while one of them holds a value).
+  const { main, more } = splitMore(fields.map((f, i) => ({ f, i })), p.more_after);
+  const nMore = activeCount(more.map((x) => x.f), state, typeOf);
+  const moreOpen = showMore || nMore > 0;
+  const widget = ({ f, i }: { f: PanelField; i: number }) => <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} set={(v) => emit({ ...state, [f.field]: assign(state[f.field], v) })} />;
+  const moreLabel = ctx.s('filter.panel.more', 'More filters');
   return (
     <View role="region" aria-label={title} style={{ gap: th.space(3), padding: th.space(4), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, backgroundColor: th.c('surface.raised') }}>
       <Text role="heading" aria-level={2} style={{ color: th.c('text.default'), fontSize: th.font * 1.1, fontWeight: '700', fontFamily: th.family }}>
         {title}
         {n > 0 ? ` · ${interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(n) })}` : ''}
       </Text>
-      {fields.map((f, i) => (
-        <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} set={(v) => emit({ ...state, [f.field]: v })} />
-      ))}
+      {main.map(widget)}
+      {more.length > 0 && (
+        <Pressable role="button" aria-expanded={moreOpen} onPress={() => setShowMore(!moreOpen)} style={{ minHeight: th.control, justifyContent: 'center' }}>
+          <Text style={{ color: th.c('text.default'), fontSize: th.font, fontWeight: '700', fontFamily: th.family }}>
+            {moreLabel}
+            {nMore > 0 ? ` · ${interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(nMore) })}` : ''}
+          </Text>
+        </Pressable>
+      )}
+      {more.length > 0 && moreOpen && (
+        <View role="group" aria-label={moreLabel} style={{ gap: th.space(3) }}>
+          {more.map(widget)}
+        </View>
+      )}
       {custom && <Text role="status">{ctx.s('filter.panel.custom', 'A filter this panel cannot show is in use.')}</Text>}
       {(n > 0 || custom) && <Chip on={false} label={ctx.s('filter.clear', 'Clear')} onPress={() => emit({})} />}
     </View>
