@@ -4,7 +4,10 @@
     "slug": "s4-ui-spike",
     "version": "1.4.0",
     "orientation": "default",
+    "scheme": "s4agency",
     "platforms": ["ios", "android", "web"],
-    "web": { "bundler": "metro", "output": "single" }
+    "plugins": ["expo-router"],
+    "web": { "bundler": "metro", "output": "single" },
+    "experiments": { "baseUrl": "/app/native" }
   }
 }

@@ -1,6 +1,6 @@
 // Expo app shell: same host and document as web, native components. Tenant and roles are runtime
 // context (one binary for every agency), never build-time constants.
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS, LAYOUT } from '@s4/runtime';
@@ -8,21 +8,39 @@ import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/hos
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 
 type LocationAdapter = { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
+type Host = ReturnType<typeof useScreenHost>;
 
-function NavLink({ it, current, pattern, theme, nav }: { it: DocNavItem; current: string; pattern: string; theme: Record<string, string>; nav: (l: Loc) => void }) {
-  const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
-  const active = !it.href && current === it.route;
-  const vertical = pattern !== 'sidebar';
+/** A navigation item's link: its route (or external href), whether it is the page on screen, its style and content.
+ *  The hash app renders a hash anchor; the router app (src/shell) its router's link. */
+export type NavLinkProps = { it: DocNavItem; to: Loc | null; selected: boolean; style: object; children: ReactNode };
+
+function HashNavLink({ it, to, selected, style, children, nav }: NavLinkProps & { nav: (l: Loc) => void }) {
   return (
     <Text
       role="link"
-      {...webLink(it.href ?? toHash(it.route!, args), !!it.href)}
-      aria-current={active ? 'page' : undefined}
+      {...webLink(it.href ?? toHash(to!.page, to!.args), !!it.href)}
+      aria-current={selected ? 'page' : undefined}
       onPress={() => {
         if (Platform.OS === 'web') return;
         if (it.href) Linking.openURL(it.href);
-        else nav({ page: it.route!, args });
+        else nav(to!);
       }}
+      style={style}
+    >
+      {children}
+    </Text>
+  );
+}
+
+function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; current: string; pattern: string; theme: Record<string, string>; Link: (p: NavLinkProps) => ReactNode }) {
+  const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
+  const selected = !it.href && current === it.route;
+  const vertical = pattern !== 'sidebar';
+  return (
+    <Link
+      it={it}
+      to={it.href ? null : { page: it.route!, args }}
+      selected={selected}
       style={{
         minHeight: 44,
         paddingVertical: 6,
@@ -32,8 +50,8 @@ function NavLink({ it, current, pattern, theme, nav }: { it: DocNavItem; current
         fontSize: vertical ? 12 : 16,
         fontFamily: theme['font.family.body'],
         textDecorationLine: 'none',
-        color: active ? theme['color.brand.onPrimary'] : theme['color.text.default'],
-        backgroundColor: active ? theme['color.brand.primary'] : 'transparent',
+        color: selected ? theme['color.brand.onPrimary'] : theme['color.text.default'],
+        backgroundColor: selected ? theme['color.brand.primary'] : 'transparent',
         display: 'flex',
         flexDirection: vertical ? 'column' : 'row',
         alignItems: 'center',
@@ -44,14 +62,23 @@ function NavLink({ it, current, pattern, theme, nav }: { it: DocNavItem; current
         {ICONS[it.icon] ?? '•'}
       </Text>
       <Text numberOfLines={1}>{it.label}</Text>
-    </Text>
+    </Link>
   );
 }
 
 export function NativeApp({ base, sel, manifest, location }: { base: string; sel: Selection; manifest: ClientManifest; location: LocationAdapter }) {
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const registry = useMemo(() => nativeRegistry(manifest.blocks), [manifest]);
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
+  const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
+  return <NativeChrome st={st} Link={Link} />;
+}
+
+/** The app's chrome around the document on screen: the navigation in the document's pattern (bottom tabs, rail or
+ *  sidebar, groups, "more"), the header, quick actions and the toast. `children` replaces the document's body (the
+ *  router app renders it from the route on screen); `Link` renders the navigation's links. */
+export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode }) {
+  const { height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
   if (st.status === 'loading') return <View aria-busy testID="state-loading" />;
   if (st.status === 'error') return <Text role="alert">{st.message}</Text>;
@@ -66,7 +93,6 @@ export function NativeApp({ base, sel, manifest, location }: { base: string; sel
   const { doc, theme, ctx } = st;
   const pattern = doc.nav.pattern;
   const current = doc.route === 'page.home' ? doc.page : doc.route;
-  const nav = (l: Loc) => location.set(l);
   const side = pattern === 'rail' ? LAYOUT.nav.rail : pattern === 'sidebar' ? LAYOUT.nav.sidebar : 0;
   const ungrouped = doc.nav.items.filter((i) => !i.group || pattern === 'bottom-tabs');
   const navView = (
@@ -82,7 +108,7 @@ export function NativeApp({ base, sel, manifest, location }: { base: string; sel
       <View role="list" style={pattern === 'bottom-tabs' ? { flexDirection: 'row' } : undefined}>
         {ungrouped.map((it) => (
           <View role="listitem" key={it.id} style={pattern === 'bottom-tabs' ? { flex: 1, minWidth: 0 } : undefined}>
-            <NavLink it={it} current={current} pattern={pattern} theme={theme} nav={nav} />
+            <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
           </View>
         ))}
         {doc.nav.more.length > 0 && (
@@ -107,7 +133,7 @@ export function NativeApp({ base, sel, manifest, location }: { base: string; sel
                   .filter((i) => i.group === g.id)
                   .map((it) => (
                     <View role="listitem" key={it.id}>
-                      <NavLink it={it} current={current} pattern={pattern} theme={theme} nav={nav} />
+                      <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
                     </View>
                   ))}
               </View>
@@ -117,7 +143,7 @@ export function NativeApp({ base, sel, manifest, location }: { base: string; sel
         <View role="list">
           {doc.nav.more.map((it) => (
             <View role="listitem" key={it.id}>
-              <NavLink it={it} current={current} pattern={pattern} theme={theme} nav={nav} />
+              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
             </View>
           ))}
         </View>
@@ -144,7 +170,7 @@ export function NativeApp({ base, sel, manifest, location }: { base: string; sel
               </View>
             )}
           </View>
-          <View role="main">{ctx.render(doc.root)}</View>
+          {children ?? <View role="main">{ctx.render(doc.root)}</View>}
           {st.toast && <Text role="status">{st.toast}</Text>}
         </ScrollView>
         {pattern === 'bottom-tabs' && qa.length > 0 && (

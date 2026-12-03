@@ -1,0 +1,29 @@
+// Browser tests of the usager app as the server serves it (native/app/** under Expo Router, the Expo web export under
+// /app/native/, crates/server/src/ui.rs) against the real kernel API on a seeded throw-away database, at phone size.
+// Needs KERNEL_TEST_DB (eval "$(tools/cloud-test/setup.sh pg)") and the export: `npm run build:native -- --tenant
+// oakridge-tutoring`. Run: `npm run test:native`. REUSE_SERVER=1 keeps a server already listening on :8090 (it must
+// serve the same export: the server reads it once, at start).
+import { defineConfig, devices } from '@playwright/test';
+
+export default defineConfig({
+  testDir: '.',
+  outputDir: '../../out/native-results',
+  reporter: [['list'], ['json', { outputFile: '../../out/native.json' }]],
+  workers: 1,
+  timeout: 60_000,
+  use: {
+    ...devices['Pixel 7'],
+    browserName: 'chromium',
+    baseURL: 'http://127.0.0.1:8090',
+    // PW_CHROMIUM_PATH: a pre-installed headless shell, as in test/playwright.config.ts
+    launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
+  },
+  webServer: {
+    command: 'cargo run -q -p server --features testkit --example seeded -- spikes/s4-ui/test/live/seed.json crates/server/tests/seed/reports.json spikes/s4-ui/out/seeded.json',
+    cwd: '../../../..',
+    env: { LISTEN: '127.0.0.1:8090', AP_NATIVE_DIR: new URL('../../out/native/oakridge-tutoring', import.meta.url).pathname },
+    url: 'http://127.0.0.1:8090/v1/meta/learner',
+    timeout: 300_000,
+    reuseExistingServer: !!process.env.REUSE_SERVER,
+  },
+});

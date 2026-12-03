@@ -1,3 +1,5 @@
-{ "name": "@s4/native", "private": true, "main": "index.ts",
+{ "name": "@s4/native", "private": true, "type": "module", "main": "entry.ts",
   "dependencies": { "@s4/runtime": "*", "@s4/schema": "*", "expo": "57.0.34", "@expo/metro-runtime": "~57.0.19",
-    "react": "19.2.3", "react-dom": "19.2.3", "react-native": "0.86.3", "react-native-web": "0.21.4" } }
+    "expo-linking": "57.0.14", "expo-router": "57.0.32",
+    "react": "19.2.3", "react-dom": "19.2.3", "react-native": "0.86.3",
+    "react-native-safe-area-context": "5.7.0", "react-native-screens": "4.26.2", "react-native-web": "0.21.4" } }

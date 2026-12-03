@@ -10,6 +10,12 @@
 //! system access per request, which matters because `/app` is anonymous and the edge does not count requests
 //! without a token. A path that names no file (an app route is a hash, never a path) answers `route.not_found`.
 //! HTML answers carry a Content-Security-Policy that allows only the app's own files.
+//!
+//! The usager app (spikes/s4-ui/native, `npm run build:native -- --tenant <name>`: the Expo web export of one tenant,
+//! built with its base URL at `/app/native`) is mounted the same way under `/app/native/` from `AP_NATIVE_DIR`, with one
+//! difference: Expo Router routes by path, so a path that names no file and could be an app route (no hidden or empty
+//! segment, not under the bundler's `_expo/` or `assets/`) answers the app's page, and the app opens that route.
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
@@ -83,51 +89,126 @@ impl Snapshot {
     }
 }
 
-/// The build `AP_UI_DIR` names, read once; `None` when unset, empty or unusable (said once on stderr, naming the
+/// Where a build is mounted: the web app (hash routes, under /app: a path is a file or nothing) or the usager app (the
+/// Expo web export, under /app/native: path routes, so an unknown path that could be an app route answers its page).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mount {
+    Web,
+    Native,
+}
+
+impl Mount {
+    /// The mount's path (its routes are this, this with `/`, and every path under it).
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Mount::Web => "/app",
+            Mount::Native => "/app/native",
+        }
+    }
+
+    fn path_routes(self) -> bool {
+        self == Mount::Native
+    }
+}
+
+/// The build in the directory `var` names, or `None` when unset, empty or unusable (said once on stderr, naming the
 /// variable, never its value).
-static APP: LazyLock<Option<Arc<Snapshot>>> = LazyLock::new(|| {
-    let dir = std::env::var_os("AP_UI_DIR").filter(|v| !v.is_empty())?;
+fn load_var(var: &str, dir: Option<std::ffi::OsString>, at: &str) -> Option<Arc<Snapshot>> {
+    let dir = dir.filter(|v| !v.is_empty())?;
     match Snapshot::load(Path::new(&dir)) {
         Ok(s) => Some(Arc::new(s)),
         Err(why) => {
-            eprintln!("AP_UI_DIR is set but cannot be served ({why}): no app under /app");
+            eprintln!("{var} is set but cannot be served ({why}): no app under {at}");
             None
         }
     }
-});
-
-/// The app's routes, serving the build `AP_UI_DIR` names.
-pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    routes_at(APP.clone())
 }
 
-/// The app's routes over `app` (none: every app path is an unknown route).
-pub fn routes_at<S: Clone + Send + Sync + 'static>(app: Option<Arc<Snapshot>>) -> Router<S> {
+/// The builds `AP_UI_DIR` and `AP_NATIVE_DIR` name, each read once.
+static APP: LazyLock<Option<Arc<Snapshot>>> = LazyLock::new(|| {
+    load_var(
+        "AP_UI_DIR",
+        std::env::var_os("AP_UI_DIR"),
+        Mount::Web.prefix(),
+    )
+});
+static NATIVE_APP: LazyLock<Option<Arc<Snapshot>>> = LazyLock::new(|| {
+    load_var(
+        "AP_NATIVE_DIR",
+        std::env::var_os("AP_NATIVE_DIR"),
+        Mount::Native.prefix(),
+    )
+});
+
+/// The web app's routes, serving the build `AP_UI_DIR` names.
+pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    routes_at(Mount::Web, APP.clone())
+}
+
+/// The usager app's routes, serving the build `AP_NATIVE_DIR` names.
+pub fn native_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    routes_at(Mount::Native, NATIVE_APP.clone())
+}
+
+/// The routes of `mount` over `app` (none: every path under it is an unknown route). Each mount's paths are written
+/// out (crates/fitness/tests/routes.rs reads them against routes.yaml).
+pub fn routes_at<S: Clone + Send + Sync + 'static>(
+    mount: Mount,
+    app: Option<Arc<Snapshot>>,
+) -> Router<S> {
     let (a, b, c) = (app.clone(), app.clone(), app);
-    Router::new()
-        .route(
-            "/app",
-            get(move || async move {
-                match a {
-                    Some(_) => Redirect::permanent("/app/").into_response(),
-                    None => not_found(),
-                }
-            }),
-        )
-        .route(
-            "/app/",
-            get(move || async move { serve(b.as_deref(), "index.html") }),
-        )
-        .route(
-            "/app/{*path}",
-            // the raw path, decoded here: an undecodable one is an unknown route, not the extractor's 400
-            get(move |uri: Uri| async move {
-                match uri.path().strip_prefix("/app/").and_then(decode) {
-                    Some(p) => serve(c.as_deref(), &p),
-                    None => not_found(),
-                }
-            }),
-        )
+    match mount {
+        Mount::Web => Router::new()
+            .route("/app", get(move || to_root(mount, a)))
+            .route("/app/", get(move || page(b)))
+            .route("/app/{*path}", get(move |uri: Uri| under(mount, c, uri))),
+        Mount::Native => Router::new()
+            .route("/app/native", get(move || to_root(mount, a)))
+            .route("/app/native/", get(move || page(b)))
+            .route(
+                "/app/native/{*path}",
+                get(move |uri: Uri| under(mount, c, uri)),
+            ),
+    }
+}
+
+/// The mount's own path goes to the mount with a `/`, so the app's relative URLs resolve under it.
+async fn to_root(mount: Mount, app: Option<Arc<Snapshot>>) -> Response {
+    match app {
+        Some(_) => Redirect::permanent(&format!("{}/", mount.prefix())).into_response(),
+        None => not_found(),
+    }
+}
+
+async fn page(app: Option<Arc<Snapshot>>) -> Response {
+    serve(app.as_deref(), "index.html")
+}
+
+/// A path under the mount: its file; in a path-routed app, a path that names no file but could be an app route
+/// answers the app's page. The raw path, decoded here: an undecodable one is an unknown route, not the extractor's 400.
+async fn under(mount: Mount, app: Option<Arc<Snapshot>>, uri: Uri) -> Response {
+    let rel = uri
+        .path()
+        .strip_prefix(mount.prefix())
+        .and_then(|p| p.strip_prefix('/'));
+    match rel.and_then(decode) {
+        Some(p) => match app.as_deref() {
+            Some(a) if mount.path_routes() && !a.files.contains_key(&p) && app_route(&p) => {
+                serve(Some(a), "index.html")
+            }
+            a => serve(a, &p),
+        },
+        None => not_found(),
+    }
+}
+
+/// Whether `path` could be a route of a path-routed app: no empty or hidden segment (so no `..`), and not under the
+/// directories of the bundler's own files (a missing script is a missing file, never the page).
+fn app_route(path: &str) -> bool {
+    !path
+        .split('/')
+        .any(|s| s.is_empty() || s.starts_with('.') || s.contains('\\'))
+        && !matches!(path.split('/').next(), Some("_expo" | "assets"))
 }
 
 fn not_found() -> Response {
@@ -245,8 +326,11 @@ mod tests {
     }
 
     async fn get_at(app: Option<Arc<Snapshot>>, uri: &str) -> Response {
-        routes_at::<()>(app)
-            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        get_in(routes_at::<()>(Mount::Web, app), uri).await
+    }
+
+    async fn get_in(r: Router<()>, uri: &str) -> Response {
+        r.oneshot(Request::get(uri).body(Body::empty()).unwrap())
             .await
             .unwrap()
     }
@@ -335,6 +419,96 @@ mod tests {
         let d = app_dir("empty");
         assert!(Snapshot::load(&d.join("app/assets")).is_err());
         assert!(Snapshot::load(&d.join("nowhere")).is_err());
+    }
+
+    /// Both mounts as the server merges them: the web app over `web`, the usager app over `native`.
+    fn both(web: Option<Arc<Snapshot>>, native: Option<Arc<Snapshot>>) -> Router<()> {
+        routes_at::<()>(Mount::Web, web).merge(routes_at(Mount::Native, native))
+    }
+
+    #[tokio::test]
+    async fn the_usager_app_answers_its_page_for_its_path_routes_and_nothing_else() {
+        let native = Some(Arc::new(
+            Snapshot::load(&native_dir("routes").join("app")).unwrap(),
+        ));
+        let r = both(snapshot("beside"), native);
+        // its files, with the same headers as the web app's
+        let page = get_in(r.clone(), "/app/native/").await;
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(hdr(&page, header::CONTENT_SECURITY_POLICY), CSP);
+        assert_eq!(body(page).await, "<html>native</html>");
+        let js = get_in(r.clone(), "/app/native/_expo/static/js/web/entry-abc.js").await;
+        assert_eq!(
+            hdr(&js, header::CONTENT_TYPE),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(body(js).await, "native js");
+        assert_eq!(
+            hdr(&get_in(r.clone(), "/app/native").await, header::LOCATION),
+            "/app/native/"
+        );
+        // an app route (a page, a record under it) answers the app's page, which opens it
+        for uri in [
+            "/app/native/page.sessions",
+            "/app/native/page.report/0b5e-11",
+            "/app/native/page.sessions?day=2027-03-01",
+        ] {
+            let p = get_in(r.clone(), uri).await;
+            assert_eq!(p.status(), StatusCode::OK, "{uri}");
+            assert_eq!(hdr(&p, header::CONTENT_SECURITY_POLICY), CSP, "{uri}");
+            assert_eq!(body(p).await, "<html>native</html>", "{uri}");
+        }
+        // a missing bundler file, a hidden or empty segment, a way out: never the page, never a file outside
+        for uri in [
+            "/app/native/_expo/static/js/web/gone.js",
+            "/app/native/assets/gone.png",
+            "/app/native/.env",
+            "/app/native/page.sessions/.git",
+            "/app/native/a//b",
+            "/app/native/../secret.txt",
+            "/app/native/%2e%2e/secret.txt",
+            "/app/native/x/..%2f..%2fsecret.txt",
+            "/app/native/%5c..%5csecret.txt",
+            "/app/native/%ff",
+            "/app/native/index.html%00.js",
+        ] {
+            let p = get_in(r.clone(), uri).await;
+            assert_eq!(p.status(), StatusCode::NOT_FOUND, "{uri}");
+            assert!(body(p).await.contains("route.not_found"), "{uri}");
+        }
+        // a link out of the build is not followed: its path is just an app route, so the page, never the file
+        for uri in ["/app/native/link.txt", "/app/native/up/secret.txt"] {
+            assert_eq!(
+                body(get_in(r.clone(), uri).await).await,
+                "<html>native</html>",
+                "{uri}"
+            );
+        }
+        // the web app beside it is unchanged: hash routes, a path is a file or nothing
+        assert_eq!(
+            body(get_in(r.clone(), "/app/").await).await,
+            "<html>app</html>"
+        );
+        assert_eq!(
+            get_in(r.clone(), "/app/sessions").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        // without its build, every usager path is an unknown route, whatever the web app has
+        let r = both(snapshot("alone"), None);
+        for uri in ["/app/native", "/app/native/", "/app/native/page.sessions"] {
+            let p = get_in(r.clone(), uri).await;
+            assert_eq!(p.status(), StatusCode::NOT_FOUND, "{uri}");
+            assert!(body(p).await.contains("route.not_found"), "{uri}");
+        }
+    }
+
+    /// A throw-away usager build: its page, a bundler script, a hidden file and links out of it.
+    fn native_dir(tag: &str) -> PathBuf {
+        let d = app_dir(&format!("native-{tag}"));
+        std::fs::create_dir_all(d.join("app/_expo/static/js/web")).unwrap();
+        std::fs::write(d.join("app/index.html"), "<html>native</html>").unwrap();
+        std::fs::write(d.join("app/_expo/static/js/web/entry-abc.js"), "native js").unwrap();
+        d
     }
 
     #[test]

@@ -248,6 +248,11 @@ ui:
   - { method: GET, path: "/app", kind: ui }
   - { method: GET, path: "/app/", kind: ui }
   - { method: GET, path: "/app/{*path}", kind: ui }
+# The usager app (the Expo web export, `ui::native_routes`): its build under /app/native/ from AP_NATIVE_DIR; a path that
+# names no file but could be an app route answers its page (Expo Router routes by path).
+  - { method: GET, path: "/app/native", kind: ui }
+  - { method: GET, path: "/app/native/", kind: ui }
+  - { method: GET, path: "/app/native/{*path}", kind: ui }
 test_api:
   - { method: POST, path: "/test/clock", guard: test_api.roles }
   - { method: POST, path: "/test/timers/run", guard: test_api.roles }

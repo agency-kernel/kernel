@@ -212,7 +212,7 @@ string, or on the licence string alone for BlueOak):
 |---|---|---|---|---|
 | graceful-fs, minimatch, glob, minipass, path-scurry, lru-cache, sax, nonrecursive-glob-match (9 package versions) | BlueOak-1.0.0 | yes | permissive, includes a patent licence (licence text, SPDX) | keep the notice where shipped |
 | big-integer, stream-buffers | Unlicense | yes | public-domain dedication | none |
-| jsc-safe-url | 0BSD | yes | permissive | none |
+| jsc-safe-url, tslib | 0BSD | yes | permissive | none |
 | argparse | Python-2.0 | yes | permissive (PSF licence), build tooling | keep the notice where shipped |
 | caniuse-lite | CC-BY-4.0 | **no** (data licence, not software) | browser-support data used by build tools to pick targets | attribution if the data itself is shipped; it normally is not |
 

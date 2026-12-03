@@ -1,0 +1,14 @@
+/* The react-native-web root reset (full-height page, the root a flex column, scrolling inside ScrollViews), as a file:
+   the server's content security policy refuses inline styles. Linked by session.web.ts, so only the web export has it. */
+html,
+body {
+  height: 100%;
+}
+body {
+  overflow: hidden;
+}
+#root {
+  display: flex;
+  height: 100%;
+  flex: 1;
+}
