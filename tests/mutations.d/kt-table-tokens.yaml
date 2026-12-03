@@ -1,0 +1,33 @@
+# Mutation checks of lane KT's table tokens (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kt-table-tokens.md.
+format: mutations/1
+mutations:
+  # Each table token defaults to what the table rule read before it: a tenant that sets none renders as before.
+  - id: kt-table-defaults-unchanged
+    rule: kt-3
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"size\":      { \"$type\": \"dimension\", \"$value\": \"{font.size.small}\" },"
+    replace: "\"size\":      { \"$type\": \"dimension\", \"$value\": \"{font.size.body}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) table tokens default to what the table rule read before them"
+
+  # Cell padding aliases space.2 and must follow density like the space token itself.
+  - id: kt-table-padding-follows-density
+    rule: kt-3
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "        out[k] = out[link];"
+    replace: "        out[k] = out[k];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) table cell padding follows density"
+
+  # The web table rule reads the table tokens, not the system tokens behind them.
+  - id: kt-table-reads-tokens
+    rule: kt-3
+    file: spikes/s4-ui/web/src/styles.css
+    search: "  font-size: var(--table-header-size); font-weight: var(--table-header-weight); color: var(--table-header-text);"
+    replace: "  font-size: var(--font-size-small); font-weight: var(--table-header-weight); color: var(--table-header-text);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) table cells and header labels read the table tokens in the web renderer"
