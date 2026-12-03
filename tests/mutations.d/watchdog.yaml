@@ -1,0 +1,75 @@
+# Mutation checks of the flow watchdog's "main is red" check (tools/watchdog/README.md; format and rules:
+# tests/mutations.d/README.md). Each run is the watchdog's own unit tests; fails_with is the assertion that guards it.
+format: mutations/1
+mutations:
+  - id: watchdog-main-red-detected
+    rule: proc-red-1
+    file: tools/watchdog/watchdog.py
+    search: "        if not streak:\n"
+    replace: "        if True:\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "a failed or timed out newest push run is red"
+
+  - id: watchdog-main-green-cleared
+    rule: proc-red-1
+    file: tools/watchdog/watchdog.py
+    search: "        streak = list(itertools.takewhile(lambda r: r[\"conclusion\"] in red, decided))"
+    replace: "        streak = [r for r in decided if r[\"conclusion\"] in red]"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "main green again after a red run"
+
+  - id: watchdog-main-red-cancelled-not-red
+    rule: proc-red-1
+    file: tools/watchdog/watchdog.py
+    search: "    red = set(cfg[\"red_conclusions\"])\n"
+    replace: "    red = set(cfg[\"red_conclusions\"]) | {\"cancelled\"}\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "a cancelled run is not red"
+
+  - id: watchdog-main-red-cancelled-not-hiding
+    rule: proc-red-1
+    file: tools/watchdog/watchdog.py
+    search: "        decided = [r for r in runs if r[\"conclusion\"] in decides]\n"
+    replace: "        decided = runs\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "a cancelled run does not hide the red run before it"
+
+  - id: watchdog-main-red-since
+    rule: proc-red-1
+    file: tools/watchdog/watchdog.py
+    search: "        first = streak[-1]\n"
+    replace: "        first = streak[0]\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "since is the first red run of the streak"
+
+  - id: watchdog-main-red-line-on-top
+    rule: proc-red-2
+    file: tools/watchdog/watchdog.py
+    search: "    out = red + ([\"\"] if red else []) + [\"Kept up to date"
+    replace: "    out = [\"Kept up to date"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "the red line is the first line"
+
+  - id: watchdog-main-red-label-added
+    rule: proc-red-2
+    file: tools/watchdog/watchdog.py
+    search: "    if red and not has:\n"
+    replace: "    if False:\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "main red: the issue gets the main-red label"
+
+  - id: watchdog-main-red-label-on-open
+    rule: proc-red-2
+    file: tools/watchdog/watchdog.py
+    search: "        labels = [cfg[\"label\"]] + ([cfg[\"main_red_label\"]] if red else [])\n"
+    replace: "        labels = [cfg[\"label\"]]\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "a new issue for a red main carries the main-red label"
+
+  - id: watchdog-main-green-label-removed
+    rule: proc-red-2
+    file: tools/watchdog/watchdog.py
+    search: "    if has and not red:\n"
+    replace: "    if False:\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "green again: the main-red label goes"

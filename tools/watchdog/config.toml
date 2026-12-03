@@ -22,5 +22,13 @@ bypass_keep_hours = 24
 first_run_lookback_hours = 24
 # At most this many target commits are walked back per run (first parent only).
 max_scan_commits = 100
+# Main is red: the newest decided push run of a workflow on the target ended with one of these. Success is green;
+# any other conclusion (cancelled, skipped, neutral...) decides nothing and the run before it counts.
+red_conclusions = ["failure", "timed_out", "startup_failure"]
+# Push runs read per workflow, newest first: the "since" of a red streak is found among these.
+main_red_runs = 20
+# The label the one issue carries while main is red (added and removed by the watchdog).
+main_red_label = "main-red"
+
 # At most this many rows per section of the issue.
 max_rows = 50

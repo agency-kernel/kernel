@@ -48,13 +48,15 @@ class Fake:
     """Answers GET paths from `routes`; records writes. Pull requests, tags and issues are lists (paged as GitHub
     does, 100 per page)."""
 
-    def __init__(self, prs=(), tags=(), issues=(), commits=(), behind=None, pulls_of=None, extra=None):
+    def __init__(self, prs=(), tags=(), issues=(), commits=(), behind=None, pulls_of=None, extra=None, flows=()):
         self.prs, self.tags, self.issues = list(prs), list(tags), list(issues)
         self.commits = {c["sha"]: c for c in commits}
         self.head = commits[0]["sha"] if commits else None
         self.behind = behind or {}
         self.pulls_of = pulls_of or {}
         self.extra = extra or {}
+        # Workflows (GET /actions/workflows) and each one's completed push runs on the target, newest first.
+        self.flows = list(flows)
         self.writes: list[tuple[str, str, dict]] = []
         self.fetched: list[str] = []
 
@@ -65,6 +67,14 @@ class Fake:
         self.fetched.append(path)
         if path in self.extra:
             return self.extra[path]
+        if path == "/actions/workflows":
+            return {"workflows": [{k: f[k] for k in ("id", "name", "path", "state")} for f in self.flows]}
+        if path.startswith("/actions/workflows/") and path.endswith("/runs"):
+            want = {"branch": Q["target"], "event": "push", "status": "completed", "per_page": CFG["main_red_runs"]}
+            if params != want:
+                raise AssertionError(f"unexpected run filter {params} for {path}")
+            flow = next(f for f in self.flows if f"/{f['id']}/" in path)
+            return {"workflow_runs": copy.deepcopy(flow["runs"])}
         if path == f"/commits/{Q['target']}":
             return self.commits[self.head]
         if path.startswith("/commits/") and path.endswith("/pulls"):
@@ -108,6 +118,16 @@ def quiet(**kw) -> Fake:
 
 
 SEEN = {"target": "a" * 40, "bypass": []}
+
+
+def run_(n: int, conclusion: str, hours_ago: float = 1) -> dict:
+    """A completed push run on the target; head sha `n` repeated, run url ending in /n."""
+    return {"head_sha": f"{n:x}" * 40, "created_at": ago(hours_ago), "conclusion": conclusion,
+            "html_url": f"https://example.invalid/actions/runs/{n}"}
+
+
+def flow(fid: int, name: str, runs: list, state: str = "active") -> dict:
+    return {"id": fid, "name": name, "path": f".github/workflows/{name}.yml", "state": state, "runs": runs}
 
 
 def issue(n: int, state: str, body: str = None, labels=(CFG["label"],), **kw) -> dict:
@@ -319,6 +339,98 @@ class Issue(unittest.TestCase):
         self.assertNotIn("- c", body)
 
 
+class MainRed(unittest.TestCase):
+    """The newest decided push run of a workflow on the target failed or timed out: a line at the top of the issue
+    and the main-red label; green again: both go. A cancelled run decides nothing."""
+
+    def red(self, *flows) -> list[dict]:
+        return w.check_main(Fake(flows=flows), CFG)
+
+    def test_failed_or_timed_out_is_red_with_its_since(self):
+        got = self.red(flow(1, "ci", [run_(3, "failure", 1), run_(2, "timed_out", 2), run_(1, "success", 3)]),
+                       flow(2, "leaks", [run_(4, "success", 1)]))
+        self.assertEqual([r["workflow"] for r in got], ["ci"], "a failed or timed out newest push run is red")
+        self.assertEqual(got[0]["sha"], "2" * 40, "since is the first red run of the streak")
+        self.assertEqual(got[0]["url"], "https://example.invalid/actions/runs/2")
+        self.assertEqual(got[0]["latest"], "https://example.invalid/actions/runs/3")
+        self.assertEqual([r["workflow"] for r in self.red(flow(1, "ci", [run_(1, "timed_out")]))], ["ci"],
+                         "a timed out newest push run is red")
+
+    def test_green_newest_is_not_red(self):
+        self.assertEqual(self.red(flow(1, "ci", [run_(2, "success", 1), run_(1, "failure", 2)])), [],
+                         "main green again after a red run")
+
+    def test_cancelled_run_is_not_red(self):
+        self.assertEqual(self.red(flow(1, "ci", [run_(2, "cancelled", 1), run_(1, "success", 2)])), [],
+                         "a cancelled run is not red")
+        self.assertEqual(self.red(flow(1, "ci", [run_(1, "cancelled"), run_(2, "skipped")])), [],
+                         "a cancelled run is not red")
+        got = self.red(flow(1, "ci", [run_(3, "cancelled", 1), run_(2, "failure", 2), run_(1, "success", 3)]))
+        self.assertEqual([r["sha"][0] for r in got], ["2"], "a cancelled run does not hide the red run before it")
+
+    def test_only_active_repository_workflows(self):
+        got = self.red(flow(1, "old", [run_(1, "failure")], state="disabled_manually"),
+                       {**flow(2, "scan", [run_(2, "failure")]), "path": "dynamic/github-code-scanning/codeql"})
+        self.assertEqual(got, [])
+
+    def test_every_push_to_main_workflow_is_read(self):
+        """Each workflow file of this repository that runs on push to main, failing alone, is reported."""
+        import yaml
+        pushed = []
+        for f in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            doc = yaml.safe_load(f.read_text())
+            on = doc.get("on", doc.get(True))
+            push = on.get("push") if isinstance(on, dict) else None
+            if isinstance(push, dict) and Q["target"] in (push.get("branches") or []):
+                pushed.append(f.stem)
+        self.assertIn("ci", pushed, "ci.yml runs on push to main")
+        flows = [flow(i, n, [run_(1, "success")]) for i, n in enumerate(pushed, 1)]
+        for i, n in enumerate(pushed):
+            fl = copy.deepcopy(flows)
+            fl[i]["runs"] = [run_(2, "failure")]
+            self.assertEqual([r["workflow"] for r in w.check_main(Fake(flows=fl), CFG)], [n], f"{n} red alone")
+
+    def test_red_line_on_top_and_label_added(self):
+        f = quiet(flows=[flow(1, "ci", [run_(2, "failure", 1), run_(1, "success", 2)])],
+                  issues=[issue(7, "open", w.render({"old": ["x"]}, SEEN, CFG, NOW, ""))])
+        result, body = w.run(f, CFG, NOW)
+        first = body.splitlines()[0]
+        self.assertEqual(first, f"**main is red since {'2' * 12} {ago(1)[:16].replace('T', ' ')} UTC: ci "
+                                "https://example.invalid/actions/runs/2**", "the red line is the first line")
+        self.assertEqual([(m, p) for m, p, _ in f.writes], [("PATCH", "/issues/7"), ("POST", "/issues/7/labels")],
+                         "main red: the issue gets the main-red label")
+        self.assertEqual(f.writes[1][2], {"labels": [CFG["main_red_label"]]})
+        self.assertEqual(result, f"edit #7, label {CFG['main_red_label']} added")
+
+    def test_red_opens_the_issue_with_the_label(self):
+        f = quiet(flows=[flow(1, "ci", [run_(1, "failure")])])
+        result, _ = w.run(f, CFG, NOW)
+        self.assertEqual(result, "opened #99")
+        self.assertEqual(f.writes[0][2]["labels"], [CFG["label"], CFG["main_red_label"]],
+                         "a new issue for a red main carries the main-red label")
+
+    def test_green_again_clears_line_and_label(self):
+        red_body = w.render({"red": ["main is red since x"]}, SEEN, CFG, NOW, "")
+        labels = (CFG["label"], CFG["main_red_label"])
+        f = quiet(flows=[flow(1, "ci", [run_(2, "success", 1), run_(1, "failure", 2)])],
+                  issues=[issue(7, "open", red_body, labels=labels)])
+        result, body = w.run(f, CFG, NOW)
+        self.assertNotIn("main is red", body, "green again: the red line goes")
+        self.assertEqual([(m, p) for m, p, _ in f.writes],
+                         [("PATCH", "/issues/7"), ("DELETE", f"/issues/7/labels/{CFG['main_red_label']}")],
+                         "green again: the main-red label goes")
+        self.assertEqual(result, f"close #7, label {CFG['main_red_label']} removed")
+
+    def test_label_not_rewritten_when_it_already_agrees(self):
+        labels = (CFG["label"], CFG["main_red_label"])
+        f = quiet(flows=[flow(1, "ci", [run_(1, "failure")])], issues=[issue(7, "open", "", labels=labels)])
+        w.run(f, CFG, NOW)
+        self.assertEqual([(m, p) for m, p, _ in f.writes], [("PATCH", "/issues/7")])
+        self.assertEqual(w.run(quiet(flows=[flow(1, "ci", [run_(1, "failure")])],
+                                     issues=[issue(7, "open", "")]), CFG, NOW, dry_run=True)[0],
+                         f"would edit, add label {CFG['main_red_label']}")
+
+
 class Client(unittest.TestCase):
     def run_call(self, stdout, method="GET", body=None, allow=()):
         gh = w.GitHub("https://api.example.invalid", "org/repo", "tok_123")
@@ -363,10 +475,15 @@ class Workflow(unittest.TestCase):
         crons = [s["cron"] for s in on["schedule"]]
         self.assertEqual(len(crons), 1)
         minute, hour, *rest = crons[0].split()
-        self.assertTrue(minute.isdigit() and hour == "*" and rest == ["*", "*", "*"], f"hourly ({crons[0]})")
+        minutes = [int(m) for m in minute.split(",")]
+        self.assertTrue(all(0 <= m < 60 for m in minutes), f"minutes GitHub accepts ({crons[0]})")
+        self.assertEqual(sorted(m % 15 for m in minutes), [minutes[0] % 15] * 4, f"every 15 minutes ({crons[0]})")
+        self.assertEqual(len(set(minutes)), 4, f"every 15 minutes ({crons[0]})")
+        self.assertTrue(hour == "*" and rest == ["*", "*", "*"], f"every hour of every day ({crons[0]})")
 
     def test_permissions_and_token(self):
-        self.assertEqual(self.doc["permissions"], {"contents": "read", "pull-requests": "read", "issues": "write"})
+        self.assertEqual(self.doc["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read",
+                                                   "issues": "write"})
         for job in self.doc["jobs"].values():
             self.assertNotIn("permissions", job)
         self.assertNotIn("secrets.", self.text, "GITHUB_TOKEN only")
@@ -375,13 +492,13 @@ class Workflow(unittest.TestCase):
         self.assertIn("tools/watchdog/watchdog.py", runs)
         self.assertNotIn("${{", runs, "values reach scripts through env")
 
-    def test_self_hosted_runner_only_never_hosted(self):
-        """Hourly on hosted runners would use about 720 of 2,000 free minutes a month: with AP_RUNS_ON unset the job
-        is skipped, and its runs-on names no label of its own (no hosted fallback)."""
+    def test_hosted_runner_only_never_self_hosted(self):
+        """The repository is public: hosted minutes are free, and a self-hosted runner must never be attached to it.
+        The job runs on ubuntu-latest, is never gated on AP_RUNS_ON (it would be skipped) and never routed by it."""
         for name, job in self.doc["jobs"].items():
-            self.assertEqual(str(job.get("if")), "${{ vars.AP_RUNS_ON }}", f"{name}: gated on AP_RUNS_ON")
-            self.assertEqual(job["runs-on"], "${{ fromJSON(vars.AP_RUNS_ON) }}", f"{name}: the runner AP_RUNS_ON names")
-            self.assertNotRegex(str(job["runs-on"]), r"\|\||ubuntu|macos|windows|'", f"{name}: no hosted label")
+            self.assertEqual(job["runs-on"], "ubuntu-latest", f"{name}: GitHub-hosted")
+            self.assertNotIn("if", job, f"{name}: no gate that could skip it")
+        self.assertNotIn("AP_RUNS_ON", self.text, "never routed to the self-hosted runner")
 
     def test_one_run_at_a_time(self):
         conc = self.doc["concurrency"]

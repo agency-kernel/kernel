@@ -9,7 +9,10 @@ breaks the flow rules of AGENTS.md:
 - more than `max_open_prs` open non-draft pull requests;
 - approval tags older than `tag_max_age_hours` (stuck in the queue);
 - target commits not made by the queue since the last run (the merge button or a direct push), kept listed for
-  `bypass_keep_hours`.
+  `bypass_keep_hours`;
+- main is red: the newest decided run (`red_conclusions` or success; a cancelled or skipped run decides nothing) of a
+  workflow that runs on push to the target failed. One line per such workflow at the top of the issue, and the issue
+  carries `main_red_label` until every one is green again.
 
 The issue is opened when something is listed, edited while it stays, closed when everything is clear and reopened
 when something comes back. Its body ends with a hidden state block (the target head seen last, the bypasses still
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import itertools
 import json
 import os
 import re
@@ -191,8 +195,38 @@ def check_bypass(gh, cfg: dict, now: dt.datetime, state: dict) -> tuple[list[dic
     else:
         if last is not None:
             note = (f"the last head seen, {last[:12]}, is not among the last {cfg['max_scan_commits']} first-parent "
-                    f"commits of `{target}`: history rewritten, or more than that landed in one hour")
+                    f"commits of `{target}`: history rewritten, or more than that landed since the last run")
     return found, head["sha"], note
+
+
+def check_main(gh, cfg: dict) -> list[dict]:
+    """Workflows whose newest decided push run on the target is red. A workflow runs on push to the target when
+    GitHub has push runs of it on that branch (its `on: push: branches:` names it); the others return no runs. Each
+    red workflow comes with the first run of its red streak (the "since") among the last `main_red_runs` runs."""
+    target = cfg["queue"]["target"]
+    red = set(cfg["red_conclusions"])
+    decides = red | {"success"}
+    out = []
+    flows = gh.get("/actions/workflows", per_page=100)["workflows"]
+    for wf in sorted(flows, key=lambda f: (f["name"], f["path"])):
+        if wf["state"] != "active" or not wf["path"].startswith(".github/workflows/"):
+            continue
+        runs = gh.get(f"/actions/workflows/{wf['id']}/runs", branch=target, event="push", status="completed",
+                      per_page=cfg["main_red_runs"])["workflow_runs"]
+        decided = [r for r in runs if r["conclusion"] in decides]
+        streak = list(itertools.takewhile(lambda r: r["conclusion"] in red, decided))  # the newest red runs
+        if not streak:
+            continue  # green: the newest decided run succeeded (or none decided yet)
+        first = streak[-1]
+        out.append({"workflow": wf["name"], "sha": first["head_sha"], "time": first["created_at"],
+                    "url": first["html_url"], "latest": decided[0]["html_url"]})
+    return out
+
+
+def red_row(r: dict) -> str:
+    when = r["time"][:16].replace("T", " ")
+    latest = f" (latest: {r['latest']})" if r["latest"] != r["url"] else ""
+    return f"main is red since {r['sha'][:12]} {when} UTC: {clean(r['workflow'])} {clean(r['url'])}{clean(latest)}"
 
 
 def bypass_row(b: dict) -> str:
@@ -219,13 +253,15 @@ def collect(gh, cfg: dict, now: dt.datetime, state: dict) -> tuple[dict[str, lis
     seen = {b["sha"] for b in kept}
     bypass = kept + [b for b in new if b["sha"] not in seen]
     found["bypass"] = [bypass_row(b) for b in bypass] + ([clean(note)] if note else [])
+    found["red"] = [red_row(r) for r in check_main(gh, cfg)]
     return found, {"target": head, "bypass": bypass}
 
 
 def render(found: dict[str, list[str]], state: dict, cfg: dict, now: dt.datetime, run_url: str) -> str:
     fmt = {**cfg, "target": f"`{cfg['queue']['target']}`"}
     when = now.strftime("%Y-%m-%d %H:%M UTC")
-    out = ["Kept up to date by the flow watchdog (`tools/watchdog`, ADR 028). Rules: AGENTS.md \"Flow\"; "
+    red = [f"**{r}**" for r in found.get("red", [])]
+    out = red + ([""] if red else []) + ["Kept up to date by the flow watchdog (`tools/watchdog`, ADR 028). Rules: AGENTS.md \"Flow\"; "
            "thresholds: `tools/watchdog/config.toml`.", "",
            f"Last run: {when}" + (f", {run_url}" if run_url else "") + "."]
     if not any(found.values()):
@@ -273,14 +309,37 @@ def plan(issue: dict | None, problems: bool, body: str, old_state: dict, new_sta
     return ("edit", {"body": body}) if new_state != old_state else ("none", None)
 
 
-def apply(gh, cfg: dict, issue: dict | None, action: str, req: dict | None) -> str:
-    if action == "none":
-        return "nothing to write"
+def label_plan(issue: dict | None, red: bool, cfg: dict) -> str:
+    """The main-red label: "add" while main is red, "remove" once it is green, "none" when the issue already agrees
+    (a new issue gets the label with its POST)."""
+    if issue is None:
+        return "none"
+    has = cfg["main_red_label"] in {lb["name"] for lb in issue.get("labels", [])}
+    if red and not has:
+        return "add"
+    if has and not red:
+        return "remove"
+    return "none"
+
+
+def apply(gh, cfg: dict, issue: dict | None, action: str, req: dict | None, red: bool = False) -> str:
     if action == "open":
-        made = gh.call("POST", "/issues", body={**req, "title": cfg["title"], "labels": [cfg["label"]]})
+        labels = [cfg["label"]] + ([cfg["main_red_label"]] if red else [])
+        made = gh.call("POST", "/issues", body={**req, "title": cfg["title"], "labels": labels})
         return f"opened #{made['number']}"
-    gh.call("PATCH", f"/issues/{issue['number']}", body=req)
-    return f"{action} #{issue['number']}"
+    done = "nothing to write"
+    if action != "none":
+        gh.call("PATCH", f"/issues/{issue['number']}", body=req)
+        done = f"{action} #{issue['number']}"
+    label = label_plan(issue, red, cfg)
+    if label == "add":
+        gh.call("POST", f"/issues/{issue['number']}/labels", body={"labels": [cfg["main_red_label"]]})
+        done += f", label {cfg['main_red_label']} added"
+    if label == "remove":
+        name = urllib.parse.quote(cfg["main_red_label"], safe="")
+        gh.call("DELETE", f"/issues/{issue['number']}/labels/{name}", allow=(404,))
+        done += f", label {cfg['main_red_label']} removed"
+    return done
 
 
 def run(gh, cfg: dict, now: dt.datetime, run_url: str = "", dry_run: bool = False) -> tuple[str, str]:
@@ -289,7 +348,11 @@ def run(gh, cfg: dict, now: dt.datetime, run_url: str = "", dry_run: bool = Fals
     found, new = collect(gh, cfg, now, old)
     body = render(found, new, cfg, now, run_url)
     action, req = plan(issue, any(found.values()), body, old, new)
-    return (f"would {action}" if dry_run else apply(gh, cfg, issue, action, req)), body
+    red = bool(found.get("red"))
+    if dry_run:
+        label = label_plan(issue, red, cfg)
+        return f"would {action}" + (f", {label} label {cfg['main_red_label']}" if label != "none" else ""), body
+    return apply(gh, cfg, issue, action, req, red), body
 
 
 def main(argv: list[str]) -> int:
