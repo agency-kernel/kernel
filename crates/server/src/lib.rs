@@ -277,7 +277,8 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(reports::routes())
         .merge(settings::routes())
         .merge(signin::routes())
-        .merge(ui::routes());
+        .merge(ui::routes())
+        .merge(ui::native_routes());
     #[cfg(feature = "testkit")]
     let r = r.merge(testapi::routes());
     // Routes of a module that is off for the caller's tenant answer like unknown ones (gap 4).

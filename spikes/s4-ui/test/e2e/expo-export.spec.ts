@@ -1,9 +1,10 @@
 // The real Expo web export (Metro bundler, not the Vite harness) gives the same accessibility tree as the
-// web renderer. Runs with EXPO_WEB=1 after `npm run export:expo-web`.
+// web renderer. Runs with EXPO_WEB=1 after `npm run export:expo-web`. The export is the router app (native/app/**,
+// served under its base URL /app/native): the sign-in address's hash route becomes its path.
 import { test, expect } from '@playwright/test';
 import { a11yTree, noErrors, open, SCREENS, url, WEB } from './util.ts';
 
-const EXPO = 'http://localhost:47303';
+const EXPO = 'http://localhost:47303/app/native';
 test.skip(!process.env.EXPO_WEB, 'needs EXPO_WEB=1 and the Metro export');
 
 for (const s of SCREENS) {

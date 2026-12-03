@@ -1,0 +1,103 @@
+// The usager app's shell under Expo Router (native/app/_layout.tsx): one screen host for the whole app (the tenant's
+// data and theme are loaded once), its location backed by the router, and the chrome around the route's screen (the
+// spike's native chrome, NativeChrome: the document's navigation in its pattern, bottom tabs on a phone, the header,
+// quick actions, the toast) with router links. The route files (native/app/**) render the
+// document body through <PageBody/>. Nothing here knows a tenant, a role or a page: the documents say which pages a
+// reader has, which one is their home and how they are reached (rule H1).
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Linking, Text, View, useWindowDimensions } from 'react-native';
+import { Link, Slot, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
+import type { ClientManifest } from '@s4/schema';
+import { useScreenHost, type Loc } from '@s4/runtime/host';
+import { NativeChrome, type NavLinkProps } from '../NativeApp.tsx';
+import { nativeRegistry, webLink } from '../registry.tsx';
+import { HOME, locFor, pathFor } from './routes.ts';
+import { onHashRoute, startSession, type Session } from './session';
+
+type Host = ReturnType<typeof useScreenHost>;
+const HostCtx = createContext<Host | null>(null);
+
+/** The router as the screen host's location: the current route comes from the router's path, a move is a push. */
+function useRouterLocation() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
+  const loc = useMemo(() => locFor(pathname, params) ?? { page: HOME, args: {} }, [pathname, JSON.stringify(params)]);
+  const cur = useRef(loc);
+  const subs = useRef(new Set<() => void>());
+  const adapter = useMemo(
+    () => ({
+      get: () => cur.current,
+      set: (l: Loc) => router.push(pathFor(l) as any),
+      subscribe: (fn: () => void) => {
+        subs.current.add(fn);
+        return () => void subs.current.delete(fn);
+      },
+    }),
+    [router],
+  );
+  useEffect(() => {
+    if (pathFor(cur.current) === pathFor(loc)) return;
+    cur.current = loc;
+    subs.current.forEach((f) => f());
+  }, [loc]);
+  // a block's hash link (web) opens the route's path
+  useEffect(() => onHashRoute((l, replace) => (replace ? router.replace(pathFor(l) as any) : router.push(pathFor(l) as any))), [router]);
+  return adapter;
+}
+
+export function Shell() {
+  const [session] = useState<Session>(startSession);
+  const [manifest, setManifest] = useState<ClientManifest | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(`${session.base}/clients.json`)
+      .then((r) => r.json())
+      .then((all: ClientManifest[]) => {
+        const m = all.find((c) => c.id === session.sel.client);
+        if (m) setManifest(m);
+        else setFailed(`unknown client ${session.sel.client}`);
+      }, (e) => setFailed(String(e)));
+  }, [session]);
+  if (failed) return <Text role="alert">{failed}</Text>;
+  if (!manifest) return <View aria-busy testID="state-loading" />;
+  return <Hosted session={session} manifest={manifest} />;
+}
+
+function Hosted({ session, manifest }: { session: Session; manifest: ClientManifest }) {
+  const { width } = useWindowDimensions();
+  const location = useRouterLocation();
+  const registry = useMemo(() => nativeRegistry(manifest.blocks), [manifest]);
+  const st = useScreenHost({ base: session.base, sel: session.sel, width, registry, home: HOME, location, openLink: (h) => Linking.openURL(h) });
+  // test hook, beside the host's own (__s4): the route the host opened, with its args (native/test/**)
+  (globalThis as any).__s4route = st.loc;
+  return (
+    <HostCtx.Provider value={st}>
+      <NativeChrome st={st} Link={RouterNavLink}>
+        <Slot />
+      </NativeChrome>
+    </HostCtx.Provider>
+  );
+}
+
+/** The screen document's body, for the route on screen (rendered by every route file). */
+export function PageBody() {
+  const st = useContext(HostCtx);
+  if (!st || st.status !== 'ready') return null;
+  return <View role="main">{st.ctx.render(st.doc.root)}</View>;
+}
+
+/** A navigation item as a router link: a real path (`href` on the web), pushed on press. */
+function RouterNavLink({ it, to, selected, style, children }: NavLinkProps) {
+  if (!to)
+    return (
+      <Text role="link" style={style} onPress={() => Linking.openURL(it.href!)} {...webLink(it.href!, true)}>
+        {children}
+      </Text>
+    );
+  return (
+    <Link href={pathFor(to) as any} role="link" aria-current={selected ? 'page' : undefined} style={style}>
+      {children}
+    </Link>
+  );
+}

@@ -50,6 +50,11 @@ licence = "0BSD"
 reason = "Permissive, OSI approved, no notice required; see docs/licences.md#npm-exceptions"
 
 [[npm_exceptions]]
+package = "tslib"
+licence = "0BSD"
+reason = "Permissive, OSI approved, no notice required (TypeScript runtime helpers, via Expo Router); see docs/licences.md#npm-exceptions"
+
+[[npm_exceptions]]
 package = "argparse"
 licence = "Python-2.0"
 reason = "Permissive (PSF licence), OSI approved, notice only; build tooling; see docs/licences.md#npm-exceptions"

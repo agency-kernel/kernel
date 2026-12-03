@@ -1,0 +1,3 @@
+/* react-native-web's style sheet. It inserts its rules into the element with id react-native-stylesheet, and creates
+   an inline <style> when there is none, which the server's content security policy refuses: index.html links this
+   file under that id instead, so the rules go into a sheet of the app's own origin (CSSOM inserts are allowed). */
