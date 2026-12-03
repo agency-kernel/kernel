@@ -19,6 +19,7 @@ import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
 import { RouteFormBlock } from './route-form-block.tsx';
 import { RecordsCalendar } from './calendar-block.tsx';
+import { initialView } from './calendar-views.ts';
 import { DirectoryBlock } from './directory-block.tsx';
 
 const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space-4)'];
@@ -415,8 +416,8 @@ const Calendar = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const res = bindingResult(p, ctx);
   const views: string[] = p.views ?? ['agenda'];
-  const [view, setView] = useState(views[0]);
-  const cur = views.includes(view) ? view : views[0];
+  const [view, setView] = useState(() => initialView(views, p.view));
+  const cur = views.includes(view) ? view : initialView(views, p.view);
   const ev = p.event;
   const days = [...new Set(res.rows.map((r) => dayKey(getPath(r, ev.start))))].sort();
   const label = (r: Row) => `${formatValue(getPath(r, ev.start), 'time', ctx.locale)}–${formatValue(getPath(r, ev.end), 'time', ctx.locale)} ${getPath(r, ev.title)}${ev.resource ? ` · ${getPath(r, ev.resource)}` : ''}`;

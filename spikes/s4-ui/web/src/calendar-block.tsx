@@ -1,15 +1,15 @@
-// The calendar block on the records API: month, week and agenda (a week as a list, the compact view), for any
+// The calendar block on the records API: month, week, day and agenda (a week as a list, the compact view), for any
 // entity with a start. The window is fetched with a
 // typed range filter on the start field (the list contract), items sit on the days of their wall time in their own
 // zone (`zone_field`, e.g. a session's `time_zone`; the reader's zone without one), so a weekly item keeps one entry
 // per week across a DST change, and one that runs past midnight shows on each day it spans (`event.end`). An item leads to the route `item_route` names (a drawer, a detail page). The block names no
 // entity, field or state: the config gives them, the labels come from the metadata.
 import { useState } from 'react';
-import { evalArgs, formatValue, getPath, readWindow, spanDays, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
+import { evalArgs, formatValue, getPath, interpolate, readWindow, spanDays, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
+import { dayMs, initialView, shiftAnchor, viewDays, VIEWS } from './calendar-views.ts';
 
-const DAY = 86_400_000;
 /** The block's own items, the first layer. */
 const MAIN = 'main';
 /** A calendar layer: a source of items with its own query, event fields, zone and link, shown unless turned off. */
@@ -30,27 +30,23 @@ type Layer = {
 };
 /** A calendar date (`YYYY-MM-DD`), not an instant. */
 const isDateOnly = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
-const VIEWS = ['month', 'week', 'agenda'];
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** Today in the viewer's own zone (`YYYY-MM-DD`). */
 const today = () => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 /** A `YYYY-MM-DD` day that exists, else null. */
 const validDay = (d: unknown) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) ? d : null);
-const dayMs = (d: string) => Date.parse(`${d}T00:00:00Z`);
-/** Monday on or before a day. */
-const monday = (d: string) => dayMs(d) - ((new Date(dayMs(d)).getUTCDay() + 6) % 7) * DAY;
 
 export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const offered = ((p.views as string[] | undefined) ?? ['agenda']).filter((v) => VIEWS.includes(v));
   const views = offered.length ? offered : ['agenda'];
-  // The views follow the size class without a remount: a view no longer offered gives way to the first one.
-  const [chosen, setView] = useState(views[0]);
-  const view = views.includes(chosen) ? chosen : views[0];
+  // The views follow the size class without a remount: a view no longer offered gives way to the one it opens on.
+  const [chosen, setView] = useState(() => initialView(views, p.view));
+  const view = views.includes(chosen) ? chosen : initialView(views, p.view);
   const [anchor, setAnchor] = useState(() => validDay(ctx.state.calendar_day) ?? validDay((ctx.scope.params as any)?.day) ?? today());
-  const weekly = view !== 'month';
-  const first = weekly ? monday(anchor) : monday(`${anchor.slice(0, 7)}-01`);
-  const days = Array.from({ length: weekly ? 7 : 42 }, (_, i) => isoDay(first + i * DAY));
+  const weekly = view === 'week' || view === 'agenda';
+  const days = viewDays(view, anchor);
+  /** A month or week cell's date opens that day in the day view, where the calendar offers one. */
+  const openDay = views.includes('day') ? (d: string) => (setAnchor(d), setView('day')) : null;
   const ev = p.event;
   // Layers (B9): the block's own items first, then each extra source (holidays, personal notes...), each shown or
   // hidden by the reader. Every layer is its own query: the compiler prunes a layer whose query the reader may not
@@ -96,12 +92,7 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   const routeOf = (x: Placed) => (x.l.item_route ? toHash(x.l.item_route.route, evalArgs(x.l.item_route.args, { ...ctx.scope, row: x.r })) : undefined);
   const onDay = (d: string) =>
     placed.filter((x) => x.day === d).sort((a, b) => Number(b.allDay) - Number(a.allDay) || Number(b.continued) - Number(a.continued) || a.time.localeCompare(b.time));
-  const shift = (n: number) => {
-    const a = new Date(dayMs(anchor));
-    if (weekly) a.setUTCDate(a.getUTCDate() + 7 * n);
-    else a.setUTCMonth(a.getUTCMonth() + n, 1);
-    setAnchor(isoDay(a.getTime()));
-  };
+  const shift = (n: number) => setAnchor(shiftAnchor(view, anchor, n));
   const month = anchor.slice(0, 7);
   const stateLabel = (r: Row) => {
     const f = meta?.status_field;
@@ -169,11 +160,13 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
         </div>
       </div>
       <p className="cal-title" aria-live="polite">
-        {weekly
+        {view === 'day'
+          ? new Intl.DateTimeFormat(ctx.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dayMs(anchor))
+          : weekly
           ? `${formatValue(days[0], 'date', ctx.locale)} – ${formatValue(days[6], 'date', ctx.locale)}`
           : new Intl.DateTimeFormat(ctx.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dayMs(`${month}-01`))}
       </p>
-      {view === 'agenda' && !loading && !placed.some((x) => days.includes(x.day)) && <p className="meta cal-empty">{ctx.s('calendar.empty', 'No items in this range.')}</p>}
+      {(view === 'agenda' || view === 'day') && !loading && !placed.some((x) => days.includes(x.day)) && <p className="meta cal-empty">{ctx.s('calendar.empty', 'No items in this range.')}</p>}
       {view === 'agenda' ? (
         <ol className="cal-agenda-list">
           {days.map((d) => {
@@ -196,14 +189,20 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
           })}
         </ol>
       ) : (
-      <div className={`cal-grid cal-${view}`} role="list">
+      <div className={view === 'day' ? 'cal-grid cal-one-day' : `cal-grid cal-${view}`} role="list">
         {days.map((d) => {
           const here = onDay(d);
           return (
             <div key={d} role="listitem" className="cal-cell" data-day={d} data-out={(view === 'month' && d.slice(0, 7) !== month) || undefined} aria-label={formatValue(d, 'date', ctx.locale)}>
-              <div className="cal-date" aria-hidden="true">
-                {formatValue(d, 'date', ctx.locale)}
-              </div>
+              {openDay && view !== 'day' ? (
+                <button type="button" className="cal-date cal-open-day" onClick={() => openDay(d)} aria-label={interpolate(ctx.s('calendar.show_day', 'Show {day}'), { day: formatValue(d, 'date', ctx.locale) })}>
+                  {formatValue(d, 'date', ctx.locale)}
+                </button>
+              ) : (
+                <div className="cal-date" aria-hidden="true">
+                  {formatValue(d, 'date', ctx.locale)}
+                </div>
+              )}
               <ul>
                 {here.map((x) => {
                   const { r } = x;
