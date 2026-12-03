@@ -87,8 +87,6 @@ shared:
 - people-total-residual
 - publish-tenant-wide-only
 - reach-children
-- reach-on-create
-- reach-role-rank
 - reach-tenant-wide-scope
 - reach-unknown-child
 - record-rules-eval
