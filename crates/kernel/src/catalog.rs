@@ -50,6 +50,17 @@ pub struct Column {
     pub generated: Option<&'static str>,
 }
 
+/// The SQL default of a blueprint `timestamp` field with `default: now` (kept for rows written outside the kernel).
+pub(crate) const DEFAULT_NOW: &str = "now()";
+
+impl Column {
+    /// A kernel-owned timestamp a blueprint defaults to `now`: the kernel stamps it at insert with the request's
+    /// clock (the tenant's test-clock shift included, as a command's `set: now`), never the database's `now()`.
+    pub(crate) fn stamped_now(&self) -> bool {
+        self.kernel_owned && self.ty == SqlType::Timestamptz && self.default == Some(DEFAULT_NOW)
+    }
+}
+
 /// How a Cedar resource attribute is read from a column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttrKind {
@@ -850,7 +861,7 @@ fn sql_default(f: &manifest::Field) -> Option<&'static str> {
     let d = f.default.as_ref()?;
     let lit = match d {
         serde_yaml_ng::Value::String(s) if f.ty == manifest::FieldType::Timestamp && s == "now" => {
-            "now()".into()
+            DEFAULT_NOW.into()
         }
         serde_yaml_ng::Value::String(s) => format!("'{}'", s.replace('\'', "''")),
         serde_yaml_ng::Value::Bool(b) => b.to_string(),

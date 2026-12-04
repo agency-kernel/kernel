@@ -983,18 +983,19 @@ pub(crate) fn insert(
     insert_sql(t, tenant, fields, &Record::new(), &[])
 }
 
-/// A value the kernel itself sets (a read-model label): a stored kernel-owned column, never a generated one.
+/// A value the kernel itself sets (a read-model label, or a `default: now` timestamp stamped with the request's
+/// clock): a stored kernel-owned column, never a generated one.
 fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
     match t.column(f) {
         Some(c)
             if c.kernel_owned
                 && c.generated.is_none()
-                && t.labels.iter().any(|l| l.column == c.name) =>
+                && (c.stamped_now() || t.labels.iter().any(|l| l.column == c.name)) =>
         {
             Ok(c.name)
         }
         _ => Err(KernelError::Config(format!(
-            "{f} is not a read-model label of {}",
+            "{f} is not a read-model label or a stamped time of {}",
             t.name
         ))),
     }
@@ -1131,7 +1132,8 @@ fn update_sql(
         let col = derived_field(t, f)?;
         sets.push(format!("{col} = {}", b.bind(param_for(t, col, v)?)));
     }
-    if t.column("updated_at").is_some() {
+    // A blueprint record's write stamps `updated_at` itself, with the tenant's clock (`derived`).
+    if t.column("updated_at").is_some() && !derived.contains_key("updated_at") {
         sets.push("updated_at = now()".into());
     }
     // Every change of a record is a new version (GT13); a read-model copy (`set_label`) is not.

@@ -149,7 +149,12 @@ impl Kernel {
         fields: &Record,
         create: &Residual,
     ) -> Result<(Record, Uuid), KernelError> {
-        let derived = self.labels_for(s, ctx, t, fields).await?;
+        let mut derived = self.labels_for(s, ctx, t, fields).await?;
+        // A `default: now` timestamp is the request's time (the tenant's clock), as a command's `set: now` (G33).
+        let now = self.clock.now(ctx.tenant);
+        for c in t.columns.iter().filter(|c| c.stamped_now()) {
+            derived.insert(c.name.to_string(), Value::Time(now));
+        }
         let masks = self.write_masks(s, ctx, t)?;
         let (built, id) =
             query::insert_with(t, ctx.tenant, fields, &derived, &masks, &RecordWrite(()))?;
@@ -216,7 +221,12 @@ impl Kernel {
             }
         };
         let view = self.residual(s, ctx, t, "view")?;
-        let derived = self.labels_for(s, ctx, t, fields).await?;
+        let mut derived = self.labels_for(s, ctx, t, fields).await?;
+        // A change is stamped with the request's time, as its create was: `updated_at` never goes before
+        // `created_at` when the tenant's clock is not the database's (G33).
+        if let Some(c) = t.column("updated_at").filter(|c| c.stamped_now()) {
+            derived.insert(c.name.to_string(), Value::Time(self.clock.now(ctx.tenant)));
+        }
         // ADR 004 field masks: as on a create, a write of a column of a unique index naming an internal field is
         // refused before the statement for a caller who may not `view_internal` every row, duplicate or not.
         self.refuse_unique_internal(s, ctx, t, fields.keys().map(String::as_str))?;
