@@ -445,3 +445,81 @@ async fn addresses_are_https_or_a_pack_asset() {
         );
     }
 }
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// G97: reads stay open (every member reads every item); a page shows the items for its role by filtering on
+/// `roles`: the role among them, or none set (every role). A page for parents does not list an item limited to
+/// learners, whoever reads it; `roles` serves the multi-select operators.
+#[tokio::test]
+async fn pages_list_the_items_of_their_role() {
+    let Some(w) = world().await else { return };
+    let mut ids = BTreeMap::new();
+    for (name, roles) in [
+        ("Learners only", json!(["learner"])),
+        ("Parents and tutors", json!(["parent", "tutor"])),
+        ("Everyone", J::Null),
+    ] {
+        let id = w
+            .create("manager", "media_item", json!({ "kind": "video", "name": name, "url": "https://example.org/v.mp4", "roles": roles }))
+            .await;
+        ids.insert(name, id);
+    }
+    let (st, m) = w.call("GET", "/v1/meta/media_item", "manager", None).await;
+    assert_eq!(st, StatusCode::OK, "{m}");
+    assert_eq!(
+        m["list"]["operators"]["roles"],
+        json!(["contains_any", "is_empty", "is_not_empty"]),
+        "roles is filterable as a multi-select: {m}"
+    );
+    let page_for = |role: &str| {
+        let f = json!({ "or": [
+            { "field": "roles", "op": "contains_any", "values": [role] },
+            { "field": "roles", "op": "is_empty" },
+        ] });
+        format!(
+            "/v1/records/media_item?limit=100&filter={}",
+            urlencode(&f.to_string())
+        )
+    };
+    for (role, want) in [
+        ("parent", vec!["Everyone", "Parents and tutors"]),
+        ("learner", vec!["Everyone", "Learners only"]),
+        ("coordinator", vec!["Everyone"]),
+    ] {
+        for who in READERS.iter().chain(["manager"].iter()) {
+            let (st, j) = w.call("GET", &page_for(role), who, None).await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            let mut got: Vec<&str> = j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x["name"].as_str().unwrap())
+                .collect();
+            got.sort();
+            assert_eq!(
+                got, want,
+                "a page for {role} read by {who} lists only the items of its role"
+            );
+        }
+    }
+    // reads stay open by design: the item limited to learners is still read directly by a parent
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/media_item/{}", ids["Learners only"]),
+            "parent",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}

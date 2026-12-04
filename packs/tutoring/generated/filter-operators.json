@@ -880,6 +880,11 @@
       "is_empty",
       "is_not_empty"
     ],
+    "roles": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
     "status": [
       "eq",
       "in",
