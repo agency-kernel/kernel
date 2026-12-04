@@ -3,6 +3,7 @@
 // create command is. Same logic and writes as the web grid.
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
+import { interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { hhmm, minutesOf, overlaps } from './logic.ts';
@@ -31,8 +32,15 @@ export function NativeWeeklyGrid({ node, ctx }: NodeProps) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [error, setError] = useState('');
-  if (!g.ok || !g.days.length) return null;
   const title: string = node.props.title ?? ctx.s('weekly.title', 'Weekly times');
+  if (g.unbound.length)
+    return (
+      <View role="region" aria-label={title} style={{ gap: th.space(2) }}>
+        <Text role="heading" style={{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family, fontWeight: '600' }}>{title}</Text>
+        <Text style={{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{interpolate(ctx.s('weekly.unbound', 'Set {field} first: the times are kept per {field}.'), { field: g.unbound.join(', ') })}</Text>
+      </View>
+    );
+  if (!g.ok || !g.days.length) return null;
   const start = minutesOf(from);
   const end = minutesOf(to);
   const valid = !!day && start !== null && end !== null && start < end && !overlaps(g.byDay[day] ?? [], start, end);
@@ -51,7 +59,7 @@ export function NativeWeeklyGrid({ node, ctx }: NodeProps) {
           <Text style={{ minWidth: 88, color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{d.label}</Text>
           {(g.byDay[d.value] ?? []).map((w) => {
             const range = `${hhmm(w.start)}–${hhmm(w.end)}`;
-            return <Chip key={w.id} label={range} accessibilityLabel={g.canRemove ? `${ctx.s('weekly.remove', 'Remove')} ${d.label} ${range}` : `${d.label} ${range}`} onPress={g.canRemove ? () => g.remove(w).then(done) : undefined} />;
+            return <Chip key={w.id} label={range} accessibilityLabel={g.canRemoveWindow(w) ? `${ctx.s('weekly.remove', 'Remove')} ${d.label} ${range}` : `${d.label} ${range}`} onPress={g.canRemoveWindow(w) ? () => g.remove(w).then(done) : undefined} />;
           })}
         </View>
       ))}

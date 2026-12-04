@@ -1,8 +1,9 @@
 // `weekly-grid@1` on the web: a table of days (columns) by times (rows). A window shows as its covered cells; pick an
 // empty cell (and, for a longer window, a second one in the same day) then Add; pick a window then Remove. Each write
-// goes through the records API and the page re-reads. Without create/remove (not configured, or pruned) the grid is
-// read-only. A field the entity does not serve, or rows that are not whole windows, render nothing.
+// goes through the records API and the page re-reads. Without create/remove (not configured, pruned, or not the
+// reader's by the server's answer: the list's `can.create`, each row's flags) the grid is read-only. A field the entity does not serve, or rows that are not whole windows, render nothing.
 import { useState } from 'react';
+import { interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useGrid } from './hooks.ts';
 import { covering, hhmm, overlaps, rangeOf, type Window } from './logic.ts';
@@ -15,15 +16,22 @@ export function WeeklyGrid({ node, ctx }: NodeProps) {
   const [pick, setPick] = useState<Pick>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!g.ok || !g.days.length) return null;
   const title: string = node.props.title ?? ctx.s('weekly.title', 'Weekly times');
+  if (g.unbound.length)
+    return (
+      <section className="block weekly-grid" data-node={node.id} data-unbound aria-label={title}>
+        <h2>{title}</h2>
+        <p role="note">{interpolate(ctx.s('weekly.unbound', 'Set {field} first: the times are kept per {field}.'), { field: g.unbound.join(', ') })}</p>
+      </section>
+    );
+  if (!g.ok || !g.days.length) return null;
   const dayLabel = (d: string) => g.days.find((x) => x.value === d)?.label ?? d;
   const range = pick?.kind === 'new' ? rangeOf(pick.a, pick.b, g.step) : null;
   const clash = pick?.kind === 'new' && range ? overlaps(g.byDay[pick.day], range.start, range.end) : false;
   const click = (day: string, m: number) => {
     setError('');
     const w = covering(g.byDay[day], m, g.step);
-    if (w) return setPick(g.canRemove ? { kind: 'window', w } : null);
+    if (w) return setPick(g.canRemoveWindow(w) ? { kind: 'window', w } : null);
     if (!g.canAdd) return;
     if (pick?.kind === 'new' && pick.day === day && pick.a === pick.b && m !== pick.a) return setPick({ ...pick, b: m });
     setPick({ kind: 'new', day, a: m, b: m });
@@ -60,7 +68,7 @@ export function WeeklyGrid({ node, ctx }: NodeProps) {
                   const sel = picked(d.value, m) || (pick?.kind === 'window' && w && pick.w.id === w.id);
                   const text = `${d.label} ${hhmm(m)}–${hhmm(m + g.step)}`;
                   const state = w ? `${hhmm(w.start)}–${hhmm(w.end)}` : ctx.s('weekly.free', 'free');
-                  const interactive = w ? g.canRemove : g.canAdd;
+                  const interactive = w ? g.canRemoveWindow(w) : g.canAdd;
                   return (
                     <td key={d.value} className={w ? 'wg-set' : undefined} data-day={d.value} data-minute={m} data-window={w?.id}>
                       {interactive ? (
