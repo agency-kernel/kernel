@@ -1,0 +1,23 @@
+# Mutation checks of lane KD3's kd3/default-now-clock (G33), format and rules: tests/mutations.d/README.md. A
+# blueprint `default: now` timestamp is stamped by the kernel at insert with the request's clock (the tenant's
+# test-clock shift included), as a command's `set: now`. Lesson in docs/lessons.d/kd3-default-now-clock.md (kd3-13).
+format: mutations/1
+mutations:
+  # Without the stamp the column falls back to its SQL default, the database's now(), which no test clock moves.
+  - id: default-now-stamped-with-the-clock
+    rule: kd3-13
+    file: crates/kernel/src/integrity.rs
+    search: "derived.insert(c.name.to_string(), Value::Time(now));"
+    replace: "let _ = (c, now);"
+    run: cargo test -p server --all-features --test commands a_default_now_follows_the_tenants_clock
+    fails_with: "a default now follows the tenant's clock"
+    needs: [db]
+  # Without it a change writes the database's now() into updated_at, before a create stamped by a shifted clock.
+  - id: update-stamped-with-the-clock
+    rule: kd3-13
+    file: crates/kernel/src/integrity.rs
+    search: "derived.insert(c.name.to_string(), Value::Time(self.clock.now(ctx.tenant)));"
+    replace: "let _ = c;"
+    run: cargo test -p server --all-features --test commands a_default_now_follows_the_tenants_clock
+    fails_with: "a change is stamped with the tenant's clock, after its create"
+    needs: [db]

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use adapter_channels::CaptureChannels;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
@@ -841,6 +841,105 @@ async fn t6_a_replay_is_answered_only_under_the_callers_view() {
         (st, j["code"].clone()),
         (StatusCode::NOT_FOUND, json!("record.not_found")),
         "a replay of a record out of view: {j}"
+    );
+    w.done().await;
+}
+
+/// G33: a blueprint `default: now` (a learner's `created_at`) is the request's time, the tenant's test clock
+/// included, as a command's `set: now`; never the database's `now()`. With no shift it is the real time.
+#[tokio::test]
+async fn a_default_now_follows_the_tenants_clock() {
+    let Some(w) = world().await else { return };
+    // A manager creates learners (the world's admin coordinates only).
+    let m = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(m), w.site, "manager", &[])
+        .await;
+    let manager = w.s.auth.issue(w.tenant, ActorId(m), 3600).unwrap();
+    let create = |body: J| {
+        let (w, manager) = (&w, &manager);
+        async move {
+            let (st, j) = w
+                .call("/v1/records/learner", manager, None, Some(body))
+                .await;
+            assert!(st.is_success(), "a manager creates a learner: {st} {j}");
+            j
+        }
+    };
+    // Answers carry whole seconds.
+    let created_at = |j: &J| -> DateTime<Utc> {
+        let s = j["created_at"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no created_at: {j}"));
+        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    };
+    let learner = |last: &str| json!({ "site_id": w.site, "first_name": "Ann", "last_name": last, "level": "high" });
+    // No shift: the real time.
+    let before = Utc::now().trunc_subsecs(0);
+    let j = create(learner("Real")).await;
+    let after = Utc::now();
+    let t = created_at(&j);
+    assert!(
+        before <= t && t <= after,
+        "an unshifted default now is the real time: {t} not in [{before}, {after}]"
+    );
+    // A shifted clock (thirty days ahead, still running): the default is the shifted time.
+    let shift = chrono::TimeDelta::days(30);
+    w.ok(
+        "POST",
+        "/test/clock",
+        Some(json!({ "advance_seconds": shift.num_seconds() })),
+    )
+    .await;
+    let before = (Utc::now() + shift).trunc_subsecs(0);
+    let j = create(learner("Shifted")).await;
+    let after = Utc::now() + shift;
+    let t = created_at(&j);
+    assert!(
+        before <= t && t <= after,
+        "a default now follows the tenant's clock: {t} not in [{before}, {after}]"
+    );
+    // A pinned clock: exactly that time, as stored.
+    let pinned = at("2027-03-01T10:00:00Z");
+    w.clock(pinned).await;
+    let j = create(learner("Pinned")).await;
+    assert_eq!(
+        created_at(&j),
+        pinned,
+        "a default now is the pinned time: {j}"
+    );
+    let id = uuid(&j["id"]);
+    let stored =
+        w.db.scalar(&format!(
+            "SELECT extract(epoch FROM created_at)::int8 FROM learners WHERE id = '{id}'"
+        ))
+        .await;
+    assert_eq!(
+        stored,
+        pinned.timestamp(),
+        "a default now is stored as the pinned time"
+    );
+    // A change an hour later on the same clock: `updated_at` is that time too, never before `created_at`.
+    let later = pinned + chrono::TimeDelta::hours(1);
+    w.clock(later).await;
+    let (st, u) = w
+        .req(
+            "PATCH",
+            &format!("/v1/records/learner/{id}"),
+            &manager,
+            None,
+            Some(json!({ "last_name": "Changed", "version": j["version"] })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "a manager changes a learner: {u}");
+    let stamps =
+        w.db.scalar(&format!(
+            "SELECT extract(epoch FROM updated_at)::int8 - extract(epoch FROM created_at)::int8 \
+             FROM learners WHERE id = '{id}'"
+        ))
+        .await;
+    assert_eq!(
+        stamps, 3600,
+        "a change is stamped with the tenant's clock, after its create"
     );
     w.done().await;
 }

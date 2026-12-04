@@ -41,7 +41,8 @@ pub struct Field {
 }
 
 impl Field {
-    /// Set at insert from its default and never written by callers (`timestamp` with `default: now`).
+    /// Set at insert from its default and never written by callers (`timestamp` with `default: now`). The kernel
+    /// stamps it with the request's clock (the tenant's test-clock shift included), as a command's `set: now`.
     pub fn kernel_owned(&self) -> bool {
         self.ty == FieldType::Timestamp
             && matches!(&self.default, Some(serde_yaml_ng::Value::String(s)) if s == "now")
