@@ -1,12 +1,14 @@
 //! `/test` (ADR 023), compiled only with the `testkit` feature and refused for production tenants: the caller's
 //! tenant clock, due timers (and the outbox they fill), captured messages, scenarios built through real commands, dev tokens and a
 //! normalised provider webhook for presence.
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, TimeDelta, Utc};
-use kernel_api::{ActorId, Cause, ConfigKey, PortError, Reason, RecordId, RequestCtx, Uuid};
+use kernel_api::{
+    ActorId, Cause, ConfigKey, PortError, Reason, RecordId, RequestCtx, Uuid, messaging,
+};
 use serde::Deserialize;
 use serde_json::{Value as J, json};
 
@@ -96,21 +98,51 @@ async fn run_timers(State(s): State<Shared>, h: HeaderMap) -> Res {
     })))
 }
 
-async fn messages(State(s): State<Shared>, h: HeaderMap) -> Res {
+/// `?locale=` of `/test/messages`: the language the captured texts are shown in (BCP-47; English when absent).
+#[derive(Deserialize)]
+pub struct MessagesQuery {
+    locale: Option<String>,
+}
+
+/// Captured messages, newest last, each with the text its recipient gets (G32): its variant's template in `locale`
+/// (a key that language lacks reads English, `Manifest::label_in`), its values filled as the channel would; the
+/// template key when the pack has no text for it. No recipient locale is stored yet: the reader names one.
+async fn messages(State(s): State<Shared>, h: HeaderMap, Query(q): Query<MessagesQuery>) -> Res {
     let c = test_ctx(&s, &h).await?;
+    let locale = q.locale.as_deref();
     let m: Vec<J> = s
         .channels
         .captured(c.tenant)
         .iter()
         .map(|m| {
+            let (text_key, text) = captured_text(s.manifest, m, locale);
             json!({
                 "to": m.to, "address": m.address, "channel": m.channel, "template": m.template,
                 "variant": m.variant, "audience": m.audience.as_str(), "params": m.params,
                 "record": m.record.0, "idempotency_key": m.idempotency_key,
+                "text_key": text_key, "text": text,
             })
         })
         .collect();
     Ok(Json(json!({ "items": m })))
+}
+
+/// What the recipient of `m` reads in `locale`: its variant's text key and that text with its values filled in as a
+/// plain-text channel would, or the template key when the pack has no text for it.
+fn captured_text<'a>(
+    man: &'a manifest::Manifest,
+    m: &messaging::Message,
+    locale: Option<&str>,
+) -> (Option<&'a str>, String) {
+    let text_key = man
+        .template(&m.template)
+        .and_then(|t| t.variants.iter().find(|v| v.id == m.variant))
+        .map(|v| v.text.as_str());
+    let text = text_key
+        .and_then(|k| man.label_in(k, locale))
+        .map(|t| messaging::render(t, &m.params, messaging::TextFormat::Plain))
+        .unwrap_or_else(|| m.template.clone());
+    (text_key, text)
 }
 
 #[derive(Deserialize)]
@@ -207,4 +239,55 @@ async fn joined(State(s): State<Shared>, h: HeaderMap, Json(b): Json<JoinedBody>
         .joined(&w, RecordId(b.occurrence_id), b.party_id, b.at)
         .await?;
     Ok(Json(json!({})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kernel_api::messaging::{Audience, Environment, Message};
+
+    fn message(template: &str, variant: &str) -> Message {
+        Message {
+            delivery: Uuid::nil(),
+            to: Uuid::nil(),
+            address: None,
+            channel: "in_app".into(),
+            template: template.into(),
+            variant: variant.into(),
+            audience: Audience::Recipient,
+            record: RecordId(Uuid::nil()),
+            params: json!({ "title": "Maths", "starts_at": "2026-12-08T16:00:00Z" }),
+            idempotency_key: "k".into(),
+            environment: Environment::Test,
+        }
+    }
+
+    /// G32: the variant's text in the locale asked for, else the template key (no template, or no such variant).
+    #[test]
+    fn a_captured_message_reads_its_variant_text_or_its_key() {
+        let man = manifest::tutoring();
+        let fr = captured_text(
+            man,
+            &message("message.occurrence.cancelled", "default"),
+            Some("fr"),
+        );
+        assert_eq!(
+            fr,
+            (
+                Some("message.occurrence.cancelled"),
+                "Maths du 2026-12-08T16:00:00Z est annulée".to_string()
+            ),
+            "the default variant's French text"
+        );
+        for (t, v) in [
+            ("message.not_declared", "default"),
+            ("message.occurrence.cancelled", "no_such_variant"),
+        ] {
+            assert_eq!(
+                captured_text(man, &message(t, v), Some("fr")).1,
+                t,
+                "the key when the pack has no text for {t}/{v}"
+            );
+        }
+    }
 }

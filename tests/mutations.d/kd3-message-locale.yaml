@@ -1,0 +1,32 @@
+# Mutation checks of lane KD3's kd3/message-locale (G32), format and rules: tests/mutations.d/README.md. The demo's
+# message page reads each captured message as its recipient's text: its variant's template in the locale asked for,
+# the key when the pack has none. Lesson in docs/lessons.d/kd3-message-locale.md (kd3-12).
+format: mutations/1
+mutations:
+  # The text is read in the locale asked for ...
+  - id: captured-text-in-locale
+    rule: kd3-12
+    file: crates/server/src/testapi.rs
+    search: ".and_then(|k| man.label_in(k, locale))"
+    replace: ".and_then(|k| man.label_in(k, None))"
+    run: cargo test -p server --all-features --test commands captured_messages_read_as_their_text_in_a_locale
+    fails_with: "the family reads the guardian variant in French"
+    needs: [db]
+
+  # ... from the variant the message was sent with (a guardian's text, not the default one) ...
+  - id: captured-text-of-its-variant
+    rule: kd3-12
+    file: crates/server/src/testapi.rs
+    search: ".find(|v| v.id == m.variant)"
+    replace: ".find(|v| v.id == \"default\")"
+    run: cargo test -p server --all-features --lib testapi::tests::a_captured_message_reads_its_variant_text_or_its_key
+    fails_with: "the key when the pack has no text for message.occurrence.cancelled/no_such_variant"
+
+  # ... and the key when the pack has no text for it.
+  - id: captured-text-falls-back-to-the-key
+    rule: kd3-12
+    file: crates/server/src/testapi.rs
+    search: ".unwrap_or_else(|| m.template.clone());"
+    replace: ".unwrap_or_default();"
+    run: cargo test -p server --all-features --lib testapi::tests::a_captured_message_reads_its_variant_text_or_its_key
+    fails_with: "the key when the pack has no text for message.not_declared/default"
