@@ -17,6 +17,7 @@
     "test:native": "playwright test -c native/test/playwright.config.ts",
     "build:app": "tsx scripts/build-app.ts",
     "build:native": "tsx scripts/build-native.ts",
+    "check:native-bundle": "cd native && expo export --platform ios --platform android --output-dir ../out/native-bundle --clear",
     "test": "npm run compile && npm run test:unit && npm run build:web && npm run build:native-web && npm run test:e2e"
   },
   "devDependencies": {

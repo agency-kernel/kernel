@@ -1,0 +1,7 @@
+{
+  "about": "The only browser-only files of the native app: each is a `.web.ts(x)` that Metro picks for the web export instead of its device sibling (same name without `.web`), and the only native files that may use the DOM (window, document, the browser storages). test/unit/native-no-dom.test.ts holds every other native file to no DOM and refuses an undeclared or stale entry.",
+  "files": {
+    "native/src/shell/session.web.ts": "the web session: the token, the selection and a sign-in route from the address bar and the tab's storage; hash links taken on click and in history listeners installed before the router's",
+    "native/src/shell/boot.web.ts": "before the router starts in a browser: zod jitless under the page's content security policy, and the web session started"
+  }
+}
