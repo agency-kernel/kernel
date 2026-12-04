@@ -1,6 +1,63 @@
 # Mutation checks of area `tool-merge-queue` (format and rules: tests/mutations.d/README.md).
 format: mutations/1
 mutations:
+  # GitHub's native merge queue behind the MQ_NATIVE switch (README "Native queue").
+  - id: nmq-gate-pull-request-only
+    rule: proc2-nmq-1
+    file: tools/merge-queue/native.py
+    search: "    if a.event != \"merge_group\":\n"
+    replace: "    if True:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  gate: a failed required check fails the group"
+
+  - id: nmq-gate-always-checks
+    rule: proc2-nmq-1
+    file: tools/merge-queue/native.py
+    search: "    if outcome == \"green\" and not set(mq.always_checks()) <= set(a.required.split(\",\")):\n"
+    replace: "    if False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  gate: an always-check left out of required fails the group"
+
+  - id: nmq-group-placeholders
+    rule: proc2-nmq-1
+    file: tools/merge-queue/native.py
+    search: "    if left:\n        res.update(status=\"placeholders\""
+    replace: "    if False:\n        res.update(status=\"placeholders\""
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  group: a placeholder in the group is refused"
+
+  - id: nmq-route-placeholders
+    rule: proc2-nmq-1
+    file: tools/merge-queue/native.py
+    search: "    route = \"native\" if on and not left else \"tags\"\n"
+    replace: "    route = \"native\" if on else \"tags\"\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  route: a placeholder takes the tag queue"
+
+  - id: nmq-route-switch
+    rule: proc2-nmq-1
+    file: tools/merge-queue/native.py
+    search: "    on = os.environ.get(\"MQ_NATIVE\", \"\") == \"true\"\n"
+    replace: "    on = True\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  route: switch off: every branch takes the tag queue"
+
+  - id: nmq-ci-full-run
+    rule: proc2-nmq-1
+    file: .github/workflows/ci.yml
+    search: "if [ \"$WITH_DB\" = true ] || [ \"$GITHUB_EVENT_NAME\" = merge_group ]; then"
+    replace: "if [ \"$WITH_DB\" = true ]; then"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  ci.yml: a merge group run is a full run"
+
+  - id: nmq-group-concurrency
+    rule: proc2-nmq-1
+    file: .github/workflows/leaks.yml
+    search: "format('mq-{0}', inputs.merge_sha || github.sha)"
+    replace: "format('mq-{0}', inputs.merge_sha)"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  every workflow's concurrency"
+
   # Merge queue (tools/merge-queue/README.md): each wall of the queue, with the self-test case that guards it.
   - id: mq-stale-approval
     rule: S61

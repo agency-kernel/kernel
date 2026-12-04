@@ -197,6 +197,16 @@ def problems(workflows: dict[str, dict]) -> list[str]:
             if c1:
                 bad.append(f"{wf}: a merge-queue run can be cancelled")
             groups["mq"] = g1
+        if "merge_group" in on or "merge_sha" in ((on.get("workflow_call") or {}).get("inputs") or {}):
+            # GitHub's native queue: the workflow runs on a merge group commit (its own trigger, or called by
+            # native-queue.yml with no inputs). One group per group commit, never cancelled (README "Native queue").
+            mg = "refs/heads/gh-readonly-queue/main/pr-7-" + "0" * 40
+            (g1, c1), (g2, _) = run(_run("merge_group", mg, "1" * 40, "555")), run(_run("merge_group", mg, "2" * 40, "666"))
+            if g1 == g2 or "1" * 40 not in g1:
+                bad.append(f"{wf}: merge group runs are not one group per group commit ({g1!r}, {g2!r})")
+            if c1:
+                bad.append(f"{wf}: a merge group run can be cancelled")
+            groups["merge_group"] = g1
         if len(set(groups.values())) != len(groups):
             bad.append(f"{wf}: main, pull request and merge-queue runs share a group ({groups})")
     return bad

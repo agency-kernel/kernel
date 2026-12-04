@@ -5,7 +5,7 @@ mutations:
   - id: mq-called-concurrency
     rule: C86
     file: .github/workflows/ci.yml
-    search: "  group: ci-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}"
+    search: "  group: ci-${{ (inputs.merge_sha || github.event_name == 'merge_group') && format('mq-{0}', inputs.merge_sha || github.sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}"
     replace: "  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}"
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  .github/workflows/ci.yml: concurrency group separates queue runs"

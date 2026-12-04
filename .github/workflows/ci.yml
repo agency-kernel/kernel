@@ -22,7 +22,7 @@ permissions:
 # Merge-queue runs are never cancelled or replaced (one group per merge commit; the queue calls this workflow with its
 # github.ref). Other runs (dispatch): one group per commit. Checked by tools/ci/selftest.py ("concurrency").
 concurrency:
-  group: ci-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  group: ci-${{ (inputs.merge_sha || github.event_name == 'merge_group') && format('mq-{0}', inputs.merge_sha || github.sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
 
 env:
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The merge queue rebuilds its merge from history; a pull request needs the merge ref's parents to diff.
-          fetch-depth: ${{ inputs.merge_sha && '0' || '2' }}
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '2' }}
       - uses: ./.github/actions/merge-queue-merge
         with:
           base: ${{ inputs.base }}
@@ -87,7 +87,7 @@ jobs:
       - name: changes (docs only skips the Rust build and tests)
         id: changes
         env:
-          BASE: ${{ inputs.base }}
+          BASE: ${{ inputs.base || github.event.merge_group.base_sha }}
         run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
       - if: steps.changes.outputs.rust == 'true'
         id: toolchain
@@ -139,7 +139,7 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo clippy --workspace --all-targets --all-features -- -D warnings
       # Smoke gate (ADR 028): a pull request runs the tests that need no database; those skip themselves without
-      # KERNEL_TEST_DB. The queue's merge run (inputs.merge_sha) keeps the database, and nightly.yml runs the full
+      # KERNEL_TEST_DB. The queue's merge run (inputs.merge_sha, or a merge_group run) keeps the database, and nightly.yml runs the full
       # suite on main every night.
       - name: pack checks action on the fixture external pack (what a private pack repo runs, packs/README.md)
         if: steps.changes.outputs.rust == 'true'
@@ -165,7 +165,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
-    timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
+    timeout-minutes: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 25 || 15 }}
     outputs:
       rust: ${{ steps.changes.outputs.rust }}
     services:
@@ -187,7 +187,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # The merge queue rebuilds its merge from history; a pull request needs the merge ref's parents to diff.
-          fetch-depth: ${{ inputs.merge_sha && '0' || '2' }}
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '2' }}
       - uses: ./.github/actions/merge-queue-merge
         with:
           base: ${{ inputs.base }}
@@ -203,7 +203,7 @@ jobs:
       - name: changes (docs only skips the Rust build and tests)
         id: changes
         env:
-          BASE: ${{ inputs.base }}
+          BASE: ${{ inputs.base || github.event.merge_group.base_sha }}
         run: python3 tools/ci/changes.py ${BASE:+--base "$BASE"}
       - if: steps.changes.outputs.rust == 'true'
         id: toolchain
@@ -222,7 +222,8 @@ jobs:
         # sign-in): a merge run that skipped it landed a red main (lessons tools-speedups-4), so the queue's merge run
         # archives BOTH builds, default and --all-features, and `test-shard` runs every test of each once.
         run: |
-          if [ "$WITH_DB" = true ]; then
+          # GitHub's native queue (a merge group, called by native-queue.yml) is a merge run too.
+          if [ "$WITH_DB" = true ] || [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             tools/ci/nextest.sh install
             tools/ci/nextest.sh archive "$RUNNER_TEMP/nextest"
             tools/ci/nextest.sh smoke "$RUNNER_TEMP/nextest"
@@ -260,7 +261,7 @@ jobs:
   # tools/ci/README.md "Tests in shards"). nextest deals each test to exactly one shard (--partition hash:i/4).
   test-shard:
     needs: test
-    if: ${{ inputs.merge_sha && needs.test.outputs.rust == 'true' }}
+    if: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && needs.test.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -291,7 +292,7 @@ jobs:
           merge_sha: ${{ inputs.merge_sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: nextest-${{ inputs.merge_sha }}
+          name: nextest-${{ inputs.merge_sha || github.run_id }}
           path: ${{ runner.temp }}/nextest
       - name: install cargo-nextest (pinned release, sha256 checked)
         run: tools/ci/nextest.sh install

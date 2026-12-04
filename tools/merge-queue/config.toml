@@ -56,5 +56,9 @@ workflow = ".github/workflows/merge-queue.yml"
 reason = "the queue itself: started by approval tags, it is what runs the checks"
 
 [[not_queued]]
+workflow = ".github/workflows/native-queue.yml"
+reason = "GitHub's native merge queue: it runs these same checks on a merge group, behind the MQ_NATIVE switch"
+
+[[not_queued]]
 workflow = ".github/workflows/pr-closed.yml"
 reason = "housekeeping on a closed pull request: it cancels that pull request's runs and tests no code"
