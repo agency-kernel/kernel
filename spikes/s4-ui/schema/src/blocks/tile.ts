@@ -18,5 +18,8 @@ export const TileProps = z
     icon: IconName.optional(),
     tone: ToneName.optional(),
     caption: Label.optional(),
+    /** A short explanation of the value (G20): a tooltip on hover and keyboard focus, and the tile's accessible
+     * description (`aria-describedby`), not only a `title`. */
+    hint: Label.optional(),
   })
   .strict();

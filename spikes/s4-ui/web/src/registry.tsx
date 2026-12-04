@@ -10,6 +10,7 @@ import type { Row } from '@s4/runtime';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { ChartBlock } from './blocks/chart/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
+import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { BulkBar } from './blocks/bulk-bar/web.tsx';
 import { ImportBlock } from './blocks/import/web.tsx';
@@ -389,6 +390,7 @@ const MockForm = ({ node, ctx }: NodeProps) => {
 const Tile = (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsTile {...props} /> : <MockTile {...props} />);
 const MockTile = ({ node, ctx }: NodeProps) => {
   const p = node.props;
+  const hint = useTileHint(p.hint);
   const row = (ctx.scope.item as Row) ?? bindingResult(p, ctx).rows[0];
   if (!row) return null;
   const value = getPath(row, p.value);
@@ -405,8 +407,15 @@ const MockTile = ({ node, ctx }: NodeProps) => {
     </>
   );
   return (
-    <section aria-label={label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)}>
-      {p.route ? <a href={toHash(p.route.route, evalScope(p.route.args, ctx))}>{body}</a> : body}
+    <section aria-label={label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)} {...hintSection(hint, !!p.route)}>
+      {p.route ? (
+        <a href={toHash(p.route.route, evalScope(p.route.args, ctx))} {...hintLink(hint)}>
+          {body}
+        </a>
+      ) : (
+        body
+      )}
+      <TileHint {...hint} />
     </section>
   );
 };
