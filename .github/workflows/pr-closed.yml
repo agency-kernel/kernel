@@ -14,7 +14,7 @@ jobs:
   cancel:
     # A pull request from a fork gets a read-only token, which cannot cancel runs, so skip it instead of failing.
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: cancel the closed pull request's runs

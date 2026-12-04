@@ -10,9 +10,10 @@
 4. Runner speed (runner-speed.sh, docs/runner.md "Speed"): mold is switched on only on a self-hosted runner, only
    when present and working, keeps `-D warnings`; the image's sccache settings are never set or overridden; and the step runs before any cargo step of every job
    that has it, under `runner.environment == 'self-hosted'`.
-5. Routing: every workflow job can run on the self-hosted runner when repository variable AP_RUNS_ON is set
-   (docs/runner.md), or is one of the listed exceptions with its reason; a planted plain `runs-on` job fails it.
-   Hosted-only workflows (the 15-minute watchdog) run on `ubuntu-latest` and never on the self-hosted runner.
+5. Routing: every workflow job runs GitHub-hosted (a plain hosted label: never self-hosted, no runner group, no
+   expression) and no workflow reads AP_RUNS_ON or AP_RUNNER_UNTIL, because the repository is public; every
+   self-hosted form planted on one job of each class (secrets, write token, CI, nightly, scheduled, queue) fails.
+   Hosted-only workflows (the 15-minute watchdog) also have no job `if`.
 6. Script paths: a `run:` that calls a repository script by a root-relative path (tools/, scripts/, tests/, .github/)
    runs from the repository root, or calls it through $GITHUB_WORKSPACE; a planted spike-directory step fails it.
 7. Concurrency (concurrency.py): every workflow's group and cancel-in-progress, evaluated for a run: pushes to main
@@ -188,14 +189,14 @@ def wiring() -> None:
            and jobs["tests"].get("env", {}).get("KERNEL_REQUIRE_DB") == "1", "nightly.yml: full suite with the database")
     expect("scripts/mutate.sh --ci" in str(jobs["mutate"]["steps"]), "nightly.yml: every CI mutation entry")
     rep = jobs["report"]
-    expect(str(rep.get("if")) == "${{ always() }}" and set(rep["needs"]) == {"mutate", "mutate-ap", "tests", "tests-ap", "s8"}
+    expect(str(rep.get("if")) == "${{ always() }}" and set(rep["needs"]) == {"mutate", "tests", "s8"}
            and "labels=nightly-red" in str(rep["steps"]), "nightly.yml: any red opens or updates the nightly-red issue")
     runs = " ".join(str(st.get("run", "")) for st in rep["steps"])
     expect(not re.search(r"(^|[\s;|(])gh\s", runs) and "curl" in runs and rep["permissions"].get("issues") == "write",
            "nightly.yml report: the issue goes through the REST API with the job token, not the gh CLI")
-    shards = [jobs[j].get("strategy", {}).get("matrix", {}).get("shard") for j in ("mutate", "mutate-ap")]
+    shards = [jobs[j].get("strategy", {}).get("matrix", {}).get("shard") for j in ("mutate",)]
     pick = next(st for st in jobs["mutate"]["steps"] if st.get("id") == "pick")
-    expect(shards == [[0, 1, 2, 3]] * 2 and "% 4 == k" in pick["run"] and "--only" in pick["run"],
+    expect(shards == [[0, 1, 2, 3]] and "% 4 == k" in pick["run"] and "--only" in pick["run"],
            "nightly.yml mutate: 4 shards, each taking every 4th CI entry")
     others = [f.name for f in (ROOT / ".github/workflows").glob("*.yml")
               if "scripts/mutate.sh --ci" in f.read_text() and f.name != "nightly.yml"]
@@ -203,9 +204,8 @@ def wiring() -> None:
 
 SPEED = "tools/ci/runner-speed.sh"
 SPEED_IF = "runner.environment == 'self-hosted'"
-# Workflow file -> jobs whose steps must run the speed step (the self-hosted twin shares them by YAML anchor).
-SPEED_JOBS = {"ci.yml": ("check", "check-ap", "test", "test-ap"), "nightly.yml": ("mutate", "mutate-ap"),
-              "s8-metrics.yml": ("test", "test-ap")}
+# Workflow file -> jobs whose steps must run the speed step (inert on GitHub-hosted runners, which every job uses now).
+SPEED_JOBS = {"ci.yml": ("check", "test"), "nightly.yml": ("mutate",), "s8-metrics.yml": ("test",)}
 
 
 def fake(bin_dir: Path, name: str, body: str) -> None:
@@ -305,130 +305,117 @@ def speed_wiring() -> None:
     expect(len(run) == 1 and 'MUTATE_TARGET_DIR="${MUTATE_TARGET_DIR:-$GITHUB_WORKSPACE/target}"' in run[0]["run"],
            "nightly.yml: GitHub-hosted keeps the restored target, the runner's MUTATE_TARGET_DIR wins when set")
 
-# runs-on of a plain job: the self-hosted runner when AP_RUNS_ON is set, else the hosted label.
-ROUTED = re.compile(r"^\$\{\{ vars\.AP_RUNS_ON && fromJSON\(vars\.AP_RUNS_ON\) \|\| '[a-z0-9.-]+' \}\}$")
+# Routing: the repository is public, so every job runs GitHub-hosted, whatever any repository variable says. A
+# self-hosted runner would run a fork's pull request code on that machine, and jobs holding environment secrets
+# (deploy.yml dev/staging/prod) or a write token (merge-queue-approval.yml land-N) would hand those to it.
+# runs-on is a plain GitHub-hosted label: no list, no runner group, no expression, no `self-hosted`.
+HOSTED_RUNS_ON = re.compile(r"(ubuntu|macos|windows)-(latest|\d+(\.\d+)?)")
+# Repository variables that once routed jobs to the self-hosted runner (docs/runner.md): no workflow reads them.
+ROUTING_VARS = ("AP_RUNS_ON", "AP_RUNNER_UNTIL")
+# Old routing forms, for the planted cases below.
+ROUTED_RUNS_ON = "${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}"
 TWIN_HOSTED_IF, TWIN_AP_IF, TWIN_AP_RUNS_ON = "${{ !vars.AP_RUNS_ON }}", "${{ vars.AP_RUNS_ON }}", "${{ fromJSON(vars.AP_RUNS_ON) }}"
-# ci.yml's check: the `select` job picks the hosted `check` or its `[self-hosted, ap]` twin (AP_RUNS_ON forces the twin).
-SELECT_PAIR = {"check": "needs.select.outputs.self != 'true'", "check-ap": "needs.select.outputs.self == 'true'",
-               "test": "needs.select.outputs.self != 'true'", "test-ap": "needs.select.outputs.self == 'true'"}
-# Jobs that stay GitHub-hosted on purpose, each with its reason (docs/runner.md, "Every job on the runner").
-ROUTING_EXCEPTIONS = {
-    ("merge-queue.yml", r"select"): "generated merge queue, not moved (docs/runner.md); its checks are the routed workflows",
-    ("merge-queue-approval.yml", r"(prepare|land)-\d+"): "generated merge queue, not moved (docs/runner.md); land pushes to main with a write token",
-    ("deploy.yml", r"build"): "docker build and push need a container engine, which the runner does not have",
-    ("deploy.yml", r"dev|staging|prod"): "manual deployment holding environment secrets: stays GitHub-hosted until the owner decides",
-    ("demo-binary.yml", r"bundle"): "manual demo-laptop build for aarch64-apple-darwin: needs a macOS runner, the self-hosted one is Linux",
-}
-# Workflows whose every job runs GitHub-hosted, never on the self-hosted runner: `runs-on: ubuntu-latest` and no
-# AP_RUNS_ON anywhere in the job (no gate, no routed runs-on), so setting AP_RUNS_ON never moves or skips them.
+# Workflows that must also never be skipped by a job `if` (an unset variable once skipped every watchdog run).
 HOSTED_ONLY = {
-    "watchdog.yml": "scheduled every 15 minutes: the repository is public, so hosted minutes are free, and a "
-                    "self-hosted runner must never be attached to a public repository",
+    "watchdog.yml": "scheduled every 15 minutes: a job `if` could skip it silently, as the AP_RUNS_ON gate did",
 }
-HOSTED_LABEL = "ubuntu-latest"
-
-
-def self_hosted_only(job: dict) -> bool:
-    """The gated form: runs only while AP_RUNS_ON is set, and then only on the runner it names."""
-    return str(job.get("if")) == TWIN_AP_IF and job.get("runs-on") == TWIN_AP_RUNS_ON
+# One job per class of workflow, each planted with every self-hosted form below: secrets, write token, CI, nightly,
+# scheduled with issues: write, the queue's select, the pull-request closer, the macOS build.
+PLANT_JOBS = (("deploy.yml", "prod"), ("deploy.yml", "dev"), ("merge-queue-approval.yml", "land-1"),
+              ("merge-queue-approval.yml", "prepare-1"), ("merge-queue.yml", "select"), ("ci.yml", "check"),
+              ("ci.yml", "test"), ("nightly.yml", "mutate"), ("nightly.yml", "report"), ("s8-metrics.yml", "test"),
+              ("watchdog.yml", "watch"), ("pr-closed.yml", "cancel"), ("leaks.yml", "check"),
+              ("demo-binary.yml", "bundle"))
+SELF_HOSTED_FORMS = {
+    "the [self-hosted, ap] labels": {"runs-on": ["self-hosted", "ap"]},
+    "a plain self-hosted label": {"runs-on": "self-hosted"},
+    "a hosted label with a suffix": {"runs-on": "ubuntu-latest-ap"},
+    "a hosted label in a list with self-hosted": {"runs-on": ["ubuntu-latest", "self-hosted"]},
+    "a runner group": {"runs-on": {"group": "ap", "labels": ["ap"]}},
+    "the routed runs-on": {"runs-on": ROUTED_RUNS_ON},
+    "the gated fromJSON runs-on": {"if": TWIN_AP_IF, "runs-on": TWIN_AP_RUNS_ON},
+    "an expression runs-on": {"runs-on": "${{ inputs.runner || 'ubuntu-latest' }}"},
+    "a hosted job gated off by AP_RUNS_ON": {"if": TWIN_HOSTED_IF},
+    "AP_RUNNER_UNTIL in a step env": {"steps": [{"run": "true", "env": {"UNTIL": "${{ vars.AP_RUNNER_UNTIL }}"}}]},
+}
 
 
 def hosted_only(job: dict) -> bool:
-    """Always GitHub-hosted: the plain hosted label, and nothing in the job reads AP_RUNS_ON."""
-    return job.get("runs-on") == HOSTED_LABEL and "AP_RUNS_ON" not in str(job.get("if", ""))
+    """A HOSTED_ONLY job: the plain hosted label and no job `if` (the general rule checks the rest)."""
+    return job.get("runs-on") == "ubuntu-latest" and "if" not in job
 
 
 def routing_problems(workflows: dict[str, dict]) -> list[str]:
-    """Jobs that cannot run on the self-hosted runner when AP_RUNS_ON is set and are not a listed exception."""
+    """Jobs that could run on a self-hosted runner, read a routing variable, or (HOSTED_ONLY) be skipped."""
     bad = []
     for wf, doc in sorted(workflows.items()):
-        jobs = doc.get("jobs") or {}
-        for name, job in jobs.items():
+        top = {k: v for k, v in doc.items() if k != "jobs"}
+        read = [v for v in ROUTING_VARS if v in str(top)]
+        if read:
+            bad.append(f"{wf}: reads {read} outside its jobs (no workflow reads a runner routing variable)")
+        for name, job in (doc.get("jobs") or {}).items():
             where = f"{wf} {name}"
-            if "uses" in job and "runs-on" not in job:
-                continue  # a reusable workflow call: the called workflow's own jobs are checked
+            read = [v for v in ROUTING_VARS if v in str(job)]
+            if read:
+                bad.append(f"{where}: reads {read} (no job reads a runner routing variable)")
+            if "uses" in job:
+                # A reusable workflow call: only this repository's own workflows, whose jobs are checked here. A call to
+                # another repository's workflow runs jobs this rule never sees.
+                called = str(job["uses"]).removeprefix("./.github/workflows/")
+                if called == job["uses"] or called not in workflows:
+                    bad.append(f"{where}: uses {job['uses']!r} is not a workflow of this repository "
+                               "(./.github/workflows/<file>)")
+                continue
             runs_on = job.get("runs-on")
-            if wf in HOSTED_ONLY:
-                if not hosted_only(job):
-                    bad.append(f"{where}: runs-on {runs_on!r} could run self-hosted or be skipped (hosted only: "
-                               f"runs-on {HOSTED_LABEL}, no AP_RUNS_ON gate)")
-                continue
-            if isinstance(runs_on, str) and ROUTED.match(runs_on):
-                continue
-            if any(f == wf and re.fullmatch(pat, name) for f, pat in ROUTING_EXCEPTIONS):
-                continue
-            if wf == "ci.yml" and name in SELECT_PAIR:
-                base = name.removesuffix("-ap")
-                twin = jobs.get(base if name.endswith("-ap") else f"{base}-ap")
-                ok = (str(job.get("if")) == SELECT_PAIR[name] and twin is not None
-                      and twin.get("steps") == job.get("steps")
-                      and (runs_on == ["self-hosted", "ap"] and job.get("name") == base if name.endswith("-ap")
-                           else twin.get("name") == base))
-                if not ok:
-                    bad.append(f"{where}: not the select pair ({base} / [self-hosted, ap] {base}-ap, same steps)")
-                continue
-            if name.endswith("-ap") and name[:-3] in jobs:
-                hosted = jobs[name[:-3]]
-                ok = (str(job.get("if")) == TWIN_AP_IF and runs_on == TWIN_AP_RUNS_ON
-                      and job.get("name") == name[:-3] and job.get("steps") == hosted.get("steps")
-                      and str(hosted.get("if")) == TWIN_HOSTED_IF and "services" in hosted)
-                if not ok:
-                    bad.append(f"{where}: not a twin of `{name[:-3]}` (if AP_RUNS_ON, fromJSON runs-on, same name and steps)")
-                continue
-            if f"{name}-ap" in jobs and "services" in job and str(job.get("if")) == TWIN_HOSTED_IF:
-                continue  # the hosted half of a twin pair; the -ap half is checked above
-            if self_hosted_only(job):
-                continue  # skipped unless AP_RUNS_ON is set, then on the runner it names: never hosted
-            bad.append(f"{where}: runs-on {runs_on!r} ignores AP_RUNS_ON (use the routed runs-on, a services twin pair, "
-                       "or list it in ROUTING_EXCEPTIONS with a reason)")
+            if not (isinstance(runs_on, str) and HOSTED_RUNS_ON.fullmatch(runs_on)):
+                bad.append(f"{where}: runs-on {runs_on!r} is not a plain GitHub-hosted label (never self-hosted: "
+                           "the repository is public)")
+            if wf in HOSTED_ONLY and not hosted_only(job):
+                bad.append(f"{where}: hosted only (runs-on ubuntu-latest, no job if: a gate could skip it)")
     return bad
 
 
 def routing() -> None:
-    print("routing (AP_RUNS_ON)")
+    print("routing (GitHub-hosted only)")
     workflows = {p.name: yaml.safe_load(p.read_text()) for p in sorted((ROOT / ".github/workflows").glob("*.yml"))}
     bad = routing_problems(workflows)
-    expect(not bad, f"every workflow job runs on the self-hosted runner under AP_RUNS_ON or is a listed exception {bad}")
-    used = [(f, pat) for f, pat in ROUTING_EXCEPTIONS
-            if any(re.fullmatch(pat, j) for j in (workflows.get(f, {}).get("jobs") or {}))]
-    expect(len(used) == len(ROUTING_EXCEPTIONS), f"every routing exception still names a job ({used})")
+    expect(not bad, f"every workflow job runs GitHub-hosted and reads no routing variable {bad}")
     for wf in HOSTED_ONLY:
         expect(bool((workflows.get(wf) or {}).get("jobs")), f"hosted-only {wf} still exists with jobs")
+    texts = {p.name: p.read_text() for p in sorted((ROOT / ".github/workflows").glob("*.yml"))}
+    named = sorted(n for n, t in texts.items() if re.search(r"runs-on:.*self-hosted|vars\.AP_RUN", t))
+    expect(not named, f"no workflow file names a self-hosted runs-on or a routing variable, comments aside ({named})")
+    missing = [(wf, j) for wf, j in PLANT_JOBS if j not in (workflows.get(wf, {}).get("jobs") or {})]
+    expect(not missing, f"every planted class still names a job ({missing})")
 
     def planted(change) -> list[str]:
         w = copy.deepcopy(workflows)
         change(w)
         return routing_problems(w)
-    r = planted(lambda w: w["leaks.yml"]["jobs"].__setitem__("planted", {"runs-on": "ubuntu-latest", "steps": []}))
-    expect(r == ["leaks.yml planted: runs-on 'ubuntu-latest' ignores AP_RUNS_ON (use the routed runs-on, a services "
-                 "twin pair, or list it in ROUTING_EXCEPTIONS with a reason)"], f"planted plain runs-on job fails ({r})")
-    r = planted(lambda w: w["leaks.yml"]["jobs"]["check"].__setitem__("runs-on", "ubuntu-latest"))
-    expect(len(r) == 1 and "leaks.yml check" in r[0], f"a routed job turned plain fails ({r})")
-    r = planted(lambda w: w["nightly.yml"]["jobs"].pop("mutate-ap"))
-    expect(len(r) == 1 and "nightly.yml mutate" in r[0], f"a services job without its -ap twin fails ({r})")
-    r = planted(lambda w: w["s8-metrics.yml"]["jobs"]["test-ap"].__setitem__("if", "${{ false }}"))
-    expect(len(r) == 1 and "s8-metrics.yml test-ap" in r[0], f"a twin that never runs fails ({r})")
-    r = planted(lambda w: w["s8-metrics.yml"]["jobs"]["test-ap"].__setitem__("steps", []))
-    expect(len(r) == 1 and "s8-metrics.yml test-ap" in r[0], f"a twin with other steps fails ({r})")
-    r = planted(lambda w: w["ci.yml"]["jobs"].pop("test-ap"))
-    expect(len(r) == 1 and "ci.yml test" in r[0], f"the test job without its self-hosted twin fails ({r})")
-    r = planted(lambda w: w["ci.yml"]["jobs"]["check-ap"].__setitem__("runs-on", "ubuntu-latest"))
-    expect(len(r) == 1 and "ci.yml check-ap" in r[0], f"check-ap off the self-hosted runner fails ({r})")
-    r = planted(lambda w: w["merge-queue-approval.yml"]["jobs"].__setitem__("planted-1", {"runs-on": "ubuntu-latest", "steps": []}))
-    expect(len(r) == 1 and "merge-queue-approval.yml planted-1" in r[0], f"an exception covers its named jobs only ({r})")
-    r = planted(lambda w: w["leaks.yml"]["jobs"]["check"].update({"if": TWIN_AP_IF, "runs-on": TWIN_AP_RUNS_ON}))
-    expect(r == [], f"a job gated on AP_RUNS_ON with the fromJSON runs-on is routed ({r})")
-    for wf in HOSTED_ONLY:
-        job = next(iter(workflows[wf]["jobs"]))
-        r = planted(lambda w: w[wf]["jobs"][job].__setitem__(
-            "runs-on", "${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}"))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: the routed runs-on (self-hosted under AP_RUNS_ON) fails ({r})")
-        r = planted(lambda w: w[wf]["jobs"][job].update({"if": TWIN_AP_IF, "runs-on": TWIN_AP_RUNS_ON}))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: the self-hosted-only gated form fails ({r})")
-        r = planted(lambda w: w[wf]["jobs"][job].__setitem__("if", TWIN_HOSTED_IF))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: an AP_RUNS_ON gate that skips the hosted job fails ({r})")
-        r = planted(lambda w: w[wf]["jobs"][job].__setitem__("runs-on", ["self-hosted", "ap"]))
-        expect(len(r) == 1 and f"{wf} {job}" in r[0], f"{wf}: a self-hosted label fails ({r})")
+    for wf, job in PLANT_JOBS:
+        for form, fields in SELF_HOSTED_FORMS.items():
+            def plant(w, fields=fields):
+                j = w[wf]["jobs"][job]
+                if "steps" in fields:
+                    j["steps"] = list(j.get("steps") or []) + fields["steps"]
+                j.update({k: v for k, v in fields.items() if k != "steps"})
+            r = planted(plant)
+            expect(len(r) >= 1 and all(x.startswith(f"{wf} {job}:") for x in r), f"{wf} {job}: {form} fails ({r})")
+    r = planted(lambda w: w["deploy.yml"].setdefault("env", {}).__setitem__("R", "${{ vars.AP_RUNS_ON }}"))
+    expect(r == ["deploy.yml: reads ['AP_RUNS_ON'] outside its jobs (no workflow reads a runner routing variable)"],
+           f"a workflow-level env reading AP_RUNS_ON fails ({r})")
+    r = planted(lambda w: w["nightly.yml"]["jobs"]["s8"].__setitem__("uses", "other-org/repo/.github/workflows/x.yml@v1"))
+    expect(len(r) == 1 and "nightly.yml s8: uses" in r[0], f"a call to another repository's workflow fails ({r})")
+    r = planted(lambda w: w["nightly.yml"]["jobs"]["s8"].__setitem__("uses", "./.github/workflows/missing.yml"))
+    expect(len(r) == 1 and "nightly.yml s8: uses" in r[0], f"a call to a workflow file that does not exist fails ({r})")
+    r = planted(lambda w: w["leaks.yml"]["jobs"].__setitem__("planted", {"runs-on": "ubuntu-24.04", "steps": []}))
+    expect(r == [], f"a plain hosted label passes ({r})")
+    r = planted(lambda w: w["leaks.yml"]["jobs"].__setitem__("planted", {"runs-on": "macos-15", "steps": []}))
+    expect(r == [], f"a hosted macOS label passes ({r})")
+    r = planted(lambda w: w["watchdog.yml"]["jobs"]["watch"].__setitem__("if", "${{ github.event_name == 'schedule' }}"))
+    expect(len(r) == 1 and "watchdog.yml watch: hosted only" in r[0], f"watchdog.yml: any job if fails ({r})")
+    r = planted(lambda w: w["watchdog.yml"]["jobs"]["watch"].__setitem__("runs-on", "ubuntu-24.04"))
+    expect(len(r) == 1 and "watchdog.yml watch: hosted only" in r[0], f"watchdog.yml: another label fails ({r})")
 
 # A repository script named by a root-relative path; `$GITHUB_WORKSPACE/tools/...` and `../tools/...` do not match.
 REPO_SCRIPT = re.compile(r"(?<![\w/$.-])(?:\./)?(?:tools|scripts|tests|\.github)/[\w./-]+")
@@ -461,10 +448,9 @@ def script_paths() -> None:
         w[wf]["jobs"][job]["steps"].append(step)
         return script_path_problems(w)
     r = planted("s8-metrics.yml", "test", {"name": "p", "run": SPEED})
-    # test and test-ap share one step list (YAML anchor), so the planted step shows in both.
-    expect(len(r) == 2 and all("s8-metrics.yml test" in x for x in r), f"a root-relative script in a spike-directory job fails ({r})")
+    expect(len(r) == 1 and all("s8-metrics.yml test" in x for x in r), f"a root-relative script in a spike-directory job fails ({r})")
     r = planted("ci.yml", "check", {"name": "p", "working-directory": "spikes/x", "run": "scripts/mutate.sh --check"})
-    expect(len(r) == 2 and all("ci.yml check" in x for x in r), f"a step-level working directory counts too ({r})")
+    expect(len(r) == 1 and all("ci.yml check" in x for x in r), f"a step-level working directory counts too ({r})")
     r = planted("s8-metrics.yml", "test", {"name": "p", "run": '"$GITHUB_WORKSPACE/' + SPEED + '"'})
     expect(r == [], f"$GITHUB_WORKSPACE/... is accepted in a spike-directory job ({r})")
     r = planted("s8-metrics.yml", "test", {"name": "p", "working-directory": ".", "run": SPEED})

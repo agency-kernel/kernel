@@ -6,8 +6,7 @@
 # workflow artifact. Manual only: no push, pull request or schedule trigger.
 #
 # Free: the standard macOS runner (Apple silicon) costs nothing for this public repository. No secrets, no paid runner.
-# It stays GitHub-hosted under AP_RUNS_ON (tools/ci/selftest.py ROUTING_EXCEPTIONS): the self-hosted runner is Linux
-# and cannot build for macOS.
+# GitHub-hosted, like every job here (tools/ci/selftest.py "routing": no self-hosted runner on a public repository).
 name: demo-binary
 
 on:

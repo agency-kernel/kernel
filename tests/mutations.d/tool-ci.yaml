@@ -1,0 +1,52 @@
+# Mutation checks of area `tool-ci` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # No self-hosted runner on this public repository (lesson proc-sh-1): each refusal of tools/ci/selftest.py
+  # "routing", removed, is caught by its own planted case.
+  - id: ci-routing-hosted-label
+    rule: proc-sh-1
+    file: tools/ci/selftest.py
+    search: "            if not (isinstance(runs_on, str) and HOSTED_RUNS_ON.fullmatch(runs_on)):\n"
+    replace: "            if False:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  deploy.yml prod: the \\[self-hosted, ap\\] labels fails"
+
+  - id: ci-routing-vars-in-job
+    rule: proc-sh-1
+    file: tools/ci/selftest.py
+    search: "            read = [v for v in ROUTING_VARS if v in str(job)]\n"
+    replace: "            read = []\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  deploy.yml prod: AP_RUNNER_UNTIL in a step env fails"
+
+  - id: ci-routing-vars-top
+    rule: proc-sh-1
+    file: tools/ci/selftest.py
+    search: "        read = [v for v in ROUTING_VARS if v in str(top)]\n"
+    replace: "        read = []\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a workflow-level env reading AP_RUNS_ON fails"
+
+  - id: ci-routing-hosted-only-if
+    rule: proc-sh-1
+    file: tools/ci/selftest.py
+    search: "    return job.get(\"runs-on\") == \"ubuntu-latest\" and \"if\" not in job\n"
+    replace: "    return job.get(\"runs-on\") == \"ubuntu-latest\"\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  watchdog.yml: any job if fails"
+
+  - id: ci-routing-reusable-local
+    rule: proc-sh-1
+    file: tools/ci/selftest.py
+    search: "                if called == job[\"uses\"] or called not in workflows:\n"
+    replace: "                if False:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a call to another repository's workflow fails"
+
+  - id: ci-routing-label-fullmatch
+    rule: proc-sh-1
+    file: tools/ci/selftest.py
+    search: "            if not (isinstance(runs_on, str) and HOSTED_RUNS_ON.fullmatch(runs_on)):\n"
+    replace: "            if not (isinstance(runs_on, str) and HOSTED_RUNS_ON.match(runs_on)):\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  deploy.yml prod: a hosted label with a suffix fails"

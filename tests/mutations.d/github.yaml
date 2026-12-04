@@ -17,3 +17,21 @@ mutations:
     replace: "  land-three:\n"
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  generated queue workflows are up to date"
+
+  # No self-hosted runner on this public repository (lesson proc-sh-1): a job holding environment secrets and a land
+  # job holding a write token, each moved to the self-hosted runner, fail the routing self-test naming that job.
+  - id: no-self-hosted-deploy-prod
+    rule: proc-sh-1
+    file: .github/workflows/deploy.yml
+    search: "  prod:\n    needs: [build, staging]\n    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'\n    runs-on: ubuntu-latest\n"
+    replace: "  prod:\n    needs: [build, staging]\n    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'\n    runs-on: [self-hosted, ap]\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  every workflow job runs GitHub-hosted and reads no routing variable .*deploy.yml prod: runs-on"
+
+  - id: no-self-hosted-queue-land
+    rule: proc-sh-1
+    file: .github/workflows/merge-queue-approval.yml
+    search: "  land-1:\n    needs: [prepare-1, ci-1, leaks-1, licences-1, s4-1, infra-1]\n    if: ${{ !cancelled() && needs.prepare-1.result == 'success' }}\n    runs-on: ubuntu-24.04\n"
+    replace: "  land-1:\n    needs: [prepare-1, ci-1, leaks-1, licences-1, s4-1, infra-1]\n    if: ${{ !cancelled() && needs.prepare-1.result == 'success' }}\n    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  every workflow job runs GitHub-hosted and reads no routing variable .*merge-queue-approval.yml land-1: reads"

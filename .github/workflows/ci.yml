@@ -31,31 +31,7 @@ env:
   RUSTFLAGS: "-D warnings"
 
 jobs:
-  # Picks where `check` runs: the self-hosted runner (docs/runner.md) while it is online, else GitHub-hosted, so CI
-  # never waits on it. Online means repository variable AP_RUNNER_UNTIL (epoch seconds, refreshed every few minutes
-  # while an `ap` runner is registered and online) is still in the future. Never for a pull request from a fork.
-  select:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
-    timeout-minutes: 2
-    outputs:
-      self: ${{ steps.pick.outputs.self }}
-    steps:
-      - id: pick
-        env:
-          UNTIL: ${{ vars.AP_RUNNER_UNTIL }}
-          FORCED: ${{ vars.AP_RUNS_ON }}
-          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        run: |
-          if [ "$FORK" != true ] && { [ -n "$FORCED" ] || [ "${UNTIL:-0}" -gt "$(date +%s)" ] 2>/dev/null; }; then
-            echo self=true >> "$GITHUB_OUTPUT"
-          else
-            echo self=false >> "$GITHUB_OUTPUT"
-          fi
-          cat "$GITHUB_OUTPUT"
-
   check:
-    needs: select
-    if: needs.select.outputs.self != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -153,6 +129,8 @@ jobs:
           else
             echo "no change to tools/merge-queue or .github: skipped"
           fi
+      - name: lanes landing self-test (local bare repositories, seconds; tools/lanes-landing/README.md)
+        run: python3 tools/lanes-landing/selftest.py
       - name: flow watchdog unit tests (fake GitHub, under a second; tools/watchdog/README.md)
         run: python3 tools/watchdog/test_watchdog.py
       - name: clippy
@@ -181,24 +159,8 @@ jobs:
         # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
         run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
 
-  # The same steps on the self-hosted runner (docs/runner.md). A separate job because a job that declares `services:`
-  # needs a container engine, which the runner does not have: each job gets a fresh database sidecar reachable as
-  # `postgres` instead. Same check name, so exactly one `check` runs and the other is skipped.
-  check-ap:
-    name: check
-    needs: select
-    if: needs.select.outputs.self == 'true'
-    runs-on: [self-hosted, ap]
-    timeout-minutes: 15
-    env:
-      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
-      KERNEL_REQUIRE_DB: "1"
-    steps: *check_steps
-
   # The tests, in parallel with `check` (ADR 028: every pull-request job under 3 minutes warm, timeout 6).
   test:
-    needs: select
-    if: needs.select.outputs.self != 'true'
     runs-on: ubuntu-latest
     # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
     timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
@@ -271,15 +233,3 @@ jobs:
         # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
         run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
 
-
-  test-ap:
-    name: test
-    needs: select
-    if: needs.select.outputs.self == 'true'
-    runs-on: [self-hosted, ap]
-    # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
-    timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
-    env:
-      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
-      KERNEL_REQUIRE_DB: "1"
-    steps: *test_steps

@@ -773,8 +773,7 @@ def check_pr_closed(doc: dict) -> None:
     expect(on == {"pull_request": {"types": ["closed"]}}, "pr-closed.yml: runs only when a pull request closes")
     expect(doc.get("permissions") == {"actions": "write", "contents": "none"}, "pr-closed.yml: actions: write only")
     expect(len(doc["jobs"]) == 1 and "permissions" not in j, "pr-closed.yml: one job, no wider permissions")
-    expect(j.get("runs-on") == "${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}",
-           "pr-closed.yml: runs-on follows the AP_RUNS_ON pattern")
+    expect(j.get("runs-on") == "ubuntu-latest", "pr-closed.yml: runs GitHub-hosted (never self-hosted: public repository)")
     expect(j.get("timeout-minutes") == 5, "pr-closed.yml: timeout-minutes is 5")
     expect("github.repository" in str(j.get("if", "")) and "head.repo" in str(j.get("if", "")),
            "pr-closed.yml: fork pull requests are skipped")
@@ -823,14 +822,15 @@ def check_workflows() -> None:
         expect("github.ref" not in group or "inputs.merge_sha" in group,
                f"{wf}: concurrency group separates queue runs ({group})")
     check_pr_closed(yaml.safe_load((ROOT / ".github/workflows/pr-closed.yml").read_text()))
-    # Every queue job follows AP_RUNS_ON: a hosted-only job stops the whole queue when the hosted minutes run out
-    # (lesson mq-runner-1).
+    # Every queue job runs GitHub-hosted on gen_workflow.RUNS_ON: the repository is public (hosted minutes are free) and
+    # land jobs hold a write token, so never a self-hosted runner (lesson proc-sh-1, replacing mq-runner-1).
     for name in ("merge-queue.yml", "merge-queue-approval.yml"):
         doc = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
         sys.path.insert(0, str(ROOT / "tools/merge-queue"))
         from gen_workflow import RUNS_ON
         hosted = [k for k, j in doc["jobs"].items() if "runs-on" in j and j["runs-on"] != RUNS_ON]
-        expect(not hosted, f"{name}: every job's runs-on follows AP_RUNS_ON ({hosted})")
+        expect(not hosted and RUNS_ON == "ubuntu-24.04",
+               f"{name}: every job runs on the GitHub-hosted {RUNS_ON} ({hosted})")
     for name in ("merge-queue.yml", "merge-queue-approval.yml"):
         doc = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
         expect(doc.get("permissions") == {"contents": "read"}, f"{name}: read-only by default")

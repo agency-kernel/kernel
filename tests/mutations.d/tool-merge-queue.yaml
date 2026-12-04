@@ -155,6 +155,15 @@ mutations:
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  a new triggered workflow outside the queue is reported"
 
+  # Every queue job runs GitHub-hosted (lesson proc-sh-1): land jobs hold a write token.
+  - id: mq-runs-on-hosted
+    rule: proc-sh-1
+    file: tools/merge-queue/gen_workflow.py
+    search: "RUNS_ON = \"ubuntu-24.04\"\n"
+    replace: "RUNS_ON = \"${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}\"\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  merge-queue-approval.yml: every job runs on the GitHub-hosted"
+
   - id: mq-batch-only-valid-tags
     rule: C84
     file: tools/merge-queue/queue.py

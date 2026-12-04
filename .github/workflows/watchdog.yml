@@ -1,6 +1,7 @@
-# Flow watchdog (ADR 028 step 6, tools/watchdog/README.md): every 15 minutes and on demand, a plain script reads GitHub's REST
-# API with this run's GITHUB_TOKEN and keeps ONE `flow-watchdog` issue up to date: old, stacked or far-behind pull
-# requests, too many in flight, approvals stuck in the queue, and commits that reached main without the queue.
+# Flow watchdog (ADR 028 step 6, tools/watchdog/README.md): every 15 minutes and on demand, a plain script reads
+# GitHub's REST API with this run's GITHUB_TOKEN and keeps ONE `flow-watchdog` issue up to date: old, stacked or
+# far-behind pull requests, too many in flight, approvals stuck in the queue, commits that reached main without the
+# queue, and a red main (label main-red).
 # Thresholds: tools/watchdog/config.toml. Never on push or pull request (the merge queue selftest checks this).
 name: watchdog
 
@@ -9,8 +10,10 @@ on:
     - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
 
-# Read-only except the one issue. pull-requests: read is needed to list them (and the pull requests of a commit).
+# Read-only except the one issue. pull-requests: read is needed to list them (and the pull requests of a commit);
+# actions: read to read the push runs on main ("main is red").
 permissions:
+  actions: read
   contents: read
   pull-requests: read
   issues: write

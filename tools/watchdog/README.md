@@ -12,10 +12,35 @@ labelled `flow-watchdog` up to date. It lists:
 | Too many | more than `max_open_prs` open non-draft pull requests (all of them listed) | at most 4 in flight |
 | Stuck approvals | an `approved/**` tag older than `tag_max_age_hours` (tagger date; commit date for a lightweight tag) | land through the queue |
 | Without the queue | a first-parent commit of `main` since the last run that the queue did not make, kept for `bypass_keep_hours` | land through the queue only |
+| Main is red (top line, label `main-red`) | the newest decided push run on `main` of a workflow failed, timed out or did not start (`red_conclusions`) | main stays green |
 
 The issue is opened when something is listed, edited every run while anything stays, closed ("All clear.") when
 nothing is, and reopened when something comes back. Thresholds live in [`config.toml`](config.toml); the target
 branch, tag prefix and the queue's commit identity come from [`../merge-queue/config.toml`](../merge-queue/config.toml).
+
+## "Main is red"
+
+Every workflow that runs on push to `main` (today `ci.yml`, `leaks.yml`, and on matching paths `infra.yml`,
+`licences.yml`, `s4-checks.yml`) is checked: the watchdog lists the repository's active workflows
+(`GET /actions/workflows`) and reads each one's last `main_red_runs` completed push runs on `main`, newest first. A
+workflow that does not run on push to `main` has none, so the workflow files decide what is checked and a new one is
+picked up by itself (`test_every_push_to_main_workflow_is_read` reads the files and proves each is reported). The
+newest **decided** run counts: a conclusion in `red_conclusions` (failure, timed out, startup failure) is red, success
+is green, and anything else (cancelled, skipped, neutral) decides nothing, so the run before it counts. A cancelled
+run never turns main red and never hides a red run before it.
+
+While any workflow is red, the issue starts with one bold line per red workflow, before everything else:
+
+    main is red since <sha> <time> UTC: <workflow> <run url> (latest: <newest red run url>)
+
+where `<sha>` and `<time>` are the first run of the current red streak (among the runs read). The issue is opened or
+reopened if needed and gets the label `main_red_label` (`main-red`). Once every workflow is green again, the lines
+go, the label is removed, and the issue closes if nothing else is listed. The label is only written when it changes.
+The job needs `actions: read` for the runs.
+
+Known gap (lesson proc-red-3): the check reads run history, not the workflow files. A workflow whose last push run on
+`main` was red stays listed after its `on: push` is removed, because no later push run will clear it; re-run it once
+green, or delete its old runs.
 
 ## "Without the queue"
 

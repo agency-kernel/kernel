@@ -107,14 +107,20 @@ runner. Each entry needs `fails_with`, the assertion that guards the wall; a bui
 Reusing `MUTATE_SCRATCH` and `MUTATE_TARGET_DIR` across runs is safe: the copy changes only files whose content
 differs and gives them the current time, so cargo rebuilds what the last run mutated.
 
-## CI jobs on the runner
+## CI jobs on the runner (no longer: GitHub-hosted only)
 
-`ci.yml`'s `check` job runs here while the runner is online, and on GitHub-hosted runners otherwise. Measured on the
+**Since the repository is public, no workflow job runs here.** Hosted minutes are free for a public repository, and a
+self-hosted runner attached to it would run a fork's pull request code on this machine and receive the secrets and
+write tokens of the jobs routed to it. Every job now names a plain GitHub-hosted label; no workflow reads
+`AP_RUNS_ON` or `AP_RUNNER_UNTIL`; `tools/ci/selftest.py` ("routing") refuses a self-hosted label, a runner group, an
+expression `runs-on` or either variable in any workflow (lesson proc-sh-1). The rest of this section records how the
+runner served CI before, for a private repository.
+
+`ci.yml`'s `check` job ran here while the runner was online, and on GitHub-hosted runners otherwise. Measured on the
 same commit: GitHub-hosted median 287 s; here 291 s with an empty build directory and 84 s warm (the normal case).
 
-- **Choice:** the `select` job reads repository variable `AP_RUNNER_UNTIL` (epoch seconds). It is refreshed every 5
-  minutes, to 10 minutes ahead, while a runner labelled `ap` is registered and online, and set to 0 otherwise. A pull
-  request from a fork never runs here.
+- **Choice (removed):** a `select` job read repository variable `AP_RUNNER_UNTIL` (epoch seconds), refreshed every 5
+  minutes, to 10 minutes ahead, while a runner labelled `ap` was registered and online, and set to 0 otherwise.
 - **Isolation:** each job runs in a fresh container (image `ap-runner:4`) as a non-root user with no sudo, no container engine socket and no
   host directories. The only host files it sees are the four job-slot lock files. The runner is ephemeral (one job per
   registration) and registered to this repository only.
@@ -179,9 +185,10 @@ an sccache setting, and checks that every job above runs it before its toolchain
 | `ap-runner:4` mold only (`RUSTC_WRAPPER=` for the run) | to be measured after merge | to be measured after merge |
 | `ap-runner:4` sccache and mold | to be measured after merge | to be measured after merge |
 
-### Every job on the runner (`AP_RUNS_ON`)
+### Every job on the runner (`AP_RUNS_ON`, removed)
 
-When GitHub-hosted jobs cannot start (the plan's included minutes are used up and no spending limit is set), set
+Removed with the rest of the routing (see "CI jobs on the runner"): the record below is how it worked. When
+GitHub-hosted jobs could not start (the plan's included minutes are used up and no spending limit is set), set
 repository variable `AP_RUNS_ON` to `["self-hosted","ap"]`. Every workflow job then runs on the runner: plain jobs
 through `runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || '<hosted label>' }}`, and the jobs that declare a
 database service (`ci` check, `mutations` mutate, `s8-metrics` test) through a twin job of the same name that shares
