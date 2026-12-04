@@ -2018,9 +2018,10 @@ async fn saved_views_are_personal_or_shared_and_degrade() {
     assert_eq!(st, StatusCode::NO_CONTENT);
     let (_, mv, _) = w.call("GET", "/v1/views/learner", &m, None).await;
     assert_eq!(mv["items"], json!([]));
-    // A member whose roles read no learner has no views of the learner list to keep (review F5).
+    // A member whose roles read no learner has no views of the learner list to keep (review F5). A guardian: a
+    // tutor reads the learners of their active pairs (G3).
     let tutor = Uuid::new_v4();
-    w.db.bootstrap_member(w.tenant, ActorId(tutor), w.site_a, "tutor", &[])
+    w.db.bootstrap_member(w.tenant, ActorId(tutor), w.site_a, "parent", &[])
         .await;
     let tt = w.s.auth.issue(w.tenant, ActorId(tutor), 3600).unwrap();
     let (st, e, _) = w

@@ -83,6 +83,8 @@ list:
   filter: [site_id, level, status, mode, group_id, birth_date, created_at]
   sort: [last_name, first_name, created_at, level, site_label, group_label, full_name]
   default_sort: last_name
+# Contacts, birth date and notes are internal: staff only (view_internal: manager, coordinator). A tutor reading the
+# learner of an active pair they deliver (G3, policies.d/provider-beneficiary.cedar) gets them as null.
 access:
   entity_type: Learner
   attrs:
@@ -90,3 +92,4 @@ access:
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     status: { field: status, kind: string }
     person: { field: person_id, ref: User }
+  internal: [email, birth_date, notes]

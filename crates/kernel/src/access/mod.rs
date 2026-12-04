@@ -74,6 +74,9 @@ pub struct PrincipalInfo {
     /// The org units where the caller holds each role (their memberships' units, not what they manage): read as
     /// `Role::"<role>".units` under that role's own head, to tie a record to a role the caller holds there now.
     pub units: BTreeMap<String, Vec<Uuid>>,
+    /// The other party (`to`) of the caller's live pairs in each role (a blueprint's `access.pairs`, G3), read per request
+    /// from those records: `Role::"<role>".paired` under that role's own head.
+    pub paired: BTreeMap<String, Vec<Uuid>>,
 }
 
 impl PrincipalInfo {
@@ -85,6 +88,7 @@ impl PrincipalInfo {
             scopes: BTreeMap::from([(role.clone(), scope)]),
             children: BTreeMap::from([(role, children)]),
             units: BTreeMap::new(),
+            paired: BTreeMap::new(),
         }
     }
 
@@ -101,6 +105,11 @@ impl PrincipalInfo {
     /// The org units where the caller holds `role` (empty when the role is not held).
     pub fn units_of(&self, role: &str) -> &[Uuid] {
         self.units.get(role).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// The other party of the caller's live pairs as `role` (empty when the role is not held or has none).
+    pub fn paired_of(&self, role: &str) -> &[Uuid] {
+        self.paired.get(role).map(Vec::as_slice).unwrap_or(&[])
     }
 
     /// Every child of every role the caller holds (acting for someone: role-independent by design).
@@ -145,6 +154,7 @@ pub(crate) fn principal_entities(tenant: TenantId, actor: ActorId, p: &Principal
                 "scope": scope.iter().map(|s| ent("OrgUnit", &s.to_string())).collect::<Vec<_>>(),
                 "children": p.children_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
                 "units": p.units_of(r).iter().map(|u| ent("OrgUnit", &u.to_string())).collect::<Vec<_>>(),
+                "paired": p.paired_of(r).iter().map(|c| ent("User", &c.to_string())).collect::<Vec<_>>(),
             },
             "parents": [],
         }));

@@ -24,6 +24,7 @@ fn principals() -> Vec<PrincipalInfo> {
             .map(|r| (r.to_string(), children.clone()))
             .collect(),
         units: Default::default(),
+        paired: Default::default(),
     };
     vec![
         p(&["coordinator"], vec![u()], vec![]),
@@ -42,6 +43,7 @@ fn principals() -> Vec<PrincipalInfo> {
             .into(),
             children: Default::default(),
             units: Default::default(),
+            paired: Default::default(),
         },
         p(&[], vec![], vec![]),
     ]

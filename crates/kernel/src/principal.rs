@@ -139,7 +139,52 @@ impl Kernel {
                 }
             }
         }
+        self.add_paired(tx, ctx, &mut p).await?;
         Ok(p)
+    }
+
+    /// The other party of the caller's live pairs (blueprint `access.pairs`, G3), for each role the caller holds:
+    /// the rows where the caller is `by` and the state is a live one, read with no access filter (this
+    /// is what the policies are about to be given) but inside the caller's tenant. At most `limits.memberships` rows
+    /// per state are read: a caller with more live pairs sees the first ones only (fails closed, never wider).
+    async fn add_paired(
+        &self,
+        tx: &TenantTx,
+        ctx: &RequestCtx,
+        p: &mut PrincipalInfo,
+    ) -> Result<(), KernelError> {
+        for t in self.catalog.tables() {
+            let Some(pr) = t.access.as_ref().and_then(|a| a.pairs.as_ref()) else {
+                continue;
+            };
+            if !p.roles.iter().any(|r| r == pr.role) {
+                continue;
+            }
+            for state in &pr.states {
+                let q = ListQuery::default()
+                    .filter(pr.by, Op::Eq, Value::Uuid(ctx.actor.0))
+                    .filter(pr.state, Op::Eq, Value::Text(state.to_string()))
+                    .limit(self.limits.memberships);
+                let rows = tx
+                    .query(&query::select_list(
+                        t,
+                        ctx.tenant,
+                        &q,
+                        &Residual::Always,
+                        self.limits.list,
+                    )?)
+                    .await?;
+                let mine = p.paired.entry(pr.role.to_string()).or_default();
+                for row in &rows {
+                    if let Some(Value::Uuid(b)) = db::decode(t, row)?.get(pr.to)
+                        && !mine.contains(b)
+                    {
+                        mine.push(*b);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A user acting for someone else (ADR 004, 006) must be their guardian (a membership's `children`) or hold an

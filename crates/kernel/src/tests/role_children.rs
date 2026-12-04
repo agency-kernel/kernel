@@ -35,6 +35,7 @@ fn parent_with(own: Uuid, role: &str, listed: Uuid) -> PrincipalInfo {
         ]
         .into(),
         units: Default::default(),
+        paired: Default::default(),
     }
 }
 

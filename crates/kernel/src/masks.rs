@@ -646,6 +646,7 @@ mod tests {
                     .collect(),
                 children: Default::default(),
                 units: Default::default(),
+                paired: Default::default(),
             };
             eng.residual(
                 t.access.as_ref().unwrap(),

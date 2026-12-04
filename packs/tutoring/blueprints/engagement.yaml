@@ -125,3 +125,6 @@ access:
     referent: { field: referent_id, ref: User }
     mode: { field: delivery_mode, kind: string }
     status: { field: status, kind: string }
+  # G3: a tutor delivering an active pair reads its beneficiary's learner record (name and level; policies.d/
+  # provider-beneficiary.cedar), never once the pair is paused or ended.
+  pairs: { role: tutor, by: provider, to: beneficiary, states: [active] }
