@@ -187,3 +187,75 @@ mutations:
     replace: "    valid = list(tags)"
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  a junk tag next to two valid ones"
+
+  - id: mq-fail-fast
+    rule: proc2-ff-1
+    file: .github/workflows/merge-queue.yml
+    search: "      fail-fast: true\n"
+    replace: "      fail-fast: false\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  merge-queue.yml: the approval matrix fails fast"
+
+  - id: mq-select-exclude
+    rule: proc2-ff-1
+    file: tools/merge-queue/queue.py
+    search: "    tags = [t for t in tags if t not in drop]\n"
+    replace: "    tags = list(tags)\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  select --exclude leaves the red tag out"
+
+  - id: mq-select-singles
+    rule: proc2-ff-1
+    file: tools/merge-queue/queue.py
+    search: "    if len(valid) >= 2 and not a.singles and not red:\n"
+    replace: "    if len(valid) >= 2 and not red:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  select --singles makes no batch"
+
+  - id: mq-triage-red-member
+    rule: proc2-ff-1
+    file: tools/merge-queue/triage.py
+    search: "        red = [t for t in members if member_state(t, status) == \"failure\"]\n"
+    replace: "        red = []\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  triage names the member red on its own"
+
+  - id: mq-triage-ci-fault
+    rule: proc2-ff-1
+    file: tools/merge-queue/triage.py
+    search: "        elif ci_fault:\n"
+    replace: "        elif False:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a CI fault: hold"
+
+  - id: mq-select-heals
+    rule: proc2-ff-2
+    file: tools/merge-queue/queue.py
+    search: "    if len(valid) >= 2 and not a.singles and not red:\n"
+    replace: "    if len(valid) >= 2 and not a.singles:\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  after a red batch, the next plain run is singles only"
+
+  - id: mq-select-heal-after-triage
+    rule: proc2-ff-2
+    file: tools/merge-queue/queue.py
+    search: "    red = set() if drop else last_red_batch(log_text()) & set(valid)\n"
+    replace: "    red = last_red_batch(log_text()) & set(valid)\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  select --exclude leaves the red tag out of the batch and the singles"
+
+  - id: mq-triage-head-sha
+    rule: proc2-ff-2
+    file: tools/merge-queue/triage.py
+    search: "    if not isinstance(st, dict) or not str(st.get(\"sha\", \"\")).startswith(short):\n        return \"unknown\"\n"
+    replace: "    if not isinstance(st, dict):\n        return \"unknown\"\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a failure on another commit than the approved head sends nothing back"
+
+  - id: mq-triage-remote
+    rule: proc2-ff-2
+    file: tools/merge-queue/triage.py
+    search: "[\"git\", \"fetch\", \"--quiet\", a.remote, "
+    replace: "[\"git\", \"fetch\", \"--quiet\", \"origin\", "
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  triage with a remote that has no log: a clear error"

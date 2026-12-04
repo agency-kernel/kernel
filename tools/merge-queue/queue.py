@@ -378,6 +378,30 @@ def log(tag: str, attempt: int, outcome: str, detail: str) -> None:
     print(f"[merge-queue] warning: could not write {path} on {branch}; the run summary has the row", file=sys.stderr)
 
 
+def log_text() -> str:
+    """The log file as the remote has it now ("" when there is none yet)."""
+    parent = remote_ref(f"refs/heads/{CFG['log_branch']}")
+    if not parent:
+        return ""
+    fetch(parent)
+    p = git("show", f"{parent}:{CFG['log_file']}", check=False)
+    return p.stdout if p.returncode == 0 else ""
+
+
+def last_red_batch(text: str) -> set[str]:
+    """The members of the newest batch row of the log when that row is batch-red, else an empty set. A batch row is
+    one whose Approval cell holds several tags."""
+    for line in reversed(text.splitlines()):
+        cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+        if len(cells) < 4:
+            continue
+        spec = cells[1].strip("`")
+        if " " not in spec:
+            continue
+        return set(spec.split()) if cells[3] == "batch-red" else set()
+    return set()
+
+
 def merge_env_now() -> dict:
     return {"GIT_AUTHOR_NAME": CFG["committer_name"], "GIT_AUTHOR_EMAIL": CFG["committer_email"],
             "GIT_COMMITTER_NAME": CFG["committer_name"], "GIT_COMMITTER_EMAIL": CFG["committer_email"]}
@@ -417,9 +441,21 @@ def cmd_select(a) -> None:
     if a.tag:
         own = a.tag.removeprefix("refs/tags/")
         tags = [own] + [t for t in tags if t != own]
+    # A re-dispatch after a failed run (triage.py) leaves the red approvals out; their tags are not touched.
+    drop = {t.removeprefix("refs/tags/") for t in a.exclude.split()}
+    tags = [t for t in tags if t not in drop]
     # Two or more waiting: the batch of all of them first, then each alone (a no-op for a tag the batch landed).
+    # --singles (triage could not name a batch's red member): each alone only.
     valid = [t for t in tags if is_tag(t)]  # a junk tag only runs alone (refused as invalid there)
-    if len(valid) >= 2:
+    # The queue heals itself: when the newest batch went red and one of its members still waits, this run is singles
+    # only, so the red member loses its tag alone and the rest land, with no triage (triage.py only makes it sooner). The batch comes back once none
+    # of the red batch's tags is left. (A failed batch ends its run: the approval matrix is fail-fast.)
+    # A dispatch with --exclude was triaged: its red member is already out, so the rest batch again.
+    red = set() if drop else last_red_batch(log_text()) & set(valid)
+    if red:
+        print(f"[merge-queue] the last batch was red and {len(red)} of its approvals wait: each runs alone",
+              file=sys.stderr)
+    if len(valid) >= 2 and not a.singles and not red:
         tags = [" ".join(valid)] + tags
     out(tags=json.dumps(tags, separators=(",", ":")), count=str(len(tags)))
 
@@ -643,7 +679,9 @@ def main(argv: list[str]) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("config"); s.add_argument("key"); s.set_defaults(f=cmd_config)
     s = sub.add_parser("approve"); s.add_argument("branch"); s.set_defaults(f=cmd_approve)
-    s = sub.add_parser("select"); s.add_argument("--tag", default=""); s.set_defaults(f=cmd_select)
+    s = sub.add_parser("select"); s.add_argument("--tag", default="")
+    s.add_argument("--exclude", default=""); s.add_argument("--singles", action="store_true")
+    s.set_defaults(f=cmd_select)
     s = sub.add_parser("prepare"); s.add_argument("--tag", required=True); s.add_argument("--root", default=".")
     s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("build")
