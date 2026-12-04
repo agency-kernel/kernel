@@ -281,10 +281,23 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
         let mut derived = Record::new();
         let mut set = Record::new();
         for l in &bt.labels {
-            derived.insert(l.column.into(), Value::Text("x".into()));
+            // A display label is text; a label copying a field (G8) has that field's type: a value of the column's
+            // own type, whichever it is.
+            use crate::catalog::SqlType;
+            let ty = bt.columns.iter().find(|c| c.name == l.column).map(|c| c.ty);
+            let v = match ty.expect("a label is a column") {
+                SqlType::Uuid => Value::Uuid(id),
+                SqlType::Text => Value::Text("x".into()),
+                SqlType::Int8 => Value::Int(1),
+                SqlType::Bool => Value::Bool(true),
+                SqlType::Timestamptz => Value::Time(chrono::Utc::now()),
+                SqlType::Date => Value::Date(chrono::Utc::now().date_naive()),
+                SqlType::Jsonb => Value::Json(serde_json::json!("x")),
+            };
+            derived.insert(l.column.into(), v.clone());
             set.insert(l.of.into(), Value::Uuid(id));
             sqls.push(
-                query::set_label(bt, tenant, l.column, l.of, id, &Value::Text("x".into()))
+                query::set_label(bt, tenant, l.column, l.of, id, &v)
                     .unwrap()
                     .sql,
             );

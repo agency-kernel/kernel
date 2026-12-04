@@ -3905,3 +3905,123 @@ async fn a_required_hidden_field_is_refused_like_any_hidden_read() {
     );
     w.done().await;
 }
+
+/// G61 + G8 (KD3): a list of report sections shows each one's session title and date, the date kept in step when the
+/// session moves, and filters on the session's kind. A label reads and is rewritten in its own agency only: another
+/// agency's session with the very same id neither dates our sections nor moves them.
+#[tokio::test]
+async fn report_sections_show_their_sessions_title_and_date() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-10-24T12:00:00Z")).await;
+    let (occ, rep) = w
+        .session(
+            w.site_a,
+            "tutor",
+            "child",
+            &[("tutor", "provider"), ("child", "beneficiary")],
+            "2026-10-24T16:00:00Z",
+        )
+        .await;
+    // Another agency holds a session with our session's id (ids are per agency), at another time, and its
+    // coordinator may move it.
+    let other = w.id["other"];
+    for sql in [
+        format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, ends_at)
+             SELECT tenant_id, '{occ}', org_unit_id, actor_id, actor_id, 'planned', 'Foreign', '2027-11-30T09:00:00Z', '2027-11-30T10:00:00Z'
+             FROM memberships WHERE actor_id = '{other}'"
+        ),
+        format!(
+            "UPDATE memberships SET role = 'coordinator', scope = to_jsonb(ARRAY[org_unit_id::text]) WHERE actor_id = '{other}'"
+        ),
+    ] {
+        w.db.exec(&sql).await;
+    }
+    let (st, j) = w.open(rep, "coord_a").await;
+    assert_eq!(st, StatusCode::OK, "the module opens the section: {j}");
+    let row = |who: &'static str| {
+        let w = &w;
+        async move {
+            let all = w.sections(rep, who).await;
+            assert_eq!(all.len(), 1, "{who}: one section");
+            all.into_values().next().unwrap()
+        }
+    };
+    let when = |j: &J| {
+        (
+            j["occurrence_title"].clone(),
+            j["occurrence_starts_at"].as_str().map(|s| {
+                DateTime::parse_from_rfc3339(s)
+                    .expect("a timestamp")
+                    .with_timezone(&Utc)
+            }),
+        )
+    };
+    let first = (json!("Maths"), Some(at("2026-10-24T15:00:00Z")));
+    for who in ["tutor", "coord_a"] {
+        assert_eq!(
+            when(&row(who).await),
+            first,
+            "{who}: the section names its session's title and start"
+        );
+    }
+    // The kind filters the list (a session's kind is fixed at creation).
+    let n = |q: &'static str| {
+        let w = &w;
+        async move {
+            w.ok(
+                "GET",
+                &format!("/v1/records/report_section?{q}"),
+                "coord_a",
+                None,
+            )
+            .await["items"]
+                .as_array()
+                .unwrap()
+                .len()
+        }
+    };
+    assert_eq!(
+        (
+            n("f.occurrence_kind=tutorial").await,
+            n("f.occurrence_kind=meeting").await
+        ),
+        (1, 0),
+        "f.occurrence_kind filters the sections by their session's kind"
+    );
+    let mv = |who: &'static str, start: &'static str, end: &'static str| {
+        let w = &w;
+        async move {
+            w.call(
+                "POST",
+                &format!("/v1/commands/occurrences/{occ}/move"),
+                who,
+                Some(json!({ "inputs": {
+                    "starts_at": start, "ends_at": end, "reason": "schedule_change",
+                } })),
+            )
+            .await
+        }
+    };
+    // The other agency moves its session of the same id: our sections keep our session's start.
+    let (st, j) = mv("other", "2027-12-01T09:00:00Z", "2027-12-01T10:00:00Z").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the other agency moves its own session: {j}"
+    );
+    assert_eq!(
+        when(&row("tutor").await),
+        first,
+        "another agency's move never rewrites our sections"
+    );
+    // Moved, our session's new start is the section's: the copy follows the field it copies.
+    let (st, j) = mv("coord_a", "2026-10-25T15:00:00Z", "2026-10-25T16:00:00Z").await;
+    assert_eq!(st, StatusCode::OK, "the move: {j}");
+    assert_eq!(
+        when(&row("tutor").await),
+        (json!("Maths"), Some(at("2026-10-25T15:00:00Z"))),
+        "a moved session's section shows its new start"
+    );
+    w.done().await;
+}

@@ -73,8 +73,8 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
 - References follow the target's view: a `ref` field may only point at a record the caller can view, and a target
   outside it is "not found" (404), existing or not. Org units are records too (the pack's org-unit entity), so a
   caller's org reach is a declared view policy, not a kernel special case.
-- A reference's stored label (read model, H8) is a copy of the target's display and never shows more than the
-  target would: on every read it is returned only when the target is in the reader's view (the same residual as
+- A reference's stored label (read model, H8) is a copy of the target's display, or of one visible, non-json,
+  non-internal field of it, and never shows more than the target would: on every read it is returned only when the target is in the reader's view (the same residual as
   the target's own list), else null, and search, filter, grouping and sort use that masked value. The reference
   itself (the id) stays a field of the referencing record. Computed columns may not read labels, since a stored
   generated value cannot be masked per reader. Counts of related records are counted under the caller's view of

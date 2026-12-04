@@ -781,5 +781,6 @@ option.report_section.feeling.difficult: "Difficult"
 field.report_section.comment: "Comment"
 field.report_section.occurrence_kind: "Session kind"
 field.report_section.occurrence_title: "Session"
+field.report_section.occurrence_starts_at: "Session date"
 field.report_section.unscored_count: "Not scored yet"
 # ---- end: report follow-ups ----
