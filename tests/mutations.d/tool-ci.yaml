@@ -55,8 +55,8 @@ mutations:
   - id: ci-nextest-partition
     rule: proc-nx-1
     file: tools/ci/nextest.sh
-    search: '  cargo-nextest nextest run --archive-file "$dir/all.tar.zst" --workspace-remap . --partition "hash:$i/$n" --no-fail-fast || rc=1'
-    replace: '  cargo-nextest nextest run --archive-file "$dir/all.tar.zst" --workspace-remap . --no-fail-fast || rc=1'
+    search: '  nx "$dir/all.tar.zst" --partition "hash:$i/$n" --no-fail-fast || rc=1'
+    replace: '  nx "$dir/all.tar.zst" --no-fail-fast || rc=1'
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  run: both archives take the same hash partition"
 
@@ -67,6 +67,22 @@ mutations:
     replace: "    || exit 1\n"
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  run: a red default half fails the shard and the --all-features half still runs"
+
+  - id: ci-nextest-extract-into-checkout
+    rule: proc2-sb-1
+    file: tools/ci/nextest.sh
+    search: '  cargo-nextest nextest run --archive-file "$archive" --workspace-remap . --extract-to . --extract-overwrite "$@"'
+    replace: '  cargo-nextest nextest run --archive-file "$archive" --workspace-remap . "$@"'
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  run: each archive is extracted into the checkout"
+
+  - id: ci-nextest-smoke-wired
+    rule: proc2-sb-1
+    file: .github/workflows/ci.yml
+    search: '            tools/ci/nextest.sh smoke "$RUNNER_TEMP/nextest"'
+    replace: '            true'
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml test: the merge run checks shard mode"
 
   - id: ci-nextest-default-archive
     rule: proc-nx-1

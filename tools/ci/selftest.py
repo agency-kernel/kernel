@@ -666,6 +666,27 @@ def nextest_case(d: Path) -> None:
                "run: then the --all-features archive, with the database")
         expect(all("--partition hash:2/4" in c and "--workspace-remap ." in c and "--no-fail-fast" in c for c in calls),
                "run: both archives take the same hash partition, remapped to the checkout, without fail-fast")
+        expect(all("--extract-to . --extract-overwrite" in c for c in calls),
+               "run: each archive is extracted into the checkout (env!(\"CARGO_BIN_EXE_server\") is a compile-time path)")
+    # smoke: shard mode on the build job, with its target/ moved aside and put back.
+    case = d / "nextest" / "smoke-target"
+    case.mkdir(parents=True)
+    (case / "target").mkdir()
+    (case / "target" / "keep").write_text("build\n")
+    bin_dir = case / "bin"
+    bin_dir.mkdir()
+    fake(bin_dir, "cargo-nextest", f'echo "$* target={{$([ -d target ] && echo present || echo absent)}}" >> "{case / "calls"}"')
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    p = subprocess.run(["bash", str(ROOT / NEXTEST), "smoke", "/a"], capture_output=True, text=True, env=env, cwd=case)
+    calls = (case / "calls").read_text().splitlines() if (case / "calls").exists() else []
+    expect(p.returncode == 0 and len(calls) == 1 and "/a/all.tar.zst" in calls[0] and "binary(startup)" in calls[0]
+           and "--extract-to . --extract-overwrite" in calls[0] and "target={absent}" in calls[0]
+           and (case / "target" / "keep").read_text() == "build\n",
+           f"smoke: the startup tests from the --all-features archive with no target/, then target/ is back ({calls})")
+    test_run_ = next((st.get("run", "") for st in yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+                      ["jobs"]["test"]["steps"] if f"{NEXTEST} archive" in st.get("run", "")), "")
+    expect(f'{NEXTEST} smoke "$RUNNER_TEMP/nextest"' in test_run_,
+           "ci.yml test: the merge run checks shard mode (smoke) before the shards download the archives")
     rc, calls = nextest_run(d, "red-default", ["run", "/a", "1", "4"], fail_on="default.tar.zst")
     expect(rc != 0 and len(calls) == 2, f"run: a red default half fails the shard and the --all-features half still runs ({rc}, {len(calls)})")
     rc, calls = nextest_run(d, "red-all", ["run", "/a", "4", "4"], fail_on="all.tar.zst")

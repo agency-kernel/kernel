@@ -225,6 +225,7 @@ jobs:
           if [ "$WITH_DB" = true ]; then
             tools/ci/nextest.sh install
             tools/ci/nextest.sh archive "$RUNNER_TEMP/nextest"
+            tools/ci/nextest.sh smoke "$RUNNER_TEMP/nextest"
           else
             (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace)
           fi
