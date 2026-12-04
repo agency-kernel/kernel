@@ -14,7 +14,7 @@ test('a sign-in link opens the role home; the token and the selection leave the 
   const answer = await page.goto(signInLink(token, 'tutor'));
   expect(answer!.headers()['content-security-policy']).toBe("default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
   await expect.poll(async () => (await onScreen(page)).page).toBe('page.sessions');
-  expect(page.url()).toBe(`http://127.0.0.1:8090${APP}/`);
+  expect(page.url()).toBe(`${process.env.NATIVE_BASE ?? 'http://127.0.0.1:8090'}${APP}/`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sessions');
   await expect(tabs(page).getByRole('link')).toHaveText(['Sessions', 'Reports', 'Calendar'].map((t) => new RegExp(t)));
   await expect(tabs(page).getByRole('link', { name: /Sessions/ })).toHaveAttribute('aria-current', 'page');
