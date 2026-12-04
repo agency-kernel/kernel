@@ -1137,6 +1137,84 @@ async fn route_inputs_are_what_the_handlers_read() {
     w.done().await;
 }
 
+/// G50: the matching routes' declared inputs are the matchers' own declarations (`packs/<pack>/matching.yaml`), so
+/// a form built from them sends what the module checks: a proposal takes `matcher` (a choice of the declared matchers),
+/// each request field with its required flag, type and options, and optionally the party the proposal is for (the
+/// matcher's `proposal.party`, a reference); an accept takes `matcher` alone. Every input fills the proposal field of
+/// its name. (That the handler reads exactly these is `route_inputs_are_what_the_handlers_read`.)
+#[test]
+fn matching_inputs_are_the_matchers_request() {
+    let m = manifest::tutoring();
+    let reg: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
+    let input = |path: &str| -> Vec<serde_yaml_ng::Value> {
+        reg["routes"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|r| r["method"] == "POST" && r["path"] == path)
+            .and_then(|r| r["input"].as_sequence().cloned())
+            .unwrap_or_else(|| panic!("POST {path} declares no input"))
+    };
+    let ids: Vec<&str> = m.matching.matchers.iter().map(|x| x.id.as_str()).collect();
+    let matcher_input = serde_yaml_ng::to_value(serde_json::json!(
+        { "name": "matcher", "type": "choice", "required": true, "options": ids }
+    ))
+    .unwrap();
+    assert_eq!(
+        input("/v1/matching/proposals/{id}/accept"),
+        vec![matcher_input.clone()]
+    );
+    let propose = input("/v1/matching/proposals");
+    assert_eq!(propose[0], matcher_input);
+    for x in &m.matching.matchers {
+        let proposal = m.blueprint(&x.proposal.entity).unwrap();
+        let mut want = vec![];
+        for r in &x.request {
+            let ty = match (&r.ty, r.options.is_empty()) {
+                (manifest::FieldType::Uuid, _) => "ref",
+                (manifest::FieldType::Text, false) => "choice",
+                (manifest::FieldType::Text, true) => "text",
+                (manifest::FieldType::Int, _) => "int",
+                (manifest::FieldType::Date, _) => "date",
+                (manifest::FieldType::Bool, _) => "bool",
+                (other, _) => panic!("{}: request {} of type {other:?}", x.id, r.name),
+            };
+            want.push((r.name.clone(), ty, r.required, r.options.clone()));
+        }
+        want.push((x.proposal.party.clone(), "ref", false, vec![]));
+        want.sort();
+        let mut got: Vec<(String, &str, bool, Vec<String>)> = propose[1..]
+            .iter()
+            .map(|i| {
+                let n = i["name"].as_str().unwrap().to_string();
+                assert_eq!(
+                    i["field"].as_str(),
+                    Some(n.as_str()),
+                    "{n}: the proposal field it fills"
+                );
+                assert!(
+                    proposal.field(&n).is_some(),
+                    "{n}: no field of {}",
+                    proposal.entity
+                );
+                let opts = i["options"]
+                    .as_sequence()
+                    .map(|o| o.iter().map(|v| v.as_str().unwrap().to_string()).collect())
+                    .unwrap_or_default();
+                (
+                    n,
+                    i["type"].as_str().unwrap(),
+                    i["required"].as_bool() == Some(true),
+                    opts,
+                )
+            })
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{}: the propose route's inputs", x.id);
+    }
+}
+
 /// The codes a refusal answers (its own and every one in `errors`).
 fn codes(j: &J) -> Vec<String> {
     let mut v = vec![j["code"].as_str().unwrap_or_default().to_string()];

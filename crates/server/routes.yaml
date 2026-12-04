@@ -134,8 +134,34 @@ routes:
   # First sign-in of an invited person (ADR 006, crates/server/src/signin.rs): the identity provider's token and
   # `X-Tenant`; the kernel runs the invitation's module-only `redeem` as the sign-in callback.
   - { method: POST, path: "/v1/sign-in/invitations/{id}/redeem", command: redeem, entity: invitation, kind: command }
-  - { method: POST, path: "/v1/matching/proposals", action: create, entity: proposal, kind: create }
-  - { method: POST, path: "/v1/matching/proposals/{id}/accept", command: agree, entity: proposal, kind: command, probe_body: { matcher: pairing } }
+  # A proposal's and an accept's bodies are flat (a route form or a row action posts them): `matcher` and, for a
+  # proposal, the matcher's request (`packs/<pack>/matching.yaml`) and optionally the one provider it is for; each
+  # input fills the proposal field of its name. `planning_server.rs` checks them against the matcher's request.
+  - method: POST
+    path: "/v1/matching/proposals"
+    action: create
+    entity: proposal
+    kind: create
+    input:
+      - { name: matcher, type: choice, required: true, options: [pairing] }
+      - { name: site_id, type: ref, required: true, field: site_id }
+      - { name: title, type: text, required: true, field: title }
+      - { name: service_type_id, type: ref, required: true, field: service_type_id }
+      - { name: delivery_mode, type: choice, required: true, options: [in_person, remote], field: delivery_mode }
+      - { name: beneficiary_id, type: ref, required: true, field: beneficiary_id }
+      - { name: provider_id, type: ref, field: provider_id }
+      - { name: weekday, type: choice, required: true, options: [mon, tue, wed, thu, fri, sat, sun], field: weekday }
+      - { name: start_minute, type: int, required: true, field: start_minute }
+      - { name: end_minute, type: int, required: true, field: end_minute }
+      - { name: starts_on, type: date, required: true, field: starts_on }
+  - method: POST
+    path: "/v1/matching/proposals/{id}/accept"
+    command: agree
+    entity: proposal
+    kind: command
+    probe_body: { matcher: pairing }
+    input:
+      - { name: matcher, type: choice, required: true, options: [pairing] }
   - { method: POST, path: "/v1/matching/group-drafts", action: view, entity: capacity, kind: create }
   - { method: POST, path: "/v1/matching/group-drafts/confirm", action: create, entity: proposal, kind: create }
   # Reporting module (planning step 13, crate mod-reports). Opening a report's sections needs the caller to see the
