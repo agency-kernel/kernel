@@ -200,3 +200,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-04 22:55 | `approved/kgcfg/order-widget/160e9ab7c39e` | 1 | landed | main is now 74d607a14a05; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47439817933 |
 | 2026-12-04 23:14 | `approved/proc2/native-merge-queue/78430b1b4ebb` | 1 | landed | in a batch of 3; main is now 833f5595b667; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47441806965 |
 | 2026-12-04 23:15 | `approved/kgrpt/assessment-moments/227e2f66aba8` | 1 | landed | in a batch of 3; main is now 833f5595b667; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47441806965 |
+| 2026-12-04 23:15 | `approved/proc2/native-merge-queue-docs/4b00596838cf` | 1 | landed | in a batch of 3; main is now 833f5595b667; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47441806965 |
