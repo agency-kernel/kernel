@@ -181,3 +181,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-04 16:34 | `approved/kn3/drawer/7577d759619d` | 1 | landed | in a batch of 3; main is now 5077c6d1a057; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47373459679 |
 | 2026-12-04 16:34 | `approved/proc2/shard-bin-fix/693d6df40fcc` | 1 | landed | in a batch of 3; main is now 5077c6d1a057; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47373459679 |
 | 2026-12-04 17:08 | `approved/kgppl2/people-import-check/a546d0426075` | 1 | landed | main is now a9dd02d6ca23; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47381329184 |
+| 2026-12-04 17:30 | `approved/kgcfg/media-items-check/016784b1d941` | 1 | landed | main is now 9af54aac5fa2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47382303579 |
