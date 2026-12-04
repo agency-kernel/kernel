@@ -237,20 +237,24 @@ pub struct Tree {
     pub parent: &'static str,
 }
 
-/// A stored reference label: `column` holds the display of the record `of` points at, in table `target`.
+/// A stored reference label: `column` holds the display of the record `of` points at, in table `target`, or its
+/// `field` where the label copies one field (G61).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelCol {
     pub column: &'static str,
     pub of: &'static str,
     pub target: &'static str,
+    pub field: Option<&'static str>,
 }
 
-/// `table.column` copies the display of the record its `of` field points at (the table holding this entry).
+/// `table.column` copies the display (or `field`) of the record its `of` field points at (the table holding this
+/// entry).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelDependent {
     pub table: &'static str,
     pub column: &'static str,
     pub of: &'static str,
+    pub field: Option<&'static str>,
 }
 
 /// `name` = the display of the first row of `table` (in id order) whose `by` column holds this record's `on` column
@@ -887,15 +891,7 @@ impl Catalog {
             for f in &b.fields {
                 columns.push(Column {
                     name: intern(&f.name),
-                    ty: match f.ty {
-                        FieldType::Uuid => SqlType::Uuid,
-                        FieldType::Text => SqlType::Text,
-                        FieldType::Int => SqlType::Int8,
-                        FieldType::Bool => SqlType::Bool,
-                        FieldType::Timestamp => SqlType::Timestamptz,
-                        FieldType::Date => SqlType::Date,
-                        FieldType::Json => SqlType::Jsonb,
-                    },
+                    ty: sql_type(f.ty),
                     nullable: f.nullable,
                     kernel_owned: f.kernel_owned(),
                     default: sql_default(f),
@@ -907,7 +903,7 @@ impl Catalog {
             for l in &b.read_model.labels {
                 columns.push(Column {
                     nullable: true,
-                    ..kernel_col(intern(&l.name), SqlType::Text, None)
+                    ..kernel_col(intern(&l.name), sql_type(l.column_type()), None)
                 });
             }
             for c in &b.read_model.computed {
@@ -1115,6 +1111,7 @@ impl Catalog {
                             column: intern(&l.name),
                             of: intern(&of.name),
                             target: table_of(of.ref_to.as_deref()?)?,
+                            field: l.field.as_deref().map(intern),
                         })
                     })
                     .collect(),
@@ -1168,6 +1165,7 @@ impl Catalog {
                             table: t.name,
                             column: l.column,
                             of: l.of,
+                            field: l.field,
                         },
                     )
                 })
@@ -1231,5 +1229,18 @@ impl Catalog {
         static C: OnceLock<Catalog> = OnceLock::new();
         C.get_or_init(|| Catalog::from_manifest(manifest::tutoring()))
             .clone()
+    }
+}
+
+/// The column type of a blueprint field type.
+fn sql_type(t: FieldType) -> SqlType {
+    match t {
+        FieldType::Uuid => SqlType::Uuid,
+        FieldType::Text => SqlType::Text,
+        FieldType::Int => SqlType::Int8,
+        FieldType::Bool => SqlType::Bool,
+        FieldType::Timestamp => SqlType::Timestamptz,
+        FieldType::Date => SqlType::Date,
+        FieldType::Json => SqlType::Jsonb,
     }
 }

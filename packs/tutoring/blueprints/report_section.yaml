@@ -170,13 +170,15 @@ list:
   # by them (ADR 004 field masks).
   search: [summary, returned_reason]
   filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason, occurrence_kind, feeling]
-  sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title]
+  sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
 # Its score rows (one per pupil to score) as its reader sees them: scoring progress on the reports list (D13).
 read_model:
   labels:
     # Its session's title (G61), filterable with its kind: summaries list event reports apart.
     - { name: occurrence_title, of: occurrence_id, label: field.report_section.occurrence_title }
+    # ... and its start (G8), kept in step when the session is moved: a list of reports shows when each took place.
+    - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.report_section.occurrence_starts_at }
   counts:
     - { name: score_count, entity: report_score, by: section_id, label: field.report_section.score_count }
     # ... and those not scored yet: scoring completeness (D13).

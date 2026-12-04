@@ -1,0 +1,69 @@
+# Mutation checks of lane KD3's kernel-data items for the mobile journeys (format and rules: tests/mutations.d/README.md).
+# kd3/occurrence-labels (G61 + G8): a read-model label copying one field of its target (a report section's session
+# start), and the occurrence's site label. Lessons in docs/lessons.d/kd3.md (kd3-10).
+format: mutations/1
+mutations:
+  # A label with `field` copies that field of its target when the reference is written, not the target's display ...
+  - id: label-field-copied-on-write
+    rule: kd3-10
+    file: crates/kernel/src/refs.rs
+    search: "Some(row) => label_of(tt, l.field, &db::decode(tt, row)?),"
+    replace: "Some(_) => Value::Null,"
+    run: cargo test -p server --all-features --test reports report_sections_show_their_sessions_title_and_date
+    fails_with: "the section names its session's title and start"
+    needs: [db]
+
+  # ... and is rewritten when a write changes that field (a moved session).
+  - id: label-field-follows-the-target
+    rule: kd3-10
+    file: crates/kernel/src/refs.rs
+    search: "                Some(f) => changed.contains_key(f),"
+    replace: "                Some(_) => false,"
+    run: cargo test -p server --all-features --test reports report_sections_show_their_sessions_title_and_date
+    fails_with: "a moved session's section shows its new start"
+    needs: [db]
+
+  # A hidden or unmasked label reads null of its own column type (a timestamp copy is not text).
+  - id: label-hidden-typed
+    rule: kd3-10
+    file: crates/kernel/src/query.rs
+    search: "            .map_or(\"text\", |c| c.ty.sql());"
+    replace: "            .map_or(\"text\", |_| \"text\");"
+    run: cargo test -p server --all-features --test reports report_sections_show_their_sessions_title_and_date
+    fails_with: "the module opens the section"
+    needs: [db]
+
+  # Load checks: the copied field is a field of the target, not json and not internal there ...
+  - id: label-field-not-internal
+    rule: kd3-10
+    file: crates/manifest/src/validate.rs
+    search: "if fd.is_none() || internal(t, tf) {"
+    replace: "if fd.is_none() {"
+    run: cargo test -p manifest --lib tests::a_label_copying_a_field_is_checked
+    fails_with: "attendance_note is not a visible field of participation"
+
+  - id: label-field-not-json
+    rule: kd3-10
+    file: crates/manifest/src/validate.rs
+    search: "let fd = t.field(tf).filter(|fd| fd.ty != FieldType::Json);"
+    replace: "let fd = t.field(tf);"
+    run: cargo test -p manifest --lib tests::a_label_copying_a_field_is_checked
+    fails_with: "data is not a visible field of occurrence"
+
+  # ... of the declared type, and a display label is text.
+  - id: label-field-type
+    rule: kd3-10
+    file: crates/manifest/src/validate.rs
+    search: "                if fd.map(|fd| fd.ty) != l.ty {"
+    replace: "                if false {"
+    run: cargo test -p manifest --lib tests::a_label_copying_a_field_is_checked
+    fails_with: "type must be starts_at's own type"
+
+  - id: label-display-is-text
+    rule: kd3-10
+    file: crates/manifest/src/validate.rs
+    search: "            (Some(_), None) if l.ty.is_some_and(|t| t != FieldType::Text) => {"
+    replace: "            (Some(_), None) if false => {"
+    run: cargo test -p manifest --lib tests::a_label_copying_a_field_is_checked
+    fails_with: "a display label is text"
+
