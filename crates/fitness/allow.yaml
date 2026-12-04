@@ -68,6 +68,7 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: occurrence, reason: "module binding: error when the pack has no occurrence blueprint (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: period, reason: "parameter name of the declared reason period.closed (reasons.yaml params)" }
   - { rule: H1, file: crates/mod-occurrences/src/periods.rs, what: periods, max: 2, reason: "module binding: period blueprint and table (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/periods.rs, what: archived, reason: "the scheduling module's list leaves out the period's read-only state (D7 review); the Records port carries no lifecycle to read it from (debt H4, like the binding above)" }
   - { rule: H1, file: crates/mod-occurrences/src/reports.rs, what: reports, max: 2, reason: "module binding: report table, and the parse error of a report body (debt H4)" }
   - { rule: H1, file: crates/manifest/src/cel.rs, what: participations, reason: "the CEL variable derived rules and timers read, typed at load: the contract of the derivation runner in mod-occurrences (debt H4, same name as there)" }
   - { rule: H1, file: crates/mod-occurrences/src/derived.rs, what: participations, reason: "module binding: participation table, also the CEL variable name the derived rules use (debt H4)" }

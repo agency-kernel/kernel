@@ -793,3 +793,118 @@ async fn non_managers_cannot_run_the_reference_commands() {
         );
     }
 }
+
+/// G101: an activity names its activity type (type_label in the read model, filterable on type_id); a type of the
+/// wrong kind, or a type on a kind that takes none, is refused; another agency's item is an unknown reference.
+#[tokio::test]
+async fn activities_name_their_type() {
+    let Some(w) = world().await else { return };
+    let sport_type = w
+        .create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "activity_type", "code": "SPORT", "label": "Sport" }),
+        )
+        .await;
+    let theme = w
+        .create(
+            "manager",
+            "ref_item",
+            json!({ "kind": "theme", "code": "ART", "label": "Art" }),
+        )
+        .await;
+    let football = w
+        .create("manager", "ref_item", json!({ "kind": "activity", "code": "FOOT", "label": "Football", "type_id": sport_type }))
+        .await;
+    w.create(
+        "manager",
+        "ref_item",
+        json!({ "kind": "activity", "code": "READ", "label": "Reading club" }),
+    )
+    .await;
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/ref_item/{football}"),
+            "tutor",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["type_label"].as_str()),
+        (StatusCode::OK, Some("Sport")),
+        "an activity reads its type's label: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/ref_item?f.type_id={sport_type}"),
+            "child",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, codes(&j)),
+        (StatusCode::OK, vec!["FOOT".to_string()]),
+        "activities filter by type: {j}"
+    );
+    // A type of the wrong kind, and a type on a kind that takes none.
+    let (st, j) = w
+        .call("POST", "/v1/records/ref_item", "manager", Some(json!({ "kind": "activity", "code": "PAINT", "label": "Painting", "type_id": theme })))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("ref_item.type_kind")),
+        "an activity's type of another kind must be refused on create: {j}"
+    );
+    let (st, j) = w
+        .call("POST", "/v1/records/ref_item", "manager", Some(json!({ "kind": "sport", "code": "RUN", "label": "Running", "type_id": sport_type })))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("ref_item.type_kind")),
+        "a sport takes no type, so any type must be refused: {j}"
+    );
+    let (st, j) = w
+        .patch(
+            "manager",
+            "ref_item",
+            &football,
+            json!({ "type_id": theme }),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("ref_item.type_kind")),
+        "an activity's type of another kind must be refused on update: {j}"
+    );
+    // Another agency's type, and an id of none: unknown references.
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/ref_item",
+            "other",
+            Some(json!({ "kind": "activity", "code": "X", "label": "X", "type_id": sport_type })),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::NOT_FOUND, Some("field.ref_not_found")),
+        "another agency's type is an unknown reference: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/ref_item",
+            "manager",
+            Some(
+                json!({ "kind": "activity", "code": "Y", "label": "Y", "type_id": Uuid::new_v4() }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::NOT_FOUND, Some("field.ref_not_found")),
+        "a type id of none is an unknown reference: {j}"
+    );
+}

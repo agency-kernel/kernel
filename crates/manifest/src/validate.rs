@@ -89,6 +89,43 @@ fn conflict_code(m: &Manifest, f: &str, what: &str, code: &str) -> Result<(), Ma
     }
 }
 
+/// A partial unique index (`where` + `refused`): each condition a bool field equal to true or false, or a text field
+/// with options equal to one of them (the literal goes into the index's SQL), and a declared 409 for the refusal.
+fn partial_index(m: &Manifest, b: &Blueprint, ix: &IndexDecl) -> Result<(), ManifestError> {
+    let f = b.entity.as_str();
+    let what = format!("index {}", ix.name);
+    if ix.where_eq.is_empty() {
+        return match ix.refused {
+            Some(_) => Err(err(f, format!("{what}: refused needs where"))),
+            None => Ok(()),
+        };
+    }
+    let Some(code) = ix.refused.as_deref().filter(|_| ix.unique) else {
+        return Err(err(
+            f,
+            format!("{what}: a where index is unique and names its refused reason"),
+        ));
+    };
+    for (c, lit) in &ix.where_eq {
+        let ok = match b.field(c) {
+            Some(fd) if fd.ty == FieldType::Bool => lit == "true" || lit == "false",
+            Some(fd) if fd.ty == FieldType::Text && !fd.rules.multiple => {
+                fd.rules.options.iter().any(|o| o == lit)
+            }
+            _ => false,
+        };
+        if !ok {
+            return Err(err(
+                f,
+                format!(
+                    "{what}: where {c}: {lit:?} is not true/false of a bool field or an option of a text field"
+                ),
+            ));
+        }
+    }
+    conflict_code(m, f, &what, code)
+}
+
 /// A blueprint's overlap rule: typed fields, known states, a declared 409.
 fn conflict_decl(
     m: &Manifest,
@@ -667,6 +704,9 @@ fn blueprint(
         if fd.ref_edit && fd.ref_to.is_none() {
             return Err(err(f, format!("{}: ref_edit needs a ref", fd.name)));
         }
+        if let Some(c) = &fd.ref_covers {
+            ref_covers(m, b, fd, c).map_err(|e| err(f, format!("{}: ref_covers {e}", fd.name)))?;
+        }
         if let Some(target) = &fd.ref_to {
             // The target's view decides what the caller may link: it needs an access map (fail closed).
             let known = m
@@ -774,6 +814,7 @@ fn blueprint(
                 return Err(err(f, format!("index {}: unknown column {name}", ix.name)));
             }
         }
+        partial_index(m, b, ix)?;
     }
 
     // `self_view`: a person attribute (type User) and internal fields that no list reads (a filter, sort or search
@@ -973,10 +1014,9 @@ fn blueprint(
         }
         // One record at most: the target's id, or a unique index on exactly (tenant_id, to).
         let unique = r.to == "id"
-            || target
-                .indexes
-                .iter()
-                .any(|ix| ix.unique && ix.columns == ["tenant_id", r.to.as_str()]);
+            || target.indexes.iter().any(|ix| {
+                ix.unique && ix.where_eq.is_empty() && ix.columns == ["tenant_id", r.to.as_str()]
+            });
         if r.read == RelationRead::Kernel {
             kernel_read_is_a_fixed_parent_link(b, name, r).map_err(|e| err(f, e))?;
         }
@@ -1073,9 +1113,25 @@ fn blueprint(
     for lk in &b.locks {
         let what = format!("lock `{}`", lk.when);
         for fd in &lk.fields {
-            if b.field(fd).is_none() {
-                return Err(err(f, format!("{what}: unknown field {fd}")));
+            match b.field(fd) {
+                None => return Err(err(f, format!("{what}: unknown field {fd}"))),
+                Some(d)
+                    if lk.later
+                        && !matches!(
+                            d.ty,
+                            FieldType::Date | FieldType::Timestamp | FieldType::Int
+                        ) =>
+                {
+                    return Err(err(
+                        f,
+                        format!("{what}: later needs date, timestamp or int fields, not {fd}"),
+                    ));
+                }
+                Some(_) => {}
             }
+        }
+        if lk.later && lk.fields.is_empty() {
+            return Err(err(f, format!("{what}: later names its fields")));
         }
         crate::cel::check_bool(&lk.when, &crate::cel::lock_env(m, b))
             .map_err(|e| err(f, format!("{what}: {e}")))?;
@@ -2880,6 +2936,32 @@ fn kernel_read_is_a_fixed_parent_link(
         .find(|(_, c)| c.fields.contains(&r.on) || c.set.contains_key(&r.on))
     {
         return why(&format!("{} not written by command {c}", r.on));
+    }
+    Ok(())
+}
+
+/// `ref_covers` (blueprint `Field`): on a `ref`, and both sides name an org-unit field: a uuid field that is an access
+/// attribute with a closure, on the target (`target`) and on this blueprint (`unit`).
+fn ref_covers(m: &Manifest, b: &Blueprint, fd: &Field, c: &RefCovers) -> Result<(), String> {
+    let Some(target) = fd.ref_to.as_deref() else {
+        return Err("needs a ref".into());
+    };
+    let Some(tb) = m.blueprints.iter().find(|x| x.entity == target) else {
+        return Err(format!("needs a known ref target, not {target}"));
+    };
+    for (bp, field, side) in [(tb, &c.target, "target"), (b, &c.unit, "unit")] {
+        let uuid = bp.field(field).is_some_and(|x| x.ty == FieldType::Uuid);
+        let unit = bp.access.as_ref().is_some_and(|a| {
+            a.attrs
+                .values()
+                .any(|x| &x.field == field && x.closure.is_some())
+        });
+        if !uuid || !unit {
+            return Err(format!(
+                "{side} {field} must name a unit of the org tree on {} (a uuid access attribute with a closure)",
+                bp.entity
+            ));
+        }
     }
     Ok(())
 }

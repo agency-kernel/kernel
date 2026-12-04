@@ -150,7 +150,7 @@ fn reason_codes_are_declared_used_and_labelled() {
             "reason code {code} is used but not declared in reasons.yaml"
         );
     }
-    // Codes a blueprint gives its commands (`refused`), its guards, its record rules and its locks are returned by the kernel for
+    // Codes a blueprint gives its commands (`refused`), its guards, its record rules, its locks and its partial indexes are returned by the kernel for
     // them; a lock without its own code returns the default lock code.
     let mut from_blueprints: BTreeSet<&str> = BTreeSet::new();
     for b in &m.blueprints {
@@ -163,6 +163,8 @@ fn reason_codes_are_declared_used_and_labelled() {
         }
         from_blueprints.extend(b.rules.iter().map(|r| r.refused.as_str()));
         from_blueprints.extend(b.conflicts.iter().map(|c| c.refused.as_str()));
+        // A partial unique index answers its own code when the database refuses a write (`TenantTx::write`).
+        from_blueprints.extend(b.indexes.iter().filter_map(|i| i.refused.as_deref()));
     }
     for r in &m.reasons {
         assert!(

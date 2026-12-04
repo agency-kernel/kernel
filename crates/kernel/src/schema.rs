@@ -86,11 +86,12 @@ fn create_table(t: &Table, out: &mut String) {
     for i in &t.indexes {
         let _ = writeln!(
             out,
-            "CREATE {}INDEX IF NOT EXISTS {} ON {} ({});",
+            "CREATE {}INDEX IF NOT EXISTS {} ON {} ({}){};",
             if i.unique { "UNIQUE " } else { "" },
             i.name,
             t.name,
-            i.columns.join(", ")
+            i.columns.join(", "),
+            partial_sql(i)
         );
     }
     let _ = writeln!(out, "SELECT kernel_protect('{}');\n", t.name);
@@ -139,10 +140,11 @@ pub fn migration_sql(c: &Catalog) -> String {
         for i in &t.indexes {
             let _ = writeln!(
                 out,
-                "  EXECUTE format('CREATE {}INDEX IF NOT EXISTS {} ON %I.{n} ({})', s);",
+                "  EXECUTE format('CREATE {}INDEX IF NOT EXISTS {} ON %I.{n} ({}){}', s);",
                 if i.unique { "UNIQUE " } else { "" },
                 i.name,
-                i.columns.join(", ")
+                i.columns.join(", "),
+                partial_sql(i).replace('\'', "''")
             );
         }
     }
@@ -255,4 +257,12 @@ pub fn closed_values_ts(c: &Catalog) -> String {
          export type ClosedOption<K extends keyof ClosedValues> = {{ value: ClosedValues[K]; label: string }};\n\n\
          export const closedOptions: {{ [K in keyof ClosedValues]: ReadonlyArray<ClosedOption<K>> }} = {{\n{options}}};\n"
     )
+}
+
+/// ` WHERE <predicate>` of a partial index, or nothing.
+fn partial_sql(i: &crate::catalog::Index) -> String {
+    i.partial
+        .as_ref()
+        .map(|p| format!(" WHERE {}", p.predicate))
+        .unwrap_or_default()
 }

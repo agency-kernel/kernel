@@ -8,6 +8,15 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::{Kernel, KernelError, Session, db, query};
 
+/// Is `$2` the unit `$3` or one of its ancestors (this tenant's org closure)?
+pub(crate) const UNIT_COVERS: &str =
+    "SELECT 1 FROM org_closure WHERE tenant_id = $1 AND ancestor = $2 AND descendant = $3";
+
+/// Fixed statements of this module (lint test).
+pub(crate) fn static_sql() -> Vec<&'static str> {
+    vec![UNIT_COVERS]
+}
+
 impl Kernel {
     /// The reader's masks for `t`'s reference labels: each label shows only when its target is in the reader's
     /// view, exactly as the target itself would (a stored copy never widens what the source shows). With them, the
@@ -113,6 +122,69 @@ impl Kernel {
             if !seen {
                 return Err(KernelError::Invalid(
                     Reason::new("field.ref_not_found").with("field", *f),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Every `ref_covers` reference of `row` (the record as it will be stored) whose reference or org-unit field is
+    /// in `written` points at a target whose org unit is the record's unit or one of its ancestors; anything else is
+    /// `field.ref_out_of_scope` (422). Called after `check_refs`: a written target is one the caller can see, and an
+    /// unchanged one was checked when it was written, so the target's unit is read with the kernel's rights. A set
+    /// reference with no unit on either side fails closed.
+    pub(crate) async fn check_ref_covers(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        row: &Record,
+        written: &Record,
+    ) -> Result<(), KernelError> {
+        for c in &t.ref_covers {
+            if !written.contains_key(c.field) && !written.contains_key(c.unit) {
+                continue;
+            }
+            let Some(Value::Uuid(id)) = row.get(c.field) else {
+                continue;
+            };
+            let tt = self.internal(c.target)?;
+            let rows =
+                s.tx.query(&query::select_by_id(
+                    tt,
+                    ctx.tenant,
+                    *id,
+                    &Residual::Always,
+                )?)
+                .await?;
+            let target_unit = match rows.first() {
+                Some(r) => db::decode(tt, r)?.get(c.target_unit).cloned(),
+                None => None,
+            };
+            let covers = match (target_unit, row.get(c.unit)) {
+                (Some(Value::Uuid(above)), Some(Value::Uuid(unit))) => !s
+                    .tx
+                    .query(&query::Built {
+                        sql: UNIT_COVERS.to_string(),
+                        params: vec![
+                            db::Param::Uuid(ctx.tenant.0),
+                            db::Param::Uuid(above),
+                            db::Param::Uuid(*unit),
+                        ],
+                    })
+                    .await?
+                    .is_empty(),
+                _ => false,
+            };
+            if !covers {
+                // The field the caller wrote: the reference, or the unit when only the unit moved.
+                let named = if written.contains_key(c.field) {
+                    c.field
+                } else {
+                    c.unit
+                };
+                return Err(KernelError::Invalid(
+                    Reason::new("field.ref_out_of_scope").with("field", named),
                 ));
             }
         }

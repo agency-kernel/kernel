@@ -677,7 +677,8 @@ enum FlagEnv {
 fn locked_fields(t: &Table, env: &crate::command::Env) -> Vec<Option<Vec<String>>> {
     t.locks
         .iter()
-        .filter(|l| env.may_hold(&l.when))
+        // A field that may still move later stays editable: the write answers when it moves earlier.
+        .filter(|l| !l.later && env.may_hold(&l.when))
         .map(|l| (!l.fields.is_empty()).then(|| l.fields.clone()))
         .collect()
 }
