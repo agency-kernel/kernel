@@ -194,6 +194,24 @@ def proofs() -> None:
         (t / "out/orphan.txt").write_text("x\n")
         code, _ = call(t, cfg, "--check")
         expect(code == 0, "without authoritative an extra file in the glob is not flagged (append-only outputs)")
+    # F5: a run that leaves an output's bytes unchanged leaves its mtime unchanged (cargo rebuilds on mtime).
+    old_ns = 946684800 * 10**9
+    for extra, mode in (("", "--check"), ("", None), ("authoritative = true", "--check"), ("authoritative = true", None)):
+        with tempfile.TemporaryDirectory() as d:
+            same = [PY, "-c", "import pathlib; pathlib.Path('out/a.txt').write_text('committed\\n')"]
+            t, cfg = tree(d, gen("same", same, ["out/*.txt"], extra))
+            os.utime(t / "out/a.txt", ns=(old_ns, old_ns))
+            code, out = call(t, cfg, *([mode] if mode else []))
+            expect(code == 0 and (t / "out/a.txt").stat().st_mtime_ns == old_ns,
+                   f"{mode or 'write mode'}{', authoritative' if extra else ''}: an output rewritten with the same "
+                   f"bytes keeps its mtime ({code}: {out.strip()[-120:]!r})")
+    with tempfile.TemporaryDirectory() as d:
+        t, cfg = tree(d, gen("new", [PY, "-c", "import pathlib; pathlib.Path('out/a.txt').write_text('new\\n')"],
+                             ["out/a.txt"]))
+        os.utime(t / "out/a.txt", ns=(old_ns, old_ns))
+        code, _ = call(t, cfg)
+        expect(code == 0 and (t / "out/a.txt").stat().st_mtime_ns > old_ns,
+               "write mode: an output whose bytes changed gets a new mtime")
     # F4: regen.sh picks a Python >= 3.11 or stops with the fix.
     with tempfile.TemporaryDirectory() as d:
         b = Path(d)

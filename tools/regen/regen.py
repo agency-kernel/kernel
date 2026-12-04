@@ -68,6 +68,21 @@ def outputs(root: Path, g: dict) -> dict[str, bytes]:
     return found
 
 
+def mtimes(root: Path, paths) -> dict[str, tuple[int, int]]:
+    """(atime_ns, mtime_ns) of each file, to put back on the ones a run leaves with the same bytes."""
+    return {p: ((st := (root / p).stat()).st_atime_ns, st.st_mtime_ns) for p in paths}
+
+
+def keep_times(root: Path, before: dict[str, bytes], times: dict[str, tuple[int, int]]) -> None:
+    """A file whose bytes a run did not change keeps its time. A generator rewrites its outputs even when nothing
+    changed, and cargo rebuilds on mtime: an unchanged pack file or migrations.lock with a new mtime made every
+    later build recompile manifest, kernel and server (about 115 s per check.sh, measured 3 Dec)."""
+    for p, data in before.items():
+        f = root / p
+        if p in times and f.is_file() and f.read_bytes() == data:
+            os.utime(f, ns=times[p])
+
+
 def run(root: Path, g: dict, argv: list[str]) -> tuple[int, str]:
     """Exit code and output; a command that cannot start is exit 127 (a failed generator, never "stale")."""
     env = {**os.environ, **g.get("env", {})}
@@ -169,6 +184,7 @@ def main(argv: list[str]) -> int:
             print(f"regen: {name}: skipped (`{' '.join(g['run_if'])}` says there is nothing to regenerate)")
             continue
         before = outputs(root, g)
+        times = mtimes(root, before)
         code, out, after = 2, "", before
         try:
             if g.get("authoritative"):
@@ -185,6 +201,7 @@ def main(argv: list[str]) -> int:
             elif code != 0:  # put back what an authoritative run removed and did not write
                 for p in set(before) - set(after):
                     (root / p).write_bytes(before[p])
+            keep_times(root, before, times)
         diff = changes(before, after)
         took = f"{time.monotonic() - t0:.1f}s"
         if code != 0:

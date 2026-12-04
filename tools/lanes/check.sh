@@ -33,7 +33,7 @@ cmd_for() {
     fmt) echo 'cargo fmt --all --check' ;;
     clippy-default) echo 'cargo clippy --workspace --all-targets -- -D warnings' ;;
     clippy) echo 'cargo clippy --workspace --all-targets --all-features -- -D warnings' ;;
-    selftests) echo 'python3 tools/contract/selftest.py && python3 tools/regen/selftest.py && python3 tools/ci/selftest.py && tools/lanes/selftest.sh' ;;
+    selftests) echo 'python3 tools/contract/selftest.py && python3 tools/regen/selftest.py && python3 tools/ci/selftest.py && tools/lanes/selftest.sh && tools/cloud-test/selftest.sh' ;;
     regen) echo 'tools/regen.sh --check' ;;
     contract) echo 'python3 tools/contract/bump.py --check' ;;
     test-default) echo 'env -u KERNEL_TEST_DB -u KERNEL_REQUIRE_DB cargo test --workspace --no-fail-fast' ;;
