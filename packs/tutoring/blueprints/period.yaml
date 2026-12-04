@@ -3,6 +3,11 @@ format: blueprint/1
 entity: period
 table: periods
 label: entity.period
+# On the generic records edge for reading (G17): a form picks a period from a period list query (a series' period).
+# Writes stay on the module's own route (POST /v1/periods, its checks), so the edge refuses them
+# (`record.module_only`).
+generic_api: true
+display: "{name}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: org_unit_id, type: uuid, label: field.period.org_unit }
@@ -31,6 +36,13 @@ lifecycle:
 # `ends_on` is the last day included: a one-day period ends on its start (dates compare as ISO text).
 rules:
   - { require: "record.ends_on >= record.starts_on", refused: period.ends_before_start }
+list:
+  search: [name]
+  filter: [org_unit_id, kind, status, starts_on, ends_on]
+  sort: [starts_on, ends_on, name]
+  default_sort: starts_on
+create: { module_only: true }
+update: { module_only: true }
 access:
   entity_type: Period
   attrs:

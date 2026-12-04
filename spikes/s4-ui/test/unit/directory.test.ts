@@ -37,6 +37,8 @@ test('the create forms pick the tutor and the learner from the directory, one qu
     assert.deepEqual(b[form].props.sources.beneficiary_id, { query: DIRECTORY_QUERIES.learner, value: 'id', label: 'display_name' }, form);
   }
   assert.equal(b.session_form.props.sources.period_id, undefined, 'a single session has no period');
+  // G17: the series picks its period from the records list of periods (served on the records edge, so it compiles)
+  assert.deepEqual(b.new_series_form.props.sources.period_id, { query: 'q.periods.list', value: 'id', label: 'name' });
 });
 
 test('a role Cedar does not let read the directory gets the form without the people pickers, and no directory query', () => {

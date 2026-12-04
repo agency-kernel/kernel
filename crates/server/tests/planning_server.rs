@@ -2415,6 +2415,161 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
     w.done().await;
 }
 
+/// G17: periods are on the generic records edge for reading, so a form picks one from a period list query (a series'
+/// period): every member of the agency reads its periods (`members-see-periods`, agency reference data), another
+/// agency's are neither listed nor read (one answer for hidden and unknown), the list filters and sorts, and writes
+/// stay on the module's route (`POST /v1/periods`): the edge refuses a create and an update as module-only.
+#[tokio::test]
+async fn periods_are_read_on_the_records_edge_and_written_by_the_module() {
+    let Some(w) = world().await else { return };
+    let pa = w.period_at(w.site_a).await;
+    let pb = w
+        .ok(
+            "POST",
+            "/v1/periods",
+            Some(json!({
+                "org_unit_id": w.site_b, "kind": "term", "name": "Autumn term",
+                "starts_on": "2026-09-01", "ends_on": "2026-12-18", "time_zone": "Europe/Paris", "closed_days": [],
+            })),
+        )
+        .await;
+    let pb = uuid(&pb["id"]);
+    // Another agency, with a period of its own.
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let other_unit = Uuid::new_v4();
+    w.db.add_org(other, &[(other_unit, None)]).await;
+    let other_coord = Uuid::new_v4();
+    w.db.bootstrap_member(
+        other,
+        ActorId(other_coord),
+        other_unit,
+        "coordinator",
+        &[other_unit],
+    )
+    .await;
+    let other_tok = w.s.auth.issue(other, ActorId(other_coord), 3600).unwrap();
+    let (st, po) = w
+        .req(
+            "POST",
+            "/v1/periods",
+            &other_tok,
+            Some(json!({
+                "org_unit_id": other_unit, "kind": "school_year", "name": "2026-2027",
+                "starts_on": "2026-09-01", "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [],
+            })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{po}");
+    let po = uuid(&po["id"]);
+
+    let coord = w.coord_a.clone();
+    let (st, list) = w.req("GET", "/v1/records/period", &coord, None).await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    // The default sort is `starts_on`, then the term after the year (same start): both of this agency, in order.
+    let mut seen = ids(&list["items"]);
+    seen.sort();
+    let mut want = vec![pa, pb];
+    want.sort();
+    assert_eq!(
+        seen, want,
+        "G17: a member lists their agency's periods, never another's: {list}"
+    );
+    let (_, theirs) = w.req("GET", "/v1/records/period", &other_tok, None).await;
+    assert_eq!(
+        ids(&theirs["items"]),
+        vec![po],
+        "G17: the other agency lists its own period only: {theirs}"
+    );
+    // Filters and sort of the list contract: a picker narrows to a unit and a kind.
+    let (st, f) = w
+        .req(
+            "GET",
+            &format!(
+                "/v1/records/period?f.org_unit_id={}&f.kind=term&sort=-ends_on",
+                w.site_b
+            ),
+            &coord,
+            None,
+        )
+        .await;
+    assert_eq!((st, ids(&f["items"])), (StatusCode::OK, vec![pb]), "{f}");
+    let (st, d) = w
+        .req("GET", &format!("/v1/records/period/{pa}"), &coord, None)
+        .await;
+    assert_eq!(
+        (st, &d["name"]),
+        (StatusCode::OK, &json!("2026-2027")),
+        "{d}"
+    );
+    // Another agency's period answers like one that does not exist.
+    let (st_h, j_h) = w
+        .req("GET", &format!("/v1/records/period/{po}"), &coord, None)
+        .await;
+    let (st_u, j_u) = w
+        .req(
+            "GET",
+            &format!("/v1/records/period/{}", Uuid::now_v7()),
+            &coord,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st_h, &j_h),
+        (st_u, &j_u),
+        "G17: another agency's period answers as unknown"
+    );
+    assert_eq!(st_h, StatusCode::NOT_FOUND);
+    // Writes stay the module's: the edge refuses a create and a plain update, even for a coordinator who may create.
+    let body = json!({ "org_unit_id": w.site_a, "kind": "term", "name": "Edge", "starts_on": "2027-01-04",
+                       "ends_on": "2027-03-31", "time_zone": "Europe/Paris" });
+    let (st, j) = w
+        .req("POST", "/v1/records/period", &w.admin.clone(), Some(body))
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "G17: the edge refuses a period create: {j}"
+    );
+    let (st, j) = w
+        .req(
+            "PATCH",
+            &format!("/v1/records/period/{pa}"),
+            &w.admin.clone(),
+            Some(json!({ "name": "Edge", "version": 1 })),
+        )
+        .await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("record.module_only")
+        ),
+        "G17: the edge refuses a period update: {j}"
+    );
+    // The module's route still creates (above) and the series form's period is one of the listed ones.
+    let who = w.people(w.site_a).await;
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/series",
+            &coord,
+            Some(W::series_body(
+                w.site_a,
+                pa,
+                who,
+                None,
+                "2027-01-04T16:00:00Z",
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "a series in a listed period: {j}");
+    w.done().await;
+}
+
 /// Demo lane A1, U5: series are on the generic records edge for reads (list, detail, flags), so the planning UI lists
 /// and shows them, while creates and plain updates stay the module's (they generate and re-key occurrences): the edge
 /// refuses both as module-only. A site-A coordinator lists site-A series only, and a site-B series answers like one

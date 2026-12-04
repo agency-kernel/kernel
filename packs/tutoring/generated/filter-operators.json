@@ -33,6 +33,34 @@
       "not_in"
     ]
   },
+  "period": {
+    "org_unit_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "kind": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "name": [
+      "contains"
+    ],
+    "starts_on": [
+      "range",
+      "relative"
+    ],
+    "ends_on": [
+      "range",
+      "relative"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ]
+  },
   "series": {
     "site_id": [
       "eq",
