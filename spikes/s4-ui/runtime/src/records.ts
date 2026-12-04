@@ -247,6 +247,18 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       return { ok: true, settings: j && Array.isArray(j.items) ? settingsOf(j) : null };
     },
     /**
+     * Whether the caller may create a record of `entity`: the list answer's `can.create` (the kernel's create
+     * residual, false for a module's create), read from a one-row page. False when the list is refused or fails: a
+     * block that only makes sense for a creator (`import@1`) stays hidden rather than guessing. The server refuses
+     * the write itself either way.
+     */
+    async canCreate(entity: string): Promise<boolean> {
+      const r = await fetch(`${base}/v1/records/${encodeURIComponent(entity)}?limit=1`, { headers: headers() }).catch(() => null);
+      if (!r?.ok) return false;
+      const j = await r.json().catch(() => null);
+      return j?.can?.create === true;
+    },
+    /**
      * A bulk job (`POST /v1/bulk/{entity}/{command}`, blocks B3 and B5): one item per record (`id`, `inputs`,
      * `fields`), each run as the single command would be when the job runs; answers the job (202) or the refusal.
      */

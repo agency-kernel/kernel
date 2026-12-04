@@ -13,7 +13,7 @@ const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const CSV = 'Last name,First name,Level,Shoe size\r\nDoe,Jo,middle,41\r\n"Roe, Jr",Sam,kindergarten,\r\n';
 
-async function setUp(page: Page) {
+async function setUp(page: Page, creates = true) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.pages['page.learners'].layout.children.unshift({ type: 'block', id: 'imp', block: 'import@1', props: { command: 'learner.create', fields: ['last_name', 'first_name', 'level'], values: { site_id: "'s1'" } } });
   const { bundle, errors } = buildBundle(core, files);
@@ -47,7 +47,7 @@ async function setUp(page: Page) {
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
     if (kind === 'views') return json(route, 200, { items: [] });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
-    if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
+    if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: { create: creates } });
     return json(route, 404, { code: 'record.not_found' });
   });
   return { sent };
@@ -102,6 +102,22 @@ test('web: a file over 50 rows sends nothing', async ({ page }) => {
   await expect(dlg.getByRole('status')).toContainText('The file has 51 rows; at most 50 can be imported at once.');
   await expect(dlg.getByRole('button', { name: /^Import \d+ rows$/ })).toBeDisabled();
   expect(api.sent).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('web: a reader the server does not let create gets no import, though the block is compiled in', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, false);
+  // Both answers the block waits for have arrived before looking: the entity meta and the list's `can.create`.
+  const answered = Promise.all([
+    page.waitForResponse((r) => r.url().includes('/v1/meta/learner')),
+    page.waitForResponse((r) => /\/v1\/records\/learner\?limit=1$/.test(r.url())),
+  ]);
+  const errors = await open(page, WEB);
+  await answered;
+  await expect(page.locator('.app[data-state="ready"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: 'Import from a file' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

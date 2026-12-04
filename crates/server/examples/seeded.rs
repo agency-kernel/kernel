@@ -5,6 +5,8 @@
 //! `cargo run -p server --features testkit --example seeded -- <spec.json>... <out.json>`
 //! Several specs seed side by side (their tenant keys must differ). The planning cut's scenarios:
 //! `crates/server/tests/seed/cut.json`; session reports: `crates/server/tests/seed/reports.json`.
+//! Once seeded, it also runs the worker's rounds every second (durable jobs and the outbox, `server::worker::Jobs`),
+//! as the `worker` role does next to the `api` in production: a bulk job sent from the browser (an import) settles.
 use serde_json::Value as J;
 use server::app;
 
@@ -33,6 +35,16 @@ async fn main() {
         serde_json::to_string_pretty(&J::Object(out)).unwrap(),
     )
     .expect("out");
+    let jobs = server::worker::Jobs::new(&s).expect("worker runners");
+    tokio::spawn(async move {
+        use server::worker::Rounds;
+        loop {
+            for e in jobs.round().await {
+                eprintln!("worker round: {e}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    });
     let addr = std::env::var("LISTEN").unwrap_or_else(|_| "127.0.0.1:8090".into());
     let l = tokio::net::TcpListener::bind(&addr).await.expect("bind");
     eprintln!("listening on {addr}");

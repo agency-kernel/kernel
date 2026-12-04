@@ -15,21 +15,29 @@ export function useImport(node: any, ctx: RenderCtx) {
   const [entity, command] = String(p.command ?? '').split('.');
   const api = ctx.api as RecordsApi;
   const [meta, setMeta] = useState<EntityMeta | null>(null);
+  // The server's answer to "may this reader create here" (null until known). The product app compiles every block
+  // in (no compile-time access answers), so a reader who may not create is told apart here, not by pruning alone.
+  const [allowed, setAllowed] = useState<boolean | null>(null);
   const [phase, setPhase] = useState<Phase>({ at: 'idle' });
   useEffect(() => {
     let on = true;
-    if (api.kind === 'records' && entity) api.meta(entity).then((m) => on && setMeta(m));
+    if (api.kind === 'records' && entity) {
+      api.meta(entity).then((m) => on && setMeta(m));
+      api.canCreate(entity).then((c) => on && setAllowed(c));
+    }
     return () => {
       on = false;
     };
   }, [entity]);
-  const fields: string[] = (p.fields ?? []).filter((f: string) => meta?.fields.some((x) => x.name === f));
+  const fixed = (): Record<string, string> => evalArgs(p.values, ctx.scope);
+  // The template's columns: the entity's fields named by the block, less those the block fixes for every row.
+  const fields: string[] = (p.fields ?? []).filter((f: string) => meta?.fields.some((x) => x.name === f) && !(f in fixed()));
   const label = (f: string) => meta?.fields.find((x) => x.name === f)?.label ?? f;
   const reason = (code: string, params: Record<string, string> = {}) =>
     interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? IMPORT_TEXT[code] ?? code), { ...params, ...(params.field ? { field: label(params.field) } : {}) });
   const load = (text: string) => {
     if (!meta) return;
-    setPhase({ at: 'ready', mapped: mapRows(parse(text), fields, meta, evalArgs(p.values, ctx.scope), p.max_rows ?? IMPORT_MAX_ROWS) });
+    setPhase({ at: 'ready', mapped: mapRows(parse(text), fields, meta, fixed(), p.max_rows ?? IMPORT_MAX_ROWS) });
   };
   const submit = async () => {
     if (phase.at !== 'ready' || !phase.mapped.items.length) return;
@@ -48,7 +56,7 @@ export function useImport(node: any, ctx: RenderCtx) {
       }),
     });
   };
-  return { meta, fields, label, phase, load, submit, reset: () => setPhase({ at: 'idle' }), reason, template: meta ? template(fields, meta) : '' };
+  return { meta, allowed: allowed === true, fields, label, phase, load, submit, reset: () => setPhase({ at: 'idle' }), reason, template: meta ? template(fields, meta) : '' };
 }
 
 /** English fallbacks of the block's own reasons until core i18n has them (lane F). */
