@@ -4586,3 +4586,63 @@ fn value_labels_name_values_of_an_open_text_field() {
         "role: value label learner is not an identifier, or listed twice",
     );
 }
+
+const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+
+// G61 + G8 (KD3): a label copying one field of its target names a visible, non-json field of it, with that field's
+// own type; a display label stays text.
+#[test]
+fn a_label_copying_a_field_is_checked() {
+    let copy =
+        "{ name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp,";
+    let cases = [
+        (
+            SECTION,
+            copy,
+            "{ name: occurrence_starts_at, of: occurrence_id, field: nope, type: timestamp,",
+            "label occurrence_starts_at: nope is not a visible field of occurrence",
+        ),
+        (
+            SECTION,
+            copy,
+            "{ name: occurrence_starts_at, of: occurrence_id, field: data, type: json,",
+            "label occurrence_starts_at: data is not a visible field of occurrence",
+        ),
+        // An internal field of the target: the label is masked by the target's view, not its `view_internal`.
+        (
+            "packs/tutoring/blueprints/report_score.yaml",
+            "indexes:\n  - { name: report_scores_once,",
+            "read_model:\n  labels:\n    - { name: note_copy, of: participation_id, field: attendance_note, type: text, label: field.report_score.comment }\nindexes:\n  - { name: report_scores_once,",
+            "label note_copy: attendance_note is not a visible field of participation",
+        ),
+        (
+            SECTION,
+            copy,
+            "{ name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: text,",
+            "label occurrence_starts_at: type must be starts_at's own type",
+        ),
+        (
+            SECTION,
+            copy,
+            "{ name: occurrence_starts_at, of: occurrence_id, field: starts_at,",
+            "label occurrence_starts_at: type must be starts_at's own type",
+        ),
+        (
+            SECTION,
+            "{ name: occurrence_title, of: occurrence_id,",
+            "{ name: occurrence_title, of: occurrence_id, type: timestamp,",
+            "label occurrence_title: a display label is text",
+        ),
+    ];
+    for (path, from, to, needle) in cases {
+        refused(path, from, to, needle);
+    }
+    // The copy's column has the copied field's type (filter operators and metadata read it).
+    let m = tutoring();
+    let b = m.blueprint("report_section").expect("report_section");
+    assert_eq!(
+        crate::column_type(b, "occurrence_starts_at"),
+        Some(crate::model::FieldType::Timestamp),
+        "a copied start is a timestamp column"
+    );
+}
