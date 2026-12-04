@@ -99,3 +99,19 @@ mutations:
     replace: '        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 5'
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  ci.yml test-shard: runs shard .SHARD of exactly 4"
+
+  - id: ci-skills-listed
+    rule: proc2-sk-1
+    file: CLAUDE.md
+    search: "| `lane-wake` | A lane session starts or wakes: setup, inbox, push and heartbeat rules (replaces the brief header) |\n"
+    replace: "| `lane-start` | A lane session starts or wakes: setup, inbox, push and heartbeat rules (replaces the brief header) |\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  every skill has frontmatter, fits a page and is listed in CLAUDE.md"
+
+  - id: ci-skills-one-page
+    rule: proc2-sk-1
+    file: tools/ci/selftest.py
+    search: "        if len(text.splitlines()) > SKILL_MAX_LINES:\n"
+    replace: "        if False:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  planted: a wrong name, a skill longer than a page and an unlisted skill are each refused"

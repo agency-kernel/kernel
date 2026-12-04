@@ -520,6 +520,49 @@ def concurrency_case() -> None:
            f"a workflow run only when a pull request closes needs no group; one run on synchronize does ({r})")
 
 
+SKILL_MAX_LINES = 60  # about one page: a skill is read whole on every use
+
+
+def skills_case(root: Path = ROOT) -> list[str]:
+    """Every .claude/skills/<name>/SKILL.md: frontmatter with `name: <name>` and a description, at most
+    SKILL_MAX_LINES lines, and a row in CLAUDE.md's skills table. Returns the problems."""
+    bad = []
+    table = (root / "CLAUDE.md").read_text()
+    for d in sorted(p for p in (root / ".claude/skills").iterdir() if p.is_dir()):
+        f = d / "SKILL.md"
+        text = f.read_text() if f.exists() else ""
+        m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+        meta = yaml.safe_load(m.group(1)) if m else {}
+        if not isinstance(meta, dict) or meta.get("name") != d.name or not str(meta.get("description", "")).strip():
+            bad.append(f"{d.name}: SKILL.md needs frontmatter with name: {d.name} and a description")
+        if len(text.splitlines()) > SKILL_MAX_LINES:
+            bad.append(f"{d.name}: {len(text.splitlines())} lines, more than {SKILL_MAX_LINES} (about one page)")
+        if f"| `{d.name}` |" not in table:
+            bad.append(f"{d.name}: no row in CLAUDE.md's skills table")
+    return bad
+
+
+def skills_selftest(d: Path) -> None:
+    print("skills")
+    bad = skills_case()
+    expect(not bad, f"every skill has frontmatter, fits a page and is listed in CLAUDE.md ({bad})")
+    names = {p.name for p in (ROOT / ".claude/skills").iterdir() if p.is_dir()}
+    want = {"lane-wake", "rebase-lane", "queue-triage", "orchestrator-handoff"}
+    expect(want <= names, f"the process skills exist ({sorted(want - names)} missing)")
+    root = d / "skills-planted"
+    sk = root / ".claude/skills"
+    for n in ("ok", "noname", "long", "unlisted"):
+        (sk / n).mkdir(parents=True)
+    (root / "CLAUDE.md").write_text("| `ok` | x |\n| `noname` | x |\n| `long` | x |\n")
+    (sk / "ok/SKILL.md").write_text("---\nname: ok\ndescription: d\n---\nbody\n")
+    (sk / "noname/SKILL.md").write_text("---\nname: other\ndescription: d\n---\nbody\n")
+    (sk / "long/SKILL.md").write_text("---\nname: long\ndescription: d\n---\n" + "line\n" * SKILL_MAX_LINES)
+    (sk / "unlisted/SKILL.md").write_text("---\nname: unlisted\ndescription: d\n---\nbody\n")
+    got = skills_case(root)
+    expect([b.split(":")[0] for b in got] == ["long", "noname", "unlisted"],
+           f"planted: a wrong name, a skill longer than a page and an unlisted skill are each refused ({got})")
+
+
 def registry_case(d: Path) -> None:
     print("mutation registry")
     hook = (ROOT / ".githooks/pre-commit").read_text()
@@ -735,6 +778,7 @@ def main() -> int:
         planted(Path(d))
         prune_case(Path(d))
         registry_case(Path(d))
+        skills_selftest(Path(d))
         speed_case(Path(d))
         nextest_case(Path(d))
     wiring()
