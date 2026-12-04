@@ -21,3 +21,10 @@ cases:
   - id: category
     title: A category tone
     node: { type: block, id: kpi, block: tile@1, props: { query: q.kpi.finance, label: Group A, value: value, tone: category.3 } }
+  - id: hint
+    title: A hint shown as a tooltip on hover and keyboard focus, and the tile's accessible description
+    node:
+      type: block
+      id: kpi
+      block: tile@1
+      props: { query: q.kpi.finance, label: Open invoices, value: value, format: integer, icon: chart, hint: Invoices sent and not yet paid }

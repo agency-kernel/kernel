@@ -518,7 +518,7 @@ function Tile({ node, ctx }: NodeProps) {
     </>
   );
   return (
-    <View role="region" aria-label={label}>
+    <View role="region" aria-label={label} aria-description={typeof p.hint === 'string' ? p.hint : undefined}>
       <Card style={tone !== 'neutral' ? { borderLeftWidth: 4, borderLeftColor: toneValue(toneOf(tone), th.t) } : undefined}>{body}</Card>
     </View>
   );

@@ -11,6 +11,7 @@ import { DetailSection } from './sections.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from './blocks/segmented/logic.ts';
 import { Segmented } from './blocks/segmented/web.tsx';
+import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -702,6 +703,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
 
 export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const p = node.props;
+  const hint = useTileHint(p.hint);
   const row = useBinding(p, ctx).res.rows[0];
   const value = row ? getPath(row, p.value) : undefined;
   const tone = tileTone('neutral', p.tone);
@@ -714,8 +716,15 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
     </>
   );
   return (
-    <section aria-label={p.label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined}>
-      {p.route ? <a href={toHash(p.route.route, scopeArgs(p.route.args, ctx))}>{body}</a> : body}
+    <section aria-label={p.label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined} {...hintSection(hint, !!p.route)}>
+      {p.route ? (
+        <a href={toHash(p.route.route, scopeArgs(p.route.args, ctx))} {...hintLink(hint)}>
+          {body}
+        </a>
+      ) : (
+        body
+      )}
+      <TileHint {...hint} />
     </section>
   );
 };

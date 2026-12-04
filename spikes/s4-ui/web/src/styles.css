@@ -152,6 +152,16 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* the tile's icon: no tile by default; a theme may set it on a tinted, rounded square (content-box: padding grows it) */
 .tile svg.icon { box-sizing: content-box; color: var(--tile-icon-icon); background: var(--tile-icon-background); padding: var(--tile-icon-padding); border-radius: var(--tile-icon-radius); }
 .tile-caption { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
+/* a tile's hint (G20): a tooltip right under the tile (no gap: the pointer can move onto it) while the tile is hovered
+   or holds focus, until Escape; hidden, not removed, otherwise (it stays the tile's accessible description) */
+.tile { position: relative; }
+.tile-hint {
+  display: none; position: absolute; left: 8px; top: 100%; z-index: 5; max-width: 280px; padding: 6px 8px;
+  background: var(--color-surface-raised); color: var(--color-text-default); border: 1px solid var(--color-surface-border);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); font-size: var(--font-size-small);
+}
+.tile:hover .tile-hint, .tile:focus-within .tile-hint, .tile:focus .tile-hint { display: block; }
+.tile[data-hint-dismissed] .tile-hint { display: none; }
 .tile-flag { display: inline-block; margin-top: 4px; font-size: var(--font-size-small); }
 .cal-bar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 8px; }
 .seg { display: flex; gap: 4px; flex-wrap: wrap; }

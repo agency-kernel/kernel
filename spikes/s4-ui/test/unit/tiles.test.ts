@@ -33,3 +33,19 @@ test('a tile\'s icon, tone and localised caption reach the compiled document', (
   assert.equal(typeof t.props.caption, 'string');
   assert.notEqual(t.props.caption, 'title.invoices', 'the caption is localised');
 });
+
+test('a tile\'s hint (G20) is an optional label prop, localised in the compiled document', () => {
+  assert.ok(BLOCK_PROPS['tile@1'].safeParse({ label: 'x', value: 'v', hint: 'Why this number' }).success);
+  assert.ok(BLOCK_PROPS['tile@1'].safeParse({ label: 'x', value: 'v', hint: { t: 'title.invoices' } }).success);
+  assert.equal(BLOCK_PROPS['tile@1'].safeParse({ label: 'x', value: 'v', hint: 3 }).success, false);
+  const web = core.clients.find((c) => c.id === 'web-1')!;
+  const find = (n: any): any => (n?.id === 'fin_tile' ? n : [...(n?.children ?? []), ...(n?.template ? [n.template] : [])].map(find).find(Boolean));
+  const { bundle, errors } = bundleFor('brightpath', (f: any) => {
+    Object.assign(find(f.pages['page.invoices'].layout).props, { hint: { t: 'title.invoices' } });
+  });
+  assert.deepEqual(errors, []);
+  const doc: any = compileScreen(bundle, { roles: ['finance'], size: 'expanded', client: web, locale: 'en', route: 'page.invoices' }).doc;
+  const t = find(doc.root);
+  assert.equal(typeof t.props.hint, 'string');
+  assert.notEqual(t.props.hint, 'title.invoices', 'the hint is localised');
+});
