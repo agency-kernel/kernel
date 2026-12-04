@@ -1,0 +1,25 @@
+# Mutation checks of lane KB's shell pieces (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kb.md.
+format: mutations/1
+mutations:
+  # The shell's search sends only the sources the generic walk kept (Cedar: the query read, the route opened); the raw
+  # navigation file would hand every role set every source.
+  - id: kb-search-sources-walked
+    rule: kb-4
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "search: { sources: (nav.search.sources ?? [])"
+    replace: "search: { sources: (this.b.files.navigation.search.sources ?? [])"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/search.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a source reaches only a role set that may read its query"
+
+  # The validator checks the search like nav items: a source over a query or a route the bundle does not declare is
+  # reported, not only pruned at compile time.
+  - id: kb-search-validated
+    rule: kb-5
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  if (nav.search) schemaChecks('nav.search', Search, nav.search);"
+    replace: "  if (nav.search) void Search;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/validator.test.ts
+    fails_with: "28-search-unknown-query.yaml: expected ui.ref.unknown_query, got nothing"

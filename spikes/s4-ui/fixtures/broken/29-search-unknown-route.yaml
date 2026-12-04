@@ -1,0 +1,4 @@
+# A search source whose hits open a page the bundle does not declare.
+base: northwind-care
+expect: ui.ref.unknown_route
+nav_search: { sources: [ { id: lost, label: { t: search.all_visits }, query: q.occurrences.range, label_field: title, route: page.nowhere } ] }

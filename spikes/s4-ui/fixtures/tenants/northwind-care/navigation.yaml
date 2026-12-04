@@ -10,3 +10,8 @@ items:
   - { id: help,     label: { t: nav.help },     icon: help,       kind: link, href: "https://help.northwind.example/carers" }
 quick_actions:
   - { command: incident.report, label: { t: action.report_incident }, presentation: fab }
+# the shell's search (Mod+K): the pages above, and these record sources for whoever may read and open them
+search:
+  sources:
+    - { id: my_visits,  label: { t: search.my_visits },  query: q.occurrences.mine_today, label_field: title, route: page.visit }
+    - { id: all_visits, label: { t: search.all_visits }, query: q.occurrences.range,      label_field: title, route: page.visit }

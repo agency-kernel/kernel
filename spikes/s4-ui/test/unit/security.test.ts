@@ -311,6 +311,9 @@ function adversarial(b: Bundle, oracle: Oracle, o: { stripped: boolean }): { bun
   // items gated on every query (`requires_query`, a reference under a key that is not a kind name)
   f.navigation.items.push(...qs.map((q, i) => ({ id: `evil_req_${i}`, label: 'x', icon: 'help', route: targets[i % targets.length], requires_query: q })));
   f.navigation.quick_actions = [...(f.navigation.quick_actions ?? []), ...cs.map((c) => ({ command: c, ...hide })), ...pluginActions, ...callActions];
+  // the shell's search: a source over every query, each opening one of the target pages (more than the schema's four:
+  // the walk, not the limit, must keep what a principal may not read or open out of the document)
+  f.navigation.search = { sources: [...(f.navigation.search?.sources ?? []), ...qs.map((q, i) => ({ id: `evil_search_${i}`, label: 'x', query: q, label_field: 'id', route: targets[i % targets.length] }))] };
   return { bundle: b, oracle: ext };
 }
 

@@ -2017,6 +2017,71 @@
       ],
       "additionalProperties": false
      }
+    },
+    "search": {
+     "type": "object",
+     "properties": {
+      "sources": {
+       "maxItems": 4,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+         },
+         "label": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "object",
+            "properties": {
+             "t": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "t"
+            ],
+            "additionalProperties": false
+           }
+          ],
+          "is": "label"
+         },
+         "query": {
+          "type": "string",
+          "pattern": "^q\\.[a-z0-9_.]+$",
+          "ref": "query"
+         },
+         "label_field": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+         },
+         "route": {
+          "type": "string",
+          "pattern": "^page\\.[a-z0-9_.]+$",
+          "ref": "route"
+         },
+         "arg": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+         }
+        },
+        "required": [
+         "id",
+         "label",
+         "query",
+         "label_field",
+         "route"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "additionalProperties": false
     }
    },
    "required": [
