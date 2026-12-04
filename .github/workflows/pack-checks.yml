@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   packs:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

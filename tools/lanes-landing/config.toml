@@ -1,0 +1,127 @@
+# Lanes landing settings (tools/lanes-landing/README.md). land.py reads them; the workflow repeats none of them.
+
+# Kernel branch the ported commits sit on, and the kernel merge queue's approval tags (tools/merge-queue/config.toml).
+target = "main"
+tag_prefix = "approved/"
+short_sha_len = 12
+
+# Ported and not yet landed, at most (kernel approval tags still present count; AGENTS.md work-in-progress limit).
+max_in_flight = 4
+
+# Inbox keys of the lanes whose approval tag lands a branch. A reviewer never approves its own lane's branch.
+reviewers = ["rev1", "rev2", "rev3", "orch"]
+# Tiers that land without an orchestrator turn. A tag for any other tier is refused (`tier`). Tier 1 is left out
+# until the owner accepts that the `reviewer:` line is a declaration, not a proof (README "Trust limits").
+tiers = [2, 3]
+
+# Paths a ported branch may not change: the landing itself, the walls around it, and every file a required check
+# takes its verdict from (the queue's checks run them from the merge commit, so a branch could switch its own checks
+# off). They land only through the orchestrator (`protected`). Patterns: `**` any depth, `*` within one segment.
+protected = [
+  ".github/**",
+  ".githooks/**",
+  "tools/lanes-landing/**",
+  "tools/merge-queue/**",
+  "tools/leak-check/**",
+  "tools/lanes/**",
+  "tools/ci/**",
+  "tools/licences/**",
+  "deny.toml",
+  "tools/regen.sh",
+  "tools/regen/**",
+  "tools/contract/**",
+  "tools/mainref.py",
+  "scripts/mutate.sh",
+  "tests/mutate-selftest/**",
+]
+
+# Identity of the ported commit (author and committer), the same as the kernel bot's own commits.
+bot_name = "agency-kernel-bot[bot]"
+bot_email = "362458538+agency-kernel-bot[bot]@users.noreply.github.com"
+
+# Lanes: the branch prefixes each owns and the paths its branches may change (`unowned` otherwise). A branch whose
+# prefix no lane lists is refused (`no-lane`). `owns = ["**"]` until the ownership gate (a-ownership-gate) narrows it.
+[[lane]]
+key = "proc"
+prefixes = ["proc/"]
+owns = ["**"]
+
+[[lane]]
+key = "proc2"
+prefixes = ["proc2/"]
+owns = ["**"]
+
+[[lane]]
+key = "kd1"
+prefixes = ["kd1/"]
+owns = ["**"]
+
+[[lane]]
+key = "kd2"
+prefixes = ["kd2/", "kd2b/"]
+owns = ["**"]
+
+[[lane]]
+key = "kd3"
+prefixes = ["kd3/", "kd3b/"]
+owns = ["**"]
+
+[[lane]]
+key = "kd4"
+prefixes = ["kd4/", "kd4b/"]
+owns = ["**"]
+
+[[lane]]
+key = "kd5"
+prefixes = ["kd5/"]
+owns = ["**"]
+
+[[lane]]
+key = "kd6"
+prefixes = ["kd6/"]
+owns = ["**"]
+
+[[lane]]
+key = "ku"
+prefixes = ["ku/", "feat/ku-"]
+owns = ["**"]
+
+[[lane]]
+key = "kt"
+prefixes = ["kt/"]
+owns = ["**"]
+
+[[lane]]
+key = "kv"
+prefixes = ["kv/"]
+owns = ["**"]
+
+[[lane]]
+key = "kb"
+prefixes = ["kb/"]
+owns = ["**"]
+
+[[lane]]
+key = "kn2"
+prefixes = ["kn2/"]
+owns = ["**"]
+
+[[lane]]
+key = "kgppl2"
+prefixes = ["kgppl2/"]
+owns = ["**"]
+
+[[lane]]
+key = "kgcfg"
+prefixes = ["kgcfg/"]
+owns = ["**"]
+
+[[lane]]
+key = "kgses"
+prefixes = ["kgses/"]
+owns = ["**"]
+
+[[lane]]
+key = "uifix"
+prefixes = ["uifix/"]
+owns = ["**"]

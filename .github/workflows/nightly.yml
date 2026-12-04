@@ -29,10 +29,9 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  # Four shards in parallel (the runner's 4 slots are idle at night): shard k runs the CI entries whose position in
+  # Four shards in parallel: shard k runs the CI entries whose position in
   # `mutate.sh --ci --list` is k mod 4. One serial run of every entry took over 60 min.
   mutate:
-    if: ${{ !vars.AP_RUNS_ON }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy: &mutate_shards
@@ -128,21 +127,8 @@ jobs:
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
           hit: ${{ steps.cache.outputs.hit }}
 
-  # The same job on the self-hosted runner while repository variable AP_RUNS_ON names it (docs/runner.md). A twin
-  # because a job that declares `services:` needs a container engine, which the runner does not have; the runner's
-  # per-job database answers on localhost:5432 like the service does.
-  mutate-ap:
-    name: mutate
-    if: ${{ vars.AP_RUNS_ON }}
-    runs-on: ${{ fromJSON(vars.AP_RUNS_ON) }}
-    timeout-minutes: 60
-    strategy: *mutate_shards
-    env: *mutate_env
-    steps: *mutate_steps
-
   # The full workspace suite with Postgres: the database-backed tests the pull-request smoke gate skips.
   tests:
-    if: ${{ !vars.AP_RUNS_ON }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -180,24 +166,15 @@ jobs:
           name: part-tests
           path: ${{ runner.temp }}/part-tests.md
 
-  # The same job on the self-hosted runner while AP_RUNS_ON names it (docs/runner.md, "Every job on the runner").
-  tests-ap:
-    name: tests
-    if: ${{ vars.AP_RUNS_ON }}
-    runs-on: ${{ fromJSON(vars.AP_RUNS_ON) }}
-    timeout-minutes: 45
-    env: *mutate_env
-    steps: *tests_steps
-
   # Spike S8's own workspace and suite (about 6 min): moved off pull requests (ADR 028).
   s8:
     uses: ./.github/workflows/s8-metrics.yml
 
   # One summary file for the night, and one `nightly-red` issue (opened, or commented on while open) when anything is red.
   report:
-    needs: [mutate, mutate-ap, tests, tests-ap, s8]
+    needs: [mutate, tests, s8]
     if: ${{ always() }}
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
