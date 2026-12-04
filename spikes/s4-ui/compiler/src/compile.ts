@@ -607,9 +607,17 @@ export class Compiler {
       // a group none of whose items this principal sees is not sent
       groups: (nav.groups ?? []).filter((g: any) => items.some((i) => i.group === g.id)).map((g: any) => ({ id: g.id, label: g.label, ...(g.collapsed ? { collapsed: true } : {}) })),
       quick_actions: (nav.quick_actions ?? []).map((a: any) => this.action(a)).filter(Boolean) as DocAction[],
+      // the search, when declared and the client draws it (the web shell; a native client keeps no search, its plain
+      // fallback): its sources are walked above (one this principal may not read or open is gone)
+      ...(nav.search && SEARCH_PLATFORMS.has(this.sel.client.platform)
+        ? { search: { sources: (nav.search.sources ?? []).map((s: any) => ({ id: s.id, label: s.label, query: s.query, label_field: s.label_field, route: s.route, arg: s.arg ?? 'id' })) } }
+        : {}),
     };
   }
 }
+
+/** The client platforms whose shell draws the search dialog (Mod+K). */
+const SEARCH_PLATFORMS = new Set(['web']);
 
 /** Block down-converters (CHAOS pattern): props of version N → N-1. */
 export const DOWNGRADERS: Record<string, (p: any) => any> = {

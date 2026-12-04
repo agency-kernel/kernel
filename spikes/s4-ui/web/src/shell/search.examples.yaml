@@ -1,0 +1,30 @@
+# Shell search catalogue cases (Mod+K): the pruned navigation items and each source's rows, a text typed, and the hits
+# shown per group (empty groups are not shown). Checked by test/unit/search.test.ts.
+cases:
+  - id: pages-only
+    title: "No record source declared: the navigation's pages, an outside link left out"
+    items:
+      - { id: planning, label: Planning, icon: calendar, route: page.planning }
+      - { id: team, label: Team, icon: chart, route: page.team }
+      - { id: help, label: Help, icon: help, href: "https://help.example.test" }
+    sources: []
+    text: ""
+    shown: { pages: [ Planning, Team ] }
+  - id: accents
+    title: "Case and accents do not matter"
+    items: [ { id: school, label: École, icon: home, route: page.school } ]
+    sources: [ { id: people, label: People, query: q.people, label_field: name, route: page.person, arg: id, rows: [ { id: p1, name: Zoë Écrivain }, { id: p2, name: Sam Rivera } ] } ]
+    text: "ec"
+    shown: { pages: [ École ], people: [ Zoë Écrivain ] }
+  - id: capped
+    title: "At most five hits per group"
+    items: []
+    sources: [ { id: visits, label: Visits, query: q.visits, label_field: title, route: page.visit, arg: id, rows: [ { id: v1, title: Care 1 }, { id: v2, title: Care 2 }, { id: v3, title: Care 3 }, { id: v4, title: Care 4 }, { id: v5, title: Care 5 }, { id: v6, title: Care 6 } ] } ]
+    text: care
+    shown: { visits: [ Care 1, Care 2, Care 3, Care 4, Care 5 ] }
+  - id: no-match
+    title: "Nothing matches"
+    items: [ { id: planning, label: Planning, icon: calendar, route: page.planning } ]
+    sources: []
+    text: zzz
+    shown: {}

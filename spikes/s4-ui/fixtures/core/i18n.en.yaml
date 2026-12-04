@@ -267,3 +267,10 @@ calendar.continued: "continued"
 calendar.layers: "Shown"
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Close
+shell.search.open: Search
+shell.search.title: Search pages and records
+shell.search.input: Search for
+shell.search.pages: Pages
+shell.search.none: No match.
+shell.search.busy: Searching…
+shell.search.close: Close

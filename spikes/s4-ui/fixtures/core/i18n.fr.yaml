@@ -273,3 +273,10 @@ filter.panel.next_days: "{n} prochains jours"
 calendar.layers: "Afficher"
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Fermer
+shell.search.open: Rechercher
+shell.search.title: Rechercher des pages et des fiches
+shell.search.input: Rechercher
+shell.search.pages: Pages
+shell.search.none: Aucun résultat.
+shell.search.busy: Recherche…
+shell.search.close: Fermer

@@ -76,6 +76,7 @@ export function loadBroken(): { file: string; expect: string[]; errors: ReasonCo
         }
         if (spec.theme_set) Object.assign(files.theme.set, spec.theme_set);
         if (spec.nav_items) files.navigation.items.push(...spec.nav_items);
+        if (spec.nav_search) files.navigation.search = spec.nav_search;
         if (spec.generate) generate(spec.generate, files);
       });
       return { file: f, expect: [spec.expect].flat(), errors };

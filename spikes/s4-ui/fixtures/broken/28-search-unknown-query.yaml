@@ -1,0 +1,5 @@
+# A search source over a query the bundle does not declare: found by its schema role (`query` is a reference), so the
+# shell's search can never read a list no one declared.
+base: northwind-care
+expect: ui.ref.unknown_query
+nav_search: { sources: [ { id: secret, label: { t: search.all_visits }, query: q.visits.secret, label_field: title, route: page.visit } ] }

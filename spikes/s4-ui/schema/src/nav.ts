@@ -5,6 +5,23 @@ import { QueryRef, RouteRef } from './refs.ts';
 import { CommandAction } from './actions.ts';
 
 const NavPattern = z.enum(['bottom-tabs', 'rail', 'sidebar']);
+
+/** Most record sources one search may read (the pruned navigation items are searched too, always). */
+export const SEARCH_MAX_SOURCES = 4;
+/** One record source of the shell's search (Mod+K): a list query, the field each hit is named by, and the route a hit
+ * opens with the row's id as `arg`. `query` and `route` are references, so the walk drops the whole source for a role
+ * set that may not read the query or open the route. */
+export const SearchSource = z
+  .object({
+    id: NodeId,
+    label: Label,
+    query: QueryRef,
+    label_field: z.string().regex(/^[a-z_][a-z0-9_]*$/),
+    route: RouteRef,
+    arg: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional(),
+  })
+  .strict();
+export const Search = z.object({ sources: z.array(SearchSource).max(SEARCH_MAX_SOURCES).optional() }).strict();
 export const Navigation = z
   .object({
     format: z.literal('ui/1'),
@@ -32,6 +49,8 @@ export const Navigation = z
       .max(40),
     groups: z.array(z.object({ id: z.string(), label: Label, collapsed: z.boolean().optional() }).strict()).optional(),
     quick_actions: z.array(CommandAction).max(3).optional(),
+    // the shell's search (Mod+K); absent: no search
+    search: Search.optional(),
   })
   .strict();
 export type Navigation = z.infer<typeof Navigation>;

@@ -7,6 +7,7 @@ import { ICONS } from '@s4/runtime';
 import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
 import { webRegistry } from './registry.tsx';
 import { Toasts } from './shell/toasts.tsx';
+import { Search } from './shell/search.tsx';
 import './styles.css';
 
 // the token first: it may come in the fragment, which the hash router would otherwise read as a route
@@ -110,6 +111,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
       <div className="body">
         <header className="top">
           <h1>{doc.title}</h1>
+          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} />}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
               {qa.map((a, i) => (

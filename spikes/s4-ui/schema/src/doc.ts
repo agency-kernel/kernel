@@ -18,6 +18,8 @@ export type DocNode =
   | { type: 'region'; id: string; label: string; collapse?: 'sheet'; drawer?: { open_on: string; close: DocAction }; children: DocNode[] }
   | { type: 'repeat'; id: string; source: string; max: number; template: DocNode }
   | { type: 'block'; id: string; block: string; props: Record<string, any>; actions: DocAction[]; variant?: string; density?: string; show_if?: string; fallback_of?: string };
+/** A search source as the document carries it: label resolved, reached by this principal (else not sent). */
+export type DocSearchSource = { id: string; label: string; query: string; label_field: string; route: string; arg: string };
 export type DocNavItem = { id: string; label: string; icon: string; route?: string; args?: Record<string, string>; href?: string; group?: string };
 export type ScreenDoc = {
   format: 'screen/1';
@@ -28,7 +30,7 @@ export type ScreenDoc = {
   title: string;
   key: { bundle: string; roles: string[]; size_class: SizeClass; client: string; caps: string; locale: string };
   theme: { scheme: string; density: string; ref: string };
-  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[] };
+  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] } };
   data: Record<string, { query: string; args?: Record<string, string> }>;
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];
