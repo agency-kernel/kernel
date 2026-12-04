@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import shutil
@@ -520,6 +521,116 @@ def concurrency_case() -> None:
            f"a workflow run only when a pull request closes needs no group; one run on synchronize does ({r})")
 
 
+def crate_scope_case(d: Path) -> None:
+    """Changed-crate tests (p-changed-crate-tests): a pull request whose changes all sit in crates/<name>/ tests those
+    crates, their dependents and fitness; anything else, and every non-pull-request run, tests everything."""
+    print("changed-crate tests")
+    files = {"crates/a/Cargo.toml": '[package]\nname = "a"\n', "crates/a/src/lib.rs": "a\n",
+             "crates/b/Cargo.toml": '[package]\nname = "b"\n', "crates/b/src/lib.rs": "b\n"}
+    repo, main = merge_with(d, "crates", files)
+    r = run(repo, "pull_request")
+    expect(r.get("crates") == "a b", f"a pull request that changes only crates/a and crates/b: crates 'a b' ({r})")
+    for what, extra in [("a pack file", {"packs/p/x.yaml": "x\n"}), ("Cargo.lock", {"Cargo.lock": "x\n"}),
+                        ("a root test fixture", {"tests/packs/f.yaml": "x\n"}),
+                        ("a folder under crates/ with no Cargo.toml", {"crates/zz/x.rs": "x\n"})]:
+        rp, _ = merge_with(d, f"crates-{len(list(d.iterdir()))}", {**files, **extra})
+        r = run(rp, "pull_request")
+        expect(r.get("crates") == "all", f"{what} in the change: every test ({r.get('crates')})")
+    rp, _ = merge_with(d, "crates-doc", {"crates/a/Cargo.toml": '[package]\nname = "a"\n', "crates/a/README.md": "x\n",
+                                          "docs/x.md": "x\n"})
+    r = run(rp, "pull_request")
+    expect(r.get("crates") == "a", f"documents do not widen the scope ({r.get('crates')})")
+    rp, _ = merge_with(d, "crates-books", {**files, "docs/lessons.d/x.md": "x\n", "tests/mutations.d/x.yaml": "x\n",
+                                            "tools/x.py": "x\n", ".github/workflows/x.yml": "x\n", "spikes/s/x.ts": "x\n"})
+    r = run(rp, "pull_request")
+    expect(r.get("crates") == "a b fitness", f"bookkeeping files only fitness reads add fitness, not every crate "
+           f"({r.get('crates')})")
+    for what, extra, want in [("a contract document", {"docs/contract-v1.md": "x\n"}, "fitness manifest"),
+                              ("a frozen contract file", {"contracts/v1/http.json": "x\n"}, "fitness server"),
+                              ("config/env.yaml", {"config/env.yaml": "x\n"}, "fitness server")]:
+        rp, _ = merge_with(d, f"crates-{len(list(d.iterdir()))}", extra)
+        r = run(rp, "pull_request")
+        expect(r.get("rust") == "true", f"{what} alone is read by tests: built ({r.get('rust')})")
+        expect(r.get("crates") == want, f"{what} alone: its Rust readers and fitness ({r.get('crates')})")
+    sys.path.insert(0, str(HERE))
+    import changes as ch
+    unlisted = ch.unlisted_readers()
+    expect(not unlisted, f"every crate whose tests name a CRATE_READERS path is listed for it ({unlisted[:5]})")
+    fake = d / "readers"
+    (fake / "crates/kernel/tests").mkdir(parents=True)
+    (fake / "crates/kernel/tests/t.rs").write_text('// "tools/x" in a comment\nlet f = root.join("tools/lanes/x.py");\n')
+    got = ch.unlisted_readers(fake)
+    expect(len(got) == 1 and "tools/lanes/x.py" in got[0],
+           f"a non-fitness test that reads under tools/ is named; comments are not ({got})")
+    r = run(repo, "push", main)
+    expect(r.get("crates") == "all", f"the queue's merge run (--base) tests everything ({r.get('crates')})")
+    for ev in ("push", "workflow_dispatch"):
+        expect(run(repo, ev).get("crates") == "all", f"a {ev} tests everything")
+
+    meta = {"packages": [
+        {"name": n, "manifest_path": f"/w/crates/{n}/Cargo.toml",
+         "dependencies": [{"name": x, "path": f"/w/crates/{x}"} for x in deps] + [{"name": "serde"}]}
+        for n, deps in {"a": [], "b": ["a"], "c": ["b"], "d": [], "fitness": ["a"]}.items()]}
+    mf = d / "meta.json"
+    mf.write_text(json.dumps(meta))
+
+    def scope(crates: str, metadata: Path = mf) -> str:
+        p = subprocess.run([sys.executable, str(HERE / "test_scope.py"), "--crates", crates, "--metadata",
+                            str(metadata)], capture_output=True, text=True)
+        return p.stdout.strip().removeprefix("args=")
+    expect(scope("a") == "-p a -p b -p c -p fitness", f"a changed crate brings every crate that depends on it, "
+           f"directly or not, and fitness ({scope('a')})")
+    expect(scope("d") == "-p d -p fitness", f"a crate nothing depends on: itself and fitness ({scope('d')})")
+    for crates in ("all", "nope", ""):
+        expect(scope(crates) == "--workspace", f"crates {crates!r}: every test")
+    bad = d / "bad.json"
+    bad.write_text("{")
+    expect(scope("a", bad) == "--workspace", "metadata that cannot be read: every test")
+    if shutil.which("cargo"):
+        p = subprocess.run([sys.executable, str(HERE / "test_scope.py"), "--crates", "kernel"], cwd=ROOT,
+                           capture_output=True, text=True, env={k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"})
+        expect(p.stdout.strip() == "args=-p fitness -p kernel -p server",
+               f"on this workspace, a kernel change tests kernel, server and fitness ({p.stdout.strip()})")
+        sys.path.insert(0, str(HERE))
+        import test_scope
+        meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT,
+                                         capture_output=True, text=True, check=True).stdout)
+        ws = test_scope.workspace(meta)
+        cwd = os.getcwd()
+        os.chdir(ROOT)
+        try:
+            differ = {c: d for c in sorted(ws) if (d := test_scope.features_differ(test_scope.scope(c, ws)))}
+        finally:
+            os.chdir(cwd)
+        import contextlib, io
+        real, buf = test_scope.features, io.StringIO()
+        test_scope.features = lambda args: {"dep v1|a,b"} if args == "--workspace" else {"dep v1|a"}
+        try:
+            os.chdir(ROOT)
+            env_out = os.environ.pop("GITHUB_OUTPUT", None)
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                test_scope.main(["--crates", "kernel"])
+        finally:
+            test_scope.features = real
+            os.chdir(cwd)
+            if env_out is not None:
+                os.environ["GITHUB_OUTPUT"] = env_out
+        expect(buf.getvalue().strip() == "args=--workspace",
+               f"a narrowed scope with other dependency features than the workspace falls back to --workspace "
+               f"({buf.getvalue().strip()})")
+        expect(not differ, f"every narrowed scope of this workspace resolves the workspace's dependency features "
+               f"(else it rebuilds them against the cache; crates/fitness/Cargo.toml num-traits): {differ}")
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = ci["jobs"]["test"]["steps"]
+    sc = next((st for st in steps if st.get("id") == "scope"), {})
+    tests = next(st for st in steps if str(st.get("name", "")).startswith("tests ("))
+    expect("tools/ci/test_scope.py" in sc.get("run", "") and sc.get("env", {}).get("CRATES") ==
+           "${{ steps.changes.outputs.crates }}", "ci.yml test: the scope step reads changes.py's crates")
+    expect("cargo test $TEST_ARGS)" in tests["run"] and "steps.scope.outputs.args" in tests["env"].get("TEST_ARGS", "")
+           and "tools/ci/nextest.sh archive" in tests["run"],
+           "ci.yml test: a pull request runs `cargo test $TEST_ARGS`; the queue's merge run still archives every test")
+
+
 def registry_case(d: Path) -> None:
     print("mutation registry")
     hook = (ROOT / ".githooks/pre-commit").read_text()
@@ -735,6 +846,7 @@ def main() -> int:
         planted(Path(d))
         prune_case(Path(d))
         registry_case(Path(d))
+        crate_scope_case(Path(d))
         speed_case(Path(d))
         nextest_case(Path(d))
     wiring()

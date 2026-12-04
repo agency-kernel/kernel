@@ -214,10 +214,19 @@ jobs:
         with:
           name: ci-test
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
+      # A pull request tests only the crates it changes, the crates that depend on them and fitness (tools/ci/README.md
+      # "Changed-crate tests"); anything outside crates/<name>/ means every test. The queue's merge run runs them all.
+      - name: test scope (a pull request's changed crates and their dependents)
+        if: steps.changes.outputs.rust == 'true'
+        id: scope
+        env:
+          CRATES: ${{ steps.changes.outputs.crates }}
+        run: python3 tools/ci/test_scope.py --crates "$CRATES"
       - name: tests (unit, Cedar property, architecture; database tests on the queue's merge run and nightly)
         if: steps.changes.outputs.rust == 'true'
         env:
           WITH_DB: ${{ inputs.merge_sha && 'true' || 'false' }}
+          TEST_ARGS: ${{ steps.scope.outputs.args || '--workspace' }}
         # A pull request: default features, no database. Only this build has the binaries without testkit (production
         # sign-in): a merge run that skipped it landed a red main (lessons tools-speedups-4), so the queue's merge run
         # archives BOTH builds, default and --all-features, and `test-shard` runs every test of each once.
@@ -228,7 +237,8 @@ jobs:
             tools/ci/nextest.sh archive "$RUNNER_TEMP/nextest"
             tools/ci/nextest.sh smoke "$RUNNER_TEMP/nextest"
           else
-            (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace)
+            # shellcheck disable=SC2086 # TEST_ARGS is several words: --workspace, or -p <name> per package
+            (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test $TEST_ARGS)
           fi
       # Only the queue's merge run writes the archives; a pull request's run has none and uploads nothing. A merge run
       # whose archives are missing fails in `test-shard` (download-artifact refuses a missing name).

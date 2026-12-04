@@ -99,3 +99,91 @@ mutations:
     replace: '        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 5'
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  ci.yml test-shard: runs shard .SHARD of exactly 4"
+
+  - id: ci-crates-outside-means-all
+    rule: proc2-ct-1
+    file: tools/ci/changes.py
+    search: "        if len(parts) < 3 or parts[0] != \"crates\" or not (ROOT / \"crates\" / parts[1] / \"Cargo.toml\").is_file():\n            return \"all\"\n"
+    replace: "        if len(parts) < 3 or parts[0] != \"crates\" or not (ROOT / \"crates\" / parts[1] / \"Cargo.toml\").is_file():\n            continue\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a pack file in the change: every test"
+
+  - id: ci-crates-readers-fitness
+    rule: proc2-ct-1
+    file: tools/ci/changes.py
+    search: "for r in rs + [\"fitness\"]]"
+    replace: "for r in rs]"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  bookkeeping files only fitness reads add fitness, not every crate"
+
+  - id: ci-crates-contract-reader
+    rule: proc2-ct-1
+    file: tools/ci/changes.py
+    search: "\"docs/contract-*.md\": [\"manifest\"]"
+    replace: "\"docs/contract-*.md\": []"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a contract document alone: its Rust readers and fitness"
+
+  - id: ci-contract-doc-builds
+    rule: proc2-ct-2
+    file: tools/ci/changes.py
+    search: "\n                       \"docs/contract-*.md\"]"
+    replace: "]"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a contract document alone is read by tests: built"
+
+  - id: ci-scope-same-features
+    rule: proc2-ct-3
+    file: crates/fitness/Cargo.toml
+    search: "num-traits = { version = \"0.2\", default-features = false, features = [\"std\"] }\n"
+    replace: "\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  every narrowed scope of this workspace resolves the workspace's dependency features"
+
+  - id: ci-scope-feature-fallback
+    rule: proc2-ct-3
+    file: tools/ci/test_scope.py
+    search: "            args = \"--workspace\"\n    except"
+    replace: "            pass\n    except"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a narrowed scope with other dependency features than the workspace falls back to --workspace"
+
+  - id: ci-crates-readers-scan
+    rule: proc2-ct-3
+    file: tools/ci/changes.py
+    search: "                if crate not in readers:\n"
+    replace: "                if False:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a non-fitness test that reads under tools/ is named"
+
+  - id: ci-crates-pull-request-only
+    rule: proc2-ct-1
+    file: tools/ci/changes.py
+    search: "    if event != \"pull_request\" or not files:\n"
+    replace: "    if not files:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  the queue's merge run \\(--base\\) tests everything"
+
+  - id: ci-scope-dependents
+    rule: proc2-ct-1
+    file: tools/ci/test_scope.py
+    search: "                todo.append(f)\n"
+    replace: "                pass\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a changed crate brings every crate that depends on it"
+
+  - id: ci-scope-fitness
+    rule: proc2-ct-1
+    file: tools/ci/test_scope.py
+    search: "ALWAYS = [\"fitness\"]\n"
+    replace: "ALWAYS = []\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a crate nothing depends on: itself and fitness"
+
+  - id: ci-scope-wired
+    rule: proc2-ct-1
+    file: .github/workflows/ci.yml
+    search: "            (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test $TEST_ARGS)\n"
+    replace: "            (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace)\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml test: a pull request runs `cargo test \\$TEST_ARGS`"
