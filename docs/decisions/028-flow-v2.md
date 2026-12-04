@@ -52,10 +52,20 @@ Later steps, decided but not built yet: a speculative queue (test 1, 1+2, 1+2+3 
 metrics; "make wrong code unwritable" for core (tenant-scoped connection type, money newtype, RLS on every table,
 isolation property tests); runner changes go to a canary slot first.
 
+## Native queue (amended 4 Dec 2026)
+
+The repository is public now (hosted minutes and rulesets are free), so GitHub's native merge queue is available.
+It runs behind the switch `MQ_NATIVE`, next to the tag queue (tools/merge-queue/README.md "Native queue"):
+`native-queue.yml` runs the tag queue's own checks (same config, generated) on each merge group, and its one job
+`queue-gate` is the ruleset's required check. Branches with placeholders keep using the tag queue, which numbers
+them. The tag queue stays until 3 groups have landed through the native one; if the native queue is not proven by
+7 Dec 18:00Z, the switch stays off for the demo.
+
 ## Alternatives
 
 - **GitHub Team or Enterprise** for branch protection, rulesets and the native merge queue. Refused: paid.
-- **Making the repository public** to get rulesets for free. Refused: the code is not meant to be public.
+- **Making the repository public** to get rulesets for free. Refused at the time: the code was not meant to be
+  public. The repository has since been made public; see "Native queue" above.
 - **Keep merging by hand, faster.** Refused: hand merges are what let untested merges reach main.
 
 ## Consequences

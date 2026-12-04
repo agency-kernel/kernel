@@ -866,6 +866,12 @@
       "in",
       "not_in"
     ],
+    "school_year": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
     "remarks": [
       "contains"
     ],

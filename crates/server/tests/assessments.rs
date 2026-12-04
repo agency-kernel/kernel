@@ -137,6 +137,7 @@ impl W {
             "assessment_type": "learning",
             "person_id": self.id[person],
             "site_id": self.site_a,
+            "school_year": 2026,
             "moment": moment,
         });
         for (k, v) in extra.as_object().unwrap() {
@@ -501,6 +502,101 @@ async fn only_the_current_moment_is_editable() {
     );
     let (st, j) = w.create("coord_a", w.body("child", "end", levels())).await;
     assert_eq!(st, StatusCode::CREATED, "{j}");
+}
+
+/// G53: the start, middle and end moments of one pupil, site and school year are listed together (filtered on person,
+/// site and school year), and only the current one offers an edit; a new school year is its own
+/// sequence, and a create without a school year is refused.
+#[tokio::test]
+async fn the_moments_of_one_year_are_read_together() {
+    let Some(w) = world().await else { return };
+    let year = |person: &str, moment: &str, y: i64| {
+        let mut b = w.body(person, moment, levels());
+        b["school_year"] = json!(y);
+        b
+    };
+    let mut ids = vec![];
+    for m in ["start", "middle", "end"] {
+        let (st, j) = w.create("coord_a", year("child", m, 2026)).await;
+        assert_eq!(st, StatusCode::CREATED, "{m}: {j}");
+        let id = j["id"].as_str().unwrap().to_string();
+        if m != "end" {
+            let (st, j) = w.end("coord_a", &id).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+        }
+        ids.push(id);
+    }
+    // Another pupil at the same site and year, and the same pupil's next year (its own sequence: it opens while the
+    // 2026 end moment is still current).
+    let (st, j) = w.create("coord_a", year("child2", "start", 2026)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (st, j) = w.create("coord_a", year("child", "start", 2027)).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a new school year is its own sequence: {j}"
+    );
+
+    let q = format!(
+        "{PATH}?f.person_id={}&f.site_id={}&f.school_year=2026&limit=100",
+        w.id["child"], w.site_a
+    );
+    for who in ["coord_a", "manager"] {
+        let (st, j) = w.call("GET", &q, who, None).await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let rank = |r: &J| {
+            ["start", "middle", "end"]
+                .iter()
+                .position(|m| r["moment"] == *m)
+        };
+        let mut rows = j["items"].as_array().unwrap().clone();
+        rows.sort_by_key(rank);
+        let got: Vec<(String, String, J)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r["id"].as_str().unwrap().to_string(),
+                    r["moment"].as_str().unwrap().to_string(),
+                    r["person_id"].clone(),
+                )
+            })
+            .collect();
+        let want: Vec<(String, String, J)> = ids
+            .iter()
+            .zip(["start", "middle", "end"])
+            .map(|(id, m)| (id.clone(), m.to_string(), json!(w.id["child"])))
+            .collect();
+        assert_eq!(got, want, "{who}: the year's three moments of the pupil");
+        let edits: Vec<J> = rows.iter().map(|r| r["_can"]["edit"].clone()).collect();
+        assert_eq!(
+            edits,
+            [json!(false), json!(false), json!(true)],
+            "{who}: only the current moment offers an edit: {j}"
+        );
+    }
+    // The same pupil's list for another year holds that year only.
+    let (_, j) = w
+        .call(
+            "GET",
+            &format!("{PATH}?f.person_id={}&f.school_year=2027", w.id["child"]),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert_eq!(j["items"].as_array().map(Vec::len), Some(1), "{j}");
+
+    let mut none = w.body("child_b", "start", levels());
+    none.as_object_mut().unwrap().remove("school_year");
+    none["site_id"] = json!(w.site_b);
+    let (st, j) = w.create("coord_b", none).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("assessment.school_year_required")
+        ),
+        "an assessment without a school year: {j}"
+    );
 }
 
 /// G65: assessment list rows show the pupil's name (`person_label`, the individual linked to their user id) and the

@@ -43,7 +43,8 @@ check = ["scripts/locks.sh", "check"]
 [[generator]]
 name = "merge-queue-workflows"
 run = ["python3", "tools/merge-queue/gen_workflow.py"]
-outputs = [".github/workflows/merge-queue.yml", ".github/workflows/merge-queue-approval.yml"]
+outputs = [".github/workflows/merge-queue.yml", ".github/workflows/merge-queue-approval.yml",
+           ".github/workflows/native-queue.yml"]
 from = "tools/merge-queue/config.toml and gen_workflow.py"
 after_merge = "regenerate"
 scope = "root"

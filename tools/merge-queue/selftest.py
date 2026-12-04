@@ -919,6 +919,80 @@ def pr_checkout(w: World, n: int, branch: str) -> Path:
     return r
 
 
+def case_native(w: World) -> None:
+    """GitHub's native queue (README "Native queue"): native.py's group, gate and route on a merge group commit."""
+    print("native queue")
+    native = lambda *a, env=None: sh(sys.executable, str(HERE / "native.py"), *a, cwd=w.dev, check=False,
+                                     env={**w.env, "GITHUB_OUTPUT": "", **(env or {})})
+    outs = lambda p: dict(l.split("=", 1) for l in p.stdout.splitlines() if "=" in l and not l.startswith("["))
+
+    def group(branch: str, files: dict) -> tuple[str, str, dict]:
+        head = w.branch(branch, files)
+        base = w.remote(CFG["target"])
+        w.git("fetch", "--quiet", "origin")
+        w.git("checkout", "--quiet", "--detach", base)
+        w.git("merge", "--quiet", "--no-ff", "-m", f"merge group {branch}", head)  # GitHub's group commit
+        p = native("group", "--base", base, "--root", str(w.dev))
+        merge = w.git("rev-parse", "HEAD").stdout.strip()
+        w.git("checkout", "--quiet", CFG["target"])
+        return head, merge, {**outs(p), "rc": str(p.returncode)}
+
+    head, _, o = group("feat/nq-plain", {"nq.txt": "x\n"})
+    expect(o.get("status") == "ready" and o.get("required") == ",".join(ALWAYS) and o.get("check_licences") == "false"
+           and all(o.get(f"check_{c}") == "true" for c in ALWAYS),
+           f"group: a plain change is ready with the always-checks only ({o})")
+    _, _, o = group("feat/nq-deny", {"deny.toml": "z\n"})
+    expect(o.get("check_licences") == "true" and o.get("required") == ",".join(ALWAYS + ["licences"]),
+           f"group: a change under a path check's paths runs it, as in the tag queue ({o})")
+    mig = "crates/kernel/migrations/NEXT_nq.sql"
+    phead, _, o = group("feat/nq-next", {mig: "select 1;\n"})
+    expect(o.get("status") == "placeholders" and mig in o.get("reason", ""),
+           f"group: a placeholder in the group is refused (only the tag queue numbers it) ({o})")
+
+    def gate(event: str, status: str, required: str, results: str) -> int:
+        return native("gate", "--event", event, "--status", status, "--required", required, "--results", results).returncode
+    every = ",".join(ALWAYS)
+    green = ",".join(f"{c}=success" for c in ALWAYS) + ",licences=skipped"
+    expect(gate("merge_group", "ready", every, green) == 0, "gate: every required check green passes")
+    expect(gate("pull_request", "", "", "") == 0, "gate: a pull request's gate passes (the group run decides)")
+    for what, args in [("a failed required check", ("ready", every, green.replace("=success", "=failure", 1))),
+                       ("a skipped required check", ("ready", every + ",licences", green)),
+                       ("a placeholder group", ("placeholders", every, green)),
+                       ("a failed prepare (no status)", ("", "", "")),
+                       ("an always-check left out of required", ("ready", ALWAYS[1], green))]:
+        expect(gate("merge_group", *args) == 1, f"gate: {what} fails the group")
+
+    route = lambda h, on: native("route", "--head", h, env={"MQ_NATIVE": "true"} if on else {"MQ_NATIVE": ""})
+    expect(outs(route(head, False)).get("route") == "tags", "route: switch off: every branch takes the tag queue")
+    expect(outs(route(head, True)).get("route") == "native", "route: switch on, no placeholder: the native queue")
+    r = outs(route(phead, True))
+    expect(r.get("route") == "tags" and "NEXT_nq.sql" in r.get("why", ""),
+           f"route: a placeholder takes the tag queue, which numbers it ({r})")
+    check_native_workflow()
+
+
+def check_native_workflow() -> None:
+    print("native queue workflow")
+    import yaml
+    doc = yaml.safe_load((ROOT / ".github/workflows/native-queue.yml").read_text())
+    on, jobs = doc.get("on", doc.get(True)), doc["jobs"]
+    every = [c["name"] for c in CFG["always_checks"] + CFG["path_checks"]]
+    expect(set(on) == {"merge_group", "pull_request"}, f"native-queue.yml runs on merge groups and pull requests ({set(on)})")
+    expect(jobs["prepare"].get("if") == "github.event_name == 'merge_group'"
+           and "native.py group" in jobs["prepare"]["steps"][-1]["run"], "prepare runs native.py group on a merge group only")
+    gate = jobs.get("queue-gate", {})
+    expect(set(gate.get("needs", [])) == {"prepare", *every} and gate.get("if") == "${{ always() }}"
+           and "native.py gate" in gate["steps"][-1]["run"],
+           "queue-gate needs prepare and every check, always runs, and decides with native.py gate")
+    expect(all(jobs[c]["if"].endswith(f"needs.prepare.outputs.check_{c} == 'true' }}}}") and "with" not in jobs[c]
+               for c in every), "each check runs when prepare asks for it, on the group commit (no merge inputs)")
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    run = next(st for st in ci["jobs"]["test"]["steps"] if str(st.get("name", "")).startswith("tests ("))["run"]
+    shard = ci["jobs"]["test-shard"]
+    expect('[ "$GITHUB_EVENT_NAME" = merge_group ]; then' in run and "github.event_name == 'merge_group'" in shard["if"],
+           "ci.yml: a merge group run is a full run (database tests and shards), like the tag queue's merge run")
+
+
 def case_pr_build(w: World) -> None:
     print("a pull request with a placeholder is tested as the queue's numbered merge (pr-build)")
     # A world of its own: case_numbering leaves main at the last number below the placement upgrade.
@@ -1070,6 +1144,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as d:
         w = World(Path(d))
         for case in (case_clean, case_red, case_stale, case_push_during_checks, case_moved, case_conflict,
+                     case_native,
                      case_required, case_build_mismatch, case_select_and_names, case_numbering,
                      case_pr_build, case_batch, case_fail_fast):
             try:

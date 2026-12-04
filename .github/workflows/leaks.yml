@@ -18,7 +18,7 @@ permissions:
 # pending one waits. The merge queue's runs: one group per merge commit, never cancelled or replaced
 # (tools/ci/selftest.py "concurrency").
 concurrency:
-  group: leaks-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  group: leaks-${{ (inputs.merge_sha || github.event_name == 'merge_group') && format('mq-{0}', inputs.merge_sha || github.sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
 
 jobs:

@@ -501,8 +501,9 @@ def concurrency_case() -> None:
            f"planted: main cancelled and pull request not cancelled both fail ({r})")
     r = planted("s4-checks.yml", lambda c: c.__setitem__("cancel-in-progress", False))
     expect(r == ["s4-checks.yml: a newer push to a pull request does not cancel its older run"], f"planted: pull request not cancelled fails ({r})")
-    r = planted("s4-checks.yml", lambda c: c.__setitem__("group", c["group"].replace("format('mq-{0}', inputs.merge_sha)", "'mq'")))
-    expect(r == ["s4-checks.yml: merge-queue runs are not one group per merge commit ('s4-checks-mq', 's4-checks-mq')"],
+    r = planted("s4-checks.yml", lambda c: c.__setitem__("group", c["group"].replace("format('mq-{0}', inputs.merge_sha || github.sha)", "'mq'")))
+    expect(r[:2] == ["s4-checks.yml: merge-queue runs are not one group per merge commit ('s4-checks-mq', 's4-checks-mq')",
+                     "s4-checks.yml: merge group runs are not one group per group commit ('s4-checks-mq', 's4-checks-mq')"],
            f"planted: merge-queue group without the merge sha fails ({r})")
     r = planted("licences.yml", lambda c: c.__setitem__("group", "licences-${{ github.ref }}"))
     expect(any("licences.yml: merge-queue runs" in x for x in r), f"planted: one group for every run fails ({r})")
@@ -724,7 +725,7 @@ def nextest_case(d: Path) -> None:
            "ci.yml test: the merge run builds the archives (once) instead of running the tests")
     up = [st for st in jobs["test"]["steps"] if str(st.get("uses", "")).startswith("actions/upload-artifact")]
     down = [st for st in shard.get("steps", []) if str(st.get("uses", "")).startswith("actions/download-artifact")]
-    expect(len(up) == 1 and len(down) == 1 and down[0]["with"]["name"] == "nextest-${{ inputs.merge_sha }}"
+    expect(len(up) == 1 and len(down) == 1 and down[0]["with"]["name"] == "nextest-${{ inputs.merge_sha || github.run_id }}"
            and up[0]["with"]["name"].startswith("nextest-${{ inputs.merge_sha"),
            "ci.yml: the shards download the archives this merge run uploaded")
 
