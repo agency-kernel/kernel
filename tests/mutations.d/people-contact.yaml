@@ -1,0 +1,33 @@
+# Mutation checks of the people lists' contact columns (G23: staff list contacts, a provider or a guardian lists
+# no one else's; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A tutor reads only their own individual: without the actor condition they list everyone of their kind at the site.
+  - id: people-contact-tutor-own-row
+    rule: pp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == \"tutor\" && Role::\"tutor\".units.contains(resource.site) && resource.status != \"archived\" && resource.status != \"suspended\" };"
+    replace: "when { resource.tenant == principal.tenant && Role::\"tutor\".units.contains(resource.site) && resource.status != \"archived\" && resource.status != \"suspended\" };"
+    run: cargo test -p server --all-features --test people staff_list_contacts_providers_and_guardians_do_not
+    fails_with: "the tutor lists their own row alone"
+    needs: [db]
+
+  # A guardian alike: without the actor condition they list the site's people and their contacts.
+  - id: people-contact-guardian-own-row
+    rule: pp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && resource has actor && resource.actor == principal && resource.kind == \"guardian\" && Role::\"parent\".units.contains(resource.site) && resource.status != \"archived\" && resource.status != \"suspended\" };"
+    replace: "when { resource.tenant == principal.tenant && Role::\"parent\".units.contains(resource.site) && resource.status != \"archived\" && resource.status != \"suspended\" };"
+    run: cargo test -p server --all-features --test people staff_list_contacts_providers_and_guardians_do_not
+    fails_with: "the guardian lists their own row alone"
+    needs: [db]
+
+  # Staff list the contacts: with the site coordinator's view_internal grant gone, their contact columns read empty.
+  - id: people-contact-staff-column
+    rule: pp-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "@id(\"coordinator-people-internal\")\npermit (principal in Role::\"coordinator\", action == Action::\"view_internal\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope && false };"
+    run: cargo test -p server --all-features --test people staff_list_contacts_providers_and_guardians_do_not
+    fails_with: "site coordinator lists the contact columns"
+    needs: [db]
