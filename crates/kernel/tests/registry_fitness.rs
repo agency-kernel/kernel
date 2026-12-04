@@ -97,6 +97,14 @@ fn config_keys_are_declared_and_consumed() {
         .iter()
         .flat_map(|mt| mt.scoring.iter().map(|s| s.weight_key.as_str()))
         .collect();
+    // Named by an input's `choices` (G66), read by the kernel's command path through `choices`.
+    let choice_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| b.commands.values())
+        .flat_map(|c| &c.inputs)
+        .filter_map(|i| i.choices.as_ref().map(|ch| ch.setting.as_str()))
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -109,8 +117,9 @@ fn config_keys_are_declared_and_consumed() {
             // Named by a blueprint timer or instant, read by the consumer through `offset_key`.
             let via_timer = offset_keys.contains(k.key.as_str()) && src.contains("offset_key");
             let via_weight = weight_keys.contains(k.key.as_str()) && src.contains("weight_key");
+            let via_choices = choice_keys.contains(k.key.as_str()) && src.contains("ch.setting");
             assert!(
-                literal || via_timer || via_weight,
+                literal || via_timer || via_weight || via_choices,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );

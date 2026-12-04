@@ -202,6 +202,10 @@ fn command_rules(
             }
             label(f, &format!("{}.{o}", i.label))?;
         }
+        if let Some(ch) = &i.choices {
+            ch.check(m, b, i)
+                .map_err(|e| err(f, format!("{what}: {e}")))?;
+        }
         if let Some(w) = &i.required_when {
             if i.required {
                 return Err(err(f, format!("{what}: required and required_when")));

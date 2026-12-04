@@ -573,6 +573,26 @@ async fn meta(
                 .map(|st| json!({ "value": st.id, "label": label(&st.label) }))
         })
         .collect();
+    // Each `choices` input's list per value of its field, as the tenant holds them (G66): the form offers the list
+    // of the record's value.
+    let mut lists: BTreeMap<(&str, &str), BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    for (n, cmd) in &b.commands {
+        for i in &cmd.inputs {
+            if let Some(ch) = &i.choices {
+                let values = b
+                    .field(&ch.by)
+                    .map(|f| f.rules.options.clone())
+                    .unwrap_or_default();
+                lists.insert(
+                    (n, &i.name),
+                    s.kernel
+                        .choice_lists(&c, i, &values)
+                        .await
+                        .map_err(Problem)?,
+                );
+            }
+        }
+    }
     let commands: BTreeMap<&str, J> = b
         .commands
         .iter()
@@ -586,6 +606,7 @@ async fn meta(
                         "required_when": i.required_when, "min": i.min, "max": i.max,
                         "options": i.options.iter().map(|o| json!({ "value": o, "label": label(&format!("{}.{o}", i.label)) })).collect::<Vec<_>>(),
                         "format": i.format.map(|f| f.as_str()),
+                        "choices": i.choices.as_ref().map(|ch| json!({ "by": ch.by, "lists": lists.get(&(n.as_str(), i.name.as_str())) })),
                     })).collect::<Vec<_>>(),
                 }),
             )

@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
@@ -561,7 +561,8 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     }
   }, [src]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
-  const fm = (n: string) => formFieldMeta(meta, p.command, n);
+  // A command input with `choices` offers the list of the record's value (G66); a create reads the form's own.
+  const fm = (n: string) => formFieldMeta(meta, p.command, n, { ...values, ...(src ?? {}) });
   /** The record's own zone for wall-time inputs (`zone_field`, e.g. a session's `time_zone`). */
   const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
   const text = (code: string, params: Record<string, string>) =>
@@ -660,7 +661,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
             {g.fields.map((f: any) => {
               const n = fieldOf(f);
               const id = `${node.id}-${n}`;
-              const m = fm(n);
+              const base = fm(n);
+              // form@2 `required_if` (G66): marked required while the other field holds its value (the server checks).
+              const m = base && requiredIf(f, values) ? { ...base, required: true, nullable: false } : base;
               return (
                 <div className="ff" key={n}>
                   <label htmlFor={id} id={`${id}-label`} className="ff-label">
