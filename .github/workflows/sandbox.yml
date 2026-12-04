@@ -1,0 +1,64 @@
+# Prebuilt sandbox for cloud lanes (tools/cloud-test/README.md, "Prebuilt sandbox"): every night, main's warm cargo
+# target/ and registry, built by tools/cloud-test/sandbox.sh exactly as a cloud session builds (Ubuntu 24.04, root,
+# checkout at /home/user/<repository>, the same check.sh compile steps), published as assets of the `cloud-sandbox`
+# pre-release. A fresh lane's `sandbox.sh restore` downloads the one for its own checkout path.
+# One build per checkout path a lane uses: build scripts record absolute paths, so a target/ never serves another path
+# (lesson of 29 Nov). Never on a pull request; also on demand.
+name: sandbox
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run replaces the assets anyway: an older one still running is cancelled.
+concurrency:
+  group: sandbox
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # A plain GitHub-hosted label (tools/ci/selftest.py routing), pinned to 24.04: the image must match a cloud session's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write # create the cloud-sandbox pre-release and replace its assets; nothing else
+    strategy:
+      fail-fast: false
+      matrix:
+        checkout: [kernel, lanes-transport]
+    env:
+      CHECKOUT: ${{ matrix.checkout }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: free disk (the build needs about 20 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: sandbox self-test (pack/restore round trip, refusals; seconds)
+        run: tools/cloud-test/selftest.sh
+      - name: build and pack at the lane's path, as root
+        run: |
+          sudo mkdir -p /home/user
+          sudo cp -r "$GITHUB_WORKSPACE" "/home/user/$CHECKOUT"
+          # A clean environment like a session's: no GITHUB_REF (kernel/build.rs reruns on it), HOME /root.
+          sudo env -i HOME=/root PATH=/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            CHECKOUT="$CHECKOUT" bash -euo pipefail -c '
+              apt-get install -y -qq python3-yaml zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq python3-yaml zstd >/dev/null; }
+              curl -sSf https://sh.rustup.rs | sh -s -- -y -q --default-toolchain none --profile minimal
+              cd "/home/user/$CHECKOUT"
+              git config --global --add safe.directory "/home/user/$CHECKOUT"
+              tools/cloud-test/sandbox.sh build
+              tools/cloud-test/sandbox.sh pack /home/user/sandbox-out'
+          sudo chown -R "$(id -u)" /home/user/sandbox-out
+          ls -l /home/user/sandbox-out
+      - name: publish (parts first, the manifest last)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view cloud-sandbox >/dev/null 2>&1 \
+            || gh release create cloud-sandbox --prerelease --target "$GITHUB_SHA" --title "Cloud lane sandbox" \
+                 --notes "Warm build state for cloud lanes, replaced nightly by .github/workflows/sandbox.yml. Not a release."
+          gh release upload cloud-sandbox /home/user/sandbox-out/*.tar.zst.* --clobber
+          gh release upload cloud-sandbox /home/user/sandbox-out/*.manifest --clobber

@@ -5,6 +5,7 @@
 #   eval "$(tools/cloud-test/setup.sh)"          # Postgres; prints the KERNEL_TEST_DB exports on stdout
 #   eval "$(tools/cloud-test/setup.sh pg ui)"    # also `npm ci` in spikes/s4-ui
 #   tools/cloud-test/setup.sh compose=spikes/s3-offline   # pre-pull a compose project's registry images
+#   tools/cloud-test/setup.sh image              # only pull the Postgres image (sandbox.sh restore does this)
 #   tools/cloud-test/setup.sh down               # remove the container
 #   eval "$(tools/cloud-test/setup.sh reset)"    # recreate Postgres empty (and PgBouncer if it ran): frees its tmpfs
 #                                                # when test databases filled it (tools/lanes/disk.sh says so)
@@ -168,10 +169,11 @@ t=$(now)
 for part in "$@"; do
   case "$part" in
     pg) ensure_docker; ensure_rsync; pull_hub "$IMAGE"; ensure_pg ;;
+    image) ensure_docker; pull_hub "$IMAGE" ;;
     compose=*) ensure_docker; ensure_compose_images "${part#compose=}" ;;
     pgbouncer) ensure_docker; ensure_pgbouncer ;;
     ui) ensure_ui ;;
-    *) log "unknown part: $part (pg, pgbouncer, ui, compose=<dir>, down, reset)"; exit 2 ;;
+    *) log "unknown part: $part (pg, image, pgbouncer, ui, compose=<dir>, down, reset)"; exit 2 ;;
   esac
 done
 log "ready in $(since "$t") s"
