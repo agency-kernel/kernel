@@ -753,6 +753,8 @@ fn missing_fields<'a>(t: &'a Table, fields: &'a Record) -> impl Iterator<Item = 
                 && !c.kernel_owned
                 && c.name != t.id_column
                 && !fields.contains_key(c.name)
+                // Copied from the parent the create names (G30): that ref is required instead.
+                && !t.create_copy.iter().any(|x| x.field == c.name)
         })
         .map(|c| c.name)
 }

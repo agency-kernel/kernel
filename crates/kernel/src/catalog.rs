@@ -61,6 +61,14 @@ impl Column {
     }
 }
 
+/// See [`Table::create_copy`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreateCopy {
+    pub field: &'static str,
+    pub relation: String,
+    pub from: &'static str,
+}
+
 /// How a Cedar resource attribute is read from a column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AttrKind {
@@ -220,6 +228,9 @@ pub struct Table {
     pub create_fields: Option<Vec<String>>,
     /// The create is a module's (`create.module_only`): no generic path makes one (`record.module_only`).
     pub create_module_only: bool,
+    /// Fields a create copies from its parent when it leaves them out (blueprint `create.copy`, G30): this
+    /// table's field, the relation (a single `read: kernel` link) and the parent's field.
+    pub create_copy: Vec<CreateCopy>,
     /// Display template of this table's records where others reference them (`{field}` placeholders).
     pub display: Option<String>,
     /// Reference label columns of this table (H8), set by the kernel from the target's display.
@@ -481,6 +492,7 @@ fn internal(
         update_fields: None,
         create_fields: None,
         create_module_only: false,
+        create_copy: vec![],
         display: None,
         labels: vec![],
         internal: vec![],
@@ -1115,6 +1127,20 @@ impl Catalog {
                     }),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),
                 create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
+                // Validation guarantees `relation.field` of a declared relation.
+                create_copy: b
+                    .create
+                    .iter()
+                    .flat_map(|c| &c.copy)
+                    .filter_map(|(to, from)| {
+                        let (rel, field) = from.split_once('.')?;
+                        Some(CreateCopy {
+                            field: intern(to),
+                            relation: rel.to_string(),
+                            from: intern(field),
+                        })
+                    })
+                    .collect(),
                 display: b.display.clone(),
                 labels: b
                     .read_model
