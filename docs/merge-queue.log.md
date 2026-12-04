@@ -194,3 +194,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-04 21:13 | `approved/kd5/report-handin/e1b634a3b29b` | 1 | landed | main is now 95ee91b95e28; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47423251870 |
 | 2026-12-04 21:14 | `approved/kd3/occurrence-labels-3/02379ee1bdc7` | 1 | conflict | kd3/occurrence-labels-3 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47424469995 |
 | 2026-12-04 21:44 | `approved/kv/chart-access-test/1d316fbc82a9` | 1 | landed | main is now c782012a0cd6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47426954110 |
+| 2026-12-04 22:04 | `approved/proc2/sandbox-image/b6e0a41fa4ca` | 1 | landed | main is now 9a3b20f9d065; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47430760302 |
