@@ -40,6 +40,12 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
 - Children belong to their role like the scope: `Role::"parent".children` is the union of the caller's parent
   memberships' `children` only; a staff membership listing children makes nobody a parent of them. System-role rows
   give neither scope nor children. There is no `principal.children`.
+- Live pairs (added 3 Dec 2026, G3): `Role::"x".paired` holds the beneficiaries of the caller's live pairs
+  in role `x`, read per request, inside the caller's tenant, from the rows of a blueprint that declares
+  `access.pairs: { role: x, by, to, states }` (two `User` attributes, live lifecycle states) where the
+  caller is `by` and the state is live. It is read like `children`: only under its own role's head, and
+  `Role::"x".paired.contains(resource.a)` binds a record to the caller (`bound_leaf`). Ending or pausing the
+  pair takes it away on the next request; nothing is stored on the membership.
 - Acting for someone (`check_acting_for`) stays role-independent by design: the subject must be listed as a child on
   any of the caller's non-system memberships, or hold a delegation to the caller. It decides only *whether* the
   caller may act for the subject; *what* they may then do is still the policies' answer for the caller's own

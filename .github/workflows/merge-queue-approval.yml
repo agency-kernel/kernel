@@ -22,7 +22,7 @@ permissions:
 jobs:
   # ---- attempt 1
   prepare-1:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       status: ${{ steps.p.outputs.status }}
@@ -110,7 +110,7 @@ jobs:
   land-1:
     needs: [prepare-1, ci-1, leaks-1, licences-1, s4-1, infra-1]
     if: ${{ !cancelled() && needs.prepare-1.result == 'success' }}
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
@@ -148,7 +148,7 @@ jobs:
   prepare-2:
     needs: land-1
     if: ${{ !cancelled() && needs.land-1.outputs.outcome == 'main-moved' }}
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       status: ${{ steps.p.outputs.status }}
@@ -236,7 +236,7 @@ jobs:
   land-2:
     needs: [prepare-2, ci-2, leaks-2, licences-2, s4-2, infra-2]
     if: ${{ !cancelled() && needs.prepare-2.result == 'success' }}
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
@@ -274,7 +274,7 @@ jobs:
   prepare-3:
     needs: land-2
     if: ${{ !cancelled() && needs.land-2.outputs.outcome == 'main-moved' }}
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       status: ${{ steps.p.outputs.status }}
@@ -362,7 +362,7 @@ jobs:
   land-3:
     needs: [prepare-3, ci-3, leaks-3, licences-3, s4-3, infra-3]
     if: ${{ !cancelled() && needs.prepare-3.result == 'success' }}
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write

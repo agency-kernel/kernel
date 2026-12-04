@@ -35,7 +35,7 @@ defaults:
 
 jobs:
   check:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,7 @@ jobs:
   # (every tenant's checks) to exactly one of its shards, and refuses a job with no test. (Named `tenants` from when
   # the matrix was per tenant: it still fails when spikes/s4-ui/fixtures/tenants has no tenant, but no longer lists them.)
   tenants:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.list.outputs.shards }}
@@ -98,7 +98,7 @@ jobs:
   # red if any is. Longest job planned from the measured weights: about 11 minutes (it was 25 for one tenant's modules).
   security:
     needs: tenants
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false

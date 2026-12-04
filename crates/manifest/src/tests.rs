@@ -1277,6 +1277,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
+        (
+            "packs/tutoring/access/policies.d/provider-beneficiary.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
     ])
     .unwrap_err();
     assert!(
@@ -1452,8 +1457,8 @@ fn read_model_declarations_are_checked() {
         (
             LEARNER,
             "{ name: site_label, of: site_id,",
-            "{ name: site_label, of: notes,",
-            "notes is not a ref field",
+            "{ name: site_label, of: level,",
+            "level is not a ref field",
         ),
         (
             LEARNER,
@@ -2905,8 +2910,10 @@ fn edge_fields_are_an_update_the_edge_offers() {
 #[test]
 fn internal_fields_are_maskable_fields_only() {
     const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
-    let attrs = "    person: { field: person_id, ref: User }\n";
-    let with = |fields: &str| format!("{attrs}  internal: [{fields}]\n");
+    let person = "    person: { field: person_id, ref: User }\n";
+    let attrs =
+        "    person: { field: person_id, ref: User }\n  internal: [email, birth_date, notes]\n";
+    let with = |fields: &str| format!("{person}  internal: [{fields}]\n");
     assert!(tutoring_with(LEARNER, attrs, &with("email, notes")).is_ok());
     for (fields, needle) in [
         ("nickname", "nickname is not a field that can be masked"),
@@ -2930,7 +2937,7 @@ fn internal_fields_are_maskable_fields_only() {
         .unwrap();
     let from = &text[text.find("first_name + ' ' + last_name").unwrap()
         ..text.find(attrs).unwrap() + attrs.len()];
-    let to = from.replacen("first_name + ' ' + last_name", "email", 1) + "  internal: [email]\n";
+    let to = from.replacen("first_name + ' ' + last_name", "email", 1);
     refused(
         LEARNER,
         from,
@@ -3095,11 +3102,13 @@ fn selected_paths_never_undercount_a_comprehension() {
 #[test]
 fn labels_and_counts_match_by_no_internal_reference() {
     const LEARNER: &str = "packs/tutoring/blueprints/learner.yaml";
-    let attrs = "    person: { field: person_id, ref: User }\n";
+    let person = "    person: { field: person_id, ref: User }\n";
+    let attrs =
+        "    person: { field: person_id, ref: User }\n  internal: [email, birth_date, notes]\n";
     refused(
         LEARNER,
         attrs,
-        &format!("{attrs}  internal: [site_id]\n"),
+        &format!("{person}  internal: [site_id]\n"),
         "label site_label: site_id is internal",
     );
     // The group's count on the cohort, without the learner's own group label.
@@ -3111,7 +3120,7 @@ fn labels_and_counts_match_by_no_internal_reference() {
         .map(|(_, t)| t.to_string())
         .unwrap();
     let patched = text
-        .replacen(attrs, &format!("{attrs}  internal: [group_id]\n"), 1)
+        .replacen(attrs, &format!("{person}  internal: [group_id]\n"), 1)
         .replacen(
             "    - { name: group_label, of: group_id, label: field.learner.group_label }\n",
             "",
@@ -4584,5 +4593,42 @@ fn value_labels_name_values_of_an_open_text_field() {
         "a value labelled twice",
         "rules: { value_labels: [learner, learner] }",
         "role: value label learner is not an identifier, or listed twice",
+    );
+}
+
+/// `access.pairs` (G3): two distinct `User` attributes, a role, and live states of the blueprint's lifecycle.
+#[test]
+fn a_pairs_declaration_is_checked() {
+    const ENG: &str = "packs/tutoring/blueprints/engagement.yaml";
+    const P: &str = "pairs: { role: tutor, by: provider, to: beneficiary, states: [active] }";
+    tutoring_with(ENG, P, P).expect("the pack's pairs load");
+    let refused = |to: &str, msg: &str, needle: &str| {
+        let e = tutoring_with(ENG, P, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    let users = "must be two access attributes of type User";
+    refused(
+        "pairs: { role: tutor, by: site, to: beneficiary, states: [active] }",
+        "pairs with a provider that is not a person load",
+        users,
+    );
+    refused(
+        "pairs: { role: tutor, by: provider, to: provider, states: [active] }",
+        "pairs of one person with themself load",
+        users,
+    );
+    let states = "pairs: needs a role and live states of the blueprint's lifecycle";
+    refused(
+        "pairs: { role: tutor, by: provider, to: beneficiary, states: [finished] }",
+        "pairs in an unknown state load",
+        states,
+    );
+    refused(
+        "pairs: { role: tutor, by: provider, to: beneficiary, states: [] }",
+        "pairs in no state load",
+        states,
     );
 }

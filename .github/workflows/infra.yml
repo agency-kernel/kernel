@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       TF_IN_AUTOMATION: "1"

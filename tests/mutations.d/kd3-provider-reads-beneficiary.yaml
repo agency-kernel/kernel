@@ -1,0 +1,73 @@
+# Mutation checks of lane KD3's kd3/provider-reads-beneficiary (G3, tier 1 access), format and rules:
+# tests/mutations.d/README.md. A tutor reads the learner of an active pair they deliver (engagement.yaml
+# `access.pairs`, policies.d/provider-beneficiary.cedar), without its internal fields. Lesson in
+# docs/lessons.d/kd3-provider-reads-beneficiary.md (kd3-14).
+format: mutations/1
+mutations:
+  # The caller must be the pair's provider ...
+  - id: pairs-provider-is-the-caller
+    rule: kd3-14
+    file: crates/kernel/src/principal.rs
+    search: ".filter(pr.by, Op::Eq, Value::Uuid(ctx.actor.0))"
+    replace: ".limit(self.limits.memberships)"
+    run: cargo test -p kernel --all-features provider_beneficiary::a_provider_reads_the_beneficiaries_of_their_active_pairs_only
+    fails_with: "a provider never lists the beneficiary of another provider's pair"
+    needs: [db]
+
+  # ... of a pair in a live state (an ended pair gives nothing) ...
+  - id: pairs-live-states-only
+    rule: kd3-14
+    file: crates/kernel/src/principal.rs
+    search: ".filter(pr.state, Op::Eq, Value::Text(state.to_string()))"
+    replace: ".limit(self.limits.memberships)"
+    run: cargo test -p kernel --all-features provider_beneficiary::a_provider_reads_the_beneficiaries_of_their_active_pairs_only
+    fails_with: "a provider never lists the beneficiary of an ended pair"
+    needs: [db]
+
+  # ... and the pack declares active only (a paused pair gives nothing either).
+  - id: pairs-active-not-paused
+    rule: kd3-14
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "to: beneficiary, states: [active] }"
+    replace: "to: beneficiary, states: [active, paused] }"
+    run: cargo test -p kernel --all-features provider_beneficiary::a_provider_reads_the_beneficiaries_of_their_active_pairs_only
+    fails_with: "a provider never lists the beneficiary of a paused pair"
+    needs: [db]
+
+  # The policy ties the learner's person to the tutor's own beneficiaries ...
+  - id: provider-policy-ties-the-person
+    rule: kd3-14
+    file: packs/tutoring/access/policies.d/provider-beneficiary.cedar
+    search: "resource has person && Role::\"tutor\".paired.contains(resource.person) };"
+    replace: "resource has person };"
+    run: cargo test -p kernel --all-features provider_beneficiary::a_provider_reads_the_beneficiaries_of_their_active_pairs_only
+    fails_with: "a provider never lists a learner in none of their pairs"
+    needs: [db]
+
+  # ... for view only, never view_internal ...
+  - id: provider-policy-view-only
+    rule: kd3-14
+    file: packs/tutoring/access/policies.d/provider-beneficiary.cedar
+    search: "permit (principal in Role::\"tutor\", action == Action::\"view\", resource is Learner)"
+    replace: "permit (principal in Role::\"tutor\", action in [Action::\"view\", Action::\"view_internal\"], resource is Learner)"
+    run: cargo test -p kernel --all-features provider_beneficiary::beneficiaries_belong_to_the_tutor_role_only
+    fails_with: "a tutor never reads a beneficiary's internal fields"
+
+  # ... and the learner's contacts are internal fields.
+  - id: learner-contacts-internal
+    rule: kd3-14
+    file: packs/tutoring/blueprints/learner.yaml
+    search: "internal: [email, birth_date, notes]"
+    replace: "internal: [birth_date, notes]"
+    run: cargo test -p kernel --all-features provider_beneficiary::a_provider_reads_the_beneficiaries_of_their_active_pairs_only
+    fails_with: "a provider never reads the beneficiary's email"
+    needs: [db]
+
+  # The declaration is checked at load: live states of the lifecycle.
+  - id: pairs-states-checked
+    rule: kd3-14
+    file: crates/manifest/src/validate.rs
+    search: "if pr.states.is_empty() || pr.role.is_empty() || !pr.states.iter().all(|x| known(x)) {"
+    replace: "if pr.states.is_empty() || pr.role.is_empty() {"
+    run: cargo test -p manifest --all-features a_pairs_declaration_is_checked
+    fails_with: "pairs in an unknown state load"

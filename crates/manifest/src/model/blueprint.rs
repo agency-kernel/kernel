@@ -443,6 +443,26 @@ pub struct AccessDecl {
     /// if `self_view` shows it to the same person (checked at load).
     #[serde(default)]
     pub self_update: Option<SelfView>,
+    /// Live pairs (G3): a caller who holds `role` and is a row's `by` attribute (a `User`) while the row's lifecycle
+    /// state is one of `states` has the row's `to` attribute (a `User`) among their `Role::"<role>".paired`, read per
+    /// request. Only that role's own policies read it (`access::roles`), to tie another entity's person to the
+    /// caller: `Role::"tutor".paired.contains(resource.person)`. Pairs of
+    /// several blueprints declared for one role add up.
+    #[serde(default)]
+    pub pairs: Option<PairsDecl>,
+}
+
+/// See [`AccessDecl::pairs`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairsDecl {
+    pub role: String,
+    /// An access attribute of type `User`: the caller's side of the pair.
+    pub by: String,
+    /// An access attribute of type `User`: the other side, given to the caller.
+    pub to: String,
+    /// Lifecycle states in which the pair is live.
+    pub states: Vec<String>,
 }
 
 /// See [`AccessDecl::self_view`] and [`AccessDecl::self_update`].

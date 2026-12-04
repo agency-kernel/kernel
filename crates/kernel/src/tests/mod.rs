@@ -24,6 +24,7 @@ mod module_wall;
 mod org_scope;
 mod placement_routing;
 mod pool_leak;
+mod provider_beneficiary;
 mod reach;
 mod reach_unlimited;
 mod records_reach_followups;

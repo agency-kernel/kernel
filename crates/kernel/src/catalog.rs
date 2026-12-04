@@ -89,6 +89,19 @@ pub struct AccessMap {
     pub closures: Vec<Closure>,
     /// Cedar type of each entity-reference attribute (schema generation).
     pub ref_types: BTreeMap<&'static str, &'static str>,
+    /// Live pairs (blueprint `access.pairs`, G3): read per request into `Role::"<role>".paired`.
+    pub pairs: Option<Pairs>,
+}
+
+/// Columns of a blueprint's live pairs: rows whose `by` column is the caller and whose `state` column is one of
+/// `states` give their `to` column to the caller's `role`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pairs {
+    pub role: &'static str,
+    pub by: &'static str,
+    pub to: &'static str,
+    pub state: &'static str,
+    pub states: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -959,11 +972,22 @@ impl Catalog {
                         });
                     }
                 }
+                // Validation guarantees User attributes and a lifecycle naming the states.
+                let pairs = a.pairs.as_ref().and_then(|p| {
+                    Some(Pairs {
+                        role: intern(&p.role),
+                        by: intern(&a.attrs.get(&p.by)?.field),
+                        to: intern(&a.attrs.get(&p.to)?.field),
+                        state: intern(&b.lifecycle.as_ref()?.field),
+                        states: p.states.iter().map(|x| intern(x)).collect(),
+                    })
+                });
                 AccessMap {
                     entity_type: intern(&a.entity_type),
                     attrs,
                     closures,
                     ref_types,
+                    pairs,
                 }
             });
             tables.push(Table {

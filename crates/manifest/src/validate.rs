@@ -808,6 +808,31 @@ fn blueprint(
         }
     }
 
+    // `pairs` (G3): two person attributes (type User) and live states of the blueprint's lifecycle.
+    if let Some(a) = &b.access
+        && let Some(pr) = &a.pairs
+    {
+        let person =
+            |x: &str| matches!(a.attrs.get(x), Some(at) if at.ref_type.as_deref() == Some("User"));
+        if !person(&pr.by) || !person(&pr.to) || pr.by == pr.to {
+            return Err(err(
+                f,
+                format!(
+                    "pairs: by {} and to {} must be two access attributes of type User",
+                    pr.by, pr.to
+                ),
+            ));
+        }
+        let states = b.lifecycle.as_ref().map(|l| &l.states);
+        let known = |x: &str| states.is_some_and(|ss| ss.iter().any(|st| st.id == x));
+        if pr.states.is_empty() || pr.role.is_empty() || !pr.states.iter().all(|x| known(x)) {
+            return Err(err(
+                f,
+                "pairs: needs a role and live states of the blueprint's lifecycle".to_string(),
+            ));
+        }
+    }
+
     // `self_update` (G6 self edit): a person attribute (type User) and plain-update fields that are neither an access
     // attribute's field nor internal unless the same person reads them through `self_view`.
     if let Some(a) = &b.access

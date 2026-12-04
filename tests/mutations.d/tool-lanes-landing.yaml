@@ -1,0 +1,131 @@
+# Mutation checks of area `tool-lanes-landing` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Lanes landing (tools/lanes-landing/README.md): each gate, with the self-test case that guards it.
+  - id: ll-switch-env
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '    live = a.live and os.environ.get("LANES_LANDING") == "on"'
+    replace: '    live = a.live'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL switch unset: --live is a dry run"
+
+  - id: ll-stale
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: "        if head != sha:\n"
+    replace: "        if False:\n"
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate stale: refused as"
+
+  - id: ll-annotated
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '        if kind != "tag":'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate invalid-light: refused as"
+
+  - id: ll-verdict
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '        if f.get("verdict") != "APPROVE" or'
+    replace: '        if'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate invalid-verdict: refused as"
+
+  - id: ll-self-review
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '        if reviewer == lane["key"]:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate self-review: refused as"
+
+  - id: ll-reviewer
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '        if reviewer not in cfg["reviewers"]:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate unknown-reviewer: refused as"
+
+  - id: ll-tier
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '        if tier not in cfg["tiers"]:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate tier: refused as"
+
+  - id: ll-protected
+    rule: proc-ll-2
+    file: tools/lanes-landing/land.py
+    search: '        bad = [p for p in changed if matches(p, cfg["protected"])]'
+    replace: '        bad = []'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate protected: refused as"
+
+  - id: ll-owns
+    rule: proc-ll-2
+    file: tools/lanes-landing/land.py
+    search: '        bad = [p for p in changed if not matches(p, lane["owns"])]'
+    replace: '        bad = []'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate unowned: refused as"
+
+  - id: ll-leak-message
+    rule: proc-ll-2
+    file: tools/lanes-landing/land.py
+    search: "                if leak_check.scan_line(line, hashes)]"
+    replace: "                if False]"
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL leak in the commit message: refused"
+
+  - id: ll-leak-text
+    rule: proc-ll-2
+    file: tools/lanes-landing/land.py
+    search: "                if not leak_check.skip(path) and leak_check.scan_line(text, hashes):"
+    replace: "                if False:"
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL leak in a file: refused"
+
+  - id: ll-in-flight
+    rule: proc-ll-2
+    file: tools/lanes-landing/land.py
+    search: '        if self.in_flight() >= cfg["max_in_flight"]:'
+    replace: '        if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL in flight: the first ports, the second waits"
+
+  - id: ll-author-bot
+    rule: proc-ll-1
+    file: tools/lanes-landing/land.py
+    search: '            env[f"GIT_{who}_NAME"], env[f"GIT_{who}_EMAIL"] = self.cfg["bot_name"], self.cfg["bot_email"]'
+    replace: '            pass'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL ported: author and committer the bot"
+
+  - id: ll-protected-checks
+    rule: proc-ll-2
+    file: tools/lanes-landing/config.toml
+    search: "  \"tools/ci/**\",\n"
+    replace: "  # tools/ci dropped\n"
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate protected-ci: refused as"
+
+  - id: ll-protected-deny
+    rule: proc-ll-2
+    file: tools/lanes-landing/config.toml
+    search: "  \"deny.toml\",\n"
+    replace: "  # deny.toml dropped\n"
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate protected-deny: refused as"
+
+  - id: ll-foreign
+    rule: proc-ll-2
+    file: tools/lanes-landing/land.py
+    search: '            if not any(line.startswith("Lanes-Approval: ") for line in body):'
+    replace: '            if False:'
+    run: python3 tools/lanes-landing/selftest.py
+    fails_with: "FAIL gate foreign: refused as"

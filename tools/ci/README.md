@@ -31,3 +31,34 @@ self-test runs it on every workflow and on planted violations (docs/runner.md, "
 
 `.github/actions/rust-cache` caches the cargo registry, git checkouts and dependency builds (`actions/cache`, keyed
 on job, rustc version and `Cargo.lock`); before saving it prunes the workspace's own crates from `target`.
+
+## Tests in shards
+
+The queue's merge run builds the tests once and runs them in 4 shards (`nextest.sh`, cargo-nextest at a pinned
+release, checked against its sha256):
+
+1. `ci.yml` `test` builds two nextest archives, default features (the only build without testkit, so production
+   sign-in) and `--all-features`, and runs the doctests, which an archive cannot hold. It uploads the archives as
+   `nextest-<merge sha>`, kept one day. Debug info is off in this job, so the `--all-features` archive is 579 MB, not
+   3.6 GB. Panics keep their file and line.
+2. `test-shard`, a matrix of 4, checks out the same merge and runs `nextest.sh run <dir> <i> 4`: shard i of the
+   default archive without the database, then shard i of the `--all-features` archive with its own Postgres. Both
+   halves always run, and either one fails the shard. `--partition hash:i/4` gives each test to exactly one shard.
+
+A pull request's run is unchanged: `cargo test --workspace` with default features and no database.
+
+Measured in a local run (4 vCPUs, the size of a GitHub-hosted runner for a public repository, kernel c3e40ec, warm
+build, `--all-features` suite on Postgres, 827 tests):
+
+| Run | Time |
+|---|---|
+| `cargo test --workspace --all-features` (before) | 496 s |
+| `cargo nextest run`, one runner | 422 s |
+| `nextest archive` (build only, cold with debug info off) | 163 s |
+| shard 1 / 2 / 3 / 4 of 4, from a clean checkout | 105 / 132 / 98 / 114 s (827 of 827 passed) |
+| end to end with `nextest.sh` (kernel 1a56f94): `archive` (both builds, cold, plus doctests) | 208 s, 691 MB |
+| then `nextest.sh run <dir> i 4`, i = 1..4 (both halves) | 117 / 139 / 112 / 136 s (565 default + 828 `--all-features`, all passed) |
+
+The longest single test (`a_burst_does_not_starve_a_due_reminder`, 77 s) sets the floor for a shard. The sum of all
+test times is 1,681 s, so with one runner the suite is bound by its 4 CPUs, not by the harness. Self-test: "tests in
+shards" in `selftest.py` (a fake `cargo-nextest`); mutations `ci-nextest-*` in `tests/mutations.d/tool-ci.yaml`.

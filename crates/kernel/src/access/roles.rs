@@ -102,7 +102,8 @@ fn misused_role<'a>(e: &Expr<'a>, head: Option<&str>) -> Option<(&'a str, Option
     match e {
         Expr::Attr(l, attr) | Expr::Has(l, attr) => {
             if let Some(role) = role_literal(l) {
-                let own = Some(role) == head && matches!(*attr, "scope" | "children" | "units");
+                let own = Some(role) == head
+                    && matches!(*attr, "scope" | "children" | "units" | "paired");
                 return (!own).then_some((role, Some(attr)));
             }
         }
@@ -183,7 +184,8 @@ pub(crate) fn bound_leaf(e: &Expr, role: Option<&str>) -> bool {
         Expr::Binary("in", l, r) => l.resource_attr().is_some() && own(r, "scope"),
         // One of the role's children, or one of its units (where the caller holds it, that unit exactly).
         Expr::Binary("contains", l, r) => {
-            (own(l, "children") || own(l, "units")) && r.resource_attr().is_some()
+            (own(l, "children") || own(l, "units") || own(l, "paired"))
+                && r.resource_attr().is_some()
         }
         Expr::Binary("==", l, r) => {
             (l.is_principal() && r.resource_attr().is_some())

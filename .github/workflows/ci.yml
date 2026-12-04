@@ -31,31 +31,7 @@ env:
   RUSTFLAGS: "-D warnings"
 
 jobs:
-  # Picks where `check` runs: the self-hosted runner (docs/runner.md) while it is online, else GitHub-hosted, so CI
-  # never waits on it. Online means repository variable AP_RUNNER_UNTIL (epoch seconds, refreshed every few minutes
-  # while an `ap` runner is registered and online) is still in the future. Never for a pull request from a fork.
-  select:
-    runs-on: ${{ vars.AP_RUNS_ON && fromJSON(vars.AP_RUNS_ON) || 'ubuntu-latest' }}
-    timeout-minutes: 2
-    outputs:
-      self: ${{ steps.pick.outputs.self }}
-    steps:
-      - id: pick
-        env:
-          UNTIL: ${{ vars.AP_RUNNER_UNTIL }}
-          FORCED: ${{ vars.AP_RUNS_ON }}
-          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        run: |
-          if [ "$FORK" != true ] && { [ -n "$FORCED" ] || [ "${UNTIL:-0}" -gt "$(date +%s)" ] 2>/dev/null; }; then
-            echo self=true >> "$GITHUB_OUTPUT"
-          else
-            echo self=false >> "$GITHUB_OUTPUT"
-          fi
-          cat "$GITHUB_OUTPUT"
-
   check:
-    needs: select
-    if: needs.select.outputs.self != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -153,6 +129,8 @@ jobs:
           else
             echo "no change to tools/merge-queue or .github: skipped"
           fi
+      - name: lanes landing self-test (local bare repositories, seconds; tools/lanes-landing/README.md)
+        run: python3 tools/lanes-landing/selftest.py
       - name: flow watchdog unit tests (fake GitHub, under a second; tools/watchdog/README.md)
         run: python3 tools/watchdog/test_watchdog.py
       - name: clippy
@@ -181,27 +159,15 @@ jobs:
         # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
         run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
 
-  # The same steps on the self-hosted runner (docs/runner.md). A separate job because a job that declares `services:`
-  # needs a container engine, which the runner does not have: each job gets a fresh database sidecar reachable as
-  # `postgres` instead. Same check name, so exactly one `check` runs and the other is skipped.
-  check-ap:
-    name: check
-    needs: select
-    if: needs.select.outputs.self == 'true'
-    runs-on: [self-hosted, ap]
-    timeout-minutes: 15
-    env:
-      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
-      KERNEL_REQUIRE_DB: "1"
-    steps: *check_steps
-
-  # The tests, in parallel with `check` (ADR 028: every pull-request job under 3 minutes warm, timeout 6).
+  # The tests, in parallel with `check` (ADR 028: every pull-request job under 3 minutes warm, timeout 6). On the
+  # queue's merge run this job only BUILDS the tests (two nextest archives, default and --all-features) and runs the
+  # doctests; `test-shard` runs the archives in 4 shards (tools/ci/README.md "Tests in shards").
   test:
-    needs: select
-    if: needs.select.outputs.self != 'true'
     runs-on: ubuntu-latest
     # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
     timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
     services:
       # Throwaway database for the guardrail tests; every test creates and drops its own database in it.
       postgres:
@@ -214,6 +180,9 @@ jobs:
     env:
       KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
       KERNEL_REQUIRE_DB: "1"
+      # No debug info in test builds: the --all-features archive is 579 MB instead of 3.6 GB (panics keep file:line).
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps: &test_steps
       - uses: actions/checkout@v4
         with:
@@ -249,12 +218,27 @@ jobs:
         if: steps.changes.outputs.rust == 'true'
         env:
           WITH_DB: ${{ inputs.merge_sha && 'true' || 'false' }}
-        # Default features, no database: on every run, the pull request's and the queue's merge run alike. Only this
-        # build has the binaries without testkit (production sign-in): a merge run that skipped it landed a red main
-        # (lessons tools-speedups-4). The queue's merge run then also runs --all-features with the database.
+        # A pull request: default features, no database. Only this build has the binaries without testkit (production
+        # sign-in): a merge run that skipped it landed a red main (lessons tools-speedups-4), so the queue's merge run
+        # archives BOTH builds, default and --all-features, and `test-shard` runs every test of each once.
         run: |
-          (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace)
-          if [ "$WITH_DB" = true ]; then cargo test --workspace --all-features; fi
+          if [ "$WITH_DB" = true ]; then
+            tools/ci/nextest.sh install
+            tools/ci/nextest.sh archive "$RUNNER_TEMP/nextest"
+          else
+            (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB; cargo test --workspace)
+          fi
+      # Only the queue's merge run writes the archives; a pull request's run has none and uploads nothing. A merge run
+      # whose archives are missing fails in `test-shard` (download-artifact refuses a missing name).
+      - name: test archives for the shards (the queue's merge run)
+        if: steps.changes.outputs.rust == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextest-${{ inputs.merge_sha || github.run_id }}
+          path: ${{ runner.temp }}/nextest
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: ignore
       # After the tests, so the generators (cargo tests with a write switch) reuse their build: seconds when warm.
       - name: generated files are fresh (tools/regen.sh --check; never hand-edit or hand-merge one)
         if: steps.changes.outputs.rust == 'true'
@@ -271,15 +255,47 @@ jobs:
         # The image sets RUSTC_WRAPPER in its ENV, which the env context does not see: test it in the shell.
         run: if [ "${RUSTC_WRAPPER:-}" = sccache ] && command -v sccache >/dev/null; then sccache --show-stats || true; fi
 
-
-  test-ap:
-    name: test
-    needs: select
-    if: needs.select.outputs.self == 'true'
-    runs-on: [self-hosted, ap]
-    # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
-    timeout-minutes: ${{ inputs.merge_sha && 25 || 15 }}
+  # The queue's merge run: every test of both archives, in 4 shards of about 2 minutes each (one 8-minute run before;
+  # tools/ci/README.md "Tests in shards"). nextest deals each test to exactly one shard (--partition hash:i/4).
+  test-shard:
+    needs: test
+    if: ${{ inputs.merge_sha && needs.test.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      # Throwaway database for the guardrail tests; every test creates and drops its own database in it.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
       KERNEL_REQUIRE_DB: "1"
-    steps: *test_steps
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/merge-queue-merge
+        with:
+          base: ${{ inputs.base }}
+          head: ${{ inputs.head }}
+          branch: ${{ inputs.branch }}
+          merge_sha: ${{ inputs.merge_sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nextest-${{ inputs.merge_sha }}
+          path: ${{ runner.temp }}/nextest
+      - name: install cargo-nextest (pinned release, sha256 checked)
+        run: tools/ci/nextest.sh install
+      - name: tests, shard ${{ matrix.shard }} of 4 (default features without the database, then --all-features with it)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: tools/ci/nextest.sh run "$RUNNER_TEMP/nextest" "$SHARD" 4
+

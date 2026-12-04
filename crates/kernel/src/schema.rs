@@ -175,6 +175,7 @@ pub fn cedar_schema(c: &Catalog) -> String {
          \x20 scope: Set<OrgUnit>,     // org units the caller manages in this role, never another role's\n\
          \x20 children: Set<User>,     // parties the caller has legal authority for in this role\n\
          \x20 units: Set<OrgUnit>,     // org units where the caller holds this role\n\
+         \x20 paired: Set<User>,       // the other party of the caller's live pairs in this role (a blueprint's `pairs`)\n\
          };\n\
          entity User in [Role] {\n\
          \x20 tenant: Tenant,\n\

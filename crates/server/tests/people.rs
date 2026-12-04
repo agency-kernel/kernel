@@ -1855,6 +1855,60 @@ async fn self_narrows_a_list_and_a_read_to_the_callers_own_entry() {
     );
 }
 
+/// G86 for both staff roles that read a wide directory: a coordinator (their site) and a manager (the agency), each
+/// with an entry of their own and other people's entries linked to other users in reach. Their plain list still
+/// returns everyone in their scope; with `self=true` each lists exactly their own entry, never the other's, and
+/// another linked person's entry does not count as theirs.
+#[tokio::test]
+async fn self_lists_only_their_own_entry_for_a_coordinator_and_a_manager() {
+    let Some(w) = world().await else { return };
+    let (cs, ms, tu) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, ActorId(cs), w.site_a, "coordinator", &[w.site_a])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(ms), w.site_b, "manager", &[])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(tu), w.site_a, "tutor", &[])
+        .await;
+    let coord = w.s.auth.issue(w.tenant, ActorId(cs), 3600).unwrap();
+    let manager = w.s.auth.issue(w.tenant, ActorId(ms), 3600).unwrap();
+    let coord_own = w.linked(w.site_a, "Cleo", "Coord", "staff", cs).await;
+    let manager_own = w.linked(w.site_b, "Mara", "Manager", "staff", ms).await;
+    let tutor_own = w.linked(w.site_a, "Theo", "Tutor", "tutor", tu).await;
+    let plain_a = w.person(w.site_a, "Ana", "Plain", "tutor").await;
+    let plain_b = w.person(w.site_b, "Ben", "Plain", "tutor").await;
+
+    // Plain lists: everyone in scope.
+    let (st, all, j) = w.ids(&coord, "?limit=100").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for id in [&coord_own, &tutor_own, &plain_a] {
+        assert!(all.contains(id), "the coordinator lists site A: {all:?}");
+    }
+    for id in [&manager_own, &plain_b] {
+        assert!(
+            !all.contains(id),
+            "the coordinator does not list site B: {all:?}"
+        );
+    }
+    let (st, all, j) = w.ids(&manager, "?limit=100").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    for id in [&coord_own, &manager_own, &tutor_own, &plain_a, &plain_b] {
+        assert!(all.contains(id), "the manager lists the agency: {all:?}");
+    }
+
+    // `self=true`: exactly one's own entry, with a total to match.
+    for (who, tok, own) in [
+        ("coordinator", &coord, &coord_own),
+        ("manager", &manager, &manager_own),
+    ] {
+        let (st, mine, j) = w.ids(tok, "?self=true").await;
+        assert_eq!(
+            (st, mine, j["total"].clone()),
+            (StatusCode::OK, vec![own.clone()], json!(1)),
+            "a {who} lists only their own entry with self: {j}"
+        );
+    }
+}
+
 /// G6 self edit (D49): a person changes their own first name, last name and phone, and nothing else: another field,
 /// alone or with theirs, needs `edit` (403, as any visible record the caller may not change); another person's
 /// record answers like an id nobody holds; the name rules still hold; a

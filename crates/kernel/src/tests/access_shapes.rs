@@ -10,7 +10,7 @@ use crate::{KernelError, access};
 const SCHEMA_PLUS: &str = r#"
 entity Tenant;
 entity OrgUnit in [OrgUnit];
-entity Role { scope: Set<OrgUnit>, children: Set<User>, units: Set<OrgUnit>, };
+entity Role { scope: Set<OrgUnit>, children: Set<User>, units: Set<OrgUnit>, paired: Set<User>, };
 entity User in [Role] { tenant: Tenant, };
 entity Occurrence in [OrgUnit] {
   tenant: Tenant, site: OrgUnit, provider: User, beneficiary: User, substitute?: User,
