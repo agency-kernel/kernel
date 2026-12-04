@@ -63,5 +63,9 @@ Trim output (`2>&1 | tail -40`, `grep -E 'FAILED|error'`); rerun only the failin
 | `fix-gap` | A missing platform capability found while building a pack or module |
 | `add-mutation` | Proving a protection's test can fail |
 | `fold-lessons` | After merges: fold `docs/lessons.d/*.md` into the shared tables |
+| `lane-wake` | A lane session starts or wakes: setup, inbox, push and heartbeat rules (replaces the brief header) |
+| `rebase-lane` | Main moved under a lane branch: one commit on the new main, delta proven |
+| `queue-triage` | A merge-queue run failed: branch or CI fault, red batch member back, the rest landed |
+| `orchestrator-handoff` | The orchestrator session changes: what to write, what to check first |
 
 Never merge your own branch: the orchestrator merges once the tier's review passes.
