@@ -31,3 +31,13 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/chart.test.ts
     fails_with: "named after the cut, the chosen categories stay"
+
+  # A role denied one count's query loses that count only; denied every count, it loses the chart (no empty chart).
+  - id: kv-chart-denied-pruned
+    rule: kv-7
+    file: spikes/s4-ui/schema/src/blocks/chart.ts
+    search: "    counts: z.array(ChartSeries).min(1).max(CHART_MAX_SERIES),"
+    replace: "    counts: z.array(ChartSeries).max(CHART_MAX_SERIES),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/chart.test.ts
+    fails_with: "with every series denied the chart is pruned"
