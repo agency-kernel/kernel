@@ -172,3 +172,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-04 14:15 | `approved/proc2/sandbox-image/c75c6830f7b2` | 1 | conflict | proc2/sandbox-image does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47346175577 |
 | 2026-12-04 14:39 | `approved/kgppl/person-contact-check/c75481d07295` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47354436330 |
 | 2026-12-04 15:04 | `approved/kgppl2/person-weekly-grid/21eea246b54d` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47356834853 |
+| 2026-12-04 15:23 | `approved/kgppl/person-statuses-check/60cad51345c0` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47358944247 |
