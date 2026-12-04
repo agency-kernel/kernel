@@ -1,0 +1,246 @@
+// `table@1` and `table@2` on the records API, native: a list read page by page from the server with the block's own
+// controls (search, equality filters, sortable headers, a table/cards toggle, a create link, a pager), each row's
+// commands with the reason when one is not offered, and the loading, empty and error states. It draws as cards under
+// the cards threshold of its own width (phones), as a table above it: the web renderer's container rule, measured with
+// `onLayout`. Same props as the web block (schema/src/blocks/table.ts); CSV export is a download, which the phone app
+// does not offer: the prop is accepted and draws nothing here.
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Pressable, TextInput, View } from 'react-native';
+import type { DocAction } from '@s4/schema';
+import { evalArgs, fieldOf, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import type { NodeProps, RenderCtx } from '@s4/runtime/host';
+import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
+import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
+
+function useDebounced<T>(v: T, ms: number): T {
+  const [d, setD] = useState(v);
+  useEffect(() => {
+    const t = setTimeout(() => setD(v), ms);
+    return () => clearTimeout(t);
+  }, [v, ms]);
+  return d;
+}
+
+/** The list's controls, owned by the block or (sort, typed filter, columns) by the page state a filter bar shares. */
+export type ListControls = {
+  q: string;
+  setQ(v: string): void;
+  filters: Record<string, string>;
+  setFilter(field: string, v: string): void;
+  sort: string;
+  setSort(v: string): void;
+  page: number;
+  setPage(n: number): void;
+  view: 'table' | 'cards';
+  setView(v: 'table' | 'cards'): void;
+};
+
+export function NativeRecordsTable({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const meta = useMeta(ctx, p.query);
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q, 300);
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [ownSort, setOwnSort] = useState('');
+  const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
+  const setSort = (v: string) => (ctx.setState ? ctx.setState(stateKey.sort(node.id), v) : setOwnSort(v));
+  const filter = ctx.state?.[stateKey.filter(node.id)] ?? '';
+  const [page, setPage] = useState(0);
+  const [view, setView] = useState<'table' | 'cards'>(p.default_view ?? 'table');
+  const size: number = p.page_size ?? 25;
+  const extra = useMemo(() => {
+    const e: Record<string, string> = { offset: String(page * size), limit: String(size) };
+    if (dq) e.q = dq;
+    if (sort) e.sort = sort;
+    if (filter) e.filter = filter;
+    for (const [k, v] of Object.entries(filters)) if (v) e[`f.${k}`] = v;
+    return e;
+  }, [dq, sort, page, size, filters, filter]);
+  useEffect(() => setPage(0), [dq, sort, filter, JSON.stringify(filters)]);
+  const data = useRecords(p, ctx, extra);
+  const controls: ListControls = { q, setQ, filters, setFilter: (f, v) => setFilters({ ...filters, [f]: v }), sort, setSort, page, setPage, view, setView };
+  return <RecordsListView node={node} ctx={ctx} meta={meta} data={data} controls={controls} />;
+}
+
+/** The list as drawn from its data and controls (no fetching): what the unit tests render from catalogue cases. */
+export function RecordsListView({ node, ctx, meta, data, controls, width: fixedWidth }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; data: Records; controls: ListControls; width?: number }) {
+  const p = node.props;
+  const th = useT();
+  const [measured, setW] = useState<number | null>(null);
+  const width = fixedWidth ?? measured;
+  const { res, loading, error } = data;
+  const size: number = p.page_size ?? 25;
+  const total = res.total ?? res.rows.length;
+  const cols: any[] = columnsFor(p.columns, ctx.state?.[stateKey.columns(node.id)]);
+  const acts: DocAction[] = p.row_actions ?? [];
+  const link = (row: Row) => (p.row_action?.kind === 'route' ? { route: p.row_action.route as string, args: evalArgs(p.row_action.args, { ...ctx.scope, row }) } : null);
+  const opts = (row: Row, tones?: unknown) => formatOptions(ctx.doc, tones, zoneOf(p, row));
+  const cell = (row: Row, c: any, inLink = false): ReactNode => {
+    const f = fieldOf(c);
+    const fmt = typeof c === 'string' ? undefined : c.format;
+    const tones = typeof c === 'string' ? undefined : c.tones;
+    const v = row[f];
+    const main = <Formatted v={v} format={fmt} ctx={ctx} tones={tones} zone={zoneOf(p, row)} inLink={inLink} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
+    if (typeof c === 'string' || !c.secondary) return main;
+    return (
+      <View style={{ gap: 2 }}>
+        {main}
+        <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{display(meta, c.secondary, row[c.secondary], undefined, ctx.locale, opts(row))}</Txt>
+      </View>
+    );
+  };
+  const actions = (row: Row) =>
+    acts.length > 0 ? (
+      <RowActions>
+        {acts.map((a, i) => (
+          <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />
+        ))}
+      </RowActions>
+    ) : null;
+  const cards = drawsCards(controls.view, width, LAYOUT.cardsBelow);
+  const pad = { paddingVertical: th.space(2), paddingHorizontal: th.space(2), flex: 1, minWidth: 0 };
+  let body: ReactNode;
+  if (error) body = <ErrorState ctx={ctx} error={error} meta={meta} />;
+  else if (loading && res.rows.length === 0) body = <BlockState kind="loading" ctx={ctx} />;
+  else if (res.rows.length === 0) body = <BlockState kind="empty" ctx={ctx} text={p.empty?.label} />;
+  else if (width === null) body = null;
+  else if (cards) {
+    const card = cardOf(p, cols);
+    body = (
+      <View role="list" style={{ gap: th.space(2) }}>
+        {res.rows.map((row) => {
+          const l = link(row);
+          const title = display(meta, card.title, row[card.title], undefined, ctx.locale, opts(row));
+          return (
+            <View role="listitem" key={String(row.id)} testID={`row-${row.id}`} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
+              {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
+              {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, row[m], undefined, ctx.locale, opts(row))).join(' · ')}</Txt> : null}
+              {card.badge ? <Formatted v={row[card.badge]} format="pill" ctx={ctx} tones={card.tones} text={display(meta, card.badge, row[card.badge], 'pill', ctx.locale, opts(row, card.tones))} /> : null}
+              {actions(row)}
+            </View>
+          );
+        })}
+      </View>
+    );
+  } else
+    body = (
+      <View role="table" aria-label={p.title ?? node.id}>
+        <View role="rowgroup">
+          <View role="row" style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+            {cols.map((c) => {
+              const f = fieldOf(c);
+              const sortable = typeof c === 'object' && c.sort;
+              const dir = sortState(controls.sort, f);
+              return (
+                <View role="columnheader" aria-sort={sortable ? dir : undefined} key={f} style={pad}>
+                  {sortable ? (
+                    <Pressable role="button" onPress={() => controls.setSort(nextSort(controls.sort, f))} style={{ minHeight: 44, justifyContent: 'center' }}>
+                      <Txt style={{ fontWeight: '700' }}>{`${labelOf(ctx.doc.strings, meta, c)}${dir === 'ascending' ? ' ▲' : dir === 'descending' ? ' ▼' : ''}`}</Txt>
+                    </Pressable>
+                  ) : (
+                    <Txt style={{ fontWeight: '700' }}>{labelOf(ctx.doc.strings, meta, c)}</Txt>
+                  )}
+                </View>
+              );
+            })}
+            {acts.length > 0 && (
+              <View role="columnheader" style={pad}>
+                <Txt style={{ fontWeight: '700' }}>{ctx.s('table.actions')}</Txt>
+              </View>
+            )}
+          </View>
+        </View>
+        <View role="rowgroup">
+          {res.rows.map((row) => (
+            <View role="row" key={String(row.id)} testID={`row-${row.id}`} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+              {cols.map((c, i) => {
+                const l = i === 0 ? link(row) : null;
+                return (
+                  <View role="cell" key={fieldOf(c)} style={pad}>
+                    {l ? <Link ctx={ctx} to={l}>{display(meta, fieldOf(c), row[fieldOf(c)], typeof c === 'string' ? undefined : c.format, ctx.locale, opts(row))}</Link> : cell(row, c)}
+                  </View>
+                );
+              })}
+              {acts.length > 0 && (
+                <View role="cell" style={pad}>
+                  {actions(row)}
+                </View>
+              )}
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  const create = p.create && (p.create.call || res.can[p.create.command] !== false) ? p.create : null;
+  return (
+    <Card>
+      <View testID={`node-${node.id}`} aria-busy={loading || undefined} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: th.space(2) }}>
+        {p.title ? <H level={2}>{p.title}</H> : null}
+        {p.search || (p.filters ?? []).length || p.view_toggle || create ? (
+          <View role="toolbar" aria-label={p.title ?? node.id} style={{ gap: th.space(2) }}>
+            {p.search ? (
+              <TextInput
+                role="searchbox"
+                aria-label={p.search.label ?? ctx.s('table.search', 'Search')}
+                placeholder={p.search.label ?? ctx.s('table.search', 'Search')}
+                value={controls.q}
+                onChangeText={controls.setQ}
+                style={{ minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), fontSize: th.font, color: th.c('text.default') }}
+              />
+            ) : null}
+            {(p.filters ?? []).map((f: any) => (
+              <ListFilter key={f.field} f={f} meta={meta} ctx={ctx} value={controls.filters[f.field] ?? ''} set={(v) => controls.setFilter(f.field, v)} />
+            ))}
+            {p.view_toggle ? (
+              <View role="group" aria-label={ctx.s('table.view', 'View')} style={{ flexDirection: 'row', gap: th.space(1) }}>
+                {(['table', 'cards'] as const).map((v) => (
+                  <Btn key={v} label={ctx.s(`table.view_${v}`, v)} pressed={controls.view === v} onPress={() => controls.setView(v)} />
+                ))}
+              </View>
+            ) : null}
+            {create ? (
+              <Link ctx={ctx} to={{ route: create.route, args: evalArgs(create.args, ctx.scope) }}>
+                {create.label ?? (create.call ? ctx.s(`call.${create.call}`, '+') : ctx.s(`command.${create.command}`, '+'))}
+              </Link>
+            ) : null}
+          </View>
+        ) : null}
+        {!error && res.rows.length > 0 ? (
+          <Txt role={undefined} style={{ color: th.c('text.muted'), fontSize: th.small }}>
+            {rangeText(ctx.s('table.range', '{from}–{to} of {total}'), controls.page, size, res.rows.length, total)}
+          </Txt>
+        ) : null}
+        {body}
+        {total > size ? (
+          <View role="navigation" aria-label={ctx.s('table.pages', 'Pages')} style={{ flexDirection: 'row', gap: th.space(2) }}>
+            <Btn label={ctx.s('table.prev', 'Previous')} disabled={controls.page === 0} onPress={() => controls.setPage(controls.page - 1)} />
+            <Btn label={ctx.s('table.next', 'Next')} disabled={(controls.page + 1) * size >= total} onPress={() => controls.setPage(controls.page + 1)} />
+          </View>
+        ) : null}
+      </View>
+    </Card>
+  );
+}
+
+/** An equality filter: its options (a query's rows, the states, or the field's options) as choice buttons, "All" first. */
+function ListFilter({ f, meta, ctx, value, set }: { f: any; meta: EntityMeta | null; ctx: RenderCtx; value: string; set: (v: string) => void }) {
+  const th = useT();
+  const fm = meta?.fields.find((x) => x.name === f.field);
+  const rows = useRecords({}, ctx, {}, f.query).res.rows;
+  const options: { value: string; label: string }[] = f.query
+    ? rows.map((r: Row) => ({ value: String(r[f.value ?? 'id']), label: String(r[f.option_label ?? 'name']) }))
+    : meta?.status_field === f.field
+      ? meta!.states
+      : (fm?.options ?? []);
+  const label = f.label ?? fm?.label ?? f.field;
+  return (
+    <View role="radiogroup" aria-label={label} style={{ gap: th.space(1) }}>
+      <Txt style={{ fontSize: th.small, color: th.c('text.muted') }}>{label}</Txt>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
+        {[{ value: '', label: ctx.s('table.all', 'All') }, ...options].map((o) => (
+          <Btn key={o.value} role="radio" label={o.label} pressed={value === o.value} onPress={() => set(o.value)} />
+        ))}
+      </View>
+    </View>
+  );
+}
