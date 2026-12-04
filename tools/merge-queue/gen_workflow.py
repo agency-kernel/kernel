@@ -49,7 +49,18 @@ on:
     tags: ["{prefix}**"]
   schedule:
     - cron: "{CFG['schedule']}"
+  # A re-dispatch after a failed run (tools/merge-queue/triage.py, README "Fail-fast"): `exclude` leaves the red
+  # approvals out, `singles` runs each approval alone when triage cannot name the red member of a batch.
   workflow_dispatch:
+    inputs:
+      exclude:
+        description: "Approval tags to leave out, space-separated"
+        type: string
+        default: ""
+      singles:
+        description: "No batch: each approval alone"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -70,14 +81,19 @@ jobs:
       - id: s
         env:
           TAG: ${{{{ github.event_name == 'push' && github.ref || '' }}}}
-        run: python3 tools/merge-queue/queue.py select --tag "$TAG"
+          EXCLUDE: ${{{{ inputs.exclude || '' }}}}
+          SINGLES: ${{{{ inputs.singles && 'true' || '' }}}}
+        run: python3 tools/merge-queue/queue.py select --tag "$TAG" --exclude "$EXCLUDE" ${{SINGLES:+--singles}}
 
   approval:
     needs: select
     if: needs.select.outputs.count != '0'
     strategy:
       max-parallel: 1
-      fail-fast: false
+      # Fail-fast: an approval whose checks fail (a red branch or a red batch) fails its leg, and GitHub cancels the
+      # legs still waiting, so the run ends instead of retrying each approval alone for an hour. Their tags stay;
+      # triage.py names the red one and the next run (re-dispatched with `exclude`) lands the rest.
+      fail-fast: true
       matrix:
         tag: ${{{{ fromJSON(needs.select.outputs.tags) }}}}
     # The ceiling for the called jobs: only its land jobs ask for contents: write, every other job reads.

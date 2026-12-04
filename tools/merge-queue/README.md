@@ -87,6 +87,42 @@ Cost: one set of checks for N approvals (from N sets) when the batch is green; o
 always gets the full ci run (`tools/ci/changes.py` narrows only two-parent merges), even when every member changes
 documents only. A batch is tested as a whole: a member that only passes together with another lands with it.
 
+## Fail-fast and triage
+
+An approval whose checks fail (a red branch, or a red batch) fails its leg of the approval matrix, and `fail-fast:
+true` makes GitHub cancel the legs still waiting. The run ends, instead of retrying each approval alone for an hour
+while newer approvals wait behind the concurrency group (4 Dec: one failed batch held the queue 60+ minutes). A red
+single's tag is deleted as before; a red batch keeps every tag. `main-moved`, `stale` and the like fail no check, so
+they do not end the run.
+
+**The queue heals itself.** `select` reads the newest batch row of the log. When it is `batch-red` and one of that
+batch's tags still waits, the run makes no batch: each approval runs alone, so the red member loses its tag as a
+single and the green ones land. A red single ends that run too, and the next run (each approval's tag push, or the
+6-hour schedule) goes on with the rest. Once no tag of the red batch is left, runs batch again. A dispatch with
+`exclude` (triage named the red member) batches the rest at once.
+
+`tools/merge-queue/triage.py` only makes this sooner. It reads the newest log row from the queue's repository
+(`--remote`, default `kernel`; or `--log FILE`) and each member's own pull request checks (`--status`, JSON
+`{tag or branch: {"state": "success|failure|pending", "sha": "<head the checks ran on>"}}`). A failure counts only on
+the approved head (the tag's short sha), so an old or stale failed run sends no good branch back. It prints a plan
+and changes nothing; the land loop carries it out:
+
+| Newest row | Plan |
+|---|---|
+| `batch-red`, a member red on its own | delete that member's tag (send it back to its lane), dispatch with `exclude` = it |
+| `batch-red`, no member red, `--ci-fault` | hold: nothing deleted or dispatched; fix CI first (skill `queue-triage`) |
+| `batch-red`, no member red | dispatch with `singles`: each alone, the red one loses its tag as a single |
+| `red` (single) | dispatch, so the approvals fail-fast cancelled do not wait for the schedule |
+
+Runbook:
+
+- **Land loop** (orchestrator machine), after a failed `merge-queue.yml` run:
+  `python3 tools/merge-queue/triage.py --remote kernel --status member-status.json --repo <owner>/<repo>`, then run
+  its `commands` with the queue's push credentials, and post the send-back in the red member's lane inbox.
+- **By hand:** dispatch `merge-queue.yml` with the inputs `exclude` (space-separated tags) or `singles`.
+- **Without the land loop:** the next run after a red batch runs each member alone; the red one loses its tag and the
+  rest land. Without new approvals, that next run is the 6-hour schedule.
+
 ## Numbers at landing (lane P1)
 
 A pull request is tested the same way: when its branch carries a placeholder, its own CI run

@@ -957,6 +957,112 @@ def case_pr_build(w: World) -> None:
            f"a stale placeholder fails the pull request's own run ({p.stderr.strip()[-120:]})")
 
 
+def fail_fast_run(w: World, *select_args: str) -> list[tuple[str, str]]:
+    """One merge-queue.yml run: select, then each entry in order until one whose checks failed. With `fail-fast: true`
+    on the approval matrix, an entry with a failed check fails its leg and GitHub cancels the waiting legs."""
+    out, _ = w.queue(w.runner(), "select", *select_args)
+    done = []
+    for spec in json.loads(out["tags"]):
+        outcome = w.run(spec)[-1]
+        done.append((spec, outcome))
+        if outcome in ("red", "batch-red"):
+            break
+    return done
+
+
+def case_fail_fast(w: World) -> None:
+    print("fail-fast and triage")
+    sys.path.insert(0, str(HERE))
+    import triage
+    drop_tags(w, *[t for t in sh("git", "tag", "-l", f"{CFG['tag_prefix']}*", cwd=w.origin).stdout.split()])
+    before = w.remote(CFG["target"])
+    w.branch("feat/fa", {"fa.txt": "a\n"})
+    w.branch("feat/fb", {"fb.txt": "RED\n"})
+    w.branch("feat/fc", {"fc.txt": "c\n"})
+    ta, tb, tc = w.approve("feat/fa"), w.approve("feat/fb"), w.approve("feat/fc")
+    done = fail_fast_run(w)
+    expect(len(done) == 1 and " " in done[0][0] and done[0][1] == "red" and "| batch-red |" in w.log_text(),
+           f"a red batch ends the run: no approval is then retried alone in it ({done})")
+    expect(w.remote(CFG["target"]) == before and all(w.tag_exists(t) for t in (ta, tb, tc)),
+           "nothing lands and every tag stays for the next run")
+    log = w.log_text()
+    head = {b: w.remote(b) for b in ("feat/fa", "feat/fb", "feat/fc")}
+    p = triage.plan(log, {"feat/fb": {"state": "failure", "sha": "0" * 40}}, repo="o/r")
+    expect(p["red"] == [] and not p["delete"],
+           f"a failure on another commit than the approved head sends nothing back ({p['red']})")
+    p = triage.plan(log, {"feat/fb": "failure"}, repo="o/r")
+    expect(p["red"] == [] and not p["delete"], f"a failure with no sha sends nothing back ({p['red']})")
+    tri = [sys.executable, str(HERE / "triage.py"), "--repo", "o/r"]
+    r = sh(*tri, "--remote", "nowhere", cwd=w.runner(), check=False)
+    expect(r.returncode == 2 and "cannot read" in r.stderr and "nowhere" in r.stderr,
+           f"triage with a remote that has no log: a clear error, no traceback ({r.returncode}, {r.stderr[-200:]})")
+    r = sh(*tri, "--remote", str(w.origin), cwd=w.runner(), check=False)
+    expect(r.returncode == 0 and json.loads(r.stdout)["outcome"] == "batch-red",
+           f"triage reads the log from --remote ({r.returncode}, {r.stderr[-200:]})")
+    p = triage.plan(log, {ta: {"state": "success", "sha": head["feat/fa"]},
+                          "feat/fb": {"state": "failure", "sha": head["feat/fb"]},
+                          tc: {"state": "pending", "sha": head["feat/fc"]}}, repo="o/r")
+    expect(p["red"] == [tb] and p["delete"] == [tb] and p["dispatch"] == {"exclude": tb},
+           f"triage names the member red on its own, sends it back and re-dispatches without it ({p})")
+    expect(any(":refs/tags/" + tb in c for c in p["commands"])
+           and any("merge-queue.yml/dispatches" in c and f"inputs[exclude]={tb}" in c for c in p["commands"]),
+           f"its commands delete that tag and dispatch with exclude ({p['commands']})")
+    out, _ = w.queue(w.runner(), "select", "--exclude", tb)
+    expect(tb not in out["tags"] and json.loads(out["tags"])[0] == f"{ta} {tc}",
+           f"select --exclude leaves the red tag out of the batch and the singles ({out['tags']})")
+    drop_tags(w, tb)
+    done = fail_fast_run(w, "--exclude", tb)
+    expect(done[0][1] == "landed" and not w.tag_exists(ta) and not w.tag_exists(tc),
+           f"the re-dispatch lands the rest as one batch ({done})")
+    p = triage.plan(log, {})
+    expect(p["red"] == [] and p["dispatch"] == {"singles": "true"} and not p["delete"],
+           f"no member red on its own: each runs alone, no tag deleted ({p})")
+    p = triage.plan(log, {}, ci_fault=True)
+    expect(p["dispatch"] is None and not p["delete"], f"a CI fault: hold, nothing dispatched or deleted ({p})")
+    w.branch("feat/fd", {"fd.txt": "d\n"})
+    w.branch("feat/fe", {"fe.txt": "e\n"})
+    td, te = w.approve("feat/fd"), w.approve("feat/fe")
+    out, _ = w.queue(w.runner(), "select", "--singles")
+    expect(json.loads(out["tags"]) == [td, te], f"select --singles makes no batch ({out['tags']})")
+    w.branch("feat/ff", {"ff.txt": "RED\n"})
+    tf = w.approve("feat/ff")
+    done = fail_fast_run(w, "--singles")
+    expect([o for _, o in done] == ["landed", "landed", "red"] and not w.tag_exists(tf),
+           f"singles: the green ones land, the red one loses its tag as a single ({done})")
+    p = triage.plan(w.log_text(), {})
+    expect(p["outcome"] == "red" and p["dispatch"] == {} and not p["delete"],
+           f"after a single red: re-dispatch, delete nothing (the queue did) ({p})")
+    # No triage at all: the next plain run (a tag push, the schedule) heals the queue on its own.
+    w.branch("feat/fg", {"fg.txt": "g\n"})
+    w.branch("feat/fh", {"fh.txt": "RED\n"})
+    w.branch("feat/fi", {"fi.txt": "i\n"})
+    tg, th, ti = w.approve("feat/fg"), w.approve("feat/fh"), w.approve("feat/fi")
+    done = fail_fast_run(w)
+    expect(len(done) == 1 and done[0][1] == "red", f"a second red batch ends its run ({done})")
+    done = fail_fast_run(w)
+    expect([o for _, o in done] == ["landed", "red"] and not w.tag_exists(tg) and not w.tag_exists(th),
+           f"after a red batch, the next plain run is singles only: the green one lands, the red one loses its tag "
+           f"and ends the run ({done})")
+    done = fail_fast_run(w)
+    expect(done == [(ti, "landed")], f"the member still waiting from the red batch runs alone next ({done})")
+    w.branch("feat/fj", {"fj.txt": "j\n"})
+    w.branch("feat/fk", {"fk.txt": "k\n"})
+    tj, tk = w.approve("feat/fj"), w.approve("feat/fk")
+    out, _ = w.queue(w.runner(), "select")
+    expect(json.loads(out["tags"])[0] == f"{tj} {tk}", f"no tag of the red batch left: batches again ({out['tags']})")
+    import yaml
+    doc = yaml.safe_load((ROOT / ".github/workflows/merge-queue.yml").read_text())
+    on = doc.get("on", doc.get(True))
+    inputs = (on.get("workflow_dispatch") or {}).get("inputs", {})
+    sel = next(st for st in doc["jobs"]["select"]["steps"] if st.get("id") == "s")
+    expect(doc["jobs"]["approval"]["strategy"].get("fail-fast") is True
+           and doc["jobs"]["approval"]["strategy"].get("max-parallel") == 1,
+           "merge-queue.yml: the approval matrix fails fast, one approval at a time")
+    expect(set(inputs) == {"exclude", "singles"} and '--exclude "$EXCLUDE"' in sel["run"]
+           and "--singles" in sel["run"] and set(sel["env"]) >= {"EXCLUDE", "SINGLES"},
+           f"merge-queue.yml: a dispatch passes exclude and singles to select through env ({sorted(inputs)})")
+
+
 def main() -> int:
     if shutil.which("git") is None:
         print("git is required")
@@ -965,7 +1071,7 @@ def main() -> int:
         w = World(Path(d))
         for case in (case_clean, case_red, case_stale, case_push_during_checks, case_moved, case_conflict,
                      case_required, case_build_mismatch, case_select_and_names, case_numbering,
-                     case_pr_build, case_batch):
+                     case_pr_build, case_batch, case_fail_fast):
             try:
                 case(w)
             except Exception as e:  # one broken case must not hide the others' results
