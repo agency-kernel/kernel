@@ -1,0 +1,22 @@
+# Mutation checks of lane KN-3, the usager app (spikes/s4-ui/native; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kn3-guardrails.md.
+format: mutations/1
+mutations:
+  # The no-DOM scan knows the DOM globals: a native file reading `document` is found.
+  - id: kn3-no-dom-scan-knows-document
+    rule: kn3-3
+    file: spikes/s4-ui/test/unit/native-no-dom.test.ts
+    search: "const GLOBALS = new Set(['window', 'document', 'localStorage', 'sessionStorage']);"
+    replace: "const GLOBALS = new Set(['window', 'localStorage', 'sessionStorage']);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/native-no-dom.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the scan finds the DOM and nothing else"
+  # The scan looks through a cast on the global object: `(globalThis as any).localStorage` is found.
+  - id: kn3-no-dom-scan-sees-through-casts
+    rule: kn3-3
+    file: spikes/s4-ui/test/unit/native-no-dom.test.ts
+    search: "  const b = bare(e);"
+    replace: "  const b = e;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/native-no-dom.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the scan sees the global object through casts"

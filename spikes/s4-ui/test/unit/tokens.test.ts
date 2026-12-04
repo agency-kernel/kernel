@@ -79,12 +79,17 @@ function files(p: string, exts: string[]): string[] {
   return readdirSync(p).flatMap((n) => (['node_modules', 'dist', 'out', 'harness'].includes(n) ? [] : files(join(p, n), exts))).filter((f) => exts.some((e) => f.endsWith(e)));
 }
 
+const TOKEN_PIPELINE = ['native/src/theme/portable.ts', 'native/src/theme/theme.test.ts'];
+
 test('renderers read system and component tokens only: no reference token, no raw colour (web and native)', () => {
   const bad: string[] = [];
   for (const f of [...files(join(SPIKE, 'web', 'src'), ['.css', '.tsx', '.ts']), ...files(join(SPIKE, 'native', 'src'), ['.tsx', '.ts']), join(SPIKE, 'native', 'App.tsx')]) {
     const text = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     const rel = f.slice(SPIKE.length + 1);
     if (/--ref-|['"`]ref\./.test(text)) bad.push(`${rel}: reads a reference token`);
+    // the native token converter writes colour values from tokens (as the compiler does for the web), and its test
+    // plants them; the theme's React code (context, Icon) and the Paper and NativeWind mappings are still scanned
+    if (TOKEN_PIPELINE.includes(rel)) continue;
     if (!f.endsWith('.css')) for (const m of text.matchAll(/['"`]#[0-9a-fA-F]{3,8}['"`]|\b(rgb|rgba|hsl|hsla|oklch)\(/g)) bad.push(`${rel}: raw colour ${m[0]}`);
   }
   assert.deepEqual(bad, []);

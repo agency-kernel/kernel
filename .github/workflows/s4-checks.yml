@@ -1,5 +1,6 @@
 # S4 renderer checks on every push that touches the renderer or the packs it scans: the TypeScript names scan
-# (H1, H6 / GA1) and the asset-name check (GO5a), about 2 minutes; and the UI security oracle
+# (H1, H6 / GA1), the asset-name check (GO5a), the native no-DOM scan and the iOS and Android bundles of the native app
+# (Metro and Hermes, about 2 more minutes), about 4 minutes; and the UI security oracle
 # (test/unit/security.test.ts, lessons S5 and C75), one parallel job per part of the file and shard of that part: the
 # whole file takes over 90 job-minutes, so each part's units (one tenant's one check) are dealt to its shards by
 # measured cost (test/unit/security-weights.json), about 11 minutes a job. The full S4 suite (Playwright) stays manual.
@@ -56,12 +57,18 @@ jobs:
       - run: npx tsc -p tsconfig.json --noEmit
       - name: JSON Schema generated from the zod modules, no drift (never edited by hand)
         run: npx tsx schema/scripts/emit-json-schema.ts --check
+      - name: native themes (NativeWind, Paper) generated fresh from the token file; an unknown token fails
+        run: node --import tsx --test native/src/theme/theme.test.ts
       - name: every reference prop declared by its kind (the oracle reads documents by key)
         run: node --import tsx --test test/unit/refs.test.ts
       - name: names scan and asset-name comparator (H1, H6, GO5a)
         run: node --import tsx --test test/unit/fitness.test.ts test/unit/asset-names.test.ts
       - name: asset names across two builds (GO5a)
         run: npm run -s compile && npm run -s check:assets
+      - name: native code uses no DOM outside its declared browser-only files (native/web-only.json)
+        run: node --import tsx --test test/unit/native-no-dom.test.ts
+      - name: native bundles compile for iOS and Android (Metro and Hermes, as on a device)
+        run: npm run -s check:native-bundle
 
   # The parts of the security file and each part's shard count (its `SHARDS` line), read from the tree under test: a
   # new part or a new shard count gets its jobs without editing this file. The file itself deals every unit of a part

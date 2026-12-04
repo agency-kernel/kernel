@@ -1,0 +1,8 @@
+/* The NativeWind v5 stylesheet the native app imports once (its entry: `import './src/theme/global.css'`, with
+   withNativeWind in metro.config.js): Tailwind's theme and utilities, NativeWind's native theme, then the design
+   tokens (generated/tokens.css, from the DTCG token file). */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css";
+@import "nativewind/theme";
+@import "./generated/tokens.css";

@@ -122,3 +122,10 @@ look by giving a palette at the reference tier. The scheme layer above is now th
 pack's own values for that scheme on top (a pack lists only what differs), no longer one or the other. Tones resolve
 to system tokens with their own light and dark values; the contrast pairs include every tone on every surface a pill
 sits on.
+
+**Added 3 Dec 2026 (native themes, lane KN-1):** the core token file holds DTCG values only (colours with an alpha,
+shadows as DTCG shadow objects, dimensions as value and unit), never a CSS string, so each renderer converts them
+itself: the web to CSS (`compileTheme`, unchanged output), native to React Native values. The native renderer's
+NativeWind v5 variables and react-native-paper theme are both generated from one native token set
+(`spikes/s4-ui/native/src/theme`); a token the native theme cannot place or convert fails the generator. Pack and
+tenant overlays may still give hex, `16px`, `rgb()` or box-shadow strings, which the native side reads too.

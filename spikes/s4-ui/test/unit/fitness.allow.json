@@ -22,6 +22,19 @@
     },
     {
       "rule": "H1",
+      "file": "native/src/theme/icon-names.ts",
+      "what": "archive",
+      "max": 2,
+      "reason": "the icon registry's `archive` icon and its Lucide icon name (native draws the registry's icons), not the pack's archive command"
+    },
+    {
+      "rule": "H1",
+      "file": "native/src/theme/Icon.tsx",
+      "what": "archive",
+      "reason": "the icon registry's `archive` icon mapped to its Lucide component, not the pack's archive command"
+    },
+    {
+      "rule": "H1",
       "file": "runtime/src/registry/names.ts",
       "what": "archive",
       "reason": "the icon registry's `archive` icon (a decided icon name, drawn from Lucide), not the pack's archive command"
