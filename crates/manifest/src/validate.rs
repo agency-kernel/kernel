@@ -1175,6 +1175,7 @@ fn blueprint(
                 ));
             }
         }
+        requires_when(b, c).map_err(|e| err(f, format!("command {name}: requires_when: {e}")))?;
     }
     for (name, c) in &b.commands {
         for x in &c.fields {
@@ -1971,6 +1972,59 @@ fn hidden_set(m: &Manifest, b: &Blueprint) -> Result<(), String> {
     Ok(())
 }
 
+/// A command's `requires_when` entries: each `when` names fields of the record with declared values (options, not a
+/// multi-select), never one the caller gives with the command or one the command sets (the flag, which reads the
+/// stored row, could not tell), each listed value one of them or `null` on a field that may hold none; each entry
+/// requires at least one field, each a field `requires` could name, not already required, listed once.
+fn requires_when(b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
+    for w in &c.requires_when {
+        if w.when_in.is_empty() || w.fields.is_empty() {
+            return Err("an entry needs a `when` and `fields`".into());
+        }
+        for (wf, listed) in &w.when_in {
+            let fd = b
+                .field(wf)
+                .filter(|fd| !fd.rules.options.is_empty() && !fd.rules.multiple)
+                .ok_or_else(|| format!("when {wf}: not a field with declared values"))?;
+            if c.fields.contains(wf) || c.set.contains_key(wf) {
+                return Err(format!("when {wf}: the command gives or sets it"));
+            }
+            if listed.is_empty() {
+                return Err(format!("when {wf}: no value listed"));
+            }
+            for v in listed {
+                match v {
+                    None if !fd.nullable => {
+                        return Err(format!(
+                            "when {wf}: null on a field that always holds a value"
+                        ));
+                    }
+                    Some(v) if !fd.rules.options.contains(v) => {
+                        return Err(format!("when {wf}: {v} is not one of its options"));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for x in &w.fields {
+            if b.field(x).is_none()
+                || x == "id"
+                || b.lifecycle.as_ref().is_some_and(|l| &l.field == x)
+            {
+                return Err(format!("{x} is not a field it can require"));
+            }
+            if c.requires.contains(x) || !seen.insert(x.as_str()) {
+                return Err(format!("{x} is required twice"));
+            }
+            if c.fields.iter().any(|g| g == x) {
+                return Err(format!("{x} is both required and given with the command"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// What command `c` of `t` sets or checks among internal fields, as the kernel's `command_touches` counts it on a
 /// write: its `set` and `fields`, its subject field, what its guards, `set` expressions, the locks and the record
 /// rules read (a field, a relation keyed by one, a related record's internal field).
@@ -1982,6 +2036,11 @@ fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<Strin
         .chain(c.fields.iter())
         .chain(c.subject_field.iter())
         .chain(c.requires.iter())
+        .chain(
+            c.requires_when
+                .iter()
+                .flat_map(|w| w.fields.iter().chain(w.when_in.keys())),
+        )
         .find(|f| internal.contains(f))
     {
         return Some(f.clone());

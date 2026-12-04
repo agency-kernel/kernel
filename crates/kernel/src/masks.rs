@@ -101,6 +101,14 @@ pub(crate) fn command_touches(
     out.extend(among(t, c.set.keys().map(String::as_str)));
     // A required field is read (whether it holds a value).
     out.extend(among(t, c.requires.iter().map(String::as_str)));
+    // ... and so are a conditional requirement's fields and the fields its condition reads.
+    out.extend(among(
+        t,
+        c.requires_when
+            .iter()
+            .flat_map(|w| w.fields.iter().chain(w.when_in.keys()))
+            .map(String::as_str),
+    ));
     out.extend(among(t, c.subject_field.iter().map(String::as_str)));
     out.extend(record_reads(
         t,
@@ -549,8 +557,8 @@ mod tests {
                 let mut text = text.to_string();
                 if *p == SECTION {
                     text = text.replacen(
-                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n",
-                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, report_id]\n",
+                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n",
+                        "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode, report_id]\n",
                         1,
                     );
                 }

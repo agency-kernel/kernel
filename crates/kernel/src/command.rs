@@ -362,21 +362,48 @@ pub(crate) fn present(v: Option<&Value>) -> bool {
     }
 }
 
-/// The fields a command `requires` that `rec` (the record with the caller's fields) leaves empty: one
+/// Whether `rec` holds one of `listed` in `field` (`None`: no value). A value that is no text matches no listed text.
+fn holds_one_of(rec: &Record, field: &str, listed: &[Option<String>]) -> bool {
+    let v = match rec.get(field) {
+        None | Some(Value::Null) => None,
+        Some(Value::Text(s)) => Some(s.as_str()),
+        Some(_) => return false,
+    };
+    listed.iter().any(|l| l.as_deref() == v)
+}
+
+/// The fields command `c` requires of `rec`: its `requires`, then the fields of each `requires_when` entry whose
+/// `when` fields all hold one of their listed values.
+pub(crate) fn required<'a>(c: &'a CommandDecl, rec: &Record) -> Vec<&'a str> {
+    let mut out: Vec<&str> = c.requires.iter().map(String::as_str).collect();
+    for w in &c.requires_when {
+        if w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {
+            out.extend(
+                w.fields
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|f| !out.contains(f))
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+    out
+}
+
+/// The fields a command requires (`required`) that `rec` (the record with the caller's fields) leaves empty: one
 /// `command.field_required` per field, in one answer.
 pub(crate) fn check_requires(
     command: &str,
     c: &CommandDecl,
     rec: &Record,
 ) -> Result<(), KernelError> {
-    let missing = c
-        .requires
-        .iter()
-        .filter(|f| !present(rec.get(f.as_str())))
+    let missing = required(c, rec)
+        .into_iter()
+        .filter(|f| !present(rec.get(*f)))
         .map(|f| {
             Reason::new("command.field_required")
                 .with("command", command)
-                .with("field", f.as_str())
+                .with("field", f)
         });
     match Reason::gather(missing) {
         Some(r) => Err(KernelError::Refused(r)),
@@ -461,6 +488,46 @@ pub(crate) fn relations_read<'a>(srcs: impl Iterator<Item = &'a str>) -> BTreeSe
 mod tests {
     use super::*;
     use kernel_api::{ActorId, TenantId};
+
+    /// `requires_when` (G67): the fields a command requires by the record's declared values, on top of `requires`;
+    /// `null` lists no value; a value of another type matches no listed text.
+    #[test]
+    fn required_follows_the_declared_values() {
+        let c: CommandDecl = serde_yaml_ng::from_str(
+            "label: x\nfrom: [draft]\nto: done\nby: [user]\nrequires: [a]\nrequires_when:\n  - { when: { mode: [in_person] }, fields: [b, c] }\n  - { when: { mode: [remote, null], kind: [tutorial] }, fields: [d] }\n",
+        )
+        .unwrap();
+        let rec = |mode: Option<Value>, kind: &str| {
+            let mut r = Record::from([("kind".to_string(), Value::Text(kind.into()))]);
+            if let Some(m) = mode {
+                r.insert("mode".into(), m);
+            }
+            r
+        };
+        let text = |s: &str| Some(Value::Text(s.into()));
+        assert_eq!(
+            required(&c, &rec(text("remote"), "meeting")),
+            ["a"],
+            "REQUIRES WHEN ALL: every `when` field must match"
+        );
+        assert_eq!(
+            required(&c, &rec(text("in_person"), "tutorial")),
+            ["a", "b", "c"],
+            "REQUIRES WHEN: a matching entry adds its fields"
+        );
+        assert_eq!(required(&c, &rec(text("remote"), "tutorial")), ["a", "d"]);
+        assert_eq!(
+            required(&c, &rec(Some(Value::Null), "tutorial")),
+            ["a", "d"],
+            "REQUIRES WHEN NULL: a null value matches a listed null"
+        );
+        assert_eq!(
+            required(&c, &rec(None, "tutorial")),
+            ["a", "d"],
+            "an absent field is no value"
+        );
+        assert_eq!(required(&c, &rec(Some(Value::Int(1)), "tutorial")), ["a"]);
+    }
 
     fn cancel() -> CommandDecl {
         manifest::tutoring()

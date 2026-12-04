@@ -1,0 +1,118 @@
+# Mutation checks of area `report-handin` (format and rules: tests/mutations.d/README.md): back office lane KD5, G67:
+# a command's `requires_when` requires the form of the record's declared values (a report section's hand-in by its
+# session's delivery mode), at load, at run and on the row flag; G68: the report labels read French. Each entry fails on
+# its own assertion message.
+format: mutations/1
+mutations:
+  # The kernel ignores `requires_when`: a matching entry adds nothing.
+  - id: report-handin-kernel-requires-when
+    rule: report-handin-1
+    file: crates/kernel/src/command.rs
+    search: "    for w in &c.requires_when {"
+    replace: "    for w in c.requires_when.iter().take(0) {"
+    run: cargo test -p kernel --lib required_follows_the_declared_values
+    fails_with: "REQUIRES WHEN: a matching entry adds its fields"
+
+  # A missing value matches no listed `null`: a section with no mode skips the remote form.
+  - id: report-handin-kernel-null-matches
+    rule: report-handin-1
+    file: crates/kernel/src/command.rs
+    search: "        None | Some(Value::Null) => None,"
+    replace: "        None | Some(Value::Null) => Some(\"\"),"
+    run: cargo test -p kernel --lib required_follows_the_declared_values
+    fails_with: "REQUIRES WHEN NULL: a null value matches a listed null"
+
+  # The row flag reads only `requires`: on while the in-person comment is blank.
+  - id: report-handin-flag
+    rule: report-handin-1
+    file: crates/kernel/src/browse.rs
+    search: "        if !crate::command::required(c, row)\n            .into_iter()\n            .all(|f| crate::command::present(row.get(f)))"
+    replace: "        if !c\n            .requires\n            .iter()\n            .all(|f| crate::command::present(row.get(f.as_str())))"
+    run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
+    fails_with: "FLAG: a blank comment keeps the flag off"
+    needs: [db]
+
+  # The session's mode is no longer copied when a section is opened.
+  - id: report-handin-mode-copy
+    rule: report-handin-1
+    file: crates/mod-reports/src/lib.rs
+    search: "                        read::opt_text(&occ, f::MODE)?.map_or(Value::Null, Value::Text),"
+    replace: "                        Value::Null,"
+    run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
+    fails_with: "MODE COPY: the session's mode is copied at open"
+    needs: [db]
+
+  # The pack's in-person form dropped: an in-person hand-in requires nothing of it.
+  - id: report-handin-pack-in-person
+    rule: report-handin-1
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, feeling, comment] }\n"
+    replace: "      # in-person form dropped\n"
+    run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
+    fails_with: "IN PERSON FORM: an in-person hand-in requires its own form"
+    needs: [db]
+
+  # The pack's remote form keyed on `remote` only: a section with no mode requires nothing.
+  - id: report-handin-pack-no-mode
+    rule: report-handin-1
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "when: { occurrence_mode: [remote, null] }"
+    replace: "when: { occurrence_mode: [remote] }"
+    run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
+    fails_with: "NO MODE: a section with no mode skips the remote form"
+    needs: [db]
+
+  # The pack's remote form dropped: a remote hand-in requires nothing of it.
+  - id: report-handin-pack-remote
+    rule: report-handin-1
+    file: packs/tutoring/blueprints/report_section.yaml
+    search: "when: { occurrence_mode: [remote, null] }"
+    replace: "when: { occurrence_mode: [null] }"
+    run: cargo test -p server --all-features --test reports hand_in_requires_the_form_of_the_session_mode
+    fails_with: "REMOTE FORM: a remote hand-in skips its own form"
+    needs: [db]
+
+  # Load: a multi-select as a `when` field accepted (a list holds no one value to match).
+  - id: report-handin-load-declared-values
+    rule: report-handin-1
+    file: crates/manifest/src/validate.rs
+    search: "                .filter(|fd| !fd.rules.options.is_empty() && !fd.rules.multiple)"
+    replace: "                .filter(|fd| !fd.rules.options.is_empty())"
+    run: cargo test -p manifest a_command_requires_fields_by_declared_values
+    fails_with: "no refusal: command hand_in: requires_when: when activities: not a field with declared values"
+
+  # Load: a listed value that is not an option accepted.
+  - id: report-handin-load-options
+    rule: report-handin-1
+    file: crates/manifest/src/validate.rs
+    search: "                    Some(v) if !fd.rules.options.contains(v) => {"
+    replace: "                    Some(v) if v.is_empty() => {"
+    run: cargo test -p manifest a_command_requires_fields_by_declared_values
+    fails_with: "no refusal: command hand_in: requires_when: when occurrence_mode: online is not one of its options"
+
+  # Load: a `when` field the command sets itself accepted (the flag, which reads the stored row, could not tell).
+  - id: report-handin-load-set
+    rule: report-handin-1
+    file: crates/manifest/src/validate.rs
+    search: "            if c.fields.contains(wf) || c.set.contains_key(wf) {"
+    replace: "            if c.fields.contains(wf) {"
+    run: cargo test -p manifest a_command_requires_fields_by_declared_values
+    fails_with: "no refusal: command hand_in: requires_when: when occurrence_mode: the command gives or sets it"
+
+  # One matching `when` field is enough: an entry applies to the wrong kind of record.
+  - id: report-handin-kernel-all-match
+    rule: report-handin-1
+    file: crates/kernel/src/command.rs
+    search: "        if w.when_in.iter().all(|(f, l)| holds_one_of(rec, f, l)) {"
+    replace: "        if w.when_in.iter().any(|(f, l)| holds_one_of(rec, f, l)) {"
+    run: cargo test -p kernel --lib required_follows_the_declared_values
+    fails_with: "REQUIRES WHEN ALL: every `when` field must match"
+
+  # G68: a report follow-up field loses its French text (the page reads English there).
+  - id: report-french-labels
+    rule: report-handin-2
+    file: packs/tutoring/i18n/fr.yaml
+    search: "field.report_section.feeling: \"Déroulement\"\n"
+    replace: "# feeling: no French text\n"
+    run: cargo test -p manifest report_labels_read_french
+    fails_with: "REPORT FRENCH: report labels without a French text"

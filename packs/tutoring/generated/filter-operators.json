@@ -626,6 +626,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "occurrence_mode": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "due_at": [
       "range",
       "relative"

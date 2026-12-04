@@ -73,7 +73,7 @@ mutations:
   - id: command-requires-checked
     rule: rft-3
     file: crates/kernel/src/command.rs
-    search: "        .filter(|f| !present(rec.get(f.as_str())))\n"
+    search: "        .filter(|f| !present(rec.get(*f)))\n"
     replace: "        .filter(|_| false)\n"
     run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
     fails_with: "a section handed in without an activity"
@@ -93,7 +93,7 @@ mutations:
   - id: command-requires-flag
     rule: rft-3
     file: crates/kernel/src/browse.rs
-    search: "            .all(|f| crate::command::present(row.get(f.as_str())))\n"
+    search: "            .all(|f| crate::command::present(row.get(f)))\n"
     replace: "            .all(|_| true)\n"
     run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
     fails_with: "hand_in flag with no activity"

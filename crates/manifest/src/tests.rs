@@ -3375,7 +3375,7 @@ fn cascades_write_no_hidden_field_of_their_target() {
             files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
         })
     };
-    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n";
+    let internal = "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n";
     for (cascade, section, needle) in [
         (
             "  - { relation: sections, command: sign, run: send_back }\n",
@@ -3628,12 +3628,8 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
 #[test]
 fn a_command_requires_fields_of_its_record() {
     const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
-    let b = tutoring().blueprint("report_section").cloned().unwrap();
-    assert!(
-        b.commands["hand_in"]
-            .requires
-            .contains(&"activities".to_string())
-    );
+    const AT: &str = "    subject_field: author_id\n";
+    let with = |line: &str| format!("{AT}    {line}\n");
     for (bad, needle) in [
         (
             "nonsense",
@@ -3647,23 +3643,108 @@ fn a_command_requires_fields_of_its_record() {
     ] {
         refused(
             SECTION,
-            "    requires: [subject, ",
-            &format!("    requires: [{bad}, subject, "),
+            AT,
+            &with(&format!("requires: [{bad}, homework]")),
             needle,
         );
     }
     // Each once, and never a field given with the command.
     refused(
         SECTION,
-        "    requires: [subject, ",
-        "    requires: [subject, subject, ",
-        "command hand_in: requires subject twice",
+        AT,
+        &with("requires: [homework, homework]"),
+        "command hand_in: requires homework twice",
+    );
+    refused(
+        SECTION,
+        AT,
+        &with("requires: [homework]\n    fields: [homework]"),
+        "command hand_in: homework is both required and given with the command",
+    );
+}
+
+/// `requires_when` (G67): a command requires an entry's fields when the record's `when` fields each hold a listed
+/// value. Checked at load: a `when` field has declared options and lists only them (null only where the field may
+/// hold none), the command neither gives nor sets it; each entry requires fields `requires` could name, once.
+#[test]
+fn a_command_requires_fields_by_declared_values() {
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const IN_PERSON: &str = "      - { when: { occurrence_mode: [in_person] }, fields: [subject_1_id, feeling, comment] }";
+    let b = tutoring().blueprint("report_section").cloned().unwrap();
+    let rw = &b.commands["hand_in"].requires_when;
+    assert_eq!(rw.len(), 2);
+    assert_eq!(
+        rw[0].when_in["occurrence_mode"],
+        vec![Some("remote".to_string()), None]
+    );
+    assert!(rw[0].fields.contains(&"activities".to_string()));
+    assert_eq!(rw[1].fields, ["subject_1_id", "feeling", "comment"]);
+    let needle = |e: &str| format!("command hand_in: requires_when: {e}");
+    for (to, e) in [
+        (
+            "      - { when: { occurrence_kind: [tutorial] }, fields: [subject_1_id, feeling, comment] }",
+            "when occurrence_kind: not a field with declared values",
+        ),
+        (
+            "      - { when: { activities: [reading] }, fields: [subject_1_id, feeling, comment] }",
+            "when activities: not a field with declared values",
+        ),
+        (
+            "      - { when: { occurrence_mode: [online] }, fields: [subject_1_id, feeling, comment] }",
+            "when occurrence_mode: online is not one of its options",
+        ),
+        (
+            "      - { when: { occurrence_mode: [] }, fields: [subject_1_id, feeling, comment] }",
+            "when occurrence_mode: no value listed",
+        ),
+        (
+            "      - { when: {}, fields: [subject_1_id, feeling, comment] }",
+            "an entry needs a `when` and `fields`",
+        ),
+        (
+            "      - { when: { occurrence_mode: [in_person] }, fields: [] }",
+            "an entry needs a `when` and `fields`",
+        ),
+        (
+            "      - { when: { occurrence_mode: [in_person] }, fields: [nonsense] }",
+            "nonsense is not a field it can require",
+        ),
+        (
+            "      - { when: { occurrence_mode: [in_person] }, fields: [status] }",
+            "status is not a field it can require",
+        ),
+        (
+            "      - { when: { occurrence_mode: [in_person] }, fields: [feeling, feeling] }",
+            "feeling is required twice",
+        ),
+    ] {
+        refused(SECTION, IN_PERSON, to, &needle(e));
+    }
+    // Null only on a field that may hold none.
+    refused(
+        SECTION,
+        "type: text, nullable: true, label: field.report_section.occurrence_mode,",
+        "type: text, label: field.report_section.occurrence_mode,",
+        &needle("when occurrence_mode: null on a field that always holds a value"),
+    );
+    // Never a field already required, or one the command gives or sets.
+    refused(
+        SECTION,
+        "    subject_field: author_id\n",
+        "    subject_field: author_id\n    requires: [feeling]\n",
+        &needle("feeling is required twice"),
     );
     refused(
         SECTION,
         "    subject_field: author_id\n",
-        "    subject_field: author_id\n    fields: [subject]\n",
-        "command hand_in: subject is both required and given with the command",
+        "    subject_field: author_id\n    fields: [comment]\n",
+        &needle("comment is both required and given with the command"),
+    );
+    refused(
+        SECTION,
+        "    set:\n      submitted_at: now\n",
+        "    set:\n      submitted_at: now\n      occurrence_mode: \"'remote'\"\n",
+        &needle("when occurrence_mode: the command gives or sets it"),
     );
 }
 
@@ -4594,6 +4675,33 @@ fn value_labels_name_values_of_an_open_text_field() {
         "a value labelled twice",
         "rules: { value_labels: [learner, learner] }",
         "role: value label learner is not an identifier, or listed twice",
+    );
+}
+
+/// G68: the report pages read French. Every English label of a report, its sections and its score rows (fields,
+/// options, states, commands and their inputs), and the pair's report count, has a French text.
+#[test]
+fn report_labels_read_french() {
+    let m = tutoring();
+    let fr = &m.translations["fr"];
+    let report = |k: &str| {
+        k == "field.engagement.report_count"
+            || ["field", "option", "state", "command", "input"]
+                .iter()
+                .any(|kind| {
+                    ["report", "report_section", "report_score"]
+                        .iter()
+                        .any(|e| k.starts_with(&format!("{kind}.{e}.")))
+                })
+    };
+    let missing: Vec<&String> = m
+        .labels
+        .keys()
+        .filter(|k| report(k) && !fr.contains_key(*k))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "REPORT FRENCH: report labels without a French text: {missing:?}"
     );
 }
 

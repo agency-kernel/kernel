@@ -59,6 +59,9 @@ pub(crate) mod f {
     /// The session's kind, copied onto each section it opens (summaries list event reports apart).
     pub const OCCURRENCE_KIND: &str = "occurrence_kind";
     pub const KIND: &str = "kind";
+    /// The session's delivery mode, copied onto each section it opens: it chooses the form the hand-in requires.
+    pub const OCCURRENCE_MODE: &str = "occurrence_mode";
+    pub const MODE: &str = "delivery_mode";
     pub const BENEFICIARY: &str = "beneficiary_id";
     pub const PARTY: &str = "party_id";
     pub const ENDS: &str = "ends_at";
@@ -296,6 +299,10 @@ impl<R: Records, S: Settings, C: kernel_api::Clock> Reporting<R, S, C> {
                     (
                         f::OCCURRENCE_KIND.into(),
                         read::opt_text(&occ, f::KIND)?.map_or(Value::Null, Value::Text),
+                    ),
+                    (
+                        f::OCCURRENCE_MODE.into(),
+                        read::opt_text(&occ, f::MODE)?.map_or(Value::Null, Value::Text),
                     ),
                 ]),
             });

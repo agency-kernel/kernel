@@ -28,6 +28,8 @@ struct W {
     site_b: Uuid,
     tok: BTreeMap<&'static str, String>,
     id: BTreeMap<&'static str, Uuid>,
+    /// An active subject of the agency (the in-person form's first subject).
+    subject: Uuid,
 }
 
 fn at(s: &str) -> DateTime<Utc> {
@@ -42,7 +44,8 @@ fn tutor_id(w: &W) -> J {
     json!(w.id["tutor"].to_string())
 }
 
-/// The fields handing a section in requires (the pack's `hand_in.requires`), filled, merged into `extra`.
+/// The fields handing in a remote session's section requires (the pack's `hand_in.requires_when`), filled, merged
+/// into `extra`.
 fn form(mut extra: J) -> J {
     for r in RATINGS {
         extra[r] = json!(4);
@@ -56,7 +59,7 @@ fn form(mut extra: J) -> J {
 }
 
 /// What a family never reads on a report section (`access.internal`): the author, the review, the assessment.
-const HIDDEN_FROM_FAMILIES: [&str; 25] = [
+const HIDDEN_FROM_FAMILIES: [&str; 26] = [
     "author_id",
     "returned_reason",
     "returned_at",
@@ -76,13 +79,14 @@ const HIDDEN_FROM_FAMILIES: [&str; 25] = [
     "activities",
     "cross_curricular",
     "coordinator_observation",
-    // The in-person form and the session's kind (G58, G61).
+    // The in-person form and the session's kind and mode (G58, G61, G67).
     "subject_1_id",
     "subject_2_id",
     "subject_3_id",
     "feeling",
     "comment",
     "occurrence_kind",
+    "occurrence_mode",
 ];
 
 /// The eight ratings of the report form.
@@ -215,6 +219,13 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         let t = if who == "other" { other_tenant } else { tenant };
         tok.insert(who, s.auth.issue(t, ActorId(id[who]), 3600).unwrap());
     }
+    let subject = Uuid::now_v7();
+    db.exec(&format!(
+        "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+         VALUES ('{}', '{subject}', 'subject', 'subject-{subject}', 'Mathematics', 'active')",
+        tenant.0
+    ))
+    .await;
     Some(W {
         s,
         db,
@@ -223,6 +234,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         site_b,
         tok,
         id,
+        subject,
     })
 }
 
@@ -306,6 +318,20 @@ impl W {
         parts: &[(&str, &str)],
         ends_at: &str,
     ) -> (Uuid, Uuid) {
+        self.session_in("in_person", site, provider, beneficiary, parts, ends_at)
+            .await
+    }
+
+    /// `session` in a delivery mode.
+    async fn session_in(
+        &self,
+        mode: &str,
+        site: Uuid,
+        provider: &str,
+        beneficiary: &str,
+        parts: &[(&str, &str)],
+        ends_at: &str,
+    ) -> (Uuid, Uuid) {
         let planner = self.ctx("admin");
         let ends = at(ends_at);
         let occ = self
@@ -319,6 +345,7 @@ impl W {
                     ("provider_id".into(), Value::Uuid(self.id[provider])),
                     ("beneficiary_id".into(), Value::Uuid(self.id[beneficiary])),
                     ("title".into(), Value::Text("Maths".into())),
+                    ("delivery_mode".into(), Value::Text(mode.into())),
                     (
                         "starts_at".into(),
                         Value::Time(ends - chrono::TimeDelta::hours(1)),
@@ -468,14 +495,24 @@ impl W {
         .await
     }
 
-    /// Writes a complete section (summary and every score) as its author.
+    /// The fields handing in an in-person session's section requires, filled, merged into `extra`.
+    fn in_person(&self, mut extra: J) -> J {
+        extra["subject_1_id"] = json!(self.subject.to_string());
+        extra["feeling"] = json!("good");
+        extra["comment"] = json!("Fractions went well");
+        extra
+    }
+
+    /// Writes a complete section (both forms and every score) as its author.
     async fn complete(&self, section: &J, who: &str) {
         let (st, j) = self
             .patch(
                 "report_section",
                 &section["id"],
                 who,
-                form(json!({ "summary": "Fractions", "progress": "on_track" })),
+                self.in_person(form(
+                    json!({ "summary": "Fractions", "progress": "on_track" }),
+                )),
             )
             .await;
         assert_eq!(
@@ -1092,6 +1129,197 @@ async fn opening_sections_refusals() {
     w.done().await;
 }
 
+/// The refused fields of a `command.field_required` answer, sorted.
+fn required_fields(j: &J) -> Vec<String> {
+    let mut out: Vec<String> = match j["errors"].as_array() {
+        Some(es) => es
+            .iter()
+            .map(|e| e["params"]["field"].as_str().unwrap_or("?").to_string())
+            .collect(),
+        None => vec![j["params"]["field"].as_str().unwrap_or("?").to_string()],
+    };
+    out.sort();
+    out
+}
+
+/// G67: handing a section in requires the form of its session's delivery mode, copied onto the section when it is
+/// opened. In person: a first subject, how it felt and a comment (none of the remote form). Remote: today's
+/// ratings, the subject, the summary and the activities (none of the in-person form). A section that holds no mode
+/// (opened before the copy) keeps the remote form. The row's `hand_in` flag follows the same fields.
+#[tokio::test]
+async fn hand_in_requires_the_form_of_the_session_mode() {
+    let Some(w) = world().await else { return };
+    w.clock(at("2026-11-03T17:00:00Z")).await;
+    let parts = [("tutor", "provider"), ("child", "beneficiary")];
+    let mut remote_form: Vec<String> = RATINGS.iter().map(|r| r.to_string()).collect();
+    remote_form.extend(["activities", "subject", "summary"].map(String::from));
+    remote_form.sort();
+    let in_person_form: Vec<String> = ["comment", "feeling", "subject_1_id"]
+        .map(String::from)
+        .to_vec();
+    let flag = async |rep: Uuid| w.sections(rep, "tutor").await["tutor"]["_can"]["hand_in"].clone();
+    let hand_in = async |sec: &J| w.command(&sec["id"], "hand_in", "tutor", json!({})).await;
+    let fill_scores = async |sec: &J| {
+        for s in w.scores(sec, "tutor").await {
+            let (st, j) = w
+                .patch(
+                    "report_score",
+                    &s["id"],
+                    "tutor",
+                    json!({ "score": "secure" }),
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+        }
+    };
+
+    // In person: copied at open; the remote form alone is not enough, the in-person form alone is.
+    let (_, rep) = w
+        .session_in(
+            "in_person",
+            w.site_a,
+            "tutor",
+            "child",
+            &parts,
+            "2026-11-03T16:00:00Z",
+        )
+        .await;
+    w.open(rep, "tutor").await;
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    assert_eq!(
+        sec["occurrence_mode"], "in_person",
+        "MODE COPY: the session's mode is copied at open: {sec}"
+    );
+    fill_scores(&sec).await;
+    let (st, j) = hand_in(&sec).await;
+    assert_eq!(
+        (st, required_fields(&j)),
+        (StatusCode::CONFLICT, in_person_form.clone()),
+        "IN PERSON FORM: an in-person hand-in requires its own form: {j}"
+    );
+    assert_eq!(code(&j), "command.field_required", "{j}");
+    let (st, j) = w
+        .patch("report_section", &sec["id"], "tutor", form(json!({})))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = hand_in(&sec).await;
+    assert_eq!(
+        required_fields(&j),
+        in_person_form,
+        "the remote form does not stand in: {j} ({st})"
+    );
+    // A blank comment is no comment.
+    let (st, j) = w
+        .patch("report_section", &sec["id"], "tutor", {
+            let mut b = w.in_person(json!({}));
+            b["comment"] = json!("  ");
+            b
+        })
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        flag(rep).await,
+        json!(false),
+        "FLAG: a blank comment keeps the flag off"
+    );
+    let (st, j) = hand_in(&sec).await;
+    assert_eq!(
+        (st, required_fields(&j)),
+        (StatusCode::CONFLICT, vec!["comment".to_string()]),
+        "IN PERSON COMMENT: a blank comment is handed in: {j}"
+    );
+    // The in-person form filled, with the remote form emptied again: handed in.
+    let mut body = w.in_person(json!({ "subject": null, "summary": null, "activities": null }));
+    for r in RATINGS {
+        body[r] = J::Null;
+    }
+    let (st, j) = w.patch("report_section", &sec["id"], "tutor", body).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        flag(rep).await,
+        json!(true),
+        "the in-person form filled: the flag is on"
+    );
+    let (st, j) = hand_in(&sec).await;
+    assert_eq!(
+        (st, j["record"]["status"].as_str().or(j["status"].as_str())),
+        (StatusCode::OK, Some("submitted")),
+        "IN PERSON: the in-person form alone is handed in: {j}"
+    );
+
+    // Remote: the in-person form alone is not enough.
+    let (_, rep) = w
+        .session_in(
+            "remote",
+            w.site_a,
+            "tutor",
+            "child",
+            &parts,
+            "2026-11-03T16:00:00Z",
+        )
+        .await;
+    w.open(rep, "tutor").await;
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    assert_eq!(sec["occurrence_mode"], "remote", "copied at open: {sec}");
+    fill_scores(&sec).await;
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &sec["id"],
+            "tutor",
+            w.in_person(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        flag(rep).await,
+        json!(false),
+        "REMOTE FORM: a remote hand-in skips its own form (the flag is on)"
+    );
+    let (st, j) = hand_in(&sec).await;
+    assert_eq!(
+        (st, required_fields(&j)),
+        (StatusCode::CONFLICT, remote_form.clone()),
+        "REMOTE FORM: a remote hand-in skips its own form: {j}"
+    );
+
+    // No mode copied (a section opened before the copy): the remote form, as before.
+    let (_, rep) = w
+        .session_in(
+            "in_person",
+            w.site_a,
+            "tutor",
+            "child",
+            &parts,
+            "2026-11-03T16:00:00Z",
+        )
+        .await;
+    w.open(rep, "tutor").await;
+    let sec = w.sections(rep, "tutor").await["tutor"].clone();
+    w.db.exec(&format!(
+        "UPDATE report_sections SET occurrence_mode = NULL WHERE id = '{}'",
+        sec["id"].as_str().unwrap()
+    ))
+    .await;
+    fill_scores(&sec).await;
+    let (st, j) = w
+        .patch(
+            "report_section",
+            &sec["id"],
+            "tutor",
+            w.in_person(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = hand_in(&sec).await;
+    assert_eq!(
+        (st, required_fields(&j)),
+        (StatusCode::CONFLICT, remote_form),
+        "NO MODE: a section with no mode skips the remote form: {j}"
+    );
+    w.done().await;
+}
+
 /// G14–G16: the author hands in a complete section (their own act), staff validate it or send it back with a
 /// reason, a validated section is reopened for a correction; nobody validates, sends back or reopens their own
 /// section; handed in, the section and its score rows are frozen for every writer.
@@ -1101,13 +1329,21 @@ async fn validation_and_correction() {
     w.clock(at("2026-11-03T17:00:00Z")).await;
     let parts = [("tutor", "provider"), ("child", "beneficiary")];
     let (_, rep) = w
-        .session(w.site_a, "tutor", "child", &parts, "2026-11-03T16:00:00Z")
+        .session_in(
+            "remote",
+            w.site_a,
+            "tutor",
+            "child",
+            &parts,
+            "2026-11-03T16:00:00Z",
+        )
         .await;
     w.open(rep, "tutor").await;
     let sec = w.sections(rep, "tutor").await["tutor"].clone();
     let sid = sec["id"].clone();
 
-    // Incomplete: every field `hand_in` requires refused at once, one reason per field (declared config, not code)
+    // Incomplete (a remote session's form): every field `hand_in` requires refused at once, one reason per field
+    // (declared config, not code)
     // ...
     let (st, j) = w.command(&sid, "hand_in", "tutor", json!({})).await;
     assert_eq!(
@@ -3317,11 +3553,13 @@ async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
 }
 
 /// Opens one section per child given (each its own session with the tutor), every one complete, as the tutor.
+/// Each child's remote session (the full rating form), its section complete.
 async fn complete_sections(w: &W, children: &[&'static str]) -> Vec<J> {
     let mut out = vec![];
     for child in children {
         let (_, rep) = w
-            .session(
+            .session_in(
+                "remote",
                 w.site_a,
                 "tutor",
                 child,
