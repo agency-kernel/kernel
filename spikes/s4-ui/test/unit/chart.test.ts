@@ -114,3 +114,26 @@ test('a chart reaches the web document; a client without it gets the update noti
     assert.equal(find(doc.root)?.block, block, client);
   }
 });
+
+test('a role without one series query loses that series only; without any, the chart is pruned', () => {
+  const chartOn = (counts: any[], ...denied: string[]) => {
+    const node = { type: 'block', id: 'kv_chart', block: 'chart@1', props: { query: 'q.learners.kpis', by: 'group_id', counts } };
+    const { bundle, errors } = bundleFor('oakridge-tutoring', (f: any) => {
+      // the chart alone on the page, so its series stay under the page's query limit
+      f.pages['page.learners'].layout.children = [node];
+      f.cedar.roles.manager.queries = f.cedar.roles.manager.queries.filter((q: string) => !denied.includes(q));
+    });
+    assert.deepEqual(errors, []);
+    const find = (n: any): any => (n?.id === 'kv_chart' ? n : (n?.children ?? []).map(find).find(Boolean));
+    const { doc } = compileScreen(bundle, { roles: ['manager'], size: 'expanded', client: core.clients[0], locale: 'en', route: 'page.learners' });
+    assert.ok('root' in doc, 'a web client gets the screen, not the update notice');
+    return find(doc.root);
+  };
+  const labels = (c: any) => c?.props.counts.map((x: any) => x.label);
+  const mixed = [{ label: 'All' }, { label: 'Listed', query: 'q.learners.list' }];
+  assert.deepEqual(labels(chartOn(mixed)), ['All', 'Listed'], 'a role with every query keeps every series');
+  assert.deepEqual(labels(chartOn(mixed, 'q.learners.list')), ['All'], 'a denied series query drops that series only');
+  assert.equal(chartOn(mixed, 'q.learners.list', 'q.learners.kpis'), undefined, 'denied the chart query, the chart is pruned');
+  const own = [{ label: 'Listed', query: 'q.learners.list' }, { label: 'Cohorts', query: 'q.cohorts.list' }];
+  assert.equal(chartOn(own, 'q.learners.list', 'q.cohorts.list'), undefined, 'with every series denied the chart is pruned, never drawn empty');
+});
