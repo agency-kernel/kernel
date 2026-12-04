@@ -121,6 +121,7 @@ filter.custom: "A filter this bar cannot show is active."
 filter.op.eq: is
 filter.op.in: is one of
 filter.op.not_in: is not one of
+filter.op.contains_any: "contains any of"
 filter.op.range: between
 filter.op.relative: in span
 filter.op.is_empty: is empty
@@ -259,6 +260,8 @@ directory.kind.staff: Staff
 directory.kind.learner: Learner
 directory.kind.guardian: Guardian
 picker.search: "Search: {label}"
+picker.chosen: "Chosen: {label}"
+picker.remove: "Remove {label}"
 picker.search_plain: "Search…"
 picker.more: More
 picker.none: No match.

@@ -335,12 +335,17 @@ pub(crate) fn operand(t: &Table, field: &str) -> Option<Operand> {
 enum Kind {
     Closed(Vec<String>),
     Ref(String),
+    /// A list of references (`refs`): matched by any of its ids the reader can see.
+    RefList(String),
     Plain(SqlType),
 }
 
 fn kind(t: &Table, field: &str, o: Operand) -> Kind {
     if let Some(target) = t.refs.get(field) {
         return Kind::Ref(target.clone());
+    }
+    if let Some(rl) = t.ref_lists.get(field) {
+        return Kind::RefList(rl.target.clone());
     }
     if let Some(lc) = t.lifecycle.as_ref().filter(|lc| lc.field == field) {
         return Kind::Closed(lc.states.iter().map(|s| s.id.clone()).collect());
@@ -360,9 +365,10 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     let multi = t
         .rules
         .get(field)
-        .is_some_and(|r| r.multiple && !r.options.is_empty());
+        .is_some_and(|r| r.multiple && !r.options.is_empty())
+        || t.ref_lists.contains_key(field);
     if t.list.filter.iter().any(|f| f == field) && multi {
-        // A multi-select: a list of declared options, matched by any of them.
+        // A multi-select, or a list of references: matched by any of the values (options, or ids).
         ops.push("contains_any");
         if o.nullable() {
             ops.extend(["is_empty", "is_not_empty"]);
@@ -370,6 +376,7 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     } else if t.list.filter.iter().any(|f| f == field) {
         ops.extend(match kind(t, field, o) {
             Kind::Closed(_) | Kind::Ref(_) => &["eq", "in", "not_in"][..],
+            Kind::RefList(_) => &[][..],
             Kind::Plain(SqlType::Text | SqlType::Uuid) => &["eq", "in", "not_in"][..],
             Kind::Plain(SqlType::Int8) => &["eq", "range"][..],
             Kind::Plain(SqlType::Date | SqlType::Timestamptz) => &["range", "relative"][..],
@@ -585,14 +592,21 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
                         .with("max", lim.values),
                 ));
             }
-            let options = match &k {
+            let options: &[String] = match &k {
                 Kind::Closed(options) => options,
+                Kind::RefList(_) => &[],
                 _ => return Err(bad_value(field)),
             };
             let mut out = vec![];
             for j in vs {
                 let s = j.as_str().ok_or_else(|| bad_value(field))?;
                 too_long(s)?;
+                // A list of references takes ids (rendered against the reader's view of the target).
+                if matches!(k, Kind::RefList(_)) {
+                    let id = uuid::Uuid::parse_str(s).map_err(|_| bad_value(field))?;
+                    out.push(id.to_string());
+                    continue;
+                }
                 if !options.iter().any(|o| o == s) {
                     return Err(KernelError::Invalid(
                         Reason::new("filter.not_an_option")
@@ -608,7 +622,7 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
     Ok(Leaf {
         operand: o,
         target: match k {
-            Kind::Ref(target) => Some(target),
+            Kind::Ref(target) | Kind::RefList(target) => Some(target),
             _ => None,
         },
         internal: t.internal.contains(&o.sql()),
@@ -738,12 +752,16 @@ pub(crate) fn ref_values(
     match f {
         Filter::All(xs) | Filter::Any(xs) => xs.iter().for_each(|x| ref_values(t, x, out)),
         Filter::Term(x) => {
-            let Some(target) = t.refs.get(x.field.as_str()) else {
+            let Some(target) = t
+                .refs
+                .get(x.field.as_str())
+                .or_else(|| t.ref_lists.get(x.field.as_str()).map(|rl| &rl.target))
+            else {
                 return;
             };
             let vals: Vec<&J> = match &x.op {
                 TermOp::Eq(v) => vec![v],
-                TermOp::In(vs) | TermOp::NotIn(vs) => vs.iter().collect(),
+                TermOp::In(vs) | TermOp::NotIn(vs) | TermOp::ContainsAny(vs) => vs.iter().collect(),
                 _ => vec![],
             };
             let ids = vals
@@ -778,7 +796,10 @@ pub(crate) fn hide_refs(
                 _ => Filter::Any(kept),
             })
         }
-        Filter::Term(x) if t.refs.contains_key(x.field.as_str()) => {
+        Filter::Term(x)
+            if t.refs.contains_key(x.field.as_str())
+                || t.ref_lists.contains_key(x.field.as_str()) =>
+        {
             let seen = |v: &J| {
                 v.as_str()
                     .and_then(|s| uuid::Uuid::parse_str(s).ok())
@@ -794,7 +815,7 @@ pub(crate) fn hide_refs(
                     out.push(hidden(1));
                     None
                 }
-                TermOp::In(vs) | TermOp::NotIn(vs) => {
+                TermOp::In(vs) | TermOp::NotIn(vs) | TermOp::ContainsAny(vs) => {
                     let kept: Vec<J> = vs.iter().filter(|v| seen(v)).cloned().collect();
                     if kept.len() < vs.len() {
                         out.push(hidden(vs.len() - kept.len()));
@@ -804,6 +825,7 @@ pub(crate) fn hide_refs(
                     }
                     let op = match &x.op {
                         TermOp::In(_) => TermOp::In(kept),
+                        TermOp::ContainsAny(_) => TermOp::ContainsAny(kept),
                         _ => TermOp::NotIn(kept),
                     };
                     Some(Filter::Term(Term {
@@ -999,6 +1021,18 @@ impl Compiled<'_> {
             Test::Empty(true) => format!("({col} IS NULL)"),
             Test::Empty(false) => format!("({col} IS NOT NULL)"),
             Test::Contains(s) => format!("({col} ILIKE {})", b.bind(Param::Text(like_pattern(s)))),
+            Test::ContainsAny(vs) if l.target.is_some() => {
+                // A list of references: one of its ids is among the values AND visible to the reader (fail closed:
+                // only with the target's residual), so an id the reader cannot see matches nothing.
+                let target = l.target.as_ref().ok_or(KernelError::Forbidden)?;
+                let (tt, view) = self.targets.get(target).ok_or(KernelError::Forbidden)?;
+                let ph = b.bind(Param::TextArray(vs.clone()));
+                let sub = visible_ids(tt, b, view)?;
+                format!(
+                    "(EXISTS (SELECT 1 FROM jsonb_array_elements_text({col}) AS e(v) \
+                     WHERE e.v = ANY({ph}) AND e.v::uuid IN ({sub})))"
+                )
+            }
             Test::ContainsAny(vs) => {
                 let ph = b.bind(Param::TextArray(vs.clone()));
                 self.visible(l, format!("jsonb_exists_any({col}, {ph})"), b)?

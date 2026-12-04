@@ -1434,7 +1434,7 @@ fn ref_target_needs_an_access_map() {
         "packs/tutoring/blueprints/org_unit.yaml",
         "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n",
         "",
-        "ref org_unit must be a uuid field to a known entity with access",
+        "ref org_unit must be a uuid field (or a json list with multiple) to a known entity with access",
     );
 }
 
@@ -1582,6 +1582,82 @@ fn a_json_field_cannot_be_a_list_filter() {
             .contains("list.filter: notes is not a usable field"),
         "{e}"
     );
+}
+
+/// G79: a list of references (`refs`) is a json list of uuids naming an entity with access, optionally narrowed by a
+/// text field of the target to one of its values (`ref_where`); it can be a list filter (`contains_any`). Anything
+/// else is refused at load.
+#[test]
+fn a_list_of_references_is_checked_at_load() {
+    let path = "packs/tutoring/blueprints/learner.yaml";
+    let src = tutoring_sources();
+    let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
+    let plain = "{ name: notes, type: text, nullable: true, label: field.learner.notes, rules: { max_len: 2000 } }";
+    assert!(text.contains(plain), "the notes field moved");
+    let with = |field: &str| {
+        let t = text.replacen(plain, field, 1).replacen(
+            "filter: [site_id,",
+            "filter: [notes, site_id,",
+            1,
+        );
+        Manifest::from_sources(&Sources {
+            files: src
+                .files
+                .iter()
+                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
+                .collect(),
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    let field = |rest: &str| {
+        format!("{{ name: notes, type: json, nullable: true, label: field.learner.notes, {rest} }}")
+    };
+    const LIST: &str = "ref: ref_item, rules: { multiple: true }";
+    with(&field(&format!("{LIST}, ref_where: {{ kind: subject }}")))
+        .expect("a list of subjects, filterable");
+    with(&field(LIST)).expect("a list of reference items of any kind");
+    for (rest, why) in [
+        (
+            "ref: nowhere, rules: { multiple: true }".to_string(),
+            "must be a uuid field",
+        ),
+        (
+            format!("{LIST}, ref_where: {{ kind: colour }}"),
+            "ref_where kind: colour",
+        ),
+        (
+            format!("{LIST}, ref_where: {{ nope: subject }}"),
+            "ref_where nope: subject",
+        ),
+        (
+            "ref: ref_item, ref_where: { kind: subject }".to_string(),
+            "needs a declared schema",
+        ),
+        (
+            "schema: uuid_list, ref_where: { kind: subject }".to_string(),
+            "ref_where needs a list of references",
+        ),
+        (
+            "ref: ref_item, rules: { multiple: true, options: [a] }".to_string(),
+            "options or a ref (not both)",
+        ),
+        (
+            "schema: uuid_list, ref: ref_item, rules: { multiple: true }".to_string(),
+            "no schema",
+        ),
+        (
+            "ref: ref_item, ref_edit: true, rules: { multiple: true }".to_string(),
+            "ref_edit needs a ref",
+        ),
+    ] {
+        let e = with(&field(&rest)).expect_err(&rest);
+        assert!(e.contains(why), "{rest}: {e}");
+    }
+    // A single reference is still a uuid field, and takes no ref_where.
+    let e = with("{ name: notes, type: uuid, nullable: true, label: field.learner.notes, ref: ref_item, ref_where: { kind: subject } }")
+        .expect_err("ref_where on a single reference");
+    assert!(e.contains("ref_where needs a list of references"), "{e}");
 }
 
 const AUTO: &str = "packs/tutoring/automations.yaml";
@@ -3596,7 +3672,7 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
         (
             activities,
             "rules: { multiple: true } }\n",
-            "activities: multiple needs a json field with options and no schema",
+            "activities: multiple needs a json field with options or a ref (not both) and no schema",
         ),
         (
             "  - { name: activities, type: json, nullable: true,",
@@ -3611,7 +3687,7 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
         (
             "  - { name: activities, type: json,",
             "  - { name: activities, type: text,",
-            "activities: multiple needs a json field with options and no schema",
+            "activities: multiple needs a json field with options or a ref (not both) and no schema",
         ),
         (
             activities,
@@ -4421,7 +4497,7 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
             "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n",
             "",
         )],
-        "ref org_unit must be a uuid field to a known entity with access",
+        "ref org_unit must be a uuid field (or a json list with multiple) to a known entity with access",
     );
     // The closure's node table without `tree`: an open create is refused, a closed one loads.
     refuses(

@@ -571,6 +571,28 @@ pub(crate) fn ids_matching(
     Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
 }
 
+/// `ids_matching` narrowed to the rows whose text columns hold the given values (a `refs` list's `ref_where`). The
+/// columns are the target's own (validated at load); an unknown one fails closed.
+pub(crate) fn ids_matching_where(
+    t: &Table,
+    tenant: TenantId,
+    ids: &[Uuid],
+    access: &Residual,
+    eq: &[(&str, String)],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let ph = b.bind(Param::UuidArray(ids.to_vec()));
+    let mut extra = vec![format!("{} = ANY({ph})", t.id_column)];
+    for (c, v) in eq {
+        let Some(col) = t.columns.iter().find(|x| x.name == *c) else {
+            return Err(KernelError::Config(format!("{}: no column {c}", t.name)));
+        };
+        extra.push(format!("{} = {}", col.name, b.bind(Param::Text(v.clone()))));
+    }
+    let w = where_clause(t, &mut b, extra, access)?;
+    Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
+}
+
 /// Saved views of `entity` the caller may read: their own, and those shared with one of their roles.
 /// `id` narrows to one view (for a change, locked `FOR UPDATE`).
 pub(crate) fn select_views(
@@ -778,7 +800,8 @@ pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelE
     let s = match v {
         Value::Text(s) => s,
         Value::Int(i) => return check_range(r, col, *i),
-        Value::Json(j) if r.multiple => return check_multiple(r, col, j),
+        // a list of references (no options) is checked against its target (`refs::check_ref_lists`)
+        Value::Json(j) if r.multiple && !r.options.is_empty() => return check_multiple(r, col, j),
         _ => return Ok(()),
     };
     let n = s.chars().count() as u32;

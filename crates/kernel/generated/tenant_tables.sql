@@ -460,6 +460,8 @@ CREATE TABLE IF NOT EXISTS individuals (
   department text,
   managed_by uuid,
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
+  subject_ids jsonb,
+  level_ids jsonb,
   volunteer_roles jsonb CHECK (jsonb_typeof(volunteer_roles) = 'array' AND volunteer_roles <@ '["teacher", "civic_service", "other"]'::jsonb),
   entered_on date,
   exited_on date,

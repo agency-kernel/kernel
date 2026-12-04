@@ -120,6 +120,7 @@ filter.custom: "Un filtre que cette barre ne sait pas afficher est actif."
 filter.op.eq: est
 filter.op.in: est parmi
 filter.op.not_in: n'est pas parmi
+filter.op.contains_any: "contient l'un de"
 filter.op.range: entre
 filter.op.relative: sur la période
 filter.op.is_empty: est vide
@@ -258,6 +259,8 @@ directory.kind.staff: Équipe
 directory.kind.learner: Élève
 directory.kind.guardian: Responsable légal
 picker.search: "Rechercher : {label}"
+picker.chosen: "Choisis : {label}"
+picker.remove: "Retirer {label}"
 picker.search_plain: "Rechercher…"
 picker.more: Plus
 picker.none: Aucun résultat.

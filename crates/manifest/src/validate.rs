@@ -664,20 +664,22 @@ fn blueprint(
     }
     for fd in &b.fields {
         rules(b, fd, label)?;
-        if fd.ref_edit && fd.ref_to.is_none() {
+        ref_list(m, f, fd)?;
+        if fd.ref_edit && fd.single_ref().is_none() {
             return Err(err(f, format!("{}: ref_edit needs a ref", fd.name)));
         }
         if let Some(target) = &fd.ref_to {
-            // The target's view decides what the caller may link: it needs an access map (fail closed).
+            // The target's view decides what the caller may link: it needs an access map (fail closed). A list of
+            // references (G79) is a json field with `multiple` (`ref_list`).
             let known = m
                 .blueprints
                 .iter()
                 .any(|x| &x.entity == target && x.access.is_some());
-            if fd.ty != FieldType::Uuid || !known {
+            if (fd.ty != FieldType::Uuid && fd.ref_list().is_none()) || !known {
                 return Err(err(
                     f,
                     format!(
-                        "{}: ref {target} must be a uuid field to a known entity with access",
+                        "{}: ref {target} must be a uuid field (or a json list with multiple) to a known entity with access",
                         fd.name
                     ),
                 ));
@@ -1198,14 +1200,15 @@ fn blueprint(
         ("sort", &l.sort),
     ] {
         for x in xs {
-            // A json field has no filter operator (docs/filters.md) unless it is a multi-select (`contains_any`), and
+            // A json field has no filter operator (docs/filters.md) unless it is a multi-select or a list of references
+            // (`contains_any`), and
             // search is over text. Read-model labels sort only (a label is masked per reader, S66); a count sorts and
             // filters (rendered as the list's own count under the reader's view); a computed column filters and
             // searches like a field of its type. A lookup sorts only, like a label (masked per reader).
             let base = b.field(x).is_some() || b.read_model.computed.iter().any(|c| &c.name == x);
-            let multi = b
-                .field(x)
-                .is_some_and(|fd| fd.rules.multiple && !fd.rules.options.is_empty());
+            let multi = b.field(x).is_some_and(|fd| {
+                fd.rules.multiple && (!fd.rules.options.is_empty() || fd.ref_to.is_some())
+            });
             // A count filters too (`eq`, `range`): the kernel renders the list's own count under the reader's view.
             let count = b.read_model.counts.iter().any(|c| &c.name == x);
             let ok = match column_type(b, x) {
@@ -1381,7 +1384,7 @@ fn read_model(
         }
         let target = b
             .field(&l.of)
-            .and_then(|fd| fd.ref_to.as_deref())
+            .and_then(|fd| fd.single_ref())
             .and_then(|t| m.blueprints.iter().find(|x| x.entity == t));
         match target {
             Some(t) if t.display.is_some() => {}
@@ -1412,7 +1415,7 @@ fn read_model(
             None => target.is_some_and(|x| {
                 x.access.is_some()
                     && x.field(&c.by)
-                        .is_some_and(|fd| fd.ref_to.as_deref() == Some(b.entity.as_str()))
+                        .is_some_and(|fd| fd.single_ref() == Some(b.entity.as_str()))
             }),
             // With `on`, a uuid `by` of the target holds it.
             Some(_) => target.is_some_and(|x| {
@@ -1649,11 +1652,13 @@ fn rules(
         ));
     }
     // A multi-select: a json list of options (the options say which values, `multiple` that several may be chosen).
-    if r.multiple && (fd.ty != FieldType::Json || r.options.is_empty() || fd.schema.is_some()) {
+    // A list of references (G79) is a json field with `multiple` and a `ref` instead of options.
+    let listed = !r.options.is_empty() != fd.ref_to.is_some();
+    if r.multiple && (fd.ty != FieldType::Json || !listed || fd.schema.is_some()) {
         return Err(err(
             f,
             format!(
-                "{}: multiple needs a json field with options and no schema",
+                "{}: multiple needs a json field with options or a ref (not both) and no schema",
                 fd.name
             ),
         ));
@@ -2821,6 +2826,44 @@ fn kernel_read_is_a_fixed_parent_link(
         .find(|(_, c)| c.fields.contains(&r.on) || c.set.contains_key(&r.on))
     {
         return why(&format!("{} not written by command {c}", r.on));
+    }
+    Ok(())
+}
+
+/// A list of references (`refs`, G79): a json field whose schema is a list of uuids, to a known entity with access
+/// (its view decides what the caller may list, fail closed); `ref_where` names text fields of that entity, each with
+/// a value its closed list allows (when it has one). Never with `ref` or `ref_edit` (one uuid, not a list).
+fn ref_list(m: &Manifest, f: &str, fd: &Field) -> Result<(), ManifestError> {
+    if fd.ref_where.is_empty() {
+        return Ok(());
+    }
+    let Some(target) = fd.ref_list() else {
+        return Err(err(
+            f,
+            format!(
+                "{}: ref_where needs a list of references (ref with multiple)",
+                fd.name
+            ),
+        ));
+    };
+    let Some(tb) = m.blueprints.iter().find(|x| x.entity == target) else {
+        return Ok(()); // the ref check names an unknown target
+    };
+    for (k, v) in &fd.ref_where {
+        let ok = tb.fields.iter().any(|x| {
+            &x.name == k
+                && x.ty == FieldType::Text
+                && (x.rules.options.is_empty() || x.rules.options.contains(v))
+        });
+        if !ok {
+            return Err(err(
+                f,
+                format!(
+                    "{}: ref_where {k}: {v} is not a text field of {target} holding that value",
+                    fd.name
+                ),
+            ));
+        }
     }
     Ok(())
 }

@@ -38,9 +38,34 @@ pub struct Field {
     /// is a change of that group): else `field.ref_not_found` (404), the same answer as a target it cannot see.
     #[serde(default)]
     pub ref_edit: bool,
+    /// Fixed values the targets of a reference must hold (`{ kind: subject }`: reference items of one kind), for a
+    /// list of references (`ref` on a json field with `rules: { multiple: true }`, G79): a target that does not is
+    /// refused like one the caller cannot see (`field.ref_not_found`).
+    #[serde(default)]
+    pub ref_where: BTreeMap<String, String>,
 }
 
 impl Field {
+    /// The target of a single reference (a uuid field with `ref`).
+    pub fn single_ref(&self) -> Option<&str> {
+        if self.ty == FieldType::Json {
+            None
+        } else {
+            self.ref_to.as_deref()
+        }
+    }
+
+    /// The target of a list of references (G79): a json field with `ref` and `rules: { multiple: true }`, holding a
+    /// list of ids. On every write each id is checked as a single reference is (the caller sees the target and it
+    /// holds `ref_where`, else `field.ref_not_found`), and an id is listed once (`field.repeated_option`).
+    pub fn ref_list(&self) -> Option<&str> {
+        if self.ty == FieldType::Json && self.rules.multiple {
+            self.ref_to.as_deref()
+        } else {
+            None
+        }
+    }
+
     /// Set at insert from its default and never written by callers (`timestamp` with `default: now`).
     pub fn kernel_owned(&self) -> bool {
         self.ty == FieldType::Timestamp

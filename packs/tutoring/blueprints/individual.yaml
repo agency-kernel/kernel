@@ -48,6 +48,10 @@ fields:
   # Delivery modes the person takes part in (G71): a multi-select, filterable with contains_any.
   - { name: modes, type: json, nullable: true, label: field.individual.modes, rules: { multiple: true, options: [in_person, remote] } }
   # Volunteer roles (a multi-select). A tutor is an individual of kind tutor, not a role here.
+  # Lists of reference items (G79): the subjects and levels this person teaches or follows. Each id is checked on
+  # every write against the writer's view of reference items and their kind; an id is listed once.
+  - { name: subject_ids, type: json, nullable: true, label: field.individual.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules: { multiple: true } }
+  - { name: level_ids, type: json, nullable: true, label: field.individual.level_ids, ref: ref_item, ref_where: { kind: level }, rules: { multiple: true } }
   - { name: volunteer_roles, type: json, nullable: true, label: field.individual.volunteer_roles, rules: { multiple: true, options: [teacher, civic_service, other] } }
   # With the agency: entry and exit (with its reason), and an engagement of 3, 6 or 12 months (G70) whose end the
   # kernel computes (`engagement_ends_on`), with a target of hours.
@@ -70,9 +74,9 @@ indexes:
   - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
   - { name: individuals_actor, columns: [tenant_id, actor_id] }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether
@@ -121,7 +125,7 @@ read_model:
     - { name: attendance_recorded, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late, absent_excused, absent_unexcused] }, label: field.individual.attendance_recorded }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended]
   sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded]
   default_sort: last_name
 access:
