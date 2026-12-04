@@ -1,0 +1,17 @@
+/* order@1: tokens only. One row per item; the handle is a full-size touch target. */
+.order ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.order li {
+  display: flex; align-items: center; gap: var(--space-3); min-height: var(--target-min-touch); padding: 0 var(--space-3);
+  border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); background: var(--color-surface-base);
+}
+.order li.order-over { border-color: var(--color-brand-primary); border-style: dashed; }
+.order li.order-new { border-color: var(--color-brand-primary); background: var(--color-surface-raised); }
+.order .order-handle {
+  min-width: var(--target-min-touch); min-height: var(--target-min-touch); border: 0; background: transparent; cursor: grab;
+  color: var(--color-text-muted); font: inherit;
+}
+.order .order-handle:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
+.order .order-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.order .order-badge { font-size: var(--font-size-small); font-weight: var(--font-weight-strong); color: var(--color-brand-primary); }
+.order .order-hint { margin: 0 0 var(--space-2); font-size: var(--font-size-small); color: var(--color-text-muted); }
+.order .order-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

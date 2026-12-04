@@ -1,0 +1,22 @@
+# order@1 catalogue cases (gap G98). Rows are siblings of one list with an int order field (`sort_order` by default);
+# only the rows whose order changes are written, through the update command.
+cases:
+  - id: editable
+    title: A reference list reordered by drag or keyboard; the row just created is highlighted
+    node:
+      type: block
+      id: order
+      block: order@1
+      props:
+        query: q.levels.list
+        title: Levels
+        fields: { label: label, order: sort_order }
+        edit: { command: levels.update }
+        highlight: params.created
+  - id: read-only
+    title: No edit command (not configured, or not the reader's): the list in its order, no handles
+    node:
+      type: block
+      id: order
+      block: order@1
+      props: { query: q.levels.list, fields: { label: label } }

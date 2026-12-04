@@ -33,3 +33,5 @@ directory@1:   {}
 page-header@1: {}
 # Modes of a page as explicit routes (Phase 1); options the principal may not open are dropped.
 mode-switch@1: {}
+# The display order of a list's rows by drag or keyboard; writes only the rows whose order changes (gap G98).
+order@1:       {}
