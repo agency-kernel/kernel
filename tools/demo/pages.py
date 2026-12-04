@@ -2,7 +2,9 @@
 """The demo machine's local pages (tools/demo/README.md), standard library only, on loopback:
 
 - /messages: every mail and SMS the capture channels "sent", per seeded tenant, newest first, refreshed every few
-  seconds. Nothing is delivered anywhere: a test tenant's channels capture (ADR 023).
+  seconds, each as the text its recipient reads (its template in `--locale`, French by default; the key when the
+  pack has no text for it), next to its template key. Nothing is delivered anywhere: a test tenant's channels
+  capture (ADR 023).
 - the outbox pump: the seeded API runs no worker, so due timers and the messages they queue are run here every
   `--pump` seconds (POST /test/timers/run per tenant), as the worker role would; /messages also has the button.
 - /video: the sessions of each tenant with a join link per participant, and /video/join, a fake video room whose
@@ -36,8 +38,10 @@ PREFERRED = ("admin", "manager", "coordinator", "planner")
 
 
 class Api:
-    def __init__(self, base: str, seeded_path: str):
+    def __init__(self, base: str, seeded_path: str, locale: str = "fr"):
         self.base = base.rstrip("/")
+        # The language captured messages are read in (no recipient locale is stored yet).
+        self.locale = locale
         with open(seeded_path, encoding="utf-8") as f:
             self.tenants: dict = json.load(f)
         # uuid -> "tenant/key", to show seed keys instead of ids.
@@ -178,7 +182,8 @@ class Handler(BaseHTTPRequestHandler):
     def captured(self) -> dict:
         out = {}
         for t in self.api.tenants:
-            st, j = self.api.call(t, "GET", "/test/messages")
+            q = urllib.parse.urlencode({"locale": self.api.locale})
+            st, j = self.api.call(t, "GET", f"/test/messages?{q}")
             out[t] = j.get("items", []) if st == 200 else {"error": st, **j}
         return out
 
@@ -196,12 +201,13 @@ class Handler(BaseHTTPRequestHandler):
             rows = "".join(
                 f"<tr><td><span class='tag'>{esc(m.get('channel'))}</span></td>"
                 f"<td>{esc(self.api.name(m.get('to')))}<br><span class='muted'>{esc(m.get('address'))}</span></td>"
-                f"<td>{esc(m.get('template'))}<br><span class='muted'>{esc(m.get('variant'))} · {esc(m.get('audience'))}</span></td>"
+                f"<td>{esc(m.get('text') or m.get('template'))}<br><span class='muted'>{esc(m.get('template'))} · "
+                f"{esc(m.get('variant'))} · {esc(m.get('audience'))}</span></td>"
                 f"<td><code>{esc(json.dumps(m.get('params'), ensure_ascii=False))}</code></td>"
                 f"<td>{esc(self.api.name(m.get('record')))}</td></tr>"
                 for m in reversed(items)
             )
-            parts.append("<table><tr><th>Channel</th><th>To</th><th>Template</th><th>Values</th><th>About</th></tr>"
+            parts.append("<table><tr><th>Channel</th><th>To</th><th>Message</th><th>Values</th><th>About</th></tr>"
                          f"{rows}</table>")
         return "".join(parts)
 
@@ -252,8 +258,9 @@ def main() -> int:
     ap.add_argument("--listen", default="127.0.0.1:8091")
     ap.add_argument("--pump", type=float, default=5, help="seconds between outbox rounds (0: only the button)")
     ap.add_argument("--warm", action="store_true", help="one read per member, then exit")
+    ap.add_argument("--locale", default="fr", help="language the captured messages are shown in (BCP-47)")
     a = ap.parse_args()
-    api = Api(a.api, a.seeded)
+    api = Api(a.api, a.seeded, a.locale)
     if a.warm:
         t = time.monotonic()
         n = api.warm()

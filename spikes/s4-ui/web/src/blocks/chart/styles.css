@@ -1,0 +1,41 @@
+/* chart@1: theme tokens only (series colours come from tone tokens, set inline as var(--...)). */
+.chart { display: flex; flex-direction: column; gap: var(--space-3); }
+.chart-title { margin: 0; }
+.chart-note { margin: 0; color: var(--color-text-muted); }
+.chart-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); justify-content: flex-start; font-size: var(--font-size-small); color: var(--color-text-default); }
+.chart-legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* phones: the legend under the plot, centred */
+.chart[data-compact] .chart-legend { order: 2; justify-content: center; }
+.chart-swatch { display: inline-block; width: 12px; height: 12px; border-radius: var(--radius-sm); flex: none; }
+
+.chart-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.chart-row { position: relative; display: flex; align-items: center; gap: var(--space-2); min-height: 24px; border-radius: var(--radius-sm); }
+.chart-row:focus-visible { outline: 2px solid var(--color-brand-primary); outline-offset: 2px; }
+.chart-cat { flex: 0 0 30%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-small); color: var(--color-text-default); }
+.chart-track { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; align-self: stretch; }
+.chart-bar { display: block; height: 8px; min-width: 0; border-radius: 2px; }
+.chart-bars[data-stacked] .chart-track { flex-direction: row; justify-content: flex-start; align-items: center; }
+.chart-stack { display: flex; height: 20px; min-width: 0; border-radius: 2px; overflow: hidden; }
+.chart-seg { display: block; flex-basis: 0; min-width: 0; height: 100%; }
+.chart-total { flex: none; font-size: var(--font-size-small); font-weight: var(--font-weight-strong); color: var(--color-text-default); font-variant-numeric: tabular-nums; }
+
+/* columns: categories side by side, bars grow up from a common baseline */
+.chart-bars[data-orientation="vertical"] { flex-direction: row; align-items: flex-end; height: 240px; gap: var(--space-2); }
+.chart-bars[data-orientation="vertical"] .chart-row { flex: 1 1 0; flex-direction: column-reverse; align-items: stretch; height: 100%; justify-content: flex-start; }
+.chart-bars[data-orientation="vertical"] .chart-track { flex-direction: row; align-items: flex-end; justify-content: center; }
+.chart-bars[data-orientation="vertical"] .chart-bar { width: 12px; height: auto; }
+.chart-bars[data-orientation="vertical"][data-stacked] .chart-track { align-items: flex-end; justify-content: center; }
+.chart-bars[data-orientation="vertical"] .chart-stack { flex-direction: column-reverse; width: 24px; height: auto; }
+.chart-bars[data-orientation="vertical"] .chart-total, .chart-bars[data-orientation="vertical"] .chart-cat { text-align: center; flex: none; }
+
+.chart-line { position: relative; height: 240px; }
+.chart-line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.chart-cols { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; display: flex; }
+.chart-cols .chart-row { flex: 1 1 0; align-self: stretch; }
+
+.chart-donut { display: flex; justify-content: center; }
+.chart-donut svg { width: 200px; height: 200px; }
+.chart-donut-total { font-size: 6px; font-weight: var(--font-weight-strong); fill: var(--color-text-default); }
+
+.chart-tip { position: absolute; z-index: 2; top: 100%; left: 0; margin-top: var(--space-1); display: flex; flex-direction: column; gap: 2px; padding: var(--space-2); background: var(--color-surface-base); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); font-size: var(--font-size-small); color: var(--color-text-default); white-space: nowrap; pointer-events: none; }
+.chart-tip-row { display: inline-flex; align-items: center; gap: var(--space-1); }

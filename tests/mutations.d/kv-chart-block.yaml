@@ -1,0 +1,33 @@
+# Mutation checks of lane KV's chart block in spikes/s4-ui (format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kv-chart-block.md.
+format: mutations/1
+mutations:
+  # A filter control narrows a count's fixed filter; it never replaces it.
+  - id: kv-chart-filter-anded
+    rule: kv-7
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "    const f = andFilters(fixed.filter, filter || undefined);"
+    replace: "    const f = filter || fixed.filter;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/chart.test.ts
+    fails_with: "the fixed filter is kept, not replaced"
+
+  # Ties on total go by name, then by value: the server's order never shows through.
+  - id: kv-chart-tie-by-name
+    rule: kv-8
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "  all.sort((a, b) => b.total - a.total || coll.compare(a.label, b.label) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));"
+    replace: "  all.sort((a, b) => b.total - a.total);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/chart.test.ts
+    fails_with: "ties on total go by name"
+
+  # Categories named after the top-N cut stay the ones chosen: an unnamed one never pushes a named one out.
+  - id: kv-chart-cut-kept
+    rule: kv-8
+    file: spikes/s4-ui/web/src/blocks/chart/logic.ts
+    search: "if (!opts.only || opts.only.includes(k)) keys.add(k);"
+    replace: "keys.add(k);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/chart.test.ts
+    fails_with: "named after the cut, the chosen categories stay"

@@ -8,6 +8,7 @@ import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
+import { ChartBlock } from './blocks/chart/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { BulkBar } from './blocks/bulk-bar/web.tsx';
@@ -520,6 +521,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'notice@1': Notice,
   'filter-bar@1': recordsOnly(FilterBar),
   'filter-panel@1': recordsOnly(FilterPanel),
+  'chart@1': recordsOnly(ChartBlock),
   'bulk-bar@1': recordsOnly(BulkBar),
   'import@1': recordsOnly(ImportBlock),
   'weekly-grid@1': recordsOnly(WeeklyGrid),

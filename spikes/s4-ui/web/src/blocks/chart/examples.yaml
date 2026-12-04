@@ -1,0 +1,49 @@
+# chart@1 catalogue cases. Counts of records grouped by one field (`by`), one series per count query; colours are
+# tone registry names. Values are read from the records API (`/count?by=<field>`).
+cases:
+  - id: stacked-by-status
+    title: One entity counted per group, stacked by status (top 10, totals, names in the tooltip)
+    node:
+      type: block
+      id: chart_status
+      block: chart@1
+      props:
+        query: q.learners.kpis
+        by: group_id
+        kind: stacked_bar
+        top: 10
+        categories: { query: q.cohorts.list, value: id, label: name }
+        counts:
+          - { label: Active, args: { f.status: '"active"' }, tone: category.1 }
+          - { label: Paused, args: { f.status: '"paused"' }, tone: category.2 }
+          - { label: Archived, args: { f.status: '"archived"' }, tone: category.3 }
+  - id: stacked-several-counts
+    title: Several counts over the same groups (another entity per series)
+    node:
+      type: block
+      id: chart_mix
+      block: chart@1
+      props:
+        query: q.learners.kpis
+        by: group_id
+        kind: stacked_bar
+        categories: { query: q.cohorts.list }
+        counts:
+          - { label: Learners }
+          - { label: Sessions, query: q.sessions.count, by: cohort_id }
+  - id: bars-with-names
+    title: Side-by-side bars with each group's name beside its bar
+    node:
+      type: block
+      id: chart_bars
+      block: chart@1
+      props: { query: q.learners.kpis, by: level, category_axis: true, counts: [{ label: Remote, args: { f.mode: '"remote"' } }, { label: On site, args: { f.mode: '"onsite"' } }] }
+  - id: columns
+    title: Columns (vertical bars)
+    node: { type: block, id: chart_cols, block: chart@1, props: { query: q.learners.kpis, by: level, orientation: vertical, counts: [{ label: Learners }] } }
+  - id: line
+    title: A line per series
+    node: { type: block, id: chart_line, block: chart@1, props: { query: q.learners.kpis, by: level, kind: line, counts: [{ label: Learners, tone: brand }] } }
+  - id: donut
+    title: A donut (one slice per group, or per series when there are several)
+    node: { type: block, id: chart_donut, block: chart@1, props: { query: q.learners.kpis, by: status, kind: donut, title: Learners by status, counts: [{ label: Learners }] } }

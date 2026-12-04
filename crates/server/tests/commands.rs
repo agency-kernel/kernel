@@ -281,6 +281,81 @@ async fn t5a_cancel_tells_each_party_once() {
     w.done().await;
 }
 
+/// G32 (KD3): the demo's message page shows what the recipient reads: each captured message's variant template in the
+/// locale asked for (`?locale=fr`), its values filled in; English without a locale or for a language the pack lacks.
+#[tokio::test]
+async fn captured_messages_read_as_their_text_in_a_locale() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (parent, child, _) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let (st, j) = w
+        .call(
+            &format!("/v1/commands/occurrences/{id}/cancel"),
+            &tutor_tok,
+            None,
+            Some(json!({ "inputs": { "reason": "provider_unavailable" } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.run_timers().await;
+    // The family's SMS (the guardian variant) and the pupil's in-app message, as each locale renders them.
+    let read = |q: &'static str| {
+        let w = &w;
+        async move {
+            let j = w.ok("GET", &format!("/test/messages{q}"), None).await;
+            let pick = |to: Uuid| {
+                j["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|m| m["template"] == CANCELLED && m["to"] == json!(to))
+                    .cloned()
+                    .unwrap_or_else(|| panic!("no cancel message to {to}: {j}"))
+            };
+            (pick(parent), pick(child))
+        }
+    };
+    let (fam, pupil) = read("?locale=fr").await;
+    let filled = |m: &J, text: &str| {
+        text.replace("{title}", m["params"]["title"].as_str().unwrap())
+            .replace("{starts_at}", m["params"]["starts_at"].as_str().unwrap())
+    };
+    assert_eq!(
+        (&fam["text_key"], &fam["text"]),
+        (
+            &json!("message.occurrence.cancelled_guardian_text"),
+            &json!(filled(
+                &fam,
+                "La séance {title} de votre enfant du {starts_at} est annulée"
+            ))
+        ),
+        "the family reads the guardian variant in French"
+    );
+    assert_eq!(
+        pupil["text"],
+        json!(filled(&pupil, "{title} du {starts_at} est annulée")),
+        "the pupil reads the default variant in French"
+    );
+    for q in ["", "?locale=de"] {
+        let (fam, _) = read(q).await;
+        assert_eq!(
+            fam["text"],
+            json!(filled(
+                &fam,
+                "Your child's session {title} on {starts_at} is cancelled"
+            )),
+            "{q:?}: English without a locale the pack has"
+        );
+    }
+    w.done().await;
+}
+
 /// T5a, reports: a session with a draft report can still be cancelled (dropping the draft is the step 8
 /// cascade); then its report is frozen with `occurrence.cancelled`, while the report of a live session is not.
 #[tokio::test]

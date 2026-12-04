@@ -201,7 +201,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
           const [g, v] = f.split('__');
           if (v !== undefined) row[f] = j.by?.[g]?.[v] ?? 0;
         }
-        return { rows: [row as Row], can: {}, total: j.total };
+        return { rows: [row as Row], can: {}, total: j.total, groups: j.by ?? {} };
       }
       return { rows: j.items.map((x: any) => rowOf(q.entity, x)), can: { [`${q.entity}.create`]: !!j.can?.create }, total: j.total };
     },

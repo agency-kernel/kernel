@@ -1,0 +1,249 @@
+// chart@1 in the browser (web): each count reads `/count?by=<field>` with its own args, the categories are ordered by
+// total and cut to the top N, the names of reference categories come from one list read of those categories only,
+// a category's name, counts and total show on hover and focus (the category axis is hidden), the legend sits top left
+// on a wide screen and bottom centre on a phone, a filter control above the chart narrows every count, and a failed
+// or empty read says so. The chart is added to oakridge's learners page; the records API is mocked.
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { core } from '../unit/helpers';
+import { blueprints, meta } from './blueprints';
+import { WEB } from './util';
+import { signIn } from '../sign-in';
+
+test.use({ timezoneId: 'Europe/Paris', locale: 'en-GB' });
+
+const TENANT = 'oakridge-tutoring';
+const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const G = (n: number) => `00000000-0000-4000-8000-0000000c00${String(n).padStart(2, '0')}`;
+const NAMES = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [G(i + 1), `Group ${String.fromCharCode(65 + i)}`]));
+
+/** Learners per group and status (12 groups have learners: the chart shows the top 10). */
+const ACTIVE: Record<string, number> = { [G(1)]: 5, [G(2)]: 1, [G(3)]: 2, [G(4)]: 7, [G(5)]: 1, [G(6)]: 1, [G(7)]: 3, [G(8)]: 1, [G(9)]: 1, [G(10)]: 1, [G(11)]: 1, [G(12)]: 1 };
+const ARCHIVED: Record<string, number> = { [G(2)]: 6, [G(3)]: 1, [G(13)]: 0 };
+const SESSIONS: Record<string, number> = { [G(1)]: 2, [G(14)]: 4 };
+
+const STATUS_CHART = {
+  type: 'block',
+  id: 'by_group',
+  block: 'chart@1',
+  props: {
+    query: 'q.learners.kpis',
+    by: 'group_id',
+    kind: 'stacked_bar',
+    title: 'Learners per group',
+    categories: { query: 'q.cohorts.list', value: 'id', label: 'name' },
+    counts: [
+      { label: 'Active', args: { 'f.status': '"active"' }, tone: 'category.1' },
+      { label: 'Archived', args: { 'f.status': '"archived"' }, tone: 'category.2' },
+    ],
+  },
+};
+const MIX_CHART = {
+  type: 'block',
+  id: 'mix',
+  block: 'chart@1',
+  props: {
+    query: 'q.learners.kpis',
+    by: 'group_id',
+    kind: 'stacked_bar',
+    title: 'Learners and sessions',
+    top: 3,
+    categories: { query: 'q.cohorts.list' },
+    counts: [{ label: 'Learners', args: { 'f.status': '"active"' } }, { label: 'Sessions', query: 'q.kv.sessions_count', by: 'cohort_id' }],
+  },
+};
+const PANEL = { type: 'block', id: 'panel', block: 'filter-panel@1', props: { targets: ['by_group'], title: 'Filter the chart', fields: [{ field: 'level', kind: 'chips' }] } };
+
+type Reads = { counts: URL[]; names: URL[] };
+
+async function setUp(page: Page, nodes: any[], answer: (u: URL) => { status: number; body: unknown } | null = () => null): Promise<Reads> {
+  const files: any = structuredClone(loadTenant(TENANT));
+  files.tenant.queries['q.kv.sessions_count'] = { entity: 'occurrence', kind: 'count', fields: ['count'] };
+  files.cedar.roles.manager.queries.push('q.kv.sessions_count');
+  files.pages['page.learners'].layout.children.unshift(...structuredClone(nodes));
+  const { bundle, errors } = buildBundle(core, files);
+  expect(errors).toEqual([]);
+  const client = core.clients.find((c) => c.id === 'web-1')!;
+  const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
+  await page.route(`**/docs/${TENANT}/web-1/en/**/*.json`, (route) => {
+    const parts = new URL(route.request().url()).pathname.split('/');
+    const size = parts.pop()!.replace('.json', '');
+    const routeId = parts.pop()!;
+    return json(route, 200, compileScreen(bundle, { roles: ['manager'], size: size as any, client, locale: 'en', route: routeId }).doc);
+  });
+  await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
+  const reads: Reads = { counts: [], names: [] };
+  await page.route('**/v1/**', async (route) => {
+    const u = new URL(route.request().url());
+    const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
+    if (kind === 'meta') {
+      if (!blueprints[entity]) return json(route, 404, {});
+      const m: any = meta(entity);
+      return json(route, 200, { ...m, list: { ...m.list, operators: core.records?.[entity]?.operators ?? {} } });
+    }
+    if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'records' && id === 'count') {
+      const by = u.searchParams.get('by');
+      if (by === 'group_id' || by === 'cohort_id') reads.counts.push(u);
+      const own = answer(u);
+      if (own) return json(route, own.status, own.body);
+      const status = u.searchParams.get('f.status');
+      const map = entity === 'occurrence' ? SESSIONS : status === 'active' ? ACTIVE : status === 'archived' ? ARCHIVED : {};
+      return json(route, 200, { total: Object.values(map).reduce((a, b) => a + b, 0), by: { [by ?? '']: map } });
+    }
+    if (kind === 'records' && entity === 'cohort' && !id) {
+      reads.names.push(u);
+      const f = JSON.parse(u.searchParams.get('filter') ?? 'null');
+      const ids: string[] = f?.op === 'in' ? f.values : Object.keys(NAMES);
+      return json(route, 200, { items: ids.map((x) => ({ id: x, name: NAMES[x] })), total: ids.length, can: {} });
+    }
+    if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
+    return json(route, 404, { code: 'record.not_found' });
+  });
+  return reads;
+}
+
+async function open(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  await signIn(page, 't');
+  await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+  return errors;
+}
+
+const rows = (page: Page, chart: string) => page.locator(`[data-node="${chart}"] .chart-row`);
+
+test('a stacked bar per group: top 10 by total, ties by name, totals at the end, names only in the tooltip', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const reads = await setUp(page, [STATUS_CHART]);
+  const errors = await open(page);
+  const chart = page.getByRole('region', { name: 'Learners per group' });
+  await expect(rows(page, 'by_group')).toHaveCount(10);
+  // totals 7 (B: 1+6), 7 (D), 5 (A), 3 (C: 2+1), 3 (G), then 1s by name: E, F, H, I, J (K and L cut)
+  const order = ['B', 'D', 'A', 'C', 'G', 'E', 'F', 'H', 'I', 'J'].map((x) => G(x.charCodeAt(0) - 64));
+  expect(await rows(page, 'by_group').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')))).toEqual(order);
+  await expect(chart.locator('.chart-total')).toHaveText(['7', '7', '5', '3', '3', '1', '1', '1', '1', '1']);
+  // the category axis is hidden: no name on screen until hover or focus
+  await expect(chart.getByText('Group B')).toHaveCount(0);
+  await expect(chart.getByRole('listitem', { name: 'Group B, Active 1, Archived 6, Total 7' })).toBeVisible();
+  await rows(page, 'by_group').nth(0).hover();
+  const tip = chart.getByRole('tooltip');
+  await expect(tip).toContainText('Group B');
+  await expect(tip).toContainText('Active: 1');
+  await expect(tip).toContainText('Archived: 6');
+  await rows(page, 'by_group').nth(2).focus();
+  await expect(chart.getByRole('tooltip')).toContainText('Group A');
+  // the stack: one segment per non-zero count, in the counts' order, coloured by their tone tokens
+  const segs = rows(page, 'by_group').nth(0).locator('.chart-seg');
+  await expect(segs).toHaveCount(2);
+  expect(await segs.evaluateAll((els) => els.map((e) => (e as HTMLElement).style.background))).toEqual(['var(--color-category-1)', 'var(--color-category-2)']);
+  // the longest bar fills its track; a bar of 1 is a seventh of it
+  const width = (i: number) => rows(page, 'by_group').nth(i).locator('.chart-stack').evaluate((e) => e.getBoundingClientRect().width);
+  expect(Math.abs((await width(9)) * 7 - (await width(0)))).toBeLessThan(2);
+  // two count reads (one per status), the names of the 10 shown groups in one read
+  expect(reads.counts.map((u) => u.searchParams.get('f.status')).sort()).toEqual(['active', 'archived']);
+  expect(reads.counts.every((u) => u.pathname.endsWith('/v1/records/learner/count'))).toBe(true);
+  // (the page's own cohort list is read too, without that filter)
+  const named = reads.names.map((u) => JSON.parse(u.searchParams.get('filter') ?? 'null')).filter((f) => f?.op === 'in');
+  expect(named).toEqual([{ field: 'id', op: 'in', values: order }]);
+  await expect(chart.getByRole('list', { name: 'Legend' }).getByRole('listitem')).toHaveText(['Active', 'Archived']);
+  expect(errors).toEqual([]);
+});
+
+test('counts of different entities stack over the same categories, each grouped by its own field', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const reads = await setUp(page, [MIX_CHART]);
+  await open(page);
+  await expect(rows(page, 'mix')).toHaveCount(3);
+  // A: 5 learners + 2 sessions = 7; D: 7 learners; N: 4 sessions only
+  expect(await rows(page, 'mix').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).toEqual([
+    'Group A, Learners 5, Sessions 2, Total 7',
+    'Group D, Learners 7, Sessions 0, Total 7',
+    'Group N, Learners 0, Sessions 4, Total 4',
+  ]);
+  const session = reads.counts.find((u) => u.pathname.includes('/occurrence/'))!;
+  expect(session.searchParams.get('by')).toBe('cohort_id');
+  expect(session.searchParams.get('f.status')).toBeNull();
+});
+
+test('the legend: top left on a wide screen, bottom centre on a phone; the chart grows with its bars', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await setUp(page, [STATUS_CHART]);
+  await open(page);
+  const chart = page.locator('[data-node="by_group"]');
+  await expect(rows(page, 'by_group')).toHaveCount(10);
+  const box = async (sel: string) => (await chart.locator(sel).boundingBox())!;
+  let legend = await box('.chart-legend');
+  let bars = await box('.chart-bars');
+  expect(legend.y + legend.height).toBeLessThanOrEqual(bars.y);
+  const first = (await chart.locator('.chart-legend li').first().boundingBox())!;
+  expect(first.x - bars.x).toBeLessThan(2);
+  const tall = (await chart.boundingBox())!.height;
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.reload();
+  await expect(rows(page, 'by_group')).toHaveCount(10);
+  legend = await box('.chart-legend');
+  bars = await box('.chart-bars');
+  expect(legend.y).toBeGreaterThanOrEqual(bars.y + bars.height);
+  const items = chart.locator('.chart-legend li');
+  const l = (await items.first().boundingBox())!;
+  const r = (await items.last().boundingBox())!;
+  expect(Math.abs(l.x - legend.x - (legend.x + legend.width - (r.x + r.width)))).toBeLessThan(3);
+  expect(tall).toBeGreaterThan(10 * 24);
+});
+
+test('a filter control above the chart narrows every count, the fixed ones kept', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const reads = await setUp(page, [PANEL, STATUS_CHART]);
+  await open(page);
+  await expect(rows(page, 'by_group')).toHaveCount(10);
+  const n = reads.counts.length;
+  await page.getByRole('region', { name: 'Filter the chart' }).getByRole('button', { name: 'high' }).click();
+  await expect.poll(() => reads.counts.length).toBeGreaterThanOrEqual(n + 2);
+  const after = reads.counts.slice(n);
+  for (const u of after) {
+    expect(JSON.parse(u.searchParams.get('filter')!)).toEqual({ field: 'level', op: 'in', values: ['high'] });
+    expect(u.searchParams.get('by')).toBe('group_id');
+  }
+  expect(after.map((u) => u.searchParams.get('f.status')).sort()).toEqual(['active', 'archived']);
+});
+
+test('a refused count makes the chart an error; nothing counted says so', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, [STATUS_CHART, MIX_CHART], (u) =>
+    u.searchParams.get('f.status') === 'archived' ? { status: 403, body: { code: 'access.denied' } } : u.pathname.includes('/occurrence/') ? null : u.searchParams.get('f.status') === 'active' ? { status: 200, body: { total: 0, by: { group_id: {} } } } : null,
+  );
+  await open(page);
+  await expect(page.getByRole('region', { name: 'Learners per group' }).getByRole('alert')).toHaveText('This chart could not be loaded.');
+  await expect(page.locator('[data-node="by_group"] .chart-row')).toHaveCount(0);
+  // the mix chart: no learners, but sessions; then a chart with nothing at all
+  await expect(rows(page, 'mix')).toHaveCount(2);
+});
+
+test('nothing to count: the empty text, no bars and no legend', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, [STATUS_CHART], () => ({ status: 200, body: { total: 0, by: { group_id: {} } } }));
+  await open(page);
+  const chart = page.getByRole('region', { name: 'Learners per group' });
+  await expect(chart.getByRole('status')).toHaveText('Nothing to show yet.');
+  await expect(chart.locator('.chart-legend')).toHaveCount(0);
+});
+
+test('a donut and a line draw from the same counts', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const donut = { ...STATUS_CHART, id: 'donut', props: { ...STATUS_CHART.props, kind: 'donut', title: 'Donut' } };
+  const line = { ...STATUS_CHART, id: 'line', props: { ...STATUS_CHART.props, kind: 'line', title: 'Line', top: 4 } };
+  await setUp(page, [donut, line]);
+  await open(page);
+  // two counts: one slice each, their totals over the shown groups (active 23 of the top 10, archived 7)
+  const d = page.getByRole('region', { name: 'Donut' });
+  await expect(d.locator('circle[data-slice]')).toHaveCount(2);
+  await expect(d.getByRole('img')).toHaveAttribute('aria-label', 'Active 23, Archived 7');
+  await expect(d.getByRole('list', { name: 'Legend' }).getByRole('listitem')).toHaveText(['Active 23', 'Archived 7']);
+  const l = page.getByRole('region', { name: 'Line' });
+  await expect(l.locator('polyline')).toHaveCount(2);
+  await expect(l.locator('.chart-row')).toHaveCount(4);
+  await l.locator('.chart-row').first().hover();
+  await expect(l.getByRole('tooltip')).toContainText('Group B');
+});
