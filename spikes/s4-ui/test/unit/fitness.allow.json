@@ -44,6 +44,12 @@
       "what": "close",
       "max": 2,
       "reason": "the 'Close' fallback labels of region.close / region.close_drawer, a generic UI verb, not the programme command `close`"
+    },
+    {
+      "rule": "H1",
+      "file": "native/src/registry.tsx",
+      "what": "close",
+      "reason": "the 'Close' fallback label of region.close_drawer on the native drawer, the same generic UI verb as the web drawer's, not the programme command `close`"
     }
   ]
 }

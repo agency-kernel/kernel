@@ -1,7 +1,7 @@
 // Native registry: React Native components for the same primitives and blocks, same prop contracts.
 // Roles and names are set explicitly so the accessibility tree matches the web renderer's.
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
@@ -210,9 +210,36 @@ const Split = ({ node, ctx }: NodeProps) => {
     </View>
   );
 };
+/** Drawer region: shown while the route argument `open_on` is set, over the page (a sheet at phone size), with a
+ *  link to its `close` route; nothing at all while closed (the web renderer's Drawer, records-blocks.tsx). */
+function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNode }) {
+  const th = useT();
+  const params = (ctx.scope.params ?? {}) as Record<string, string>;
+  if (!params[node.drawer.open_on]) return null;
+  const close = node.drawer.close;
+  return (
+    <View
+      role="dialog"
+      aria-modal
+      aria-label={node.label}
+      style={{ position: Platform.OS === 'web' ? 'fixed' : 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, backgroundColor: th.c('surface.base') } as any}
+    >
+      <ScrollView contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }}>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Link ctx={ctx} to={{ route: close.route, args: scopeArgs(close.args, ctx) }}>
+            {ctx.s('region.close_drawer', 'Close')}
+          </Link>
+        </View>
+        {body}
+      </ScrollView>
+    </View>
+  );
+}
+
 function Region({ node, ctx }: NodeProps) {
   const [open, setOpen] = useState(false);
   const body = <View style={{ gap: LAYOUT.gap }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
+  if (node.drawer) return <Drawer node={node} ctx={ctx} body={body} />;
   return (
     <View role="region" aria-label={node.label} style={{ minWidth: 0 }}>
       {node.collapse === 'sheet' ? (
