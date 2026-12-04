@@ -2,6 +2,7 @@
 # from an asset the pack ships (`asset:<path>`); nothing is uploaded here. `mode` narrows it to in-person or remote
 # pages (none: both), `roles` to the roles whose pages show it (none: every role). These narrow what the pages show;
 # they are not access: every member of the agency may read every item (no item is private), and managers keep them.
+# A page shows the items for its role by filtering on `roles` (G97): `roles` contains the role, or is empty.
 # An item is archived, never deleted.
 format: blueprint/1
 entity: media_item
@@ -44,7 +45,7 @@ update:
   fields: [name, url, mode, roles, sort_order]
 list:
   search: [name]
-  filter: [kind, status, mode]
+  filter: [kind, status, mode, roles]
   sort: [sort_order, name, kind]
   default_sort: sort_order
 access:
