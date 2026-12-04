@@ -11,6 +11,7 @@ import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
 import { NativeBulkBar } from '../../web/src/blocks/bulk-bar/native.tsx';
 import { NativeImport } from '../../web/src/blocks/import/native.tsx';
 import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
+import { NativeOrder } from '../../web/src/blocks/order/native.tsx';
 import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
@@ -658,6 +659,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'import@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeImport {...p} /> : null),
   'weekly-grid@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeWeeklyGrid {...p} /> : null),
   'chooser@1': NativeChooser,
+  'order@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeOrder {...p} /> : null),
 });
 
 /**

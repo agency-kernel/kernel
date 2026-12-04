@@ -1,7 +1,7 @@
 // Block props by `name@version`, and plugin block declarations.
 import { z } from 'zod';
 import { Args, Label, NodeId } from '../common.ts';
-import { CallRef, CommandRef, PluginRef, QueryRef, REF_KINDS, RouteRef, SourceRef } from '../refs.ts';
+import { BindingRef, CallRef, CommandRef, PluginRef, QueryRef, REF_KINDS, RouteRef, SourceRef } from '../refs.ts';
 import { Action } from '../actions.ts';
 import { TableProps } from './table.ts';
 import { DetailProps } from './detail.ts';
@@ -24,6 +24,7 @@ import { importProps } from './import.ts';
 import { weeklyGridProps } from './weekly-grid.ts';
 import { chooserProps } from './chooser.ts';
 import { ChartProps } from './chart.ts';
+import { orderProps } from './order.ts';
 
 export * from './binding.ts';
 export * from './table.ts';
@@ -48,6 +49,7 @@ export * from './weekly-grid.ts';
 export * from './chooser.ts';
 export * from './segmented.ts';
 export * from './chart.ts';
+export * from './order.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
 export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
@@ -59,6 +61,8 @@ export const WeeklyGridProps = weeklyGridProps({ Label, QueryRef, CommandRef, Ar
 export const ChooserProps = chooserProps({ Label, NodeId, RouteRef, CommandRef, CallRef, Args });
 /** Modes of a page as explicit routes: blocks/mode-switch.ts. */
 export const ModeSwitchProps = modeSwitchProps({ Label, RouteRef, Args });
+/** The display order of a list's rows, by drag or keyboard (gap G98): blocks/order.ts. */
+export const OrderProps = orderProps({ Label, QueryRef, CommandRef, Args, BindingRef });
 
 export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'table@2': TableProps,
@@ -84,6 +88,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'directory@1': DirectoryProps,
   'page-header@1': PageHeaderProps,
   'mode-switch@1': ModeSwitchProps,
+  'order@1': OrderProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */

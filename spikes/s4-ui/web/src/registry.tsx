@@ -14,6 +14,7 @@ import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { BulkBar } from './blocks/bulk-bar/web.tsx';
 import { ImportBlock } from './blocks/import/web.tsx';
 import { WeeklyGrid } from './blocks/weekly-grid/web.tsx';
+import { OrderBlock } from './blocks/order/web.tsx';
 import { Chooser } from './blocks/chooser/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
@@ -533,6 +534,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'directory@1': recordsOnly(DirectoryBlock),
   'page-header@1': PageHeader,
   'mode-switch@1': ModeSwitch,
+  'order@1': recordsOnly(OrderBlock),
 };
 
 /**
