@@ -20,6 +20,10 @@ serde_json.workspace = true
 manifest.workspace = true
 # Wire names of the contract's enums (`contract.rs`).
 kernel-api.workspace = true
+# Not used in code: it gives a pull request's narrowed test run (`-p fitness -p <crates>`, tools/ci/test_scope.py) the
+# same dependency features as `--workspace`, where kernel's proptest turns on num-traits/std. Without it, every
+# narrowed run that leaves kernel out rebuilt num-traits and its dependents against the cache (about 90 s).
+num-traits = { version = "0.2", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

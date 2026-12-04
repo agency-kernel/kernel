@@ -13,6 +13,9 @@ Outputs (GITHUB_OUTPUT when set, else stdout), one `key=value` per line:
                        every CI entry when the run has no trustworthy diff
   mutation_dirs=<dirs> their `dir` values that hold a package-lock.json (npm ci needed), space-separated
   files=<n>            number of changed files, or `all`
+  crates=<dirs>|all    a pull request whose every non-document change is under crates/<name>/ or in CRATE_READERS:
+                       those crate names (a CRATE_READERS file adds its readers and fitness), space-separated (tools/ci/test_scope.py adds their dependents and runs only their tests);
+                       `all` for anything else, and always for a push, the queue's merge run or a dispatch
 
 Usage: changes.py [--event NAME] [--base SHA] [--list tests/mutations.d] [--files-from FILE]
   --list: the mutation registry, a directory or one file (tools/mutations/registry.py).
@@ -38,7 +41,18 @@ ROOT = Path(os.environ.get("CHANGES_ROOT") or Path(__file__).resolve().parents[2
 # read by a test (the lesson and guard tables: crates/fitness/tests/mutations_cited.rs) is an exception. The leak check
 # (leaks.yml) still scans every file on every run.
 DOCS_ONLY = ["*.md", "docs/*.md", "docs/**/*.md", ".claude/**/*.md", ".claude/*.md"]
-DOCS_READ_BY_CHECKS = ["docs/lessons.md", "docs/guards.md", "docs/lessons.d/*.md", "docs/lessons.d/**/*.md"]
+DOCS_READ_BY_CHECKS = ["docs/lessons.md", "docs/guards.md", "docs/lessons.d/*.md", "docs/lessons.d/**/*.md",
+                       "docs/contract-*.md"]
+# Files outside crates/ whose only Rust readers are named crates' tests (checked by grepping every crate's sources for
+# the path, kept in tools/ci/README.md "Changed-crate tests"). fitness reads the bookkeeping files and always runs, so
+# a change to them alone does not need the whole workspace. Any other file outside crates/ still means "all".
+CRATE_READERS = {
+    "docs/lessons.md": [], "docs/guards.md": [], "docs/lessons.d/*": [],
+    "tests/mutations.d/*": [], "tools/*": [], "scripts/*": [], ".github/*": [], ".claude/*": [], ".githooks/*": [],
+    "spikes/*": [],
+    "docs/contract-*.md": ["manifest"], "contracts/starter/*": ["manifest"], "contracts/*": ["server"],
+    "config/env.yaml": ["server"],
+}
 
 
 def match(path: str, patterns: list[str]) -> bool:
@@ -83,7 +97,51 @@ def mutation_paths(entries: list[dict]) -> list[str]:
     return sorted({m["file"] for m in entries if m.get("ci", True) is not False})
 
 
-def decide(files: list[str] | None, entries: list[dict]) -> dict[str, str]:
+def unlisted_readers(root: Path = ROOT) -> list[str]:
+    """Rust string literals that start with a CRATE_READERS path in a crate the map does not name for it (fitness is
+    always run). Each one is a test that reads a file outside its crate while a pull request changing only that file
+    would skip it: add the crate to the map. Comment lines are skipped; a literal names a path when it starts with it."""
+    found = []
+    prefixes = {p.rstrip("*") for p in CRATE_READERS}
+    for f in sorted((root / "crates").glob("*/**/*.rs")):
+        crate = f.relative_to(root / "crates").parts[0]
+        for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            for pre in prefixes:
+                i = line.find('"' + pre)
+                if i < 0:
+                    continue
+                lit = line[i + 1:].split('"', 1)[0]
+                readers = {"fitness"}.union(*(rs for pat, rs in CRATE_READERS.items() if match(lit, [pat])
+                                              or match(lit + "/x", [pat])))
+                if crate not in readers:
+                    found.append(f"crates/{f.relative_to(root / 'crates')}:{n}: {lit!r} (read by {crate})")
+    return sorted(set(found))
+
+
+def changed_crates(files: list[str] | None, event: str) -> str:
+    """The crate folder names a pull request changes, or "all" when any change is outside crates/<name>/ and not in
+    CRATE_READERS (packs, fixtures, Cargo.lock, config: read by tests of crates that do not depend on them) or the run
+    is no pull request (the queue and main run every test). A CRATE_READERS file counts as its readers plus fitness."""
+    if event != "pull_request" or not files:
+        return "all"
+    names = set()
+    for f in files:
+        if docs_only(f):
+            continue
+        readers = [r for p, rs in CRATE_READERS.items() if match(f, [p]) for r in rs + ["fitness"]]
+        if readers:
+            names.update(readers)
+            continue
+        parts = f.split("/")
+        if len(parts) < 3 or parts[0] != "crates" or not (ROOT / "crates" / parts[1] / "Cargo.toml").is_file():
+            return "all"
+        names.add(parts[1])
+    return " ".join(sorted(names)) or "all"
+
+
+def decide(files: list[str] | None, entries: list[dict], event: str = "") -> dict[str, str]:
     ci_entries = [m for m in entries if m.get("ci", True) is not False]
     if files is None:
         rust, picked = True, ci_entries
@@ -98,6 +156,7 @@ def decide(files: list[str] | None, entries: list[dict]) -> dict[str, str]:
         "mutations": ",".join(m["id"] for m in picked),
         "mutation_dirs": " ".join(dirs),
         "files": "all" if files is None else str(len(files)),
+        "crates": changed_crates(files, event),
     }
 
 
@@ -117,7 +176,7 @@ def main(argv: list[str]) -> int:
         files = [f for f in Path(a.files_from).read_text().splitlines() if f]
     else:
         files = changed_files("merge_queue" if a.base else a.event, a.base)
-    res = decide(files, entries)
+    res = decide(files, entries, "merge_queue" if a.base else a.event)
     if files is not None:
         for f in files:
             print(f"changes: {'doc ' if docs_only(f) else 'code'} {f}", file=sys.stderr)
