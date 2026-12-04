@@ -17,10 +17,10 @@
       "steps": [
         { "as": "admin", "path": "/test/clock", "body": { "set": "2026-11-03T08:00:00Z" } },
         { "key": "occ_done", "as": "coordinator", "path": "/v1/occurrences",
-          "body": { "site_id": "@north", "provider_id": "@tutor", "beneficiary_id": "@child", "title": "Maths",
+          "body": { "site_id": "@north", "provider_id": "@tutor", "beneficiary_id": "@child", "title": "Maths", "delivery_mode": "remote",
                     "starts_at": "2026-11-03T15:00:00Z", "ends_at": "2026-11-03T16:00:00Z" } },
         { "key": "occ_draft", "as": "coordinator", "path": "/v1/occurrences",
-          "body": { "site_id": "@north", "provider_id": "@tutor", "beneficiary_id": "@child2", "title": "Reading",
+          "body": { "site_id": "@north", "provider_id": "@tutor", "beneficiary_id": "@child2", "title": "Reading", "delivery_mode": "remote",
                     "starts_at": "2026-11-03T16:30:00Z", "ends_at": "2026-11-03T17:30:00Z" } },
         { "as": "admin", "path": "/test/clock", "body": { "set": "2026-11-03T15:01:00Z" } },
         { "as": "admin", "path": "/test/webhooks/joined",

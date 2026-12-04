@@ -194,6 +194,11 @@ pub struct CommandDecl {
     /// the guards.
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Fields required besides `requires` when the record holds one of the listed values (each entry's `when`
+    /// names fields with declared values, all of which must match; `null` matches no value): one form for each
+    /// kind of record, for example an in-person and a remote report. Refused the same way as `requires`.
+    #[serde(default)]
+    pub requires_when: Vec<RequiresWhen>,
     /// Predicates that must hold before anything is written (409 with the guard's reason code otherwise).
     #[serde(default)]
     pub guards: Vec<GuardDecl>,
@@ -210,6 +215,16 @@ pub struct CommandDecl {
     /// own route).
     #[serde(default)]
     pub module_only: bool,
+}
+
+/// One conditional `requires` entry of a command: `fields` are required when the record's `when` fields each hold
+/// one of their listed values (`None`: no value).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequiresWhen {
+    #[serde(rename = "when")]
+    pub when_in: BTreeMap<String, Vec<Option<String>>>,
+    pub fields: Vec<String>,
 }
 
 /// Rules of one command input. Types are the blueprint field types.

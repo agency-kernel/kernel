@@ -9,8 +9,8 @@ mutations:
   - id: report-parent-view-assessment-internal
     rule: rpv-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n"
-    replace: "  internal: [author_id, returned_reason, returned_at, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n"
+    search: "  internal: [author_id, returned_reason, returned_at, summary, progress, homework, next_steps, subject, rating_overall, rating_attention, rating_engagement, rating_participation, rating_understanding, rating_focus, rating_motivation, rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n"
+    replace: "  internal: [author_id, returned_reason, returned_at, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "parent reads summary"
     needs: [db]
@@ -19,8 +19,8 @@ mutations:
   - id: report-parent-view-observation-internal
     rule: rpv-1
     file: packs/tutoring/blueprints/report_section.yaml
-    search: "rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n"
-    replace: "rating_autonomy, activities, cross_curricular, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind]\n"
+    search: "rating_autonomy, activities, cross_curricular, coordinator_observation, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n"
+    replace: "rating_autonomy, activities, cross_curricular, subject_1_id, subject_2_id, subject_3_id, feeling, comment, occurrence_kind, occurrence_mode]\n"
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "parent reads coordinator_observation|parent exports the assessment"
     needs: [db]
@@ -69,7 +69,7 @@ mutations:
     search: "            if c.fields.contains(x) {\n"
     replace: "            if false && c.fields.contains(x) {\n"
     run: cargo test -p manifest --lib a_command_requires_fields_of_its_record
-    fails_with: "no refusal: command hand_in: subject is both required and given with the command"
+    fails_with: "no refusal: command hand_in: homework is both required and given with the command"
 
   - id: multi-select-default-options
     rule: rft-1

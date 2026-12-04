@@ -672,6 +672,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   feeling text CHECK (feeling IN ('very_good', 'good', 'mixed', 'difficult')),
   comment text,
   occurrence_kind text,
+  occurrence_mode text CHECK (occurrence_mode IN ('in_person', 'remote')),
   due_at timestamptz NOT NULL,
   submitted_at timestamptz,
   validated_at timestamptz,

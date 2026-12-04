@@ -778,10 +778,9 @@ impl Kernel {
         rel: &mut RowRelations,
     ) -> Result<bool, KernelError> {
         // A required field left empty refuses the command whatever its guards say (`requires`).
-        if !c
-            .requires
-            .iter()
-            .all(|f| crate::command::present(row.get(f.as_str())))
+        if !crate::command::required(c, row)
+            .into_iter()
+            .all(|f| crate::command::present(row.get(f)))
         {
             return Ok(false);
         }
