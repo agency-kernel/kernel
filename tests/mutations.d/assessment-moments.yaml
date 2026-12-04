@@ -1,0 +1,23 @@
+# Mutation checks of the assessment moments by school year (G53; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # "One current moment" is per school year: without the year in the relation, a new year cannot open while the
+  # last year's end moment is still current.
+  - id: assessment-year-sequence
+    rule: pc-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "also: { assessment_type: assessment_type, site_id: site_id, school_year: school_year }"
+    replace: "also: { assessment_type: assessment_type, site_id: site_id }"
+    run: cargo test -p server --all-features --test assessments the_moments_of_one_year_are_read_together
+    fails_with: "a new school year is its own sequence"
+    needs: [db]
+
+  # A create gives the school year.
+  - id: assessment-year-required
+    rule: pc-1
+    file: packs/tutoring/blueprints/assessment.yaml
+    search: "require: \"record.school_year != null\", refused"
+    replace: "require: \"true\", refused"
+    run: cargo test -p server --all-features --test assessments the_moments_of_one_year_are_read_together
+    fails_with: "an assessment without a school year"
+    needs: [db]

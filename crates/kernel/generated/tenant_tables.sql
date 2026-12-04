@@ -813,6 +813,7 @@ CREATE TABLE IF NOT EXISTS assessments (
   person_id uuid NOT NULL,
   site_id uuid NOT NULL,
   moment text NOT NULL CHECK (moment IN ('start', 'middle', 'end')),
+  school_year int8 CHECK (school_year BETWEEN 2000 AND 2100),
   autonomy text CHECK (autonomy IN ('low', 'medium', 'high')),
   motivation text CHECK (motivation IN ('low', 'medium', 'high')),
   organisation text CHECK (organisation IN ('low', 'medium', 'high')),
@@ -828,7 +829,7 @@ CREATE TABLE IF NOT EXISTS assessments (
   CONSTRAINT assessments_status_values CHECK (status IN ('ongoing', 'ended')),
   PRIMARY KEY (tenant_id, id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS assessments_once ON assessments (tenant_id, site_id, person_id, assessment_type, moment);
+CREATE UNIQUE INDEX IF NOT EXISTS assessments_once_a_year ON assessments (tenant_id, site_id, person_id, assessment_type, school_year, moment);
 CREATE INDEX IF NOT EXISTS assessments_person ON assessments (tenant_id, person_id, assessment_type);
 SELECT kernel_protect('assessments');
 
@@ -1214,7 +1215,7 @@ BEGIN
     EXECUTE format('ALTER TABLE %I.assessments ADD PRIMARY KEY (tenant_id, id)', s);
     PERFORM kernel_protect(format('%I.assessments', s)::regclass);
   END IF;
-  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS assessments_once ON %I.assessments (tenant_id, site_id, person_id, assessment_type, moment)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS assessments_once_a_year ON %I.assessments (tenant_id, site_id, person_id, assessment_type, school_year, moment)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS assessments_person ON %I.assessments (tenant_id, person_id, assessment_type)', s);
   IF to_regclass(format('%I.media_items', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.media_items (LIKE public.media_items INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);

@@ -1,6 +1,7 @@
 # A pupil's assessment at one moment of the year (back office D16): seven points rated on three levels, with remarks.
 # Staff (coordinators of the site, managers) write it; the assessed pupil and their guardians read it, never write it.
-# One row per pupil, type, site and moment. Only the current moment is editable: staff end a moment (`end_moment`) when
+# One row per pupil, type, site, school year and moment: the start, middle and end moments of one year are read together
+# (G53: list filtered on person, site, school_year). Only the current moment is editable: staff end a moment (`end_moment`) when
 # it is over, and an ended moment is read-only for good (lifecycle `read_only`). A pupil has at most one current
 # moment of each type: a new moment opens only once the earlier one has ended.
 format: blueprint/1
@@ -17,6 +18,9 @@ fields:
   - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
   # The moment of the year this row is about. Fixed after create.
   - { name: moment, type: text, label: field.assessment.moment, rules: { options: [start, middle, end] } }
+  # The school year the moment belongs to, by the calendar year it starts in (2026 for 2026-2027). Fixed after create;
+  # required at create (nullable only for rows written before it existed).
+  - { name: school_year, type: int, nullable: true, label: field.assessment.school_year, rules: { min: 2000, max: 2100 } }
   - { name: autonomy, type: text, nullable: true, label: field.assessment.autonomy, rules: { options: [low, medium, high] } }
   - { name: motivation, type: text, nullable: true, label: field.assessment.motivation, rules: { options: [low, medium, high] } }
   - { name: organisation, type: text, nullable: true, label: field.assessment.organisation, rules: { options: [low, medium, high] } }
@@ -29,7 +33,7 @@ fields:
   - { name: ended_at, type: timestamp, nullable: true, label: field.assessment.ended_at }
 indexes:
   # Unique per site: whoever may write at a site sees every row of it, so a duplicate never answers about a hidden row.
-  - { name: assessments_once, columns: [tenant_id, site_id, person_id, assessment_type, moment], unique: true }
+  - { name: assessments_once_a_year, columns: [tenant_id, site_id, person_id, assessment_type, school_year, moment], unique: true }
   - { name: assessments_person, columns: [tenant_id, person_id, assessment_type] }
 lifecycle:
   field: status
@@ -50,9 +54,10 @@ commands:
 relations:
   # The pupil is a learner of this site.
   person_site_learner: { entity: membership, on: person_id, to: actor_id, many: true, where: { role: learner }, also: { org_unit_id: site_id } }
-  # The pupil's other moments of the same type at this site.
-  same_type: { entity: assessment, on: person_id, to: person_id, many: true, also: { assessment_type: assessment_type, site_id: site_id } }
+  # The pupil's other moments of the same type at this site in the same school year.
+  same_type: { entity: assessment, on: person_id, to: person_id, many: true, also: { assessment_type: assessment_type, site_id: site_id, school_year: school_year } }
 rules:
+  - { require: "record.school_year != null", refused: assessment.school_year_required, on_set: [school_year] }
   - { require: "related.person_site_learner.size() > 0", refused: assessment.person_not_learner, on_set: [person_id, site_id] }
   # One current moment of each type: a new moment opens only once the earlier ones have ended, and after them (start,
   # middle, end). The four fields are fixed after create, so these hold from the create on. Two creates at once for
@@ -60,7 +65,7 @@ rules:
   - { require: "related.same_type.all(a, a.id == record.id || a.status == 'ended')", refused: assessment.moment_open, on_set: [person_id, site_id, assessment_type, moment] }
   - { require: "related.same_type.all(a, a.id == record.id || {'start': 1, 'middle': 2, 'end': 3}[a.moment] < {'start': 1, 'middle': 2, 'end': 3}[record.moment])", refused: assessment.moment_order, on_set: [person_id, site_id, assessment_type, moment] }
 create:
-  fields: [assessment_type, person_id, site_id, moment, autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
+  fields: [assessment_type, person_id, site_id, school_year, moment, autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
 update:
   fields: [autonomy, motivation, organisation, understanding, participation, behaviour, confidence, remarks]
 # List labels (G65, the lookups of G73): the person's name (the individual linked to their user id,
@@ -72,8 +77,8 @@ read_model:
     - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.assessment.site_label }
 list:
   search: [remarks]
-  filter: [assessment_type, person_id, site_id, moment, status]
-  sort: [moment, status, ended_at, person_label, site_label]
+  filter: [assessment_type, person_id, site_id, school_year, moment, status]
+  sort: [school_year, moment, status, ended_at, person_label, site_label]
   default_sort: moment
 access:
   entity_type: Assessment
