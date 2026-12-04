@@ -193,33 +193,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     // the page's own props (title, data) and every node's labels, actions, drawers and repeat sources; block
     // props are walked with their block's schema below
     schemaChecks(pid, Page, page, page.data);
-    // query budget: page data entries plus every block-level query anywhere in the tree, fallbacks included.
-    // Queries that run only on a user's interaction (a ref-picker's search, a command's input) do not load
-    // with the page: they have their own budget. So do a route form's `sources` when the form sits in a drawer (its
-    // pickers' rows, read when the user opens the drawer), counted once per query: the forms of one dialog (a session,
-    // a series) pick from the same lists. A form on the page itself reads its sources with the page: they count
-    // there, once per query too.
-    let queryRefs = Object.keys(page.data ?? {}).length;
-    let lazyRefs = 0;
-    const lazySources = new Set<string>();
-    const pageSources = new Set<string>();
-    const LAZY = new Set(['picker', 'input']);
-    // a budget, not access: counted by key (free-key maps skipped)
-    const FREE = new Set<string>(REF_FREE_KEYS);
-    const countQueries = (x: any, lazy: boolean, drawer: boolean): void => {
-      if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer));
-      if (!x || typeof x !== 'object') return;
-      const inDrawer = drawer || (x.type === 'region' && !!x.drawer);
-      for (const [k, y] of Object.entries(x)) {
-        if (FREE.has(k)) continue;
-        if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer ? lazySources : pageSources).add(src.query));
-        else if (k === 'query' && typeof y === 'string') lazy ? lazyRefs++ : queryRefs++;
-        else countQueries(y, lazy || LAZY.has(k), inDrawer);
-      }
-    };
-    countQueries(page.layout, false, false);
-    lazyRefs += lazySources.size;
-    queryRefs += pageSources.size;
+    // query budget: what loads with the page and what loads on interaction (pageQueries, below)
+    const { page: queryRefs, lazy: lazyRefs } = pageQueries(page);
     if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
     if (lazyRefs > LIMITS.lazy_queries) out.push({ code: 'ui.limit.lazy_queries', params: { page: pid, count: String(lazyRefs), max: String(LIMITS.lazy_queries) } });
     const blocksById = new Map<string, any>();
@@ -273,6 +248,34 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         }
       }
     };
+    /**
+     * Tabs as filter presets (G64): one tab holding the table, a records list of the page; each preset's `where` uses
+     * only fields and operators the list's filter contract allows (the filter bar's rule).
+     */
+    const presets = (n: any) => {
+      const where = n.id;
+      if ((n.tabs ?? []).length !== 1) out.push({ code: 'ui.tabs.presets_one_tab', params: { node: where, count: String((n.tabs ?? []).length) } });
+      for (const p of n.presets.items ?? []) {
+        if (ids.has(p.id)) out.push({ code: 'ui.node.duplicate_id', params: { page: pid, node: p.id } });
+        ids.add(p.id);
+      }
+      let tn: any;
+      walk({ type: 'stack', id: '', children: n.tabs?.[0]?.children ?? [] }, (x) => void (x.type === 'block' && x.id === n.presets.target && (tn = x)));
+      const q = tn && typeof tn.props?.query === 'string' ? queries[tn.props.query] : undefined;
+      if (!records || !tn || !String(tn.block).startsWith('table@') || !q || (q.kind ?? 'list') !== 'list') {
+        out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(n.presets.target) } });
+        return;
+      }
+      const c = core.records?.[String(q.entity)];
+      if (!c) return;
+      const terms = (w: any): any[] => (!w ? [] : Array.isArray(w.and) ? w.and.flatMap(terms) : Array.isArray(w.or) ? w.or.flatMap(terms) : [w]);
+      for (const p of n.presets.items ?? [])
+        for (const t of terms(p.where)) {
+          const ops: string[] = c.fields[t.field] ? (c.operators[t.field] ?? []) : [];
+          if (!ops.length) out.push({ code: 'ui.filter.not_filterable', params: { node: `${where}.${p.id}`, field: String(t.field) } });
+          else if (!ops.includes(t.op)) out.push({ code: 'ui.filter.bad_operator', params: { node: `${where}.${p.id}`, field: String(t.field), op: String(t.op) } });
+        }
+    };
     const ids = new Set<string>();
     let maxDepth = 0;
     let blocks = 0;
@@ -290,6 +293,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           if (ids.has(t.id)) out.push({ code: 'ui.node.duplicate_id', params: { page: pid, node: t.id } });
           ids.add(t.id);
         }
+        if (n.presets) presets(n);
       }
       if (n.type !== 'block') return;
       blocks++;
@@ -512,4 +516,38 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       else list([...n.items, ...n.more], 'main');
     }
   return out;
+}
+
+/**
+ * A page's query budget (moved out of validateBundle for the tests, G64): page data entries plus every block-level
+ * query anywhere in the tree, fallbacks included, each counted where it sits, so the one tab of filter-preset tabs is
+ * counted once whatever the number of presets (a preset is a filter, not a query). Queries that run only on a user's
+ * interaction (a ref-picker's search, a command's input) do not load with the page: they have their own budget. So do
+ * a route form's `sources` when the form sits in a drawer (its pickers' rows, read when the user opens the drawer),
+ * counted once per query: the forms of one dialog (a session, a series) pick from the same lists. A form on the page
+ * itself reads its sources with the page: they count there, once per query too.
+ */
+export function pageQueries(page: any): { page: number; lazy: number } {
+  let queryRefs = Object.keys(page.data ?? {}).length;
+  let lazyRefs = 0;
+  const lazySources = new Set<string>();
+  const pageSources = new Set<string>();
+  const LAZY = new Set(['picker', 'input']);
+  // a budget, not access: counted by key (free-key maps skipped)
+  const FREE = new Set<string>(REF_FREE_KEYS);
+  const countQueries = (x: any, lazy: boolean, drawer: boolean): void => {
+    if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer));
+    if (!x || typeof x !== 'object') return;
+    const inDrawer = drawer || (x.type === 'region' && !!x.drawer);
+    for (const [k, y] of Object.entries(x)) {
+      if (FREE.has(k)) continue;
+      if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer ? lazySources : pageSources).add(src.query));
+      else if (k === 'query' && typeof y === 'string') lazy ? lazyRefs++ : queryRefs++;
+      else countQueries(y, lazy || LAZY.has(k), inDrawer);
+    }
+  };
+  countQueries(page.layout, false, false);
+  lazyRefs += lazySources.size;
+  queryRefs += pageSources.size;
+  return { page: queryRefs, lazy: lazyRefs };
 }

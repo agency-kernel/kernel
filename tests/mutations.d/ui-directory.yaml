@@ -37,8 +37,8 @@ mutations:
   - id: ui-sources-lazy-only-in-drawer
     rule: ud-3
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "      const inDrawer = drawer || (x.type === 'region' && !!x.drawer);"
-    replace: "      const inDrawer = true;"
+    search: "    const inDrawer = drawer || (x.type === 'region' && !!x.drawer);"
+    replace: "    const inDrawer = true;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/directory.test.ts
     fails_with: "(✖|not ok [0-9]+ -) a form's sources load lazily only inside a drawer"

@@ -3,7 +3,7 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { activePreset, celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
@@ -161,9 +161,12 @@ function Grid({ node, ctx }: NodeProps) {
   );
 }
 
-function TabsView({ id, tabs, scroll }: { id: string; tabs: { id: string; label: string; content: () => ReactNode }[]; scroll?: boolean }) {
-  const [active, setActive] = useState(0);
+/** `chosen`/`choose`: the active tab held outside (tab presets: in the address), else here. */
+function TabsView({ id, tabs, scroll, chosen, choose }: { id: string; tabs: { id: string; label: string; content: () => ReactNode }[]; scroll?: boolean; chosen?: number; choose?: (i: number) => void }) {
+  const [own, setOwn] = useState(0);
   const th = useT();
+  const active = chosen ?? own;
+  const setActive = choose ?? setOwn;
   const cur = Math.min(active, tabs.length - 1);
   return (
     <View>
@@ -188,7 +191,25 @@ function TabsView({ id, tabs, scroll }: { id: string; tabs: { id: string; label:
     </View>
   );
 }
-const Tabs = ({ node, ctx }: NodeProps) => (
+/** Tabs as filter presets over one table (G64): each preset renders the node's one tab, its table filtered by the
+ * preset; the preset is in the address (the node's id). */
+function PresetTabs({ node, ctx }: NodeProps) {
+  const params = (ctx.scope.params ?? {}) as Record<string, string>;
+  const cur = activePreset(node.presets, node.id, params);
+  const inner = ctx.derive ? ctx.derive({ state: presetState(node.presets, cur, ctx.state) }) : ctx;
+  const items: any[] = node.presets.items;
+  const body = () => <View style={{ gap: LAYOUT.gap }}>{node.tabs[0].children.map((c: DocNode) => inner.render(c))}</View>;
+  return (
+    <TabsView
+      id={node.id}
+      scroll={node.variant === 'scroll'}
+      tabs={items.map((p) => ({ id: p.id, label: p.label, content: body }))}
+      chosen={items.findIndex((p) => p.id === cur.id)}
+      choose={(i) => ctx.navigate(ctx.doc.route, { ...params, [node.id]: items[i].id })}
+    />
+  );
+}
+const Tabs = ({ node, ctx }: NodeProps) => node.presets ? <PresetTabs node={node} ctx={ctx} /> : (
   <TabsView id={node.id} scroll={node.variant === 'scroll'} tabs={node.tabs.map((t: any) => ({ id: t.id, label: t.label, content: () => <View style={{ gap: LAYOUT.gap }}>{t.children.map((c: DocNode) => ctx.render(c))}</View> }))} />
 );
 const Split = ({ node, ctx }: NodeProps) => {
