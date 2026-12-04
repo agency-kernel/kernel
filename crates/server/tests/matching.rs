@@ -102,14 +102,12 @@ impl W {
             "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07"
         })
     }
+    /// A proposal as a route form posts it: the matcher and the request's fields in one flat body.
     async fn propose(&self, who: &str, req: J) -> (StatusCode, J) {
-        self.call(
-            "POST",
-            "/v1/matching/proposals",
-            who,
-            Some(json!({ "matcher": MATCHER, "request": req })),
-        )
-        .await
+        let mut body = req;
+        body["matcher"] = json!(MATCHER);
+        self.call("POST", "/v1/matching/proposals", who, Some(body))
+            .await
     }
     async fn agree(&self, who: &str, proposal: &str) -> (StatusCode, J) {
         self.call(
@@ -354,18 +352,12 @@ async fn proposals_name_only_candidates_the_caller_may_see() {
         "{j}"
     );
 
-    // The request is typed before any read: unknown fields and wrong values are refused.
+    // The request is typed before any read: unknown fields (refused as the body extractor refuses them, before
+    // anything runs) and wrong values are refused.
     let mut bad = req.clone();
     bad["colour"] = json!("blue");
     let (st, j) = w.propose("manager", bad).await;
-    assert_eq!(
-        (st, j["code"].clone(), j["params"]["field"].clone()),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!("matching.request_invalid"),
-            json!("colour")
-        )
-    );
+    assert_eq!((st, j), (StatusCode::UNPROCESSABLE_ENTITY, J::Null));
     let mut bad = req.clone();
     bad["weekday"] = json!("someday");
     let (st, j) = w.propose("manager", bad).await;
@@ -378,7 +370,11 @@ async fn proposals_name_only_candidates_the_caller_may_see() {
             "POST",
             "/v1/matching/proposals",
             "manager",
-            Some(json!({ "matcher": "nope", "request": req })),
+            Some({
+                let mut b = req.clone();
+                b["matcher"] = json!("nope");
+                b
+            }),
         )
         .await;
     assert_eq!(
@@ -582,7 +578,7 @@ async fn concurrent_agreements_cannot_overbook() {
         for b in [Uuid::new_v4(), Uuid::new_v4()] {
             let (saved, _) =
                 w.s.matching()
-                    .propose(&ctx, MATCHER, &w.request(w.site_a, b, "in_person"))
+                    .propose(&ctx, MATCHER, &w.request(w.site_a, b, "in_person"), None)
                     .await
                     .unwrap();
             let mine = saved
@@ -1064,4 +1060,131 @@ async fn the_generic_edge_forges_no_proposal_and_takes_no_client_id() {
             "a client-chosen id reached the kernel: {j}"
         );
     }
+}
+
+/// The declared `input:` of a route in `crates/server/routes.yaml`.
+fn declared_inputs(method: &str, path: &str) -> Vec<serde_yaml_ng::Value> {
+    let reg: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
+    reg["routes"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|r| r["method"] == method && r["path"] == path)
+        .and_then(|r| r["input"].as_sequence().cloned())
+        .unwrap_or_else(|| panic!("{method} {path} declares no input"))
+}
+
+/// A route form's body: each declared input that has a value (a choice with none takes its first option, as the
+/// form preselects it); nothing undeclared is ever sent.
+fn form_body(inputs: &[serde_yaml_ng::Value], values: &J) -> J {
+    let mut b = serde_json::Map::new();
+    for i in inputs {
+        let n = i["name"].as_str().unwrap();
+        let v = match values.get(n) {
+            Some(v) => v.clone(),
+            None if i["type"] == "choice" => json!(i["options"][0].as_str().unwrap()),
+            None => continue,
+        };
+        b.insert(n.to_string(), v);
+    }
+    J::Object(b)
+}
+
+/// G50: the matching page posts a proposal from a route form built from the propose route's declared inputs (one
+/// named provider: a pair) and accepts it from a row action built from the accept route's; a provider the caller may
+/// not plan, or one with no room, is the same refusal; a reader without the rights gets neither the proposal nor the
+/// accept.
+#[tokio::test]
+async fn a_form_proposes_a_pair_and_a_row_action_accepts_it() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let wide = w.provider(w.site_a, 3, 3, 840, 1080).await;
+    let south = w.provider(w.site_b, 5, 5, 600, 1200).await;
+    let full = w.provider(w.site_a, 2, 0, 600, 1200).await;
+    let propose_in = declared_inputs("POST", "/v1/matching/proposals");
+    let accept_in = declared_inputs("POST", "/v1/matching/proposals/{id}/accept");
+    let form = |provider: Uuid| {
+        let mut v = w.request(w.site_a, w.id["child"], "in_person");
+        v["provider_id"] = json!(provider);
+        form_body(&propose_in, &v)
+    };
+    let post = |who: &'static str, body: J| {
+        let w = &w;
+        async move {
+            w.call("POST", "/v1/matching/proposals", who, Some(body))
+                .await
+        }
+    };
+
+    // The coordinator of the north site names one provider: one proposal, for that provider only.
+    let (st, j) = post("coord_a", form(wide)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    assert_eq!(parties(&j, "items", "provider_id"), vec![wide.to_string()]);
+    let pid = j["items"][0]["id"].as_str().unwrap().to_string();
+    // Without a provider the same form ranks every candidate (both north providers with room).
+    let mut any = form(wide);
+    any.as_object_mut().unwrap().remove("provider_id");
+    let (st, j) = post("coord_a", any).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    assert_eq!(
+        parties(&j, "items", "provider_id"),
+        vec![snug.to_string(), wide.to_string()]
+    );
+
+    // A provider outside the coordinator's view and a provider with no room left: one answer, nothing saved.
+    let saved = |p: Uuid| {
+        let w = &w;
+        async move {
+            w.db.scalar(&format!(
+                "SELECT count(*) FROM proposals WHERE tenant_id = '{}' AND provider_id = '{p}'",
+                w.tenant.0
+            ))
+            .await
+        }
+    };
+    let (st_hidden, hidden) = post("coord_a", form(south)).await;
+    let (st_full, no_room) = post("coord_a", form(full)).await;
+    assert_eq!(
+        (st_hidden, hidden["code"].clone()),
+        (StatusCode::CONFLICT, json!("matching.not_a_candidate")),
+        "{hidden}"
+    );
+    assert_eq!((st_full, &no_room), (st_hidden, &hidden));
+    assert_eq!((saved(south).await, saved(full).await), (0, 0));
+
+    // A reader without the rights: no proposal (nothing saved) and no accept of the coordinator's proposal.
+    for who in ["tutor", "parent", "other"] {
+        let (st, j) = post(who, form(wide)).await;
+        assert_eq!(
+            (st, j["code"].clone()),
+            (StatusCode::CONFLICT, json!("matching.not_a_candidate")),
+            "{who}: {j}"
+        );
+        let (st, j) = w
+            .call(
+                "POST",
+                &format!("/v1/matching/proposals/{pid}/accept"),
+                who,
+                Some(form_body(&accept_in, &json!({}))),
+            )
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{who} accepted: {j}");
+    }
+    assert_eq!(saved(wide).await, 2, "only the coordinator's two proposals");
+    assert_eq!(w.pairs_of(wide).await, 0);
+
+    // The row action: the proposal's id in the path, the accept's declared inputs in the body.
+    let (st, out) = w
+        .call(
+            "POST",
+            &format!("/v1/matching/proposals/{pid}/accept"),
+            "coord_a",
+            Some(form_body(&accept_in, &json!({}))),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    assert_eq!(out["outcome"]["provider_id"], json!(wide.to_string()));
+    assert_eq!(w.pairs_of(wide).await, 1);
+    assert_eq!(w.remaining(wide).await, 2);
 }

@@ -262,16 +262,22 @@ impl<R: Records, S: Settings> Matching<R, S> {
 
     /// Runs the matcher and saves the best candidates as proposals (at most `matching.proposals_max`), each with
     /// its score and reasons. Saving is the caller's own create: the kernel checks their create access and every
-    /// reference. Nothing is assigned: a person accepts one later.
+    /// reference. Nothing is assigned: a person accepts one later. With `only` (a party the caller names, the
+    /// proposal's `party` field in a route form) the proposal is for that party alone: a party that is no
+    /// candidate under the caller's view (hidden, missing, full or not available) is refused, one answer for all.
     pub async fn propose(
         &self,
         ctx: &RequestCtx,
         matcher: &str,
         body: &J,
+        only: Option<Uuid>,
     ) -> PortResult<(Vec<Record>, bool)> {
         let m = self.matcher(matcher)?;
         let req = request::check(&m.request, body)?;
-        let ranked = self.candidates(ctx, m, &req, 1, None).await?;
+        let ranked = self.candidates(ctx, m, &req, 1, only).await?;
+        if only.is_some() && ranked.candidates.is_empty() {
+            return Err(PortError::refused("matching.not_a_candidate"));
+        }
         let max = usize::try_from(self.limit(ctx, PROPOSALS_MAX).await?)
             .map_err(|_| internal("match cap out of range"))?;
         let expires = self.expiry(ctx).await?;

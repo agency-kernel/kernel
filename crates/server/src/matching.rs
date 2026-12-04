@@ -1,13 +1,22 @@
 //! `/v1/matching`: the matching module's routes (ADR 022). Every body names its matcher (`matcher`, declared in the
 //! pack's `matching.yaml`); the module runs it with the caller's context, so candidates are only ever what the
 //! caller may see and every write is the caller's own, checked by the kernel.
+//!
+//! A proposal and its accept take flat bodies, so a route form or a row action can post them (their `input:` in
+//! `crates/server/routes.yaml`): a proposal's body is `matcher`, the matcher's request fields and, optionally, the
+//! party the proposal is for (the matcher's `proposal.party`); an accept's is `matcher`. A field the matcher does not
+//! declare, or a required one left out, is refused before anything runs, as the body extractor refuses it (plain
+//! text naming the body's fields), so the form's declared inputs and the handler cannot drift apart unnoticed. Group
+//! drafts keep `{matcher, request, ...}`.
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use kernel::record_json;
 use kernel_api::{PortError, Reason, RecordId, Uuid};
 use mod_matching::{GROUP_MEMBERS, GROUP_PARTY, Ranked};
+use serde::Deserialize;
 use serde_json::{Map, Value as J, json};
 
 use crate::{Problem, Shared, ctx};
@@ -30,7 +39,7 @@ fn wrong_type(field: &str) -> Problem {
     ))
 }
 
-/// The matcher id and the request object of a body (group routes add the members and the chosen party to it).
+/// The matcher id and the request object of a group route's body (with the members and the chosen party added to it).
 fn parts(b: &J, extra: &[&str]) -> Result<(String, J), Problem> {
     let o = b.as_object().ok_or_else(|| wrong_type(REQUEST))?;
     let matcher = o
@@ -40,7 +49,6 @@ fn parts(b: &J, extra: &[&str]) -> Result<(String, J), Problem> {
         .to_string();
     let mut req: Map<String, J> = match o.get(REQUEST) {
         Some(J::Object(r)) => r.clone(),
-        None if extra.is_empty() && o.len() == 1 => Map::new(),
         _ => return Err(wrong_type(REQUEST)),
     };
     for k in extra {
@@ -69,15 +77,93 @@ fn ranked_json(r: &Ranked) -> J {
     })
 }
 
+/// Why a flat body was not run: refused before anything runs, in the body extractor's words (422, plain text), or
+/// a problem of the module or the kernel.
+enum Refused {
+    Body(String),
+    Problem(Problem),
+}
+
+impl From<Problem> for Refused {
+    fn from(p: Problem) -> Self {
+        Refused::Problem(p)
+    }
+}
+
+impl From<PortError> for Refused {
+    fn from(e: PortError) -> Self {
+        Refused::Problem(Problem(e))
+    }
+}
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        match self {
+            Refused::Body(what) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                format!("Failed to deserialize the JSON body into the target type: {what}"),
+            )
+                .into_response(),
+            Refused::Problem(p) => p.into_response(),
+        }
+    }
+}
+
+/// `expected one of `a`, `b`` (or `expected `a`` for one), as serde lists the fields of a body.
+fn expected(names: &[&str]) -> String {
+    let each: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    match each.as_slice() {
+        [one] => format!("expected {one}"),
+        _ => format!("expected one of {}", each.join(", ")),
+    }
+}
+
+/// A flat proposal body: the matcher's id, its request and the party named (if any). Unknown and missing required
+/// fields are refused as the extractor refuses them; values are typed by the module (`matching.request_invalid`).
+fn flat_proposal(s: &Shared, mut b: Map<String, J>) -> Result<(String, J, Option<Uuid>), Refused> {
+    let matcher = match b.remove(MATCHER) {
+        Some(J::String(m)) => m,
+        Some(_) => return Err(wrong_type(MATCHER).into()),
+        None => return Err(Refused::Body(format!("missing field `{MATCHER}`"))),
+    };
+    let m = s.matching().matcher(&matcher).map_err(Refused::from)?;
+    let party = m.proposal.party.as_str();
+    let mut names = vec![MATCHER, party];
+    names.extend(m.request.iter().map(|r| r.name.as_str()));
+    if let Some(k) = b.keys().find(|k| !names.contains(&k.as_str())) {
+        return Err(Refused::Body(format!(
+            "unknown field `{k}`, {}",
+            expected(&names)
+        )));
+    }
+    if let Some(r) = m
+        .request
+        .iter()
+        .find(|r| r.required && !b.contains_key(&r.name))
+    {
+        return Err(Refused::Body(format!("missing field `{}`", r.name)));
+    }
+    let only = match b.remove(party) {
+        None | Some(J::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .and_then(|x| Uuid::parse_str(x).ok())
+                .ok_or_else(|| Refused::from(wrong_type(party)))?,
+        ),
+    };
+    Ok((matcher, J::Object(b), only))
+}
+
 async fn propose(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
-    Json(b): Json<J>,
-) -> Result<(StatusCode, Json<J>), Problem> {
+    Json(b): Json<Map<String, J>>,
+) -> Result<(StatusCode, Json<J>), Refused> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
-    let (matcher, req) = parts(&b, &[])?;
-    let (items, truncated) = s.matching().propose(&c, &matcher, &req).await?;
+    let (matcher, req, only) = flat_proposal(&s, b)?;
+    let (items, truncated) = s.matching().propose(&c, &matcher, &req, only).await?;
     Ok((
         StatusCode::CREATED,
         Json(
@@ -86,19 +172,25 @@ async fn propose(
     ))
 }
 
+/// An accept's body: the matcher that saved the proposal (a row action posts it with the proposal's id).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcceptBody {
+    matcher: String,
+}
+
 async fn accept(
     State(s): State<Shared>,
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
-    Json(b): Json<J>,
+    Json(b): Json<AcceptBody>,
 ) -> Result<Json<J>, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let id = Uuid::parse_str(&i)
         .map(RecordId)
         .map_err(|_| wrong_type("id"))?;
-    let (matcher, _) = parts(&b, &[])?;
-    let out = s.matching().accept(&c, &matcher, id).await?;
+    let out = s.matching().accept(&c, &b.matcher, id).await?;
     Ok(Json(json!({ "outcome": record_json(&out) })))
 }
 
