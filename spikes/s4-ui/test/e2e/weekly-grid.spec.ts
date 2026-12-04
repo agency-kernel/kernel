@@ -1,7 +1,7 @@
 // weekly-grid@1 (block B4) in the browser: the windows of the list drawn on a days x times grid; picking two empty
 // cells of a day and Add creates one window through the create command (typed minutes, the bound fixed values),
-// picking a window and Remove runs the row command; a refusal shows; a reader without the commands gets a read-only
-// grid. Native harness: the per-day list with the same writes. The page is added to oakridge (test/weekly-grid.ts);
+// picking a window and Remove runs the row command; a refusal shows; a reader without the commands, or whom the
+// server does not let write (list and row flags), gets a read-only grid. Native harness: the per-day list with the same writes. The page is added to oakridge (test/weekly-grid.ts);
 // the records API is mocked and keeps the rows it is sent.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
@@ -17,7 +17,7 @@ const TENANT = 'oakridge-tutoring';
 const PARTY = '00000000-0000-4000-8000-0000000a0001';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function setUp(page: Page, commands?: string[], refuse = false) {
+async function setUp(page: Page, commands?: string[], refuse = false, serverLets = true) {
   const files: any = addWeeklyPage(structuredClone(loadTenant(TENANT)), ['manager'], commands);
   const { bundle, errors } = buildBundle(core, files);
   expect(errors).toEqual([]);
@@ -47,7 +47,8 @@ async function setUp(page: Page, commands?: string[], refuse = false) {
     if (kind === 'meta') return json(route, 200, meta(entity));
     if (kind === 'records' && entity === WEEKLY.entity && !id) {
       lists.push(u.search);
-      return json(route, 200, { items: rows, total: rows.length, can: {} });
+      // as the kernel answers: the list says whether the reader may create, each row which of its commands they may run
+      return json(route, 200, { items: rows.map((r) => ({ ...r, _can: { edit: serverLets, archive: serverLets } })), total: rows.length, can: { create: serverLets } });
     }
     if (kind === 'records' && !id) return json(route, 200, { items: [], total: 0, can: {} });
     return json(route, 404, { code: 'record.not_found' });
@@ -55,12 +56,12 @@ async function setUp(page: Page, commands?: string[], refuse = false) {
   return { writes, lists };
 }
 
-async function open(page: Page, base: string) {
+async function open(page: Page, base: string, party: string = PARTY) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errors.push(m.text()));
   await signIn(page, 't');
-  await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/${WEEKLY_PAGE_ID}?party=${PARTY}&site=s1`);
+  await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/${WEEKLY_PAGE_ID}?party=${party}&site=s1`);
   return errors;
 }
 
@@ -129,6 +130,32 @@ test('web: without the commands the grid is read-only', async ({ page }) => {
   await expect(grid.locator('td.wg-set')).toHaveCount(3);
   await expect(grid.getByRole('button')).toHaveCount(0);
   await expect(grid.getByRole('img', { name: /^tue 09:00–09:30: 09:00–10:30$/ })).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('web: the server does not let the reader write: read-only, though the commands are in the document', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, undefined, false, false);
+  const errors = await open(page, WEB);
+  const grid = page.getByRole('region', { name: 'Weekly times' });
+  await expect(grid.locator('td.wg-set')).toHaveCount(3);
+  await expect(grid.getByRole('img', { name: /^tue 09:00–09:30: 09:00–10:30$/ })).toHaveCount(1);
+  await expect(grid.getByRole('button')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('G80: a person with no linked user yet: no list is read, nothing can be added, the grid says what to set first', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const api = await setUp(page);
+  const errors = await open(page, WEB, '');
+  const grid = page.getByRole('region', { name: 'Weekly times' });
+  await expect(grid.getByRole('note')).toHaveText(/first/);
+  await expect(grid.locator('table')).toHaveCount(0);
+  await expect(grid.getByRole('button')).toHaveCount(0);
+  await page.waitForLoadState('networkidle');
+  // an empty party filter would list every window the reader sees: the grid reads nothing until it is bound
+  expect(api.lists).toEqual([]);
+  expect(api.writes).toEqual([]);
   expect(errors).toEqual([]);
 });
 
