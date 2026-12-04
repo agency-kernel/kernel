@@ -18,6 +18,8 @@ import@1:      {}
 weekly-grid@1: {}
 # What to create: options each leading to one route, command or call (pruned option by option).
 chooser@1:     {}
+# Counts grouped by a field as bars, stacked bars, a line or a donut (one series per count query).
+chart@1:       {}
 saved-views@1: { bound_to_targets: true }
 # The history of one record (trail entries), labelled from the entity metadata.
 history@1:     {}

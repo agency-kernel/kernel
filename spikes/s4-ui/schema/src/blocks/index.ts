@@ -23,6 +23,7 @@ import { bulkBarProps } from './bulk-bar.ts';
 import { importProps } from './import.ts';
 import { weeklyGridProps } from './weekly-grid.ts';
 import { chooserProps } from './chooser.ts';
+import { ChartProps } from './chart.ts';
 
 export * from './binding.ts';
 export * from './table.ts';
@@ -46,6 +47,7 @@ export * from './import.ts';
 export * from './weekly-grid.ts';
 export * from './chooser.ts';
 export * from './segmented.ts';
+export * from './chart.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
 export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
@@ -74,6 +76,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'import@1': ImportProps,
   'weekly-grid@1': WeeklyGridProps,
   'chooser@1': ChooserProps,
+  'chart@1': ChartProps,
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,

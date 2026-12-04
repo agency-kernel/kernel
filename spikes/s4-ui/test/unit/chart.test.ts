@@ -1,0 +1,116 @@
+// chart@1: props are closed and bounded, every catalogue case parses; each series reads its own count (the chart's
+// query unless it names one) grouped by the category field, with a control's filter ANDed to a fixed one; categories
+// are every value any series has, ordered by total, then name, then value, cut to the top N; donut and line geometry.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse } from 'yaml';
+import { BLOCK_PROPS } from '@s4/schema';
+import { compileScreen } from '@s4/compiler';
+import { bundleFor, core } from './helpers.ts';
+import { chartOf, donutArcs, linePoints, maxValue, pct, seriesReads, slicesOf, type ChartProp } from '../../web/src/blocks/chart/logic.ts';
+
+const SPIKE = join(import.meta.dirname, '..', '..');
+const id = (a: Record<string, string> | undefined) => ({ ...(a ?? {}) });
+
+test('every chart catalogue case is valid chart@1 props; chart props stay closed and bounded', () => {
+  const cases = parse(readFileSync(join(SPIKE, 'web/src/blocks/chart/examples.yaml'), 'utf8')).cases;
+  assert.ok(cases.length >= 5);
+  for (const c of cases) assert.ok(BLOCK_PROPS['chart@1'].safeParse(c.node.props).success, c.id);
+  const ok = { query: 'q.x', by: 'group_id', counts: [{ label: 'A' }] };
+  assert.ok(BLOCK_PROPS['chart@1'].safeParse(ok).success);
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, colour: '#f00' }).success, false, 'no colour values');
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, counts: [{ label: 'A', color: '#f00' }] }).success, false, 'no colour values on a series');
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, counts: [] }).success, false, 'at least one series');
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, counts: Array.from({ length: 9 }, () => ({ label: 'A' })) }).success, false, 'at most 8 series');
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, top: 51 }).success, false, 'top at most 50');
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, kind: 'pie3d' }).success, false, 'a known kind');
+  assert.equal(BLOCK_PROPS['chart@1'].safeParse({ ...ok, by: 'a.b' }).success, false, 'by is a field name');
+});
+
+test('each series reads its count grouped by the category field; a control filter is ANDed to a fixed one', () => {
+  const p: ChartProp = {
+    query: 'q.a.count',
+    args: { filter: '{"field":"x","op":"eq","value":"1"}' },
+    by: 'unit_id',
+    counts: [{ label: 'Open', args: { 'f.status': 'open' } }, { label: 'Other', query: 'q.b.count', by: 'site_id', tone: 'brand' }],
+  };
+  const control = '{"field":"y","op":"eq","value":"2"}';
+  const [a, b] = seriesReads(p, id, control);
+  assert.equal(a.query, 'q.a.count');
+  assert.equal(b.query, 'q.b.count', "a series' own query");
+  assert.equal(a.args.by, 'unit_id');
+  assert.equal(b.args.by, 'site_id', "a series' own category field");
+  assert.equal(a.args['f.status'], 'open');
+  assert.equal(b.args['f.status'], undefined, "one series' args never reach another");
+  assert.deepEqual(JSON.parse(a.args.filter), { and: [{ field: 'x', op: 'eq', value: '1' }, { field: 'y', op: 'eq', value: '2' }] }, 'the fixed filter is kept, not replaced');
+  assert.equal(a.tone, 'category.1', 'a tone by position');
+  assert.equal(b.tone, 'brand');
+  assert.equal(seriesReads({ ...p, args: undefined }, id).every((r) => !('filter' in r.args)), true, 'no filter: none sent');
+  assert.equal(seriesReads({ ...p, counts: Array.from({ length: 12 }, () => ({ label: 'x' })) }, id).length, 8, 'at most 8 series read');
+  assert.equal(seriesReads({ ...p, counts: [{ label: 'x', tone: '#ff0000' }] }, id)[0].tone, 'neutral', 'a colour value is no tone');
+});
+
+const reads = (n: number) => seriesReads({ query: 'q', by: 'g', counts: Array.from({ length: n }, (_, i) => ({ label: `S${i}` })) }, id);
+
+test('categories: every value of any series, zero where a series has none, ordered by total then name then value, top N', () => {
+  const c = chartOf(reads(2), [{ a: 3, b: 1, c: 2 }, { b: 4, d: 2, e: 0 }], { top: 3, names: { c: 'Zeta', d: 'Alpha' } });
+  assert.deepEqual(
+    c.categories.map((x) => [x.key, x.values, x.total]),
+    [
+      ['b', [1, 4], 5],
+      ['a', [3, 0], 3],
+      ['d', [0, 2], 2], // ties with c (2): Alpha before Zeta
+    ],
+    'ties on total go by name',
+  );
+  assert.equal(c.categories[2].label, 'Alpha');
+  assert.equal(c.max, 5);
+  assert.equal(maxValue(c), 4);
+  assert.deepEqual(c.counts.map((s) => s.total), [4, 6], 'series totals over the shown categories');
+  // same name: the value decides, so the server's order never shows through
+  const t = chartOf(reads(1), [{ y: 1, x: 1 }], { names: { x: 'Same', y: 'Same' } });
+  assert.deepEqual(t.categories.map((x) => x.key), ['x', 'y']);
+  assert.equal(chartOf(reads(1), [Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, 1]))]).categories.length, 10, 'top 10 by default');
+  // named after the cut: the chosen categories stay, an unnamed one never pushes a named one out
+  const cut = chartOf(reads(1), [{ a: 1, b: 1, c: 1 }], { top: 2 }).categories.map((x) => x.key);
+  const named = chartOf(reads(1), [{ a: 1, b: 1, c: 1 }], { top: 2, names: { a: 'Z', b: 'Y' }, only: cut });
+  assert.deepEqual(named.categories.map((x) => x.key), ['b', 'a'], 'named after the cut, the chosen categories stay');
+});
+
+test('categories: no zero, negative or non-numeric count; a name only from the names given', () => {
+  const c = chartOf(reads(1), [{ a: 0, b: -2, c: 'x' as any, d: 2 }], { names: Object.create({ d: 'inherited' }) });
+  assert.deepEqual(c.categories.map((x) => x.key), ['d']);
+  assert.equal(c.categories[0].label, 'd', 'an inherited name is not a name');
+  assert.deepEqual(chartOf(reads(2), [{}, {}]).categories, [], 'nothing to show');
+});
+
+test('donut: one slice per series when there are several, else per category; arcs sum to the circle', () => {
+  const two = chartOf(reads(2), [{ a: 1, b: 1 }, { a: 2 }]);
+  assert.deepEqual(slicesOf(two).map((s) => [s.label, s.value]), [['S0', 2], ['S1', 2]]);
+  const one = chartOf(reads(1), [{ a: 3, b: 1 }]);
+  assert.deepEqual(slicesOf(one).map((s) => [s.label, s.value, s.tone]), [['a', 3, 'category.1'], ['b', 1, 'category.2']]);
+  const arcs = donutArcs([3, 1], 100);
+  assert.deepEqual(arcs, [{ dash: 75, offset: -0 }, { dash: 25, offset: -75 }]);
+  assert.deepEqual(donutArcs([0, 0], 100), [{ dash: 0, offset: -0 }, { dash: 0, offset: -0 }]);
+});
+
+test('line points and bar lengths scale to the largest value; an empty scale draws nothing', () => {
+  assert.equal(linePoints([0, 5, 10], 10, 100, 50), '0,50 50,25 100,0');
+  assert.equal(linePoints([4], 0, 100, 50), '50,50');
+  assert.equal(pct(1, 3), '33.33%');
+  assert.equal(pct(1, 0), '0%');
+});
+
+test('a chart reaches the web document; a client without it gets the update notice in its place', () => {
+  const node = { type: 'block', id: 'kv_chart', block: 'chart@1', props: { query: 'q.learners.kpis', by: 'group_id', kind: 'stacked_bar', counts: [{ label: 'Active', args: { 'f.status': 'active' } }] } };
+  const { bundle, errors } = bundleFor('oakridge-tutoring', (f: any) => f.pages['page.learners'].layout.children.unshift(structuredClone(node)));
+  assert.deepEqual(errors, []);
+  const find = (n: any): any => (n?.id === 'kv_chart' ? n : (n?.children ?? []).map(find).find(Boolean));
+  for (const [client, block] of [['web-1', 'chart@1'], ['native-1.4', 'notice@1']] as const) {
+    const c = core.clients.find((x) => x.id === client)!;
+    const doc: any = compileScreen(bundle, { roles: ['manager'], size: 'expanded', client: c, locale: 'en', route: 'page.learners' }).doc;
+    assert.equal(find(doc.root)?.block, block, client);
+  }
+});

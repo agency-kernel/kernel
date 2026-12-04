@@ -13,7 +13,8 @@ export type TenantData = {
   rows: Record<string, Record<string, unknown>[]>;
 };
 export type Row = Record<string, any> & { can: Record<string, boolean> };
-export type QueryResult = { rows: Row[]; can: Record<string, boolean>; error?: ReasonCode };
+/** `groups`: a count query's grouped counts as served (`by[field][value]`), for blocks that read every value. */
+export type QueryResult = { rows: Row[]; can: Record<string, boolean>; error?: ReasonCode; groups?: Record<string, Record<string, number>> };
 export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
 
 export type Principal = { roles: string[]; capabilities: string[]; org_units: string[] };
