@@ -196,3 +196,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-04 21:44 | `approved/kv/chart-access-test/1d316fbc82a9` | 1 | landed | main is now c782012a0cd6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47426954110 |
 | 2026-12-04 22:04 | `approved/proc2/sandbox-image/b6e0a41fa4ca` | 1 | landed | main is now 9a3b20f9d065; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47430760302 |
 | 2026-12-04 22:06 | `approved/feat/period-holidays/1ee8f6e117b2` | 1 | stale | feat/period-holidays moved to 352c742748c0 after the approval of 1ee8f6e117b2: a new approval is needed; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47430760302 |
+| 2026-12-04 22:26 | `approved/kgppl/person-statuses-check/60cad51345c0` | 1 | landed | main is now 2d00bef958f7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47430760302 |
