@@ -1,6 +1,7 @@
 // `import@1` on the web: an Import button opening a modal dialog: download the template (the export's header row),
 // choose a CSV file (parsed in the browser), check what was read, import (one bulk create job), then the result of
-// each row. Without the create command (pruned) the block is not sent at all.
+// each row. Without the create command (pruned) the block is not sent at all; a reader the server does not let
+// create (the list answer's `can.create`) gets nothing either.
 import { useRef } from 'react';
 import { interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
@@ -10,7 +11,7 @@ import './styles.css';
 export function ImportBlock({ node, ctx }: NodeProps) {
   const imp = useImport(node, ctx);
   const dlg = useRef<HTMLDialogElement>(null);
-  if (!imp.meta || !imp.fields.length) return null;
+  if (!imp.meta || !imp.allowed || !imp.fields.length) return null;
   const title: string = node.props.title ?? ctx.s('import.title', 'Import from a file');
   const ph = imp.phase;
   const download = () => {

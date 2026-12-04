@@ -11,7 +11,7 @@ export function NativeImport({ node, ctx }: NodeProps) {
   const th = useT();
   const imp = useImport(node, ctx);
   const [text, setText] = useState('');
-  if (!imp.meta || !imp.fields.length) return null;
+  if (!imp.meta || !imp.allowed || !imp.fields.length) return null;
   const title: string = node.props.title ?? ctx.s('import.title', 'Import from a file');
   const ph = imp.phase;
   const t = { color: th.c('text.default'), fontSize: th.font, fontFamily: th.family };

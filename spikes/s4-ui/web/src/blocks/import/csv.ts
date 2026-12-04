@@ -55,9 +55,13 @@ const norm = (s: string) => s.trim().toLowerCase();
 
 /** Maps parsed rows to create items. Row numbers are the file's (the header is row 1). Unknown headers are reported
  *  and ignored; a closed-list cell takes the option whose label or value it names; ints become numbers; an empty
- *  cell is left out. A file over `max` rows is refused whole (nothing sent). */
-export function mapRows(rows: string[][], fields: string[], meta: EntityMeta, fixed: Record<string, string>, max: number): Mapped {
+ *  cell is left out. A file over `max` rows is refused whole (nothing sent). The `fixed` values (e.g. the page's site
+ *  and the kind of person) go with every row and win: a column naming one of them is not read (reported as unknown),
+ *  so a file can never move its rows elsewhere. */
+export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string>, max: number): Mapped {
   const problems: Problem[] = [];
+  const fixed = Object.fromEntries(Object.entries(fixedIn).filter(([, v]) => v !== ''));
+  const fields = fieldsIn.filter((f) => !(f in fixed));
   if (!rows.length) return { columns: [], items: [], problems: [{ row: 1, code: 'import.empty', params: {} }] };
   const columns = rows[0].map((h) => {
     const f = fields.find((x) => norm(x) === norm(h) || norm(meta.fields.find((m) => m.name === x)?.label ?? '\u0000') === norm(h));
@@ -67,7 +71,7 @@ export function mapRows(rows: string[][], fields: string[], meta: EntityMeta, fi
   const body = rows.slice(1);
   if (body.length > max) return { columns, items: [], problems: [...problems, { row: 1, code: 'import.too_many_rows', params: { max: String(max), count: String(body.length) } }] };
   const items = body.map((r, i) => {
-    const out: Record<string, unknown> = Object.fromEntries(Object.entries(fixed).filter(([, v]) => v !== ''));
+    const out: Record<string, unknown> = {};
     columns.forEach((f, j) => {
       const raw = (r[j] ?? '').trim();
       if (!f || raw === '') return;
@@ -75,7 +79,7 @@ export function mapRows(rows: string[][], fields: string[], meta: EntityMeta, fi
       const opt = m?.options?.find((o) => norm(o.label) === norm(raw) || norm(o.value) === norm(raw));
       out[f] = opt ? opt.value : m?.type === 'int' && /^-?\d+$/.test(raw) ? Number(raw) : m?.type === 'bool' && /^(true|false)$/i.test(raw) ? raw.toLowerCase() === 'true' : raw;
     });
-    return { row: i + 2, fields: out };
+    return { row: i + 2, fields: { ...fixed, ...out, ...fixed } };
   });
   return { columns, items, problems };
 }

@@ -58,6 +58,13 @@ test('rows map by label or field name; options by label or value; ints typed; em
   assert.equal(mapRows(parse('level\nkindergarten'), FIELDS, META, {}, 50).items[0].fields.level, 'kindergarten');
 });
 
+test('fixed values go with every row and win over a column naming the same field', () => {
+  const m = mapRows(parse('Last name,Level\nDoe,primary\n'), FIELDS, META, { level: 'middle', site_id: 's1' }, 50);
+  assert.deepEqual(m.columns, ['last_name', null], 'the fixed field is not a column');
+  assert.deepEqual(m.problems, [{ row: 1, code: 'import.unknown_column', params: { column: 'Level' } }]);
+  assert.deepEqual(m.items, [{ row: 2, fields: { level: 'middle', site_id: 's1', last_name: 'Doe' } }]);
+});
+
 test('a file over the limit sends nothing; an empty file says so', () => {
   const body = Array.from({ length: 51 }, (_, i) => `n${i},primary`).join('\n');
   const m = mapRows(parse(`last_name,level\n${body}`), FIELDS, META, {}, IMPORT_MAX_ROWS);
