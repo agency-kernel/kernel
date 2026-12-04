@@ -354,6 +354,164 @@ async fn coordinator_lists_their_site_manager_the_agency() {
     assert_eq!(w.names(&w.other_manager, "").await, (vec![], 0));
 }
 
+/// Status tabs on the people pages (G22): every declared status (`pre_registered`, `active`, `suspended`, `archived`)
+/// is set on create and by a plain edit, filters the list through the edge (`f.status` and a typed `in`), and counts
+/// by status, each under the reader's own view: a coordinator of one site counts only that site's people. A value
+/// that is not a declared status is refused, not answered with every row.
+#[tokio::test]
+async fn status_tabs_filter_and_count_every_person_status() {
+    let Some(w) = world().await else { return };
+    const STATUSES: [&str; 4] = ["pre_registered", "active", "suspended", "archived"];
+    for (site, last) in [(w.site_a, "North"), (w.site_b, "South")] {
+        for (i, status) in STATUSES.iter().enumerate() {
+            let first = ["Ada", "Bea", "Cy", "Dan"][i];
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/records/individual",
+                    &w.manager,
+                    Some(json!({ "site_id": site, "first_name": first, "last_name": last, "kind": "tutor", "status": status })),
+                )
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{status}: {j}");
+            assert_eq!(j["status"], json!(status), "{j}");
+        }
+    }
+    // A status change is a plain edit (no guard): an active site-B person is suspended, then reactivated.
+    let eve = w.person(w.site_b, "Eve", "South", "learner").await;
+    for (status, version) in [("suspended", 1), ("active", 2)] {
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &format!("/v1/records/individual/{eve}"),
+                &w.manager,
+                Some(json!({ "status": status, "version": version })),
+            )
+            .await;
+        assert_eq!((st, &j["status"]), (StatusCode::OK, &json!(status)), "{j}");
+    }
+
+    // Each tab: the manager lists both sites, the site-A coordinator site A only, totals to match.
+    for (status, manager, coordinator) in [
+        (
+            "pre_registered",
+            vec!["Ada North", "Ada South"],
+            vec!["Ada North"],
+        ),
+        (
+            "active",
+            vec!["Bea North", "Bea South", "Eve South"],
+            vec!["Bea North"],
+        ),
+        ("suspended", vec!["Cy North", "Cy South"], vec!["Cy North"]),
+        (
+            "archived",
+            vec!["Dan North", "Dan South"],
+            vec!["Dan North"],
+        ),
+    ] {
+        let q = format!("?sort=display_name&f.status={status}");
+        let want = |v: Vec<&str>| {
+            let n = v.len() as i64;
+            (v.into_iter().map(String::from).collect::<Vec<_>>(), n)
+        };
+        assert_eq!(
+            w.names(&w.manager, &q).await,
+            want(manager.clone()),
+            "manager, {status}"
+        );
+        assert_eq!(
+            w.names(&w.coord_a, &q).await,
+            want(coordinator.clone()),
+            "site coordinator, {status}"
+        );
+        // The typed filter the tabs send for several states at once agrees with the plain one for one state.
+        let typed = format!(
+            "?sort=display_name&filter={}",
+            urlencode(&json!({ "field": "status", "op": "in", "values": [status] }).to_string())
+        );
+        assert_eq!(
+            w.names(&w.manager, &typed).await,
+            want(manager),
+            "typed, {status}"
+        );
+        // The count of one tab equals its list's total.
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/individual/count?f.status={status}"),
+                &w.coord_a,
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["total"], json!(coordinator.len()), "{status}: {j}");
+    }
+    // Several states in one tab ("not archived").
+    let open = format!(
+        "?filter={}",
+        urlencode(
+            &json!({ "field": "status", "op": "not_in", "values": ["archived"] }).to_string()
+        )
+    );
+    assert_eq!(w.names(&w.manager, &open).await.1, 7);
+    assert_eq!(w.names(&w.coord_a, &open).await.1, 3);
+
+    // The tab badges: one grouped count by status, under each reader's own view.
+    let by_status = |tok: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("GET", "/v1/records/individual/count?by=status", &tok, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            (j["total"].clone(), j["by"]["status"].clone())
+        }
+    };
+    assert_eq!(
+        by_status(w.manager.clone()).await,
+        (
+            json!(9),
+            json!({ "pre_registered": 2, "active": 3, "suspended": 2, "archived": 2 })
+        ),
+        "the manager's status counts"
+    );
+    assert_eq!(
+        by_status(w.coord_a.clone()).await,
+        (
+            json!(4),
+            json!({ "pre_registered": 1, "active": 1, "suspended": 1, "archived": 1 })
+        ),
+        "the site coordinator's status counts (site B's people not counted)"
+    );
+    // Another agency counts nobody of this one.
+    assert_eq!(by_status(w.other_manager.clone()).await.0, json!(0));
+
+    // A value that is not a declared status is refused, plain or typed, on the list and the count: a mistyped tab
+    // never answers with every row.
+    for q in [
+        "/v1/records/individual?f.status=gone".to_string(),
+        "/v1/records/individual/count?f.status=gone".to_string(),
+        format!(
+            "/v1/records/individual?filter={}",
+            urlencode(&json!({ "field": "status", "op": "in", "values": ["gone"] }).to_string())
+        ),
+    ] {
+        let (st, j) = w.call("GET", &q, &w.manager, None).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{q}: {j}");
+    }
+    // ... and so is a status nobody declared, on create and on edit.
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{eve}"),
+            &w.manager,
+            Some(json!({ "status": "gone", "version": 3 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{j}");
+}
+
 /// No read answer of a coordinator changes when people they cannot see are added, even people whose names match
 /// the coordinator's search, sort or counts: lists, totals, paging, grouped counts and the export.
 #[tokio::test]

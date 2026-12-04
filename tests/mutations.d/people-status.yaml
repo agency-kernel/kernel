@@ -1,0 +1,23 @@
+# Mutation checks of the people status tabs (G22: every declared status filters and counts through the edge, under
+# the reader's own view; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The tabs filter on `status`: without it in the list contract, the plain status filter is refused.
+  - id: people-status-filterable
+    rule: GK5
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "  filter: [kind, site_id, status, created_at,"
+    replace: "  filter: [kind, site_id, created_at,"
+    run: cargo test -p server --all-features --test people status_tabs_filter_and_count_every_person_status
+    fails_with: "f.status=pre_registered: "
+    needs: [db]
+
+  # A declared status the tabs show: without `suspended` among the options, a suspended person cannot exist.
+  - id: people-status-suspended-declared
+    rule: GK5
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "rules: { options: [pre_registered, active, suspended, archived] } }"
+    replace: "rules: { options: [pre_registered, active, archived] } }"
+    run: cargo test -p server --all-features --test people status_tabs_filter_and_count_every_person_status
+    fails_with: "suspended: \\{"
+    needs: [db]
