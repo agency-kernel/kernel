@@ -994,6 +994,37 @@ fn blueprint(
         }
     }
 
+    if b.update.as_ref().is_some_and(|u| !u.copy.is_empty()) {
+        return Err(err(
+            f,
+            "update.copy: a copy is made at create only".to_string(),
+        ));
+    }
+    // `create.copy` (G30): from a single `read: kernel` relation (a fixed parent link through a `ref`), into a
+    // non-kernel-owned field of this blueprint with the parent field's type and nullability.
+    for (to, from) in b.create.iter().flat_map(|c| &c.copy) {
+        let bad = |why: &str| err(f, format!("create.copy {to}: {why}"));
+        let (rel, field) = from
+            .split_once('.')
+            .ok_or_else(|| bad("names relation.field"))?;
+        let r = b
+            .relations
+            .get(rel)
+            .filter(|r| r.read == RelationRead::Kernel && !r.many)
+            .ok_or_else(|| bad("its relation is not a single read: kernel link"))?;
+        // Never an internal field of the parent: the copy would show a masked value where its readers see it.
+        let parent = m.blueprint(&r.entity);
+        let internal = parent
+            .and_then(|t| t.access.as_ref())
+            .is_some_and(|a| a.internal.iter().any(|x| x == field));
+        let source = parent.and_then(|t| t.field(field)).filter(|_| !internal);
+        let target = b.field(to).filter(|x| !x.kernel_owned() && x.name != "id");
+        match (source, target) {
+            (Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}
+            _ => return Err(bad("is not a field of the linked record's type")),
+        }
+    }
+
     for c in &b.cascades {
         hidden_cascade(m, b, c).map_err(|e| err(f, e))?;
         c.check(m, b).map_err(|e| err(f, e))?;
