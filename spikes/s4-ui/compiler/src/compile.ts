@@ -441,6 +441,20 @@ export class Compiler {
           .map((t: any) => ({ id: t.id, label: this.t(t.label), children: kids(t.children) }))
           .filter((t: any) => t.children.length || (this.prune(t.id, 'empty'), false));
         if (!tabs.length) return this.prune(n.id, 'empty');
+        // Filter presets over one table (G64): kept while their table is (the walk may have removed it); a renderer
+        // without presets shows the one tab
+        if (n.presets && tabs.length === 1) {
+          let target = false;
+          for (const c of tabs[0].children) walkDoc(c, (d) => void (d.type === 'block' && d.id === n.presets.target && (target = true)));
+          if (target)
+            return withSpan({
+              type: 'tabs',
+              id: n.id,
+              ...(o.variant ? { variant: o.variant } : {}),
+              tabs,
+              presets: { target: n.presets.target, items: n.presets.items.map((p: any) => ({ id: p.id, label: this.t(p.label), ...(p.where ? { where: p.where } : {}) })) },
+            });
+        }
         if (tabs.length === 1) return withSpan({ type: 'stack', id: n.id, gap: 4, children: tabs[0].children });
         return withSpan({ type: 'tabs', id: n.id, ...(o.variant ? { variant: o.variant } : {}), tabs });
       }

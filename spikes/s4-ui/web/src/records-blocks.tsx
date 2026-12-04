@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
@@ -159,7 +159,8 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const [ownSort, setOwnSort] = useState('');
   const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
   const setSort = (v: string) => (ctx.setState ? ctx.setState(stateKey.sort(node.id), v) : setOwnSort(v));
-  const filter = ctx.state?.[stateKey.filter(node.id)] ?? '';
+  // a preset tab's filter (G64) ANDed with the controls'
+  const filter = tableFilter(ctx.state, node.id);
   const viewCols = ctx.state?.[stateKey.columns(node.id)];
   const [page, setPage] = useState(0);
   const [view, setView] = useState<'table' | 'cards'>(p.default_view ?? 'table');

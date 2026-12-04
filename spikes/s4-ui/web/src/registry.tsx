@@ -1,7 +1,7 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate } from '@s4/runtime';
+import { activePreset, celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -118,7 +118,28 @@ function TabsView({ id, tabs, ctx, scroll }: { id: string; tabs: { id: string; l
     </div>
   );
 }
-const Tabs = ({ node, ctx }: NodeProps) => (
+/** Tabs as filter presets over one table (G64): one strip, the node's one tab rendered once with the active preset's
+ * filter on its table; the preset is in the address (the node's id), so a link, back and reload keep it. */
+function PresetTabs({ node, ctx }: NodeProps) {
+  const params = (ctx.scope.params ?? {}) as Record<string, string>;
+  const cur = activePreset(node.presets, node.id, params);
+  const inner = ctx.derive ? ctx.derive({ state: presetState(node.presets, cur, ctx.state) }) : ctx;
+  return (
+    <div className="tabs" data-presets={node.id}>
+      <div role="tablist" className={node.variant === 'scroll' ? 'tablist scroll' : 'tablist'}>
+        {node.presets.items.map((p: any) => (
+          <button key={p.id} role="tab" type="button" id={`tab-${node.id}-${p.id}`} aria-selected={p.id === cur.id} aria-controls={`panel-${node.id}`} onClick={() => ctx.navigate(ctx.doc.route, { ...params, [node.id]: p.id })}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`panel-${node.id}`} aria-labelledby={`tab-${node.id}-${cur.id}`} className="panel">
+        <div className="stack">{node.tabs[0].children.map((c: DocNode) => inner.render(c))}</div>
+      </div>
+    </div>
+  );
+}
+const Tabs = ({ node, ctx }: NodeProps) => node.presets ? <PresetTabs node={node} ctx={ctx} /> : (
   <TabsView id={node.id} ctx={ctx} scroll={node.variant === 'scroll'} tabs={node.tabs.map((t: any) => ({ id: t.id, label: t.label, content: () => <div className="stack">{t.children.map((c: DocNode) => ctx.render(c))}</div> }))} />
 );
 

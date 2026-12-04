@@ -14,7 +14,7 @@ export type DocNode =
   | { type: 'stack'; id: string; gap: number; children: DocNode[] }
   | { type: 'grid'; id: string; gap: number; children: (DocNode & { span: number })[] }
   | { type: 'split'; id: string; ratio: [number, number]; collapse?: 'stack' | 'tabs'; labels: { primary: string; secondary: string }; primary: DocNode[]; secondary: DocNode[] }
-  | { type: 'tabs'; id: string; variant?: string; tabs: { id: string; label: string; children: DocNode[] }[] }
+  | { type: 'tabs'; id: string; variant?: string; tabs: { id: string; label: string; children: DocNode[] }[]; presets?: { target: string; items: { id: string; label: string; where?: unknown }[] } }
   | { type: 'region'; id: string; label: string; collapse?: 'sheet'; drawer?: { open_on: string; close: DocAction }; children: DocNode[] }
   | { type: 'repeat'; id: string; source: string; max: number; template: DocNode }
   | { type: 'block'; id: string; block: string; props: Record<string, any>; actions: DocAction[]; variant?: string; density?: string; show_if?: string; fallback_of?: string };

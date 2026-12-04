@@ -1,0 +1,43 @@
+# Mutation checks of tabs as filter presets over one table (G64; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/kgses-tab-presets.md.
+format: mutations/1
+mutations:
+  # The table sends the active preset ANDed with its controls' filter.
+  - id: ui-tab-preset-filter-sent
+    rule: kgses-tabs-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "  return andFilters(state?.[stateKey.preset(table)], state?.[stateKey.filter(table)]);"
+    replace: "  return state?.[stateKey.filter(table)] ?? '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tab-presets.test.ts
+    fails_with: "G64: the table sends the preset ANDed with the bar filter"
+
+  # The active preset is the one the address names.
+  - id: ui-tab-preset-from-address
+    rule: kgses-tabs-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "  return presets.items.find((p) => p.id === asked) ?? presets.items[0];"
+    replace: "  return presets.items[0];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tab-presets.test.ts
+    fails_with: "G64: the address names the active preset"
+
+  # A preset's operator is one the list contract allows for its field.
+  - id: ui-tab-preset-operator-checked
+    rule: kgses-tabs-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          else if (!ops.includes(t.op)) out.push({ code: 'ui.filter.bad_operator'"
+    replace: "          else if (false) out.push({ code: 'ui.filter.bad_operator'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tab-presets.test.ts
+    fails_with: "G64: a preset operator is one the list allows"
+
+  # Preset tabs hold exactly one tab: the table read once.
+  - id: ui-tab-presets-one-tab
+    rule: kgses-tabs-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      if ((n.tabs ?? []).length !== 1) out.push({ code: 'ui.tabs.presets_one_tab'"
+    replace: "      if (false) out.push({ code: 'ui.tabs.presets_one_tab'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tab-presets.test.ts
+    fails_with: "G64: preset tabs hold one tab"

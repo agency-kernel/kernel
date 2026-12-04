@@ -88,7 +88,7 @@ export function viewSort(param: string): ViewSort | null {
 }
 
 /** Page state keys a control block shares with its target table. */
-export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}` };
+export const stateKey = { filter: (t: string) => `filter:${t}`, columns: (t: string) => `columns:${t}`, sort: (t: string) => `sort:${t}`, preset: (t: string) => `preset:${t}` };
 
 /** Two wire filters (JSON text) that must both hold: a block's fixed `filter` arg and the one its controls add (filter
  * bar, saved view, calendar window). Neither replaces the other: `{"and":[fixed, added]}`, top-level ANDs flattened.
@@ -115,4 +115,28 @@ export function withControls(fixed: Record<string, string>, extra: Record<string
   const f = andFilters(fixed.filter, extra.filter);
   if (f) out.filter = f;
   return out;
+}
+
+/** Tabs as filter presets over one table (G64). */
+export type TabPresets = { target: string; items: { id: string; label: string; where?: unknown }[] };
+
+/** The active preset: the one the address names under the tabs node's id, else the first. */
+export function activePreset(presets: TabPresets, nodeId: string, params: Record<string, unknown> | undefined): TabPresets['items'][number] {
+  const asked = params?.[nodeId];
+  return presets.items.find((p) => p.id === asked) ?? presets.items[0];
+}
+
+/** The page state under the tabs: the active preset's `where` under the table's own key (`preset:<table>`), which no
+ * control writes. The filter its controls set (a filter bar, a saved view) stays as they wrote it, so a bar inside
+ * the tab never reads the preset back as its own. */
+export function presetState(presets: TabPresets, active: TabPresets['items'][number], state: Record<string, string>): Record<string, string> {
+  const out = { ...state };
+  delete out[stateKey.preset(presets.target)];
+  if (active.where) out[stateKey.preset(presets.target)] = JSON.stringify(active.where);
+  return out;
+}
+
+/** The filter a table sends from page state: its preset's ANDed with its controls', never one in place of the other. */
+export function tableFilter(state: Record<string, string> | undefined, table: string): string {
+  return andFilters(state?.[stateKey.preset(table)], state?.[stateKey.filter(table)]);
 }

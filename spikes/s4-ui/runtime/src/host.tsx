@@ -49,6 +49,9 @@ export interface RenderCtx {
   navigate(route: string, args?: Record<string, string>): void;
   run(action: DocAction, scope?: Record<string, unknown>): void;
   render(node: DocNode, scope?: Record<string, unknown>): ReactNode;
+  /** The context the children of a node render with, its page state seen through `state` (tab presets, G64: the
+   * active preset's filter on its table); their own `render` keeps it. */
+  derive?(patch: { state: Record<string, string> }): RenderCtx;
   s(key: string, fallback?: string): string;
 }
 export type NodeProps<N = any> = { node: N; ctx: RenderCtx };
@@ -59,6 +62,13 @@ export interface Registry {
   primitives: Record<PrimitiveType, ComponentType<NodeProps>>;
   /** Renderer-side safety net: a block the document names but this build does not know. */
   Fallback: ComponentType<NodeProps>;
+}
+
+function derived(reg: Registry, base: RenderCtx, patch: { state: Record<string, string> }): RenderCtx {
+  const c: RenderCtx = { ...base, ...patch };
+  c.render = (node, extra) => renderNode(reg, node, extra ? { ...c, scope: { ...c.scope, ...extra } } : c);
+  c.derive = (p) => derived(reg, c, p);
+  return c;
 }
 
 export function renderNode(reg: Registry, node: DocNode, ctx: RenderCtx): ReactNode {
@@ -212,6 +222,7 @@ export function useScreenHost(opts: {
       navigate,
       s,
       render: (node, extra) => renderNode(registry, node, extra ? { ...ctx, scope: { ...ctx.scope, ...extra } } : ctx),
+      derive: (patch) => derived(registry, ctx, patch),
       run: (action, extra) => {
         const sc = { ...scope, ...(extra ?? {}) };
         if (action.kind === 'route') return navigate(action.route, evalArgs(action.args, sc));
