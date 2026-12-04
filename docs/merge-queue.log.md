@@ -185,3 +185,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-04 17:54 | `approved/kn2/records/a26c6e72d2a0` | 1 | landed | main is now 902283443dbf; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47388853884 |
 | 2026-12-04 18:34 | `approved/kgrpt/site-sessions-count/fbe284c90225` | 1 | landed | main is now 0f92975bc7b4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47395566463 |
 | 2026-12-04 18:55 | `approved/kn1/themes/db925d32aec3` | 1 | landed | in a batch of 2; main is now ca44a18df727; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47398769877 |
+| 2026-12-04 18:55 | `approved/kn3/guardrails/f2a04ca52a64` | 1 | landed | in a batch of 2; main is now ca44a18df727; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47398769877 |
