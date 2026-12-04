@@ -140,6 +140,9 @@ view.delete: Delete view
 view.degraded: "This view was adapted:"
 action.unavailable: Not available
 action.unavailable_in: "Not possible while {state}"
+action.back: Back
+state.loading: Loading
+state.error: This cannot be shown right now.
 history.title: History
 history.empty: No changes yet
 history.by_me: You

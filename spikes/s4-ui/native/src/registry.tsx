@@ -16,6 +16,7 @@ import { SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { initialView } from '../../web/src/calendar-views.ts';
+import { RECORDS_BLOCKS } from './blocks/index.ts';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -45,7 +46,7 @@ export function Txt({ children, style, role, level }: { children: ReactNode; sty
     </Text>
   );
 }
-const H = ({ level, children }: { level: number; children: ReactNode }) => {
+export const H = ({ level, children }: { level: number; children: ReactNode }) => {
   const th = useT();
   return (
     <Txt role="heading" level={level} style={{ fontSize: level === 2 ? th.font * 1.1 : th.font, fontWeight: '700', marginBottom: 8, color: th.c('text.heading') }}>
@@ -78,7 +79,7 @@ export function Link({ to, children, ctx }: { to: { route: string; args: Record<
   );
 }
 
-function Btn({ label, onPress, disabled, primary, danger, pressed, role }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab' }) {
+export function Btn({ label, onPress, disabled, primary, danger, pressed, role }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab' }) {
   const th = useT();
   const on = primary || pressed;
   return (
@@ -121,9 +122,9 @@ export function ActionBtn({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?:
   const enabled = row ? row.can?.[a.command] === true : ctx.api.decide('command', a.command);
   return <Btn label={a.label} disabled={!enabled} danger={a.confirm?.danger} onPress={() => ctx.run(a, row ? { row } : undefined)} />;
 }
-const RowActions = ({ children }: { children: ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
+export const RowActions = ({ children }: { children: ReactNode }) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>;
 
-function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   const th = useT();
   return <View style={[{ backgroundColor: th.c('surface.raised'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(4), minWidth: 0 }, style]}>{children}</View>;
 }
@@ -259,12 +260,12 @@ const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{
 
 // ---------------- formats (runtime/src/registry/formats.ts): the text from the registry, a tone colour for pills
 /** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */
-function fmtOpts(ctx: RenderCtx, tones?: unknown): FormatOptions {
+export function fmtOpts(ctx: RenderCtx, tones?: unknown): FormatOptions {
   const cur = (ctx.doc as any)?.settings?.currency;
   return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}) };
 }
 /** A pill: its text in its tone's colour (the theme value of the tone's token); plain text when unknown. */
-function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: unknown }) {
+export function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: unknown }) {
   const th = useT();
   const o = fmtOpts(ctx, tones);
   return <Txt style={{ fontSize: th.small, color: toneValue(pillTone(v, o), th.t) }}>{formatValue(v, 'pill', ctx.locale, o)}</Txt>;
@@ -632,7 +633,16 @@ function Fallback({ ctx }: NodeProps) {
   );
 }
 
-const ALL_BLOCKS: Registry['blocks'] = {
+/** A block with a records-API renderer (native/src/blocks) draws with it when the data door is the records API. */
+const byDoor = (blocks: Registry['blocks']): Registry['blocks'] =>
+  Object.fromEntries(
+    Object.entries(blocks).map(([k, Mock]) => {
+      const Rec = RECORDS_BLOCKS[k];
+      return [k, Rec ? (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <Rec {...p} /> : <Mock {...p} />) : Mock];
+    }),
+  );
+
+const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'table@2': Table,
   'table@1': Table,
   'detail@1': Detail,
@@ -648,7 +658,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'import@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeImport {...p} /> : null),
   'weekly-grid@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeWeeklyGrid {...p} /> : null),
   'chooser@1': NativeChooser,
-};
+});
 
 /**
  * The fallback rule for a block that cannot draw what it was sent (a prop value of a shape it does not know): it
@@ -678,7 +688,7 @@ const safe = (C: ComponentType<NodeProps>) => (props: NodeProps) => <Safe C={C} 
  * A detail section (Phase 1 collapsible): its heading and fields; with `collapsed` set, the heading is a button that
  * folds the section (`aria-expanded`), folded at first when true.
  */
-function Section({ label, collapsed, children }: { label: string; collapsed?: boolean; children: ReactNode }) {
+export function Section({ label, collapsed, children }: { label: string; collapsed?: boolean; children: ReactNode }) {
   const th = useT();
   const [shown, setShown] = useState(collapsed !== true);
   if (typeof collapsed !== 'boolean')

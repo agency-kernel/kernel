@@ -1,0 +1,166 @@
+// `form@1` and `form@2` on the records API, native: create, edit, or a blueprint command with its declared inputs. As
+// the user edits, the write is previewed on the server (debounced, runtime `createPreview`) and each refusal it would
+// get is shown at the field it names (an alert under the input), the rest at form level; the form holds no rule of
+// its own. Submit runs the real write; on success the page's lists read again and `on_success` navigates. The same
+// state rules as the web form (web/src/records-blocks.tsx RecordForm): one form state per record (`formKey`), edits
+// win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { View } from 'react-native';
+import { createPreview, evalArgs, fieldOf, formFieldMeta, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import type { NodeProps, RenderCtx } from '@s4/runtime/host';
+import { BlockState, Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
+import { Input, RefPicker } from './inputs.tsx';
+import { labelOf } from './logic.ts';
+
+export function NativeRecordsForm(props: NodeProps) {
+  return <RecordForm key={formKey(props.node.props, props.ctx.scope)} {...props} />;
+}
+
+function RecordForm({ node, ctx }: NodeProps) {
+  const p = node.props;
+  const meta = useMeta(ctx, undefined, p.entity);
+  const rec = useRecords({ query: p.record?.query, args: p.record?.args }, ctx);
+  const src = rec.res.rows[0];
+  const given = evalArgs(p.values, { ...ctx.scope, row: src });
+  const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: { ...given }, touched: new Set(), labels: {} });
+  const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [submitted, setSubmitted] = useState(false);
+  const [outcome, setOutcome] = useState<WriteOutcome | null>(null);
+  const [state, setState] = useState<PreviewState>('idle');
+  useEffect(() => {
+    if (src && loadedFor !== String(src.id)) {
+      const cur = latest.current;
+      const merged = { ...Object.fromEntries(Object.entries(src).filter(([k]) => k !== 'can')), ...Object.fromEntries([...cur.touched].map((k) => [k, cur.values[k]])) };
+      cur.values = merged;
+      setValues(merged);
+      setLoadedFor(String(src.id));
+    }
+  }, [src]);
+  const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
+  const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
+  const enabled = p.command ? ctx.api.decide('command', p.command) && (p.mode === 'create' || src?.can?.[p.command] === true) : false;
+  const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, [...all, ...Object.keys(fixed)], { ...v, ...fixed });
+  const scope = useRef(ctx.scope);
+  scope.current = ctx.scope;
+  const preview = useMemo(
+    () =>
+      createPreview<Record<string, unknown>>({
+        run: (body) => (ctx.api as RecordsApi).command(p.command, evalArgs(p.args, scope.current), body, { dryRun: true }),
+        onState: (st, out) => {
+          setState(st);
+          if (out) setOutcome(out);
+        },
+      }),
+    [p.command, ctx.api],
+  );
+  useEffect(() => {
+    preview.resume();
+    return () => preview.dispose();
+  }, [preview]);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
+  useEffect(() => {
+    if (enabled && meta && latest.current.touched.size > 0) preview.schedule(bodyOf(latest.current.values));
+  }, [enabled, meta, loadedFor]);
+  const change = (n: string, v: any, extra: Record<string, string> = {}) => {
+    const cur = latest.current;
+    cur.values = { ...cur.values, [n]: v };
+    cur.labels = { ...cur.labels, ...extra };
+    cur.touched = new Set([...cur.touched, n]);
+    setValues(cur.values);
+    setLabels(cur.labels);
+    setTouched(cur.touched);
+    if (enabled && meta) preview.schedule(bodyOf(cur.values));
+  };
+  const submit = async () => {
+    preview.supersede();
+    setSubmitted(true);
+    setState('pending');
+    const sent = latest.current.values;
+    const r = await (ctx.api as RecordsApi).command(p.command, evalArgs(p.args, scope.current), bodyOf(sent));
+    if (gone.current) return;
+    const editedSince = JSON.stringify(bodyOf(latest.current.values)) !== JSON.stringify(bodyOf(sent));
+    if (!editedSince) {
+      setOutcome(r);
+      setState(r.ok ? 'ok' : 'refused');
+    }
+    if (!r.ok) return;
+    ctx.refresh?.();
+    if (p.on_success && !editedSince) return ctx.navigate(p.on_success.route, evalArgs(p.on_success.args, { ...ctx.scope, record: r.record }));
+    const cur = latest.current;
+    if (p.mode !== 'create' && r.record?.version !== undefined) {
+      cur.values = { ...cur.values, version: r.record.version };
+      setValues(cur.values);
+    }
+    if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
+  };
+  if (rec.error) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
+  if (p.record && rec.loading && !src) return <Card><BlockState kind="loading" ctx={ctx} /></Card>;
+  return <FormView node={node} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} change={change} submit={submit} />;
+}
+
+/** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */
+export function FormView({ node, ctx, meta, values, labels, outcome, touched, afterSubmit, state, enabled, zone, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; change(n: string, v: any, extra?: Record<string, string>): void; submit(): void }) {
+  const p = node.props;
+  const th = useT();
+  const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
+  const text = (code: string, params: Record<string, string>) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
+  const errors: Record<string, string> = {};
+  const formErrors: string[] = [];
+  for (const r of visibleRefusals(outcome, all, touched, afterSubmit)) {
+    const t = text(r.error.code, r.error.params as Record<string, string>);
+    if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
+    else formErrors.push(t);
+  }
+  const title = p.title ?? '';
+  return (
+    <Card>
+      <View role="form" aria-label={title || node.id} testID={`node-${node.id}`} data-preview={state} style={{ gap: th.space(3) }}>
+        {title ? <H level={2}>{title}</H> : null}
+        {formErrors.length > 0 ? (
+          <View role="alert" testID="form-error">
+            {formErrors.map((t, i) => (
+              <Txt key={i} style={{ color: th.c('status.danger') }}>
+                {t}
+              </Txt>
+            ))}
+          </View>
+        ) : null}
+        {p.layout.map((g: any, gi: number) => (
+          <View key={gi} role="group" aria-label={g.group ?? undefined} style={{ gap: th.space(2) }}>
+            {g.group ? <H level={3}>{g.group}</H> : null}
+            {g.fields.map((f: any) => {
+              const n = fieldOf(f);
+              const id = `${node.id}-${n}`;
+              const m = formFieldMeta(meta, p.command, n);
+              const label = typeof f === 'object' && f.label ? f.label : (m?.label ?? labelOf(ctx.doc.strings, meta, f));
+              return (
+                <View key={n} style={{ gap: th.space(1) }} testID={`ff-${n}`}>
+                  <Txt style={{ fontWeight: '600' }}>{`${label}${m?.required ? ' *' : ''}`}</Txt>
+                  {typeof f === 'object' && f.picker ? (
+                    <RefPicker m={m} f={f} id={id} ctx={ctx} value={values[n]} label={label} shown={labels[n] || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l) => change(n, v, { [n]: l ?? '' })} />
+                  ) : (
+                    <Input m={m} f={f} id={id} label={label} value={values[n]} err={errors[n]} zone={zone} set={(v) => change(n, v)} />
+                  )}
+                  {errors[n] ? (
+                    <View role="alert" testID={`ff-error-${n}`}>
+                      <Txt style={{ color: th.c('status.danger'), fontSize: th.small }}>{errors[n]}</Txt>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        ))}
+        <Btn label={p.submit_label ?? ctx.s('form.submit')} primary disabled={!enabled || state === 'pending'} onPress={submit} />
+      </View>
+    </Card>
+  );
+}

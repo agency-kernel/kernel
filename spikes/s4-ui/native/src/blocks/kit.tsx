@@ -1,0 +1,167 @@
+// What every native block shares: the theme reader and base pieces (from the native registry, so the look stays one),
+// the records data hook with its loading, empty and error states, a formatted value, and the row command button.
+// Styling reads theme tokens only (`useT`): when the native theme lands (native/src/theme), `useT` is the one place
+// that changes. No DOM here: React Native components only.
+import { useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { celBool, evalArgs, formatHref, formatOf, formatValue, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
+import type { ReasonCode } from '@s4/schema';
+import type { RenderCtx } from '@s4/runtime/host';
+import { Btn, Link, Txt, useT } from '../registry.tsx';
+import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
+
+export { ActionBtn, Btn, Card, H, Link, RowActions, scopeArgs, Txt, useT } from '../registry.tsx';
+
+export type Records = { res: QueryResult & { total?: number; more?: boolean }; loading: boolean; error: ReasonCode | null };
+const EMPTY: QueryResult = { rows: [], can: {} };
+/** A records API that could not be reached at all (no answer, not a refusal). */
+export const UNREACHABLE: ReasonCode = { code: 'network.unreachable', params: {} };
+
+/**
+ * A block's data on the records API: the block's own query (or `query`) with its fixed args and the list controls in
+ * `extra`, read again after every command (`ctx.tick`). Unlike the shared `useBinding`, a failed read is an error
+ * state (the refusal's reason, or unreachable), never an endless loading one. A page data entry (`source`) and the mock
+ * door answer at once, as `useBinding` does.
+ */
+export function useRecords(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): Records {
+  const q: string | undefined = query ?? props.query;
+  const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query);
+  const args = withControls(evalArgs(query ? undefined : props.args, ctx.scope), extra);
+  const key = JSON.stringify([q, args, ctx.tick]);
+  const [st, setSt] = useState<{ key: string; res: Records['res']; error: ReasonCode | null } | null>(null);
+  useEffect(() => {
+    if (!live) return;
+    let on = true;
+    (ctx.api as RecordsApi)
+      .query(q!, args)
+      .then((res) => on && setSt({ key, res, error: res.error ?? null }))
+      .catch(() => on && setSt({ key, res: EMPTY, error: UNREACHABLE }));
+    return () => {
+      on = false;
+    };
+  }, [live, key]);
+  if (!live) {
+    const res: QueryResult = typeof props.source === 'string' ? (ctx.data[props.source] ?? EMPTY) : EMPTY;
+    return { res, loading: false, error: res.error ?? null };
+  }
+  const fresh = st?.key === key;
+  return { res: fresh ? st!.res : EMPTY, loading: !fresh, error: fresh ? st!.error : null };
+}
+
+/** The entity metadata of a query's entity (labels, options, states), from the records API; null elsewhere. */
+export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: string): EntityMeta | null {
+  const a: any = ctx.api;
+  const ent: string | undefined = entity ?? (a?.kind === 'records' && query ? a.queries?.[query]?.entity : undefined);
+  const [m, setM] = useState<EntityMeta | null>(null);
+  useEffect(() => {
+    let on = true;
+    if (ent && a?.kind === 'records') a.meta(ent).then((x: EntityMeta | null) => on && setM(x)).catch(() => on && setM(null));
+    return () => {
+      on = false;
+    };
+  }, [ent]);
+  return m;
+}
+
+/**
+ * The three states a data block shows instead of its content: loading (busy, a spinner), empty (the block's or the
+ * document's empty text) and error (the refusal's reason as an alert). Each carries a test id for the parity run.
+ */
+export function BlockState({ kind, ctx, text }: { kind: 'loading' | 'empty' | 'error'; ctx: RenderCtx; text?: string }) {
+  const th = useT();
+  if (kind === 'loading')
+    return (
+      <View aria-busy testID="block-loading" style={{ minHeight: th.control, justifyContent: 'center' }}>
+        <ActivityIndicator color={th.c('brand.primary')} accessibilityLabel={ctx.s('state.loading', 'Loading')} />
+      </View>
+    );
+  if (kind === 'empty')
+    return (
+      <View testID="block-empty" style={{ paddingVertical: th.space(3) }}>
+        <Txt style={{ color: th.c('text.muted') }}>{text ?? ctx.s('table.empty')}</Txt>
+      </View>
+    );
+  return (
+    <View role="alert" testID="block-error" style={{ paddingVertical: th.space(3) }}>
+      <Txt style={{ color: th.c('status.danger') }}>{text ?? ctx.s('state.error', 'This cannot be shown right now.')}</Txt>
+    </View>
+  );
+}
+/** The error state of a failed read: the refusal's reason text (screen strings, else the pack's texts, else the
+ *  general error text: a code with no text, such as an unreachable server, is never shown raw). */
+export function ErrorState({ ctx, error, meta }: { ctx: RenderCtx; error: ReasonCode; meta?: EntityMeta | null }) {
+  return <BlockState kind="error" ctx={ctx} text={reasonText(ctx.s, meta ?? null, error.code, error.params as Record<string, string>, ctx.s('state.error', 'This cannot be shown right now.'))} />;
+}
+
+/**
+ * A value drawn in its format: pills in their tone's colour, a mail or phone value as a link (unless it already sits
+ * in a link), everything else as its text. `text` replaces the registry's text (an option's label), not the drawing.
+ * Anything unknown renders as plain text: the fallback rule.
+ */
+export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; zone?: string; text?: string; inLink?: boolean }) {
+  const th = useT();
+  const o = formatOptions(ctx.doc, tones, zone);
+  const shown = text ?? formatValue(v, format, ctx.locale, o);
+  const f = formatOf(format);
+  if (!f || v === null || v === undefined || v === '') return <Txt>{shown}</Txt>;
+  if (f.render === 'pill') return <Txt style={{ fontSize: th.small, fontWeight: '600', color: toneValue(pillTone(v, o), th.t) }}>{shown}</Txt>;
+  if ((f.render === 'mailto' || f.render === 'tel') && !inLink) {
+    const href = formatHref(format, v);
+    if (href) return <Link ctx={ctx} to={{ href }}>{shown}</Link>;
+  }
+  return <Txt>{shown}</Txt>;
+}
+
+/**
+ * A row's command: enabled by the row's own flag (`row.can`), else disabled with the reason beside it. With `form`, it
+ * opens the command's form route; with `input`, it asks one value among a query's rows first; with `confirm`, it asks
+ * once more inline (no browser dialog on native). A route action is a link to its form.
+ */
+/** Whether an action's presentation rule (`show_if`, over the row and the page scope) holds; the server still decides. */
+export const shownFor = (a: { show_if?: string }, ctx: RenderCtx, row: Row) => !a.show_if || celBool(a.show_if, { ...ctx.scope, row });
+
+export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
+  const th = useT();
+  const [step, setStep] = useState<'idle' | 'confirm' | 'input'>('idle');
+  const enabled = row.can?.[a.command] === true;
+  const opts = useRecords({}, ctx, {}, step === 'input' && a.input ? a.input.query : undefined).res.rows;
+  if (!shownFor(a, ctx, row)) return null;
+  if (a.kind === 'route') return <Link ctx={ctx} to={{ route: a.route, args: evalArgs(a.args, { ...ctx.scope, row }) }}>{a.label}</Link>;
+  const why = enabled ? null : unavailableText(ctx.s, meta, row);
+  if (step === 'confirm')
+    return (
+      <View role="group" aria-label={a.label} style={{ gap: th.space(1) }}>
+        <Txt>{a.confirm?.text ?? a.label}</Txt>
+        <View style={{ flexDirection: 'row', gap: th.space(2) }}>
+          <Btn label={a.label} danger={a.confirm?.danger} primary={!a.confirm?.danger} onPress={() => (setStep('idle'), ctx.run(a, { row }))} />
+          <Btn label={ctx.s('action.back', 'Back')} onPress={() => setStep('idle')} />
+        </View>
+      </View>
+    );
+  if (step === 'input')
+    return (
+      <View role="group" aria-label={a.input.prompt ?? a.label} style={{ gap: th.space(1) }}>
+        <Txt>{a.input.prompt ?? a.label}</Txt>
+        <View role="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
+          {opts.map((o: Row) => (
+            <Btn key={String(o[a.input.value])} role="radio" label={String(o[a.input.label])} onPress={() => (setStep('idle'), ctx.run(a, { row, input: { [a.input.field]: String(o[a.input.value]) } } as any))} />
+          ))}
+        </View>
+        <Btn label={ctx.s('action.back', 'Back')} onPress={() => setStep('idle')} />
+      </View>
+    );
+  const press = () => {
+    if (!enabled) return;
+    if (a.form) return ctx.navigate(a.form.route, evalArgs(a.form.args, { ...ctx.scope, row }));
+    if (a.input) return setStep('input');
+    if (a.confirm) return setStep('confirm');
+    ctx.run(a, { row });
+  };
+  return (
+    <View style={{ gap: 2 }}>
+      <Btn label={a.label} disabled={!enabled} danger={a.confirm?.danger} onPress={press} />
+      {why ? <Text style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{why}</Text> : null}
+    </View>
+  );
+}
+export { Section } from '../registry.tsx';

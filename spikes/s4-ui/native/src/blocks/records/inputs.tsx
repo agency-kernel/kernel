@@ -1,0 +1,150 @@
+// The inputs of a native records form, chosen from the field's metadata as the web form chooses them: several options
+// (checkboxes), a short integer range (a scale of choices), a number box, a segmented row or a choice list for a
+// closed list, a day, a wall time (in the record's zone, sent as UTC), a long text, a text (email keyboard for an
+// email rule); and the ref-picker, which searches the reference's target through the picker query. No DOM: a date is
+// typed as `YYYY-MM-DD` (no platform date picker yet), as the native filter panel does.
+import { useEffect, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import { SEGMENTED_WIDGET } from '@s4/schema';
+import { displayOf, interpolate, type FieldMeta, type Row } from '@s4/runtime';
+import type { RenderCtx } from '@s4/runtime/host';
+import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
+import { NativeSegmented } from '../../../../web/src/blocks/segmented/native.tsx';
+import { Btn, useMeta, useRecords, useT } from '../kit.tsx';
+import { fromLocalInput, intOf, localInput, scaleOf, toggled } from './logic.ts';
+
+type InputProps = { m: FieldMeta | undefined; f: any; value: any; set: (v: any) => void; id: string; label: string; err?: string; zone?: string };
+
+function Box({ th, err, ...rest }: any) {
+  return (
+    <TextInput
+      {...rest}
+      style={{ minHeight: th.control, borderWidth: 1, borderColor: err ? th.c('status.danger') : th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), paddingVertical: th.space(1), fontSize: th.font, fontFamily: th.family, color: th.c('text.default'), backgroundColor: th.c('surface.base') }}
+    />
+  );
+}
+
+function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; label: string; onPress: () => void; role?: 'checkbox' | 'radio' }) {
+  const th = useT();
+  return (
+    <Pressable role={role} aria-checked={on} aria-label={label} onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2), minHeight: 44 }}>
+      <View aria-hidden style={{ width: 22, height: 22, borderWidth: 2, borderColor: th.c('text.muted'), borderRadius: role === 'radio' ? 11 : 4, backgroundColor: on ? th.c('brand.primary') : 'transparent' }} />
+      <Text aria-hidden style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function Input({ m, f, value, set, id, label, err, zone }: InputProps) {
+  const th = useT();
+  const a11y = { 'aria-label': label, 'aria-invalid': err ? true : undefined, 'aria-required': m?.required || undefined, nativeID: id };
+  if (m?.options.length && m.rules.multiple)
+    return (
+      <View role="group" aria-label={label} testID="ff-multiple">
+        {m.options.map((o) => (
+          <Check key={o.value} label={o.label} on={Array.isArray(value) && value.map(String).includes(o.value)} onPress={() => set(toggled(m.options.map((x) => x.value), value, o.value, !(Array.isArray(value) && value.map(String).includes(o.value))))} />
+        ))}
+      </View>
+    );
+  if (m?.type === 'int') {
+    const scale = scaleOf(m.rules.min, m.rules.max);
+    if (scale)
+      return (
+        <View role="radiogroup" aria-label={label} testID="ff-scale" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>
+          {scale.map((n) => (
+            <Btn key={n} role="radio" label={String(n)} pressed={value !== null && value !== '' && Number(value) === n} onPress={() => set(n)} />
+          ))}
+        </View>
+      );
+    return <Box th={th} err={err} {...a11y} inputMode="numeric" keyboardType="number-pad" value={value === null || value === undefined ? '' : String(value)} onChangeText={(t: string) => set(intOf(t))} />;
+  }
+  if (f?.widget === SEGMENTED_WIDGET && segmentedFits(m?.options)) return <NativeSegmented label={label} options={m!.options} value={value} nullable={m!.nullable} onChange={set} />;
+  if (m?.options.length)
+    return (
+      <View role="radiogroup" aria-label={label} testID="ff-options">
+        {m.options.map((o) => (
+          <Check key={o.value} role="radio" label={o.label} on={value === o.value} onPress={() => set(m.nullable && value === o.value ? '' : o.value)} />
+        ))}
+      </View>
+    );
+  if (m?.type === 'date') return <Box th={th} err={err} {...a11y} placeholder="YYYY-MM-DD" inputMode="numeric" value={value ?? ''} onChangeText={set} />;
+  if (m?.type === 'timestamp') return <WallTime th={th} err={err} a11y={a11y} value={value} zone={zone} set={set} />;
+  if (typeof f === 'object' && f.widget === 'textarea') return <Box th={th} err={err} {...a11y} multiline numberOfLines={3} value={value ?? ''} onChangeText={set} />;
+  const email = m?.rules.format === 'email';
+  return <Box th={th} err={err} {...a11y} value={value ?? ''} onChangeText={set} {...(email ? { inputMode: 'email', keyboardType: 'email-address', autoCapitalize: 'none' } : {})} />;
+}
+
+/** A wall time typed as `YYYY-MM-DDTHH:mm`: the text is kept while typed, the value sent once it is a whole time. */
+function WallTime({ th, err, a11y, value, zone, set }: { th: any; err?: string; a11y: object; value: unknown; zone?: string; set: (v: string) => void }) {
+  const [text, setText] = useState(localInput(value, zone));
+  useEffect(() => {
+    if (fromLocalInput(text, zone) !== value) setText(localInput(value, zone));
+  }, [value, zone]);
+  return (
+    <Box
+      th={th}
+      err={err}
+      {...a11y}
+      placeholder="YYYY-MM-DDTHH:mm"
+      value={text}
+      onChangeText={(t: string) => {
+        setText(t);
+        const utc = fromLocalInput(t, zone);
+        if (utc || t === '') set(utc);
+      }}
+    />
+  );
+}
+
+/**
+ * The generic ref-picker: a search box over the picker query (a records list of the target, so the server applies the
+ * caller's view to the search), each record shown by the target's display; the value is the chosen id. A people
+ * picker (`send`) searches a directory query and sends the person's link field, never offering one without it.
+ */
+export function RefPicker({ m, f, value, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; label: string; shown?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
+  const th = useT();
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const send: string | undefined = f.picker.send;
+  const target = useMeta(ctx, send ? undefined : f.picker.query);
+  const [dq, setDq] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDq(q), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const rows = useRecords({}, ctx, dq ? { q: dq } : {}, open ? f.picker.query : undefined).res.rows;
+  const placeholder = f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'));
+  return (
+    <View style={{ gap: th.space(1) }}>
+      <Box
+        th={th}
+        err={err}
+        nativeID={id}
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-invalid={err ? true : undefined}
+        aria-required={m?.required || undefined}
+        placeholder={placeholder}
+        value={open ? q : (shown ?? (value ? String(value) : ''))}
+        onFocus={() => setOpen(true)}
+        onChangeText={(t: string) => (setOpen(true), setQ(t))}
+      />
+      {open ? (
+        <View role={"listbox" as any} aria-label={label}>
+          {rows.flatMap((r: Row) => {
+            const sent = send ? r[send] : r.id;
+            if (send && (typeof sent !== 'string' || sent === '')) return [];
+            const text = send ? String(r.display_name ?? '') : displayOf(target?.display, r as any);
+            return [
+              <Pressable key={String(r.id)} role="option" aria-selected={String(sent) === String(value)} onPress={() => (set(String(sent), text), setOpen(false), setQ(''))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
+                <Text style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>{text}</Text>
+              </Pressable>,
+            ];
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}

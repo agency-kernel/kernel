@@ -139,6 +139,9 @@ view.delete: Supprimer la vue
 view.degraded: "Cette vue a été adaptée :"
 action.unavailable: Indisponible
 action.unavailable_in: "Impossible tant que : {state}"
+action.back: Retour
+state.loading: Chargement
+state.error: Impossible d’afficher ceci pour le moment.
 history.title: Historique
 history.empty: Aucune modification
 history.by_me: Vous
