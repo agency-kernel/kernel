@@ -1,7 +1,7 @@
 // Generic renderer bugs the demo pack found (G9, G10, G12), on the oakridge fixture's documents compiled here and
 // served with page.route, the records API mocked:
 // - G9: leaving a page whose drawer loads a record by route param asked for that record with an empty id;
-// - G10: an action's `show_if` was ignored on records table rows and records detail;
+// - G10: an action's `show_if` was ignored on records table rows and records detail (command, route and call actions);
 // - G12: with no route in the address the host asked for `page.home`, which a tenant whose home is another page
 //   (`screens.home`) has no document for.
 import { test, expect, type Page, type Route } from '@playwright/test';
@@ -82,6 +82,8 @@ test('G10: an action\'s show_if holds on records rows and on the records detail'
     showIf(f.pages['page.sessions'], 'occurrence.move', "row.delivery_mode == 'online'");
     // a link among the detail's actions, with a rule of its own
     detailOf(f.pages['page.sessions']).actions.push({ route: 'page.sessions', args: { edit: 'params.id' }, label: 'Edit online', show_if: "row.delivery_mode == 'online'" });
+    // and the detail's module call (`occurrences.edit`, a dialog opened by route), with one too
+    detailOf(f.pages['page.sessions']).actions.find((a: any) => a.call === 'occurrences.edit').show_if = "row.delivery_mode == 'online'";
   });
   await open(page, '#/page.sessions');
   const list = page.locator('[data-node="list"]');
@@ -97,6 +99,7 @@ test('G10: an action\'s show_if holds on records rows and on the records detail'
     await expect(detail.locator('[data-command="occurrence.cancel"]')).toHaveCount(1);
     await expect(detail.locator('[data-command="occurrence.move"]')).toHaveCount(moves);
     await expect(detail.getByRole('link', { name: 'Edit online' })).toHaveCount(moves);
+    await expect(detail.locator('[data-call="occurrences.edit"]'), 'G10: a call action on the detail follows its show_if').toHaveCount(moves);
   }
 });
 

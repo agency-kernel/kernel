@@ -33,6 +33,16 @@ mutations:
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G10"
     fails_with: "✘ .*G10: an action's show_if holds"
 
+  # ...a module call's action on the detail too (kgses/detail-show-if).
+  - id: ui-detail-call-action-show-if
+    rule: rf-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "node.actions.filter((a: any) => shownFor(a, ctx, row)).map("
+    replace: "node.actions.filter((a: any) => !!a.call || shownFor(a, ctx, row)).map("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off renderer-fixes -g "G10"
+    fails_with: "G10: a call action on the detail follows its show_if"
+
   # G12: no route in the address is the tenant's home.
   - id: ui-home-route-is-tenant-home
     rule: rf-3
