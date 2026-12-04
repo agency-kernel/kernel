@@ -14,7 +14,9 @@ export const PREVIEW_DEBOUNCE_MS = 350;
 export type WriteOutcome = { ok: true } | { ok: false; error: ReasonCode; errors?: ReasonCode[]; field?: string };
 
 /** A command's declared input as the meta endpoint serves it. */
-export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[] };
+/** `choices` (G66): the options of the input offered for each value of the record's `by` field (a session's mode),
+ *  as the tenant holds them; the server refuses one outside the record's list. */
+export type InputMeta = { name: string; type: string; label: string; required: boolean; options: { value: string; label: string }[]; choices?: { by: string; lists: Record<string, string[]> | null } | null };
 
 /** The blueprint command a form runs (`<entity>.<name>`), or null for a plain create or update. */
 export function commandOf(meta: EntityMeta | null, command: string | undefined): (EntityMeta['commands'][string] & { inputs?: InputMeta[] }) | null {
@@ -24,10 +26,27 @@ export function commandOf(meta: EntityMeta | null, command: string | undefined):
 }
 
 /** What a form field is: a blueprint field, or one of the command's declared inputs (shown with the same widgets). */
-export function formFieldMeta(meta: EntityMeta | null, command: string | undefined, name: string): FieldMeta | undefined {
+export function formFieldMeta(meta: EntityMeta | null, command: string | undefined, name: string, row?: Record<string, unknown>): FieldMeta | undefined {
   const input = commandOf(meta, command)?.inputs?.find((i) => i.name === name);
-  if (input) return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: input.options };
+  if (input) return { name, type: input.type, nullable: !input.required, required: input.required, label: input.label, rules: {}, options: offered(input, row) };
   return meta?.fields.find((f) => f.name === name);
+}
+
+/** The options an input offers for the record `row` (G66): with `choices`, only those of the list of the row's `by`
+ *  value (none while that value is unknown); otherwise all of them. */
+export function offered(input: InputMeta, row?: Record<string, unknown>): InputMeta['options'] {
+  const ch = input.choices;
+  if (!ch) return input.options;
+  const v = row?.[ch.by];
+  const list = typeof v === 'string' ? ch.lists?.[v] : undefined;
+  return list ? input.options.filter((o) => list.includes(o.value)) : [];
+}
+
+/** A form field's `required_if` (form@2, G66) holds for the form's values: the field is shown required. A display
+ *  hint: the server refuses the write all the same. */
+export function requiredIf(f: unknown, values: Record<string, unknown>): boolean {
+  const r = typeof f === 'object' && f ? (f as { required_if?: { field: string; equals: unknown } }).required_if : undefined;
+  return !!r && values[r.field] === r.equals;
 }
 
 /** The write body of a form: the command's declared inputs under `inputs`, every other shown field as a field.

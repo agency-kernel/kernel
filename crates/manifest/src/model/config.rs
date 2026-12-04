@@ -162,10 +162,16 @@ impl KeyDecl {
                         == a.len()
             }),
         };
+        // `allowed` holds a text value, or each value of a text list (a list of choices, G66).
+        let allowed = |s: &str| self.allowed.iter().any(|a| a == s);
         typed
             && (self.allowed.is_empty()
-                || v.as_str()
-                    .is_some_and(|s| self.allowed.iter().any(|a| a == s)))
+                || match self.ty {
+                    KeyType::TextList => v
+                        .as_array()
+                        .is_some_and(|a| a.iter().all(|x| x.as_str().is_some_and(allowed))),
+                    _ => v.as_str().is_some_and(allowed),
+                })
     }
 }
 

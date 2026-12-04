@@ -246,6 +246,8 @@ pub struct InputDecl {
     /// Text: the closed list of accepted values; each has the label `<label>.<option>`.
     #[serde(default)]
     pub options: Vec<String>,
+    /// Text with `options`: the record's own list of them, one per value of a record field (G66, `choices.rs`).
+    pub choices: Option<ChoicesDecl>,
     /// Text: a declared format.
     pub format: Option<InputFormat>,
 }

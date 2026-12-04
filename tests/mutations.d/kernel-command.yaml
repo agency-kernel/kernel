@@ -19,3 +19,34 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::refusals::every_guard_lock_and_rule_refusal_is_answered_at_once
     fails_with: "an update answered fewer than its two lock refusals"
     needs: [db]
+
+  # G66: an input's choices follow the record (a session's mode) and the command checks them, not only the form.
+  - id: choices-checked-by-command
+    rule: kgses-choices-1
+    file: crates/kernel/src/lifecycle.rs
+    search: "            &inputs,\n        )?;\n"
+    replace: "            &inputs,\n        )\n        .ok();\n"
+    run: cargo test -p kernel --all-features --lib tests::commands::cancel_reasons_follow_the_sessions_mode_and_the_tenant_narrows_them
+    fails_with: "G66: a remote session refuses a reason of the in-person list"
+    needs: [db]
+
+  # ... the tenant's value narrows the pack's list, never replaces it ...
+  - id: choices-tenant-narrows
+    rule: kgses-choices-1
+    file: crates/kernel/src/command.rs
+    search: "        .filter(|o| base.contains(o) && tenant_list.as_ref().is_none_or(|l| l.contains(o)))\n"
+    replace: "        .filter(|o| tenant_list.as_ref().map_or(base.contains(o), |l| l.contains(o)))\n"
+    run: cargo test -p kernel --all-features --lib tests::commands::cancel_reasons_follow_the_sessions_mode_and_the_tenant_narrows_them
+    fails_with: "G66: a tenant list narrows the remote list, never adds to it"
+    needs: [db]
+
+  # ... and an input required when another holds a value (`required_when`, the form's `required_if`) is refused by
+  # the command itself.
+  - id: required-when-checked-by-command
+    rule: kgses-choices-2
+    file: crates/kernel/src/command.rs
+    search: "        let required = d.required || d.required_when.as_deref().is_some_and(|w| env.may_hold(w));\n"
+    replace: "        let required = d.required;\n"
+    run: cargo test -p kernel --all-features --lib tests::commands::cancel_reasons_follow_the_sessions_mode_and_the_tenant_narrows_them
+    fails_with: "G66: the command refuses other without a detail, not only the form"
+    needs: [db]
