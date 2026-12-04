@@ -497,8 +497,9 @@ async fn the_bulk_route_writes_only_what_the_records_edge_serves() {
             json!({ "items": [ { "fields": { "actor_id": w.coord_id } } ] }),
         ),
         // A command on an entity off the edge (without the filter: `command.unknown`, a different answer).
+        // Not `period`: it is on the edge for reading (G17).
         (
-            "/v1/bulk/period/archive",
+            "/v1/bulk/delegation/archive",
             json!({ "items": [ { "id": Uuid::new_v4() } ] }),
         ),
     ] {

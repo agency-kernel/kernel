@@ -2,9 +2,8 @@
 // button on the list opens a drawer with two forms: one session (`occurrences.create`, `POST /v1/occurrences`) and a
 // series (`series.create`, `POST /v1/series`). Site and room pick from records queries; the tutor and the learner (a
 // person: a learner record is not a person) pick from the people directory (`addDirectoryQueries`: the server's records
-// list of people, which the tests answer from test/people-fixture.ts). The
-// period picker waits for the server's periods query: `standIns` gives it a placeholder query in the e2e tests only,
-// where the mocked API answers whatever the form posts.
+// list of people, which the tests answer from test/people-fixture.ts). The period picks from the records list of
+// periods (G17: periods are on the records edge, read by every member of the agency).
 import { loadCalls } from '@s4/compiler';
 import { PEOPLE_ENTITY } from './people-fixture.ts';
 
@@ -30,22 +29,23 @@ export function addDirectoryQueries(files: Files, roles: string[] = []) {
 /** Which create input picks from which directory kind (`kind` narrows the list; it is not access). */
 export const PICKERS = { provider_id: 'tutor', beneficiary_id: 'learner' } as const;
 
-export function addSessionCreate(files: Files, opts: { standIns?: boolean; roles?: string[]; calls?: Record<string, { input: { name: string }[] }> } = {}) {
+export function addSessionCreate(files: Files, opts: { roles?: string[]; calls?: Record<string, { input: { name: string }[] }> } = {}) {
   const t = files.tenant;
   t.queries['q.classrooms.list'] = { entity: 'classroom', kind: 'list', fields: ['id', 'name', 'site_id'], args: { limit: '100' } };
+  t.queries['q.periods.list'] = { entity: 'period', kind: 'list', fields: ['id', 'name', 'starts_on', 'ends_on'], args: { sort: 'starts_on', limit: '100' } };
   t.calls = [...new Set([...(t.calls ?? []), ...CREATE_CALLS])];
   const roles = opts.roles ?? ['coordinator'];
   addDirectoryQueries(files, roles);
   for (const role of roles) {
     const r = files.cedar.roles[role];
-    r.queries = [...new Set([...r.queries, 'q.classrooms.list'])];
+    r.queries = [...new Set([...r.queries, 'q.classrooms.list', 'q.periods.list'])];
     r.calls = [...new Set([...(r.calls ?? []), ...CREATE_CALLS])];
   }
   const sources: Record<string, { query: string; value: string; label: string }> = {
     site_id: { query: 'q.org_units.list', value: 'id', label: 'name' },
     classroom_id: { query: 'q.classrooms.list', value: 'id', label: 'name' },
     ...Object.fromEntries(Object.entries(PICKERS).map(([input, kind]) => [input, { query: DIRECTORY_QUERIES[kind], value: 'id', label: 'display_name' }])),
-    ...(opts.standIns ? { period_id: { query: 'q.cohorts.list', value: 'id', label: 'name' } } : {}),
+    period_id: { query: 'q.periods.list', value: 'id', label: 'name' },
   };
   const page = files.pages['page.sessions'];
   const kids = page.layout.children;

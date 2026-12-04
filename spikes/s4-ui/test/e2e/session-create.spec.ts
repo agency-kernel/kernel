@@ -16,11 +16,11 @@ test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
 
 const TENANT = 'oakridge-tutoring';
 /** The sessions page as the compiler serves it with the dialog added, the named calls previewing. */
-function compiled(previewOn: string[], standIns = true) {
+function compiled(previewOn: string[]) {
   const calls = structuredClone(core.calls);
   // each call previews only where the test says so, whatever the shipped manifest marks
   for (const id of Object.keys(calls)) calls[id].preview = previewOn.includes(id);
-  const files: any = addSessionCreate(structuredClone(loadTenant(TENANT)), { standIns });
+  const files: any = addSessionCreate(structuredClone(loadTenant(TENANT)));
   const { bundle } = buildBundle({ ...core, calls }, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
   const docs = (size: string) => compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: 'page.sessions' }).doc;
@@ -37,7 +37,7 @@ const LISTS: Record<string, any[]> = {
   org_unit: [{ id: 's1', name: 'North site' }],
   classroom: [{ id: 'c1', name: 'Room 1', site_id: 's1' }],
   learner: [{ id: 'p1', first_name: 'Ana', last_name: 'Lee' }, { id: 'p2', first_name: 'Ben', last_name: 'Park' }],
-  cohort: [{ id: 't1', name: 'Autumn term' }],
+  period: [{ id: 't1', name: 'Autumn term', starts_on: '2026-09-01', ends_on: '2027-06-30' }],
   occurrence: ROWS,
 };
 
@@ -45,8 +45,8 @@ type Sent = { path: string; dry: boolean; body: any };
 type Answer = { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
 /** The dialog's documents and the records API; `answer` answers each post to a module route (default: what the route
  * makes, and on a dry run a clash the caller sees and two they do not). */
-async function setUp(page: Page, opts: { previewOn?: string[]; standIns?: boolean; answer?: (s: Sent, n: number) => Answer | undefined } = {}) {
-  const { docs, data } = compiled(opts.previewOn ?? [], opts.standIns ?? true);
+async function setUp(page: Page, opts: { previewOn?: string[]; answer?: (s: Sent, n: number) => Answer | undefined } = {}) {
+  const { docs, data } = compiled(opts.previewOn ?? []);
   await page.route(`**/docs/${TENANT}/web-1/en/coordinator/page.sessions/*.json`, (route) => json(route, 200, docs(new URL(route.request().url()).pathname.split('/').pop()!.replace('.json', ''))));
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const sent: Sent[] = [];
@@ -104,8 +104,8 @@ async function fillSeries(page: Page, title = 'Algebra') {
   return f;
 }
 
-test('"New session" on the list opens the dialog; pickers fill from their queries, and wait where the page gives none', async ({ page }) => {
-  await setUp(page, { standIns: false });
+test('"New session" on the list opens the dialog; pickers fill from their queries', async ({ page }) => {
+  await setUp(page);
   await open(page, '');
   const create = page.locator('[data-create="occurrences.create"]');
   await expect(create).toHaveText('New session');
@@ -114,12 +114,13 @@ test('"New session" on the list opens the dialog; pickers fill from their querie
   const f = form(page, 'New session');
   await expect(f.locator('[data-input="site_id"] option')).toHaveText(['Choose…', 'North site']);
   await expect(f.locator('[data-input="classroom_id"] option')).toHaveText(['Choose…', 'Room 1']);
-  // the tutor and learner pickers read the people directory, one kind each; the period waits for its query
+  // the tutor and learner pickers read the people directory, one kind each
   await expect(f.locator('[data-input="provider_id"] option')).toHaveText(['Choose…', 'Ada Example · North site', 'Bram Sample · North site', 'Cleo Placeholder · South site']);
   await expect(f.locator('[data-input="beneficiary_id"] option')).toHaveText(['Choose…', 'Finn Learner · North site', 'Gia Learner · South site', 'Hal Learner · North site']);
   await expect(f).not.toHaveAttribute('data-preview', /.*/);
   await page.getByRole('tab', { name: 'New series' }).click();
-  await expect(form(page, 'New series').locator('[data-input="period_id"] select')).toBeDisabled();
+  // G17: the series' period picks from the records list of periods
+  await expect(form(page, 'New series').locator('[data-input="period_id"] option')).toHaveText(['Choose…', 'Autumn term']);
 });
 
 test('series preview: how many sessions and until when, the visible clash linked, the others only counted', async ({ page }) => {

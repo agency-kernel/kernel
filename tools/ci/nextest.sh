@@ -4,6 +4,8 @@
 #   tools/ci/nextest.sh archive <dir>        default-features and --all-features test archives (+ doctests run here)
 #   tools/ci/nextest.sh run <dir> <i> <n>    shard i of n of both archives: default without the database, then
 #                                            --all-features with it (KERNEL_TEST_DB / KERNEL_REQUIRE_DB set by the job)
+#   tools/ci/nextest.sh smoke <dir>          the server::startup tests from the --all-features archive in shard mode
+#                                            (no target/ of this job), right after `archive`
 # Every test runs in exactly one shard (nextest --partition hash:i/n). Doctests are not in an archive, so `archive`
 # runs them once.
 set -euo pipefail
@@ -12,7 +14,7 @@ NEXTEST_VERSION=0.9.152
 NEXTEST_SHA256=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
 NEXTEST_URL="https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST_VERSION/cargo-nextest-$NEXTEST_VERSION-x86_64-unknown-linux-gnu.tar.gz"
 
-usage() { echo "usage: $0 install | archive <dir> | run <dir> <shard> <shards>" >&2; exit 64; }
+usage() { echo "usage: $0 install | archive <dir> | run <dir> <shard> <shards> | smoke <dir>" >&2; exit 64; }
 
 install() {
   local bin="${CARGO_HOME:-$HOME/.cargo}/bin" tmp
@@ -38,14 +40,37 @@ archive() {
   cargo test --workspace --all-features --doc
 }
 
+# One archive's tests, from the checkout root. The archive is extracted INTO the checkout (target/ lands where the
+# build job had it, $GITHUB_WORKSPACE/target on every hosted job), not into a temporary directory: tests that start a
+# binary use env!("CARGO_BIN_EXE_server"), a path fixed at compile time, and in a temporary extraction it does not
+# exist, so every server::startup and server::roles test failed in each shard (4 Dec, main 202229a). Each archive
+# overwrites the previous one's binaries just before its own tests run.
+nx() {
+  local archive=$1; shift
+  cargo-nextest nextest run --archive-file "$archive" --workspace-remap . --extract-to . --extract-overwrite "$@"
+}
+
 run() {
   local dir=$1 i=$2 n=$3
   [[ "$i" =~ ^[0-9]+$ && "$n" =~ ^[0-9]+$ && "$i" -ge 1 && "$i" -le "$n" ]] || usage
   local rc=0  # both halves always run; the shard fails if either does
   (unset KERNEL_TEST_DB KERNEL_REQUIRE_DB
-   cargo-nextest nextest run --archive-file "$dir/default.tar.zst" --workspace-remap . --partition "hash:$i/$n" --no-fail-fast) \
+   nx "$dir/default.tar.zst" --partition "hash:$i/$n" --no-fail-fast) \
     || rc=1
-  cargo-nextest nextest run --archive-file "$dir/all.tar.zst" --workspace-remap . --partition "hash:$i/$n" --no-fail-fast || rc=1
+  nx "$dir/all.tar.zst" --partition "hash:$i/$n" --no-fail-fast || rc=1
+  return "$rc"
+}
+
+# Shard mode on the build job, before the archives are uploaded: with this job's target/ moved aside (a shard's
+# checkout has none), the server tests that start the binary run from the --all-features archive exactly as a shard
+# runs them. Fails here, once, instead of in every shard; target/ is put back either way.
+smoke() {
+  local dir=$1 aside rc=0
+  aside="$(mktemp -d)/target"
+  if [ -d target ]; then mv target "$aside"; fi
+  nx "$dir/all.tar.zst" -E 'binary(startup)' --no-fail-fast || rc=1
+  rm -rf target
+  if [ -d "$aside" ]; then mv "$aside" target; fi
   return "$rc"
 }
 
@@ -53,5 +78,6 @@ case "${1:-}" in
   install) [[ $# -eq 1 ]] || usage; install ;;
   archive) [[ $# -eq 2 ]] || usage; archive "$2" ;;
   run) [[ $# -eq 4 ]] || usage; run "$2" "$3" "$4" ;;
+  smoke) [[ $# -eq 2 ]] || usage; smoke "$2" ;;
   *) usage ;;
 esac
