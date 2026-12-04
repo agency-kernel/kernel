@@ -411,6 +411,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
                   out.push({ code: 'ui.form.picker_not_a_ref', params: { node: where, field: name } });
                   continue;
                 }
+                // a list of references (`refs`) is chosen several at a time, a single reference one at a time
+                if (!!picker.multiple !== !!fm.list) out.push({ code: 'ui.form.picker_multiple', params: { node: where, field: name } });
                 // a reference picker sends the target record's id: it declares no other field to send
                 if (picker.send !== undefined) out.push({ code: 'ui.form.picker_bad_send', params: { node: where, field: name, send: String(picker.send) } });
                 const pq = queries[picker.query];

@@ -116,6 +116,64 @@ impl Kernel {
                 ));
             }
         }
+        self.check_ref_lists(s, ctx, t, fields).await
+    }
+
+    /// Every list of references being written (`refs`, G79): each id at most once (`field.repeated_option`), and
+    /// each one a record the caller can see that holds the list's fixed values (`ref_where`, e.g. reference items of
+    /// one kind); anything else is `field.ref_not_found`, the same answer as an id nobody holds. One query per list.
+    async fn check_ref_lists(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        fields: &Record,
+    ) -> Result<(), KernelError> {
+        for (f, rl) in &t.ref_lists {
+            let wrong = || KernelError::Invalid(Reason::new("field.wrong_type").with("field", *f));
+            let items = match fields.get(*f) {
+                None | Some(Value::Null) => continue,
+                Some(Value::Json(serde_json::Value::Array(xs))) => xs,
+                Some(_) => return Err(wrong()),
+            };
+            let mut ids: Vec<Uuid> = Vec::with_capacity(items.len());
+            for x in items {
+                let id = x
+                    .as_str()
+                    .and_then(|v| Uuid::parse_str(v).ok())
+                    .ok_or_else(wrong)?;
+                if ids.contains(&id) {
+                    return Err(KernelError::Invalid(
+                        Reason::new("field.repeated_option")
+                            .with("field", *f)
+                            .with("value", id.to_string()),
+                    ));
+                }
+                ids.push(id);
+            }
+            if ids.is_empty() {
+                continue;
+            }
+            let tt = self.exposed(&rl.target).map_err(|_| {
+                KernelError::Config(format!("refs {f}: {} is not an exposed table", rl.target))
+            })?;
+            let view = self.residual(s, ctx, tt, "view")?;
+            let eq: Vec<(&str, String)> = rl.r#where.iter().map(|(k, v)| (*k, v.clone())).collect();
+            let found = if view == Residual::Never {
+                0
+            } else {
+                s.tx.query(&query::ids_matching_where(
+                    tt, ctx.tenant, &ids, &view, &eq,
+                )?)
+                .await?
+                .len()
+            };
+            if found != ids.len() {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.ref_not_found").with("field", *f),
+                ));
+            }
+        }
         Ok(())
     }
 

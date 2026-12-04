@@ -30,3 +30,58 @@ mutations:
     run: cargo test -p server --all-features --test reports families_read_validated_sections_without_internal_fields
     fails_with: "parent reads author_id"
     needs: [db]
+
+  # G79: a list of references (`refs`, `ref_where`) holds only visible items of the declared kind, each once.
+  - id: ref-list-kind
+    rule: S64
+    file: crates/kernel/src/refs.rs
+    search: '            let eq: Vec<(&str, String)> = rl.r#where.iter().map(|(k, v)| (*k, v.clone())).collect();'
+    replace: '            let eq: Vec<(&str, String)> = Vec::new();'
+    run: cargo test -p server --all-features --test ref_lists a_list_of_subjects_takes_subjects_only
+    fails_with: "an item of another kind answers like an id nobody holds"
+    needs: [db]
+
+  - id: ref-list-found
+    rule: S64
+    file: crates/kernel/src/refs.rs
+    search: '            if found != ids.len() {'
+    replace: '            if found != ids.len() && false {'
+    run: cargo test -p server --all-features --test ref_lists a_list_of_subjects_takes_subjects_only
+    fails_with: "an id nobody holds is refused at the list field"
+    needs: [db]
+
+  - id: ref-list-repeat
+    rule: S64
+    file: crates/kernel/src/refs.rs
+    search: '                if ids.contains(&id) {'
+    replace: '                if ids.contains(&id) && false {'
+    run: cargo test -p server --all-features --test ref_lists a_list_of_subjects_takes_subjects_only
+    fails_with: "a repeated id is refused as repeated"
+    needs: [db]
+
+  - id: ref-list-view
+    rule: S64
+    file: crates/kernel/src/refs.rs
+    search: '            let view = self.residual(s, ctx, tt, "view")?;'
+    replace: '            let view = self.residual(s, ctx, tt, "view").map(|_| Residual::Always)?;'
+    run: cargo test -p server --all-features --test ref_lists an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one
+    fails_with: "a person the writer cannot see answers like an id nobody holds"
+    needs: [db]
+
+  - id: ref-list-filter-visible
+    rule: S64
+    file: crates/kernel/src/filter.rs
+    search: 'WHERE e.v = ANY({ph}) AND e.v::uuid IN ({sub})))"'
+    replace: 'WHERE e.v = ANY({ph}) AND (TRUE OR e.v::uuid IN ({sub}))))"'
+    run: cargo test -p server --all-features --test ref_lists an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one
+    fails_with: "an item the reader cannot see matches nothing, like an id nobody holds"
+    needs: [db]
+
+  - id: ref-list-view-hidden
+    rule: S64
+    file: crates/kernel/src/filter.rs
+    search: '                || t.ref_lists.contains_key(x.field.as_str()) =>'
+    replace: '                || false =>'
+    run: cargo test -p server --all-features --test ref_lists an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one
+    fails_with: "a shared view gave its reader the id of a person they cannot see"
+    needs: [db]

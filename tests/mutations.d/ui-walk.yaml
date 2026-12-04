@@ -262,8 +262,8 @@ mutations:
   - id: ui-form-picker-essential
     rule: uif0a-15
     file: spikes/s4-ui/schema/src/blocks/form.ts
-    search: "      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional() }).strict().optional()),"
-    replace: "      picker: z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional() }).strict().optional(),"
+    search: "      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional() }).strict().optional()),"
+    replace: "      picker: z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional() }).strict().optional(),"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/refs.test.ts
     fails_with: "the ref field without its picker is not sent"

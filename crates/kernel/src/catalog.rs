@@ -160,6 +160,13 @@ pub struct Conflicts {
     pub refused: String,
 }
 
+/// A list of references (`refs`): the target table, and the fixed values its targets must hold (`ref_where`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefList {
+    pub target: String,
+    pub r#where: Vec<(&'static str, String)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table {
     pub name: &'static str,
@@ -203,6 +210,9 @@ pub struct Table {
     pub refs: BTreeMap<&'static str, String>,
     /// Reference fields whose target the writer must be able to change (`ref_edit`), not only see.
     pub ref_edit: Vec<&'static str>,
+    /// Lists of references (`refs`, G79): field → target table and the values its targets must hold (`ref_where`).
+    /// Each id is checked on every write against the caller's view of the target, as a `ref` is.
+    pub ref_lists: BTreeMap<&'static str, RefList>,
     /// Fields a plain update may set (`None`: any writable field).
     pub update_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
@@ -467,6 +477,7 @@ fn internal(
         list: manifest::ListDecl::default(),
         refs: BTreeMap::new(),
         ref_edit: vec![],
+        ref_lists: BTreeMap::new(),
         update_fields: None,
         create_fields: None,
         create_module_only: false,
@@ -1066,15 +1077,31 @@ impl Catalog {
                 refs: b
                     .fields
                     .iter()
-                    .filter_map(|f| {
-                        Some((intern(&f.name), table_of(f.ref_to.as_deref()?)?.to_string()))
-                    })
+                    .filter_map(|f| Some((intern(&f.name), table_of(f.single_ref()?)?.to_string())))
                     .collect(),
                 ref_edit: b
                     .fields
                     .iter()
                     .filter(|f| f.ref_edit)
                     .map(|f| intern(&f.name))
+                    .collect(),
+                ref_lists: b
+                    .fields
+                    .iter()
+                    .filter_map(|f| {
+                        Some((
+                            intern(&f.name),
+                            RefList {
+                                target: table_of(f.ref_list()?)?.to_string(),
+                                // validated identifiers (fields of the target) and values (their options)
+                                r#where: f
+                                    .ref_where
+                                    .iter()
+                                    .map(|(k, v)| (intern(k), v.clone()))
+                                    .collect(),
+                            },
+                        ))
+                    })
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),
                 internal: b
@@ -1114,7 +1141,7 @@ impl Catalog {
                         Some(LabelCol {
                             column: intern(&l.name),
                             of: intern(&of.name),
-                            target: table_of(of.ref_to.as_deref()?)?,
+                            target: table_of(of.single_ref()?)?,
                         })
                     })
                     .collect(),

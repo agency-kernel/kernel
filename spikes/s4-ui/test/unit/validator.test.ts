@@ -138,6 +138,8 @@ test('reference fields of records forms use the generic ref-picker, checked agai
       if (!g.fields.some((fl: any) => fl?.field === 'level')) g.fields.push({ field: 'level', picker: { query: pickerOf(f).picker.query } });
     }, 'ui.form.picker_not_a_ref', 'level');
     has((f) => (pickerOf(f).picker.query = 'q.cohorts.list'), 'ui.form.picker_wrong_query');
+    // G79: `multiple` only on a list of references (`refs`); a single reference is picked one at a time.
+    has((f) => (pickerOf(f).picker.multiple = true), 'ui.form.picker_multiple', pickerOf(bundleFor(t).bundle.files).field);
     // The picker query must read what the target's display shows.
     const pq = pickerOf(bundleFor(t).bundle.files).picker.query;
     has((f) => (f.tenant.queries[pq].fields = ['id']), 'ui.form.picker_missing_field', 'name');

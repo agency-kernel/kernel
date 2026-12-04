@@ -26,6 +26,7 @@ export function termOf(d: DraftTerm, type: string): Term | null {
       return d.value === '' ? null : { field: d.field, op: d.op, value: conv(d.value) };
     case 'in':
     case 'not_in':
+    case 'contains_any':
       return d.values.length ? { field: d.field, op: d.op, values: d.values.map(conv) } : null;
     case 'range':
       if (!d.from && !d.to) return null;

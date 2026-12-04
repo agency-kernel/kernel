@@ -303,6 +303,16 @@
       "is_empty",
       "is_not_empty"
     ],
+    "subject_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "level_ids": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
     "volunteer_roles": [
       "contains_any",
       "is_empty",
