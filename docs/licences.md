@@ -215,6 +215,7 @@ string, or on the licence string alone for BlueOak):
 | jsc-safe-url, tslib | 0BSD | yes | permissive | none |
 | argparse | Python-2.0 | yes | permissive (PSF licence), build tooling | keep the notice where shipped |
 | caniuse-lite | CC-BY-4.0 | **no** (data licence, not software) | browser-support data used by build tools to pick targets | attribution if the data itself is shipped; it normally is not |
+| mdn-data | CC0-1.0 | **no** (public-domain dedication, not reviewed by OSI) | CSS reference data that css-tree reads, pulled in by react-native-svg for the native icons; a public-domain dedication with a fallback licence, no conditions | none |
 
 ## GitHub Actions
 

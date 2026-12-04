@@ -56,6 +56,8 @@ jobs:
       - run: npx tsc -p tsconfig.json --noEmit
       - name: JSON Schema generated from the zod modules, no drift (never edited by hand)
         run: npx tsx schema/scripts/emit-json-schema.ts --check
+      - name: native themes (NativeWind, Paper) generated fresh from the token file; an unknown token fails
+        run: node --import tsx --test native/src/theme/theme.test.ts
       - name: every reference prop declared by its kind (the oracle reads documents by key)
         run: node --import tsx --test test/unit/refs.test.ts
       - name: names scan and asset-name comparator (H1, H6, GO5a)

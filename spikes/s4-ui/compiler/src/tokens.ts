@@ -15,11 +15,28 @@ function flatten(tree: any, prefix = '', out: Record<string, { $type: string; $v
   return out;
 }
 
+/** A DTCG colour object as CSS: its hex, or `rgb(r g b / a)` when it has an alpha below 1 (`transparent` at 0). */
+function colorCss(v: any): string {
+  const a = v.alpha ?? 1;
+  if (a >= 1) return v.hex;
+  if (a <= 0) return 'transparent';
+  const n = parseInt(String(v.hex).slice(1), 16);
+  return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${a})`;
+}
+
+/** A DTCG dimension as a CSS length (`0` for zero, as a shadow writes it). */
+const lengthCss = (d: any, bareZero = false): string => (bareZero && d.value === 0 ? '0' : `${d.value}${d.unit}`);
+
 function toCss(type: string, v: unknown): string {
   if (typeof v === 'string') return v;
-  if (type === 'color' && v && typeof v === 'object') return (v as any).hex;
-  if (type === 'dimension' && v && typeof v === 'object') return `${(v as any).value}${(v as any).unit}`;
+  if (type === 'color' && v && typeof v === 'object') return colorCss(v);
+  if (type === 'dimension' && v && typeof v === 'object') return lengthCss(v);
   if (type === 'fontFamily' && Array.isArray(v)) return v.map((f) => (/\s/.test(f) ? `"${f}"` : f)).join(', ');
+  if (type === 'shadow' && v && typeof v === 'object') {
+    const one = (s: any) =>
+      [s.inset ? 'inset' : '', lengthCss(s.offsetX, true), lengthCss(s.offsetY, true), lengthCss(s.blur, true), s.spread && s.spread.value !== 0 ? lengthCss(s.spread) : '', colorCss(s.color)].filter(Boolean).join(' ');
+    return (Array.isArray(v) ? v : [v]).map(one).join(', ');
+  }
   return String(v);
 }
 
@@ -46,14 +63,18 @@ export function tokenDefs(core: any): Record<string, { $type: string; $value: un
   return flatten(core);
 }
 
+/** A resolved token: its declared DTCG type and its value with every alias followed (a DTCG value, or a literal string). */
+export type ResolvedToken = { $type: string; $value: unknown };
+
 /**
  * Layers per (scheme, density): core defaults, pack base, the core scheme layer, the pack's own values for that
  * scheme (on top: a pack lists only what differs from the core mapping), the agency overlay, the agency's own values
  * for that scheme (`schemes.<scheme>`), then density. Only
  * known names are written. Reference tokens resolve the others and are not part of the result: renderers read
- * system and component tokens only.
+ * system and component tokens only. The values stay typed (DTCG), so each renderer converts them itself: the web
+ * to CSS (`compileTheme`), native to React Native values (`native/src/theme`).
  */
-export function compileTheme(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, string> {
+export function resolveTokens(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, ResolvedToken> {
   const defs = flatten(core);
   const raw: Flat = Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, d.$value]));
   const layer = (vals: Record<string, unknown> | undefined) => {
@@ -65,26 +86,30 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
   layer(overlay?.set);
   layer(overlay?.schemes?.[scheme]);
   const dens = resolver.modifiers.density[density] ?? {};
-  const out: Record<string, string> = {};
+  // `out` holds each token's resolved value, then (below) the typed token itself.
+  const out: Record<string, any> = {};
   const alias = (v: unknown) => (typeof v === 'string' && /^\{[^}]+\}$/.test(v) ? v.slice(1, -1) : null);
-  const resolve = (k: string, seen = new Set<string>()): string => {
+  const resolve = (k: string, seen = new Set<string>()): unknown => {
     const ref = alias(raw[k]);
     if (ref) {
       if (seen.has(ref)) throw new Error(`token cycle at ${ref}`);
       return resolve(ref, new Set([...seen, ref]));
     }
-    return toCss(defs[k]?.$type ?? 'string', raw[k]);
+    return raw[k];
   };
   for (const k of Object.keys(raw)) if (tierOf(k, resolver) !== 'reference') out[k] = resolve(k);
+  const base: Flat = { ...out };
+  for (const [k, v] of Object.entries(base)) out[k] = { $type: defs[k]?.$type ?? 'string', $value: v } satisfies ResolvedToken;
   for (const [group, factor] of Object.entries(dens.$scale ?? {})) {
-    for (const k of Object.keys(out)) {
-      if (k.startsWith(`${group}.`)) out[k] = `${Math.round(parseFloat(out[k]) * (factor as number))}px`;
+    for (const [k, t] of Object.entries(out)) {
+      if (k.startsWith(`${group}.`)) out[k] = { $type: t.$type, $value: { value: Math.round(parseFloat(toCss(t.$type, t.$value)) * (factor as number)), unit: 'px' } };
     }
   }
-  for (const [k, v] of Object.entries(dens)) if (!k.startsWith('$')) out[k] = String(v);
+  for (const [k, v] of Object.entries(dens)) if (!k.startsWith('$') && k in out) out[k] = { $type: out[k].$type, $value: v };
   // An alias follows density: a token naming one that density changed (`field.height` -> `control.height.md`) takes
   // the density value of the first link in its chain that changed, as if the renderer read that token itself.
-  const changed = new Set(Object.keys(out).filter((k) => k in dens || (k in raw && out[k] !== resolve(k))));
+  const moved = (k: string) => toCss(out[k].$type, out[k].$value) !== toCss(defs[k]?.$type ?? 'string', base[k]);
+  const changed = new Set(Object.keys(out).filter((k) => k in dens || moved(k)));
   for (const k of Object.keys(out)) {
     if (changed.has(k)) continue;
     for (let link = alias(raw[k]), hops = 0; link && hops < 64; link = alias(raw[link]), hops++) {
@@ -94,6 +119,13 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
       }
     }
   }
+  return out as Record<string, ResolvedToken>;
+}
+
+/** The resolved tokens of one (scheme, density) as CSS values, plus the target sizes and the mode names. */
+export function compileTheme(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, t] of Object.entries(resolveTokens(core, resolver, overlay, scheme, density, pack))) out[k] = toCss(t.$type, t.$value);
   out['target.min.pointer'] = `${resolver.constraints.min_target_px.pointer}px`;
   out['target.min.touch'] = `${resolver.constraints.min_target_px.touch}px`;
   out['mode.scheme'] = scheme;

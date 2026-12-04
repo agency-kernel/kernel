@@ -147,6 +147,17 @@ after_merge = "regenerate"
 scope = "spike"
 
 [[generator]]
+name = "s4-ui-native-theme"
+# Needs `npm ci` in spikes/s4-ui first. Checked by s4-checks (native/src/theme/theme.test.ts); run with --spikes.
+run = ["npx", "tsx", "native/src/theme/generate.ts"]
+cwd = "spikes/s4-ui"
+outputs = ["spikes/s4-ui/native/src/theme/generated/*"]
+from = "spikes/s4-ui/fixtures/core/tokens.core.tokens.json and tokens.resolver.json (the DTCG design tokens)"
+after_merge = "regenerate"
+scope = "spike"
+authoritative = true
+
+[[generator]]
 name = "npm-locks"
 # Each Node project's lockfile, from its package.json (no upgrade of a version the lock already satisfies).
 run = ["sh", "-c", "for f in $(git ls-files '*package-lock.json'); do (cd \"$(dirname \"$f\")\" && npm install --package-lock-only --no-audit --no-fund --ignore-scripts -q) || exit 1; done"]

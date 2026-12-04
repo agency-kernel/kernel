@@ -64,6 +64,11 @@ package = "caniuse-lite"
 licence = "CC-BY-4.0"
 reason = "Browser support data used at build time, not shipped code; attribution only; see docs/licences.md#npm-exceptions"
 
+[[npm_exceptions]]
+package = "mdn-data"
+licence = "CC0-1.0"
+reason = "Public-domain dedication of CSS reference data (via react-native-svg > css-tree), no obligations; see docs/licences.md#npm-exceptions"
+
 # ---- AGPL services used through their API only (check 5 in gate.py; ADR 006, docs/licences.md rule 3).
 # ---- `source`: the upstream server repository (as URL, git remote or Go module path); any reference to it in a
 # ---- tracked file outside the exempt globs fails (source dependency, submodule, fork, patch, vendored copy).

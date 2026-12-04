@@ -27,14 +27,15 @@
         "color.status.warningSoft": "{ref.color.amber.900}", "color.status.onWarning": "{ref.color.amber.300}",
         "color.status.successSoft": "{ref.color.green.900}", "color.status.onSuccess": "{ref.color.green.300}",
         "color.status.infoSoft": "{ref.color.blue.900}", "color.status.onInfo": "{ref.color.blue.300}",
-        "shadow.raised": "0 1px 2px rgb(0 0 0 / 0.4)", "shadow.overlay": "0 8px 24px rgb(0 0 0 / 0.5)"
+        "shadow.raised": { "color": { "colorSpace": "srgb", "hex": "#000000", "alpha": 0.4 }, "offsetX": { "value": 0, "unit": "px" }, "offsetY": { "value": 1, "unit": "px" }, "blur": { "value": 2, "unit": "px" }, "spread": { "value": 0, "unit": "px" } },
+        "shadow.overlay": { "color": { "colorSpace": "srgb", "hex": "#000000", "alpha": 0.5 }, "offsetX": { "value": 0, "unit": "px" }, "offsetY": { "value": 8, "unit": "px" }, "blur": { "value": 24, "unit": "px" }, "spread": { "value": 0, "unit": "px" } }
       },
       "high-contrast": { "color.text.muted": "{ref.color.black}", "color.surface.border": "{ref.color.black}", "color.surface.raised": "{ref.color.white}" }
     },
     "density": {
-      "compact":     { "$scale": { "space": 0.75 }, "control.height.md": "32px" },
+      "compact":     { "$scale": { "space": 0.75 }, "control.height.md": { "value": 32, "unit": "px" } },
       "comfortable": {},
-      "spacious":    { "$scale": { "space": 1.25 }, "control.height.md": "48px" }
+      "spacious":    { "$scale": { "space": 1.25 }, "control.height.md": { "value": 48, "unit": "px" } }
     }
   },
   "constraints": {
