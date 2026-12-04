@@ -1,0 +1,33 @@
+# Mutation checks of lane KT's per-scheme overlay values (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kt-scheme-overlay.md.
+format: mutations/1
+mutations:
+  # A tenant's scheme values are layered over its set, in that scheme only.
+  - id: kt-overlay-scheme-layered
+    rule: kt-4
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  layer(overlay?.schemes?.[scheme]);"
+    replace: "  // (scheme values not layered)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a tenant overlay sets a token per scheme"
+
+  # The validator reads the tenant's scheme values: an unknown scheme or token name there is refused.
+  - id: kt-overlay-scheme-validated
+    rule: kt-4
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "[['pack', pack?.schemes], ['tenant', overlay?.schemes]] as const"
+    replace: "[['pack', pack?.schemes]] as const"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the validator refuses an unknown scheme or token name in a tenant overlay"
+
+  # A scheme value cannot lower the body size under the floor the overlay's set is held to.
+  - id: kt-overlay-scheme-font-floor
+    rule: kt-4
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "    if (px < resolver.constraints.min_font_px.touch) errs.push"
+    replace: "    if (px < 0) errs.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) per-scheme font floor"

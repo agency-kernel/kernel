@@ -2331,6 +2331,24 @@
      },
      "additionalProperties": {}
     },
+    "schemes": {
+     "type": "object",
+     "propertyNames": {
+      "type": "string",
+      "enum": [
+       "light",
+       "dark",
+       "high-contrast"
+      ]
+     },
+     "additionalProperties": {
+      "type": "object",
+      "propertyNames": {
+       "type": "string"
+      },
+      "additionalProperties": {}
+     }
+    },
     "defaults": {
      "type": "object",
      "properties": {

@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compileTheme, loadTenant, validateTheme } from '@s4/compiler';
 import { resolveScheme } from '@s4/runtime/host';
+import { ThemeOverlay } from '@s4/schema';
 import { bundleFor, core } from './helpers.ts';
 
 const WEB = new URL('../../web/src/', import.meta.url).pathname;
@@ -70,4 +71,44 @@ test('the web renderer reads only declared tokens: no raw colours, no fallbacks,
     }
   }
   assert.deepEqual(bad, []);
+});
+
+// Per-scheme values in the agency's overlay (lane KT): `schemes.<scheme>` sets a token for that scheme only, over the
+// overlay's `set` and over the pack's own scheme values; the validator refuses an unknown scheme or token name.
+const codesOf = (overlay: any, p: any = pack) => validateTheme(core.tokens, core.resolver, overlay, p).map((e) => `${e.code}:${e.params.scheme ?? ''}:${e.params.pair ?? e.params.token ?? e.params.px ?? ''}:${e.params.source ?? ''}`);
+
+test('a tenant overlay sets a token per scheme: its scheme value wins in that scheme only', () => {
+  const overlay = { set: { 'color.brand.primary': '#0f766e' }, schemes: { dark: { 'color.brand.primary': '#5fd4de' } } };
+  assert.equal(theme('light', overlay)['color.brand.primary'], '#0f766e');
+  assert.equal(theme('dark', overlay)['color.brand.primary'], '#5fd4de', 'the tenant dark value wins over set and over the pack dark value');
+  assert.equal(theme('high-contrast', overlay)['color.brand.primary'], '#0f766e', 'a scheme it does not list keeps set');
+  // a per-scheme alias resolves in that scheme's palette, and component tokens following it move with it
+  const field = { set: {}, schemes: { dark: { 'color.surface.base': '{ref.color.neutral.800}' } } };
+  assert.equal(theme('dark', field, null)['color.surface.base'], '#161b26');
+  assert.equal(theme('light', field, null)['color.surface.base'], '#ffffff');
+});
+
+test('the validator refuses an unknown scheme or token name in a tenant overlay\'s scheme values', () => {
+  assert.ok(codesOf({ set: {}, schemes: { sepia: {} } }).includes('ui.theme.unknown_scheme:sepia::tenant'));
+  assert.ok(codesOf({ set: {}, schemes: { auto: {} } }).includes('ui.theme.unknown_scheme:auto::tenant'), 'auto is a default, not a scheme');
+  assert.ok(codesOf({ set: {}, schemes: { dark: { 'colour.text': '#ffffff' } } }).includes('ui.theme.unknown_token::colour.text:tenant:dark'));
+  assert.deepEqual(codesOf({ set: {}, schemes: { dark: { 'color.link': '{ref.color.primary.200}' } } }), []);
+  // the schema refuses it too, and so does the whole tenant build
+  assert.equal(ThemeOverlay.safeParse({ format: 'ui/1', set: {}, schemes: { sepia: {} }, defaults: { scheme: 'light', density: 'comfortable' } }).success, false);
+  const { errors } = bundleFor('northwind-care', (f) => (f.theme.schemes = { sepia: { 'color.link': '#000000' } }));
+  assert.ok(errors.some((e) => e.code === 'ui.theme.unknown_scheme' && e.params.scheme === 'sepia'), JSON.stringify(errors));
+});
+
+test('a per-scheme value is contrast-checked in its own scheme', () => {
+  // a link colour readable on light surfaces fails on dark ones; a dark value of its own fixes it
+  assert.ok(codesOf({ set: { 'color.link': '#1d48b0' } }, null).some((c) => c.startsWith('ui.theme.contrast_low:dark:color.link/')));
+  assert.deepEqual(codesOf({ set: { 'color.link': '#1d48b0' }, schemes: { dark: { 'color.link': '#8fb0ff' }, 'high-contrast': {} } }, null), []);
+  // and a dark value that breaks only dark is refused for dark only
+  const low = codesOf({ set: {}, schemes: { dark: { 'color.text.default': '#333741' } } }, null).filter((c) => c.startsWith('ui.theme.contrast_low:'));
+  assert.ok(low.length > 0 && low.every((c) => c.startsWith('ui.theme.contrast_low:dark:')), low.join(' '));
+});
+
+test('per-scheme font floor: a scheme value never lowers the body size below the touch minimum', () => {
+  assert.ok(codesOf({ set: {}, schemes: { 'high-contrast': { 'font.size.body': '14px' } } }, null).includes('ui.theme.font_too_small:high-contrast:14:'));
+  assert.deepEqual(codesOf({ set: {}, schemes: { 'high-contrast': { 'font.size.body': '18px' } } }, null), []);
 });

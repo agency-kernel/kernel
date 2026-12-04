@@ -18,6 +18,11 @@ export const ThemeOverlay = z
     format: z.literal('ui/1'),
     extends: z.string().optional(),
     set: z.record(z.string(), z.unknown()),
+    /**
+     * Values for one scheme only, over `set` (a brand colour lighter in dark, a field fill per scheme). Same names as
+     * `set`; an unknown scheme or token name is refused (`ui.theme.unknown_scheme`, `ui.theme.unknown_token`).
+     */
+    schemes: z.partialRecord(z.enum(['light', 'dark', 'high-contrast']), z.record(z.string(), z.unknown())).optional(),
     /** `auto`: the client follows the device's light/dark preference (prefers-color-scheme). */
     defaults: z.object({ scheme: z.enum(['auto', 'light', 'dark', 'high-contrast']), density: Density }).strict(),
     assets: BrandAssets.optional(),
