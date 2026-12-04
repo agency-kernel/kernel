@@ -231,6 +231,7 @@ entity.org_unit: "Org unit"
 field.org_unit.parent: "Parent unit"
 field.org_unit.kind: "Kind"
 field.org_unit.name: "Name"
+field.org_unit.sessions_done: "Sessions done"
 
 # Module wiring (gap 4).
 module.roster: "Learners and groups"

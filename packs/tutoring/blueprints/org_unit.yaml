@@ -28,10 +28,16 @@ create:
 # The parent is fixed once created (`tree`); only the name may change.
 update:
   fields: [name]
+# Activity counts (G52): the done sessions held at this unit, each under the reader's own view of the sessions
+# (nobody counts what they cannot see), 0 for a tenant with the scheduling module off. Sortable and filterable, so a
+# list ranked by it shows the sites' ranking.
+read_model:
+  counts:
+    - { name: sessions_done, entity: occurrence, by: site_id, on: id, where: { status: [done] }, label: field.org_unit.sessions_done }
 list:
   search: [name]
-  filter: [kind, parent_id]
-  sort: [name]
+  filter: [kind, parent_id, sessions_done]
+  sort: [name, sessions_done]
   default_sort: name
 access:
   entity_type: OrgUnitRecord
