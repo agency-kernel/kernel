@@ -51,6 +51,9 @@
     "name": [
       "contains"
     ],
+    "code": [
+      "contains"
+    ],
     "starts_on": [
       "range",
       "relative"
@@ -58,6 +61,26 @@
     "ends_on": [
       "range",
       "relative"
+    ],
+    "is_current": [
+      "eq"
+    ],
+    "zone": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "scope": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "recurring": [
+      "eq"
     ],
     "status": [
       "eq",
@@ -732,6 +755,13 @@
       "is_not_empty"
     ],
     "parent_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "type_id": [
       "eq",
       "in",
       "not_in",

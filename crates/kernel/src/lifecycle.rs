@@ -443,7 +443,12 @@ impl Kernel {
         // Every value written, the caller's and the command's own, points at a record the caller may see.
         self.check_refs(s, ctx, t, &fields).await?;
         fields.insert(lc.field.clone(), Value::Text(cmd.to.clone()));
-        command::check_locks(&t.locks, &command::changed(&cur, &fields), &env)?;
+        command::check_locks(
+            &t.locks,
+            &command::changed(&cur, &fields),
+            &command::later(&cur, &fields),
+            &env,
+        )?;
         // A membership a user changes by command is within their reach before and after (kernel `reach`).
         self.check_membership_write(s, ctx, t, &cur).await?;
         let mut after = cur.clone();
@@ -453,6 +458,9 @@ impl Kernel {
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
+        // A `ref_covers` reference the command writes, or the unit it moves, stays in its target's branch (after the
+        // edit right and the write's reach check, as an update).
+        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
         self.trail(
             &s.tx,
             ctx,

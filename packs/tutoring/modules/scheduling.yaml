@@ -9,7 +9,8 @@ provides:
   # Planning reference data and pairs (docs/planning-module.md step 1) are served by the generic records edge.
   entities: [period, series, occurrence, participation, report, service_type, classroom, engagement, availability]
   commands: [occurrence.cancel, occurrence.move, service_type.archive, service_type.reactivate, classroom.archive,
-    classroom.reactivate, engagement.pause, engagement.resume, engagement.end_pair, engagement.change_referent, availability.archive, report.sign]
+    classroom.reactivate, engagement.pause, engagement.resume, engagement.end_pair, engagement.change_referent, availability.archive, period.archive,
+    report.sign]
   routes:
     - { method: GET, path: "/v1/occurrences" }
     - { method: POST, path: "/v1/occurrences" }
@@ -42,6 +43,10 @@ provides:
     - occurrence.unknown_status
     - occurrence.ends_before_start
     - period.ends_before_start
+    - period.current_kind
+    - period.current_taken
+    - period.current_archived
+    - period.in_use
     - period.closed
     - series.time_zone_invalid
     - series.start_nonexistent

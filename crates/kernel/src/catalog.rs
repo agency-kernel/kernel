@@ -121,6 +121,19 @@ pub struct Index {
     /// Column names, optionally with ` DESC`.
     pub columns: Vec<&'static str>,
     pub unique: bool,
+    /// A partial index: only the rows matching the predicate are indexed (`where:` of the index declaration).
+    pub partial: Option<Partial>,
+}
+
+/// The rows a partial unique index covers and the reason a write that breaks it is refused with, so a rule the
+/// pack checks before the statement (two writers at once both pass it) still answers its own reason when the
+/// database is the one that refuses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Partial {
+    /// SQL predicate over the table's own columns, rendered from literals the manifest validated.
+    pub predicate: &'static str,
+    /// The reason a unique violation of this index answers (409), instead of `record.duplicate`.
+    pub refused: &'static str,
 }
 
 /// A table whose record rules read another one through `relation`: its rows with `on` equal to the written row's
@@ -214,6 +227,9 @@ pub struct Table {
     pub refs: BTreeMap<&'static str, String>,
     /// Reference fields whose target the writer must be able to change (`ref_edit`), not only see.
     pub ref_edit: Vec<&'static str>,
+    /// References whose target's org unit must cover this record's (`ref_covers`), checked when either side is
+    /// written.
+    pub ref_covers: Vec<RefCover>,
     /// Fields a plain update may set (`None`: any writable field).
     pub update_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
@@ -246,6 +262,15 @@ pub struct Table {
 pub struct Tree {
     pub closure: &'static str,
     pub parent: &'static str,
+}
+
+/// `field` points at a row of `target` whose `target_unit` is this record's `unit` or one of its ancestors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefCover {
+    pub field: &'static str,
+    pub target: &'static str,
+    pub target_unit: &'static str,
+    pub unit: &'static str,
 }
 
 /// A stored reference label: `column` holds the display of the record `of` points at, in table `target`.
@@ -478,6 +503,7 @@ fn internal(
         list: manifest::ListDecl::default(),
         refs: BTreeMap::new(),
         ref_edit: vec![],
+        ref_covers: vec![],
         update_fields: None,
         create_fields: None,
         create_module_only: false,
@@ -537,6 +563,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "trail_record",
                 columns: vec!["tenant_id", "record_id"],
                 unique: false,
+                partial: None,
             }],
         ),
         // Tenant overlay of declared config keys (ADR 011, 024).
@@ -554,6 +581,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "config_values_key",
                 columns: vec!["tenant_id", "key"],
                 unique: true,
+                partial: None,
             }],
         ),
         // The version of a tenant's settings (its `config_values`): one row per tenant, one more on every change
@@ -567,6 +595,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "config_versions_tenant",
                 columns: vec!["tenant_id"],
                 unique: true,
+                partial: None,
             }],
         ),
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
@@ -587,6 +616,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "org_unit_config_values_key",
                 columns: vec!["tenant_id", "key", "org_unit_id"],
                 unique: true,
+                partial: None,
             }],
         ),
         // Sign-in links (ADR 006, 018, kernel `identity`): which global account signs in as which person (Party, the
@@ -611,11 +641,13 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     name: "account_links_account",
                     columns: vec!["tenant_id", "account_id"],
                     unique: true,
+                    partial: None,
                 },
                 Index {
                     name: "account_links_actor",
                     columns: vec!["tenant_id", "actor_id"],
                     unique: true,
+                    partial: None,
                 },
             ],
         ),
@@ -652,6 +684,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "contact_points_party",
                 columns: vec!["tenant_id", "party_id", "channel"],
                 unique: false,
+                partial: None,
             }],
         ),
         // Transactional outbox (ADR 007, docs/messaging.md): one row per (flow step, recipient, channel, record,
@@ -711,16 +744,19 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                         "occurrence_key",
                     ],
                     unique: true,
+                    partial: None,
                 },
                 Index {
                     name: "deliveries_due",
                     columns: vec!["tenant_id", "state", "next_at"],
                     unique: false,
+                    partial: None,
                 },
                 Index {
                     name: "deliveries_sent_to",
                     columns: vec!["tenant_id", "reached_id", "channel", "sent_at"],
                     unique: false,
+                    partial: None,
                 },
             ],
         ),
@@ -747,11 +783,13 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     name: "saved_views_owner",
                     columns: vec!["tenant_id", "entity", "owner_id"],
                     unique: false,
+                    partial: None,
                 },
                 Index {
                     name: "saved_views_role",
                     columns: vec!["tenant_id", "entity", "role"],
                     unique: false,
+                    partial: None,
                 },
             ],
         ),
@@ -803,11 +841,13 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                     name: "jobs_once",
                     columns: vec!["tenant_id", "job_key"],
                     unique: true,
+                    partial: None,
                 },
                 Index {
                     name: "jobs_due",
                     columns: vec!["tenant_id", "state", "next_at"],
                     unique: false,
+                    partial: None,
                 },
             ],
         ),
@@ -831,6 +871,7 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "command_replays_once",
                 columns: vec!["tenant_id", "actor_id", "replay_key"],
                 unique: true,
+                partial: None,
             }],
         ),
         // Published Cedar policy sets per tenant (roles as tenant data, ADR 004). Highest version is live.
@@ -852,9 +893,31 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 name: "access_policies_version",
                 columns: vec!["tenant_id", "version DESC"],
                 unique: true,
+                partial: None,
             }],
         ),
     ]
+}
+
+/// A partial index's predicate, `column = literal` joined by AND in column order. The manifest checked each column is a
+/// bool or a text field of options and each literal one of its values, so nothing here is quoted from free text.
+fn partial_of(b: &manifest::Blueprint, i: &manifest::IndexDecl) -> Option<Partial> {
+    if i.where_eq.is_empty() {
+        return None;
+    }
+    let predicate = i
+        .where_eq
+        .iter()
+        .map(|(c, v)| match b.field(c).map(|f| f.ty) {
+            Some(manifest::FieldType::Bool) => format!("{c} = {v}"),
+            _ => format!("{c} = '{}'", v.replace('\'', "''")),
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    Some(Partial {
+        predicate: intern(&predicate),
+        refused: intern(i.refused.as_deref().unwrap_or("record.duplicate")),
+    })
 }
 
 fn sql_default(f: &manifest::Field) -> Option<&'static str> {
@@ -1017,6 +1080,7 @@ impl Catalog {
                         name: intern(&i.name),
                         columns: i.columns.iter().map(|c| intern(c)).collect(),
                         unique: i.unique,
+                        partial: partial_of(b, i),
                     })
                     .collect(),
                 lifecycle: b.lifecycle.clone(),
@@ -1086,6 +1150,19 @@ impl Catalog {
                     .iter()
                     .filter(|f| f.ref_edit)
                     .map(|f| intern(&f.name))
+                    .collect(),
+                ref_covers: b
+                    .fields
+                    .iter()
+                    .filter_map(|f| {
+                        let c = f.ref_covers.as_ref()?;
+                        Some(RefCover {
+                            field: intern(&f.name),
+                            target: table_of(f.ref_to.as_deref()?)?,
+                            target_unit: intern(&c.target),
+                            unit: intern(&c.unit),
+                        })
+                    })
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),
                 internal: b
