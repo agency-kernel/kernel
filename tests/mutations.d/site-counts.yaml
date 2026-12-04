@@ -1,0 +1,33 @@
+# Mutation checks of the sessions done per site (G52; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The count's filter: only done sessions count at a unit (planned, cancelled and archived ones do not).
+  - id: site-count-where-done
+    rule: pc-1
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "on: id, where: { status: [done] }, label: field.org_unit.sessions_done"
+    replace: "on: id, label: field.org_unit.sessions_done"
+    run: cargo test -p server --all-features --test site_counts sites_count_their_done_sessions_under_the_readers_view
+    fails_with: "only done sessions count at a site"
+    needs: [db]
+
+  # The count's key: sessions held at this unit (`site_id`), not every session the unit's id appears on.
+  - id: site-count-by-site
+    rule: pc-1
+    file: packs/tutoring/blueprints/org_unit.yaml
+    search: "entity: occurrence, by: site_id, on: id"
+    replace: "entity: occurrence, by: provider_id, on: id"
+    run: cargo test -p server --all-features --test site_counts sites_count_their_done_sessions_under_the_readers_view
+    fails_with: "sessions are counted at the site they are held at"
+    needs: [db]
+
+  # Under the reader's own view: counted without the reader's access to the sessions, the remote coordinator would
+  # count the in-person sessions they may not read, in the value, the ranking and the filter.
+  - id: site-count-reader-view
+    rule: pc-3
+    file: crates/kernel/src/query.rs
+    search: "        Residual::Never => return Ok(\"0::int8\".into()),\n        Residual::Always => String::new(),\n        Residual::Conditional(r) => {"
+    replace: "        Residual::Never => return Ok(\"0::int8\".into()),\n        Residual::Always | Residual::Conditional(_) => String::new(),\n        #[allow(unreachable_patterns)]\n        Residual::Conditional(r) => {"
+    run: cargo test -p server --all-features --test site_counts sites_count_their_done_sessions_under_the_readers_view
+    fails_with: "the remote coordinator's counts \\(in-person"
+    needs: [db]

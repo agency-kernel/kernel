@@ -187,6 +187,7 @@ entity.org_unit: "Unité"
 field.org_unit.parent: "Unité parente"
 field.org_unit.kind: "Type"
 field.org_unit.name: "Nom"
+field.org_unit.sessions_done: "Séances réalisées"
 
 # Module wiring (gap 4).
 module.roster: "Élèves et groupes"

@@ -2297,11 +2297,12 @@ fn a_platform_entity_reaching_a_module_entity_is_refused_at_load() {
     ];
     // A count of records of a module's entity loads: the kernel counts nothing for a tenant with that module off
     // (D2, read-time gate in `browse`; `people.rs::a_person_counts_their_pairs_sessions_and_attendance`).
+    // (org_unit already counts sessions, a module's entity: this adds a second count, of the roster's learners.)
     tutoring_edited(
         &[(
             ORG,
-            AT,
-            "display: \"{name}\"\nread_model:\n  counts:\n    - { name: learners, entity: learner, by: site_id, label: field.cohort.learner_count }\n",
+            "read_model:\n  counts:\n",
+            "read_model:\n  counts:\n    - { name: learners, entity: learner, by: site_id, label: field.cohort.learner_count }\n",
         )],
         &[],
     )
@@ -2320,8 +2321,8 @@ fn a_platform_entity_reaching_a_module_entity_is_refused_at_load() {
             (ORG, ref_field.0, ref_field.1),
             (
                 ORG,
-                AT,
-                "display: \"{name}\"\nread_model:\n  labels:\n    - { name: head_label, of: head_id, label: field.org_unit.name }\n",
+                "read_model:\n",
+                "read_model:\n  labels:\n    - { name: head_label, of: head_id, label: field.org_unit.name }\n",
             ),
         ],
         &[],
