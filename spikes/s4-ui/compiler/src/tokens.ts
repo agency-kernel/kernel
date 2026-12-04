@@ -48,7 +48,8 @@ export function tokenDefs(core: any): Record<string, { $type: string; $value: un
 
 /**
  * Layers per (scheme, density): core defaults, pack base, the core scheme layer, the pack's own values for that
- * scheme (on top: a pack lists only what differs from the core mapping), the agency overlay, then density. Only
+ * scheme (on top: a pack lists only what differs from the core mapping), the agency overlay, the agency's own values
+ * for that scheme (`schemes.<scheme>`), then density. Only
  * known names are written. Reference tokens resolve the others and are not part of the result: renderers read
  * system and component tokens only.
  */
@@ -62,6 +63,7 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
   layer(resolver.modifiers.scheme[scheme]);
   layer(pack?.schemes?.[scheme]);
   layer(overlay?.set);
+  layer(overlay?.schemes?.[scheme]);
   const dens = resolver.modifiers.density[density] ?? {};
   const out: Record<string, string> = {};
   const alias = (v: unknown) => (typeof v === 'string' && /^\{[^}]+\}$/.test(v) ? v.slice(1, -1) : null);
@@ -156,10 +158,12 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
   };
   unknown(overlay?.set, 'tenant');
   unknown(pack?.set, 'pack');
-  for (const [scheme, vals] of Object.entries<any>(pack?.schemes ?? {})) {
-    if (!(scheme in resolver.modifiers.scheme)) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme } });
-    unknown(vals, `pack:${scheme}`);
-  }
+  // per-scheme values (a pack's or the agency's): only a scheme the resolver declares, only known token names
+  for (const [source, schemes] of [['pack', pack?.schemes], ['tenant', overlay?.schemes]] as const)
+    for (const [scheme, vals] of Object.entries<any>(schemes ?? {})) {
+      if (!Object.hasOwn(resolver.modifiers.scheme, scheme)) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme, source } });
+      unknown(vals, `${source}:${scheme}`);
+    }
   const min = resolver.constraints.min_contrast.text;
   for (const scheme of Object.keys(resolver.modifiers.scheme)) {
     const t = compileTheme(core, resolver, overlay, scheme, 'comfortable', pack);
@@ -170,5 +174,10 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
   }
   const fs = parseFloat(String(overlay?.set?.['font.size.body'] ?? pack?.set?.['font.size.body'] ?? '16'));
   if (fs < resolver.constraints.min_font_px.touch) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(fs), min: String(resolver.constraints.min_font_px.touch) } });
+  // a scheme value never lowers the body size below the floor either
+  for (const [scheme, vals] of Object.entries<any>(overlay?.schemes ?? {})) {
+    const px = parseFloat(String(vals?.['font.size.body'] ?? '16'));
+    if (px < resolver.constraints.min_font_px.touch) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(px), min: String(resolver.constraints.min_font_px.touch), scheme } });
+  }
   return errs;
 }
