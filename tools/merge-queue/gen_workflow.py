@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes .github/workflows/merge-queue.yml and merge-queue-approval.yml from tools/merge-queue/config.toml.
+"""Writes .github/workflows/merge-queue.yml, merge-queue-approval.yml and native-queue.yml from
+tools/merge-queue/config.toml.
 
 GitHub Actions has no loops over jobs, so each of the `attempts` runs (prepare, checks, land) is written out; this
 generator keeps the copies identical. `--check` exits 1 when a committed file differs from what it would write
@@ -207,7 +208,78 @@ jobs:"""
     return s
 
 
-FILES = {".github/workflows/merge-queue.yml": queue_yml, ".github/workflows/merge-queue-approval.yml": approval_yml}
+def native_yml() -> str:
+    """GitHub's native merge queue (README "Native queue"): the same checks as an approval, on GitHub's merge group
+    commit, and one `queue-gate` job, the only check its ruleset requires. Inert until a ruleset requires the queue."""
+    every = CFG["always_checks"] + CFG["path_checks"]
+    checks = [c["name"] for c in every]
+    s = HEADER + f"""# GitHub's native merge queue (tools/merge-queue/README.md "Native queue"), behind the MQ_NATIVE switch: nothing runs
+# a merge group until a ruleset on main requires the queue. Each group commit gets the checks an approval of the tag
+# queue gets (config.toml: always, and path checks by the group's diff from main); `queue-gate` is the ruleset's one
+# required check. On a pull request `queue-gate` passes at once: its own checks are advisory and the group run decides.
+name: native-queue
+
+on:
+  merge_group:
+    types: [checks_requested]
+  pull_request:
+
+permissions:
+  contents: read
+
+# One group per merge group commit, never cancelled; a pull request's newer push replaces its older gate.
+concurrency:
+  group: native-queue-${{{{ github.event_name == 'merge_group' && github.sha || github.ref }}}}
+  cancel-in-progress: ${{{{ github.event_name == 'pull_request' }}}}
+
+jobs:
+  prepare:
+    if: github.event_name == 'merge_group'
+    runs-on: {RUNS_ON}
+    timeout-minutes: 5
+    outputs:
+"""
+    for k in ["status", "reason", "required"] + [f"check_{c}" for c in checks]:
+        s += f"      {k}: ${{{{ steps.p.outputs.{k} }}}}\n"
+    s += "    steps:\n" + CHECKOUT + PYYAML + """      - id: p
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+        run: python3 tools/merge-queue/native.py group --base "$BASE"
+"""
+    for c in checks:
+        wf = next(x["workflow"] for x in every if x["name"] == c)
+        s += f"""
+  {c}:
+    needs: prepare
+    if: ${{{{ !cancelled() && needs.prepare.outputs.status == 'ready' && needs.prepare.outputs.check_{c} == 'true' }}}}
+    permissions:
+      contents: read
+    uses: ./{wf}
+"""
+    needs = ", ".join(["prepare"] + checks)
+    results = ",".join(f"{c}=${{{{ needs.{c}.result }}}}" for c in checks)
+    s += f"""
+  queue-gate:
+    needs: [{needs}]
+    if: ${{{{ always() }}}}
+    runs-on: {RUNS_ON}
+    timeout-minutes: 5
+    steps:
+""" + CHECKOUT + f"""      - env:
+          EVENT: ${{{{ github.event_name }}}}
+          STATUS: ${{{{ needs.prepare.outputs.status }}}}
+          REASON: ${{{{ needs.prepare.outputs.reason }}}}
+          REQUIRED: ${{{{ needs.prepare.outputs.required }}}}
+          RESULTS: {results}
+        run: >-
+          python3 tools/merge-queue/native.py gate --event "$EVENT" --status "$STATUS" --reason "$REASON"
+          --required "$REQUIRED" --results "$RESULTS"
+"""
+    return s
+
+
+FILES = {".github/workflows/merge-queue.yml": queue_yml, ".github/workflows/merge-queue-approval.yml": approval_yml,
+         ".github/workflows/native-queue.yml": native_yml}
 
 
 def main(argv: list[str]) -> int:

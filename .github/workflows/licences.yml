@@ -44,7 +44,7 @@ permissions:
 # pending one waits. Merge-queue runs: one group per merge commit, never cancelled or replaced; other runs one group per
 # commit (tools/ci/selftest.py "concurrency").
 concurrency:
-  group: licences-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  group: licences-${{ (inputs.merge_sha || github.event_name == 'merge_group') && format('mq-{0}', inputs.merge_sha || github.sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
 
 jobs:
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '1' }}
       - uses: ./.github/actions/merge-queue-merge
         with:
           base: ${{ inputs.base }}

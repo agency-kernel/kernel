@@ -22,7 +22,7 @@ permissions:
 # A new push to a pull request cancels its older run; main pushes share one group (only the newest pending one
 # waits, never cancelled); merge-queue runs are one group per merge commit (docs/lessons.d/ci-main-latest-only.md).
 concurrency:
-  group: infra-${{ inputs.merge_sha && format('mq-{0}', inputs.merge_sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  group: infra-${{ (inputs.merge_sha || github.event_name == 'merge_group') && format('mq-{0}', inputs.merge_sha || github.sha) || github.event_name == 'pull_request' && github.ref || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.merge_sha }}
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          fetch-depth: ${{ inputs.merge_sha && '0' || '1' }}
+          fetch-depth: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && '0' || '1' }}
       - uses: ./.github/actions/merge-queue-merge
         with:
           base: ${{ inputs.base }}
