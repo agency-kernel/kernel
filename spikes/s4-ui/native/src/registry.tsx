@@ -17,7 +17,7 @@ import { REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { initialView } from '../../web/src/calendar-views.ts';
-import { RECORDS_BLOCKS } from './blocks/index.ts';
+import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -681,6 +681,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'weekly-grid@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeWeeklyGrid {...p} /> : null),
   'chooser@1': NativeChooser,
   'order@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeOrder {...p} /> : null),
+  ...Object.fromEntries(Object.entries(RECORDS_ONLY_BLOCKS).map(([k, C]) => [k, (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <C {...p} /> : null)])),
 });
 
 /**
