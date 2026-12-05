@@ -309,6 +309,24 @@ impl Kernel {
             } else {
                 Residual::Never
             };
+            // Through a list (G24): the list's rows are read under the caller's own view too.
+            let through = match &c.through {
+                None => None,
+                Some(th) => {
+                    let via = self.exposed(th.table)?;
+                    let view = if self.module_on(&s.tx, ctx.tenant, via).await? {
+                        self.residual(s, ctx, via, "view")?
+                    } else {
+                        Residual::Never
+                    };
+                    Some(query::Through {
+                        table: via,
+                        by: th.by,
+                        list: th.list,
+                        view,
+                    })
+                }
+            };
             counts.push(query::Count {
                 name: c.name,
                 table: rel,
@@ -316,6 +334,7 @@ impl Kernel {
                 on: c.on,
                 where_in: &c.where_in,
                 view,
+                through,
             });
         }
         Ok(counts)

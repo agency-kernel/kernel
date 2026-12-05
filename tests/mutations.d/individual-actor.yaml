@@ -41,7 +41,7 @@ mutations:
     search: "        if rel.visible && !as_kernel {"
     replace: "        if false && rel.visible && !as_kernel {"
     run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
-    fails_with: "manager: family links answer alike"
+    fails_with: "learner links answer alike"
     needs: [db]
 
   # ... nor counts: read under the kernel's rights, a hidden learner membership would let the manager link.
@@ -51,7 +51,7 @@ mutations:
     search: "                let built = query::select_list(target, ctx.tenant, &q, &view, self.limits.list)?;"
     replace: "                let built = query::select_list(target, ctx.tenant, &q, &Residual::Always, self.limits.list)?;"
     run: cargo test -p server --all-features --test people individuals_link_the_user_id_pickers_send
-    fails_with: "manager: family links answer alike"
+    fails_with: "learner links answer alike"
     needs: [db]
 
   # The load check: a visible relation used other than in a positive exists is refused.

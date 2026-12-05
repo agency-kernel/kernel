@@ -2234,10 +2234,10 @@ async fn sections_and_score_rows_follow_their_parents() {
 }
 
 /// Memberships, read through the kernel: a site coordinator reads every membership under their scope, a family's
-/// included (with its children), and none of another site; a manager reads staff memberships only, never a
-/// family's. Positive case first in each.
+/// included (with its children), and none of another site; a manager reads staff and family memberships across the
+/// agency (a family's since the owner's decision of 4 Dec, G24), never a learner's. Positive case first in each.
 #[tokio::test]
-async fn coordinators_read_family_memberships_in_scope_and_managers_never() {
+async fn coordinators_read_family_memberships_in_scope_and_managers_no_learner() {
     let Some(w) = world().await else { return };
     let actors = |who: &str| {
         let w = &w;
@@ -2297,8 +2297,12 @@ async fn coordinators_read_family_memberships_in_scope_and_managers_never() {
         "manager reads staff: {manager:?}"
     );
     assert!(
-        !manager.iter().any(|(_, r)| r == "parent" || r == "learner"),
-        "manager reads no family membership: {manager:?}"
+        has(&manager, "parent", "parent"),
+        "manager reads the family: {manager:?}"
+    );
+    assert!(
+        !manager.iter().any(|(_, r)| r == "learner"),
+        "manager reads no learner membership: {manager:?}"
     );
     w.done().await;
 }

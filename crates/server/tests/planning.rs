@@ -687,9 +687,10 @@ async fn pair_participants_are_eligible_and_the_referent_changes_by_command() {
         "starts_on": "2026-09-01"
     });
     w.create("remote", "engagement", remote.clone()).await;
-    // A parent or a stranger as the provider, a tutor or a parent as the referent: refused for every planner. A
-    // membership the planner may not see (a family's, for the manager) refuses with 403, never a code decided by
-    // a hidden row; the coordinator sees the site's memberships and gets the rule's code.
+    // A parent, a learner or a stranger as the provider, a tutor or a parent as the referent: refused for every
+    // planner. A membership the planner may not see (a learner's, for the manager) refuses with 403, never a code
+    // decided by a hidden row; the coordinator sees the site's memberships and gets the rule's code, and so does the
+    // manager for a family's membership, which they read (owner decision, 4 Dec, G24).
     let (p422, f403) = (
         (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -702,13 +703,16 @@ async fn pair_participants_are_eligible_and_the_referent_changes_by_command() {
         "engagement.referent_not_eligible",
     );
     for (who, body, want) in [
-        ("manager", pair(w.id["parent"], None), f403),
+        ("manager", pair(w.id["parent"], None), p422),
         ("coord_a", pair(w.id["parent"], None), p422),
+        ("manager", pair(w.id["child"], None), f403),
+        ("coord_a", pair(w.id["child"], None), p422),
         ("manager", pair(Uuid::new_v4(), None), p422),
         ("coord_a", pair(Uuid::new_v4(), None), p422),
         ("manager", pair(w.id["tutor"], Some(w.id["tutor_b"])), r422),
         ("coord_a", pair(w.id["tutor"], Some(w.id["tutor"])), r422),
-        ("manager", pair(w.id["tutor"], Some(w.id["parent"])), f403),
+        ("manager", pair(w.id["tutor"], Some(w.id["parent"])), r422),
+        ("manager", pair(w.id["tutor"], Some(w.id["child"])), f403),
         ("coord_a", pair(w.id["tutor"], Some(w.id["parent"])), r422),
     ] {
         let (s, j) = w

@@ -119,10 +119,14 @@ read_model:
     # Presence: attendances recorded present or late, out of every recorded attendance.
     - { name: attendance_present, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late] }, label: field.individual.attendance_present }
     - { name: attendance_recorded, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late, absent_excused, absent_unexcused] }, label: field.individual.attendance_recorded }
+    # A guardian's children (G24): the people whose user id is listed in `children` on the guardian's memberships,
+    # each counted once. Both reads are under the reader's own view: a membership the reader cannot see (a family's,
+    # for a remote coordinator) counts nothing, nor does a child the reader cannot see.
+    - { name: children_count, entity: individual, by: actor_id, on: actor_id, through: { entity: membership, by: actor_id, list: children }, label: field.individual.children_count }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended]
-  sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count]
+  sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count]
   default_sort: last_name
 access:
   entity_type: Individual

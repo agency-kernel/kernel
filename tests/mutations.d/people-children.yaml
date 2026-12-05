@@ -1,0 +1,56 @@
+# Mutation checks of a guardian's children count (G24: a read-model count through a uuid list; lessons in
+# docs/lessons.d/kgppl-guardian-children-count.md; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The hop reads the listed person's own memberships only: without the relation filter, every family membership
+  # the reader sees counts, another guardian's children included.
+  - id: children-count-through-own-rows
+    rule: gcc-1
+    file: crates/kernel/src/query.rs
+    search: "AND _th.{th_by} = {o}.{on}{th_access})"
+    replace: "{th_access} AND {o}.{on} IS NOT NULL)"
+    run: cargo test -p server --all-features --test people a_guardian_counts_the_children_the_reader_may_see
+    fails_with: "another guardian's children are their own"
+    needs: [db]
+
+  # The list's rows are read under the caller's own view: without it a remote coordinator, who never reads a
+  # family's membership, would count the children through it.
+  - id: children-count-through-view
+    rule: gcc-1
+    file: crates/kernel/src/query.rs
+    search: "                th.table.access.as_ref().ok_or(KernelError::Forbidden)?;\n                format!(\" AND ({})\", render(r, b)?)\n"
+    replace: "                th.table.access.as_ref().ok_or(KernelError::Forbidden)?;\n                let _ = r;\n                String::new()\n"
+    run: cargo test -p server --all-features --test people a_guardian_counts_the_children_the_reader_may_see
+    fails_with: "a remote coordinator reads no family membership either"
+    needs: [db]
+
+  # Each child counts once: counting rows instead of distinct people counts Ben twice, whose user id two directory
+  # rows hold (`actor_id` is not unique, lesson ia-1).
+  - id: children-count-distinct
+    rule: gcc-2
+    file: crates/kernel/src/query.rs
+    search: "(SELECT count(DISTINCT _rel.{by}) FROM {rel}"
+    replace: "(SELECT count(*) FROM {rel}"
+    run: cargo test -p server --all-features --test people a_guardian_counts_the_children_the_reader_may_see
+    fails_with: "site-A coordinator: Ann and Ben"
+    needs: [db]
+
+  # Managers read a family's membership (owner decision, 4 Dec): without the permit they read none, and count no child.
+  - id: manager-family-memberships
+    rule: gcc-3
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && resource.role == \"parent\" };"
+    replace: "when { resource.tenant == principal.tenant && resource.role == \"no_such_role\" };"
+    run: cargo test -p server --all-features --test memberships_edge who_reads_which_memberships
+    fails_with: "the manager does not list a family's membership"
+    needs: [db]
+
+  # ... and only a family's: a learner's membership stays hidden from the manager.
+  - id: manager-family-memberships-only
+    rule: gcc-3
+    file: packs/tutoring/access/policies.cedar
+    search: "when { resource.tenant == principal.tenant && resource.role == \"parent\" };"
+    replace: "when { resource.tenant == principal.tenant && true };"
+    run: cargo test -p server --all-features --test memberships_edge who_reads_which_memberships
+    fails_with: "the manager lists a membership beyond staff and families"
+    needs: [db]

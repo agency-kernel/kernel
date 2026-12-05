@@ -1,7 +1,7 @@
 //! Memberships on the generic records edge (`packs/tutoring/blueprints/membership.yaml`, D4) over HTTP on a real
 //! database: role pills and admin tabs read them, and adding a collaborator is a membership (the role) and then an
 //! invitation for the same person. Probes: a member reads their own memberships only, a coordinator those of their
-//! scope, a manager staff memberships only, another agency none; a writer grants only a role at or below one of
+//! scope, a manager staff and family ones (no learner's), another agency none; a writer grants only a role at or below one of
 //! theirs, in units they manage (kernel `reach`), a tutor grants nothing, a manager never a family role; nobody
 //! changes a membership through the edge. Every refusal follows the positive case on the same data, and leaves no row.
 #![cfg(feature = "testkit")]
@@ -218,8 +218,8 @@ fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 /// Who reads which memberships: a member their own (role pills), a coordinator every membership of the sites they
-/// manage, a manager staff memberships of the whole agency and no family's, another agency none. A membership outside
-/// the caller's view reads like an unknown id.
+/// manage, a manager staff and family memberships of the whole agency (a family's since the owner's decision of 4 Dec,
+/// G24) and no learner's, another agency none. A membership outside the caller's view reads like an unknown id.
 #[tokio::test]
 async fn who_reads_which_memberships() {
     let Some(w) = world().await else { return };
@@ -243,14 +243,21 @@ async fn who_reads_which_memberships() {
         w.listed("coord_b").await,
         pairs(&[("coord_b", "coordinator")])
     );
+    let manager = w.listed("manager").await;
+    assert!(
+        manager.contains(&("parent".to_string(), "parent".to_string())),
+        "the manager does not list a family's membership: {manager:?}"
+    );
     assert_eq!(
-        w.listed("manager").await,
+        manager,
         pairs(&[
             ("manager", "manager"),
             ("coord_a", "coordinator"),
             ("coord_b", "coordinator"),
             ("tutor", "tutor"),
-        ])
+            ("parent", "parent"),
+        ]),
+        "the manager lists a membership beyond staff and families"
     );
     assert_eq!(w.listed("other").await, pairs(&[("other", "manager")]));
 
@@ -297,7 +304,7 @@ async fn who_reads_which_memberships() {
             "{who}: a hidden membership reads unlike an unknown id"
         );
     }
-    // A family's membership (its children list) stays hidden from the manager.
+    // The manager reads a family's membership (its children list); a learner's stays hidden, like an unknown id.
     let parent = w.membership_of("parent").await;
     let (st, j) = w
         .call(
@@ -308,9 +315,36 @@ async fn who_reads_which_memberships() {
         )
         .await;
     assert_eq!(
-        st,
+        (st, &j["role"]),
+        (StatusCode::OK, &json!("parent")),
+        "the manager does not read a family's membership: {j}"
+    );
+    let child = w.membership_of("child").await;
+    let h = w
+        .call(
+            "GET",
+            &format!("/v1/records/membership/{child}"),
+            "manager",
+            None,
+        )
+        .await;
+    let u = w
+        .call(
+            "GET",
+            &format!("/v1/records/membership/{unknown}"),
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        h.0,
         StatusCode::NOT_FOUND,
-        "the manager reads a family's membership: {j}"
+        "the manager reads a learner's membership: {}",
+        h.1
+    );
+    assert_eq!(
+        h, u,
+        "manager: a hidden membership reads unlike an unknown id"
     );
 }
 
@@ -858,12 +892,13 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
     assert_eq!(
         sorted.iter().map(|(_, l)| l.0.clone()).collect::<Vec<_>>(),
         [
+            J::Null,
             json!("Zed Hidden"),
             json!("Tom Elsewhere"),
             json!("Max Manager"),
             json!("Bea Coord")
         ],
-        "the manager sorts by name, descending: {sorted:?}"
+        "the manager sorts by name, descending (the family's membership, no individual named, first): {sorted:?}"
     );
     let (st, j) = w
         .call(

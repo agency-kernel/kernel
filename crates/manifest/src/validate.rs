@@ -1409,6 +1409,8 @@ fn read_model(
         label(f, &c.label)?;
         let target = m.blueprints.iter().find(|x| x.entity == c.entity);
         let ok = match &c.on {
+            // Through a list (G24): `by` holds an item of the list, checked with `through` below.
+            _ if c.through.is_some() => target.is_some_and(|x| x.access.is_some()),
             // By default `by` points at this record: a ref to this entity.
             None => target.is_some_and(|x| {
                 x.access.is_some()
@@ -1479,6 +1481,37 @@ fn read_model(
                         ),
                     ));
                 }
+            }
+        }
+        // `through` (G24): a uuid `by` and a list of uuids (a json field whose schema is a list of uuid items) on an
+        // entity with access, neither internal (which rows match would tell what they hold); the count then needs
+        // `on` or matches the record's id, and its own `by` is a uuid (checked above with `on`).
+        if let Some(th) = &c.through {
+            let via = m.blueprints.iter().find(|x| x.entity == th.entity);
+            let uuid_list = |x: &Blueprint| {
+                x.field(&th.list).is_some_and(|fd| {
+                    fd.ty == FieldType::Json
+                        && fd.schema.as_deref().and_then(|s| m.schemas.get(s)).is_some_and(
+                            |s| matches!(s, crate::model::JsonSchema::List { items } if items == "uuid"),
+                        )
+                })
+            };
+            let ok = via.is_some_and(|x| {
+                x.access.is_some()
+                    && x.field(&th.by).is_some_and(|fd| fd.ty == FieldType::Uuid)
+                    && uuid_list(x)
+                    && !internal(x, &th.by)
+                    && !internal(x, &th.list)
+            }) && target
+                .is_some_and(|x| x.field(&c.by).is_some_and(|fd| fd.ty == FieldType::Uuid));
+            if !ok {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: through {}: {} must be a uuid and {} a list of uuids on an entity with access, neither internal ({}.{} a uuid)",
+                        c.name, th.entity, th.by, th.list, c.entity, c.by
+                    ),
+                ));
             }
         }
         // ADR 004 field masks: the count matches rows by `by`, which a reader without `view_internal` there may not
@@ -1578,6 +1611,12 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
         .counts
         .iter()
         .map(|c| (c.name.as_str(), c.entity.as_str(), true));
+    // A count through a list reaches the list's entity too, gated alike (G24).
+    let counts = counts.chain(b.read_model.counts.iter().filter_map(|c| {
+        c.through
+            .as_ref()
+            .map(|th| (c.name.as_str(), th.entity.as_str(), true))
+    }));
     // A lookup is gated at read time like a count (null for a tenant with the target's module off).
     let counts = counts.chain(
         b.read_model

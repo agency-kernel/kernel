@@ -234,6 +234,17 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         .unwrap()
                 })
                 .collect();
+            // Through a list (G24): the list table's residuals, paired with the related ones.
+            let via = c.through.as_ref().map(|th| cat.table(th.table).unwrap());
+            let mut ths = vec![Residual::Always];
+            if let Some(via) = via {
+                for p in principals() {
+                    ths.push(
+                        eng.residual(via.access.as_ref().unwrap(), tenant, actor, &p, "view", NOW)
+                            .unwrap(),
+                    );
+                }
+            }
             for (i, r) in rs.into_iter().enumerate() {
                 let count = query::Count {
                     name: c.name,
@@ -242,6 +253,12 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     on: c.on,
                     where_in: &c.where_in,
                     view: r,
+                    through: c.through.as_ref().map(|th| query::Through {
+                        table: via.unwrap(),
+                        by: th.by,
+                        list: th.list,
+                        view: ths[i % ths.len()].clone(),
+                    }),
                 };
                 let cq = ListQuery::default()
                     .filter(c.name, Op::Ge, Value::Int(1))

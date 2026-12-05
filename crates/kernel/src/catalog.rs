@@ -284,6 +284,16 @@ pub struct CountCol {
     /// This record's column `by` holds (`None`: the id column).
     pub on: Option<&'static str>,
     pub where_in: Vec<(&'static str, Vec<Option<String>>)>,
+    /// Counted through a list (G24): `by` holds an item of `list` on the rows of `table` whose `by` holds `on`.
+    pub through: Option<ThroughCol>,
+}
+
+/// The hop of a count through a uuid list (G24).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThroughCol {
+    pub table: &'static str,
+    pub by: &'static str,
+    pub list: &'static str,
 }
 
 /// `related.<name>`: rows of `table` whose `to` column equals this record's `on` column.
@@ -1146,6 +1156,14 @@ impl Catalog {
                                 .iter()
                                 .map(|(k, v)| (intern(k), v.clone()))
                                 .collect(),
+                            through: match &c.through {
+                                None => None,
+                                Some(th) => Some(ThroughCol {
+                                    table: table_of(&th.entity)?,
+                                    by: intern(&th.by),
+                                    list: intern(&th.list),
+                                }),
+                            },
                         })
                     })
                     .collect(),

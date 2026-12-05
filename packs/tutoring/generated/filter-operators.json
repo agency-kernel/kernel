@@ -359,6 +359,10 @@
     "sessions_attended": [
       "eq",
       "range"
+    ],
+    "children_count": [
+      "eq",
+      "range"
     ]
   },
   "cohort": {

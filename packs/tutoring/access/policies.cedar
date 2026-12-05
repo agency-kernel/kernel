@@ -210,8 +210,8 @@ when { resource.tenant == principal.tenant && resource.site in Role::"coordinato
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Availability)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
-// Staff who plan pairs see who holds a staff role (eligibility rules of pairs read them); never a family's
-// membership (its children list).
+// Staff who plan pairs see who holds a staff role (eligibility rules of pairs read them). A remote coordinator
+// never reads a family's membership (its children list); a manager does (`manager-sees-family-memberships`).
 @id("manager-sees-staff-memberships")
 permit (principal in Role::"manager", action == Action::"view", resource is Membership)
 when {
@@ -219,6 +219,12 @@ when {
   (resource.role == "tutor" || resource.role == "referent" || resource.role == "coordinator" ||
    resource.role == "remote_coordinator" || resource.role == "manager")
 };
+
+// Managers read a family's membership too (owner decision, 4 Dec, G24): the guardian role and its children list,
+// across the agency like the people they read (`manager-people`), view only. A learner's membership stays hidden.
+@id("manager-sees-family-memberships")
+permit (principal in Role::"manager", action == Action::"view", resource is Membership)
+when { resource.tenant == principal.tenant && resource.role == "parent" };
 
 @id("remote-coordinator-sees-staff-memberships")
 permit (principal in Role::"remote_coordinator", action == Action::"view", resource is Membership)
@@ -507,7 +513,7 @@ when { resource.tenant == principal.tenant };
 // their own memberships (their roles, where). Adding a collaborator is a membership (the role) and then an
 // invitation for the same person; the kernel holds every membership a user writes to the writer's reach (a role at
 // or below one of theirs, in units they manage: kernel `reach`), and an invitee's memberships to the inviter's. A
-// manager adds staff (never a family's membership, which they do not read) and invites them, in the units they
+// manager adds staff (never a family role, which they read but do not grant) and invites them, in the units they
 // manage (their scope: a manager's writes stay unit-limited, so reach ranks them like any role); coordinators already do
 // both in their scope (`coordinator-memberships`, `coordinator-invitations`). Nobody changes a membership through
 // the edge (`update: module_only`).
