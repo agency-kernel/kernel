@@ -7,6 +7,7 @@
 //! it opens one section per party in a section role and one score row per (section, party in a scored role).
 //! Reminders and the daily notice are automations (`automations.yaml`), never timers of this module.
 pub mod digest;
+pub mod periodic;
 pub mod time;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -81,7 +82,7 @@ pub struct Tables {
     pub report_initial: String,
 }
 
-fn wiring(msg: String) -> PortError {
+pub(crate) fn wiring(msg: String) -> PortError {
     PortError::Internal(format!("{MODULE}: {msg}"))
 }
 
@@ -175,7 +176,7 @@ async fn roles<S: Settings>(
 }
 
 /// A limit as a list size: the declared bounds keep it positive and small.
-async fn limit<S: Settings>(s: &S, ctx: &RequestCtx, key: ConfigKey) -> PortResult<u32> {
+pub(crate) async fn limit<S: Settings>(s: &S, ctx: &RequestCtx, key: ConfigKey) -> PortResult<u32> {
     let n = settings::int(s, ctx, key).await?;
     u32::try_from(n).map_err(|_| PortError::Internal(format!("config {}: {n} out of range", key.0)))
 }
