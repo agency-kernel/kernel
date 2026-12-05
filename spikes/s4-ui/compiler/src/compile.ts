@@ -652,7 +652,8 @@ export const DOWNGRADERS: Record<string, (p: any) => any> = {
   'form@2': (p) => ({
     ...p,
     // one group, one column; field rules (show_if) are kept: form@1 evaluates them too
-    layout: [{ fields: p.layout.flatMap((g: any) => g.fields) }],
+    // `required_if` (a form@2 display hint) is dropped: the server refuses the write all the same
+    layout: [{ fields: p.layout.flatMap((g: any) => g.fields).map((f: any) => (typeof f === 'object' && f.required_if ? (({ required_if, ...rest }) => rest)(f) : f)) }],
     autosave: 'off',
   }),
 };

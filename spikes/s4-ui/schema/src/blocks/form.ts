@@ -19,9 +19,15 @@ export const FormField = z.union([
        *  A people picker (G16): on a uuid person field with no ref, `query` is a directory query and `send` the
        *  person's link field the form sends (`actor_id`), which the query returns and never leaves empty. */
       picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional() }).strict().optional()),
+      /** form@2 (G66): the field is required while another field of the form holds `equals` (a detail when the
+       *  reason is "other"). A display hint only: the form marks it required, and the server refuses the write
+       *  (an input's `required_when`), so the form is never the only check. `field` is laid out in the same form. */
+      required_if: z.object({ field: z.string().regex(/^[a-z][a-z0-9_]*$/), equals: z.union([z.string(), z.number(), z.boolean()]) }).strict().optional(),
     })
     .strict(),
 ]);
+
+const fieldName = (f: z.infer<typeof FormField>) => (typeof f === 'string' ? f : f.field);
 export const FormProps = z
   .object({
     entity: z.string(),
@@ -46,4 +52,11 @@ export const FormProps = z
      *  principal may not read denies the form (checked by the validator and the compiler). */
     values: essential(map(BindingRef).optional()),
   })
-  .strict();
+  .strict()
+  .superRefine((p, ctx) => {
+    // `required_if` names another field laid out in the same form (the one whose value it reads).
+    const laid = new Set(p.layout.flatMap((g) => g.fields.map(fieldName)));
+    for (const f of p.layout.flatMap((g) => g.fields))
+      if (typeof f === 'object' && f.required_if && (f.required_if.field === f.field || !laid.has(f.required_if.field)))
+        ctx.addIssue({ code: 'custom', path: ['layout'], message: `required_if of ${f.field}: ${f.required_if.field} is not another field of this form` });
+  });

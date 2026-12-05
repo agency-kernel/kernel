@@ -1,0 +1,10 @@
+# Findings: kgses/choices-required-if
+
+Same columns as [lessons.md](../lessons.md). G66: tenant choice lists per delivery mode and conditional required
+fields on command forms.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgses-choices-1 | A command input had one fixed list of choices in the blueprint, while a remote and an in-person session need different cancel reasons, and a tenant its own; a list only the form filters is no rule | An input's `choices` read a `text_list` key targeted by one dimension whose value is a record field (`by`): the pack sets one list per value with `applies_when`, a tenant value narrows every list (never adds), all within the input's `options` (the key's `allowed`, checked on each value of a list). The kernel reads the record's list (before the command) and refuses a value outside it with `field.not_an_option` listing that list; the metadata serves each list so the form offers the record's one. A key named per target value is refused (`config.target_in_name`), so one key, targeted | `crates/kernel/src/tests/commands.rs` `cancel_reasons_follow_the_sessions_mode_and_the_tenant_narrows_them`; manifest `input_choices_*`; mutations `choices-checked-by-command`, `choices-tenant-narrows` | 011, 015 | enforced |
+| kgses-choices-2 | form@2 gained `required_if` (a detail required when the reason is "other"); a form-only rule is bypassed by any client | `required_if` is a display hint (the field shows required); the command refuses the same case itself through the input's `required_when` (`command.input_required`), so the form is never the only check | `cancel_reasons_follow_the_sessions_mode_and_the_tenant_narrows_them`; `spikes/s4-ui/test/unit/form-choices.test.ts`; mutation `required-when-checked-by-command` | 015 | enforced |
+| kgses-choices-3 | The `by` field's value shows through the refusal (it lists that value's choices) | `by` is never an internal field (refused at load), nor org-unit scoped (one list per tenant) | manifest `input_choices_never_read_an_internal_field`, `input_choices_keys_allow_only_the_inputs_options_and_no_org_unit` | 004 | enforced |

@@ -10,12 +10,14 @@ use std::sync::Arc;
 
 use cel_interpreter::{Context, Program, Value as Cel};
 use chrono::{DateTime, NaiveDate, Utc};
+use kernel_api::targets::Targets;
 use kernel_api::{Reason, Record, RequestCtx, Value};
-use manifest::{CommandDecl, FieldType, InputDecl, InputFormat, LockDecl};
+use manifest::{ChoicesDecl, CommandDecl, FieldType, InputDecl, InputFormat, LockDecl};
 use uuid::Uuid;
 
 use crate::KernelError;
 use crate::catalog::{SqlType, Table};
+use crate::db::tx::TenantTx;
 
 pub(crate) fn cel_of(v: &Value) -> Cel {
     match v {
@@ -321,6 +323,119 @@ pub(crate) fn input_refusals(
         }
     }
     (typed, out)
+}
+
+/// The list of a `choices` input for the `by` value `v` (G66): the key's value targeted by that value (the pack's
+/// list for it), narrowed by the tenant's own value when it has one, within the input's `options` and in their
+/// order. No value (or one outside the vocabulary) has no list.
+pub(crate) async fn choice_list(
+    k: &crate::Kernel,
+    tx: &TenantTx,
+    tenant: kernel_api::TenantId,
+    d: &InputDecl,
+    ch: &ChoicesDecl,
+    v: Option<&str>,
+) -> Result<Vec<String>, KernelError> {
+    let (Some(v), Some(dim)) = (v, ch.dim()) else {
+        return Ok(vec![]);
+    };
+    let mut t = Targets::default();
+    t.set(dim, v);
+    let strings = |j: &serde_json::Value| -> Vec<String> {
+        j.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect()
+    };
+    let base = match k.base_setting_for(&ch.setting, &t) {
+        Ok(j) => strings(&j),
+        Err(KernelError::Invalid(_)) => return Ok(vec![]),
+        Err(e) => return Err(e),
+    };
+    let tenant_list = k
+        .tenant_value(tx, tenant, &ch.setting)
+        .await?
+        .map(|(_, j)| strings(&j));
+    Ok(d.options
+        .iter()
+        .filter(|o| base.contains(o) && tenant_list.as_ref().is_none_or(|l| l.contains(o)))
+        .cloned()
+        .collect())
+}
+
+/// The choices of each input with `choices` for the record `cur` (before the command).
+pub(crate) async fn choices_for(
+    k: &crate::Kernel,
+    tx: &TenantTx,
+    tenant: kernel_api::TenantId,
+    c: &CommandDecl,
+    cur: &Record,
+) -> Result<Vec<(String, Vec<String>)>, KernelError> {
+    let mut out = vec![];
+    for d in &c.inputs {
+        let Some(ch) = &d.choices else { continue };
+        let v = match cur.get(&ch.by) {
+            Some(Value::Text(v)) => Some(v.as_str()),
+            _ => None,
+        };
+        out.push((d.name.clone(), choice_list(k, tx, tenant, d, ch, v).await?));
+    }
+    Ok(out)
+}
+
+impl crate::Kernel {
+    /// The list of a `choices` input for each value of its `by` field, as the caller's tenant holds them: what the
+    /// entity metadata serves, so a form offers the record's list. The command checks the same list when it runs.
+    pub async fn choice_lists(
+        &self,
+        ctx: &kernel_api::RequestCtx,
+        d: &InputDecl,
+        values: &[String],
+    ) -> kernel_api::PortResult<std::collections::BTreeMap<String, Vec<String>>> {
+        let Some(ch) = &d.choices else {
+            return Ok(Default::default());
+        };
+        let tx = self.begin(ctx.tenant, false).await?;
+        let mut out = std::collections::BTreeMap::new();
+        let mut r = Ok(());
+        for v in values {
+            match choice_list(self, &tx, ctx.tenant, d, ch, Some(v)).await {
+                Ok(l) => {
+                    out.insert(v.clone(), l);
+                }
+                Err(e) => {
+                    r = Err(e);
+                    break;
+                }
+            }
+        }
+        let _ = tx.commit().await;
+        r?;
+        Ok(out)
+    }
+}
+
+/// A given value outside its input's choices for this record: `field.not_an_option` with the record's list (the
+/// same answer as a value outside `options`), every input at once.
+pub(crate) fn check_choices(
+    choices: &[(String, Vec<String>)],
+    typed: &Record,
+) -> Result<(), KernelError> {
+    let bad = choices
+        .iter()
+        .filter_map(|(name, list)| match typed.get(name) {
+            Some(Value::Text(v)) if !list.contains(v) => Some(
+                Reason::new("field.not_an_option")
+                    .with("field", name.as_str())
+                    .with("options", list.clone()),
+            ),
+            _ => None,
+        });
+    match Reason::gather(bad) {
+        Some(r) => Err(KernelError::Invalid(r)),
+        None => Ok(()),
+    }
 }
 
 /// `inputs`: every declared input, null when not given.
