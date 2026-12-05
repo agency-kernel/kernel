@@ -41,6 +41,8 @@ export const Navigation = z
             requires_query: QueryRef.optional(),
             show_if: Cel.optional(),
             group: z.string().optional(),
+            // `footer`: drawn at the foot of the sidebar or rail (help, settings); on bottom tabs it goes under "more"
+            place: z.enum(['main', 'footer']).optional(),
           })
           .strict(),
       )
@@ -51,6 +53,8 @@ export const Navigation = z
     quick_actions: z.array(CommandAction).max(3).optional(),
     // the shell's search (Mod+K); absent: no search
     search: Search.optional(),
+    // the shell's light/dark switch (the reader's choice, kept on the device); absent: no switch
+    scheme_switch: z.boolean().optional(),
   })
   .strict();
 export type Navigation = z.infer<typeof Navigation>;
