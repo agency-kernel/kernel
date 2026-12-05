@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { Args, Label, role } from '../common.ts';
-import { CallRef, QueryRef, RouteRef } from '../refs.ts';
+import { Args, essential, Label, map, role } from '../common.ts';
+import { BindingRef, CallRef, QueryRef, RouteRef } from '../refs.ts';
 
 /** A form posting to a declared module route (`call`): one field per declared input it lays out (`inputs`, in order;
  * all when absent), the path's placeholders filled from `args`, each refusal at its input or above the form. */
@@ -18,3 +18,10 @@ export const RouteFormProps = z
     conflict_link: z.object({ route: RouteRef, args: Args.optional() }).strict().optional(),
   })
   .strict();
+
+/** `route-form@2` (G56): `values`, inputs the form sends fixed with every preview and write and never lays out, so the
+ * form cannot change them (a chooser option's kind of session, its meeting type): `params.<name>` (a parameter the
+ * page declares) or a quoted literal. Every key is an input of the call, none laid out by `inputs`; a binding the
+ * principal may not read denies the form. No downgrade: a client without it would post without the fixed values, so it
+ * gets the update notice. */
+export const RouteForm2Props = RouteFormProps.extend({ values: essential(map(BindingRef).optional()) }).strict();

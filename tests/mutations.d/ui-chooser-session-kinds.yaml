@@ -1,0 +1,43 @@
+# Mutation checks of a call form's fixed inputs (G56: the creation chooser posts one call per kind of session;
+# spikes/s4-ui; format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kgses-chooser-session-kinds.md.
+format: mutations/1
+mutations:
+  # A fixed input is sent with every preview and write, whatever the form holds under its name.
+  - id: ui-call-fixed-values-sent
+    rule: kgses-kinds-1
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }"
+    replace: "body: { ...bodyOf(shown, values) }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/session-kinds.test.ts
+    fails_with: "G56: the fixed kind is sent, not the form value"
+
+  # A fixed input is never laid out: the form cannot change it.
+  - id: ui-call-fixed-values-not-shown
+    rule: kgses-kinds-1
+    file: spikes/s4-ui/runtime/src/calls.ts
+    search: "const shown = shownInputs(decl, layout, all).filter((i) => !isFixed(i.name));"
+    replace: "const shown = shownInputs(decl, layout, all);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/session-kinds.test.ts
+    fails_with: "G56: a one-to-one session asks no meeting or event input"
+
+  # A page laying out a fixed input is refused at validation.
+  - id: ui-call-fixed-input-not-laid-out
+    rule: kgses-kinds-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if ((props.inputs ?? []).includes(k)) out.push({ code: 'ui.call.fixed_input_laid_out'"
+    replace: "if (false) out.push({ code: 'ui.call.fixed_input_laid_out'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/session-kinds.test.ts
+    fails_with: "G56: a fixed input is not laid out"
+
+  # route-form@2 has no downgrade: route-form@1 would post without the fixed inputs.
+  - id: ui-route-form-2-no-downgrade
+    rule: kgses-kinds-1
+    file: spikes/s4-ui/fixtures/core/blocks.yaml
+    search: "route-form@2:  {}"
+    replace: "route-form@2:  { downgrade: route-form@1 }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/session-kinds.test.ts
+    fails_with: "G56: route-form@2 has no downgrade"

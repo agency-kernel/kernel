@@ -560,6 +560,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'saved-views@1': recordsOnly(SavedViews),
   'history@1': recordsOnly(HistoryBlock),
   'settings@1': recordsOnly(SettingsBlock),
+  'route-form@2': recordsOnly(RouteFormBlock),
   'route-form@1': recordsOnly(RouteFormBlock),
   'directory@1': recordsOnly(DirectoryBlock),
   'page-header@1': PageHeader,

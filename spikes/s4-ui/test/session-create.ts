@@ -77,3 +77,42 @@ export function addSessionCreate(files: Files, opts: { roles?: string[]; calls?:
   });
   return files;
 }
+
+/** The kinds of session a chooser offers (G56): each option opens the create form with its kind (and meeting type)
+ * fixed in the address; the form (route-form@2 `values`) sends them and lays out only that kind's inputs. */
+export const SESSION_KINDS = [
+  { id: 'one_to_one', kind: 'tutorial' },
+  { id: 'information', kind: 'meeting', meeting_type: 'information' },
+  { id: 'welcome', kind: 'meeting', meeting_type: 'welcome' },
+  { id: 'collective', kind: 'meeting', meeting_type: 'collective' },
+  { id: 'field_event', kind: 'field_event' },
+] as const;
+
+/** `addSessionCreate`, then a chooser of SESSION_KINDS above the list and the one-session form fixing what it picked. */
+export function addKindChooser(files: Files, opts: Parameters<typeof addSessionCreate>[1] = {}) {
+  addSessionCreate(files, opts);
+  const page = files.pages['page.sessions'];
+  page.params = { ...(page.params ?? {}), new: { type: 'text' }, kind: { type: 'text' }, meeting_type: { type: 'text' } };
+  const kids = page.layout.children;
+  const q = (v: string) => `'${v}'`;
+  kids.unshift({
+    type: 'block',
+    id: 'kinds',
+    block: 'chooser@1',
+    props: {
+      title: { t: 'call.occurrences.create' },
+      options: SESSION_KINDS.map((k) => ({
+        id: k.id,
+        label: k.id,
+        call: 'occurrences.create',
+        route: 'page.sessions',
+        args: { new: q('1'), kind: q(k.kind), ...('meeting_type' in k ? { meeting_type: q(k.meeting_type) } : {}) },
+      })),
+    },
+  });
+  const find = (n: any): any => (Array.isArray(n) ? n.map(find).find(Boolean) : n && typeof n === 'object' ? (n.id === 'session_form' ? n : Object.values(n).map(find).find(Boolean)) : undefined);
+  const form = find(kids);
+  form.block = 'route-form@2';
+  form.props.values = { kind: 'params.kind', meeting_type: 'params.meeting_type' };
+  return files;
+}

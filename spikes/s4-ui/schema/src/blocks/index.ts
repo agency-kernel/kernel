@@ -15,7 +15,7 @@ import { FilterPanelProps } from './filter-panel.ts';
 import { SavedViewsProps } from './saved-views.ts';
 import { HistoryProps } from './history.ts';
 import { SettingsProps } from './settings.ts';
-import { RouteFormProps } from './route-form.ts';
+import { RouteForm2Props, RouteFormProps } from './route-form.ts';
 import { DirectoryProps } from './directory.ts';
 import { PageHeaderProps } from './page-header.ts';
 import { modeSwitchProps } from './mode-switch.ts';
@@ -85,6 +85,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,
+  'route-form@2': RouteForm2Props,
   'route-form@1': RouteFormProps,
   'directory@1': DirectoryProps,
   'page-header@1': PageHeaderProps,

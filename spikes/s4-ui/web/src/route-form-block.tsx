@@ -9,7 +9,7 @@
 // (how many, the last one's start) and what it would clash with (the clashes the caller may see, linked, and a count
 // of the others, of which nothing else is shown).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { bodyOf, complete, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, formatValue, interpolate, shownInputs, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
 
@@ -25,7 +25,8 @@ const initial = (decl: DocCall): Values => Object.fromEntries(decl.input.filter(
  * on nothing under the second. */
 export function RouteFormBlock(props: NodeProps) {
   const p = props.node.props;
-  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope)])} {...props} />;
+  // fixed values too: another kind of session (another chooser option) is another form
+  return <RouteForm key={JSON.stringify([p.call, evalArgs(p.args, props.ctx.scope), evalArgs(p.values, props.ctx.scope)])} {...props} />;
 }
 
 function RouteForm({ node, ctx }: NodeProps) {
@@ -64,7 +65,10 @@ function RouteForm({ node, ctx }: NodeProps) {
     };
   }, [previews]);
   if (!decl) return null;
-  const inputs = shownInputs(decl, p.inputs, values);
+  // inputs fixed by the page (route-form@2 `values`, G56): sent, never shown
+  const fixed = evalArgs(p.values, ctx.scope);
+  const form = (v: Values) => fixedForm(decl, p.inputs, v, fixed);
+  const inputs = form(values).shown;
   const label = (i: CallInput | string) => {
     const name = typeof i === 'string' ? i : i.name;
     return ctx.s(`call.${id}.${name}`, name);
@@ -96,8 +100,8 @@ function RouteForm({ node, ctx }: NodeProps) {
     setValues(next);
     setSubmitted(null);
     if (!decl.preview) return;
-    const now = shownInputs(decl, p.inputs, next);
-    if (complete(now, next)) previews.schedule(bodyOf(now, next));
+    const now = form(next);
+    if (now.ready) previews.schedule(now.body);
     else {
       previews.supersede();
       setPreview({ state: 'idle', answer: null });
@@ -111,7 +115,7 @@ function RouteForm({ node, ctx }: NodeProps) {
     setPreview({ state: 'idle', answer: null });
     setSaving(true);
     setSubmitted(null);
-    const r = await (ctx.api as RecordsApi).call(id, decl, evalArgs(p.args, ctx.scope), bodyOf(inputs, values));
+    const r = await (ctx.api as RecordsApi).call(id, decl, evalArgs(p.args, ctx.scope), form(values).body);
     // a write that landed changed what the page shows, whether or not this form is still the one that asked
     if (r.ok) ctx.refresh?.();
     if (gone.current) return;
