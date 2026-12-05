@@ -1,0 +1,43 @@
+# Mutation checks of lane KD3's kd3/create-copy-from-ref (G30, tier 1 integrity), format and rules:
+# tests/mutations.d/README.md. A create copies declared fields from its parent (`create.copy`) when it leaves them
+# out; a value the writer sends is kept and held to the parent by the blueprint's rules. Lesson in
+# docs/lessons.d/kd3-create-copy-from-ref.md (kd3-16).
+format: mutations/1
+mutations:
+  # The copy is made ...
+  - id: create-copy-made
+    rule: kd3-16
+    file: crates/kernel/src/records.rs
+    search: "self.copy_from_parent(s, ctx, t, &mut fields).await?;"
+    replace: "let _ = &mut fields;"
+    run: cargo test -p server --all-features --test session_feedback a_feedback_from_its_session_copies_the_session
+    fails_with: "the pupil's feedback from the session only"
+    needs: [db]
+
+  # ... only for the fields left out: a copy the writer sends is not overwritten, so a disagreeing one is refused.
+  - id: create-copy-keeps-what-is-sent
+    rule: kd3-16
+    file: crates/kernel/src/refs.rs
+    search: "            if fields.contains_key(c.field) {\n                continue;\n            }\n"
+    replace: "            if false {\n                continue;\n            }\n"
+    run: cargo test -p server --all-features --test session_feedback a_feedback_from_its_session_copies_the_session
+    fails_with: "a sent copy that differs from the session is held to it, not replaced"
+    needs: [db]
+
+  # The load check: the parent field's type.
+  - id: create-copy-same-type
+    rule: kd3-16
+    file: crates/manifest/src/validate.rs
+    search: "(Some(s), Some(t)) if s.ty == t.ty && (t.nullable || !s.nullable) => {}"
+    replace: "(Some(_), Some(_)) => {}"
+    run: cargo test -p manifest --all-features a_create_copy_is_checked
+    fails_with: "a copy of another type loads"
+
+  # ... and never an internal (masked) field of the parent, which the child's readers would see unmasked.
+  - id: create-copy-not-internal
+    rule: kd3-16
+    file: crates/manifest/src/validate.rs
+    search: ".is_some_and(|a| a.internal.iter().any(|x| x == field));"
+    replace: ".is_some_and(|_| false);"
+    run: cargo test -p manifest --all-features a_create_copy_is_checked
+    fails_with: "a copy of an internal field of the section loads"
