@@ -389,6 +389,11 @@ impl Kernel {
         }
         invalid_all(bad)?;
         let cur = self.current(s, ctx, t, id.0, expected).await?;
+        // The record's own list of an input with `choices` (G66): a value from another list is refused.
+        command::check_choices(
+            &command::choices_for(self, &s.tx, ctx.tenant, cmd, &cur).await?,
+            &inputs,
+        )?;
         // A command that sets or checks a field the caller may not see: one refusal whatever it holds, before the
         // state, subject, guards and locks read it (ADR 004 field masks).
         let mut touched = crate::masks::command_touches(t, cmd, &fields);

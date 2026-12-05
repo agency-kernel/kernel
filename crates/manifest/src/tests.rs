@@ -4774,3 +4774,160 @@ fn a_pairs_declaration_is_checked() {
         states,
     );
 }
+
+// G66: a command input's choices follow the record. The pack wiring lands with the occurrence blueprint (lane KD3);
+// these patches are that wiring: the key, its label, the pack's remote list and the cancel reason's `choices`.
+const REASONS_AT: &str = "  - key: tenant.time_zone\n";
+const REASONS_KEY: &str = "  - key: occurrence.cancel_reasons\n    owner: kernel\n    type: text_list\n    default: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n    allowed: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n    scopes: [platform, pack, tenant]\n    targets: [mode]\n    consumers: [kernel]\n    label: config.occurrence.cancel_reasons\n";
+const CORE_EN: &str = "packs/core/i18n/en.yaml";
+const LABEL_AT: &str = "config.occurrence.organiser_required_for: \"Session kinds and meeting types that need an organiser\"\n";
+const PACK_CONFIG: &str = "packs/tutoring/config.yaml";
+const CONFIG_AT: &str = "  test_api.roles: [test_admin]\n";
+const REMOTE_LIST: &str = "targeted:\n  - { key: occurrence.cancel_reasons, applies_when: { mode: remote }, value: [provider_unavailable, beneficiary_unavailable, other] }\n";
+const CANCEL_REASON: &str = "        options: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n        label: input.occurrence.cancel.reason\n";
+const CHOICES: &str = "{ setting: occurrence.cancel_reasons, dimension: mode, by: delivery_mode }";
+
+/// The G66 wiring with `key` as the registry entry, `choices` on the cancel reason and `extra` edits after it.
+fn choices_with(
+    key: &str,
+    choices: &str,
+    extra: &[(&str, &str, &str)],
+) -> Result<Manifest, ManifestError> {
+    let reg = format!("{key}{REASONS_AT}");
+    let label = format!(
+        "{LABEL_AT}config.occurrence.cancel_reasons: \"Cancel reasons offered for a session\"\n"
+    );
+    let config = format!("{CONFIG_AT}{REMOTE_LIST}");
+    let reason = format!("{CANCEL_REASON}        choices: {choices}\n");
+    let mut edits: Vec<(&str, &str, &str)> = vec![
+        (REGISTRY, REASONS_AT, &reg),
+        (CORE_EN, LABEL_AT, &label),
+        (PACK_CONFIG, CONFIG_AT, &config),
+        (OCC, CANCEL_REASON, &reason),
+    ];
+    edits.extend_from_slice(extra);
+    tutoring_with_all(&edits)
+}
+
+fn choices_refused(key: &str, choices: &str, extra: &[(&str, &str, &str)], needle: &str) {
+    let e = choices_with(key, choices, extra)
+        .expect_err(needle)
+        .to_string();
+    assert!(e.contains(needle), "{e} does not mention {needle}");
+}
+
+#[test]
+fn input_choices_load_with_a_key_targeted_by_the_records_field() {
+    let m = choices_with(REASONS_KEY, CHOICES, &[]).expect("choices load");
+    let ch = m.blueprint("occurrence").unwrap().commands["cancel"].inputs[0]
+        .choices
+        .clone()
+        .expect("choices");
+    assert_eq!(
+        (ch.setting.as_str(), ch.by.as_str()),
+        ("occurrence.cancel_reasons", "delivery_mode")
+    );
+    assert_eq!(ch.dim(), Some(Dimension::Mode));
+    // A tenant value is held to `allowed`, each value of the list.
+    let k = m.key("occurrence.cancel_reasons").unwrap();
+    assert!(k.accepts(&serde_json::json!(["other", "site_closed"])));
+    assert!(!k.accepts(&serde_json::json!(["other", "weather"])));
+}
+
+#[test]
+fn input_choices_are_checked() {
+    let bad = |choices: &str, needle: &str| choices_refused(REASONS_KEY, choices, &[], needle);
+    bad(
+        "{ setting: occurrence.cancel_reasons, dimension: mode, by: nosuch }",
+        "choices: unknown field nosuch",
+    );
+    bad(
+        "{ setting: occurrence.cancel_reasons, dimension: mode, by: title }",
+        "choices: title is not a text field with options",
+    );
+    bad(
+        "{ setting: occurrence.cancel_reasons, dimension: audience, by: delivery_mode }",
+        "choices: audience is not a single-valued dimension",
+    );
+    bad(
+        "{ setting: occurrence.cancel_reasons, dimension: moods, by: delivery_mode }",
+        "choices: moods is not a single-valued dimension",
+    );
+    bad(
+        "{ setting: occurrence.cancel_reasons, dimension: kind, by: delivery_mode }",
+        "choices: delivery_mode value in_person is not a value of kind",
+    );
+    bad(
+        "{ setting: no.such.key, dimension: mode, by: delivery_mode }",
+        "choices: undeclared key no.such.key",
+    );
+    bad(
+        "{ setting: tenant.time_zone, dimension: mode, by: delivery_mode }",
+        "choices: tenant.time_zone is not a text_list key",
+    );
+    bad(
+        "{ setting: admin.roles, dimension: mode, by: delivery_mode }",
+        "choices: admin.roles is not targeted by mode",
+    );
+    bad(
+        "{ setting: occurrence.cancel_reasons, dimension: mode }",
+        "missing field `by`",
+    );
+    // An input without options (the detail) cannot have choices.
+    let detail = "        required_when: \"inputs.reason == 'other'\"\n        label: input.occurrence.cancel.detail\n";
+    let wired = format!("{detail}        choices: {CHOICES}\n");
+    choices_refused(
+        REASONS_KEY,
+        CHOICES,
+        &[(OCC, detail, &wired)],
+        "choices need a text input with options",
+    );
+}
+
+#[test]
+fn input_choices_keys_allow_only_the_inputs_options_and_no_org_unit() {
+    let weather = REASONS_KEY.replace(
+        "    allowed: [provider_unavailable, beneficiary_unavailable, site_closed, other]",
+        "    allowed: [provider_unavailable, beneficiary_unavailable, site_closed, other, weather]",
+    );
+    choices_refused(
+        &weather,
+        CHOICES,
+        &[],
+        "occurrence.cancel_reasons must allow only options of the input",
+    );
+    let per_unit = REASONS_KEY.replace("tenant]", "tenant, org_unit]");
+    choices_refused(
+        &per_unit,
+        CHOICES,
+        &[],
+        "occurrence.cancel_reasons cannot be set per org unit",
+    );
+    // Untargeted (and without the pack's targeted list, which the registry would refuse first).
+    let untargeted = REASONS_KEY.replace("    targets: [mode]\n", "");
+    choices_refused(
+        &untargeted,
+        CHOICES,
+        &[(PACK_CONFIG, REMOTE_LIST, "")],
+        "occurrence.cancel_reasons is not targeted by mode",
+    );
+}
+
+#[test]
+fn input_choices_never_read_an_internal_field() {
+    // Checked directly: the pack refuses an internal delivery mode for other reasons first (cascades, variants).
+    let m = choices_with(REASONS_KEY, CHOICES, &[]).expect("choices load");
+    let mut b = m.blueprint("occurrence").unwrap().clone();
+    let input = b.commands["cancel"].inputs[0].clone();
+    let ch = input.choices.clone().unwrap();
+    assert_eq!(ch.check(&m, &b, &input), Ok(()));
+    b.access
+        .as_mut()
+        .unwrap()
+        .internal
+        .push("delivery_mode".into());
+    assert_eq!(
+        ch.check(&m, &b, &input),
+        Err("choices: delivery_mode is internal".to_string())
+    );
+}

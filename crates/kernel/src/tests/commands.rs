@@ -950,3 +950,155 @@ async fn a_cascade_reaches_one_level_only() {
         "a cascade went more than one level deep"
     );
 }
+
+/// The cancel reasons with the session's own list per delivery mode (G66): the wiring that lands with the occurrence
+/// blueprint (lane KD3): a key targeted by mode, its label, the pack's remote list and the reason's `choices`.
+fn choices_pack() -> &'static Manifest {
+    pack_with(&[
+        (
+            "packs/core/config-registry.yaml",
+            "  - key: tenant.time_zone\n",
+            "  - key: occurrence.cancel_reasons\n    owner: kernel\n    type: text_list\n    default: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n    allowed: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n    scopes: [platform, pack, tenant]\n    targets: [mode]\n    consumers: [kernel]\n    label: config.occurrence.cancel_reasons\n  - key: tenant.time_zone\n",
+        ),
+        (
+            "packs/core/i18n/en.yaml",
+            "config.occurrence.organiser_required_for:",
+            "config.occurrence.cancel_reasons: \"Cancel reasons offered for a session\"\nconfig.occurrence.organiser_required_for:",
+        ),
+        (
+            "packs/tutoring/config.yaml",
+            "  test_api.roles: [test_admin]\n",
+            "  test_api.roles: [test_admin]\ntargeted:\n  - { key: occurrence.cancel_reasons, applies_when: { mode: remote }, value: [provider_unavailable, beneficiary_unavailable, other] }\n",
+        ),
+        (
+            OCC,
+            "        options: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n        label: input.occurrence.cancel.reason\n",
+            "        options: [provider_unavailable, beneficiary_unavailable, site_closed, other]\n        label: input.occurrence.cancel.reason\n        choices: { setting: occurrence.cancel_reasons, dimension: mode, by: delivery_mode }\n",
+        ),
+    ])
+}
+
+fn not_an_option(r: Result<impl std::fmt::Debug, PortError>) -> (String, serde_json::Value) {
+    match r {
+        Err(PortError::Invalid(r)) => {
+            (r.code, r.params.get("options").cloned().unwrap_or_default())
+        }
+        other => (format!("{other:?}"), serde_json::Value::Null),
+    }
+}
+
+#[tokio::test]
+async fn cancel_reasons_follow_the_sessions_mode_and_the_tenant_narrows_them() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let k = w.kernel(choices_pack(), NOW);
+    let (here, there) = (w.occ("In person").await, w.occ("Remote").await);
+    w.admin
+        .execute(
+            "UPDATE occurrences SET delivery_mode = 'remote' WHERE id = $1",
+            &[&there.0],
+        )
+        .await
+        .unwrap();
+    let dry = |id: RecordId, reason: &str| {
+        k.dry_run(&w.coord, vec![cancel(id, inputs(&[("reason", reason)]))])
+    };
+    // The in-person list has the closed site; the remote one (the pack's targeted value) has not.
+    dry(here, "site_closed")
+        .await
+        .expect("in person: a closed site");
+    let (c, opts) = not_an_option(dry(there, "site_closed").await);
+    assert_eq!(
+        c, "field.not_an_option",
+        "G66: a remote session refuses a reason of the in-person list"
+    );
+    assert_eq!(
+        opts,
+        serde_json::json!(["provider_unavailable", "beneficiary_unavailable", "other"])
+    );
+    // The real command is refused the same way and writes nothing; a reason of its list passes.
+    let run = |id: RecordId, reason: &str| {
+        k.command(
+            &w.coord,
+            "occurrences",
+            id,
+            "cancel",
+            inputs(&[("reason", reason)]),
+            Record::new(),
+        )
+    };
+    assert_eq!(code(run(there, "site_closed").await), "field.not_an_option");
+    assert_eq!(
+        w.status(there).await,
+        ("planned".into(), 0),
+        "refused: nothing written"
+    );
+    dry(there, "provider_unavailable")
+        .await
+        .expect("remote: a reason of its list");
+    // A tenant value narrows every mode's list, within the input's options; it never adds a reason.
+    assert_eq!(
+        code(
+            k.set_tenant_setting(
+                &w.coord,
+                "occurrence.cancel_reasons",
+                serde_json::json!(["weather"])
+            )
+            .await
+        ),
+        "config.bad_value"
+    );
+    // (The coordinator is no tenant-wide admin: the tenant's value is written as the settings write stores it.)
+    w.admin
+        .execute(
+            "INSERT INTO config_values (tenant_id, id, key, value) VALUES ($1, $2, 'occurrence.cancel_reasons', $3)",
+            &[&w.t.id.0, &Uuid::new_v4(), &serde_json::json!(["site_closed", "other"])],
+        )
+        .await
+        .unwrap();
+    let (c, opts) = not_an_option(dry(here, "provider_unavailable").await);
+    assert_eq!(
+        (c.as_str(), opts),
+        (
+            "field.not_an_option",
+            serde_json::json!(["site_closed", "other"])
+        )
+    );
+    let (c, opts) = not_an_option(dry(there, "site_closed").await);
+    assert_eq!(
+        (c.as_str(), opts),
+        ("field.not_an_option", serde_json::json!(["other"])),
+        "G66: a tenant list narrows the remote list, never adds to it"
+    );
+    // What the metadata serves for the form: the same lists, per mode.
+    let reason = &choices_pack().blueprint("occurrence").unwrap().commands["cancel"].inputs[0];
+    let served = k
+        .choice_lists(&w.coord, reason, &["in_person".into(), "remote".into()])
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::json!(served),
+        serde_json::json!({ "in_person": ["site_closed", "other"], "remote": ["other"] }),
+        "G66: the metadata serves the lists the command checks"
+    );
+    assert_eq!(
+        code(run(there, "other").await),
+        "command.input_required",
+        "G66: the command refuses other without a detail, not only the form"
+    );
+    let rec = k
+        .command(
+            &w.coord,
+            "occurrences",
+            there,
+            "cancel",
+            inputs(&[("reason", "other"), ("detail", "no connection")]),
+            Record::new(),
+        )
+        .await
+        .expect("remote: other with a detail");
+    assert_eq!(rec["status"], Value::Text("cancelled".into()));
+    drop(k);
+    w.db.drop_all(&[]).await;
+}
