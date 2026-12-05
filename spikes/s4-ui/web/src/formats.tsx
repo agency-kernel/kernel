@@ -3,16 +3,17 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { formatHref, formatOf, formatValue, pillTone, toneCssVar, toneOf, type FormatOptions } from '@s4/runtime';
+import { formatHref, formatOf, formatValue, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
-export function formatOptions(ctx: RenderCtx, tones?: unknown, zone?: string): FormatOptions {
+export function formatOptions(ctx: RenderCtx, tones?: unknown, zone?: string, steps?: readonly StepConfig[]): FormatOptions {
   const cur = (ctx.doc as any)?.settings?.currency;
   const o: FormatOptions = {};
   if (zone) o.zone = zone;
   if (typeof cur === 'string') o.currency = cur;
   if (tones && typeof tones === 'object' && !Array.isArray(tones)) o.tones = tones as Record<string, string>;
+  if (Array.isArray(steps)) o.steps = steps;
   return o;
 }
 
@@ -20,8 +21,8 @@ export function formatOptions(ctx: RenderCtx, tones?: unknown, zone?: string): F
  * A value drawn in its format. `text` replaces the registry's text (an option's label) but not the rendering.
  * `inLink`: the value sits inside a link already (a row's first cell), so it adds no link of its own.
  */
-export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; zone?: string; text?: string; inLink?: boolean }): ReactNode {
-  const o = formatOptions(ctx, tones, zone);
+export function Formatted({ v, format, ctx, tones, steps, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; steps?: readonly StepConfig[]; zone?: string; text?: string; inLink?: boolean }): ReactNode {
+  const o = formatOptions(ctx, tones, zone, steps);
   const shown = text ?? formatValue(v, format, ctx.locale, o);
   const f = formatOf(format);
   if (!f || v === null || v === undefined || v === '') return shown;
@@ -40,6 +41,20 @@ export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: un
       return (
         <span className="progress">
           <progress max={1} value={Math.min(1, Math.max(0, n))} aria-hidden="true" /> {shown}
+        </span>
+      );
+    }
+    // one icon per step, done or not; the registry's text is the accessible name (`1/3 · Email ✓ · …`)
+    case 'steps': {
+      const s = stepsOf(v, o);
+      if (!s) return shown;
+      return (
+        <span className="steps" role="img" aria-label={shown}>
+          {s.map((x) => (
+            <span key={x.key} className="step" data-met={x.met ? 'true' : 'false'} title={x.label} style={{ color: toneCssVar(x.met ? 'success' : 'neutral'), opacity: x.met ? 1 : 0.45 }}>
+              <Icon name={x.icon ?? 'check'} />
+            </span>
+          ))}
         </span>
       );
     }
@@ -78,4 +93,11 @@ export function tileTone(threshold: 'warning' | 'danger' | 'neutral', tone: unkn
 /** The tile's accent border, a tone token's colour; none for neutral. */
 export function tileAccent(tone: string): { borderLeft?: string } {
   return tone === 'neutral' ? {} : { borderLeft: `4px solid ${toneCssVar(toneOf(tone))}` };
+}
+
+/** The format options a table column carries (G25): its pill's value -> tone map and its steps. */
+export function columnFormat(col: unknown): { tones?: unknown; steps?: readonly StepConfig[] } {
+  if (!col || typeof col !== 'object') return {};
+  const c = col as { tone_map?: unknown; tones?: unknown; steps?: readonly StepConfig[] };
+  return { tones: c.tone_map ?? c.tones, steps: c.steps };
 }

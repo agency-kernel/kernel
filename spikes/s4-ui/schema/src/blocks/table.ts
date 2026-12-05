@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { At, Args, Density, essential, FormatName, IconName, Label, map, NodeId } from '../common.ts';
+import { At, Args, Density, essential, FormatName, IconName, Label, map, NodeId, ToneName } from '../common.ts';
 import { BindingRef, CallRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
 import { CallAction, CommandAction, RouteAction } from '../actions.ts';
 import { Binding } from './binding.ts';
@@ -16,6 +16,10 @@ const Column = z
     /** Cells (Phase 1): a second, muted line from another field of the row, and an icon registry name before the value. */
     secondary: z.string().optional(),
     icon: IconName.optional(),
+    /** A `pill` column's value -> tone map (G25): config, never code; a value the map lacks is neutral. */
+    tone_map: map(ToneName).optional(),
+    /** A `steps` column's steps in order (G25): each step's key in the value, its label, an icon. */
+    steps: z.array(z.object({ key: z.string().max(64), label: Label, icon: IconName.optional() }).strict()).min(1).max(12).optional(),
   })
   .strict();
 export const TableProps = z
