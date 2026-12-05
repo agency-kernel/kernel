@@ -34,7 +34,7 @@ def pr(n: int, created: str = None, base: str = None, draft: bool = False, title
 
 
 def commit(sha: str, parent: str | None, when: str, queue: bool = True, button: bool = False, two: bool = True,
-           msg: str = "Merge x") -> dict:
+           msg: str = "Merge x (0123456789ab) via merge queue") -> dict:
     name, email = ((Q["committer_name"], Q["committer_email"]) if queue else
                    ("GitHub", w.WEB_FLOW_EMAIL) if button else ("someone", "someone@example.invalid"))
     parents = [{"sha": parent}] if parent else []
@@ -231,15 +231,18 @@ class Bypass(unittest.TestCase):
         self.assertEqual(len(found["bypass"]), 2)
 
     def test_queue_identity_needs_every_field(self):
-        """Made by the queue = its committer name AND email AND two parents; a commit differing in one field only
-        is listed."""
+        """Made by the queue = its committer name AND email AND two parents AND its subject; a commit differing in
+        one field only is listed."""
         base = commit("c" * 40, "a" * 40, ago(0.5))
         self.assertTrue(w.by_queue(base, CFG))
+        batch = commit("c" * 40, "a" * 40, ago(0.5), msg="Merge a batch of 2 via merge queue: x/a (0123), x/b (4567)")
+        self.assertTrue(w.by_queue(batch, CFG), "a queue batch is the queue's too")
         variants = {"name": ("committer", "name", "not the queue"),
-                    "email": ("committer", "email", "someone@example.invalid")}
+                    "email": ("committer", "email", "someone@example.invalid"),
+                    "subject": (None, "message", "Fix main by hand")}
         for field, (part, key, value) in variants.items():
             c = copy.deepcopy(base)
-            c["commit"][part][key] = value
+            (c["commit"][part] if part else c["commit"])[key] = value
             self.assertFalse(w.by_queue(c, CFG), f"only the {field} differs")
             f = Fake(commits=[c, commit("a" * 40, "f" * 40, ago(3))])
             found, _, _ = w.check_bypass(f, CFG, NOW, SEEN)

@@ -44,7 +44,10 @@ every 6 hours for approvals whose own run was dropped (with no tags it is one jo
    contain current `main`, since `GITHUB_TOKEN` may not push new workflow content. It checks again that the approval is
    current; if every required check is `success` (skipped or cancelled is not a pass) and `main` has not moved, it
    pushes the tested merge commit to `main` with a plain push (never forced: git refuses it if `main` moved). If
-   `main` moved, the next attempt starts again from prepare.
+   `main` moved, the next attempt starts again from prepare. Right after a landed push it sets the commit status
+   `merge-queue/tested` (success) on the merge with the job token (`statuses: write`, creator `github-actions[bot]`);
+   it cannot come earlier, because GitHub knows the merge only once it is pushed. A failed mark is written in the
+   log row, never raised: the push has happened.
 
 | Outcome | Merged | Tag | Meaning |
 |---|---|---|---|
@@ -193,6 +196,16 @@ Pushes made with `GITHUB_TOKEN` do not start other workflows, so the queue's pus
 `leaks.yml`, `licences.yml`, `s4-checks.yml`, `s8-metrics.yml` or `infra.yml` on `main` again. That run is not needed: the queue ran the same checks on the very
 commit it pushed (same hash, checked by `--expect`), and the push only happens if `main` still equals that commit's
 first parent. Pushes to `main` by people still run CI as before.
+
+When the push does start them (the app or `MQ_PUSH_TOKEN` pushes), `ci.yml` and `s4-checks.yml` run only their
+`queued` job for a commit that looks like the queue's (committer name and email from `config.toml`, subject
+`Merge ... via merge queue`). `queued` does not trust that: it needs two parents and the `merge-queue/tested` status
+from `github-actions[bot]`, waits up to 2 minutes for it, and fails otherwise, so a copied identity turns main red
+(docs/runner.md "Merge-queue commits are not checked twice"). The watchdog's bypass row uses the same definition.
+Any workflow run in this repository can set the mark (every job token with `statuses: write` creates statuses as
+`github-actions[bot]`, on any sha), including a new workflow file on any pushed branch or in the forged push itself.
+So the mark stops a copied identity, an accident or a naive copy, not a deliberate bypass by someone who can push;
+that is the known gap (ADR 028).
 
 ## Minutes (free quota)
 

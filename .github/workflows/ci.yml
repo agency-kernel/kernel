@@ -1,7 +1,8 @@
 name: ci
 
 # Branches are checked through their pull request (one run per push, on the merge with main) and by the merge queue;
-# a push to a branch with no pull request yet can be checked with workflow_dispatch. Pushes to main by people run it.
+# a push to a branch with no pull request yet can be checked with workflow_dispatch. Pushes to main by people run it;
+# a merge-queue commit pushed to main runs only the `queued` job.
 on:
   push:
     branches: [main]
@@ -31,7 +32,55 @@ env:
   RUSTFLAGS: "-D warnings"
 
 jobs:
+  # A push to main of a merge-queue commit: the queue ran every required check on this exact commit before it pushed
+  # it (tools/merge-queue/README.md), so `check` and `test` are skipped and this job alone gives the push run its
+  # verdict (the watchdog's main-red reads push runs; a run with every job skipped would decide nothing). Any other
+  # push to main runs everything. tools/ci/selftest.py "main push".
+  queued:
+    if: ${{ github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      # The committer and subject above are a declaration anyone who can push could copy, so the job also checks two
+      # parents (main + branch) and the merge-queue/tested status that the queue's land job sets with its job token
+      # right after its push (tools/merge-queue/queue.py mark_tested). Without them it fails, so main goes red. Any
+      # workflow run here could set that status too: this stops a copied identity, not a deliberate bypass (ADR 028
+      # "Known gap"). The status comes a few seconds after the push: wait for it.
+      - env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request
+          api, repo, sha = os.environ["GITHUB_API_URL"], os.environ["REPO"], os.environ["SHA"]
+          wait = float(os.environ.get("QUEUED_WAIT", "120"))
+          def get(path):
+              req = urllib.request.Request(f"{api}/repos/{repo}/{path}", headers={
+                  "Authorization": f"Bearer {os.environ['TOKEN']}", "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req, timeout=30) as f:
+                  return json.load(f)
+          parents = len(get(f"commits/{sha}")["parents"])
+          if parents != 2:
+              sys.exit(f"{sha} looks like a merge-queue commit but has {parents} parent(s), not 2: the queue did not make it")
+          end = time.monotonic() + wait
+          while True:
+              marks = [s for s in get(f"commits/{sha}/statuses?per_page=100") if s.get("context") == "merge-queue/tested"
+                       and s.get("state") == "success" and (s.get("creator") or {}).get("login") == "github-actions[bot]"]
+              if marks:
+                  print(f"{sha} was tested by the merge queue ({marks[0].get('target_url')}); the checks are not run again")
+                  break
+              if time.monotonic() >= end:
+                  sys.exit(f"{sha} looks like a merge-queue commit but has no merge-queue/tested status from the queue: "
+                           "it reached main without the queue, or the queue could not mark it (its log row says which)")
+              time.sleep(min(10, max(0.1, wait / 12)))
+          PY
+
   check:
+    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -163,6 +212,7 @@ jobs:
   # queue's merge run this job only BUILDS the tests (two nextest archives, default and --all-features) and runs the
   # doctests; `test-shard` runs the archives in 4 shards (tools/ci/README.md "Tests in shards").
   test:
+    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
     runs-on: ubuntu-latest
     # The queue's merge run builds the workspace twice (default, then --all-features); a pull request once.
     timeout-minutes: ${{ (inputs.merge_sha || github.event_name == 'merge_group') && 25 || 15 }}

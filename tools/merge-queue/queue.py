@@ -31,6 +31,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -584,6 +585,34 @@ def decide(status: str, required: list[str], results: dict) -> tuple[str, str]:
     return "green", ""
 
 
+# The commit status a landed merge carries (ci.yml and s4-checks.yml `queued`): a push to main that only looks like the
+# queue's (its committer and subject can be copied) has no such status, so its `queued` job fails and main goes red.
+TESTED_CONTEXT = "merge-queue/tested"
+
+
+def mark_tested(sha: str) -> str:
+    """Set the TESTED_CONTEXT status on a merge the queue has just pushed. It cannot come earlier: GitHub knows the
+    merge only once it is pushed (the checks rebuild it from base and head). Returns "" or why it was not set; never
+    raises, because the push has happened and the landing must still be logged (a missing mark turns main red, which
+    is the signal). MQ_MARK_DIR (self-test) records marks as files instead of calling GitHub."""
+    if os.environ.get("MQ_MARK_DIR"):
+        (Path(os.environ["MQ_MARK_DIR"]) / sha).write_text(TESTED_CONTEXT + "\n")
+        return ""
+    token, repo = os.environ.get("MQ_MARK_TOKEN"), os.environ.get("GITHUB_REPOSITORY")
+    if not token or not repo:
+        return "tested mark not set: no MQ_MARK_TOKEN or GITHUB_REPOSITORY"
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    body = json.dumps({"state": "success", "context": TESTED_CONTEXT, "target_url": os.environ.get("MQ_RUN_URL", ""),
+                       "description": "every required check passed on this merge in the queue"}).encode()
+    req = urllib.request.Request(f"{api}/repos/{repo}/statuses/{sha}", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30):
+            return ""
+    except OSError as e:  # urllib's HTTPError and URLError are OSErrors
+        return f"tested mark not set: {e}"
+
+
 def refuse_without_always_checks(required: list[str]) -> None:
     """Land never pushes a merge whose run did not require every always-check (single or batch)."""
     missing = [c for c in always_checks() if c not in required]
@@ -621,6 +650,7 @@ def land_batch(a) -> None:
             p = git("push", "--porcelain", REMOTE, f"{merge}:refs/heads/{CFG['target']}", check=False)
             if p.returncode == 0:
                 outcome, detail = "landed", f"{CFG['target']} is now {merge[:12]}"
+                detail += "".join(f"; {w}" for w in [mark_tested(merge)] if w)
             elif remote_ref(f"refs/heads/{CFG['target']}") != a.base:
                 outcome, detail = "main-moved", f"{CFG['target']} moved before the push"
             else:
@@ -659,6 +689,7 @@ def cmd_land(a) -> None:
             p = git("push", "--porcelain", REMOTE, f"{merge}:refs/heads/{CFG['target']}", check=False)
             if p.returncode == 0:
                 outcome, detail = "landed", f"{CFG['target']} is now {merge[:12]}"
+                detail += "".join(f"; {w}" for w in [mark_tested(merge)] if w)
             elif remote_ref(f"refs/heads/{CFG['target']}") != a.base:
                 outcome, detail = "main-moved", f"{CFG['target']} moved before the push"
             else:

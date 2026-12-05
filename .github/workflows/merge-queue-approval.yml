@@ -50,8 +50,11 @@ jobs:
   ci-1:
     needs: prepare-1
     if: ${{ !cancelled() && needs.prepare-1.result == 'success' && needs.prepare-1.outputs.check_ci == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/ci.yml
     with:
       base: ${{ needs.prepare-1.outputs.base }}
@@ -62,8 +65,11 @@ jobs:
   leaks-1:
     needs: prepare-1
     if: ${{ !cancelled() && needs.prepare-1.result == 'success' && needs.prepare-1.outputs.check_leaks == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/leaks.yml
     with:
       base: ${{ needs.prepare-1.outputs.base }}
@@ -74,8 +80,11 @@ jobs:
   licences-1:
     needs: prepare-1
     if: ${{ !cancelled() && needs.prepare-1.result == 'success' && needs.prepare-1.outputs.check_licences == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/licences.yml
     with:
       base: ${{ needs.prepare-1.outputs.base }}
@@ -86,8 +95,11 @@ jobs:
   s4-1:
     needs: prepare-1
     if: ${{ !cancelled() && needs.prepare-1.result == 'success' && needs.prepare-1.outputs.check_s4 == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/s4-checks.yml
     with:
       base: ${{ needs.prepare-1.outputs.base }}
@@ -98,8 +110,11 @@ jobs:
   infra-1:
     needs: prepare-1
     if: ${{ !cancelled() && needs.prepare-1.result == 'success' && needs.prepare-1.outputs.check_infra == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/infra.yml
     with:
       base: ${{ needs.prepare-1.outputs.base }}
@@ -114,6 +129,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      statuses: write
     outputs:
       outcome: ${{ steps.l.outputs.outcome }}
     steps:
@@ -139,6 +155,9 @@ jobs:
           REQUIRED: ${{ needs.prepare-1.outputs.required }}
           RESULTS: "ci=${{ needs.ci-1.result }},leaks=${{ needs.leaks-1.result }},licences=${{ needs.licences-1.result }},s4=${{ needs.s4-1.result }},infra=${{ needs.infra-1.result }}"
           MQ_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The job token, not the push credentials: the tested mark's creator is then github-actions[bot], which
+          # `queued` in ci.yml and s4-checks.yml requires.
+          MQ_MARK_TOKEN: ${{ github.token }}
         run: >-
           python3 tools/merge-queue/queue.py land --attempt 1 --tag "$TAG" --status "$STATUS" --reason "$REASON"
           --branch "$BRANCH" --base "$BASE" --head "$HEAD_SHA" --merge "$MERGE" --required "$REQUIRED"
@@ -176,8 +195,11 @@ jobs:
   ci-2:
     needs: prepare-2
     if: ${{ !cancelled() && needs.prepare-2.result == 'success' && needs.prepare-2.outputs.check_ci == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/ci.yml
     with:
       base: ${{ needs.prepare-2.outputs.base }}
@@ -188,8 +210,11 @@ jobs:
   leaks-2:
     needs: prepare-2
     if: ${{ !cancelled() && needs.prepare-2.result == 'success' && needs.prepare-2.outputs.check_leaks == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/leaks.yml
     with:
       base: ${{ needs.prepare-2.outputs.base }}
@@ -200,8 +225,11 @@ jobs:
   licences-2:
     needs: prepare-2
     if: ${{ !cancelled() && needs.prepare-2.result == 'success' && needs.prepare-2.outputs.check_licences == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/licences.yml
     with:
       base: ${{ needs.prepare-2.outputs.base }}
@@ -212,8 +240,11 @@ jobs:
   s4-2:
     needs: prepare-2
     if: ${{ !cancelled() && needs.prepare-2.result == 'success' && needs.prepare-2.outputs.check_s4 == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/s4-checks.yml
     with:
       base: ${{ needs.prepare-2.outputs.base }}
@@ -224,8 +255,11 @@ jobs:
   infra-2:
     needs: prepare-2
     if: ${{ !cancelled() && needs.prepare-2.result == 'success' && needs.prepare-2.outputs.check_infra == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/infra.yml
     with:
       base: ${{ needs.prepare-2.outputs.base }}
@@ -240,6 +274,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      statuses: write
     outputs:
       outcome: ${{ steps.l.outputs.outcome }}
     steps:
@@ -265,6 +300,9 @@ jobs:
           REQUIRED: ${{ needs.prepare-2.outputs.required }}
           RESULTS: "ci=${{ needs.ci-2.result }},leaks=${{ needs.leaks-2.result }},licences=${{ needs.licences-2.result }},s4=${{ needs.s4-2.result }},infra=${{ needs.infra-2.result }}"
           MQ_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The job token, not the push credentials: the tested mark's creator is then github-actions[bot], which
+          # `queued` in ci.yml and s4-checks.yml requires.
+          MQ_MARK_TOKEN: ${{ github.token }}
         run: >-
           python3 tools/merge-queue/queue.py land --attempt 2 --tag "$TAG" --status "$STATUS" --reason "$REASON"
           --branch "$BRANCH" --base "$BASE" --head "$HEAD_SHA" --merge "$MERGE" --required "$REQUIRED"
@@ -302,8 +340,11 @@ jobs:
   ci-3:
     needs: prepare-3
     if: ${{ !cancelled() && needs.prepare-3.result == 'success' && needs.prepare-3.outputs.check_ci == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/ci.yml
     with:
       base: ${{ needs.prepare-3.outputs.base }}
@@ -314,8 +355,11 @@ jobs:
   leaks-3:
     needs: prepare-3
     if: ${{ !cancelled() && needs.prepare-3.result == 'success' && needs.prepare-3.outputs.check_leaks == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/leaks.yml
     with:
       base: ${{ needs.prepare-3.outputs.base }}
@@ -326,8 +370,11 @@ jobs:
   licences-3:
     needs: prepare-3
     if: ${{ !cancelled() && needs.prepare-3.result == 'success' && needs.prepare-3.outputs.check_licences == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/licences.yml
     with:
       base: ${{ needs.prepare-3.outputs.base }}
@@ -338,8 +385,11 @@ jobs:
   s4-3:
     needs: prepare-3
     if: ${{ !cancelled() && needs.prepare-3.result == 'success' && needs.prepare-3.outputs.check_s4 == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/s4-checks.yml
     with:
       base: ${{ needs.prepare-3.outputs.base }}
@@ -350,8 +400,11 @@ jobs:
   infra-3:
     needs: prepare-3
     if: ${{ !cancelled() && needs.prepare-3.result == 'success' && needs.prepare-3.outputs.check_infra == 'true' }}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./.github/workflows/infra.yml
     with:
       base: ${{ needs.prepare-3.outputs.base }}
@@ -366,6 +419,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      statuses: write
     outputs:
       outcome: ${{ steps.l.outputs.outcome }}
     steps:
@@ -391,6 +445,9 @@ jobs:
           REQUIRED: ${{ needs.prepare-3.outputs.required }}
           RESULTS: "ci=${{ needs.ci-3.result }},leaks=${{ needs.leaks-3.result }},licences=${{ needs.licences-3.result }},s4=${{ needs.s4-3.result }},infra=${{ needs.infra-3.result }}"
           MQ_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The job token, not the push credentials: the tested mark's creator is then github-actions[bot], which
+          # `queued` in ci.yml and s4-checks.yml requires.
+          MQ_MARK_TOKEN: ${{ github.token }}
         run: >-
           python3 tools/merge-queue/queue.py land --attempt 3 --tag "$TAG" --status "$STATUS" --reason "$REASON"
           --branch "$BRANCH" --base "$BASE" --head "$HEAD_SHA" --merge "$MERGE" --required "$REQUIRED"

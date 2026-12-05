@@ -245,6 +245,45 @@ mutations:
     run: python3 tools/merge-queue/selftest.py
     fails_with: "FAIL  a junk tag next to two valid ones"
 
+  - id: mq-mark-landed
+    rule: proc-mps-2
+    file: tools/merge-queue/queue.py
+    search: "is not the tested {a.merge}: refusing to push\")\n            p = git(\"push\", \"--porcelain\", REMOTE, f\"{merge}:refs/heads/{CFG['target']}\", check=False)\n            if p.returncode == 0:\n                outcome, detail = \"landed\", f\"{CFG['target']} is now {merge[:12]}\"\n                detail += \"\".join(f\"; {w}\" for w in [mark_tested(merge)] if w)\n            elif remote_ref(f\"refs/heads/{CFG['target']}\") != a.base:\n                outcome, detail = \"main-moved\", f\"{CFG['target']} moved before the push\"\n            else:\n                raise QueueError(f\"push refused: {p.stdout.strip()} {p.stderr.strip()}\")\n    if outcome == \"main-moved\" and a.attempt >= attempts:"
+    replace: "is not the tested {a.merge}: refusing to push\")\n            p = git(\"push\", \"--porcelain\", REMOTE, f\"{merge}:refs/heads/{CFG['target']}\", check=False)\n            if p.returncode == 0:\n                outcome, detail = \"landed\", f\"{CFG['target']} is now {merge[:12]}\"\n            elif remote_ref(f\"refs/heads/{CFG['target']}\") != a.base:\n                outcome, detail = \"main-moved\", f\"{CFG['target']} moved before the push\"\n            else:\n                raise QueueError(f\"push refused: {p.stdout.strip()} {p.stderr.strip()}\")\n    if outcome == \"main-moved\" and a.attempt >= attempts:"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  the landed merge, and only it, gets the tested mark"
+
+  - id: mq-mark-batch
+    rule: proc-mps-2
+    file: tools/merge-queue/queue.py
+    search: "rebuilt batch merge {merge} is not the tested {a.merge}: refusing to push\")\n            p = git(\"push\", \"--porcelain\", REMOTE, f\"{merge}:refs/heads/{CFG['target']}\", check=False)\n            if p.returncode == 0:\n                outcome, detail = \"landed\", f\"{CFG['target']} is now {merge[:12]}\"\n                detail += \"\".join(f\"; {w}\" for w in [mark_tested(merge)] if w)\n"
+    replace: "rebuilt batch merge {merge} is not the tested {a.merge}: refusing to push\")\n            p = git(\"push\", \"--porcelain\", REMOTE, f\"{merge}:refs/heads/{CFG['target']}\", check=False)\n            if p.returncode == 0:\n                outcome, detail = \"landed\", f\"{CFG['target']} is now {merge[:12]}\"\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a landed batch's merge gets the tested mark"
+
+  - id: mq-mark-status
+    rule: proc-mps-2
+    file: tools/merge-queue/queue.py
+    search: "    body = json.dumps({\"state\": \"success\", \"context\": TESTED_CONTEXT,"
+    replace: "    body = json.dumps({\"state\": \"pending\", \"context\": TESTED_CONTEXT,"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  a landed merge gets a success status merge-queue/tested with the job token"
+
+  - id: mq-mark-job-token
+    rule: proc-mps-2
+    file: .github/workflows/merge-queue-approval.yml
+    search: "          MQ_MARK_TOKEN: ${{ github.token }}\n        run: >-\n          python3 tools/merge-queue/queue.py land --attempt 1 "
+    replace: "          MQ_MARK_TOKEN: ${{ steps.app.outputs.token }}\n        run: >-\n          python3 tools/merge-queue/queue.py land --attempt 1 "
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  merge-queue-approval.yml land-1: marks with the job token"
+
+  - id: mq-called-ceiling
+    rule: proc-mps-2
+    file: .github/workflows/merge-queue-approval.yml
+    search: "      statuses: read\n    uses: ./.github/workflows/ci.yml\n    with:\n      base: ${{ needs.prepare-1.outputs.base }}\n"
+    replace: "    uses: ./.github/workflows/ci.yml\n    with:\n      base: ${{ needs.prepare-1.outputs.base }}\n"
+    run: python3 tools/merge-queue/selftest.py
+    fails_with: "FAIL  merge-queue-approval.yml ci-1: no job of ./.github/workflows/ci.yml asks for more than the caller allows"
   - id: mq-fail-fast
     rule: proc2-ff-1
     file: .github/workflows/merge-queue.yml

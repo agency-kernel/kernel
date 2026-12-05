@@ -64,7 +64,9 @@ class World:
         self.write("a.txt", "a\n")
         self.commit("base")
         self.git("push", "--quiet", "origin", CFG["target"])
-        self.env = {"MQ_CONFIG": str(tmp / "config.toml")}
+        self.marks = tmp / "marks"  # queue.py's tested marks (MQ_MARK_DIR), one file per marked sha
+        self.marks.mkdir()
+        self.env = {"MQ_CONFIG": str(tmp / "config.toml"), "MQ_MARK_DIR": str(self.marks)}
         cfg = (HERE / "config.toml").read_text()
         cfg = re.sub(r'(?s)(\n# These run only when.*)?\[\[path_checks\]\].*', '[[path_checks]]\nname = "licences"\nworkflow = ".github/workflows/lic.yml"\n', cfg)
         (tmp / "config.toml").write_text(cfg)
@@ -119,6 +121,9 @@ class World:
     def approve(self, branch: str) -> str:
         return sh(str(HERE / "approve.sh"), branch, cwd=self.dev, env=self.env).stdout.strip().splitlines()[-1]
 
+    def marked(self) -> set:
+        return {p.name for p in self.marks.iterdir()}
+
     def tag_exists(self, tag: str) -> bool:
         return bool(self.remote(f"refs/tags/{tag}"))
 
@@ -167,14 +172,16 @@ def case_clean(w: World) -> None:
     expect(not w.tag_exists(tag), "the landed approval's tag is deleted")
     expect("| landed |" in w.log_text(), "the log branch has a 'landed' row")
     expect(w.remote(CFG["log_branch"]) != new, "the log is written on its own branch, not on the target")
+    expect(w.marked() == {new}, f"the landed merge, and only it, gets the tested mark ({sorted(w.marked())})")
 
 
 def case_red(w: World) -> None:
     print("planted failing check")
-    before = w.remote(CFG["target"])
+    before, marks = w.remote(CFG["target"]), w.marked()
     w.branch("feat/red", {"planted.txt": "RED\n"})
     tag = w.approve("feat/red")
     got = w.run(tag)
+    expect(w.marked() == marks, "a red run marks nothing")
     expect(got == ["red"], f"a red check is reported as red ({got})")
     expect(w.remote(CFG["target"]) == before, "a red branch is not merged")
     expect(not w.tag_exists(tag), "a red approval loses its tag")
@@ -340,6 +347,7 @@ def case_batch(w: World) -> None:
            and f"Merge feat/bb ({hb[:CFG['short_sha_len']]}) via merge queue" in body,
            "its message names each member as its own queue merge would")
     expect(not w.tag_exists(ta) and not w.tag_exists(tb), "every landed member's tag is deleted")
+    expect(new in w.marked(), "a landed batch's merge gets the tested mark")
     expect(w.log_text().count("in a batch of 2") == 2, "the log has a 'landed' row per member")
     expect(w.run(ta) == ["gone"] and w.run(tb) == ["gone"], "the same run's single entries then find nothing to do")
 
@@ -1031,6 +1039,64 @@ def case_pr_build(w: World) -> None:
            f"a stale placeholder fails the pull request's own run ({p.stderr.strip()[-120:]})")
 
 
+def check_mark_http() -> None:
+    """mark_tested against a fake GitHub API: the status it posts, and a refused call reported, never raised."""
+    print("tested mark (status API)")
+    import http.server
+    import threading
+    got = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            got.append((self.path, self.headers.get("Authorization"), body))
+            self.send_response(403 if "refuse" in self.path else 201)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    api = f"http://127.0.0.1:{srv.server_port}"
+    code = "import sys, queue; print(repr(queue.mark_tested(sys.argv[1])))"
+    env = {k: v for k, v in os.environ.items() if k not in ("MQ_MARK_DIR", "MQ_MARK_TOKEN", "GITHUB_REPOSITORY")}
+
+    def mark(sha: str, **extra) -> str:
+        p = subprocess.run([sys.executable, "-c", code, sha], cwd=HERE, capture_output=True, text=True,
+                           env={**env, "GITHUB_API_URL": api, "MQ_RUN_URL": "https://run.example.test/1", **extra})
+        return p.stdout.strip() if p.returncode == 0 else f"exit {p.returncode}: {p.stderr.strip()[-200:]}"
+    r = mark("a" * 40, MQ_MARK_TOKEN="t0k", GITHUB_REPOSITORY="o/r")
+    expect(r == "''" and got and got[-1][0] == f"/repos/o/r/statuses/{'a' * 40}" and got[-1][1] == "Bearer t0k"
+           and got[-1][2]["state"] == "success" and got[-1][2]["context"] == "merge-queue/tested",
+           f"a landed merge gets a success status merge-queue/tested with the job token ({r}, {got[-1:]})")
+    r = mark("refuse", MQ_MARK_TOKEN="t0k", GITHUB_REPOSITORY="o/r")
+    expect("tested mark not set" in r and "403" in r, f"a refused status call is reported, not raised ({r})")
+    r = mark("b" * 40)
+    expect("tested mark not set" in r, f"no token: reported, not raised ({r})")
+    srv.shutdown()
+    import yaml
+    for name in ("merge-queue.yml", "merge-queue-approval.yml"):
+        doc = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+        lands = {k: j for k, j in doc["jobs"].items() if k.startswith("land-")}
+        writers = sorted(k for k, j in doc["jobs"].items() if (j.get("permissions") or {}).get("statuses") == "write")
+        want = sorted(lands) if lands else ["approval"]
+        expect(writers == want, f"{name}: only the land jobs (and their caller) may set statuses ({writers})")
+        # GitHub refuses a called workflow (the whole queue run) whose job asks for more than its caller allows.
+        rank = {"none": 0, "read": 1, "write": 2}
+        for k, j in doc["jobs"].items():
+            if not str(j.get("uses", "")).startswith("./.github/workflows/"):
+                continue
+            ceiling = j.get("permissions") or {}
+            called = yaml.safe_load((ROOT / j["uses"][2:]).read_text())
+            over = [f"{n}.{perm}={lvl}" for n, cj in called["jobs"].items()
+                    for perm, lvl in (cj.get("permissions") or {}).items()
+                    if rank[lvl] > rank[ceiling.get(perm, "none")]]
+            expect(not over, f"{name} {k}: no job of {j['uses']} asks for more than the caller allows ({over})")
+        for k, j in lands.items():
+            env_ = next(st for st in j["steps"] if st.get("id") == "l")["env"]
+            expect(env_.get("MQ_MARK_TOKEN") == "${{ github.token }}",
+                   f"{name} {k}: marks with the job token, so the status creator is github-actions[bot]")
 def fail_fast_run(w: World, *select_args: str) -> list[tuple[str, str]]:
     """One merge-queue.yml run: select, then each entry in order until one whose checks failed. With `fail-fast: true`
     on the approval matrix, an entry with a failed check fails its leg and GitHub cancels the waiting legs."""
@@ -1154,6 +1220,7 @@ def main() -> int:
     check_python_pick()
     check_toml_reader()
     check_workflows()
+    check_mark_http()
     if FAILS:
         print(f"merge queue self-test: {len(FAILS)} failed:\n  " + "\n  ".join(FAILS))
         return 1
