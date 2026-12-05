@@ -94,7 +94,8 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
   const pattern = doc.nav.pattern;
   const current = doc.route === 'page.home' ? doc.page : doc.route;
   const side = pattern === 'rail' ? LAYOUT.nav.rail : pattern === 'sidebar' ? LAYOUT.nav.sidebar : 0;
-  const ungrouped = doc.nav.items.filter((i) => !i.group || pattern === 'bottom-tabs');
+  const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
+  const ungrouped = doc.nav.items.filter((i) => i.place !== 'footer' && (!i.group || pattern === 'bottom-tabs'));
   const navView = (
     <View
       role="navigation"
@@ -124,13 +125,13 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
       </View>
       {pattern !== 'bottom-tabs' &&
         doc.nav.groups
-          .filter((g) => doc.nav.items.some((i) => i.group === g.id))
+          .filter((g) => doc.nav.items.some((i) => i.group === g.id && i.place !== 'footer'))
           .map((g) => (
             <View key={g.id} role="group" aria-label={g.label}>
               <Text style={{ marginTop: 16, marginBottom: 4, marginHorizontal: 10, fontSize: 14, color: theme['color.text.muted'], textTransform: 'uppercase' }}>{g.label}</Text>
               <View role="list">
                 {doc.nav.items
-                  .filter((i) => i.group === g.id)
+                  .filter((i) => i.group === g.id && i.place !== 'footer')
                   .map((it) => (
                     <View role="listitem" key={it.id}>
                       <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
@@ -139,6 +140,15 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
               </View>
             </View>
           ))}
+      {footer.length > 0 && (
+        <View role="list" style={{ marginTop: 'auto', paddingTop: 16, borderTopWidth: 1, borderColor: theme['color.surface.border'] }}>
+          {footer.map((it) => (
+            <View role="listitem" key={it.id}>
+              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
+            </View>
+          ))}
+        </View>
+      )}
       {moreOpen && (
         <View role="list">
           {doc.nav.more.map((it) => (

@@ -616,13 +616,19 @@ export class Compiler {
     const items: DocNavItem[] = [];
     for (const it of nav.items ?? []) {
       if (!this.staticIf(it.show_if, `nav ${it.id}`)) continue;
-      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}) });
+      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}) });
     }
     let shown = items;
     let more: DocNavItem[] = [];
-    if (pattern === 'bottom-tabs' && items.length > 5) {
-      shown = items.slice(0, 4);
-      more = items.slice(4);
+    if (pattern === 'bottom-tabs') {
+      // footer items (help, settings) are never a tab: they go under "more", after the tabs that do not fit
+      const tabs = items.filter((i) => i.place !== 'footer');
+      const foot = items.filter((i) => i.place === 'footer');
+      if (tabs.length > 5 || foot.length > 0) {
+        const fit = tabs.length > 5 ? 4 : tabs.length;
+        shown = tabs.slice(0, fit);
+        more = [...tabs.slice(fit), ...foot];
+      }
     }
     return {
       pattern,
@@ -636,6 +642,8 @@ export class Compiler {
       ...(nav.search && SEARCH_PLATFORMS.has(this.sel.client.platform)
         ? { search: { sources: (nav.search.sources ?? []).map((s: any) => ({ id: s.id, label: s.label, query: s.query, label_field: s.label_field, route: s.route, arg: s.arg ?? 'id' })) } }
         : {}),
+      // the light/dark switch, when declared and the client draws it (the web shell, like the search)
+      ...(nav.scheme_switch === true && SEARCH_PLATFORMS.has(this.sel.client.platform) ? { scheme_switch: true as const } : {}),
     };
   }
 }

@@ -8,6 +8,7 @@ import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@
 import { webRegistry } from './registry.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
+import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
 import './styles.css';
 
 // the token first: it may come in the fragment, which the hash router would otherwise read as a route
@@ -32,6 +33,22 @@ function NavLink({ it, current }: { it: DocNavItem; current: string }) {
   );
 }
 
+/** The device's stored value, or null where storage is blocked (private mode, previews). */
+function stored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function keep(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // storage blocked: the choice lasts this visit only
+  }
+}
+
 function App({ manifest }: { manifest: ClientManifest }) {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
@@ -40,7 +57,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
     return () => window.removeEventListener('resize', on);
   }, []);
   const registry = useMemo(() => webRegistry(manifest.blocks), [manifest]);
-  const st = useScreenHost({ base: '.', sel, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
+  // the reader's light/dark choice (kept on the device); the address's scheme wins
+  const [scheme, setScheme] = useState<string | undefined>(() => chosenScheme(sel.scheme, stored(SCHEME_KEY)));
+  const selNow = useMemo(() => ({ ...sel, scheme }), [scheme]);
+  const st = useScreenHost({ base: '.', sel: selNow, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
   const [moreOpen, setMoreOpen] = useState(false);
 
   if (st.status === 'loading') return <div className="app" data-state="loading" aria-busy="true" />;
@@ -58,7 +78,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const pattern = doc.nav.pattern;
   const current = doc.route === 'page.home' ? doc.page : doc.route;
   const groups = doc.nav.groups;
-  const ungrouped = doc.nav.items.filter((i) => !i.group || pattern === 'bottom-tabs');
+  const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
+  const ungrouped = doc.nav.items.filter((i) => i.place !== 'footer' && (!i.group || pattern === 'bottom-tabs'));
   const nav = (
     <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}`}>
       <ul>
@@ -78,13 +99,13 @@ function App({ manifest }: { manifest: ClientManifest }) {
       </ul>
       {pattern !== 'bottom-tabs' &&
         groups
-          .filter((g) => doc.nav.items.some((i) => i.group === g.id))
+          .filter((g) => doc.nav.items.some((i) => i.group === g.id && i.place !== 'footer'))
           .map((g) => (
             <div key={g.id} role="group" aria-label={g.label} className="nav-group">
               <p className="nav-group-label">{g.label}</p>
               <ul>
                 {doc.nav.items
-                  .filter((i) => i.group === g.id)
+                  .filter((i) => i.group === g.id && i.place !== 'footer')
                   .map((it) => (
                     <li key={it.id}>
                       <NavLink it={it} current={current} />
@@ -93,6 +114,15 @@ function App({ manifest }: { manifest: ClientManifest }) {
               </ul>
             </div>
           ))}
+      {footer.length > 0 && (
+        <ul className="nav-footer">
+          {footer.map((it) => (
+            <li key={it.id}>
+              <NavLink it={it} current={current} />
+            </li>
+          ))}
+        </ul>
+      )}
       {moreOpen && (
         <ul className="more">
           {doc.nav.more.map((it) => (
@@ -111,6 +141,21 @@ function App({ manifest }: { manifest: ClientManifest }) {
       <div className="body">
         <header className="top">
           <h1>{doc.title}</h1>
+          {doc.nav.scheme_switch && (
+            <button
+              type="button"
+              role="switch"
+              className="btn scheme-switch"
+              aria-checked={isDark(theme['mode.scheme'])}
+              onClick={() => {
+                const next = flipScheme(theme['mode.scheme']);
+                keep(SCHEME_KEY, next);
+                setScheme(next);
+              }}
+            >
+              {doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark'}
+            </button>
+          )}
           {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} />}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
