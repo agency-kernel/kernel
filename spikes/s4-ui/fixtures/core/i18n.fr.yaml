@@ -271,6 +271,14 @@ filter.panel.custom: "Personnalisé"
 filter.panel.last_days: "{n} derniers jours"
 filter.panel.next_days: "{n} prochains jours"
 calendar.layers: "Afficher"
+# The inbox block (G34): the signed-in person's own messages.
+inbox.title: Messages
+inbox.empty: Aucun message.
+inbox.unread: Non lu
+inbox.unread_count: "{n} non lus"
+inbox.mark_unread: Marquer comme non lu
+inbox.more: Les messages plus anciens ne sont pas affichés ici.
+inbox.message: Un message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Fermer
 shell.search.open: Rechercher

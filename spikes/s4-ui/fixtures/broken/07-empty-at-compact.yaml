@@ -1,4 +1,4 @@
-# The only block is hidden on phones: the page renders nothing at one size class.
+# Every block is hidden on phones: the page renders nothing at one size class.
 base: northwind-care
 expect: ui.responsive.empty_at
-page_patch: { page: page.me, ops: [ { set: { node: profile, at: { compact: { hidden: true } } } } ] }
+page_patch: { page: page.me, ops: [ { set: { node: profile, at: { compact: { hidden: true } } } }, { set: { node: inbox, at: { compact: { hidden: true } } } } ] }

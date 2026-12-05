@@ -37,3 +37,8 @@ q.me.profile:
 q.invoices.month:
   - { id: i1, number: NW-2026-0311, payer: City Council, amount: 4280.5, status: draft }
   - { id: i2, number: NW-2026-0312, payer: Okafor family, amount: 612, status: sent, _deny: [invoice.send] }
+# The signed-in person's inbox (G34): messages as the kernel's read model serves them, newest first.
+q.inbox:
+  - { id: m3, entity: occurrence, record_id: v3, template: message.visit.moved, params: { title: Personal care, starts_at: "10:30" }, sent_at: "2026-11-26T07:10:00Z", read_at: null }
+  - { id: m2, entity: occurrence, record_id: v5, template: message.visit.cancelled, params: { title: Shopping and walk, starts_at: "14:00" }, sent_at: "2026-11-26T06:45:00Z", read_at: null }
+  - { id: m1, entity: occurrence, record_id: v1, template: message.visit.reminder, params: { title: Morning care, starts_at: "07:30" }, sent_at: "2026-11-25T18:00:00Z", read_at: "2026-11-25T18:20:00Z" }

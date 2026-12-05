@@ -1,0 +1,43 @@
+# inbox block catalogue cases (G34): `node` is the block as a page declares it, `items` the read model's answer
+# (GET /v1/inbox), `shown` the texts the block lists and `unread` its badge.
+strings:
+  message.session.reminder: "Reminder: {title} starts at {starts_at}"
+  message.session.cancelled: "{title} on {starts_at} is cancelled"
+  inbox.message: A message
+cases:
+  - id: mixed
+    title: Newest first, unread ones marked
+    node: { block: inbox@1, props: { query: q.inbox, title: { t: title.inbox } } }
+    items:
+      - { id: m2, entity: occurrence, record_id: r2, template: message.session.cancelled, params: { title: Maths, starts_at: "Mon 9:00" }, sent_at: "2026-12-02T09:00:00Z", read_at: null, read: false }
+      - { id: m1, entity: occurrence, record_id: r1, template: message.session.reminder, params: { title: French, starts_at: "10:00" }, sent_at: "2026-12-01T08:00:00Z", read_at: "2026-12-01T08:05:00Z", read: true }
+    shown: [ "Maths on Mon 9:00 is cancelled", "Reminder: French starts at 10:00" ]
+    unread: "1"
+  - id: unread-only
+    title: Only the messages not yet read (the kernel answers `?unread=true` with those only)
+    node: { block: inbox@1, props: { query: q.inbox, unread_only: true } }
+    items:
+      - { id: m2, entity: occurrence, record_id: r2, template: message.session.cancelled, params: { title: Maths, starts_at: "Mon 9:00" }, sent_at: "2026-12-02T09:00:00Z", read_at: null, read: false }
+    shown: [ "Maths on Mon 9:00 is cancelled" ]
+    unread: "1"
+  - id: unknown-template
+    title: A template with no text in this language reads as a generic message
+    node: { block: inbox@1, props: { query: q.inbox, max: 1 } }
+    items:
+      - { id: m3, entity: occurrence, record_id: r3, template: message.not.translated, params: {}, sent_at: "2026-12-02T10:00:00Z", read_at: null, read: false }
+    shown: [ A message ]
+    unread: "1"
+  - id: empty
+    title: No message
+    node: { block: inbox@1, props: { query: q.inbox } }
+    items: []
+    shown: []
+    unread: ""
+  - id: more
+    title: Older messages than this read returned (`more`), so the unread count is a lower bound
+    node: { block: inbox@1, props: { query: q.inbox } }
+    more: true
+    items:
+      - { id: m9, entity: occurrence, record_id: r9, template: message.session.reminder, params: { title: Art, starts_at: "11:00" }, sent_at: "2026-12-03T08:00:00Z", read_at: null, read: false }
+    shown: [ "Reminder: Art starts at 11:00" ]
+    unread: "1+"
