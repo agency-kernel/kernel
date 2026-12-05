@@ -2,11 +2,11 @@
 // API, dispatches actions, and renders nodes through a platform registry. Web and native only differ in
 // their registries (and shell).
 import { createElement, Fragment, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
-import type { DocAction, DocNode, PrimitiveType, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
+import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
 import { createRecordsApi, type RecordsApi } from './records.ts';
 import { evalArgs, interpolate, sizeClassFor } from './core.ts';
-import { withControls } from './filters.ts';
+import { narrowArgs, withControls } from './filters.ts';
 
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {
@@ -48,7 +48,9 @@ export interface RenderCtx {
   theme: Record<string, string>;
   navigate(route: string, args?: Record<string, string>): void;
   run(action: DocAction, scope?: Record<string, unknown>): void;
-  render(node: DocNode, scope?: Record<string, unknown>): ReactNode;
+  /** Renders `node` with keys added to the page scope: only reserved scope roots (`SCOPE_ROOTS`), never a name a
+   *  page data entry could take. */
+  render(node: DocNode, scope?: Partial<Record<ScopeRoot, unknown>>): ReactNode;
   /** The context the children of a node render with, its page state seen through `state` (tab presets, G64: the
    * active preset's filter on its table); their own `render` keeps it. */
   derive?(patch: { state: Record<string, string> }): RenderCtx;
@@ -99,8 +101,19 @@ const EMPTY: QueryResult = { rows: [], can: {} };
 /** Block data: a page data entry (`source`) or the block's own query (mock API only: synchronous). */
 export function bindingResult(props: Record<string, any>, ctx: RenderCtx): QueryResult {
   if (typeof props.source === 'string') return ctx.data[props.source] ?? EMPTY;
-  if (props.query && ctx.api.kind !== 'records') return (ctx.api as MockApi).query(props.query, evalArgs(props.args, ctx.scope));
+  if (props.query && ctx.api.kind !== 'records') {
+    const args = bindingArgs(props, ctx);
+    return args ? (ctx.api as MockApi).query(props.query, args) : EMPTY;
+  }
   return EMPTY;
+}
+
+/** A block's query args: its fixed args, its own list controls (`extra`, `withControls`), then the filters narrowing it
+ * to the page's record (`filter_from`, G81), which no control replaces. `null` while a narrowing value is empty: the
+ * block asks nothing then (never its list unfiltered). Its export asks with the same args. */
+export function bindingArgs(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>): Record<string, string> | null {
+  const narrow = narrowArgs(props.filter_from, ctx.scope);
+  return narrow && { ...withControls(evalArgs(props.args, ctx.scope), extra), ...narrow };
 }
 
 /** Block data for any API: synchronous for the mock, fetched (and re-fetched on `extra` or after a command) for
@@ -108,19 +121,20 @@ export function bindingResult(props: Record<string, any>, ctx: RenderCtx): Query
  * with a fixed `filter` arg, never put in its place (`withControls`). */
 export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { res: QueryResult & { total?: number; more?: boolean }; loading: boolean } {
   const q = query ?? props.query;
-  const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query);
-  const args = withControls(evalArgs(query ? undefined : props.args, ctx.scope), extra);
+  // a query given here (a picker's, an action input's) is another list: the block's own args do not apply to it
+  const args = query ? withControls({}, extra) : bindingArgs(props, ctx, extra);
+  const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query) && args !== null;
   const key = JSON.stringify([q, args, ctx.tick]);
   const [st, setSt] = useState<{ key: string; res: QueryResult & { total?: number; more?: boolean } } | null>(null);
   useEffect(() => {
     if (!live) return;
     let on = true;
-    (ctx.api as RecordsApi).query(q, args).then((res) => on && setSt({ key, res }));
+    (ctx.api as RecordsApi).query(q, args!).then((res) => on && setSt({ key, res }));
     return () => {
       on = false;
     };
   }, [live, key]);
-  if (!live) return { res: query ? (ctx.api.kind === 'records' ? EMPTY : (ctx.api as MockApi).query(query, args)) : bindingResult(props, ctx), loading: false };
+  if (!live) return { res: !args ? EMPTY : query ? (ctx.api.kind === 'records' ? EMPTY : (ctx.api as MockApi).query(query, args)) : bindingResult(props, ctx), loading: false };
   return { res: st?.res ?? EMPTY, loading: st?.key !== key };
 }
 

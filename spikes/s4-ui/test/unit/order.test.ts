@@ -80,7 +80,17 @@ test('schema: fields.label required, edit a command, highlight a binding', () =>
   assert.ok(s.safeParse(ORDER_NODE.props).success);
   assert.ok(!s.safeParse({ ...ORDER_NODE.props, fields: { order: 'sort_order' } }).success);
   assert.ok(!s.safeParse({ ...ORDER_NODE.props, edit: { command: ORDER.edit, extra: 1 } }).success);
-  assert.ok(!s.safeParse({ ...ORDER_NODE.props, highlight: 'window.location' }).success);
+  assert.ok(!s.safeParse({ ...ORDER_NODE.props, highlight: 'window.location.href' }).success);
+});
+
+test('highlight reads the page: a declared parameter or the page record, never another source', () => {
+  const t = 'oakridge-tutoring';
+  const errs = (h: string) => bundleFor(t, (f) => (addOrderPage(f), (f.pages[ORDER_PAGE_ID].layout.children[0].props.highlight = h))).errors;
+  assert.deepEqual(errs('params.created'), [], 'a declared parameter');
+  // `<data>.<field>` has the binding's shape (the page's record, G81): the validator names what it reads
+  assert.ok(errs('window.location').some((e) => e.code === 'ui.ref.unknown_source' && e.params.source === 'window'), 'highlight reads a source the page does not have');
+  assert.ok(errs('params.nope').some((e) => e.code === 'ui.binding.unknown_param' && e.params.param === 'nope'), 'highlight reads an undeclared parameter');
+  assert.ok(errs('row.id').some((e) => e.code === 'ui.binding.no_row' && e.params.field === 'highlight'), 'highlight reads a row the block does not have');
 });
 
 const doc = (b: any, roles: string[]) => compileScreen(b, { roles, size: 'large', client: core.clients[0], locale: 'en', route: ORDER_PAGE_ID }).doc as ScreenDoc;

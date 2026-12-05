@@ -25,15 +25,24 @@ export const AssetRef = z
   // a relative path inside the pack: plain characters, no `..`, no leading `/`
   .regex(/^(?!\/)(?!.*\.\.)[a-z0-9_./-]+$/)
   .meta({ ref: 'asset' });
-/** A value a form reads from the route or a row (`values`, G26), as the renderer reads it: `params.<name>` (a
- * parameter the page declares), `row.<field>` (a field of the form's record, read through its query) or a quoted
- * literal. Decided per principal like any reference: one it may not read denies the form. Not an access id: it sits
+/** A value a block reads from the route or a record (a form's `values`, G26; a table's `filter_from`, G81), as the
+ * renderer reads it: `params.<name>` (a parameter the page declares), `row.<field>` (a field of the form's record, read
+ * through its query), `<data>.<field>` (a field of the page's record: a page data entry reading one record) or a quoted
+ * literal. Decided per principal like any reference: one it may not read denies the block. Not an access id: it sits
  * under the field name it fills. */
 export const BindingRef = z
   .string()
   .max(200)
-  .regex(/^(params\.[a-z][a-z0-9_]*|row\.[a-z][a-z0-9_]*|"[^"]*"|'[^']*')$/, 'a binding: params.<name>, row.<field> or a quoted literal')
+  .regex(/^((?!principal\.|client\.)[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|"[^"]*"|'[^']*')$/, 'a binding: params.<name>, row.<field>, <data>.<field> or a quoted literal')
   .meta({ ref: 'binding' });
+/** The scope key a repeat's template reads its row from (the renderers render the template with `{ item: row }`). */
+export const REPEAT_ITEM = 'item';
+/** Names a page data entry may not take: the roots of the page scope a binding reads (a data entry named `params`
+ * would stand in for the route), and every key the renderers add to it (a repeat's `item`: a data entry named so
+ * would be read as one page record and then, inside a repeat, be any row of the list). The renderers type the scope
+ * they add by this list (`ScopeRoot`), so a new key cannot be added without reserving it here. */
+export const SCOPE_ROOTS = ['params', 'row', 'principal', 'client', REPEAT_ITEM] as const;
+export type ScopeRoot = (typeof SCOPE_ROOTS)[number];
 /** Kinds the walk decides that are not access ids the document readers look up by key (brand files, bindings). */
 export const NON_ACCESS_REF_KINDS = ['asset', 'binding'] as const;
 /** Free-key maps by key name, for the readers of compiled documents that go by key (reachability, the runtime strings
@@ -41,7 +50,7 @@ export const NON_ACCESS_REF_KINDS = ['asset', 'binding'] as const;
  * those readers skip them. The schema walk reads the `map` role instead; a fitness test (refs.test.ts) holds every
  * free map of every schema under one of these keys, and no reference under any of them. `fields_meta` is added by the
  * compiler (field metadata of a records form). */
-export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'params', 'values', 'fields_meta'] as const;
+export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'params', 'values', 'fields_meta', 'filter_from'] as const;
 /** A page data entry (`page.data.<name>`), checked as the query it runs. */
 export const SourceRef = z.string().meta({ ref: 'source' });
 

@@ -1,0 +1,228 @@
+# Mutation checks of tables narrowed to the page's record (G81; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix.md (urt-1). A table's `filter_from` narrows its list by a
+# field of the page's record (`<data>.<field>`, a page data entry reading one record); the list still runs under the
+# reader's view, and the renderer never asks it while a narrowing value is empty (an empty filter is dropped from the
+# request, so the list would come back unfiltered).
+format: mutations/1
+mutations:
+  # The validator refuses a binding to a data entry the page does not have.
+  - id: ui-filter-from-unknown-source
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "return [{ code: 'ui.ref.unknown_source', params: { node: where, source: data } }];"
+    replace: "return [];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to a data entry the page does not have"
+
+  # ... to a field the record query does not return.
+  - id: ui-filter-from-unknown-field
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "[{ code: 'ui.ref.unknown_field', params: { node: where, field: `${data}.${field}` } }]"
+    replace: "[]"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to a field the record query does not return"
+
+  # ... to a data entry reading a list (its first row is any row, not the page's record).
+  - id: ui-filter-from-not-a-record
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (q.kind !== 'one') return [{ code: 'ui.binding.not_a_record'"
+    replace: "if (false) return [{ code: 'ui.binding.not_a_record'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to a data entry that reads a list, not one record"
+
+  # ... a key the list does not filter by.
+  - id: ui-filter-from-not-filterable
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "const filterable = lc ? lc.list.filter.includes(k) :"
+    replace: "const filterable = lc ? true :"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a filter_from key the list does not filter by"
+
+  # ... a binding to a row of the list itself.
+  - id: ui-filter-from-no-row
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (root === 'row') return [{ code: 'ui.binding.no_row'"
+    replace: "if (false) return [{ code: 'ui.binding.no_row'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to the row of the list itself"
+
+  # ... a route parameter the page does not declare.
+  - id: ui-filter-from-unknown-param
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "return page.params && Object.hasOwn(page.params, name) ? [] : [{ code: 'ui.binding.unknown_param'"
+    replace: "return true ? [] : [{ code: 'ui.binding.unknown_param'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to a route parameter the page does not declare"
+
+  # ... a filter_from on anything but a list the table queries itself.
+  - id: ui-filter-from-needs-list
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (!lq || props.source !== undefined || (lq.kind ?? 'list') !== 'list')"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a filter_from on a query that is not a list"
+
+  # ... and a page data entry named like a scope root (`params` would stand in for the route).
+  - id: ui-page-data-reserved-name
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if ((SCOPE_ROOTS as readonly string[]).includes(name)) out.push({ code: 'ui.page.data_reserved_name'"
+    replace: "if (false) out.push({ code: 'ui.page.data_reserved_name'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a page data entry named like a scope root"
+
+  # The walk: a reader who may not read the page record gets no table (filter_from is essential), never the table
+  # without its narrowing.
+  - id: ui-filter-from-essential
+    rule: urt-1
+    file: spikes/s4-ui/schema/src/blocks/table.ts
+    search: "filter_from: essential(map(BindingRef).optional()),"
+    replace: "filter_from: map(BindingRef).optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a reader denied the page record gets no table narrowed by it"
+
+  # ... a binding to a field the record does not return is denied.
+  - id: ui-filter-from-walk-field
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "return !!q && q.kind === 'one' && this.canQuery(d.query) && (q.fields ?? []).includes(field);"
+    replace: "return !!q && q.kind === 'one' && this.canQuery(d.query);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to a field the record does not return denies the table"
+
+  # ... and one to a data entry reading a list.
+  - id: ui-filter-from-walk-one
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "return !!q && q.kind === 'one' && this.canQuery(d.query) && (q.fields ?? []).includes(field);"
+    replace: "return !!q && this.canQuery(d.query) && (q.fields ?? []).includes(field);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a binding to a data entry reading a list denies the table"
+
+  # The compiled page keeps the record a binding reads, even when no block shows it.
+  - id: ui-filter-from-keeps-record
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);"
+    replace: "if (n.type === 'block') for (const v of [...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "the page record the table reads is sent with the page"
+
+  # The renderer: an empty record value asks nothing (an empty filter is dropped, the list would come back unfiltered).
+  - id: ui-filter-from-empty-asks-nothing
+    rule: urt-1
+    file: spikes/s4-ui/runtime/src/filters.ts
+    search: "if ((typeof v !== 'string' && typeof v !== 'number') || String(v) === '') return null;"
+    replace: "if (false) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "no query while the record value is undefined"
+
+  # ... no list control replaces the record value.
+  - id: ui-filter-from-wins-over-controls
+    rule: urt-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "return narrow && { ...withControls(evalArgs(props.args, ctx.scope), extra), ...narrow };"
+    replace: "return narrow && { ...narrow, ...withControls(evalArgs(props.args, ctx.scope), extra) };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a control asking another occurrence still gets the record one"
+
+  # ... the mock API (preview tenants) is narrowed the same way.
+  - id: ui-filter-from-mock-api
+    rule: urt-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "return args ? (ctx.api as MockApi).query(props.query, args) : EMPTY;"
+    replace: "return (ctx.api as MockApi).query(props.query, evalArgs(props.args, ctx.scope));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "the mock API lists nothing while the record value is empty"
+
+  # ... in the browser, every ask of the list carries the record value.
+  - id: ui-filter-from-live-narrowed
+    rule: urt-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "const args = query ? withControls({}, extra) : bindingArgs(props, ctx, extra);"
+    replace: "const args = query ? withControls({}, extra) : withControls(evalArgs(props.args, ctx.scope), extra);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off relations-table
+    fails_with: "every ask of the list is narrowed by the record value"
+
+  # ... and none goes out while the record has no value.
+  - id: ui-filter-from-live-waits
+    rule: urt-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "&& !(typeof props.source === 'string' && !query) && args !== null;"
+    replace: "&& !(typeof props.source === 'string' && !query);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off relations-table
+    fails_with: "a list without its record value is never asked"
+
+  # ... the export asks the rows the table shows, narrowed too.
+  - id: ui-filter-from-export
+    rule: urt-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "const args = bindingArgs(p, ctx, extra);"
+    replace: "const args: Record<string, string> | null = extra;"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off relations-table
+    fails_with: "the export is narrowed by the record value"
+
+  # A preview (mock) tenant narrows its rows by the `f.<field>` equality filter, as the records API does: never every row.
+  - id: ui-filter-from-mock-rows
+    rule: urt-1
+    file: spikes/s4-ui/runtime/src/api.ts
+    search: "if (k.startsWith('f.')) rows = rows.filter("
+    replace: "if (k.startsWith('f.')) continue; else if (false) rows = rows.filter("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "the equality filter narrows the mock rows to the record value"
+
+  # On a preview (mock) tenant the validator checks each filter_from key against the list query's fields.
+  - id: ui-filter-from-mock-not-filterable
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: ": !!lq && (lq.fields ?? []).includes(k);"
+    replace: ": true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a mock tenant filters the rows by a field of the list query"
+
+  # The repeat item key the renderer adds to the scope is reserved with the other scope roots.
+  - id: ui-scope-roots-reserve-item
+    rule: urt-1
+    file: spikes/s4-ui/schema/src/refs.ts
+    search: "'client', REPEAT_ITEM] as const;"
+    replace: "'client'] as const;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/relations-table.test.ts
+    fails_with: "a page data entry named like the repeat item"
+
+  # An order block's `highlight` is a binding of the same shape (merged with the order block from main): the validator
+  # checks what it reads, since the schema no longer refuses `<word>.<word>`.
+  - id: ui-order-highlight-checked
+    rule: urt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (blockRef === 'order@1' && props.highlight !== undefined) out.push("
+    replace: "if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/order.test.ts
+    fails_with: "highlight reads a source the page does not have"
