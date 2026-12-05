@@ -2,6 +2,11 @@
 # of kind `unavailable` (a whole date range when `weekday` is empty). Interval operations in CEL (`covers`,
 # `overlaps`) and the "taken versus free" query are step 12 of docs/planning-module.md; until then this is data
 # a coordinator keeps and reads.
+# A window belongs to a party (a person's availability) or to a programme (when the programme runs, edited on its
+# configuration page through the weekly grid, gap G99), or to both; a rule refuses one that names neither. A programme
+# window keeps its site: who reads and keeps it is decided by the site as for any window (the programme itself is
+# readable by every member). Matching reads only windows of the parties it ranks, so a programme window is never a
+# candidate.
 format: blueprint/1
 entity: availability
 table: availabilities
@@ -10,7 +15,8 @@ generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
   - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
-  - { name: party_id, type: uuid, label: field.availability.party }
+  - { name: party_id, type: uuid, nullable: true, label: field.availability.party }
+  - { name: programme_id, type: uuid, nullable: true, label: field.availability.programme, ref: programme }
   - { name: kind, type: text, default: available, label: field.availability.kind, rules: { options: [available, unavailable] } }
   # Empty: every day of the date range (an exception such as a holiday).
   - { name: weekday, type: text, nullable: true, label: field.availability.weekday, rules: { options: [mon, tue, wed, thu, fri, sat, sun] } }
@@ -25,6 +31,7 @@ fields:
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: availabilities_party, columns: [tenant_id, party_id, valid_from] }
+  - { name: availabilities_programme, columns: [tenant_id, programme_id, valid_from] }
 lifecycle:
   field: status
   initial: active
@@ -35,16 +42,20 @@ lifecycle:
   read_only: [archived]
 commands:
   archive: { label: command.availability.archive, from: [active], to: archived, by: [user] }
+rules:
+  # Whose window it is: a party, a programme, or both; never neither (both are fixed after create).
+  - { require: "record.party_id != null || record.programme_id != null", refused: availability.owner_missing, on_set: [party_id, programme_id] }
 create:
-  fields: [site_id, party_id, kind, weekday, start_minute, end_minute, valid_from, valid_until, time_zone, note]
+  fields: [site_id, party_id, programme_id, kind, weekday, start_minute, end_minute, valid_from, valid_until, time_zone, note]
 update:
   fields: [kind, weekday, start_minute, end_minute, valid_from, valid_until, time_zone, note]
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.availability.site_label }
+    - { name: programme_label, of: programme_id, label: field.availability.programme_label }
 list:
-  filter: [site_id, party_id, kind, weekday, status, valid_from, valid_until, start_minute, end_minute]
-  sort: [valid_from, weekday, start_minute, site_label]
+  filter: [site_id, party_id, programme_id, kind, weekday, status, valid_from, valid_until, start_minute, end_minute]
+  sort: [valid_from, weekday, start_minute, site_label, programme_label]
   default_sort: valid_from
 access:
   entity_type: Availability
@@ -52,4 +63,5 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     site: { field: site_id, ref: OrgUnit, closure: org_closure }
     party: { field: party_id, ref: User }
+    programme: { field: programme_id, kind: string }
     status: { field: status, kind: string }

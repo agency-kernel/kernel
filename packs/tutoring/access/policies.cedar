@@ -207,8 +207,14 @@ permit (principal in Role::"coordinator", action in [Action::"view", Action::"ed
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-availability")
-permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Availability)
+permit (principal in Role::"coordinator", action == Action::"view", resource is Availability)
 when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+
+// A programme's windows say when the programme runs: the manager's to set (owner decision, 4 Dec). Coordinators
+// read them in their scope and keep the people's windows only.
+@id("coordinator-keeps-people-availability")
+permit (principal in Role::"coordinator", action in [Action::"edit", Action::"create"], resource is Availability)
+when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope && !(resource has programme) };
 
 // Staff who plan pairs see who holds a staff role (eligibility rules of pairs read them). A remote coordinator
 // never reads a family's membership (its children list); a manager does (`manager-sees-family-memberships`).
@@ -266,7 +272,7 @@ when { resource.tenant == principal.tenant && resource.provider == principal };
 
 @id("tutor-own-availability")
 permit (principal in Role::"tutor", action == Action::"view", resource is Availability)
-when { resource.tenant == principal.tenant && resource.party == principal };
+when { resource.tenant == principal.tenant && resource has party && resource.party == principal };
 
 // Parents see the pairs of the children they have legal authority for.
 @id("parent-children-engagements")

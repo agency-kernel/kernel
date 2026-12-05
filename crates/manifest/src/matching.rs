@@ -711,7 +711,7 @@ mod tests {
             "request.weekday == candidate.weekday",
             "candidate.start_minute == request.weekday",
             "candidate.start_minute <= candidate.end_minute",
-            "candidate.party_id == null",
+            "candidate.site_id == null", // not nullable: an equality with null is refused
             "candidate.valid_until < null",
             "!(candidate.weekday == 'mon')",
             "candidate.weekday.startsWith('m')",

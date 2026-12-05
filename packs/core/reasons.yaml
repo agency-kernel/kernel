@@ -272,3 +272,5 @@ reasons:
   - { code: org_unit.parent_required, status: 422 }
   - { code: site_profile.website, status: 422 }
   - { code: site_profile.agreement_dates, status: 422 }
+  # Availability windows of a party or a programme (lane KG-CFG, G99).
+  - { code: availability.owner_missing, status: 422 }

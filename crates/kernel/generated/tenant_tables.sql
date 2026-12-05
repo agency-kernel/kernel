@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0025_assessment_school_year.sql
+-- Newest migration when written: 0026_availability_programme.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -571,7 +571,8 @@ CREATE TABLE IF NOT EXISTS availabilities (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
   site_id uuid NOT NULL,
-  party_id uuid NOT NULL,
+  party_id uuid,
+  programme_id uuid,
   kind text NOT NULL DEFAULT 'available' CHECK (kind IN ('available', 'unavailable')),
   weekday text CHECK (weekday IN ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')),
   start_minute int8 NOT NULL,
@@ -582,12 +583,14 @@ CREATE TABLE IF NOT EXISTS availabilities (
   note text,
   status text NOT NULL,
   site_label text,
+  programme_label text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT availabilities_status_values CHECK (status IN ('active', 'archived')),
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS availabilities_party ON availabilities (tenant_id, party_id, valid_from);
+CREATE INDEX IF NOT EXISTS availabilities_programme ON availabilities (tenant_id, programme_id, valid_from);
 SELECT kernel_protect('availabilities');
 
 CREATE TABLE IF NOT EXISTS capacities (
@@ -1152,6 +1155,7 @@ BEGIN
     PERFORM kernel_protect(format('%I.availabilities', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS availabilities_party ON %I.availabilities (tenant_id, party_id, valid_from)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS availabilities_programme ON %I.availabilities (tenant_id, programme_id, valid_from)', s);
   IF to_regclass(format('%I.capacities', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.capacities (LIKE public.capacities INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.capacities ADD PRIMARY KEY (tenant_id, id)', s);
