@@ -241,6 +241,8 @@ export function useScreenHost(opts: {
         const sc = { ...scope, ...(extra ?? {}) };
         if (action.kind === 'route') return navigate(action.route, evalArgs(action.args, sc));
         if (action.kind === 'link') return opts.openLink?.(action.href);
+        // a command with a form (G21): the button opens the form on its route; the form runs the command
+        if (action.kind === 'command' && action.form) return navigate(action.form.route, evalArgs(action.form.args, sc));
         if (action.kind === 'command') {
           const done = (res: { ok: true } | { ok: false; error: { code: string; params: Record<string, string> } }) => {
             setToast(res.ok ? s('toast.done') : interpolate(s(`reason.${res.error.code}`), res.error.params));
