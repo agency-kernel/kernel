@@ -2413,7 +2413,8 @@
          "count",
          "history",
          "settings",
-         "directory"
+         "directory",
+         "inbox"
         ]
        },
        "args": {

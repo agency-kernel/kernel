@@ -63,7 +63,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   if (records) {
     for (const [id, q] of Object.entries<any>(queries)) {
       // The agency's settings are not a record: served by the settings API, they have no entity, fields or filters.
-      if (q.kind === 'settings') {
+      // Nor is the signed-in member's inbox: the inbox read model (GET /v1/inbox) answers its own shape.
+      if (q.kind === 'settings' || q.kind === 'inbox') {
         if ((q.fields ?? []).length || Object.keys(q.args ?? {}).length || q.params) out.push({ code: 'ui.query.unknown_field', params: { query: id, field: String(q.fields?.[0] ?? Object.keys(q.args ?? q.params ?? {})[0]) } });
         continue;
       }

@@ -1,0 +1,20 @@
+/* inbox block (G34): tokens only. An unread message is bold with a brand dot; a read one is plain text. */
+.inbox { min-width: 0; }
+.inbox-head { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.inbox-count { font-size: var(--font-size-small); color: var(--color-text-muted); }
+.inbox-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-surface-border); }
+.inbox-item { border-bottom: 1px solid var(--color-surface-border); }
+.inbox-open {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--target-min-touch);
+  padding: var(--space-2) var(--space-1); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.inbox-open:hover { background: var(--color-surface-raised); }
+.inbox-dot { flex: 0 0 auto; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-pill); background: transparent; }
+.inbox-item[data-read='false'] .inbox-dot { background: var(--color-brand-primary); }
+.inbox-item[data-read='false'] .inbox-text { font-weight: var(--font-weight-strong); }
+.inbox-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-item[data-open='true'] .inbox-text { white-space: normal; overflow-wrap: anywhere; }
+.inbox-when { flex: 0 0 auto; font-size: var(--font-size-small); color: var(--color-text-muted); }
+.inbox-body { padding: 0 var(--space-1) var(--space-2) calc(var(--space-2) + var(--space-3)); display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+.inbox-empty, .inbox-more { color: var(--color-text-muted); margin: var(--space-2) 0; }
+.sr-only-inbox { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

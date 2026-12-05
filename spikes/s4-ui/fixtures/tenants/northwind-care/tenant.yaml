@@ -19,6 +19,8 @@ queries:
   q.reports.late:           { entity: report, fields: [id, beneficiary, carer, due] }
   q.me.profile:             { entity: party, fields: [display_name, phone, team, hours_week] }
   q.invoices.month:         { entity: invoice, fields: [id, number, payer, amount, status] }
+  # The signed-in person's own messages (G34): the kernel's inbox read model, no entity fields.
+  q.inbox:                  { entity: inbox, kind: inbox, fields: [] }
 commands: [occurrence.check_in, occurrence.complete, care_task.mark_done, report.submit, incident.report,
            occurrence.reschedule, occurrence.create, report.remind, invoice.send]
 # Plugin actions the tenant installs, and plugin blocks with their declared props (typed refs are checked

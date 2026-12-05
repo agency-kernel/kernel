@@ -1,0 +1,20 @@
+# kb/inbox-block: the inbox query and the pages it rides on (spikes/s4-ui).
+format: mutations/1
+mutations:
+  - id: kb-inbox-query-closed
+    rule: kb-6
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if ((q.fields ?? []).length || Object.keys(q.args ?? {}).length || q.params) out.push"
+    replace: "if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox.test.ts
+    fails_with: "an inbox query takes no fields, args or params"
+
+  - id: kb-inbox-page-not-alone
+    rule: kb-6
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "if (tree && this.personal.size > 0 && hasBinding(tree) && !hasBinding(withoutPersonal(tree, this.personal))) return { root: null };"
+    replace: "if (false) return { root: null };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/modules.test.ts
+    fails_with: "its pages show nothing"
