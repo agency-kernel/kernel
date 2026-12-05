@@ -244,6 +244,7 @@ reasons:
   - { code: report_section.not_open, status: 409, params: [status] }
   - { code: report_section.no_participant, status: 409 }
   - { code: report_section.too_many, status: 409, params: [max] }
+  - { code: report_period.too_many, status: 409, params: [max] }
   - { code: report_section.report_signed, status: 409 }
   - { code: report_digest.bad_day, status: 422, params: [day] }
   # Session feedback (G13).
