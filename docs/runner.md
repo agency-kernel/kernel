@@ -135,6 +135,19 @@ same commit: GitHub-hosted median 287 s; here 291 s with an empty build director
   waits; GitHub replaces older pending runs in the group, so a burst of merges queues one main run per workflow, not
   one per merge. Pull request runs (cancelled by a newer push) and merge-queue runs (one group per merge commit) are
   unchanged. `tools/ci/selftest.py` ("concurrency") evaluates every workflow's group for each kind of run.
+- **Merge-queue commits are not checked twice:** the queue runs every required check on its merge commit and pushes
+  that exact commit to main, so the push run of `ci.yml` and `s4-checks.yml` for a commit the queue made (committer
+  `merge-queue`, subject `Merge ... via merge queue`) skips the heavy jobs and runs only a few-second `queued` job,
+  which keeps the push run decided for the watchdog's main-red line. Any other push to main (the bot, a person, a
+  revert) runs everything. `tools/ci/selftest.py` ("main push") evaluates the job conditions for each kind of run.
+  The committer and subject are only a declaration (on the free plan nothing restricts who pushes to main, and the
+  identity is two environment variables), so `queued` checks evidence only the queue leaves: two parents and the
+  `merge-queue/tested` status the queue's land job sets with its job token right after the push. Without it the job
+  fails after waiting 2 minutes and main goes red. The selftest runs the job's script against a fake API.
+  Any workflow run in this repository can set the mark (every job token with `statuses: write` creates statuses as
+  `github-actions[bot]`, on any sha), including a new workflow file on any pushed branch or in the forged push itself.
+  So the mark stops a copied identity, an accident or a naive copy, not a deliberate bypass by someone who can push;
+  that is the known gap (ADR 028).
 
 ### Speed
 

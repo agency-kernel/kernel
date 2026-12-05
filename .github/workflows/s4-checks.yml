@@ -7,6 +7,8 @@
 name: s4-checks
 
 # Branches are checked through their pull request only (a push to main runs it once more), so one push runs it once.
+# A merge-queue commit pushed to main skips every job: the queue ran this workflow on that exact commit when its paths
+# matched (tools/ci/selftest.py "main push"); `security` needs `tenants`, so it is skipped with it.
 on:
   push:
     branches: [main]
@@ -35,7 +37,57 @@ defaults:
     working-directory: spikes/s4-ui
 
 jobs:
+  # A merge-queue commit pushed to main: the queue ran this workflow on that exact commit when its paths matched, so
+  # `check` and `tenants` (and `security`, which needs it) are skipped and this job gives the push run its verdict
+  # (tools/ci/selftest.py "main push").
+  queued:
+    if: ${{ github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      statuses: read
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      # The committer and subject above are a declaration anyone who can push could copy, so the job also checks two
+      # parents (main + branch) and the merge-queue/tested status that the queue's land job sets with its job token
+      # right after its push (tools/merge-queue/queue.py mark_tested). Without them it fails, so main goes red. Any
+      # workflow run here could set that status too: this stops a copied identity, not a deliberate bypass (ADR 028
+      # "Known gap"). The status comes a few seconds after the push: wait for it.
+      - env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request
+          api, repo, sha = os.environ["GITHUB_API_URL"], os.environ["REPO"], os.environ["SHA"]
+          wait = float(os.environ.get("QUEUED_WAIT", "120"))
+          def get(path):
+              req = urllib.request.Request(f"{api}/repos/{repo}/{path}", headers={
+                  "Authorization": f"Bearer {os.environ['TOKEN']}", "Accept": "application/vnd.github+json"})
+              with urllib.request.urlopen(req, timeout=30) as f:
+                  return json.load(f)
+          parents = len(get(f"commits/{sha}")["parents"])
+          if parents != 2:
+              sys.exit(f"{sha} looks like a merge-queue commit but has {parents} parent(s), not 2: the queue did not make it")
+          end = time.monotonic() + wait
+          while True:
+              marks = [s for s in get(f"commits/{sha}/statuses?per_page=100") if s.get("context") == "merge-queue/tested"
+                       and s.get("state") == "success" and (s.get("creator") or {}).get("login") == "github-actions[bot]"]
+              if marks:
+                  print(f"{sha} was tested by the merge queue ({marks[0].get('target_url')}); the checks are not run again")
+                  break
+              if time.monotonic() >= end:
+                  sys.exit(f"{sha} looks like a merge-queue commit but has no merge-queue/tested status from the queue: "
+                           "it reached main without the queue, or the queue could not mark it (its log row says which)")
+              time.sleep(min(10, max(0.1, wait / 12)))
+          PY
+
   check:
+    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -75,6 +127,7 @@ jobs:
   # (every tenant's checks) to exactly one of its shards, and refuses a job with no test. (Named `tenants` from when
   # the matrix was per tenant: it still fails when spikes/s4-ui/fixtures/tenants has no tenant, but no longer lists them.)
   tenants:
+    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

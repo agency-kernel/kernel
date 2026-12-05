@@ -73,7 +73,13 @@ them. The tag queue stays until 3 groups have landed through the native one; if 
 - **Known gap: an admin can still push to main.** On Free nothing technical stops an organisation owner, or a token
   with write access, from pushing straight to main. We cannot close it. We make it visible: a check on every push to
   main that the commit came from the queue, and a red board entry plus an issue when it did not. The rule is: never
-  push to main by hand.
+  push to main by hand. A push that copies the queue's committer and subject skips the heavy CI jobs on main (they
+  ran in the queue), but its `queued` job then fails without the queue's `merge-queue/tested` status, so main goes
+  red and the watchdog reports it.
+  Any workflow run in this repository can set the mark (every job token with `statuses: write` creates statuses as
+  `github-actions[bot]`, on any sha), including a new workflow file on any pushed branch or in the forged push itself.
+  So the mark stops a copied identity, an accident or a naive copy, not a deliberate bypass by someone who can push;
+  that is this gap.
 - **Write access.** Until worker tokens are narrowed, any write token can push to main. Narrowing them means a
   worker cannot push a branch with its own token either, so worker branches go through the queue identity or a
   fork; step 4 of the build order decides which.

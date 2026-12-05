@@ -97,9 +97,11 @@ jobs:
       fail-fast: true
       matrix:
         tag: ${{{{ fromJSON(needs.select.outputs.tags) }}}}
-    # The ceiling for the called jobs: only its land jobs ask for contents: write, every other job reads.
+    # The ceiling for the called jobs: only its land jobs ask for contents: write (the push) and statuses: write (the
+    # tested mark on the pushed merge); every other job reads.
     permissions:
       contents: write
+      statuses: write
     uses: ./.github/workflows/merge-queue-approval.yml
     with:
       tag: ${{{{ matrix.tag }}}}
@@ -140,8 +142,11 @@ def attempt(i: int) -> str:
   {c}-{i}:
     needs: {p}
     if: ${{{{ !cancelled() && needs.{p}.result == 'success' && needs.{p}.outputs.check_{c} == 'true' }}}}
+    # statuses: read is the ceiling `queued` in ci.yml and s4-checks.yml declares (it never runs here, but GitHub
+    # refuses a called workflow whose job asks for more than its caller allows).
     permissions:
       contents: read
+      statuses: read
     uses: ./{workflows[c]}
     with:
       base: {o('base')}
@@ -158,6 +163,7 @@ def attempt(i: int) -> str:
     timeout-minutes: 5
     permissions:
       contents: write
+      statuses: write
     outputs:
       outcome: ${{{{ steps.l.outputs.outcome }}}}
     steps:
@@ -173,6 +179,9 @@ def attempt(i: int) -> str:
           REQUIRED: {o('required')}
           RESULTS: "{results}"
           MQ_RUN_URL: ${{{{ github.server_url }}}}/${{{{ github.repository }}}}/actions/runs/${{{{ github.run_id }}}}
+          # The job token, not the push credentials: the tested mark's creator is then github-actions[bot], which
+          # `queued` in ci.yml and s4-checks.yml requires.
+          MQ_MARK_TOKEN: ${{{{ github.token }}}}
         run: >-
           python3 tools/merge-queue/queue.py land --attempt {i} --tag "$TAG" --status "$STATUS" --reason "$REASON"
           --branch "$BRANCH" --base "$BASE" --head "$HEAD_SHA" --merge "$MERGE" --required "$REQUIRED"

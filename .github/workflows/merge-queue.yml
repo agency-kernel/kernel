@@ -56,9 +56,11 @@ jobs:
       fail-fast: true
       matrix:
         tag: ${{ fromJSON(needs.select.outputs.tags) }}
-    # The ceiling for the called jobs: only its land jobs ask for contents: write, every other job reads.
+    # The ceiling for the called jobs: only its land jobs ask for contents: write (the push) and statuses: write (the
+    # tested mark on the pushed merge); every other job reads.
     permissions:
       contents: write
+      statuses: write
     uses: ./.github/workflows/merge-queue-approval.yml
     with:
       tag: ${{ matrix.tag }}

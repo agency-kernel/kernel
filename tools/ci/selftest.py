@@ -29,12 +29,14 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import yaml
@@ -480,8 +482,10 @@ def concurrency_case() -> None:
     ctx = {"github": {"event_name": "push", "ref": "refs/heads/main", "sha": "s"}, "inputs": {}}
     expect(ev("${{ !inputs.merge_sha }}", ctx) is True and ev("${{ inputs.merge_sha && 'x' || 'y' }}", ctx) == "y"
            and ev("a-${{ format('{0}-{1}', github.ref, github.sha) }}", ctx) == "a-refs/heads/main-s"
-           and ev("${{ github.event_name == 'PUSH' }}", ctx) is True and ev(False, ctx) is False,
-           "the expression interpreter: !, && / || values, format(), case-insensitive ==, plain scalars")
+           and ev("${{ github.event_name == 'PUSH' }}", ctx) is True and ev(False, ctx) is False
+           and ev("${{ startsWith(github.ref, 'REFS/heads') && !startsWith(github.ref, 'heads') }}", ctx) is True
+           and ev("${{ contains(github.ref, 'MAIN') && !contains(github.ref, 'mainx') }}", ctx) is True,
+           "the expression interpreter: !, && / || values, format(), startsWith(), contains(), case-insensitive ==, plain scalars")
     workflows = {p.name: yaml.safe_load(p.read_text()) for p in sorted((ROOT / ".github/workflows").glob("*.yml"))}
     bad = concurrency.problems(workflows)
     expect(not bad, f"every workflow's concurrency: main latest only, pull requests cancel, merge queue per merge {bad}")
@@ -561,6 +565,140 @@ def skills_selftest(d: Path) -> None:
     got = skills_case(root)
     expect([b.split(":")[0] for b in got] == ["long", "noname", "unlisted"],
            f"planted: a wrong name, a skill longer than a page and an unlisted skill are each refused ({got})")
+
+
+# Push runs on main (x-main-push-smoke): a merge-queue commit runs only the small `queued` job, because the queue ran
+# every required check on that exact commit before it pushed it; every other push, pull request, dispatch and the
+# queue's own test run (workflow_call, input merge_sha) runs the heavy jobs and not `queued`. The watchdog's main-red
+# reads push runs, so a queue commit's run still ends green (a run with every job skipped would decide nothing).
+MAIN_PUSH_HEAVY = {"ci.yml": ["check", "test"], "s4-checks.yml": ["check", "tenants"]}
+
+
+QUEUE_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"  # tools/merge-queue/config.toml committer_email
+
+
+def _event(event: str, committer: str, message: str, merge_sha: str = "", email: str = QUEUE_EMAIL) -> dict:
+    return {"github": {"event_name": event, "ref": "refs/heads/main", "sha": "s",
+                       "event": {"head_commit": {"committer": {"name": committer, "email": email},
+                                                 "message": message}}},
+            "inputs": {"merge_sha": merge_sha} if merge_sha else {}}
+
+
+def main_push_runs(workflows: dict[str, dict], ctx: dict) -> dict[str, list[str]]:
+    """The jobs of MAIN_PUSH_HEAVY plus `queued` that each workflow would start for this event."""
+    out = {}
+    for wf, names in MAIN_PUSH_HEAVY.items():
+        jobs = workflows[wf]["jobs"]
+        def runs(job: dict) -> bool:
+            cond = job.get("if", True)
+            cond = cond if not isinstance(cond, str) or "${{" in cond else "${{ " + cond + " }}"
+            return concurrency._truthy(concurrency.evaluate(cond, ctx))
+        out[wf] = [n for n in names + ["queued"] if n in jobs and runs(jobs[n])]
+    return out
+
+
+def main_push_case() -> None:
+    print("main push")
+    workflows = {p.name: yaml.safe_load(p.read_text()) for p in sorted((ROOT / ".github/workflows").glob("*.yml"))}
+    full, smoke = dict(MAIN_PUSH_HEAVY), {wf: ["queued"] for wf in MAIN_PUSH_HEAVY}
+    single = "Merge kt/scheme-overlay (30aed3d3bd43) via merge queue\n\nCo-Authored-By: a <a@example.test>"
+    batch = "Merge a batch of 3 via merge queue: kt/a (0123456789ab), kv/b (0123456789ab), kb/c (0123456789ab)"
+    r = main_push_runs(workflows, _event("push", "merge-queue", single))
+    expect(r == smoke, f"a merge-queue commit pushed to main runs only `queued` ({r})")
+    r = main_push_runs(workflows, _event("push", "merge-queue", batch))
+    expect(r == smoke, f"a merge-queue batch pushed to main runs only `queued` ({r})")
+    expect(all("queued" in main_push_runs(workflows, _event("push", "merge-queue", m))[wf] for m in (single, batch)
+               for wf in MAIN_PUSH_HEAVY), "a queue commit's push run still starts `queued`, so main-red reads a verdict")
+    steps = [st for wf in MAIN_PUSH_HEAVY for st in workflows[wf]["jobs"]["queued"]["steps"]]
+    expect(all("uses" not in st and "${{" not in st.get("run", "") for st in steps),
+           "`queued` checks out nothing and splices nothing into its script")
+    cfg = (ROOT / "tools/merge-queue/config.toml").read_text()
+    expect(f'committer_email = "{QUEUE_EMAIL}"' in cfg and 'committer_name = "merge-queue"' in cfg,
+           "the gate's committer name and email are the queue's (tools/merge-queue/config.toml)")
+    for what, ctx in [("a bot commit pushed to main", _event("push", "agency-kernel-bot[bot]", "G50: a change")),
+                      ("a person's merge pushed to main", _event("push", "someone", single)),
+                      ("a merge-queue commit without the queue's subject", _event("push", "merge-queue", "Fix main")),
+                      ("the queue's name and subject with another email",
+                       _event("push", "merge-queue", single, email="someone@example.test")),
+                      ("a pull request", _event("pull_request", "merge-queue", single)),
+                      ("the queue's own test run", _event("push", "merge-queue", single, merge_sha="m")),
+                      ("a dispatch", _event("workflow_dispatch", "merge-queue", single))]:
+        r = main_push_runs(workflows, ctx)
+        expect(r == full, f"{what} runs every heavy job and not `queued` ({r})")
+
+    def planted(wf: str, job: str, cond, ctx: dict) -> dict[str, list[str]]:
+        w = copy.deepcopy(workflows)
+        if cond is None:
+            w[wf]["jobs"][job].pop("if")
+        else:
+            w[wf]["jobs"][job]["if"] = cond
+        return main_push_runs(w, ctx)
+    bot, queue = _event("push", "agency-kernel-bot[bot]", "G50: a change"), _event("push", "merge-queue", batch)
+    r = planted("ci.yml", "test", "${{ github.event_name != 'push' }}", bot)
+    expect(r["ci.yml"] == ["check"], f"planted: a test job that skips every push to main is caught ({r})")
+    r = planted("s4-checks.yml", "tenants", None, queue)
+    expect(r["s4-checks.yml"] == ["tenants", "queued"], f"planted: s4 tenants without the gate reruns a queue commit ({r})")
+    r = planted("ci.yml", "queued", "${{ false }}", queue)
+    expect(r["ci.yml"] == [], f"planted: a queue commit's run with no job left (decides nothing) is caught ({r})")
+
+
+def queued_script_case() -> None:
+    """`queued` (ci.yml, s4-checks.yml) against a fake GitHub API: it passes only for a commit with two parents and the
+    queue's merge-queue/tested status (success, set by github-actions[bot]), waiting for a status that comes late."""
+    print("main push: `queued` checks the queue's evidence")
+    import http.server
+    import threading
+    workflows = {wf: yaml.safe_load((ROOT / ".github/workflows" / wf).read_text()) for wf in MAIN_PUSH_HEAVY}
+    scripts = {wf: [st["run"] for st in w["jobs"]["queued"]["steps"] if "run" in st] for wf, w in workflows.items()}
+    expect(len({tuple(v) for v in scripts.values()}) == 1 and all(len(v) == 1 for v in scripts.values()),
+           "ci.yml and s4-checks.yml run the same one-step `queued` check")
+    perms = {wf: w["jobs"]["queued"].get("permissions") for wf, w in workflows.items()}
+    expect(all(p == {"contents": "read", "statuses": "read"} for p in perms.values()),
+           f"`queued` reads statuses and nothing more ({perms})")
+    good = {"context": "merge-queue/tested", "state": "success", "creator": {"login": "github-actions[bot]"},
+            "target_url": "https://run.example.test/1"}
+    world = {}  # sha -> (parents, statuses, seconds before the statuses appear)
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            m = re.fullmatch(r"/repos/o/r/commits/([0-9a-z]+)(/statuses\?per_page=100)?", self.path)
+            parents, statuses, late = world[m.group(1)]
+            if m.group(2):
+                body = statuses if time.monotonic() >= late else []
+            else:
+                body = {"parents": [{"sha": str(i)} for i in range(parents)]}
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def run(script: str, sha: str, parents: int, statuses: list, late: float = 0.0) -> subprocess.CompletedProcess:
+        world[sha] = (parents, statuses, time.monotonic() + late)
+        env = {**os.environ, "GITHUB_API_URL": f"http://127.0.0.1:{srv.server_port}", "TOKEN": "t", "REPO": "o/r",
+               "SHA": sha, "QUEUED_WAIT": "1.5"}
+        return subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env=env, timeout=60)
+    for wf, (script,) in scripts.items():
+        p = run(script, "a1", 2, [good])
+        expect(p.returncode == 0 and "was tested by the merge queue" in p.stdout,
+               f"{wf}: a queue merge with its tested mark passes ({p.returncode}: {p.stderr.strip()[-160:]})")
+        p = run(script, "a2", 2, [good], late=0.6)
+        expect(p.returncode == 0, f"{wf}: a mark that comes a moment after the push is waited for ({p.stderr.strip()[-160:]})")
+        for what, sha, parents, statuses in [
+                ("a forged commit with one parent", "b1", 1, [good]),
+                ("a forged merge with no tested mark", "b2", 2, []),
+                ("a mark set by another account", "b3", 2, [{**good, "creator": {"login": "agency-kernel-bot[bot]"}}]),
+                ("a mark that is not success", "b4", 2, [{**good, "state": "failure"}]),
+                ("another context's success", "b5", 2, [{**good, "context": "ci"}])]:
+            p = run(script, sha, parents, statuses)
+            expect(p.returncode != 0 and "looks like a merge-queue commit" in p.stderr,
+                   f"{wf}: {what} fails `queued`, so main goes red ({p.returncode}: {p.stderr.strip()[-120:]})")
+    srv.shutdown()
 
 
 def registry_case(d: Path) -> None:
@@ -786,6 +924,8 @@ def main() -> int:
     routing()
     script_paths()
     concurrency_case()
+    main_push_case()
+    queued_script_case()
     print(f"\nci gate self-test: {len(FAILS)} failure(s)")
     return 1 if FAILS else 0
 

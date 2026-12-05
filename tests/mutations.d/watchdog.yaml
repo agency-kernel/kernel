@@ -73,3 +73,11 @@ mutations:
     replace: "    if False:\n"
     run: python3 tools/watchdog/test_watchdog.py
     fails_with: "green again: the main-red label goes"
+
+  - id: watchdog-by-queue-subject
+    rule: proc-mps-2
+    file: tools/watchdog/watchdog.py
+    search: "            and msg.startswith(\"merge \") and \" via merge queue\" in msg)"
+    replace: "            and True)"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "only the subject differs"

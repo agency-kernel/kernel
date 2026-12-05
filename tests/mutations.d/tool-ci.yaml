@@ -115,3 +115,93 @@ mutations:
     replace: "        if False:\n"
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  planted: a wrong name, a skill longer than a page and an unlisted skill are each refused"
+
+  # Merge-queue commits pushed to main run only the small `queued` job (lesson proc-mps-1, tools/ci/selftest.py
+  # "main push"): each gate, removed, is caught.
+  - id: ci-main-push-test-gate
+    rule: proc-mps-1
+    file: .github/workflows/ci.yml
+    search: "  test:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}\n"
+    replace: "  test:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a merge-queue commit pushed to main runs only `queued`"
+
+  - id: ci-main-push-s4-gate
+    rule: proc-mps-1
+    file: .github/workflows/s4-checks.yml
+    search: "  tenants:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && startsWith(github.event.head_commit.message, 'Merge ') && contains(github.event.head_commit.message, ' via merge queue')) }}\n"
+    replace: "  tenants:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a merge-queue batch pushed to main runs only `queued`"
+
+  - id: ci-main-push-queue-test-run
+    rule: proc-mps-1
+    file: .github/workflows/ci.yml
+    search: "  check:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && "
+    replace: "  check:\n    if: ${{ !(github.event_name == 'push' && "
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  the queue's own test run runs every heavy job"
+
+  - id: ci-main-push-committer
+    rule: proc-mps-1
+    file: .github/workflows/ci.yml
+    search: "  check:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && "
+    replace: "  check:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && "
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a person's merge pushed to main runs every heavy job"
+
+  - id: ci-main-push-smoke
+    rule: proc-mps-1
+    file: .github/workflows/ci.yml
+    search: "  queued:\n    if: ${{ github.event_name == 'push' && "
+    replace: "  queued:\n    if: ${{ github.event_name == 'never' && "
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  a queue commit's push run still starts `queued`"
+
+  - id: ci-main-push-email
+    rule: proc-mps-2
+    file: .github/workflows/ci.yml
+    search: "  check:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && github.event.head_commit.committer.email == '41898282+github-actions[bot]@users.noreply.github.com' && "
+    replace: "  check:\n    if: ${{ !(github.event_name == 'push' && !inputs.merge_sha && github.event.head_commit.committer.name == 'merge-queue' && "
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  the queue's name and subject with another email runs every heavy job"
+
+  - id: ci-queued-parents
+    rule: proc-mps-2
+    file: .github/workflows/ci.yml
+    search: "          if parents != 2:\n"
+    replace: "          if False:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml: a forged commit with one parent fails `queued`"
+
+  - id: ci-queued-mark
+    rule: proc-mps-2
+    file: .github/workflows/s4-checks.yml
+    search: "              if marks:\n"
+    replace: "              if True:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  s4-checks.yml: a forged merge with no tested mark fails `queued`"
+
+  - id: ci-queued-creator
+    rule: proc-mps-2
+    file: .github/workflows/ci.yml
+    search: " and (s.get(\"creator\") or {}).get(\"login\") == \"github-actions[bot]\"]"
+    replace: "]"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml: a mark set by another account fails `queued`"
+
+  - id: ci-queued-waits
+    rule: proc-mps-2
+    file: .github/workflows/ci.yml
+    search: "              if time.monotonic() >= end:\n"
+    replace: "              if True:\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml: a mark that comes a moment after the push is waited for"
+
+  - id: ci-main-push-contains
+    rule: proc-mps-1
+    file: tools/ci/concurrency.py
+    search: "                return _str(args[1]).lower() in _str(args[0]).lower()\n"
+    replace: "                return True\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  the expression interpreter"

@@ -1,7 +1,8 @@
 """Concurrency groups of the workflows (docs/runner.md, "Main runs"), checked by tools/ci/selftest.py.
 
 GitHub evaluates `concurrency.group` and `cancel-in-progress` per run. This module evaluates them with a small
-interpreter of the expression subset the workflows use (contexts, string literals, ==, !=, !, &&, ||, format()), so
+interpreter of the expression subset the workflows use (contexts, string literals, ==, !=, !, &&, ||, format(),
+startsWith(), contains() on strings), so
 the self-test checks what a run would actually get, not the text:
 
 - a push to main: one group per workflow, without the commit sha or run id, never cancelled. GitHub then lets the
@@ -119,6 +120,10 @@ class _Parser:
                 if self.peek()[1] == ",":
                     self.take()
             self.take(")")
+            if text == "startsWith":
+                return _str(args[0]).lower().startswith(_str(args[1]).lower())
+            if text == "contains":
+                return _str(args[1]).lower() in _str(args[0]).lower()
             if text != "format":
                 raise ValueError(f"function {text}() is not supported")
             return re.sub(r"\{(\d+)\}", lambda m: _str(args[int(m.group(1)) + 1]), _str(args[0]))
