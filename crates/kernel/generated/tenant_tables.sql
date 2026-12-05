@@ -682,6 +682,7 @@ CREATE TABLE IF NOT EXISTS report_sections (
   returned_reason text CHECK (returned_reason IN ('incomplete', 'inaccurate', 'correction', 'other')),
   returned_at timestamptz,
   occurrence_title text,
+  occurrence_starts_at timestamptz,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT report_sections_status_values CHECK (status IN ('draft', 'submitted', 'validated')),

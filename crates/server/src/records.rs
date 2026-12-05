@@ -604,7 +604,7 @@ async fn meta(
         "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
         "display": b.display,
         // Read-model columns (H8): returned with each row, never accepted in a write.
-        "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": "text", "of": l.of, "label": label(&l.label) }))
+        "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": format!("{:?}", l.column_type()).to_lowercase(), "of": l.of, "label": label(&l.label) }))
             .chain(b.read_model.computed.iter().map(|c| json!({ "name": c.name, "kind": "computed",
                 "type": manifest::column_type(b, &c.name).map(|t| format!("{t:?}").to_lowercase()), "label": label(&c.label) })))
             .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": counted(&c.entity), "label": label(&c.label) })))

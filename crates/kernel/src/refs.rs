@@ -143,7 +143,7 @@ impl Kernel {
                         )?)
                         .await?;
                     match rows.first() {
-                        Some(row) => display_of(tt, &db::decode(tt, row)?),
+                        Some(row) => label_of(tt, l.field, &db::decode(tt, row)?),
                         None => Value::Null,
                     }
                 }
@@ -154,7 +154,8 @@ impl Kernel {
         Ok(out)
     }
 
-    /// The record `rec` of `t` changed: every stored label copying its display is rewritten (same transaction).
+    /// The record `rec` of `t` changed: every stored label copying its display, or a field the write changed, is
+    /// rewritten (same transaction).
     pub(crate) async fn cascade_labels(
         &self,
         s: &Session,
@@ -169,18 +170,30 @@ impl Kernel {
                 .iter()
                 .any(|f| changed.contains_key(*f))
         });
-        if t.label_dependents.is_empty() || !touches_display {
-            return Ok(());
-        }
-        let label = display_of(t, rec);
         for d in &t.label_dependents {
+            let touched = match d.field {
+                Some(f) => changed.contains_key(f),
+                None => touches_display,
+            };
+            if !touched {
+                continue;
+            }
             let dt = self.internal(d.table)?;
+            let label = label_of(t, d.field, rec);
             s.tx.query(&query::set_label(
                 dt, ctx.tenant, d.column, d.of, id, &label,
             )?)
             .await?;
         }
         Ok(())
+    }
+}
+
+/// What a label copies of the record `r`: its `field` where it names one (G61), else its display.
+fn label_of(t: &Table, field: Option<&str>, r: &Record) -> Value {
+    match field {
+        Some(f) => r.get(f).cloned().unwrap_or(Value::Null),
+        None => display_of(t, r),
     }
 }
 
