@@ -2,7 +2,7 @@
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
 import { activePreset, celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
-import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
@@ -193,7 +193,7 @@ const Repeat = ({ node, ctx }: NodeProps) => (
 function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; inLink?: boolean }) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  const main = <Formatted v={v} format={fmt} ctx={ctx} tones={typeof col === 'string' ? undefined : col.tones} inLink={inLink} />;
+  const main = <Formatted v={v} format={fmt} ctx={ctx} {...columnFormat(col)} inLink={inLink} />;
   if (typeof col === 'string' || (!col.icon && !col.secondary)) return main;
   return (
     <CellFrame icon={col.icon} secondary={col.secondary ? formatValue(getPath(row, col.secondary), undefined, ctx.locale, formatOptions(ctx)) : undefined}>

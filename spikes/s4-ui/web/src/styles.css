@@ -82,6 +82,8 @@ a { color: var(--color-link); }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: var(--pill-radius); background: var(--pill-background); font-size: var(--font-size-small); border: 1px solid var(--pill-border); }
 .progress progress { accent-color: var(--progress-fill); background: var(--progress-track); }
+.steps { display: inline-flex; gap: 4px; align-items: center; }
+.steps .step { display: inline-flex; }
 .tone-success { color: var(--color-status-success); } .tone-warning { color: var(--color-status-warning); } .tone-danger { color: var(--color-status-danger); }
 .meta { margin: 2px 0; color: var(--color-text-muted); font-size: var(--font-size-small); }
 

@@ -3,9 +3,9 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
+import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
@@ -39,9 +39,9 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   return formatValue(v, format, locale, o);
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
-function Cell({ ctx, meta, row, field, format, tones, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; format?: string; tones?: unknown; zone?: string; inLink?: boolean }) {
+function Cell({ ctx, meta, row, field, format, tones, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; format?: string; tones?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
   const v = getPath(row, field);
-  return <Formatted v={v} format={format} ctx={ctx} tones={tones} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone))} />;
+  return <Formatted v={v} format={format} ctx={ctx} tones={tones} steps={steps} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone, steps))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
 const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
@@ -189,7 +189,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
   const cell = (row: Row, c: any, inLink = false) => {
-    const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} tones={typeof c === 'string' ? undefined : c.tones} zone={zoneOf(p, row)} inLink={inLink} />;
+    const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
     if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;
     const sec = c.secondary ? display(meta, c.secondary, getPath(row, c.secondary), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))) : undefined;
     return (
@@ -353,7 +353,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const meta = useMeta(ctx, p.query);
   const row = useBinding(p, ctx).res.rows[0];
   if (!row || !p.query) return null;
-  const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} format={typeof f === 'string' ? undefined : f.format} tones={typeof f === 'string' ? undefined : f.tones} zone={zoneOf(p, row)} />;
+  const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} format={typeof f === 'string' ? undefined : f.format} {...columnFormat(f)} zone={zoneOf(p, row)} />;
   const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>

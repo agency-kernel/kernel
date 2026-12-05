@@ -12,12 +12,19 @@ export type FormatOptions = {
   currency?: string;
   /** Value -> tone map of a pill (config, never code). */
   tones?: Record<string, string>;
+  /** The steps of a `steps` value, in order (config, G25): each step's key in the value, its label and icon. */
+  steps?: readonly StepConfig[];
   /** Reference instant of `when` (tests); defaults to the current time. */
   now?: Date;
 };
 
+/** One configured step of a `steps` value (G25): its key in the value, its label, an icon registry name. */
+export type StepConfig = { key: string; label: string; icon?: string };
+/** A step of a value, resolved: met when the value says so. */
+export type Step = StepConfig & { met: boolean };
+
 /** How a renderer draws a formatted value beyond its text. */
-export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel';
+export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps';
 
 export type FormatEntry = {
   render: FormatRender;
@@ -152,7 +159,31 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
   phone: { render: 'tel', text: (v) => plain(v), example: '+1 555 0100' },
   /** A position in a ranking (block B2): `#1`, `#2`…; a value that is not a whole number of at least 1 shows as plain text. */
   rank: { render: 'text', text: (v) => { const n = num(v); return n !== null && Number.isInteger(n) && n >= 1 ? `#${n}` : plain(v); }, example: 1 },
+  /** A row's steps (onboarding, G25), done or not: `1/3 · Email ✓ · Contract ○ · Photo ○`. See `stepsOf`. */
+  steps: {
+    render: 'steps',
+    text: (v, _l, o) => {
+      const s = stepsOf(v, o);
+      if (!s) return plain(v);
+      return [`${s.filter((x) => x.met).length}/${s.length}`, ...s.map((x) => `${x.label} ${x.met ? '✓' : '○'}`)].join(' · ');
+    },
+    example: { email: true, contract: false, photo: false },
+  },
 };
+
+/**
+ * The steps of a value (G25): a map of step key -> done (any truthy value is done) or a list of the keys done. With
+ * configured steps, those steps in their order (a key the value lacks is not done; a key the config lacks is not
+ * shown); without, the map's own keys as labels. Null when the value is neither (then it shows as plain text).
+ */
+export function stepsOf(v: unknown, o: FormatOptions = {}): Step[] | null {
+  const list = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
+  const map = obj(v);
+  if (!list && !map) return null;
+  const isMet = (key: string) => (list ? list.includes(key) : Object.hasOwn(map!, key) && !!map![key]);
+  const config = o.steps?.length ? o.steps : map ? Object.keys(map).map((key) => ({ key, label: key })) : list!.map((key) => ({ key, label: key }));
+  return config.map((s) => ({ ...s, met: isMet(s.key) }));
+}
 
 /** The entry of a format name, or null for no format or an unknown one (then the value shows as plain text). */
 export function formatOf(format: string | undefined): FormatEntry | null {
