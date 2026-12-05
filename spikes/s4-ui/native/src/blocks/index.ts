@@ -7,6 +7,9 @@ import { NativeRecordsTable } from './records/table.tsx';
 import { NativeRecordsTile } from './records/tile.tsx';
 import { NativeRecordsDetail } from './records/detail.tsx';
 import { NativeRecordsForm } from './records/form.tsx';
+import { NativeRecordsCalendar } from './records/calendar.tsx';
+import { NativeHistory } from './records/history.tsx';
+import { NativeRouteForm } from './records/route-form.tsx';
 
 export const RECORDS_BLOCKS: Record<string, ComponentType<NodeProps>> = {
   'table@2': NativeRecordsTable,
@@ -15,4 +18,12 @@ export const RECORDS_BLOCKS: Record<string, ComponentType<NodeProps>> = {
   'detail@1': NativeRecordsDetail,
   'form@2': NativeRecordsForm,
   'form@1': NativeRecordsForm,
+  'calendar@1': NativeRecordsCalendar,
+};
+
+/** Blocks that exist on the records API only (the mock door has no trail, saved views or settings): drawn on the
+ *  records door, nothing elsewhere, as the web registry's `recordsOnly`. */
+export const RECORDS_ONLY_BLOCKS: Record<string, ComponentType<NodeProps>> = {
+  'history@1': NativeHistory,
+  'route-form@1': NativeRouteForm,
 };

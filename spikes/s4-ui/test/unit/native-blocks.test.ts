@@ -41,12 +41,9 @@ function webBlocks(): Map<string, { records: boolean }> {
  * family lands. Empty when every usager block is native.
  */
 const PENDING = new Set([
-  'calendar@1 records',
   'filter-bar@1',
   'saved-views@1',
-  'history@1',
   'settings@1',
-  'route-form@1',
   'directory@1',
 ]);
 

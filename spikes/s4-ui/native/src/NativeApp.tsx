@@ -1,11 +1,12 @@
 // Expo app shell: same host and document as web, native components. Tenant and roles are runtime
 // context (one binary for every agency), never build-time constants.
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS, LAYOUT } from '@s4/runtime';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
+import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
 
 type LocationAdapter = { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
 type Host = ReturnType<typeof useScreenHost>;
@@ -80,6 +81,13 @@ export function NativeApp({ base, sel, manifest, location }: { base: string; sel
 export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode }) {
   const { height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
+  // a new page opens the group that holds it (the reader's earlier choice for that group is forgotten)
+  const shown = st.status === 'ready' && 'nav' in st.doc ? st.doc : null;
+  const page = shown ? (shown.route === 'page.home' ? shown.page : shown.route) : '';
+  useEffect(() => {
+    if (shown) setGroupChoices((c) => onPage(c, shown.nav.items, page));
+  }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
   if (st.status === 'loading') return <View aria-busy testID="state-loading" />;
   if (st.status === 'error') return <Text role="alert">{st.message}</Text>;
   if (st.status === 'update')
@@ -127,8 +135,19 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
           .filter((g) => doc.nav.items.some((i) => i.group === g.id))
           .map((g) => (
             <View key={g.id} role="group" aria-label={g.label}>
-              <Text style={{ marginTop: 16, marginBottom: 4, marginHorizontal: 10, fontSize: 14, color: theme['color.text.muted'], textTransform: 'uppercase' }}>{g.label}</Text>
-              <View role="list">
+              <Pressable
+                role="button"
+                aria-expanded={groupOpen(g, doc.nav.items, current, groupChoices)}
+                onPress={() => setGroupChoices((c) => toggleGroup(c, g, doc.nav.items, current))}
+                style={{ minHeight: 44, marginTop: 16, marginBottom: 4, marginHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <Text style={{ fontSize: 14, color: theme['color.text.muted'], textTransform: 'uppercase' }}>{g.label}</Text>
+                <View
+                  aria-hidden
+                  style={{ width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: theme['color.text.muted'], transform: [{ rotate: groupOpen(g, doc.nav.items, current, groupChoices) ? '0deg' : '-90deg' }] }}
+                />
+              </Pressable>
+              <View role="list" style={groupOpen(g, doc.nav.items, current, groupChoices) ? undefined : { display: 'none' }}>
                 {doc.nav.items
                   .filter((i) => i.group === g.id)
                   .map((it) => (

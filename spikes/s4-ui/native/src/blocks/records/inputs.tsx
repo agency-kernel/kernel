@@ -15,7 +15,7 @@ import { fromLocalInput, intOf, localInput, scaleOf, toggled } from './logic.ts'
 
 type InputProps = { m: FieldMeta | undefined; f: any; value: any; set: (v: any) => void; id: string; label: string; err?: string; zone?: string };
 
-function Box({ th, err, ...rest }: any) {
+export function Box({ th, err, ...rest }: any) {
   return (
     <TextInput
       {...rest}
@@ -24,7 +24,7 @@ function Box({ th, err, ...rest }: any) {
   );
 }
 
-function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; label: string; onPress: () => void; role?: 'checkbox' | 'radio' }) {
+export function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; label: string; onPress: () => void; role?: 'checkbox' | 'radio' }) {
   const th = useT();
   return (
     <Pressable role={role} aria-checked={on} aria-label={label} onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2), minHeight: 44 }}>
