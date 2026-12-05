@@ -1,0 +1,19 @@
+# kb/menu-groups: sidebar groups that open and close (spikes/s4-ui/web/src/shell/groups.ts).
+format: mutations/1
+mutations:
+  - id: kb-menu-group-collapsed-start
+    rule: kb-7
+    file: spikes/s4-ui/web/src/shell/groups.ts
+    search: "  return !g.collapsed;"
+    replace: "  return true;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/menu-groups.test.ts
+    fails_with: "a group marked collapsed starts closed"
+  - id: kb-menu-group-current-opens
+    rule: kb-7
+    file: spikes/s4-ui/web/src/shell/groups.ts
+    search: "  if (!g || !Object.hasOwn(choices, g)) return choices;"
+    replace: "  return choices;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/menu-groups.test.ts
+    fails_with: "a new page in that group opens it"

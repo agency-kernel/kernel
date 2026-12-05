@@ -39,6 +39,11 @@ a { color: var(--color-link); }
   margin: 16px 0 4px; padding: var(--nav-group-padding) 10px; font-size: var(--font-size-small); color: var(--nav-group-text); text-transform: uppercase; letter-spacing: var(--font-label-tracking);
   background: var(--nav-group-background); box-shadow: inset 0 0 0 var(--border-width-thin) var(--nav-group-border); border-radius: var(--nav-group-radius);
 }
+/* the label is the group's disclosure button: it opens and closes the group's items */
+button.nav-group-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 32px; border: 0; font-family: inherit; text-align: start; cursor: pointer; }
+.nav-group-chevron { width: 0; height: 0; border-inline: 4px solid transparent; border-top: 5px solid currentColor; transition: transform 120ms; }
+button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: rotate(-90deg); }
+.nav-rail button.nav-group-label { justify-content: center; padding-inline: 2px; font-size: var(--font-size-caption); }
 .nav-bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; background: var(--color-surface-raised); border-top: 1px solid var(--color-surface-border); }
 .nav-bottom-tabs > ul { display: flex; }
 .nav-bottom-tabs > ul > li { flex: 1; min-width: 0; }

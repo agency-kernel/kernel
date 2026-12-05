@@ -1,0 +1,33 @@
+# Menu group catalogue cases (shell, sidebar and rail): `open` is the groups shown open for the current page and the
+# reader's choices; `after_page` (when given) is the choices once the reader opened `next`.
+items: &items
+  - { id: planning, label: Planning, icon: calendar, route: page.planning }
+  - { id: groups, label: Groups, icon: layers, route: page.cohorts, group: setup }
+  - { id: invoices, label: Invoices, icon: receipt, route: page.invoices, group: finance }
+  - { id: analytics, label: Analytics, icon: chart, route: page.analytics, group: finance }
+groups: &groups
+  - { id: setup, label: Setup }
+  - { id: finance, label: Finance, collapsed: true }
+cases:
+  - id: start
+    title: A group starts open unless the navigation marks it collapsed
+    current: page.planning
+    choices: {}
+    open: [setup]
+  - id: current-page
+    title: The group holding the current page is open, even when marked collapsed
+    current: page.invoices
+    choices: {}
+    open: [setup, finance]
+  - id: reader-closes
+    title: The reader's choice wins, the current page's group included
+    current: page.invoices
+    choices: { setup: false, finance: false }
+    open: []
+  - id: next-page
+    title: Opening a page in a group the reader closed opens that group again; other choices stay
+    current: page.planning
+    choices: { setup: false, finance: false }
+    next: page.analytics
+    after_page: { setup: false }
+    open: [finance]

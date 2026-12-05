@@ -8,6 +8,7 @@ import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@
 import { webRegistry } from './registry.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
+import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
 import './styles.css';
 
 // the token first: it may come in the fragment, which the hash router would otherwise read as a route
@@ -42,6 +43,13 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const registry = useMemo(() => webRegistry(manifest.blocks), [manifest]);
   const st = useScreenHost({ base: '.', sel, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
   const [moreOpen, setMoreOpen] = useState(false);
+  const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
+  // a new page opens the group that holds it (the reader's earlier choice for that group is forgotten)
+  const shown = st.status === 'ready' && 'nav' in st.doc ? st.doc : null;
+  const page = shown ? (shown.route === 'page.home' ? shown.page : shown.route) : '';
+  useEffect(() => {
+    if (shown) setGroupChoices((c) => onPage(c, shown.nav.items, page));
+  }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (st.status === 'loading') return <div className="app" data-state="loading" aria-busy="true" />;
   if (st.status === 'error') return <div className="app" data-state="error" role="alert">{st.message}</div>;
@@ -81,8 +89,17 @@ function App({ manifest }: { manifest: ClientManifest }) {
           .filter((g) => doc.nav.items.some((i) => i.group === g.id))
           .map((g) => (
             <div key={g.id} role="group" aria-label={g.label} className="nav-group">
-              <p className="nav-group-label">{g.label}</p>
-              <ul>
+              <button
+                type="button"
+                className="nav-group-label"
+                aria-expanded={groupOpen(g, doc.nav.items, current, groupChoices)}
+                aria-controls={`nav-group-${g.id}`}
+                onClick={() => setGroupChoices((c) => toggleGroup(c, g, doc.nav.items, current))}
+              >
+                <span>{g.label}</span>
+                <span aria-hidden="true" className="nav-group-chevron" />
+              </button>
+              <ul id={`nav-group-${g.id}`} hidden={!groupOpen(g, doc.nav.items, current, groupChoices)}>
                 {doc.nav.items
                   .filter((i) => i.group === g.id)
                   .map((it) => (
