@@ -64,3 +64,13 @@ series.create:
     series.before_period_start: starts_at
     series.start_nonexistent: starts_at
     record.title_length: title
+# G57: one more participant on a session still planned (a party the writer sees, with a participation role).
+occurrences.add_participant:
+  method: POST
+  path: /v1/occurrences/{id}/participants
+  input:
+    - { name: party_id, type: ref, required: true }
+    - { name: role, type: choice, required: true, options: [organiser, provider, beneficiary] }
+  at:
+    occurrence.participant_not_a_member: party_id
+    occurrence.participant_role: role

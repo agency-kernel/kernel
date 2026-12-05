@@ -1,0 +1,65 @@
+# Mutation checks of adding a participant to a session (G57; crates/mod-occurrences/src/participants.rs and its
+# route in crates/server/src/api.rs; format and rules: tests/mutations.d/README.md). Rules:
+# docs/lessons.d/uifix-occurrence-participants.md (uop-1).
+format: mutations/1
+mutations:
+  # A session past its initial state (started, ended, cancelled) takes no participant.
+  - id: occurrence-participant-open
+    rule: uop-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "            if state.as_deref() != Some(l.initial.as_str()) {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
+    fails_with: "a cancelled session takes a participant"
+    needs: [db]
+
+  # Only a participation role.
+  - id: occurrence-participant-role
+    rule: uop-1
+    file: crates/mod-occurrences/src/participants.rs
+    search: "        if !self.participant_roles().iter().any(|r| r == role) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
+    fails_with: "an unknown role"
+    needs: [db]
+
+  # Only a party the writer sees.
+  - id: occurrence-participant-member
+    rule: uop-1
+    file: crates/server/src/api.rs
+    search: "    if !known.contains(&b.party_id) {"
+    replace: "    if known.is_empty() && false {"
+    run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
+    fails_with: "a party nobody sees is not a member"
+    needs: [db]
+
+  # The session is read under the writer's view before anything about the party.
+  - id: occurrence-participant-session-first
+    rule: uop-1
+    file: crates/server/src/api.rs
+    search: "    module.detail(&c, id).await?;"
+    replace: "    let _ = &module;"
+    run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
+    fails_with: "another site's session with an unknown party tells about the party"
+    needs: [db]
+
+  # A preview writes nothing.
+  - id: occurrence-participant-preview
+    rule: uop-1
+    file: crates/server/src/api.rs
+    search: "    let module = occurrences(&s).with_run(run);"
+    replace: "    let module = occurrences(&s);"
+    run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
+    fails_with: "a preview added a participant"
+    needs: [db]
+
+  # Only a coordinator (or a manager) creates a participation: the session's tutor, who may view and edit the
+  # participations of their sessions, may not add one, not even themselves.
+  - id: occurrence-participant-tutor-no-create
+    rule: uop-1
+    file: packs/tutoring/access/policies.cedar
+    search: 'permit (principal in Role::"tutor", action in [Action::"view", Action::"edit"], resource is Participation)'
+    replace: 'permit (principal in Role::"tutor", action in [Action::"view", Action::"edit", Action::"create"], resource is Participation)'
+    run: cargo test -p server --all-features --test planning_server a_coordinator_adds_a_participant_to_a_planned_session
+    fails_with: "the session's tutor adds themselves as a participant"
+    needs: [db]

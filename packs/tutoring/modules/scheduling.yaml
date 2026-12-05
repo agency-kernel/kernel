@@ -16,6 +16,7 @@ provides:
     - { method: GET, path: "/v1/occurrences/{id}" }
     - { method: POST, path: "/v1/occurrences/{id}/edit" }
     - { method: GET, path: "/v1/occurrences/{id}/report" }
+    - { method: POST, path: "/v1/occurrences/{id}/participants" }
     - { method: GET, path: "/v1/series" }
     - { method: POST, path: "/v1/series" }
     - { method: GET, path: "/v1/series/{id}" }
@@ -63,6 +64,9 @@ provides:
     - occurrence.reference_kind
     - occurrence.reference_archived
     - occurrence.organiser_not_a_member
+    - occurrence.participant_not_a_member
+    - occurrence.participant_role
+    - occurrence.not_open
     - occurrence.delivery_mode_mismatch
     - occurrence.meeting_type_not_meeting
     - report.already_signed
