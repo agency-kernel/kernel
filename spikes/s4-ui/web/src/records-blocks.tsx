@@ -8,10 +8,11 @@ import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from 
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
-import { SEGMENTED_WIDGET } from '@s4/schema';
+import { MINUTES_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from './blocks/segmented/logic.ts';
 import { Segmented } from './blocks/segmented/web.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
+import { MinutesInput } from './inputs/minutes.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -478,6 +479,8 @@ function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; 
       </div>
     );
   }
+  // Minutes after midnight (G62): a time of day, sent as the integer.
+  if (m?.type === 'int' && f?.widget === MINUTES_WIDGET) return <MinutesInput common={common} value={value} set={set} />;
   // A bounded integer (`min`, `max`): a scale of choices when short (a 1–5 rating), else a number box; sent as a
   // number, an emptied box as null.
   if (m?.type === 'int') {
