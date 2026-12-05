@@ -359,3 +359,4 @@ reason.media_item.url: "This address points to the viewer's own machine (localho
 reason.org_unit.parent_required: "A new unit sits under a parent unit"
 reason.site_profile.website: "Use an https address for the website"
 reason.site_profile.agreement_dates: "The agreement cannot end before it is signed"
+reason.availability.owner_missing: "A window belongs to a person or a programme: name one"

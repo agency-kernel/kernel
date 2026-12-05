@@ -1,0 +1,22 @@
+# Mutation checks of area `availability-programme` (format and rules: tests/mutations.d/README.md): lane KG-CFG G99,
+# availability windows of a party or a programme, never neither.
+format: mutations/1
+mutations:
+  # A window naming neither a party nor a programme accepted.
+  - id: availability-owner-required
+    rule: avprog-1
+    file: packs/tutoring/blueprints/availability.yaml
+    search: "record.party_id != null || record.programme_id != null"
+    replace: "true"
+    run: cargo test -p server --all-features --test availability_programme a_window_names_a_party_or_a_programme
+    fails_with: "a window naming neither a party nor a programme must be refused"
+    needs: [db]
+  # A coordinator allowed to add or change a programme's windows (owner decision, 4 Dec: managers only).
+  - id: availability-programme-manager-only
+    rule: avprog-1
+    file: packs/tutoring/access/policies.cedar
+    search: "!(resource has programme)"
+    replace: "true"
+    run: cargo test -p server --all-features --test availability_programme only_managers_set_a_programmes_windows
+    fails_with: "a coordinator must not add a programme window"
+    needs: [db]
