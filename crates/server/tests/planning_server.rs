@@ -953,6 +953,20 @@ fn sample(item: &serde_yaml_ng::Value) -> J {
 }
 
 impl W {
+    /// Status and raw text of a GET with `tok` (a CSV export is not JSON).
+    async fn text_as(&self, path: &str, tok: &str) -> (StatusCode, String) {
+        let req = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, String::from_utf8_lossy(&bytes).to_string())
+    }
+
     /// Status and raw text of an answer (a body the handler's extractor refused is plain text).
     async fn raw(&self, method: &str, path: &str, body: &J) -> (StatusCode, String) {
         let req = Request::builder()
@@ -4295,4 +4309,223 @@ async fn a_cascade_to_a_command_that_never_runs_touches_nothing() {
         assert_eq!(o["starts_at"], json!("2026-12-10T16:00:00Z"), "{o}");
     }
     w.done().await;
+}
+
+/// G11: a session's join link (`GET /v1/occurrences/{id}/join`) is the room's link, answered to a participant inside
+/// the join window (10 minutes before the start to 15 after the end, the declared defaults) while the session is not
+/// cancelled; a non-participant, a time outside the window, a cancelled session and a session without a room all
+/// get what an unknown session gets. No other read carries the link (a room record of its own, which only the flow
+/// principal may see): not the module's routes, the generic ones, the export or the history.
+#[tokio::test]
+async fn join_link_only_for_a_participant_inside_the_window() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, child) = w.people(w.site_a).await;
+    let (other_ta, _) = w.people(w.site_a).await;
+    let url = "https://video.example.test/room-1";
+    let with_room = |o: &J| {
+        let o = o.clone();
+        let w = &w;
+        async move {
+            // As the module stores it: a room record of its own, created as the flow principal.
+            let room = |join_url: &str| -> kernel_api::Record {
+                [
+                    ("id".to_string(), Value::Uuid(Uuid::now_v7())),
+                    ("occurrence_id".to_string(), Value::Uuid(uuid(&o["id"]))),
+                    ("room_id".to_string(), Value::Text("room-1".into())),
+                    ("join_url".to_string(), Value::Text(join_url.into())),
+                ]
+                .into_iter()
+                .collect()
+            };
+            let flow = kernel_api::RequestCtx::system(w.tenant, kernel_api::Cause::Flow);
+            kernel_api::Records::create(w.s.kernel.as_ref(), &flow, "occurrence_rooms", room(url))
+                .await
+                .expect("a room opened by a video adapter");
+            // No person may create one: the admin is refused.
+            let admin = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+            let other = kernel_api::Records::create(
+                w.s.kernel.as_ref(),
+                &admin,
+                "occurrence_rooms",
+                room("https://video.example.test/other"),
+            )
+            .await;
+            assert!(other.is_err(), "a person creates a room record: {other:?}");
+            // Nor puts a link in the occurrence's readable `data`: it has no `video` any more.
+            let data = w
+                .kernel_update(
+                    &o["id"],
+                    o["version"].as_i64().unwrap(),
+                    &[(
+                        "data",
+                        Value::Json(json!({ "video": { "room_id": "x", "join_url": url } })),
+                    )],
+                )
+                .await;
+            assert_eq!(
+                refusal_code(&data),
+                "field.schema_mismatch",
+                "the occurrence's data takes a video room: {data:?}"
+            );
+        }
+    };
+    let o = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            "2027-02-01T16:00:00Z",
+            "2027-02-01T17:00:00Z",
+        ))
+        .await;
+    with_room(&o).await;
+    let bare = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            "2027-02-02T16:00:00Z",
+            "2027-02-02T17:00:00Z",
+        ))
+        .await;
+    let join = |id: &J, who: Uuid| {
+        let path = format!("/v1/occurrences/{}/join", id.as_str().unwrap());
+        let w = &w;
+        let t = tok(who);
+        async move { w.req("GET", &path, &t, None).await }
+    };
+    let at = |t: &'static str| {
+        let w = &w;
+        async move { w.ok("POST", "/test/clock", Some(json!({ "set": t }))).await }
+    };
+    let unknown = join(&json!(Uuid::now_v7().to_string()), ta).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
+    // Before the window opens, and after it closes: as unknown.
+    at("2027-02-01T15:49:00Z").await;
+    assert_eq!(join(&o["id"], ta).await, unknown, "before the window");
+    at("2027-02-01T17:16:00Z").await;
+    assert_eq!(join(&o["id"], child).await, unknown, "after the window");
+    // Inside it: the provider and the learner get the room's link; another tutor and the admin (who sees the
+    // session) do not.
+    at("2027-02-01T15:50:00Z").await;
+    for who in [ta, child] {
+        let (st, j) = join(&o["id"], who).await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "a participant inside the window gets the link: {j}"
+        );
+        assert_eq!(j["join_url"], json!(url), "{j}");
+        assert_eq!(j["closes_at"], json!("2027-02-01T17:15:00Z"), "{j}");
+    }
+    assert_eq!(join(&o["id"], other_ta).await, unknown, "not a participant");
+    assert_eq!(
+        join(&o["id"], w.admin_id).await,
+        unknown,
+        "a viewer, not a participant"
+    );
+    // No person reads a room record, even through the kernel (there is no route to it): only the flow principal.
+    for who in [w.admin_id, ta, child] {
+        let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(who));
+        let rooms = kernel_api::Records::list(
+            w.s.kernel.as_ref(),
+            &ctx,
+            "occurrence_rooms",
+            Default::default(),
+        )
+        .await;
+        assert!(
+            rooms.as_ref().map_or(true, |v| v.is_empty()),
+            "a person reads a room record: {rooms:?}"
+        );
+    }
+    let flow = kernel_api::RequestCtx::system(w.tenant, kernel_api::Cause::Flow);
+    let rooms = kernel_api::Records::list(
+        w.s.kernel.as_ref(),
+        &flow,
+        "occurrence_rooms",
+        Default::default(),
+    )
+    .await;
+    let rooms = rooms.expect("the flow principal lists the rooms");
+    assert_eq!(rooms.len(), 1, "the flow principal reads the room");
+    let room_id = match rooms[0].get("id") {
+        Some(kernel_api::Value::Uuid(id)) => kernel_api::RecordId(*id),
+        other => panic!("a room id: {other:?}"),
+    };
+    // No other system principal reads a room either (the timer has a blanket view of tenant records): by list or by id.
+    for cause in [kernel_api::Cause::Timer, kernel_api::Cause::Webhook] {
+        let ctx = kernel_api::RequestCtx::system(w.tenant, cause);
+        let listed = kernel_api::Records::list(
+            w.s.kernel.as_ref(),
+            &ctx,
+            "occurrence_rooms",
+            Default::default(),
+        )
+        .await;
+        assert!(
+            listed.as_ref().map_or(true, |v| v.is_empty()),
+            "a system principal other than the flow lists room records: {cause:?} {listed:?}"
+        );
+        let got =
+            kernel_api::Records::get(w.s.kernel.as_ref(), &ctx, "occurrence_rooms", room_id).await;
+        assert!(
+            got.is_err(),
+            "a system principal other than the flow reads a room record: {cause:?} {got:?}"
+        );
+    }
+    // No other read carries the link, whoever reads it, inside the window or not: the module's list and detail, the
+    // generic one, list, search and export, and the history. Only the join route is a door.
+    let id = o["id"].as_str().unwrap().to_string();
+    let reads = [
+        "/v1/occurrences".to_string(),
+        format!("/v1/occurrences/{id}"),
+        "/v1/records/occurrence".to_string(),
+        "/v1/records/occurrence?q=room".to_string(),
+        format!("/v1/records/occurrence/{id}"),
+        "/v1/records/occurrence/export.csv".to_string(),
+        format!("/v1/history/occurrence/{id}"),
+        // the room record has no generic API at all
+        "/v1/records/occurrence_room".to_string(),
+        "/v1/records/occurrence_room/export.csv".to_string(),
+        format!("/v1/records/occurrence_room/{}", room_id.0),
+        format!("/v1/history/occurrence_room/{}", room_id.0),
+    ];
+    for when in ["2027-01-01T00:00:00Z", "2027-02-01T16:30:00Z"] {
+        at(when).await;
+        for who in [w.admin_id, ta, child, other_ta] {
+            for path in &reads {
+                let (st, body) = w.text_as(path, &tok(who)).await;
+                assert!(
+                    !body.contains(url) && !body.contains("room-1"),
+                    "GET {path} as {who} at {when} ({st}) carries the room link: {body}"
+                );
+            }
+        }
+    }
+    // A probe that can fail: the admin's generic read does answer the session.
+    let (st, body) = w
+        .text_as(&format!("/v1/records/occurrence/{id}"), &w.admin.clone())
+        .await;
+    assert!(st.is_success() && body.contains(&id), "{st} {body}");
+    // A session without a room offers no join (no demo join page in tests).
+    at("2027-02-02T16:30:00Z").await;
+    assert_eq!(join(&bare["id"], ta).await, unknown, "no room");
+    // A cancelled session: as unknown, even inside the window.
+    at("2027-02-01T16:30:00Z").await;
+    assert_eq!(join(&o["id"], child).await.0, StatusCode::OK);
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!(
+                "/v1/commands/occurrences/{}/cancel",
+                o["id"].as_str().unwrap()
+            ),
+            &w.admin.clone(),
+            Some(json!({ "inputs": { "reason": "site_closed" } })),
+        )
+        .await;
+    assert!(st.is_success(), "{j}");
+    assert_eq!(join(&o["id"], child).await, unknown, "cancelled");
 }

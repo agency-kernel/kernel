@@ -154,10 +154,19 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     } catch {}
     if (!u || u.protocol !== 'https:' || !hosts.has(u.hostname)) out.push({ code: 'ui.link.not_allowed', params: { where, href } });
   };
+  /** An action's links: a fixed `link` on an allowed https host; a `link_from` (its URL comes from the route's answer)
+   * on a read route, for a tenant that says where links may go. */
+  const links = (where: string, a: any) => {
+    if (a.link) link(where, a.link);
+    if (typeof a.link_from === 'string' && typeof a.call === 'string') {
+      if (core.calls?.[a.call] && core.calls[a.call].method !== 'GET') out.push({ code: 'ui.link.call_not_get', params: { where, call: a.call } });
+      if (hosts.size === 0) out.push({ code: 'ui.link.no_hosts', params: { where, call: a.call } });
+    }
+  };
   const action = (where: string, a: any) => {
     if (!a) return;
     schemaChecks(where, Action, a);
-    if (a.link) link(where, a.link);
+    links(where, a);
     cel(where, a.show_if);
   };
 
@@ -437,7 +446,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // actions inside props: refs and labels were checked by the walk above; links and rules here
         for (const a of [props.row_action, ...(props.row_actions ?? []), props.empty?.action, props.route]) {
           if (!a) continue;
-          if (a.link) link(where, a.link);
+          links(where, a);
           cel(where, a.show_if);
         }
         // responsive: two-dimensional blocks need a compact variant (WCAG 1.4.10 exception must be declared)
@@ -454,7 +463,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       check(n.block, n.props, n.id);
       if (n.fallback) check(n.fallback.block, n.fallback.props, `${n.id}.fallback`);
       // node actions: refs and labels were checked with the page walk; links and rules here
-      for (const a of n.actions ?? []) (a.link && link(n.id, a.link), cel(n.id, a.show_if));
+      for (const a of n.actions ?? []) (links(n.id, a), cel(n.id, a.show_if));
     });
     if (maxDepth > LIMITS.depth) out.push({ code: 'ui.limit.depth', params: { page: pid, depth: String(maxDepth), max: String(LIMITS.depth) } });
     if (blocks > LIMITS.blocks) out.push({ code: 'ui.limit.blocks', params: { page: pid, count: String(blocks), max: String(LIMITS.blocks) } });

@@ -8,6 +8,7 @@
 //! the blueprint's lifecycle. State names, rules and offsets come from the blueprint and declared config.
 pub mod derived;
 pub mod groups;
+pub mod join;
 pub mod periods;
 pub mod recurrence;
 pub mod reports;
@@ -17,9 +18,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use kernel_api::{
-    ConfigKey, DateTime, Dir, ListQuery, Op, PortError, PortResult, Reason, Record, RecordId,
-    Records, RequestCtx, RoomRequest, Settings, Utc, Uuid, Value, VideoRooms, Write, read,
-    settings,
+    Cause, ConfigKey, DateTime, Dir, ListQuery, Op, PortError, PortResult, Reason, Record,
+    RecordId, Records, RequestCtx, RoomRequest, Settings, Utc, Uuid, Value, VideoRooms, Write,
+    read, settings,
 };
 use manifest::{Blueprint, Manifest};
 
@@ -27,6 +28,31 @@ use manifest::{Blueprint, Manifest};
 /// manifest like the commands it runs).
 pub const BLUEPRINT: &str = "occurrence";
 pub const ENTITY: &str = "occurrences";
+/// The table of the occurrences' video rooms (`occurrence_room`: occurrence id, room id, join link): a record of its own
+/// that only the flow principal may see or create, so no read of an occurrence carries the link (G11).
+pub const ROOMS: &str = "occurrence_rooms";
+
+/// The flow principal of the caller's tenant: the one that writes and reads the room link.
+pub(crate) fn flow(ctx: &RequestCtx) -> RequestCtx {
+    RequestCtx::system(ctx.tenant, Cause::Flow)
+}
+
+/// The join link of `occurrence`'s room, read as the flow principal (`None` without a room).
+pub(crate) async fn room_link<R: Records>(
+    records: &R,
+    ctx: &RequestCtx,
+    occurrence: RecordId,
+) -> PortResult<Option<String>> {
+    let q = ListQuery::default()
+        .filter("occurrence_id", Op::Eq, Value::Uuid(occurrence.0))
+        .limit(1);
+    Ok(records
+        .list(&flow(ctx), ROOMS, q)
+        .await?
+        .first()
+        .and_then(|r| read::text(r, "join_url").ok())
+        .filter(|u| !u.is_empty()))
+}
 /// This module's id in the pack's module manifests (`packs/<pack>/modules/<id>.yaml`): which tenants have it on is
 /// config (`modules.enabled`), and the blueprint commands it runs are bound there (`bindings`), never named here.
 pub const MODULE: &str = "scheduling";
@@ -87,7 +113,6 @@ pub struct Occurrence {
     pub title: String,
     pub starts_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
-    pub video_join_url: Option<String>,
     pub series_id: Option<Uuid>,
     pub original_start: Option<DateTime<Utc>>,
     pub time_zone: Option<String>,
@@ -106,7 +131,6 @@ pub struct Occurrence {
 
 impl Occurrence {
     pub fn from_record(r: &Record) -> PortResult<Self> {
-        let data = read::json(r, "data")?;
         Ok(Self {
             id: RecordId(read::uuid(r, "id")?),
             site_id: read::uuid(r, "site_id")?,
@@ -117,11 +141,6 @@ impl Occurrence {
             title: read::text(r, "title")?,
             starts_at: read::time(r, "starts_at")?,
             ends_at: read::time(r, "ends_at")?,
-            video_join_url: data
-                .get("video")
-                .and_then(|v| v.get("join_url"))
-                .and_then(|v| v.as_str())
-                .map(String::from),
             series_id: read::opt_uuid(r, "series_id")?,
             original_start: read::opt_time(r, "original_start")?,
             time_zone: read::opt_text(r, "time_zone")?,
@@ -429,23 +448,25 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             }
         }
         let id = Uuid::now_v7();
-        let mut data = serde_json::json!({});
-        // A preview opens no room: the capability is an outside effect a rollback cannot undo.
-        if new.online && self.run == Run::Commit {
-            let room = self
-                .video
-                .open_room(
-                    ctx,
-                    RoomRequest {
-                        occurrence: RecordId(id),
-                        starts_at: new.starts_at,
-                        ends_at: new.ends_at,
-                    },
-                )
-                .await?;
-            data =
-                serde_json::json!({"video": {"room_id": room.room_id, "join_url": room.join_url}});
-        }
+        let data = serde_json::json!({});
+        // A preview opens no room: the capability is an outside effect a rollback cannot undo. Opened before the
+        // create, so an adapter that cannot open one refuses the occurrence.
+        let room = if new.online && self.run == Run::Commit {
+            Some(
+                self.video
+                    .open_room(
+                        ctx,
+                        RoomRequest {
+                            occurrence: RecordId(id),
+                            starts_at: new.starts_at,
+                            ends_at: new.ends_at,
+                        },
+                    )
+                    .await?,
+            )
+        } else {
+            None
+        };
         let mut r = Record::new();
         r.insert("id".into(), Value::Uuid(id));
         r.insert("site_id".into(), Value::Uuid(new.site_id));
@@ -461,7 +482,7 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
         r.insert("title".into(), Value::Text(new.title));
         r.insert("starts_at".into(), Value::Time(new.starts_at));
         r.insert("ends_at".into(), Value::Time(new.ends_at));
-        r.insert("data".into(), Value::Json(data.clone()));
+        r.insert("data".into(), Value::Json(data));
         r.insert(
             "closed_day_allowed".into(),
             Value::Bool(new.allow_closed_day),
@@ -507,16 +528,30 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
                 .await
                 .and_then(|v| v.into_iter().next().ok_or(PortError::NotFound)),
         };
-        match created {
-            Ok(rec) => Occurrence::from_record(&rec),
+        let rec = match created {
+            Ok(rec) => rec,
             Err(e) => {
                 // Do not leave a room behind for an occurrence that was refused.
-                if let Some(room) = data.pointer("/video/room_id").and_then(|v| v.as_str()) {
-                    let _ = self.video.close_room(ctx, room).await;
+                if let Some(room) = &room {
+                    let _ = self.video.close_room(ctx, &room.room_id).await;
                 }
-                Err(e)
+                return Err(e);
+            }
+        };
+        if let Some(room) = room {
+            // The link is a record of its own, created as the flow principal, the only one that may see it (G11).
+            // If that write fails, the room is closed and the occurrence stays without one.
+            let mut fields = Record::new();
+            fields.insert("id".into(), Value::Uuid(Uuid::now_v7()));
+            fields.insert("occurrence_id".into(), Value::Uuid(id));
+            fields.insert("room_id".into(), Value::Text(room.room_id.clone()));
+            fields.insert("join_url".into(), Value::Text(room.join_url));
+            if let Err(e) = self.records.create(&flow(ctx), ROOMS, fields).await {
+                let _ = self.video.close_room(ctx, &room.room_id).await;
+                return Err(e);
             }
         }
+        Occurrence::from_record(&rec)
     }
 
     pub async fn update(

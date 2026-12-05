@@ -65,7 +65,7 @@ async fn timer_at<S: Settings>(
 
 /// An instant a derived status is computed at, or a rule reads: a timestamp field, or a declared instant (its
 /// field plus or minus its configured offset, read through settings like every other key).
-async fn instant_at<S: Settings>(
+pub(crate) async fn instant_at<S: Settings>(
     m: &'static Manifest,
     s: &S,
     ctx: &RequestCtx,
@@ -149,11 +149,11 @@ pub fn eval(src: &str, vars: &[(String, Cel)]) -> PortResult<bool> {
 pub const RECOMPUTE_ATTEMPTS: u32 = 3;
 
 pub struct Derivation<R, S> {
-    records: R,
-    settings: S,
-    clock: Arc<dyn Clock>,
-    manifest: &'static Manifest,
-    blueprint: Arc<Blueprint>,
+    pub(crate) records: R,
+    pub(crate) settings: S,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) manifest: &'static Manifest,
+    pub(crate) blueprint: Arc<Blueprint>,
 }
 
 impl<R: Records, S: Settings> Derivation<R, S> {

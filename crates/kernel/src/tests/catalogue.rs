@@ -103,7 +103,7 @@ async fn h9_kernel_refuses_json_that_does_not_fit_its_schema() {
         }
         other => panic!("expected field.schema_mismatch, got {other:?}"),
     }
-    let ok = serde_json::json!({"video": {"room_id": "r1", "join_url": "https://room.invalid/r1"}});
+    let ok = serde_json::json!({"cancel_requested": true});
     k.create(&x, "occurrences", rec(ok))
         .await
         .expect("a fitting value is stored");
