@@ -3,14 +3,16 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use kernel_api::{
-    ConfigKey, Dir, ListQuery, PortResult, Record, RecordId, Records, RequestCtx, Settings, Uuid,
-    Value, read, settings,
+    ConfigKey, Dir, ListFilter, ListQuery, PortResult, Record, RecordId, Records, RequestCtx,
+    Settings, Uuid, Value, read, settings,
 };
 
 use crate::recurrence;
 
 pub const ENTITY: &str = "periods";
 pub const BLUEPRINT: &str = "period";
+/// The read-only state the `archive` command reaches.
+const ARCHIVED: &str = "archived";
 const LIST_MAX: ConfigKey = ConfigKey("period.list_max");
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,7 +118,12 @@ impl<R: Records, S: Settings> Periods<R, S> {
 
     pub async fn list(&self, ctx: &RequestCtx) -> PortResult<Vec<Period>> {
         let max = settings::int(&self.settings, ctx, LIST_MAX).await?;
+        // Archived periods (the pages' delete) are out of the scheduling list; the records edge still lists them.
         let q = ListQuery::default()
+            .typed(ListFilter::NotIn(
+                "status".into(),
+                vec![Value::Text(ARCHIVED.into())],
+            ))
             .order("starts_on", Dir::Desc)
             .limit(u32::try_from(max).unwrap_or(u32::MAX));
         self.records

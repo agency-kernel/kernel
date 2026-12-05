@@ -655,7 +655,8 @@ async fn edit_and_extend_previews_change_nothing() {
             &w.admin.clone(),
             Some(W::series_body(
                 w.site_b,
-                period,
+                // A series sits in a period of its own site or above it (kd2 #11, `ref_covers`).
+                w.period_at(w.site_b).await,
                 (tb, cb),
                 None,
                 "2027-01-05T16:00:00Z",
@@ -760,7 +761,8 @@ async fn the_edit_flag_lists_exactly_the_scopes_the_edit_accepts() {
             &w.admin.clone(),
             Some(W::series_body(
                 w.site_b,
-                period,
+                // A series sits in a period of its own site or above it (kd2 #11, `ref_covers`).
+                w.period_at(w.site_b).await,
                 (tb, cb),
                 None,
                 "2027-01-04T18:00:00Z",
@@ -804,7 +806,7 @@ async fn the_edit_flag_lists_exactly_the_scopes_the_edit_accepts() {
             &w.admin.clone(),
             Some(W::series_body(
                 w.site_b,
-                period,
+                w.period_at(w.site_b).await,
                 (w.coord_a_id, cb2),
                 None,
                 "2027-01-04T19:00:00Z",
@@ -2417,10 +2419,10 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
 
 /// G17: periods are on the generic records edge for reading, so a form picks one from a period list query (a series'
 /// period): every member of the agency reads its periods (`members-see-periods`, agency reference data), another
-/// agency's are neither listed nor read (one answer for hidden and unknown), the list filters and sorts, and writes
-/// stay on the module's route (`POST /v1/periods`): the edge refuses a create and an update as module-only.
+/// agency's are neither listed nor read (one answer for hidden and unknown), the list filters and sorts, and the
+/// module's route (`POST /v1/periods`) still creates. Edge writes are tested with the holiday periods.
 #[tokio::test]
-async fn periods_are_read_on_the_records_edge_and_written_by_the_module() {
+async fn periods_are_read_on_the_records_edge() {
     let Some(w) = world().await else { return };
     let pa = w.period_at(w.site_a).await;
     let pb = w
@@ -2481,19 +2483,16 @@ async fn periods_are_read_on_the_records_edge_and_written_by_the_module() {
         vec![po],
         "G17: the other agency lists its own period only: {theirs}"
     );
-    // Filters and sort of the list contract: a picker narrows to a unit and a kind.
-    let (st, f) = w
-        .req(
-            "GET",
-            &format!(
-                "/v1/records/period?f.org_unit_id={}&f.kind=term&sort=-ends_on",
-                w.site_b
-            ),
-            &coord,
-            None,
-        )
-        .await;
+    // Filters and sort of the list contract: a picker narrows to a unit and a kind. The unit is a ref, so the
+    // filter names a unit the caller sees (the admin); the coordinator's filter on a unit out of scope finds nothing.
+    let q = format!(
+        "/v1/records/period?f.org_unit_id={}&f.kind=term&sort=-ends_on",
+        w.site_b
+    );
+    let (st, f) = w.req("GET", &q, &w.admin.clone(), None).await;
     assert_eq!((st, ids(&f["items"])), (StatusCode::OK, vec![pb]), "{f}");
+    let (st, f) = w.req("GET", &q, &coord, None).await;
+    assert_eq!((st, ids(&f["items"])), (StatusCode::OK, vec![]), "{f}");
     let (st, d) = w
         .req("GET", &format!("/v1/records/period/{pa}"), &coord, None)
         .await;
@@ -2520,37 +2519,7 @@ async fn periods_are_read_on_the_records_edge_and_written_by_the_module() {
         "G17: another agency's period answers as unknown"
     );
     assert_eq!(st_h, StatusCode::NOT_FOUND);
-    // Writes stay the module's: the edge refuses a create and a plain update, even for a coordinator who may create.
-    let body = json!({ "org_unit_id": w.site_a, "kind": "term", "name": "Edge", "starts_on": "2027-01-04",
-                       "ends_on": "2027-03-31", "time_zone": "Europe/Paris" });
-    let (st, j) = w
-        .req("POST", "/v1/records/period", &w.admin.clone(), Some(body))
-        .await;
-    assert_eq!(
-        (st, &j["code"]),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &json!("record.module_only")
-        ),
-        "G17: the edge refuses a period create: {j}"
-    );
-    let (st, j) = w
-        .req(
-            "PATCH",
-            &format!("/v1/records/period/{pa}"),
-            &w.admin.clone(),
-            Some(json!({ "name": "Edge", "version": 1 })),
-        )
-        .await;
-    assert_eq!(
-        (st, &j["code"]),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &json!("record.module_only")
-        ),
-        "G17: the edge refuses a period update: {j}"
-    );
-    // The module's route still creates (above) and the series form's period is one of the listed ones.
+    // The series form's period is one of the listed ones.
     let who = w.people(w.site_a).await;
     let (st, j) = w
         .req(

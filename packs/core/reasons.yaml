@@ -32,6 +32,7 @@ reasons:
   - { code: field.not_updatable, status: 422, params: [field] }
   - { code: field.not_creatable, status: 422, params: [field] }
   - { code: field.ref_not_found, status: 404, params: [field] }
+  - { code: field.ref_out_of_scope, status: 422, params: [field] }
   - { code: lifecycle.read_only, status: 409, params: [entity, state] }
   - { code: record.nothing_to_change, status: 422 }
   - { code: record.id_immutable, status: 422 }
@@ -274,3 +275,9 @@ reasons:
   - { code: site_profile.agreement_dates, status: 422 }
   # Availability windows of a party or a programme (lane KG-CFG, G99).
   - { code: availability.owner_missing, status: 422 }
+  # Periods and holidays (back office lane KD2: D7, D8).
+  - { code: period.current_kind, status: 422 }
+  - { code: period.current_taken, status: 409 }
+  - { code: period.current_archived, status: 422 }
+  - { code: period.in_use, status: 409 }
+  - { code: ref_item.type_kind, status: 422 }

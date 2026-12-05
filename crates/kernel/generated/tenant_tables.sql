@@ -262,19 +262,28 @@ CREATE TABLE IF NOT EXISTS periods (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
   org_unit_id uuid NOT NULL,
-  kind text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('school_year', 'term', 'holiday')),
   name text NOT NULL,
+  code text,
+  description text,
   starts_on date NOT NULL,
   ends_on date NOT NULL,
   time_zone text NOT NULL,
   closed_days jsonb NOT NULL DEFAULT '[]',
+  is_current boolean NOT NULL DEFAULT false,
+  target int8 CHECK (target BETWEEN 0 AND 1000000),
+  zone text,
+  scope text CHECK (scope IN ('national', 'regional', 'local')),
+  recurring boolean NOT NULL DEFAULT false,
   status text NOT NULL,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT periods_status_values CHECK (status IN ('planned', 'open', 'closing', 'closed')),
+  CONSTRAINT periods_status_values CHECK (status IN ('planned', 'open', 'closing', 'closed', 'archived')),
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS periods_tenant_ends ON periods (tenant_id, ends_on);
+CREATE INDEX IF NOT EXISTS periods_unit_kind ON periods (tenant_id, org_unit_id, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS periods_one_current ON periods (tenant_id, org_unit_id) WHERE is_current = true AND kind = 'school_year';
 SELECT kernel_protect('periods');
 
 CREATE TABLE IF NOT EXISTS series (
@@ -747,6 +756,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   description text,
   cycle text,
   parent_id uuid,
+  type_id uuid,
   min_age int8 CHECK (min_age BETWEEN 0 AND 120),
   max_age int8 CHECK (max_age BETWEEN 0 AND 120),
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
@@ -754,6 +764,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
   parent_label text,
+  type_label text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ref_items_status_values CHECK (status IN ('active', 'archived')),
@@ -762,6 +773,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
 CREATE UNIQUE INDEX IF NOT EXISTS ref_items_kind_code ON ref_items (tenant_id, kind, code);
 CREATE INDEX IF NOT EXISTS ref_items_kind_order ON ref_items (tenant_id, kind, sort_order);
 CREATE INDEX IF NOT EXISTS ref_items_parent ON ref_items (tenant_id, parent_id);
+CREATE INDEX IF NOT EXISTS ref_items_type ON ref_items (tenant_id, type_id);
 SELECT kernel_protect('ref_items');
 
 CREATE TABLE IF NOT EXISTS programmes (
@@ -1077,6 +1089,8 @@ BEGIN
     PERFORM kernel_protect(format('%I.periods', s)::regclass);
   END IF;
   EXECUTE format('CREATE INDEX IF NOT EXISTS periods_tenant_ends ON %I.periods (tenant_id, ends_on)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS periods_unit_kind ON %I.periods (tenant_id, org_unit_id, kind)', s);
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS periods_one_current ON %I.periods (tenant_id, org_unit_id) WHERE is_current = true AND kind = ''school_year''', s);
   IF to_regclass(format('%I.series', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.series (LIKE public.series INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.series ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1200,6 +1214,7 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS ref_items_kind_code ON %I.ref_items (tenant_id, kind, code)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_kind_order ON %I.ref_items (tenant_id, kind, sort_order)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_parent ON %I.ref_items (tenant_id, parent_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_type ON %I.ref_items (tenant_id, type_id)', s);
   IF to_regclass(format('%I.programmes', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.programmes (LIKE public.programmes INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.programmes ADD PRIMARY KEY (tenant_id, id)', s);

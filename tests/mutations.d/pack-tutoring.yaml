@@ -340,24 +340,3 @@ mutations:
     run: cargo test -p server --all-features --test memberships_edge every_listed_role_has_a_name
     fails_with: "the membership blueprint names no role"
     needs: [db]
-
-  # G17: periods are read on the records edge; their writes stay on the module's route (its checks), so the edge
-  # refuses a create ...
-  - id: period-edge-create-module-only
-    rule: kgses-period-1
-    file: packs/tutoring/blueprints/period.yaml
-    search: "create: { module_only: true }\n"
-    replace: "\n"
-    run: cargo test -p server --all-features --test planning_server periods_are_read_on_the_records_edge_and_written_by_the_module
-    fails_with: "G17: the edge refuses a period create"
-    needs: [db]
-
-  # ... and an update.
-  - id: period-edge-update-module-only
-    rule: kgses-period-1
-    file: packs/tutoring/blueprints/period.yaml
-    search: "update: { module_only: true }\n"
-    replace: "\n"
-    run: cargo test -p server --all-features --test planning_server periods_are_read_on_the_records_edge_and_written_by_the_module
-    fails_with: "G17: the edge refuses a period update"
-    needs: [db]

@@ -1,26 +1,43 @@
-# School year or term (ADR 021). Dates are local to the period's zone; `ends_on` is the last day included.
+# School year, term or holiday (ADR 021; back office D7 + D8). Dates are local to the period's zone; `ends_on` is the
+# last day included. On the generic records edge (G17) beside the scheduling module's /v1/periods. A holiday is a
+# period of kind `holiday` with its zone, scope and whether it recurs each year. At most one school year is current
+# per org unit. Archiving (the pages' delete) is a read-only state, never a lost row: series and lists that name a period keep it.
 format: blueprint/1
 entity: period
 table: periods
 label: entity.period
-# On the generic records edge for reading (G17): a form picks a period from a period list query (a series' period).
-# Writes stay on the module's own route (POST /v1/periods, its checks), so the edge refuses them
-# (`record.module_only`).
 generic_api: true
 display: "{name}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: org_unit_id, type: uuid, label: field.period.org_unit }
-  - { name: kind, type: text, label: field.period.kind }
-  - { name: name, type: text, label: field.common.title }
+  # A reference: the writer must see the org unit (another agency's, or an id of none, is field.ref_not_found).
+  - { name: org_unit_id, type: uuid, label: field.period.org_unit, ref: org_unit }
+  - { name: kind, type: text, label: field.period.kind, rules: { options: [school_year, term, holiday] } }
+  - { name: name, type: text, label: field.common.title, rules: { min_len: 1, max_len: 120 } }
+  # A short key (imports and exports match on it).
+  - { name: code, type: text, nullable: true, label: field.period.code, rules: { max_len: 40 } }
+  - { name: description, type: text, nullable: true, label: field.period.description, rules: { max_len: 2000 } }
   - { name: starts_on, type: date, label: field.period.starts_on }
   - { name: ends_on, type: date, label: field.period.ends_on }
   - { name: time_zone, type: text, label: field.common.time_zone }
   # Local dates on which nothing is generated (holidays). A calendar entity replaces this later.
   - { name: closed_days, type: json, schema: date_list, default: "[]", label: field.period.closed_days }
+  # The current school year of its org unit (pickers and defaults start there); one per org unit.
+  - { name: is_current, type: bool, default: false, label: field.period.is_current }
+  # A target the agency sets for the period (a number of sessions or hours, as the agency counts).
+  - { name: target, type: int, nullable: true, label: field.period.target, rules: { min: 0, max: 1000000 } }
+  # Holidays: the school-holiday zone, how widely it applies, and whether it comes back every year on the same dates.
+  - { name: zone, type: text, nullable: true, label: field.period.zone, rules: { max_len: 40 } }
+  - { name: scope, type: text, nullable: true, label: field.period.scope, rules: { options: [national, regional, local] } }
+  - { name: recurring, type: bool, default: false, label: field.period.recurring }
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: periods_tenant_ends, columns: [tenant_id, ends_on] }
+  - { name: periods_unit_kind, columns: [tenant_id, org_unit_id, kind] }
+  # One current school year per org unit, held by the database (a rule reading the other rows cannot: two creates
+  # at once see neither the other's uncommitted row nor a row to lock). A second current year, created or set,
+  # answers `period.current_taken` (409) from this index, under concurrent writes too.
+  - { name: periods_one_current, columns: [tenant_id, org_unit_id], unique: true, where: { is_current: "true", kind: school_year }, refused: period.current_taken }
 lifecycle:
   field: status
   initial: planned
@@ -29,20 +46,38 @@ lifecycle:
     - { id: open, label: state.period.open }
     - { id: closing, label: state.period.closing }
     - { id: closed, label: state.period.closed }
+    - { id: archived, label: state.period.archived }
   transitions:
     - { from: planned, to: open, by: [user, timer] }
     - { from: open, to: closing, by: [user, timer] }
     - { from: closing, to: closed, by: [user, flow] }
+  read_only: [archived]
+commands:
+  archive: { label: command.period.archive, from: [planned, open, closing, closed], to: archived, by: [user] }
+relations:
+  # The series generated in the period (read with the caller's rights: whoever keeps a period sees its series).
+  series: { entity: series, on: id, to: period_id, many: true }
+# Once a series runs in the period, its start and zone are fixed (its occurrences were generated from them) and its
+# end may only move later: widening adds room, shortening would strand generated occurrences.
+locks:
+  - { fields: [starts_on, time_zone], when: "related.series.size() > 0", refused: period.in_use }
+  - { fields: [ends_on], when: "related.series.size() > 0", refused: period.in_use, later: true }
 # `ends_on` is the last day included: a one-day period ends on its start (dates compare as ISO text).
 rules:
   - { require: "record.ends_on >= record.starts_on", refused: period.ends_before_start }
+  - { require: "!record.is_current || record.kind == 'school_year'", refused: period.current_kind, on_set: [is_current] }
+  # A current year is unset before it is archived (the agency always knows which year is current, or that none is).
+  - { require: "record.status != 'archived' || !record.is_current", refused: period.current_archived }
+# The org unit and the kind are fixed at creation (series and holidays rely on what and where a period is).
+create:
+  fields: [org_unit_id, kind, name, code, description, starts_on, ends_on, time_zone, closed_days, is_current, target, zone, scope, recurring]
+update:
+  fields: [name, code, description, starts_on, ends_on, time_zone, closed_days, is_current, target, zone, scope, recurring]
 list:
-  search: [name]
-  filter: [org_unit_id, kind, status, starts_on, ends_on]
-  sort: [starts_on, ends_on, name]
+  search: [name, code]
+  filter: [kind, status, org_unit_id, is_current, zone, scope, recurring, starts_on, ends_on]
+  sort: [starts_on, ends_on, name, code, kind]
   default_sort: starts_on
-create: { module_only: true }
-update: { module_only: true }
 access:
   entity_type: Period
   attrs:

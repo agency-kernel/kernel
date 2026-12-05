@@ -357,6 +357,9 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &fields).await?;
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
+        // A `ref_covers` reference stays in its target's branch: after the create condition, so a unit outside the
+        // caller's reach answers like any create there, never with this reason (a refusal rolls the insert back).
+        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
         // A sign-in invitation only for a person in the caller's reach (core contract, kernel `identity`): after the
         // create condition, in the same transaction (a refusal rolls the insert back).
         self.check_new_invitation(s, ctx, t, &fields).await?;
@@ -528,7 +531,7 @@ impl Kernel {
             let env = self
                 .env(s, ctx, t, &cur, t.locks.iter().map(|l| l.when.as_str()))
                 .await?;
-            command::check_locks(&t.locks, &changed, &env)?;
+            command::check_locks(&t.locks, &changed, &command::later(&cur, &fields), &env)?;
         }
         // A membership a user changes is within their reach before and after the change (kernel `reach`).
         self.check_membership_write(s, ctx, t, &cur).await?;
@@ -541,6 +544,9 @@ impl Kernel {
         let edit = self.update_residual(s, ctx, t, &fields, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
         let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
+        // A `ref_covers` reference stays in its target's branch: after the edit right and the write's own reach
+        // check, so a unit outside the caller's reach answers like any such write (the refusal rolls it back).
+        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
         self.trail(
             &s.tx,
             ctx,

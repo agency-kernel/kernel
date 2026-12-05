@@ -1,0 +1,227 @@
+# Mutation checks of area `period-holidays` (format and rules: tests/mutations.d/README.md): back office lane KD2,
+# periods and holidays (D7, D8): who writes, one current school year, deletion, the org unit reference.
+format: mutations/1
+mutations:
+  # Writing periods opened to every member of the agency.
+  - id: period-managers-write
+    rule: period-1
+    file: packs/tutoring/access/policies.cedar
+    search: "permit (principal in Role::\"manager\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Period)"
+    replace: "permit (principal, action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Period)"
+    run: cargo test -p server --all-features --test periods who_writes_periods_and_holidays
+    fails_with: "period: tutor create"
+    needs: [db]
+
+
+  # A current holiday accepted.
+  - id: period-current-kind
+    rule: period-1
+    file: packs/tutoring/blueprints/period.yaml
+    search: "!record.is_current || record.kind == 'school_year'"
+    replace: "true"
+    run: cargo test -p server --all-features --test periods one_current_school_year_per_unit
+    fails_with: "a current holiday must be refused"
+    needs: [db]
+
+  # The current year archived.
+  - id: period-current-archived
+    rule: period-1
+    file: packs/tutoring/blueprints/period.yaml
+    search: "record.status != 'archived' || !record.is_current"
+    replace: "true"
+    run: cargo test -p server --all-features --test periods one_current_school_year_per_unit
+    fails_with: "the current year must not be archived before it is unset"
+    needs: [db]
+
+  # An archived period editable again.
+  - id: period-archived-read-only
+    rule: period-1
+    file: packs/tutoring/blueprints/period.yaml
+    search: "  read_only: [archived]\n"
+    replace: "  read_only: []\n"
+    run: cargo test -p server --all-features --test periods who_writes_periods_and_holidays
+    fails_with: "an archived period is read-only"
+    needs: [db]
+
+  # The org unit no longer a reference: another agency's id (or none) accepted.
+  - id: period-org-unit-ref
+    rule: period-1
+    file: packs/tutoring/blueprints/period.yaml
+    search: "label: field.period.org_unit, ref: org_unit }"
+    replace: "label: field.period.org_unit }"
+    run: cargo test -p server --all-features --test periods another_agency_never_reaches_our_periods
+    fails_with: "another agency names our unit"
+    needs: [db]
+
+  # G101: a type of any kind accepted.
+  - id: ref-item-type-kind
+    rule: period-1
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "(record.kind in {'activity': 'activity_type'} && related.type.kind == {'activity': 'activity_type'}[record.kind])"
+    replace: "(true)"
+    run: cargo test -p server --all-features --test reference_data activities_name_their_type
+    fails_with: "an activity's type of another kind must be refused on create"
+    needs: [db]
+
+  # The one-current index made plain: concurrent creates each pass the rule and two years end current.
+  - id: period-one-current-index
+    rule: period-2
+    file: crates/kernel/migrations/NEXT_period_holidays.sql
+    search: "CREATE UNIQUE INDEX IF NOT EXISTS periods_one_current ON periods (tenant_id, org_unit_id) WHERE"
+    replace: "CREATE INDEX IF NOT EXISTS periods_one_current ON periods (tenant_id, org_unit_id) WHERE"
+    run: cargo test -p server --all-features --test periods concurrent_current_creates_make_exactly_one
+    fails_with: "exactly one current year per unit"
+    needs: [db]
+
+  # The index's reason lost: the losing create answers record.duplicate.
+  - id: partial-index-reason
+    rule: period-2
+    file: crates/kernel/src/db/tx.rs
+    search: "            return Err(KernelError::Refused(Reason::new(p.refused)));\n"
+    replace: "            let _ = p;\n"
+    run: cargo test -p server --all-features --test periods concurrent_current_creates_make_exactly_one
+    fails_with: "the losing create answers period.current_taken"
+    needs: [db]
+
+  # A period's start movable under its series.
+  - id: period-start-locked
+    rule: period-2
+    file: packs/tutoring/blueprints/period.yaml
+    search: "  - { fields: [starts_on, time_zone], when: \"related.series.size() > 0\", refused: period.in_use }\n"
+    replace: "  # lock removed\n"
+    run: cargo test -p server --all-features --test periods series_fix_a_periods_start_and_zone
+    fails_with: "must be refused as period.in_use by the start and zone lock"
+    needs: [db]
+
+  # A period's end shortened under its series.
+  - id: period-end-locked
+    rule: period-2
+    file: packs/tutoring/blueprints/period.yaml
+    search: "  - { fields: [ends_on], when: \"related.series.size() > 0\", refused: period.in_use, later: true }\n"
+    replace: "  # lock removed\n"
+    run: cargo test -p server --all-features --test periods series_fix_a_periods_start_and_zone
+    fails_with: "must be refused as period.in_use by the end lock"
+    needs: [db]
+
+  # A later lock that ignores `later`: widening refused too.
+  - id: lock-later-widens
+    rule: period-2
+    file: crates/kernel/src/command.rs
+    search: "        let covered = |f: &&str| !(l.later && later.contains(f));\n"
+    replace: "        let covered = |f: &&str| !(l.later && later.contains(f) && false);\n"
+    run: cargo test -p server --all-features --test periods series_fix_a_periods_start_and_zone
+    fails_with: "widens or keeps the period and passes"
+    needs: [db]
+
+  # The scheduling list shows archived periods again.
+  - id: period-module-list-archived
+    rule: period-2
+    file: crates/mod-occurrences/src/periods.rs
+    search: "            .typed(ListFilter::NotIn(\n                \"status\".into(),\n                vec![Value::Text(ARCHIVED.into())],\n            ))\n"
+    replace: "            // filter removed\n"
+    run: cargo test -p server --all-features --test periods module_list_leaves_archived_periods_out
+    fails_with: "the module list leaves the archived period out"
+    needs: [db]
+
+  # kd2 #11 MUST: a series in a period of another branch (a site-B series in site A's year): site A's coordinator
+  # would not see it, and the period locks would let them move dates under it.
+  - id: series-period-covers-site
+    rule: period-4
+    file: packs/tutoring/blueprints/series.yaml
+    search: "ref: period, ref_covers: { target: org_unit_id, unit: site_id } }"
+    replace: "ref: period }"
+    run: cargo test -p server --all-features --test periods series_period_declares_its_branch
+    fails_with: "series.period_id must declare ref_covers"
+
+  # The kernel's create path no longer holds `ref_covers`.
+  - id: ref-covers-on-create
+    rule: period-4
+    file: crates/kernel/src/records.rs
+    search: "        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;\n        // A sign-in invitation"
+    replace: "        // A sign-in invitation"
+    run: cargo test -p server --all-features --test periods a_series_sits_in_a_period_of_its_branch
+    fails_with: "a site-B series in site A's year must be refused"
+    needs: [db]
+
+  # The kernel's update path no longer holds `ref_covers`: a series moved to another branch's period.
+  - id: ref-covers-on-update
+    rule: period-4
+    file: crates/kernel/src/records.rs
+    search: "        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;\n        self.trail(\n            &s.tx,\n            ctx,\n            t,\n            id.0,\n            \"update\","
+    replace: "        self.trail(\n            &s.tx,\n            ctx,\n            t,\n            id.0,\n            \"update\","
+    run: cargo test -p server --all-features --test periods a_series_sits_in_a_period_of_its_branch
+    fails_with: "period_id update: a series moved out of its period's branch must be refused"
+    needs: [db]
+
+  # REV S3: the check runs only when the reference is written: moving the site alone escapes it.
+  - id: ref-covers-site-only
+    rule: period-4
+    file: crates/kernel/src/refs.rs
+    search: "if !written.contains_key(c.field) && !written.contains_key(c.unit) {"
+    replace: "if !written.contains_key(c.field) {"
+    run: cargo test -p server --all-features --test periods a_series_sits_in_a_period_of_its_branch
+    fails_with: "site_id update: a series moved out of its period's branch must be refused"
+    needs: [db]
+
+  # REV S2: a command that moves the unit escapes the check.
+  - id: ref-covers-on-command
+    rule: period-4
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.check_ref_covers(s, ctx, t, &rec, &fields).await?;\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test periods a_command_keeps_a_series_in_its_periods_branch
+    fails_with: "site_id command: a series moved out of its period's branch must be refused"
+    needs: [db]
+
+  # REV S1: the branch check before the create condition: a uuid outside the caller's reach answers
+  # field.ref_out_of_scope when it is a unit under the period's unit, and the create condition's answer otherwise.
+  - id: ref-covers-after-create-condition
+    rule: period-4
+    file: crates/kernel/src/records.rs
+    search: "        self.check_refs(s, ctx, t, &fields).await?;\n        // A membership lists at most"
+    replace: "        self.check_refs(s, ctx, t, &fields).await?;\n        self.check_ref_covers(s, ctx, t, &fields, &fields).await?;\n        // A membership lists at most"
+    run: cargo test -p server --all-features --test periods a_series_site_outside_reach_tells_nothing
+    fails_with: "a site outside the caller's reach must not answer the branch check"
+    needs: [db]
+
+  # kd2 #11 SHOULD: a partial unique index taken for a whole-table one: a single relation onto it loads, and reads one
+  # row of many.
+  - id: partial-index-not-single
+    rule: period-2
+    file: crates/manifest/src/validate.rs
+    search: "ix.unique && ix.where_eq.is_empty() && ix.columns == [\"tenant_id\", r.to.as_str()]"
+    replace: "ix.unique && ix.columns == [\"tenant_id\", r.to.as_str()]"
+    run: cargo test -p manifest --lib a_partial_unique_index_makes_no_relation_single
+    fails_with: "a single relation onto a partial unique index must be refused"
+
+  # kd2 #11 SHOULD: the row flag counts a `later` lock as a full lock: a row whose end may still widen reads as not
+  # editable.
+  - id: later-lock-row-flag
+    rule: period-2
+    file: crates/kernel/src/browse.rs
+    search: ".filter(|l| !l.later && env.may_hold(&l.when))"
+    replace: ".filter(|l| env.may_hold(&l.when))"
+    run: cargo test -p server --all-features --test periods a_later_lock_leaves_the_row_editable
+    fails_with: "a later lock keeps the row editable"
+    needs: [db]
+
+  # kd2 #11 SHOULD: the update path maps no partial index violation: a second current year set by PATCH answers
+  # record.duplicate (or a 500) instead of the index's reason.
+  - id: partial-index-reason-on-update
+    rule: period-2
+    file: crates/kernel/src/integrity.rs
+    search: "        let rows = s.tx.write(&update, t).await?;\n"
+    replace: "        let rows = s.tx.query(&update).await?;\n"
+    run: cargo test -p server --all-features --test periods one_current_school_year_per_unit
+    fails_with: "a second current year set by update answers period.current_taken"
+    needs: [db]
+
+  # kd2 #19 SHOULD: ref_covers loads on a unit attribute without a closure (a plain uuid such as a person), so the
+  # kernel would read the closure for an id that is not a unit and refuse every write, or hold nothing.
+  - id: ref-covers-needs-closure
+    rule: period-4
+    file: crates/manifest/src/validate.rs
+    search: "        if !uuid || !unit {\n            return Err(format!(\n                \"{side} {field} must name a unit of the org tree"
+    replace: "        if !uuid {\n            return Err(format!(\n                \"{side} {field} must name a unit of the org tree"
+    run: cargo test -p manifest --lib ref_covers_needs_a_ref_and_two_org_units
+    fails_with: "a unit attribute without a closure must be refused"
