@@ -84,6 +84,16 @@ mutations:
     run: node --import tsx --test test/unit/walk.test.ts
     fails_with: "holds 13 entries"
 
+  # The navigation limit counts the declared role sets only, not every role at once (G31: two disjoint sets compile).
+  - id: ui-walk-nav-limit-declared-sets
+    rule: kd5g31-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  const navSets = f.tenant.role_sets?.length ? f.tenant.role_sets : [f.tenant.roles];"
+    replace: "  const navSets = [...(f.tenant.role_sets ?? []), f.tenant.roles];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "two disjoint role sets of seven items each compile"
+
   # Deny by default: a value its schema does not describe (an undeclared key on a strict object) is not passed on.
   - id: ui-walk-undeclared-key
     rule: uif0a-1

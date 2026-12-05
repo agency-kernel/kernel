@@ -94,8 +94,21 @@ test('navigation items are limited per role set after pruning, not over the conf
   assert.deepEqual(fine, [], `a long menu on a phone compiles: "More" takes the overflow: ${JSON.stringify(fine)}`);
   const flat = bundleFor('brightpath', (f: any) => f.navigation.items.push(...Array.from({ length: 15 }, (_, i) => tutorOnly(i)))).errors.filter((e) => e.code === 'ui.limit.nav_items');
   assert.ok(flat.some((e) => e.params.roles === 'tutor' && e.params.pattern === 'bottom-tabs' && e.params.list === 'more' && e.params.count === '13'), `the tutor's "More" holds 13 entries: ${JSON.stringify(flat)}`);
-  // only the role sets that see too many are named: the tutor's, and every role at once (a person may hold them all)
-  assert.deepEqual([...new Set(flat.map((e) => e.params.roles))].sort(), ['finance+planner+tutor', 'tutor']);
+  // only the declared role sets that see too many are named: the tutor's alone (no declared set holds every role)
+  assert.deepEqual([...new Set(flat.map((e) => e.params.roles))].sort(), ['tutor']);
+});
+
+test('G31: two disjoint role sets of seven items each compile; a declared set holding both is limited', () => {
+  // 14 configured items: 7 only the tutor sees, 7 only the planner sees. Brightpath declares [planner], [tutor],
+  // [finance] and [planner, finance]: no set holds the tutor and the planner together, so each sees one menu of its own
+  const items = (f: any) => f.navigation.items.push(
+    ...Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, label: { t: 'nav.my_week' }, icon: 'calendar', route: 'page.my_week' })),
+    ...Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, label: { t: 'nav.planning' }, icon: 'calendar', route: 'page.planning' })));
+  const disjoint = bundleFor('brightpath', items).errors.filter((e) => /nav_(group_)?items/.test(e.code));
+  assert.deepEqual(disjoint, [], `two disjoint role sets of seven items each compile: ${JSON.stringify(disjoint)}`);
+  // once a declared set holds both roles, that person sees all fourteen and the limit names that set
+  const joint = bundleFor('brightpath', (f: any) => { items(f); f.tenant.role_sets.push(['planner', 'tutor']); }).errors.filter((e) => e.code === 'ui.limit.nav_items');
+  assert.ok(joint.length > 0 && joint.every((e) => e.params.roles === 'planner+tutor'), `the declared set holding both is limited, and only it: ${JSON.stringify(joint)}`);
 });
 
 test('in a sidebar a group counts as one top-level entry; a group holds at most 12 items', () => {

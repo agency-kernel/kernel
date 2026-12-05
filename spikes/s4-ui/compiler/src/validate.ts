@@ -536,8 +536,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // bottom tabs): 12 top-level entries, a group counting as one, and 12 items inside any one group. The tab bar itself:
   // 7 visible entries, "More" included.
   const full = core.clients.reduce((a, c) => (c.blocks.length >= a.blocks.length ? c : a), core.clients[0]);
-  // every declared role set, and every role at once (a person may hold them all)
-  for (const roles of [...(f.tenant.role_sets ?? []), f.tenant.roles])
+  // every declared role set: the combinations people hold (G31). Roles that no declared set holds together are never
+  // one menu, so two disjoint role sets each get their own limit; a tenant that declares no set counts all its roles.
+  const navSets = f.tenant.role_sets?.length ? f.tenant.role_sets : [f.tenant.roles];
+  for (const roles of navSets)
     for (const sc of SIZE_CLASSES) {
       const n = new Compiler(b, { roles, size: sc, client: full, locale: f.tenant.locales[0] }).nav();
       const at = { roles: [...roles].sort().join('+'), size_class: sc, pattern: n.pattern };
