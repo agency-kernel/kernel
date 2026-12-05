@@ -1447,6 +1447,167 @@ async fn a_guardian_counts_the_children_the_reader_may_see() {
     );
 }
 
+/// The contact columns of the people lists (G23): staff who look after a person (the manager, the site's
+/// coordinator) list their email and phone; a provider (tutor) or a guardian lists no one else's, on any read route:
+/// their list holds their own row alone (their own contacts, `self_view`), the other person reads like an unknown
+/// id, and neither the export nor a search finds the other person's contacts.
+#[tokio::test]
+async fn staff_list_contacts_providers_and_guardians_do_not() {
+    let Some(w) = world().await else { return };
+    let (tutor, parent) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, ActorId(tutor), w.site_a, "tutor", &[])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(parent), w.site_a, "parent", &[])
+        .await;
+    // The manager adds the people with their contacts; the site's coordinator links the provider and the guardian
+    // to their users (the coordinator sees the memberships the link is checked against).
+    let add = |first: &str, last: &str, kind: &str, email: &str, phone: &str| {
+        let body = json!({ "site_id": w.site_a, "first_name": first, "last_name": last, "kind": kind, "email": email, "phone": phone });
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call("POST", "/v1/records/individual", &w.manager, Some(body))
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            j["id"].as_str().unwrap().to_string()
+        }
+    };
+    let nora = add("Nora", "Field", "learner", "nora@example.test", "+15550101").await;
+    let tom = add("Tom", "Tutor", "tutor", "tom@example.test", "+15550102").await;
+    let gil = add(
+        "Gil",
+        "Guardian",
+        "guardian",
+        "gil@example.test",
+        "+15550103",
+    )
+    .await;
+    for (id, actor) in [(&tom, tutor), (&gil, parent)] {
+        let (st, j) = w
+            .call(
+                "PATCH",
+                &format!("/v1/records/individual/{id}"),
+                &w.coord_a,
+                Some(json!({ "actor_id": actor, "version": 1 })),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let contacts = |list: &J| -> Vec<(String, J, J)> {
+        let mut v: Vec<_> = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["display_name"].as_str().unwrap().to_string(),
+                    r["email"].clone(),
+                    r["phone"].clone(),
+                )
+            })
+            .collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    };
+    // Staff: the contact columns, filled for every person they look after.
+    for (tok, who) in [(&w.manager, "manager"), (&w.coord_a, "site coordinator")] {
+        let (st, list) = w
+            .call("GET", "/v1/records/individual?limit=100", tok, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {list}");
+        assert_eq!(
+            contacts(&list),
+            vec![
+                (
+                    "Gil Guardian".into(),
+                    json!("gil@example.test"),
+                    json!("+15550103")
+                ),
+                (
+                    "Nora Field".into(),
+                    json!("nora@example.test"),
+                    json!("+15550101")
+                ),
+                (
+                    "Tom Tutor".into(),
+                    json!("tom@example.test"),
+                    json!("+15550102")
+                ),
+            ],
+            "{who} lists the contact columns"
+        );
+        let (st, _, csv) = w
+            .raw(
+                "GET",
+                "/v1/records/individual/export.csv?fields=first_name,email,phone",
+                tok,
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{csv}");
+        assert!(
+            csv.contains("nora@example.test") && csv.contains("+15550101"),
+            "{who} exports the contacts: {csv}"
+        );
+    }
+    // A provider and a guardian: their own row and contacts only; nobody else's contacts on any route.
+    for (actor, own, own_email, other_emails, who) in [
+        (
+            tutor,
+            "Tom Tutor",
+            "tom@example.test",
+            ["nora@example.test", "gil@example.test"],
+            "tutor",
+        ),
+        (
+            parent,
+            "Gil Guardian",
+            "gil@example.test",
+            ["nora@example.test", "tom@example.test"],
+            "guardian",
+        ),
+    ] {
+        let tok = w.s.auth.issue(w.tenant, ActorId(actor), 3600).unwrap();
+        let (st, list) = w
+            .call("GET", "/v1/records/individual?limit=100", &tok, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {list}");
+        let rows = contacts(&list);
+        assert_eq!(
+            rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+            vec![own],
+            "the {who} lists their own row alone: {list}"
+        );
+        assert_eq!(rows[0].1, json!(own_email), "{who}: {list}");
+        let (_, _, csv) = w
+            .raw(
+                "GET",
+                "/v1/records/individual/export.csv?fields=first_name,email,phone",
+                &tok,
+                None,
+            )
+            .await;
+        let (_, _, search) = w
+            .raw("GET", "/v1/records/individual?q=Nora", &tok, None)
+            .await;
+        let (_, _, count) = w
+            .raw("GET", "/v1/records/individual/count?by=kind", &tok, None)
+            .await;
+        let (st, _, read) = w
+            .raw("GET", &format!("/v1/records/individual/{nora}"), &tok, None)
+            .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "the {who} reads Nora: {read}");
+        for text in [list.to_string(), csv, search, count, read] {
+            for secret in other_emails.iter().chain(&["+15550101"]) {
+                assert!(
+                    !text.contains(secret),
+                    "the {who} reads another person's contact {secret}: {text}"
+                );
+            }
+        }
+    }
+}
+
 /// Activity counts on a person (D2): pairs, sessions and attendances keyed on the user id the person holds
 /// (`actor_id`), only in the listed states, each under the reader's own view of the counted records, sortable, and 0
 /// for a tenant with the scheduling module off (a platform entity counting a module's records, gated at read time).
