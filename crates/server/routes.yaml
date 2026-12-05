@@ -169,6 +169,19 @@ routes:
   # daily site staff report lists the sections the caller may see, per site.
   - { method: POST, path: "/v1/reports/{id}/sections", action: view, entity: report_section, id_of: report, kind: write, probe_body: {} }
   - { method: GET, path: "/v1/report-digest", action: view, entity: report_section, kind: list }
+  # Periodic reports opened for a site's people in one go (G54, crate mod-reports): `entity` is the report entity the
+  # handler opens (its field and relation contract: `mod_reports::periodic`), one per person eligible at the site for
+  # the period, skipping those who have theirs. Every read and create is the caller's own.
+  - method: POST
+    path: "/v1/period-reports"
+    action: create
+    entity: vsc_report
+    kind: create
+    preview: true
+    input:
+      - { name: site_id, type: ref, required: true, field: site_id }
+      - { name: period_starts_on, type: date, required: true, field: period_starts_on }
+      - { name: period_ends_on, type: date, required: true, field: period_ends_on }
   # The generic command route (step 3a): runs whichever blueprint command the path names, on that blueprint's
   # table; the kernel refuses an unknown entity or command. `probe_bodies` gives, for every declared command
   # (`entity.command`, all of them: the fitness test fails on a missing or unknown one), a body whose inputs are

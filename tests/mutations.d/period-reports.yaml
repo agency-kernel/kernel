@@ -1,0 +1,54 @@
+# Mutation checks of the periodic reports opened for a site in one go (G54; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The site is read as the caller first: without it, a coordinator of another site gets an empty batch (201)
+  # instead of the answer of an unknown site.
+  - id: period-reports-site-as-caller
+    rule: pc-3
+    file: crates/mod-reports/src/periodic.rs
+    search: "        records.get(caller, &self.sites, RecordId(b.site)).await?;\n"
+    replace: "        let _ = (&self.sites, RecordId(b.site));\n"
+    run: cargo test -p server --all-features --test period_reports a_batch_outside_the_callers_scope_opens_nothing
+    fails_with: "a coordinator of another site reads the site like an unknown one"
+    needs: [db]
+
+  # People who already have their report for the period are skipped, never opened twice.
+  - id: period-reports-skip-existing
+    rule: pc-1
+    file: crates/mod-reports/src/periodic.rs
+    search: "            .filter(|p| !have.contains(p))\n"
+    replace: "            .filter(|_| have.len() < usize::MAX)\n"
+    run: cargo test -p server --all-features --test period_reports a_site_coordinator_opens_each_serving_persons_report_once
+    fails_with: "a second batch for the same period opens no report twice"
+    needs: [db]
+
+  # A preview runs the write and rolls it back: written for real, the preview would store the reports.
+  - id: period-reports-preview-writes-nothing
+    rule: pc-1
+    file: crates/mod-reports/src/periodic.rs
+    search: "            (false, true) => records.dry_run(caller, writes).await?,\n"
+    replace: "            (false, true) => records.batch(caller, writes).await?,\n"
+    run: cargo test -p server --all-features --test period_reports a_previewed_batch_stores_nothing
+    fails_with: "a preview stores no report"
+    needs: [db]
+
+  # Past the configured maximum the batch is refused whole, never opened for some of the people.
+  - id: period-reports-max
+    rule: pc-1
+    file: crates/mod-reports/src/periodic.rs
+    search: "        let rows = records.list(caller, &self.eligible, q).await?;\n        if rows.len() > max as usize {\n"
+    replace: "        let rows = records.list(caller, &self.eligible, q).await?;\n        if rows.len() > usize::MAX - 1 {\n"
+    run: cargo test -p server --all-features --test period_reports a_batch_past_the_maximum_is_refused_whole
+    fails_with: "a batch past the maximum is refused whole"
+    needs: [db]
+
+  # Each report the batch opens is checked against the caller's create right: granted to a remote coordinator, who
+  # reads the site, the batch would open the reports instead of answering 403.
+  - id: period-reports-create-checked
+    rule: pc-3
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-vsc-reports\")\n"
+    replace: "@id(\"mutant-remote-vsc-reports\")\npermit (principal in Role::\"remote_coordinator\", action == Action::\"create\", resource is VscReport)\nwhen { resource.tenant == principal.tenant };\n\n@id(\"manager-vsc-reports\")\n"
+    run: cargo test -p server --all-features --test period_reports a_batch_outside_the_callers_scope_opens_nothing
+    fails_with: "a reader of the site who may not create reports is refused"
+    needs: [db]

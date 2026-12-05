@@ -909,3 +909,13 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-reports]
     label: config.report.digest_read_max
+  # People (and existing reports) one batch of periodic reports reads for a site; past it the batch is refused.
+  - key: report.period_batch_max
+    owner: mod-reports
+    type: int
+    default: 200
+    min: 1
+    max: 1000
+    scopes: [platform, pack]
+    consumers: [mod-reports]
+    label: config.report.period_batch_max

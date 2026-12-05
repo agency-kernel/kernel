@@ -32,6 +32,41 @@ self-test runs it on every workflow and on planted violations (docs/runner.md, "
 `.github/actions/rust-cache` caches the cargo registry, git checkouts and dependency builds (`actions/cache`, keyed
 on job, rustc version and `Cargo.lock`); before saving it prunes the workspace's own crates from `target`.
 
+## Changed-crate tests
+
+A pull request's `test` job runs `cargo test` only for what its change can break (p-changed-crate-tests):
+
+1. `tools/ci/changes.py` writes `crates=`: the folder names under `crates/` that the pull request changes, if every
+   change that is not a document sits in `crates/<name>/` (a folder with a Cargo.toml) or in `CRATE_READERS`. That
+   map names, for files outside `crates/`, the crates whose tests read them (found by searching every crate's Rust
+   sources for the path; fitness is always added):
+
+   | Files | Read by the tests of |
+   |---|---|
+   | `docs/lessons.md`, `docs/guards.md`, `docs/lessons.d/`, `tests/mutations.d/`, `tools/`, `scripts/`, `.github/`, `.claude/`, `.githooks/`, `spikes/` | fitness only |
+   | `docs/contract-*.md`, `contracts/starter/` | manifest |
+   | `contracts/` (frozen versions) | server |
+   | `config/env.yaml` | server |
+
+   Anything else (packs, embedded by manifest, so nearly every crate; root test fixtures such as `tests/packs/`;
+   Cargo.lock; other config) gives `all`. A push, a dispatch and the queue's merge run always give `all`. A new
+   test that reads a file outside its crate adds a row here and in `CRATE_READERS`, or that file's changes skip it on
+   pull requests (the queue still runs it). The ci self-test names any Rust string literal outside fitness that starts
+   with a `CRATE_READERS` path in a crate not listed for it (`changes.py unlisted_readers`), so a forgotten row fails
+   the pull request that adds the test. `docs/contract-*.md` also counts as read by checks, so a change to it
+   alone builds.
+2. `tools/ci/test_scope.py` turns that into `cargo test` arguments with `cargo metadata --no-deps` (offline):
+   `-p` for each changed crate, each crate that depends on one, directly or not, and `fitness` (the architecture
+   checks read every crate). `all`, an unknown name or a failed cargo call gives `--workspace`. So does a narrowed
+   set whose dependency features (`cargo tree`) differ from the workspace's: the cache holds the workspace's build,
+   and cargo resolves features for the selected packages only, so such a run would rebuild those dependencies. The
+   one such case today, num-traits/std from kernel's proptest, is closed by a dev-dependency of fitness.
+
+Nothing lands on a narrowed run alone: the queue's merge run still runs every test of both builds in shards (below).
+So a test that a narrowed pull request run skipped still runs once before the merge lands. Measured numbers are in
+this section's table (filled from the branch's NEW post). Self-test "changed-crate tests" in `selftest.py`; mutations
+`ci-crates-*`, `ci-scope-*`.
+
 ## Tests in shards
 
 The queue's merge run builds the tests once and runs them in 4 shards (`nextest.sh`, cargo-nextest at a pinned
