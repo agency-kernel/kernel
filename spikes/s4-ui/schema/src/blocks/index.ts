@@ -50,6 +50,7 @@ export * from './chooser.ts';
 export * from './segmented.ts';
 export * from './chart.ts';
 export * from './order.ts';
+export * from './minutes.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
 export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });

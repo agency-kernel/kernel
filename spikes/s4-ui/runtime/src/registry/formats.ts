@@ -3,6 +3,7 @@
 // catalogue example. An unknown format, or a value a format cannot read, shows as plain text: never an error.
 import type { FormatName, ToneName } from './names.ts';
 import { toneFor } from './tones.ts';
+import { minutesText } from '../minutes.ts';
 
 export type FormatOptions = {
   /** The record's own time zone (a session's `time_zone`): instants show as wall times there, else in the reader's
@@ -152,6 +153,9 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
   phone: { render: 'tel', text: (v) => plain(v), example: '+1 555 0100' },
   /** A position in a ranking (block B2): `#1`, `#2`…; a value that is not a whole number of at least 1 shows as plain text. */
   rank: { render: 'text', text: (v) => { const n = num(v); return n !== null && Number.isInteger(n) && n >= 1 ? `#${n}` : plain(v); }, example: 1 },
+  /** Minutes after local midnight (G62) as a 24-hour `HH:MM` (1050 reads 17:30, 1440 the end of the day 24:00); a
+   *  value that is not a whole minute of the day shows as plain text. */
+  minutes: { render: 'text', text: (v) => minutesText(v) ?? plain(v), example: 1050 },
 };
 
 /** The entry of a format name, or null for no format or an unknown one (then the value shows as plain text). */

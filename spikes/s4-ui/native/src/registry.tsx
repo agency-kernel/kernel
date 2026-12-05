@@ -3,7 +3,7 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { activePreset, celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { activePreset, celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
@@ -13,7 +13,7 @@ import { NativeImport } from '../../web/src/blocks/import/native.tsx';
 import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
 import { NativeOrder } from '../../web/src/blocks/order/native.tsx';
 import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
-import { REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
+import { MINUTES_WIDGET, REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { initialView } from '../../web/src/calendar-views.ts';
@@ -426,6 +426,29 @@ function Detail({ node, ctx }: NodeProps) {
   );
 }
 
+/** A time of day typed as `HH:MM` (G62): the field holds the minutes once the text reads as a time, null when cleared,
+ *  else the text as typed, marked invalid (the server refuses it at the field): never the minutes typed before. */
+function NativeMinutes({ label, value, set }: { label: string; value: unknown; set: (v: number | null | string) => void }) {
+  const th = useT();
+  const [text, setText] = useState(() => minutesText(value) ?? (value == null ? '' : String(value)));
+  const invalid = minutesOf(text) === undefined;
+  return (
+    <TextInput
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      testID="minutes"
+      inputMode="numeric"
+      placeholder="HH:MM"
+      value={text}
+      onChangeText={(t) => {
+        setText(t);
+        set(minutesInput(t));
+      }}
+      style={{ minHeight: th.control, borderWidth: 1, borderColor: invalid ? th.c('status.danger') : th.c('surface.border'), borderRadius: th.radius, padding: 8, fontSize: th.font, color: th.c('text.default') }}
+    />
+  );
+}
+
 function FormField({ f, meta, value, set, ctx, id }: { f: any; meta: any; value: any; set: (v: any) => void; ctx: RenderCtx; id: string }) {
   const th = useT();
   const name = fieldOf(f);
@@ -436,6 +459,8 @@ function FormField({ f, meta, value, set, ctx, id }: { f: any; meta: any; value:
   // B8: the segmented widget when the field asks for it and its list is short (else the radio row below).
   const segOpts = type === 'enum' ? (meta.options ?? []).map((o: string) => ({ value: o, label: ctx.s(`option.${o}`, o) })) : [];
   if (widget === SEGMENTED_WIDGET && segmentedFits(segOpts)) return <View style={{ gap: 4, minWidth: 0 }}>{lbl}<NativeSegmented label={label} options={segOpts} value={value} onChange={set} /></View>;
+  // G62: minutes after midnight typed as HH:MM: the integer once it reads as a time, null cleared, else the text.
+  if (widget === MINUTES_WIDGET && type === 'int') return <View style={{ gap: 4, minWidth: 0 }}>{lbl}<NativeMinutes label={label} value={value} set={set} /></View>;
   if (type === 'enum')
     return (
       <View style={{ gap: 4, minWidth: 0 }}>

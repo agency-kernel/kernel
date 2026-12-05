@@ -1,7 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, REF_FREE_KEYS, Navigation, Page, Search, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, MINUTES_WIDGET, REF_FREE_KEYS, Navigation, Page, Search, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
@@ -406,6 +406,13 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           const inputs = new Set(cmd?.inputs ?? []);
           if (!ent) out.push({ code: 'ui.ref.unknown_entity', params: { node: where, entity: props.entity } });
           else for (const g of props.layout ?? []) for (const fl of g.fields ?? []) if (!(fieldOf(fl) in ent) && !inputs.has(fieldOf(fl))) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fieldOf(fl) } });
+          // A time-of-day widget (G62) reads and writes an integer of minutes: on any other field it would send a
+          // number the field does not hold. Only an int field of the entity takes it: a command input (loaded by
+          // name, its type unknown here) is refused too.
+          if (ent)
+            for (const g of props.layout ?? [])
+              for (const fl of g.fields ?? [])
+                if (typeof fl === 'object' && fl.widget === MINUTES_WIDGET && ent[fieldOf(fl)]?.type !== 'int') out.push({ code: 'ui.form.widget_not_int', params: { node: where, field: fieldOf(fl), widget: MINUTES_WIDGET } });
           // Values from the route or the row (`values`, G26): every key is a field of the form, and on the records
           // API one its command writes (a laid-out field starts with it, any other is sent fixed with every write);
           // every value is a binding (the schema holds its shape) that must read something: `params.<name>` a

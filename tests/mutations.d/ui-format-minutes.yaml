@@ -1,0 +1,93 @@
+# Mutation checks of minutes after local midnight shown and entered as a time of day (G62; spikes/s4-ui; format and
+# rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kgses-format-minutes.md.
+format: mutations/1
+mutations:
+  # The format shows a minute of the day as HH:MM.
+  - id: ui-minutes-format-hhmm
+    rule: kgses-min-1
+    file: spikes/s4-ui/runtime/src/minutes.ts
+    search: "  return `${p2(Math.floor(n / 60))}:${p2(n % 60)}`;"
+    replace: "  return String(n);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/minutes.test.ts
+    fails_with: "G62: 1050 minutes after midnight shows as 17:30"
+
+  # A value outside the day is never turned into a time.
+  - id: ui-minutes-format-out-of-range
+    rule: kgses-min-1
+    file: spikes/s4-ui/runtime/src/minutes.ts
+    search: "  if (!Number.isInteger(n) || n < 0 || n > MINUTES_END_OF_DAY) return null;"
+    replace: "  if (!Number.isInteger(n)) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/minutes.test.ts
+    fails_with: "G62: a negative value is shown as it is, never as a time"
+
+  # A typed time past 23:59 (other than 24:00) is not a time of day.
+  - id: ui-minutes-parse-range
+    rule: kgses-min-1
+    file: spikes/s4-ui/runtime/src/minutes.ts
+    search: "  if (h > 23 || min > 59) return undefined;"
+    replace: "  if (min > 59) return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/minutes.test.ts
+    fails_with: "G62: 24:01 is not a time of day"
+
+  # The minutes widget is refused on a field the entity does not declare (a command input, its type unknown).
+  - id: ui-minutes-widget-entity-int-only
+    rule: kgses-min-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "fl.widget === MINUTES_WIDGET && ent[fieldOf(fl)]?.type !== 'int') out.push("
+    replace: "fl.widget === MINUTES_WIDGET && fieldOf(fl) in ent && ent[fieldOf(fl)]?.type !== 'int') out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/minutes.test.ts
+    fails_with: "G62: the minutes widget off an int field of the entity is refused"
+
+  # A field with the widget is a time input, not the number box.
+  - id: ui-minutes-widget-dispatched
+    rule: kgses-min-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  if (m?.type === 'int' && f?.widget === MINUTES_WIDGET) return <MinutesInput"
+    replace: "  if (false) return <MinutesInput"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off minutes
+    fails_with: "G62: the stored minutes show as a time of day"
+
+  # The time input writes the integer back, not the text it shows.
+  - id: ui-minutes-input-writes-int
+    rule: kgses-min-1
+    file: spikes/s4-ui/web/src/inputs/minutes.tsx
+    search: "        if (n !== undefined) set(n);"
+    replace: "        if (n !== undefined) set(e.target.value as any);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off minutes
+    fails_with: "G62: the picked time is sent as minutes after midnight"
+
+  # The minutes widget is refused on an entity field that is not an int.
+  - id: ui-minutes-widget-int-only
+    rule: kgses-min-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "fl.widget === MINUTES_WIDGET && ent[fieldOf(fl)]?.type !== 'int') out.push("
+    replace: "fl.widget === MINUTES_WIDGET && !ent[fieldOf(fl)]) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/minutes.test.ts
+    fails_with: "G62: the minutes widget on a text field is refused"
+
+  # Typed text that is not a time is held as typed, never the minutes typed before (round 1, finding 1).
+  - id: ui-minutes-input-holds-text
+    rule: kgses-min-3
+    file: spikes/s4-ui/runtime/src/minutes.ts
+    search: "  return n === undefined ? text : n;"
+    replace: "  return n === undefined ? null : n;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/minutes.test.ts
+    fails_with: "G62: 18:1 is held as typed, for the server to refuse"
+
+  # The native input sets what it holds on every keystroke, not only once the text reads as a time.
+  - id: ui-minutes-native-no-stale-value
+    rule: kgses-min-3
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "        set(minutesInput(t));"
+    replace: "        if (minutesOf(t) !== undefined) set(minutesInput(t));"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off minutes -g "native"
+    fails_with: "G62 native: a partial time does not keep the old minutes"
