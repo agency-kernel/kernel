@@ -1,7 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, REF_FREE_KEYS, Navigation, Page, Search, pluginBlockSchema, Screens, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, REF_FREE_KEYS, Navigation, Page, Search, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
@@ -193,6 +193,27 @@ export function validateBundle(b: Bundle): ReasonCode[] {
     // the page's own props (title, data) and every node's labels, actions, drawers and repeat sources; block
     // props are walked with their block's schema below
     schemaChecks(pid, Page, page, page.data);
+    // a data entry named like a scope root would stand in for it (`params.id` reading a record instead of the route)
+    for (const name of Object.keys(page.data ?? {})) if ((SCOPE_ROOTS as readonly string[]).includes(name)) out.push({ code: 'ui.page.data_reserved_name', params: { page: pid, source: name } });
+    /** Problems of a binding reading the page's record (`<data>.<field>`, G81): `data` a page data entry reading one
+     *  record (a query of kind `one`) that returns `field`. */
+    const recordField = (where: string, data: string, field: string): ReasonCode[] => {
+      const d = page.data && Object.hasOwn(page.data, data) ? page.data[data] : undefined;
+      if (!d || (SCOPE_ROOTS as readonly string[]).includes(data)) return [{ code: 'ui.ref.unknown_source', params: { node: where, source: data } }];
+      const q = queries[d.query];
+      if (!q) return []; // reported as an unknown query
+      if (q.kind !== 'one') return [{ code: 'ui.binding.not_a_record', params: { node: where, source: data, query: String(d.query) } }];
+      return (q.fields ?? []).includes(field) ? [] : [{ code: 'ui.ref.unknown_field', params: { node: where, field: `${data}.${field}` } }];
+    };
+    /** Problems of a binding a block reads from the page itself (no row of its own): `params.<name>` a parameter the
+     *  page declares, `<data>.<field>` a field of the page's record, or a quoted literal; never `row.`. */
+    const pageBinding = (where: string, field: string, v: unknown): ReasonCode[] => {
+      if (/^"[^"]*"$|^'[^']*'$/.test(String(v))) return [];
+      const [root, name] = String(v).split('.');
+      if (root === 'params') return page.params && Object.hasOwn(page.params, name) ? [] : [{ code: 'ui.binding.unknown_param', params: { node: where, field, param: name } }];
+      if (root === 'row') return [{ code: 'ui.binding.no_row', params: { node: where, field } }];
+      return name !== undefined ? recordField(where, root, name) : [];
+    };
     // query budget: what loads with the page and what loads on interaction (pageQueries, below)
     const { page: queryRefs, lazy: lazyRefs } = pageQueries(page);
     if (queryRefs > LIMITS.queries) out.push({ code: 'ui.limit.queries', params: { page: pid, count: String(queryRefs), max: String(LIMITS.queries) } });
@@ -329,6 +350,24 @@ export function validateBundle(b: Bundle): ReasonCode[] {
             if (cols) for (const col of [src.value, src.label]) if (!cols.includes(col)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: String(col) } });
           }
         }
+        // A list narrowed to the page's record (`filter_from`, G81): it runs its own query (a page data entry is read
+        // once, with the page), each key a field the list filters by, each value one the page reads: a field of the
+        // page's record, a parameter it declares or a literal; never a row of the list itself.
+        if (props.filter_from && typeof props.filter_from === 'object') {
+          const lq = typeof props.query === 'string' ? queries[props.query] : undefined;
+          if (!lq || props.source !== undefined || (lq.kind ?? 'list') !== 'list') out.push({ code: 'ui.table.filter_from_needs_list', params: { node: where } });
+          // the records API filters by the blueprint's list contract; a preview (mock) tenant filters the rows of the
+          // list query, so the key is one of its fields
+          const lc = records && lq ? core.records?.[lq.entity] : undefined;
+          for (const [k, v] of Object.entries<any>(props.filter_from)) {
+            const filterable = lc ? lc.list.filter.includes(k) : !!lq && (lq.fields ?? []).includes(k);
+            if (lq && !filterable) out.push({ code: 'ui.query.not_filterable', params: { query: String(props.query), field: k } });
+            out.push(...pageBinding(where, k, v));
+          }
+        }
+        // the row an order block marks (`highlight`) is read from the page the same way: a parameter, the page's
+        // record or a literal
+        if (blockRef === 'order@1' && props.highlight !== undefined) out.push(...pageBinding(where, 'highlight', props.highlight));
         let fields: string[] | null = null;
         if (props.query && props.query in queries) fields = queries[props.query].fields;
         if (props.source && page.data?.[props.source]) fields = queries[page.data[props.source].query]?.fields ?? null;
@@ -380,6 +419,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
               if (typeof rq !== 'string') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: k } });
               else if (queries[rq] && !(queries[rq].fields ?? []).includes(name)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: `row.${name}` } });
             }
+            // `<data>.<field>`: a field of the page's record
+            if (name !== undefined && root !== 'params' && root !== 'row') out.push(...recordField(where, root, name));
           }
           // Records forms follow the blueprint contract: a create sets only `create.fields`, an edit only
           // `update.fields`, a command form only the command's fields and inputs; every reference field is chosen

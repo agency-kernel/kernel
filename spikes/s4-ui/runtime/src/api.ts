@@ -47,7 +47,10 @@ export function createMockApi(data: TenantData, roles: string[]) {
       if (!decide(data.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };
       let rows = data.rows[id] ?? [];
       for (const [k, v] of Object.entries(args)) {
-        if (v !== '' && rows.length && k in rows[0]) rows = rows.filter((r) => String(r[k]) === v);
+        // the records API's equality filter (`f.<field>`, what a table narrowed to the page's record sends): a row
+        // without the field does not match; a plain column arg as before
+        if (k.startsWith('f.')) rows = rows.filter((r) => r[k.slice(2)] !== undefined && r[k.slice(2)] !== null && String(r[k.slice(2)]) === v);
+        else if (v !== '' && rows.length && k in rows[0]) rows = rows.filter((r) => String(r[k]) === v);
       }
       return {
         rows: rows.map((r) => {

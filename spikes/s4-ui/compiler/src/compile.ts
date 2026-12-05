@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
-import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
+import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
@@ -225,7 +225,9 @@ export class Compiler {
   /**
    * A form value (`values`, G26) is a read: `params.<name>` reads the route, so the page must declare the parameter;
    * `row.<field>` reads the form's record, so the principal must be allowed its query and the query must return the
-   * field; a quoted literal reads nothing. Anything else is denied (deny by default).
+   * field; `<data>.<field>` reads the page's record (G81): a page data entry reading one record, which the principal
+   * must be allowed and which must return the field; a quoted literal reads nothing. Anything else is denied (deny by
+   * default).
    */
   bindingOk(v: string): boolean {
     if (/^"[^"]*"$|^'[^']*'$/.test(v)) return true;
@@ -236,7 +238,15 @@ export class Compiler {
       const q = this.formProps?.record?.query;
       return typeof q === 'string' && this.canQuery(q) && (this.b.files.tenant.queries?.[q]?.fields ?? []).includes(name);
     }
-    return false;
+    return this.recordFieldOk(root, name);
+  }
+  /** Whether `<data>.<field>` reads a field of the page's record: `data` a page data entry (not a scope root) whose
+   *  query reads one record, which the principal may read, and which returns `field`. */
+  recordFieldOk(data: string, field: string): boolean {
+    if ((SCOPE_ROOTS as readonly string[]).includes(data)) return false;
+    const d = this.page?.data && Object.hasOwn(this.page.data, data) ? this.page.data[data] : undefined;
+    const q = typeof d?.query === 'string' ? this.b.files.tenant.queries?.[d.query] : undefined;
+    return !!q && q.kind === 'one' && this.canQuery(d.query) && (q.fields ?? []).includes(field);
   }
   resolveRoute(route: string): string {
     const r = this.b.files.screens.routes?.[route];
@@ -705,6 +715,8 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
   walkDoc(root, (n) => {
     if (n.type === 'block' && n.props.source) used.add(n.props.source);
     if (n.type === 'repeat') used.add(n.source);
+    // a binding that reads the page's record (`<data>.<field>`: a table's filter_from, a form's values) needs its entry
+    if (n.type === 'block') for (const v of [...Object.values(n.props.filter_from ?? {}), ...Object.values(n.props.values ?? {})]) used.add(String(v).split('.')[0]);
   });
   const data = Object.fromEntries(Object.entries(page.data ?? {}).filter(([k, v]: any) => used.has(k) && c.canQuery(v.query))) as ScreenDoc['data'];
   const strings = b.strings[sel.locale] ?? {};

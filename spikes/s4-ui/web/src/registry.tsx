@@ -1,6 +1,6 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
-import type { DocAction, DocNode } from '@s4/schema';
+import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
 import { activePreset, celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
@@ -81,7 +81,7 @@ function gridCells(children: any[], ctx: RenderCtx): ReactNode[] {
       rows.forEach((row: Row, i: number) =>
         cells.push(
           <div key={`${c.id}-${i}`} className="cell" style={{ gridColumn: `span ${c.span ?? 12}` }}>
-            {ctx.render(c.template, { item: row })}
+            {ctx.render(c.template, { [REPEAT_ITEM]: row })}
           </div>,
         ),
       );
@@ -186,7 +186,7 @@ const Region = ({ node, ctx }: NodeProps) => {
 };
 
 const Repeat = ({ node, ctx }: NodeProps) => (
-  <div className="stack">{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <div key={i}>{ctx.render(node.template, { item: row })}</div>)}</div>
+  <div className="stack">{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <div key={i}>{ctx.render(node.template, { [REPEAT_ITEM]: row })}</div>)}</div>
 );
 
 // ---------------- blocks

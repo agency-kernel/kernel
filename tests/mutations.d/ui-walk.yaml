@@ -197,8 +197,8 @@ mutations:
   - id: ui-walk-free-key-fitness
     rule: uif0a-13
     file: spikes/s4-ui/schema/src/refs.ts
-    search: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'params', 'values', 'fields_meta'] as const;"
-    replace: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'values', 'fields_meta'] as const;"
+    search: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'params', 'values', 'fields_meta', 'filter_from'] as const;"
+    replace: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'values', 'fields_meta', 'filter_from'] as const;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/refs.test.ts
     fails_with: "a free-key map under a key the document readers do not skip"
@@ -225,8 +225,8 @@ mutations:
   - id: ui-form-values-schema
     rule: uif0a-14
     file: spikes/s4-ui/schema/src/refs.ts
-    search: "  .regex(/^(params\\.[a-z][a-z0-9_]*|row\\.[a-z][a-z0-9_]*|\"[^\"]*\"|'[^']*')$/, 'a binding: params.<name>, row.<field> or a quoted literal')"
-    replace: "  .regex(/.*/, 'a binding: params.<name>, row.<field> or a quoted literal')"
+    search: "  .regex(/^((?!principal\\.|client\\.)[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*|\"[^\"]*\"|'[^']*')$/, 'a binding: params.<name>, row.<field>, <data>.<field> or a quoted literal')"
+    replace: "  .regex(/.*/, 'a binding: params.<name>, row.<field>, <data>.<field> or a quoted literal')"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/validator.test.ts
     fails_with: "a value is a binding: params\\.\\("

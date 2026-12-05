@@ -1,6 +1,7 @@
 // The records API's filter vocabulary on the client side (docs/filters.md): the wire form of a filter, and the bar's editable state (AND of groups, OR inside a group). Entity-agnostic: field
 // kinds come from the blueprint (compile time) or the entity meta (run time); the server checks everything again.
 import { FILTER_OPS, FILTER_SPANS, type FilterOp } from '@s4/schema';
+import { getPath } from './core.ts';
 
 export type Term = { field: string; op: FilterOp; value?: unknown; values?: unknown[]; from?: unknown; to?: unknown; span?: string; n?: number };
 export type FilterNode = Term | { and: FilterNode[] } | { or: FilterNode[] };
@@ -106,6 +107,22 @@ export function andFilters(fixed: string | undefined, added: string | undefined)
   }
   const parts = (n: unknown): unknown[] => (n && typeof n === 'object' && !Array.isArray(n) && Object.keys(n).length === 1 && Array.isArray((n as any).and) ? (n as any).and : [n]);
   return JSON.stringify({ and: [...parts(a), ...parts(b)] });
+}
+
+/**
+ * A list narrowed to the page's record (`filter_from`, G81): the equality filters (`f.<field>`) its bindings give, read
+ * from the page scope (`<data>.<field>` the page's record, `params.<name>` the route) or quoted literals. `null` when a
+ * value is missing or empty (the record not read yet, or without that field): the block then asks nothing, since an
+ * empty filter is dropped from the request and the list would come back unfiltered. Only a string or a number narrows.
+ */
+export function narrowArgs(filterFrom: Record<string, string> | undefined, scope: Record<string, unknown>): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  for (const [field, b] of Object.entries(filterFrom ?? {})) {
+    const v: unknown = /^"[^"]*"$|^'[^']*'$/.test(b) ? b.slice(1, -1) : getPath(scope, b);
+    if ((typeof v !== 'string' && typeof v !== 'number') || String(v) === '') return null;
+    out[`f.${field}`] = String(v);
+  }
+  return out;
 }
 
 /** A block's query args: its fixed args, then its own list controls (`extra`: search, sort, page, filters). A control's

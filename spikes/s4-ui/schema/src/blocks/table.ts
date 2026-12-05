@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { At, Args, Density, FormatName, IconName, Label, map, NodeId } from '../common.ts';
-import { CallRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
+import { At, Args, Density, essential, FormatName, IconName, Label, map, NodeId } from '../common.ts';
+import { BindingRef, CallRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
 import { CallAction, CommandAction, RouteAction } from '../actions.ts';
 import { Binding } from './binding.ts';
 import { TABLE_MAX_COLUMNS, TABLE_MAX_ROW_ACTIONS } from './table-limits.ts';
@@ -21,6 +21,12 @@ const Column = z
 export const TableProps = z
   .object({
     ...Binding,
+    /** Narrows the list to the page's record (G81): by filter field, the value it must equal, read from the record
+     *  (`<data>.<field>`, a page data entry reading one record: a person's pairs by their `actor_id`), the route
+     *  (`params.<name>`) or a quoted literal. Sent as equality filters of the list, which still runs under the reader's
+     *  view: the value only narrows it. The renderer asks nothing while a value is empty (never the list unfiltered).
+     *  Essential: a reader who may not read the record gets no table. */
+    filter_from: essential(map(BindingRef).optional()),
     title: Label.optional(),
     columns: z.array(z.union([z.string(), Column])).min(1).max(TABLE_MAX_COLUMNS),
     row_action: z.union([RouteAction, CommandAction]).optional(),

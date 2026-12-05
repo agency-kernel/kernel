@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
-import { toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -200,7 +200,10 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   };
   const cards = view === 'cards';
   const doExport = async () => {
-    const e = api(ctx).exportUrl(p.query, extra, p.export?.fields ?? cols.map(fieldOf));
+    // the rows the list shows: its fixed args and the record it is narrowed to (G81) included; nothing while narrowing waits
+    const args = bindingArgs(p, ctx, extra);
+    if (!args) return;
+    const e = api(ctx).exportUrl(p.query, args, p.export?.fields ?? cols.map(fieldOf));
     const r = await fetch(e.url, { headers: e.headers });
     const blob = await r.blob();
     const a = document.createElement('a');

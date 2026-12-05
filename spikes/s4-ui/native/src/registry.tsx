@@ -13,7 +13,7 @@ import { NativeImport } from '../../web/src/blocks/import/native.tsx';
 import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
 import { NativeOrder } from '../../web/src/blocks/order/native.tsx';
 import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
-import { SEGMENTED_WIDGET } from '@s4/schema';
+import { REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { initialView } from '../../web/src/calendar-views.ts';
@@ -144,7 +144,7 @@ function Grid({ node, ctx }: NodeProps) {
       (ctx.data[c.source]?.rows ?? []).slice(0, c.max).forEach((row: Row, i: number) =>
         cells.push(
           <View key={`${c.id}-${i}`} style={{ width: cellW(c.span ?? 12) as any, minWidth: 0 }}>
-            {ctx.render(c.template, { item: row })}
+            {ctx.render(c.template, { [REPEAT_ITEM]: row })}
           </View>,
         ),
       );
@@ -278,7 +278,7 @@ function Region({ node, ctx }: NodeProps) {
     </View>
   );
 }
-const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <View key={i}>{ctx.render(node.template, { item: row })}</View>)}</View>;
+const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{(ctx.data[node.source]?.rows ?? []).slice(0, node.max).map((row: Row, i: number) => <View key={i}>{ctx.render(node.template, { [REPEAT_ITEM]: row })}</View>)}</View>;
 
 // ---------------- formats (runtime/src/registry/formats.ts): the text from the registry, a tone colour for pills
 /** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */
