@@ -1305,15 +1305,15 @@ fn blueprint(
     Ok(())
 }
 
-/// Type of a readable column of `b`: a field, or a read-model column (labels and lookups are text, counts int,
-/// computed columns the type of their expression).
+/// Type of a readable column of `b`: a field, or a read-model column (labels are text or the type of the field
+/// they copy, lookups text, counts int, computed columns the type of their expression).
 pub fn column_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     if let Some(fd) = b.field(name) {
         return Some(fd.ty);
     }
     let r = &b.read_model;
-    if r.labels.iter().any(|l| l.name == name) {
-        return Some(FieldType::Text);
+    if let Some(l) = r.labels.iter().find(|l| l.name == name) {
+        return Some(l.column_type());
     }
     if r.counts.iter().any(|c| c.name == name) {
         return Some(FieldType::Int);
@@ -1384,15 +1384,38 @@ fn read_model(
             .field(&l.of)
             .and_then(|fd| fd.ref_to.as_deref())
             .and_then(|t| m.blueprints.iter().find(|x| x.entity == t));
-        match target {
-            Some(t) if t.display.is_some() => {}
-            Some(t) => {
+        match (target, &l.field) {
+            // A copied field (G61): one the target's readers see whole (never internal: the label is masked by the
+            // target's view, not its `view_internal`), of the declared type.
+            (Some(t), Some(tf)) => {
+                let fd = t.field(tf).filter(|fd| fd.ty != FieldType::Json);
+                if fd.is_none() || internal(t, tf) {
+                    return Err(err(
+                        f,
+                        format!(
+                            "label {}: {tf} is not a visible field of {}",
+                            l.name, t.entity
+                        ),
+                    ));
+                }
+                if fd.map(|fd| fd.ty) != l.ty {
+                    return Err(err(
+                        f,
+                        format!("label {}: type must be {tf}'s own type", l.name),
+                    ));
+                }
+            }
+            (Some(_), None) if l.ty.is_some_and(|t| t != FieldType::Text) => {
+                return Err(err(f, format!("label {}: a display label is text", l.name)));
+            }
+            (Some(t), None) if t.display.is_some() => {}
+            (Some(t), None) => {
                 return Err(err(
                     f,
                     format!("label {}: {} declares no display", l.name, t.entity),
                 ));
             }
-            None => {
+            (None, _) => {
                 return Err(err(
                     f,
                     format!("label {}: {} is not a ref field", l.name, l.of),
