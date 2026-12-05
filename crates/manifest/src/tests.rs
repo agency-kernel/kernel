@@ -4260,6 +4260,39 @@ fn a_count_keys_on_a_uuid_and_narrows_by_declared_values() {
     );
 }
 
+/// A count through a list (G24): the hop names a uuid `by` and a list of uuids on an entity with access; anything else
+/// is refused at load.
+#[test]
+fn a_count_through_a_list_names_a_uuid_list() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const OK: &str = "through: { entity: membership, by: actor_id, list: children }";
+    tutoring_with(IND, OK, OK).expect("the pack's children count loads");
+    for (to, why) in [
+        (
+            "through: { entity: membership, by: actor_id, list: role }",
+            "a text list",
+        ),
+        (
+            "through: { entity: membership, by: actor_id, list: scope_of }",
+            "an unknown list",
+        ),
+        (
+            "through: { entity: membership, by: role, list: children }",
+            "a text by",
+        ),
+        (
+            "through: { entity: no_such_entity, by: actor_id, list: children }",
+            "an unknown entity",
+        ),
+    ] {
+        let e = tutoring_with(IND, OK, to).expect_err(why);
+        assert!(
+            e.to_string().contains("count children_count: through"),
+            "{why}: {e}"
+        );
+    }
+}
+
 /// `access.self_view` (G6): the person attribute is a `User` reference, and every field is internal and read by no
 /// list filter, sort or search.
 #[test]

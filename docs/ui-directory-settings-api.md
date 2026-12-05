@@ -19,7 +19,8 @@ Served by the generic records edge, so the existing blocks (table, filter bar, d
   role, so parents' `children` lists too**). Strip `children` and `scope` from what the edge returns to anyone
   who is not onboarding, or narrow the coordinator permit's view to staff roles. That is the onboarding lane's
   call (tier 1).
-- Scope probes: a manager never gets a parent membership; a coordinator gets only memberships under their scope;
+- Scope probes: a manager gets staff and parent memberships (parent since the owner's decision of 4 Dec, G24:
+  `manager-sees-family-memberships`), never a learner's; a coordinator gets only memberships under their scope;
   writes are refused (405 or 403) for every role.
 
 What the pages will ask (the tenant's `tenant.yaml`):

@@ -764,10 +764,11 @@ async fn individuals_link_the_user_id_pickers_send() {
         (StatusCode::OK, &J::Null),
         "unlinking: {j}"
     );
-    // A manager reads staff memberships only (fam-4): the relation reads what the writer sees (`read: visible`),
-    // so a family membership neither refuses nor helps. A manager linking a guardian individual of site A gets the
-    // same answer whether or not the user is a parent there, and so for a learner; the site's coordinator, who sees
-    // the site's families, gets the exact answer.
+    // A manager reads staff and family memberships, never a learner's (fam-4, gcc-3): the relation reads what the
+    // writer sees (`read: visible`), so a hidden membership neither refuses nor helps. A manager linking a guardian
+    // individual of site A gets the exact answer (the parent there links, an unknown id is refused); linking a
+    // learner individual, they get the same answer whether or not the user is a learner there. The site's
+    // coordinator, who sees the site's families and learners, gets the exact answer.
     let ga = w.person(w.site_a, "Gus", "Avery", "guardian").await;
     let mut manager_answers = vec![];
     for (id, actor) in [
@@ -781,8 +782,13 @@ async fn individuals_link_the_user_id_pickers_send() {
     }
     assert_eq!(
         manager_answers,
-        vec![rule.clone(); 4],
-        "manager: family links answer alike"
+        vec![
+            (StatusCode::OK, J::Null),
+            rule.clone(),
+            rule.clone(),
+            rule.clone()
+        ],
+        "manager: a guardian links to a parent they see, learner links answer alike"
     );
     let (st, j) = link(&ga, json!(parent_a), &c).await;
     assert_eq!(
@@ -1262,6 +1268,185 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
     );
 }
 
+/// A guardian's children (G24): the people whose user id a guardian's memberships list in `children`, each counted
+/// once (a child listed on two memberships, or whose user id two directory rows hold, counts once), filterable and sortable. Both reads are under the reader's
+/// own view: the site-A coordinator reads the site-A family membership but not site B's, and counts only the children
+/// they may see (a site-B child listed at site A is left out); a network coordinator reads them all, and so does a
+/// manager, who reads a family's membership across the agency (owner decision, 4 Dec); a remote coordinator, who never
+/// reads a family's membership (its children list), counts nothing. Another guardian's children never count.
+#[tokio::test]
+async fn a_guardian_counts_the_children_the_reader_may_see() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant.0;
+    let (g, h) = (Uuid::new_v4(), Uuid::new_v4());
+    let kids: Vec<Uuid> = (0..5).map(|_| Uuid::new_v4()).collect();
+    let person = |kind: &'static str, first: &'static str, site: Uuid, actor: Uuid| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/records/individual",
+                    &w.manager,
+                    Some(json!({ "site_id": site, "first_name": first, "last_name": "Family", "kind": kind })),
+                )
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{j}");
+            let id = j["id"].as_str().unwrap().to_string();
+            // The link is set-up data here (the link rule has its own test above).
+            w.db.exec(&format!("UPDATE individuals SET actor_id = '{actor}' WHERE tenant_id = '{t}' AND id = '{id}';"))
+                .await;
+            id
+        }
+    };
+    let gina = person("guardian", "Gina", w.site_a, g).await;
+    let hugo = person("guardian", "Hugo", w.site_a, h).await;
+    // Children: three at site A, two at site B.
+    for (i, (first, site)) in [
+        ("Ann", w.site_a),
+        ("Ben", w.site_a),
+        ("Cal", w.site_b),
+        ("Dot", w.site_b),
+        ("Eli", w.site_a),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        person("learner", first, site, kids[i]).await;
+    }
+    // Ben's user id on a second directory row (not unique, lesson ia-1): still one child.
+    person("learner", "Benny", w.site_a, kids[1]).await;
+    // Gina's memberships: at site A for Ann, Ben and Cal (Cal lives at site B), at site B for Ben (again) and Dot.
+    // Hugo's, at site A: Eli.
+    let membership = |who: Uuid, site: Uuid, children: &[Uuid]| {
+        format!(
+            "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope, children) VALUES ('{t}', '{}', '{who}', '{site}', 'parent', '[]', '{}');",
+            Uuid::new_v4(),
+            json!(children.iter().map(|u| u.to_string()).collect::<Vec<_>>())
+        )
+    };
+    w.db.exec(
+        &[
+            membership(g, w.site_a, &[kids[0], kids[1], kids[2]]),
+            membership(g, w.site_b, &[kids[1], kids[3]]),
+            membership(h, w.site_a, &[kids[4]]),
+        ]
+        .concat(),
+    )
+    .await;
+    let net_coord = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(net_coord), w.net, "coordinator", &[w.net])
+        .await;
+    let net = w.s.auth.issue(w.tenant, ActorId(net_coord), 3600).unwrap();
+    let count = |id: String, tok: String| {
+        let w = &w;
+        async move {
+            let (st, list) = w
+                .call(
+                    "GET",
+                    "/v1/records/individual?limit=100&f.kind=guardian",
+                    &tok,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{list}");
+            let row = list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == json!(id))
+                .cloned();
+            row.map(|r| r["children_count"].as_i64().unwrap_or(-1))
+                .unwrap_or(-2)
+        }
+    };
+    assert_eq!(
+        count(hugo.clone(), w.coord_a.clone()).await,
+        1,
+        "another guardian's children are their own"
+    );
+    assert_eq!(
+        count(gina.clone(), w.coord_a.clone()).await,
+        2,
+        "site-A coordinator: Ann and Ben once (Cal is hidden, site B's membership unread)"
+    );
+    assert_eq!(
+        count(gina.clone(), net.clone()).await,
+        4,
+        "network coordinator: Ann, Ben once, Cal and Dot"
+    );
+    assert_eq!(
+        count(gina.clone(), w.manager.clone()).await,
+        4,
+        "a manager reads every family's membership: Ann, Ben once, Cal and Dot"
+    );
+    assert_eq!(
+        count(gina.clone(), w.remote.clone()).await,
+        0,
+        "a remote coordinator reads no family membership either"
+    );
+    assert_eq!(count(hugo.clone(), net.clone()).await, 1, "Hugo: Eli alone");
+
+    // Filterable and sortable under the same view.
+    let names = |path: String, tok: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.call("GET", &path, &tok, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["first_name"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        names(
+            "/v1/records/individual?f.kind=guardian&sort=-children_count".into(),
+            net.clone()
+        )
+        .await,
+        ["Gina", "Hugo"]
+    );
+    assert_eq!(
+        names(
+            "/v1/records/individual?f.kind=guardian&f.children_count=2".into(),
+            w.coord_a.clone()
+        )
+        .await,
+        ["Gina"],
+        "the filter reads the reader's own count"
+    );
+    assert_eq!(
+        names(
+            "/v1/records/individual?f.kind=guardian&f.children_count=4".into(),
+            w.coord_a.clone()
+        )
+        .await,
+        Vec::<String>::new(),
+        "a count the reader cannot see matches nothing"
+    );
+    assert_eq!(
+        names(
+            "/v1/records/individual?f.kind=guardian&f.children_count=4".into(),
+            w.manager.clone()
+        )
+        .await,
+        ["Gina"],
+        "the manager filters on the count they read"
+    );
+    assert_eq!(
+        names(
+            "/v1/records/individual?f.kind=guardian&f.children_count=0".into(),
+            w.remote.clone()
+        )
+        .await,
+        ["Gina", "Hugo"],
+        "a remote coordinator, who reads no family membership, counts 0 for each"
+    );
+}
+
 /// Activity counts on a person (D2): pairs, sessions and attendances keyed on the user id the person holds
 /// (`actor_id`), only in the listed states, each under the reader's own view of the counted records, sortable, and 0
 /// for a tenant with the scheduling module off (a platform entity counting a module's records, gated at read time).
@@ -1501,14 +1686,15 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
         [0, 0, 0, 0, 0, 0],
         "counts with the scheduling module off"
     );
-    // ... and the entity's description names no counted entity of an off module.
+    // ... and the entity's description names no counted entity of an off module (a count into a platform entity,
+    // a guardian's children, keeps its name).
     let (st, meta) = w.call("GET", "/v1/meta/individual", &w.coord_a, None).await;
     assert_eq!(st, StatusCode::OK, "{meta}");
     let named: Vec<&J> = meta["read_model"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|c| c["kind"] == "count")
+        .filter(|c| c["kind"] == "count" && c["name"] != "children_count")
         .map(|c| &c["entity"])
         .collect();
     assert!(

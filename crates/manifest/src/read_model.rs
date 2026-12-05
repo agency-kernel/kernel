@@ -55,7 +55,23 @@ pub struct CountDecl {
     pub on: Option<String>,
     #[serde(default, rename = "where")]
     pub where_in: BTreeMap<String, Vec<Option<String>>>,
+    /// Counted through a list (G24): the counted rows are those whose `by` is one of the items of `through.list` on
+    /// the rows of `through.entity` whose `through.by` holds this record's `on`, each distinct `by` counted once.
+    /// Both reads are under the caller's own view: a list on a row the caller cannot see counts nothing.
+    #[serde(default)]
+    pub through: Option<CountThrough>,
     pub label: String,
+}
+
+/// The hop of a count through a list (G24): a guardian's children are the `children` of the guardian's memberships.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountThrough {
+    pub entity: String,
+    /// A uuid field of `entity` holding this record's `on`.
+    pub by: String,
+    /// A uuid-list field of `entity` (`schema: uuid_list`) whose items the counted rows' `by` holds.
+    pub list: String,
 }
 
 /// The `display` of the first record of `entity` (in id order) whose `by` field holds this record's `on` field (its

@@ -1,6 +1,6 @@
 # Mutation checks of family access (planning step 13 follow-up, crates/server/tests/reports.rs; format and rules:
 # tests/mutations.d/README.md): the section's beneficiary rule, and the conditions a site coordinator and a manager
-# read memberships by. The parent permit on sections (and its mutations) waits for per-reader field masks.
+# read memberships by (a manager: staff and families, never a learner's; owner decision of 4 Dec, G24). The parent permit on sections (and its mutations) waits for per-reader field masks.
 format: mutations/1
 mutations:
   - id: family-coordinator-memberships-scope
@@ -8,7 +8,7 @@ mutations:
     file: packs/tutoring/access/policies.cedar
     search: "resource is Membership)\nwhen { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
     replace: "resource is Membership)\nwhen { resource.tenant == principal.tenant };"
-    run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_never
+    run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_no_learner
     fails_with: "coord_a reads no other site's membership"
     needs: [db]
 
@@ -17,8 +17,8 @@ mutations:
     file: packs/tutoring/access/policies.cedar
     search: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant &&\n  (resource.role == \"tutor\""
     replace: "permit (principal in Role::\"manager\", action == Action::\"view\", resource is Membership)\nwhen {\n  resource.tenant == principal.tenant &&\n  (true || resource.role == \"tutor\""
-    run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_never
-    fails_with: "manager reads no family membership"
+    run: cargo test -p server --all-features --test reports coordinators_read_family_memberships_in_scope_and_managers_no_learner
+    fails_with: "manager reads no learner membership"
     needs: [db]
 
   - id: family-section-beneficiary-rule

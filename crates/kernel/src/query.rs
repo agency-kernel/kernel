@@ -215,6 +215,17 @@ pub(crate) struct Count<'a> {
     /// no value, on a nullable column).
     pub where_in: &'a [(&'static str, Vec<Option<String>>)],
     pub view: Residual,
+    /// Counted through a list (G24), read under the caller's view of the list's table.
+    pub through: Option<Through<'a>>,
+}
+
+/// The hop of a count through a uuid list (G24): the items of `list` on the rows of `table` whose `by` holds the
+/// listed row's `on`, among the rows of the caller's `view` of `table`.
+pub(crate) struct Through<'a> {
+    pub table: &'a Table,
+    pub by: &'static str,
+    pub list: &'static str,
+    pub view: Residual,
 }
 
 /// `(SELECT count(*) FROM rel AS _rel WHERE _rel.tenant_id = $1 AND _rel.by = outer.id AND (view))`. The view's
@@ -258,6 +269,34 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             continue;
         }
         narrow.push_str(&format!(" AND _rel.{col} = ANY({ph})"));
+    }
+    if let Some(th) = &c.through {
+        // `_rel.by` among the items of the list on the caller's visible `_th` rows that hold the listed row's `on`,
+        // each distinct `by` once. The list's view columns are unqualified and resolve to `_th` (its own columns).
+        let th_access = match &th.view {
+            Residual::Never => return Ok("0::int8".into()),
+            Residual::Always => String::new(),
+            Residual::Conditional(r) => {
+                th.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+                format!(" AND ({})", render(r, b)?)
+            }
+        };
+        let cfg = |what: &str| {
+            KernelError::Config(format!("count {}: through: no column {what}", c.name))
+        };
+        let th_by = th.table.column(th.by).ok_or_else(|| cfg(th.by))?.name;
+        let list = th.table.column(th.list).ok_or_else(|| cfg(th.list))?.name;
+        return Ok(format!(
+            "(SELECT count(DISTINCT _rel.{by}) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} IN \
+             (SELECT _item::uuid FROM {via} AS _th, jsonb_array_elements_text(_th.{list}) AS _item WHERE _th.{thtc} = {t1} \
+             AND _th.{th_by} = {o}.{on}{th_access}){narrow}{access})",
+            rel = c.table.name,
+            tc = c.table.tenant_column,
+            t1 = Binder::TENANT,
+            via = th.table.name,
+            thtc = th.table.tenant_column,
+            o = outer.name,
+        ));
     }
     Ok(format!(
         "(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{on}{narrow}{access})",
