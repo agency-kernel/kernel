@@ -122,6 +122,9 @@ reasons:
   - { code: occurrence.reference_archived, status: 422 }
   - { code: report_section.subject_invalid, status: 422 }
   - { code: occurrence.organiser_not_a_member, status: 422 }
+  - { code: occurrence.participant_not_a_member, status: 422 }
+  - { code: occurrence.participant_role, status: 422 }
+  - { code: occurrence.not_open, status: 409, params: [status] }
   - { code: occurrence.delivery_mode_mismatch, status: 422 }
   - { code: occurrence.cancelled, status: 409 }
   - { code: engagement.provider_not_eligible, status: 422 }
