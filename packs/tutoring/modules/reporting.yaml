@@ -17,6 +17,7 @@ provides:
     - report.section_due_days
     - report.sections_read_max
     - report.digest_read_max
+    - report.period_batch_max
   reasons:
     - report_section.incomplete
     - report_section.own_section
@@ -27,6 +28,7 @@ provides:
     - report_section.too_many
     - report_section.report_signed
     - report_digest.bad_day
+    - report_period.too_many
     - session_feedback.occurrence_mismatch
     - session_feedback.session_not_done
 needs:
