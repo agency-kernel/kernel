@@ -52,6 +52,9 @@ entity Occurrence {
   substitute?: User,
   tenant: Tenant,
 };
+entity OccurrenceRoom {
+  tenant: Tenant,
+};
 entity Participation {
   party: User,
   provider?: User,
@@ -201,6 +204,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update" app
     MediaItem,
     Membership,
     Occurrence,
+    OccurrenceRoom,
     OrgUnitRecord,
     Participation,
     Partner,

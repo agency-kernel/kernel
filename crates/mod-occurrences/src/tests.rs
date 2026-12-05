@@ -10,6 +10,8 @@ use super::*;
 #[derive(Default)]
 struct Fake {
     rows: Mutex<Vec<Record>>,
+    /// The video rooms (`ROOMS`), a table of their own.
+    rooms: Mutex<Vec<Record>>,
     refuse_create: bool,
 }
 
@@ -42,7 +44,10 @@ impl Settings for Defaults {
 }
 
 impl Records for Fake {
-    async fn list(&self, _: &RequestCtx, _: &str, q: ListQuery) -> PortResult<Vec<Record>> {
+    async fn list(&self, _: &RequestCtx, entity: &str, q: ListQuery) -> PortResult<Vec<Record>> {
+        if entity == ROOMS {
+            return Ok(self.rooms.lock().unwrap().clone());
+        }
         let rows = self.rows.lock().unwrap();
         let before = match &q.filters[0].value {
             Value::Time(t) => *t,
@@ -64,9 +69,13 @@ impl Records for Fake {
             .cloned()
             .ok_or(PortError::NotFound)
     }
-    async fn create(&self, _: &RequestCtx, _: &str, fields: Record) -> PortResult<Record> {
+    async fn create(&self, _: &RequestCtx, entity: &str, fields: Record) -> PortResult<Record> {
         if self.refuse_create {
             return Err(PortError::Forbidden);
+        }
+        if entity == ROOMS {
+            self.rooms.lock().unwrap().push(fields.clone());
+            return Ok(fields);
         }
         assert!(
             !fields.contains_key("tenant_id"),
@@ -196,11 +205,21 @@ async fn create_list_detail_update() {
         .create(&c, new_occ(true, t0 - TimeDelta::days(1)))
         .await
         .unwrap();
+    // The room's link is a record of its own (G11), never a field of the occurrence.
+    let rooms = m
+        .records
+        .list(&crate::flow(&c), crate::ROOMS, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        rooms.len(),
+        1,
+        "one room, for the online occurrence only: {rooms:?}"
+    );
+    assert_eq!(rooms[0].get("occurrence_id"), Some(&Value::Uuid(b.id.0)));
     assert!(
-        b.video_join_url
-            .as_deref()
-            .unwrap()
-            .starts_with("https://video.invalid/")
+        matches!(rooms[0].get("join_url"), Some(Value::Text(u)) if u.starts_with("https://video.invalid/")),
+        "the room opened for an online occurrence is stored: {rooms:?}"
     );
     assert_eq!(a.status, "planned");
 
@@ -311,7 +330,6 @@ fn edit_scopes_follow_the_rights_on_the_row_and_its_series() {
         title: "Maths".into(),
         starts_at: start,
         ends_at: start + TimeDelta::hours(1),
-        video_join_url: None,
         series_id: in_series.then(Uuid::now_v7),
         original_start: in_series.then_some(start),
         time_zone: None,

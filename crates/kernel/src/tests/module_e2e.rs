@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use adapter_video::StubVideoRooms;
-use kernel_api::{ActorId, PortError, TimeDelta, Utc};
+use kernel_api::{ActorId, PortError, RequestCtx, TimeDelta, Utc};
 use mod_occurrences::{NewOccurrence, OccurrencePatch, Occurrences};
 use uuid::Uuid;
 
@@ -80,7 +80,37 @@ async fn module_through_kernel() {
     };
     let c = ctx(a.id, coord);
     let o = m.create(&c, new.clone()).await.unwrap();
-    assert!(o.video_join_url.is_some());
+    // G11: the room's link is a record of its own (`occurrence_room`), which only the flow principal may see: the
+    // coordinator who created the session reads none, the flow principal reads the one the module stored.
+    let rooms = |who: RequestCtx| {
+        let kernel = kernel.clone();
+        async move {
+            kernel_api::Records::list(
+                kernel.as_ref(),
+                &who,
+                "occurrence_rooms",
+                Default::default(),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        rooms(c).await.map(|v| v.len()).unwrap_or(0),
+        0,
+        "a coordinator sees no room record"
+    );
+    let flow = rooms(RequestCtx::system(a.id, kernel_api::Cause::Flow))
+        .await
+        .unwrap();
+    assert_eq!(
+        flow.len(),
+        1,
+        "the flow principal reads the room the module stored: {flow:?}"
+    );
+    assert_eq!(
+        flow[0].get("occurrence_id"),
+        Some(&kernel_api::Value::Uuid(o.id.0))
+    );
     assert_eq!(video.open_count(&c), 1);
 
     for who in [coord, tutor, parent] {

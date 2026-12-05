@@ -64,3 +64,7 @@ series.create:
     series.before_period_start: starts_at
     series.start_nonexistent: starts_at
     record.title_length: title
+# G11: a session's join link, answered only to a participant inside the join window (`link_from` actions read it).
+occurrences.join:
+  method: GET
+  path: /v1/occurrences/{id}/join

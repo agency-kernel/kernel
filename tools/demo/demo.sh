@@ -17,6 +17,7 @@
 #   DEMO_DB       a Postgres superuser URL (creates the throw-away database and the app role). Default: KERNEL_TEST_DB,
 #                 else postgres://localhost/postgres (a local Homebrew or Postgres.app server).
 #   DEMO_LISTEN   the API's address (127.0.0.1:8090). DEMO_PAGES: the pages' address (127.0.0.1:8091).
+#   DEMO_JOIN     the fake join page's address (127.0.0.1:8092): where a session's join action lands.
 #   DEMO_BIN      a prebuilt `seeded` binary (a laptop without Rust); otherwise it is built here with cargo.
 #   DEMO_PROFILE  the cargo profile to build with (release; `dev` builds faster and runs slower).
 #   DEMO_OFFLINE  1: build with `cargo --offline` (every crate already fetched; nothing is downloaded).
@@ -37,6 +38,7 @@ STATE=target/demo
 DB_URL="${DEMO_DB:-${KERNEL_TEST_DB:-postgres://localhost/postgres}}"
 LISTEN="${DEMO_LISTEN:-127.0.0.1:8090}"
 PAGES="${DEMO_PAGES:-127.0.0.1:8091}"
+JOIN="${DEMO_JOIN:-127.0.0.1:8092}"
 PROFILE="${DEMO_PROFILE:-release}"
 PUMP="${DEMO_PUMP:-5}"
 # A port nothing listens on: the proxy every outbound HTTP request is sent to, and refused by.
@@ -78,6 +80,7 @@ drop_db() {
 }
 
 stop() {
+  stop_pid join
   stop_pid pages
   stop_pid api
   drop_db
@@ -140,7 +143,8 @@ reset() {
   local before
   before=$(seeded_dbs)
   log "seeding ${specs[*]}"
-  env KERNEL_TEST_DB="$DB_URL" LISTEN="$LISTEN" AP_UI_DIR="$app_dir" \
+  # A session's join link (GET /v1/occurrences/{id}/join) opens the fake room of join.py: no video provider here.
+  env KERNEL_TEST_DB="$DB_URL" LISTEN="$LISTEN" AP_UI_DIR="$app_dir" AP_DEMO_JOIN_URL="http://$JOIN/join" \
     HTTP_PROXY=$BLACKHOLE HTTPS_PROXY=$BLACKHOLE ALL_PROXY=$BLACKHOLE \
     http_proxy=$BLACKHOLE https_proxy=$BLACKHOLE all_proxy=$BLACKHOLE \
     NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1 \
@@ -166,6 +170,12 @@ reset() {
   echo $! >"$STATE/pages.pid"
   for _ in $(seq 1 50); do curl -fs "http://$PAGES/" >/dev/null 2>&1 && break; sleep 0.1; done
   curl -fs "http://$PAGES/" >/dev/null || die "the pages did not start (target/demo/pages.log)"
+  env HTTP_PROXY=$BLACKHOLE HTTPS_PROXY=$BLACKHOLE http_proxy=$BLACKHOLE https_proxy=$BLACKHOLE \
+    NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1 \
+    python3 tools/demo/join.py --api "http://$LISTEN" --seeded "$STATE/seeded.json" --listen "$JOIN" >"$STATE/join.log" 2>&1 &
+  echo $! >"$STATE/join.pid"
+  for _ in $(seq 1 50); do curl -s -o /dev/null "http://$JOIN/join" 2>&1 && break; sleep 0.1; done
+  curl -fs "http://$JOIN/join" >/dev/null || die "the join page did not start (target/demo/join.log)"
   if [ -n "$app_dir" ]; then
     curl -fs "http://$LISTEN/app/" >/dev/null || die "the API does not serve the app at /app/ (target/demo/api.log)"
     echo "${DEMO_APP_TENANT:-$app_dir}" >"$STATE/app"
@@ -176,7 +186,7 @@ reset() {
 
 status() {
   local up=0
-  for p in api pages; do
+  for p in api pages join; do
     if [ -f "$STATE/$p.pid" ] && kill -0 "$(cat "$STATE/$p.pid")" 2>/dev/null; then
       echo "$p: running (pid $(cat "$STATE/$p.pid"))"
       up=$((up + 1))
@@ -189,7 +199,7 @@ status() {
     echo "API:      http://$LISTEN   (tokens and ids: $STATE/seeded.json)"
     [ -f "$STATE/app" ] && echo "app:      http://$LISTEN/app/   ($(cat "$STATE/app"))"
     echo "messages: http://$PAGES/messages"
-    echo "video:    http://$PAGES/video"
+    echo "video:    http://$PAGES/video   (join action: http://$JOIN/join)"
   fi
 }
 

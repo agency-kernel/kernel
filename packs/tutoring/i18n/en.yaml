@@ -789,3 +789,7 @@ option.report_section.occurrence_mode.remote: "Remote"
 field.report_section.occurrence_title: "Session"
 field.report_section.unscored_count: "Not scored yet"
 # ---- end: report follow-ups ----
+entity.occurrence_room: "Video room"
+field.occurrence_room.occurrence: "Session"
+field.occurrence_room.room_id: "Room id"
+field.occurrence_room.join_url: "Join link"
