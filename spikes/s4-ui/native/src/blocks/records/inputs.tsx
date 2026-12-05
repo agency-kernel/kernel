@@ -19,7 +19,7 @@ export function Box({ th, err, ...rest }: any) {
   return (
     <TextInput
       {...rest}
-      style={{ minHeight: th.control, borderWidth: 1, borderColor: err ? th.c('status.danger') : th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), paddingVertical: th.space(1), fontSize: th.font, fontFamily: th.family, color: th.c('text.default'), backgroundColor: th.c('surface.base') }}
+      style={{ minHeight: th.control, borderWidth: 1, borderColor: err ? (th.t['field.invalid.border'] ?? th.c('status.danger')) : th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), paddingVertical: th.space(1), fontSize: th.font, fontFamily: th.family, color: th.c('text.default'), backgroundColor: th.c('surface.base') }}
     />
   );
 }

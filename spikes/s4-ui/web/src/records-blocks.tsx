@@ -6,6 +6,7 @@ import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView } from '@s4/runtime';
 import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { CellFrame, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { toneCssVar, toneOf } from '@s4/runtime';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { SEGMENTED_WIDGET } from '@s4/schema';
@@ -74,6 +75,22 @@ function unavailable(ctx: RenderCtx, meta: EntityMeta | null | undefined, row: R
 /** Whether an action's `show_if` (if any) holds for this row. */
 export const shownFor = (a: { show_if?: string }, ctx: RenderCtx, row: Row) => !a.show_if || celBool(a.show_if, { ...ctx.scope, row });
 
+/** A row action's look: an icon-only button (its label as the accessible name) when it names a known icon, its icon
+ *  and border in the action's tone (iconButton.* when none); the text button otherwise. */
+export function actionLook(a: { icon?: string; tone?: string; label?: string }, base: string): { className: string; style?: Record<string, string>; 'aria-label'?: string; title?: string; data?: { 'data-tone'?: string }; body: ReactNode } {
+  const icon = a.icon ? <Icon name={a.icon} /> : null;
+  if (!icon) return { className: base, body: a.label };
+  const tone = a.tone ? toneOf(a.tone) : undefined;
+  return {
+    className: `${base} icon-btn`,
+    style: tone ? { color: toneCssVar(tone), borderColor: toneCssVar(tone) } : undefined,
+    'aria-label': a.label,
+    title: a.label,
+    data: tone ? { 'data-tone': tone } : {},
+    body: icon,
+  };
+}
+
 export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
   const [open, setOpen] = useState(false);
   const [val, setVal] = useState('');
@@ -83,11 +100,12 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
   if (!shownFor(a, ctx, row)) return null;
   const why = enabled ? null : unavailable(ctx, meta, row);
   const whyId = `why-${a.command}-${row.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const look = actionLook(a, a.confirm?.danger && !a.icon ? 'btn danger' : 'btn');
   // a form on a route (a call's dialog): the server decides the row when the form posts
   if (a.kind === 'route')
     return (
-      <a className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>
-        {a.label}
+      <a className={look.className} style={look.style} aria-label={look['aria-label']} title={look.title} {...look.data} data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>
+        {look.body}
       </a>
     );
   if (a.form)
@@ -95,13 +113,17 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
       <span className="row-action">
         <button
           type="button"
-          className="btn"
+          className={look.className}
+          style={look.style}
+          aria-label={look['aria-label']}
+          title={look.title}
+          {...look.data}
           aria-disabled={enabled ? undefined : true}
           aria-describedby={why ? whyId : undefined}
           data-command={a.command}
           onClick={() => enabled && ctx.navigate(a.form.route, scopeArgs(a.form.args, ctx, row))}
         >
-          {a.label}
+          {look.body}
         </button>
         {why && (
           <span id={whyId} className="why">
@@ -114,7 +136,11 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
     return (
       <button
         type="button"
-        className={`btn${a.confirm?.danger ? ' danger' : ''}`}
+        className={look.className}
+        style={look.style}
+        aria-label={look['aria-label']}
+        title={look.title}
+        {...look.data}
         aria-disabled={enabled ? undefined : true}
         data-command={a.command}
         onClick={() => {
@@ -124,7 +150,7 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
           ctx.run(a, { row });
         }}
       >
-        {a.label}
+        {look.body}
       </button>
     );
   const id = `in-${a.command}-${row.id}`;

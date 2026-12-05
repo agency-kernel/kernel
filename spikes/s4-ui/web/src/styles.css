@@ -84,6 +84,10 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
 .btn.secondary { background: var(--color-brand-secondary); color: var(--color-brand-onSecondary); border-color: transparent; }
 .btn.danger { color: var(--color-status-danger); }
 .btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
+/* an icon-only action: square at iconButton.size, iconButton.* colours (an action's tone is set inline on icon and border) */
+.btn.icon-btn { padding: 0; width: var(--iconButton-size); min-width: var(--iconButton-size); height: var(--iconButton-size); justify-content: center;
+  background: var(--iconButton-background); border-color: var(--iconButton-border); color: var(--iconButton-icon); }
+.btn.icon-btn svg.icon { width: 20px; height: 20px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: var(--pill-radius); background: var(--pill-background); font-size: var(--font-size-small); border: 1px solid var(--pill-border); }
 .progress progress { accent-color: var(--progress-fill); background: var(--progress-track); }
@@ -187,6 +191,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pager { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
 .drawer { position: fixed; inset: 0 0 0 auto; width: min(32rem, 100%); overflow: auto; background: var(--color-surface-base); box-shadow: var(--shadow-overlay); padding: var(--space-4); z-index: 20; border-left: 1px solid var(--color-surface-border); }
 .ff-error, .form-error { color: var(--color-status-danger); font-size: var(--font-size-small); }
+/* A refused value (aria-invalid): the field's border and its label take the field.invalid tokens (G-THEME-30). */
+.app :is(input, select, textarea)[aria-invalid='true']:not([type='checkbox']):not([type='radio']) { border-color: var(--field-invalid-border); }
+.app .ff:has([aria-invalid='true']) > .ff-label, .app label:has(+ [aria-invalid='true']) { color: var(--field-invalid-label); }
 
 .ref-picker { position: relative; }
 .ref-picker input { width: 100%; }

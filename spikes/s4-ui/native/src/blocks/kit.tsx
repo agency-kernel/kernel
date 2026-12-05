@@ -159,7 +159,7 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
   };
   return (
     <View style={{ gap: 2 }}>
-      <Btn label={a.label} disabled={!enabled} danger={a.confirm?.danger} onPress={press} />
+      <Btn label={a.label} disabled={!enabled} danger={a.confirm?.danger} tone={a.tone} onPress={press} />
       {why ? <Text style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{why}</Text> : null}
     </View>
   );

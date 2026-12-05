@@ -80,9 +80,11 @@ export function Link({ to, children, ctx }: { to: { route: string; args: Record<
   );
 }
 
-export function Btn({ label, onPress, disabled, primary, danger, pressed, role }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab' }) {
+export function Btn({ label, onPress, disabled, primary, danger, pressed, role, tone }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string }) {
   const th = useT();
   const on = primary || pressed;
+  // an action's tone (native draws no icons yet, so an icon action stays a text button): its colour on the border and label
+  const toned = tone && !on ? toneValue(toneOf(tone), th.t) : undefined;
   return (
     <Pressable
       role={role ?? 'button'}
@@ -98,14 +100,14 @@ export function Btn({ label, onPress, disabled, primary, danger, pressed, role }
         paddingHorizontal: 14,
         borderRadius: th.radius,
         borderWidth: 1,
-        borderColor: on ? 'transparent' : th.c('surface.border'),
+        borderColor: on ? 'transparent' : (toned ?? th.c('surface.border')),
         backgroundColor: on ? th.c('brand.primary') : th.c('surface.base'),
         justifyContent: 'center',
         alignItems: 'center',
         opacity: disabled ? 0.45 : 1,
       }}
     >
-      <Text style={{ color: on ? th.c('brand.onPrimary') : danger ? th.c('status.danger') : th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{label}</Text>
+      <Text style={{ color: on ? th.c('brand.onPrimary') : (toned ?? (danger ? th.c('status.danger') : th.c('text.default'))), fontSize: th.font, fontFamily: th.family }}>{label}</Text>
     </Pressable>
   );
 }
