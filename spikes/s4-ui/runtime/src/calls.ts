@@ -1,4 +1,4 @@
-// What a form posting to a declared module route shows and sends (`route-form@1`). Pure: the block renders it.
+// What a form posting to a declared module route shows and sends (`route-form@1`, `@2`). Pure: the block renders it.
 import type { CallInput, DocCall } from '@s4/schema';
 
 type Values = Record<string, string>;
@@ -72,4 +72,15 @@ export function conflictsOf(decl: DocCall, from: { code?: string; params?: any }
     .map((c: any) => ({ id: c.id, on: Array.isArray(c.on) ? c.on.map(String) : [], starts_at: str(c.starts_at), ends_at: str(c.ends_at) }));
   const hidden = Math.max(0, Number(p.hidden ?? 0) || 0);
   return visible.length || hidden ? { visible, hidden } : null;
+}
+
+/** A form with fixed inputs (`values` of route-form@2, G56): what it shows and what it sends. A fixed input is never
+ * shown (the form cannot change it) and is sent with every preview and write when it has a value; `only_if` reads it
+ * like any value, so a kind fixed by the page shows that kind's inputs only. */
+export function fixedForm(decl: DocCall, layout: string[] | undefined, values: Values, fixed: Values): { shown: CallInput[]; body: Record<string, unknown>; ready: boolean } {
+  const all = { ...values, ...fixed };
+  const isFixed = (n: string) => Object.hasOwn(fixed, n);
+  const shown = shownInputs(decl, layout, all).filter((i) => !isFixed(i.name));
+  const sent = decl.input.filter((i) => isFixed(i.name));
+  return { shown, body: { ...bodyOf(shown, all), ...bodyOf(sent, fixed) }, ready: complete(shown, all) && complete(sent, fixed) };
 }

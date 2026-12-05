@@ -1,0 +1,10 @@
+# Findings: kgses/chooser-session-kinds
+
+Same columns as [lessons.md](../lessons.md). G56: the creation chooser posts one declared call per kind of session.
+Verified first: the occurrence create route already declared the kind inputs and `chooser@1` already took call
+options; what was missing was a call form that sends a kind it does not let the user change.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgses-kinds-1 | A chooser option could open the one-session form but not fix its kind: `route-form@1` lays out every input it sends, so the kind (and a meeting's type) was either asked again or not sent | `route-form@2` takes `values` (`params.<name>` or a quoted literal, decided by the walk like any binding, essential): each is an input of the call, sent with every preview and write and never laid out, and `only_if` reads it, so the form asks only that kind's inputs. The validator refuses a value that is no input of the call (`ui.call.unknown_input`), one the form lays out (`ui.call.fixed_input_laid_out`), an undeclared parameter (`ui.form.value_unknown_param`) and a `row.` binding (`ui.form.value_no_row`). No downgrade: a client with only `route-form@1` would post without the fixed values, so it gets the update notice | `spikes/s4-ui/test/unit/session-kinds.test.ts`; e2e `session-create.spec.ts` (G56 case: one-to-one, information meeting and field event each post their kind and ask only their inputs); mutations `ui-call-fixed-values-sent`, `ui-call-fixed-values-not-shown`, `ui-call-fixed-input-not-laid-out`, `ui-route-form-2-no-downgrade` | 012 | enforced |
+| kgses-kinds-2 | An e2e run in a fresh worktree hung on every test (the app never became ready): `out/public/clients.json` is written by `npm run compile`, and a new block version is unknown to the app until it is rerun | Run `npm run compile` before `build:web` and the e2e whenever `fixtures/core` changes (blocks, clients, calls), and in every fresh checkout (`npm test` does it) | none: a local-run note | - | noted |

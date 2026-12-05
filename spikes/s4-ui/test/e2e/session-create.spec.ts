@@ -5,7 +5,7 @@
 // answers what the server must answer (docs: the E1a server asks): the create's body, plus `conflicts` and `hidden`.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
-import { addSessionCreate } from '../session-create';
+import { addKindChooser, addSessionCreate } from '../session-create';
 import { fixtureAnswer, PEOPLE_ENTITY, queryOfUrl } from '../people-fixture';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
@@ -16,11 +16,11 @@ test.use({ timezoneId: 'Europe/London', locale: 'en-GB' });
 
 const TENANT = 'oakridge-tutoring';
 /** The sessions page as the compiler serves it with the dialog added, the named calls previewing. */
-function compiled(previewOn: string[]) {
+function compiled(previewOn: string[], kinds = false) {
   const calls = structuredClone(core.calls);
   // each call previews only where the test says so, whatever the shipped manifest marks
   for (const id of Object.keys(calls)) calls[id].preview = previewOn.includes(id);
-  const files: any = addSessionCreate(structuredClone(loadTenant(TENANT)));
+  const files: any = (kinds ? addKindChooser : addSessionCreate)(structuredClone(loadTenant(TENANT)));
   const { bundle } = buildBundle({ ...core, calls }, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
   const docs = (size: string) => compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: 'page.sessions' }).doc;
@@ -45,8 +45,8 @@ type Sent = { path: string; dry: boolean; body: any };
 type Answer = { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
 /** The dialog's documents and the records API; `answer` answers each post to a module route (default: what the route
  * makes, and on a dry run a clash the caller sees and two they do not). */
-async function setUp(page: Page, opts: { previewOn?: string[]; answer?: (s: Sent, n: number) => Answer | undefined } = {}) {
-  const { docs, data } = compiled(opts.previewOn ?? []);
+async function setUp(page: Page, opts: { previewOn?: string[]; kinds?: boolean; answer?: (s: Sent, n: number) => Answer | undefined } = {}) {
+  const { docs, data } = compiled(opts.previewOn ?? [], opts.kinds ?? false);
   await page.route(`**/docs/${TENANT}/web-1/en/coordinator/page.sessions/*.json`, (route) => json(route, 200, docs(new URL(route.request().url()).pathname.split('/').pop()!.replace('.json', ''))));
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const sent: Sent[] = [];
@@ -219,5 +219,39 @@ test('series edit preview: how many sessions the edit changes and the last one, 
     await expect(f.locator('[data-summary]')).toHaveText('Sessions it changes: 2, the last on December 22, 2026.');
     expect(api.posts('/v1/occurrences/o3/edit').every((s) => s.dry && s.body.scope === 'following')).toBe(true);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});
+
+test('G56: each chooser option creates a session of its kind, asking only its inputs, its kind fixed', async ({ page }) => {
+  const { posts } = await setUp(page, { kinds: true });
+  const inputs = (f: ReturnType<typeof form>) => f.locator('[data-input]').evaluateAll((els) => els.map((e) => e.getAttribute('data-input')));
+  const common = ['site_id', 'provider_id', 'beneficiary_id', 'classroom_id', 'title', 'starts_at', 'ends_at'];
+  for (const [option, kind, meeting, own] of [
+    ['one_to_one', 'tutorial', undefined, []],
+    ['information', 'meeting', 'information', ['audience', 'max_participants', 'theme_id']],
+    ['field_event', 'field_event', undefined, ['max_participants', 'theme_id', 'event_type_id', 'activity_id', 'budget_other']],
+  ] as const) {
+    await open(page, '');
+    await page.locator(`[data-node="kinds"] [data-option="${option}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`kind=${kind}`));
+    const f = form(page, 'New session');
+    // the kind (and a meeting's type) is not an input of the form: only that kind's inputs are asked
+    await expect.poll(() => inputs(f)).toEqual([...common, ...own, 'delivery_mode']);
+    await pick(f, 'site_id', 's1');
+    await pick(f, 'provider_id', TUTOR);
+    await pick(f, 'beneficiary_id', LEARNER);
+    await type(f, 'title', `A ${option}`);
+    await type(f, 'starts_at', '2027-01-04T16:00');
+    await type(f, 'ends_at', '2027-01-04T17:00');
+    if (own.includes('max_participants' as never)) await type(f, 'max_participants', '12');
+    const before = posts('/v1/occurrences').filter((s) => !s.dry).length;
+    await f.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => posts('/v1/occurrences').filter((s) => !s.dry).length).toBe(before + 1);
+    const body = posts('/v1/occurrences').filter((s) => !s.dry).at(-1)!.body;
+    expect(body.kind, 'G56: the kind of the option is sent').toBe(kind);
+    expect(body.meeting_type).toBe(meeting);
+    expect(body.title).toBe(`A ${option}`);
+    if (own.includes('max_participants' as never)) expect(body.max_participants).toBe(12);
+    for (const k of ['audience', 'budget_other', 'event_type_id']) if (!own.includes(k as never)) expect(k in body, `${option}: ${k} is not sent`).toBe(false);
   }
 });

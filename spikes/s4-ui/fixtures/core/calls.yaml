@@ -35,6 +35,16 @@ occurrences.create:
     - { name: title, type: text, required: true }
     - { name: starts_at, type: datetime, required: true }
     - { name: ends_at, type: datetime, required: true }
+    # G56: the kind of session and what that kind takes; a chooser option fixes the kind (route-form@2 `values`)
+    - { name: kind, type: choice, options: [tutorial, meeting, field_event, joint] }
+    - { name: meeting_type, type: choice, options: [information, welcome, collective], only_if: { kind: [meeting] } }
+    - { name: audience, type: choice, options: [tutors, guardians], only_if: { kind: [meeting] } }
+    - { name: max_participants, type: int, only_if: { kind: [meeting, field_event] } }
+    - { name: theme_id, type: ref, only_if: { kind: [meeting, field_event] } }
+    - { name: event_type_id, type: ref, only_if: { kind: [field_event] } }
+    - { name: activity_id, type: ref, only_if: { kind: [field_event] } }
+    - { name: budget_other, type: int, only_if: { kind: [field_event] } }
+    - { name: delivery_mode, type: choice, options: [in_person, remote] }
   conflicts: occurrence.conflict
   at:
     occurrence.ends_before_start: ends_at

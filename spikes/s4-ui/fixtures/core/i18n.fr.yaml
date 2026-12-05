@@ -217,6 +217,15 @@ call.occurrences.create.classroom_id: Salle
 call.occurrences.create.title: Titre
 call.occurrences.create.starts_at: Début
 call.occurrences.create.ends_at: Fin
+call.occurrences.create.kind: "Type de séance"
+call.occurrences.create.meeting_type: "Type de réunion"
+call.occurrences.create.audience: "Public"
+call.occurrences.create.max_participants: "Places"
+call.occurrences.create.theme_id: "Thème"
+call.occurrences.create.event_type_id: "Type d'événement"
+call.occurrences.create.activity_id: "Activité"
+call.occurrences.create.budget_other: "Autres frais"
+call.occurrences.create.delivery_mode: "Modalité"
 call.occurrences.create.saved: "Séance créée."
 call.occurrences.create.conflicts: "Déjà pris à cette heure :"
 call.occurrences.create.conflicts_hidden: "{count} autre(s) que vous ne pouvez pas voir."

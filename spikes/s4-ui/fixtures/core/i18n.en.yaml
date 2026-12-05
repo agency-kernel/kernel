@@ -218,6 +218,15 @@ call.occurrences.create.classroom_id: Room
 call.occurrences.create.title: Title
 call.occurrences.create.starts_at: Starts
 call.occurrences.create.ends_at: Ends
+call.occurrences.create.kind: "Kind of session"
+call.occurrences.create.meeting_type: "Meeting type"
+call.occurrences.create.audience: "Audience"
+call.occurrences.create.max_participants: "Places"
+call.occurrences.create.theme_id: "Theme"
+call.occurrences.create.event_type_id: "Event type"
+call.occurrences.create.activity_id: "Activity"
+call.occurrences.create.budget_other: "Other costs"
+call.occurrences.create.delivery_mode: "Delivery"
 call.occurrences.create.saved: "Session created."
 call.occurrences.create.conflicts: "Already booked at that time:"
 call.occurrences.create.conflicts_hidden: "{count} more you cannot see."

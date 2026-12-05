@@ -338,12 +338,22 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (blockRef === 'directory@1' && queries[props.query]?.kind === 'directory')
           for (const need of ['id', 'display_name']) if (!(queries[props.query].fields ?? []).includes(need)) out.push({ code: 'ui.query.missing_field', params: { node: where, query: props.query, field: need } });
         // A route form lays out only inputs the route takes.
-        if (blockRef === 'route-form@1' && typeof props.call === 'string') {
+        if ((blockRef === 'route-form@1' || blockRef === 'route-form@2') && typeof props.call === 'string') {
           const names = new Set((core.calls?.[props.call]?.input ?? []).map((i) => i.name));
           for (const i of props.inputs ?? []) if (!names.has(i)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: String(i) } });
           // a source feeds a `ref` input of the route
           const refs = new Set((core.calls?.[props.call]?.input ?? []).filter((i) => i.type === 'ref').map((i) => i.name));
           for (const k of Object.keys(props.sources ?? {})) if (!refs.has(k)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: k } });
+          // Fixed inputs (`values`, G56): each an input of the route, never laid out (the form cannot change it), read
+          // from a parameter the page declares or a literal (a call form has no record: no `row.`).
+          for (const [k, v] of Object.entries<any>(props.values ?? {})) {
+            if (!names.has(k)) out.push({ code: 'ui.call.unknown_input', params: { node: where, call: props.call, input: k } });
+            if ((props.inputs ?? []).includes(k)) out.push({ code: 'ui.call.fixed_input_laid_out', params: { node: where, call: props.call, input: k } });
+            const [from, param] = String(v).split('.');
+            const declared = !!page.params && Object.hasOwn(page.params, param);
+            if (from === 'params' && !declared) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: k, param } });
+            if (from === 'row') out.push({ code: 'ui.form.value_no_row', params: { node: where, field: k } });
+          }
           // the column sent and the column shown are columns of the source's query
           for (const src of Object.values<any>(props.sources ?? {})) {
             const cols = queries[src?.query]?.fields;
