@@ -8,6 +8,7 @@
 //! the blueprint's lifecycle. State names, rules and offsets come from the blueprint and declared config.
 pub mod derived;
 pub mod groups;
+pub mod participants;
 pub mod periods;
 pub mod recurrence;
 pub mod reports;
