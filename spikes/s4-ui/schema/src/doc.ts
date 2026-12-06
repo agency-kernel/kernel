@@ -6,8 +6,8 @@ import type { SizeClass } from './common.ts';
 // `at:` overrides are resolved for the size class, pruned nodes are gone.
 export type ReasonCode = { code: string; params: Record<string, string> };
 export type DocAction =
-  | { kind: 'command'; command: string; args?: Record<string, string>; label: string; confirm?: { text: string; danger?: boolean }; presentation?: string; on_success?: unknown; show_if?: string; form?: { route: string; args?: Record<string, string> } }
-  | { kind: 'route'; route: string; args?: Record<string, string>; label?: string; show_if?: string; call?: string }
+  | { kind: 'command'; command: string; args?: Record<string, string>; label: string; confirm?: { text: string; danger?: boolean }; presentation?: string; icon?: string; tone?: string; on_success?: unknown; show_if?: string; form?: { route: string; args?: Record<string, string> } }
+  | { kind: 'route'; route: string; args?: Record<string, string>; label?: string; show_if?: string; call?: string; icon?: string; tone?: string }
   | { kind: 'link'; href: string; label: string }
   | { kind: 'plugin'; plugin: string; args?: Record<string, string>; label: string };
 export type DocNode =

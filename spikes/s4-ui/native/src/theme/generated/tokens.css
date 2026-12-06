@@ -113,6 +113,10 @@
   --color-button-background: #ffffff;
   --color-button-border: #d0d5dd;
   --color-button-text: #101828;
+  --color-icon-button-background: #ffffff;
+  --color-icon-button-border: #d0d5dd;
+  --color-icon-button-icon: #101828;
+  --size-icon-button-size: 40px;
   --color-tile-border: #d0d5dd;
   --color-tile-value-text: #101828;
   --color-tile-label-text: #475467;
@@ -129,6 +133,8 @@
   --size-field-padding-y: 0px;
   --color-field-border: #d0d5dd;
   --color-field-background: #ffffff;
+  --color-field-invalid-border: #b42318;
+  --color-field-invalid-label: #b42318;
   --size-pill-radius: 999px;
   --color-pill-border: #d0d5dd;
   --color-pill-background: #ffffff;
@@ -189,6 +195,9 @@
     --color-button-background: #0c111d;
     --color-button-border: #333741;
     --color-button-text: #f5f5f6;
+    --color-icon-button-background: #0c111d;
+    --color-icon-button-border: #333741;
+    --color-icon-button-icon: #f5f5f6;
     --color-tile-border: #333741;
     --color-tile-value-text: #f5f5f6;
     --color-tile-label-text: #cecfd2;
@@ -196,6 +205,8 @@
     --color-panel-background: #161b26;
     --color-field-border: #333741;
     --color-field-background: #0c111d;
+    --color-field-invalid-border: #fda29b;
+    --color-field-invalid-label: #fda29b;
     --color-pill-border: #333741;
     --color-pill-background: #0c111d;
     --color-progress-track: #333741;

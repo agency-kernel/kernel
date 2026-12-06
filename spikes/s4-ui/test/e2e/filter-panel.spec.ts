@@ -35,7 +35,7 @@ const PANEL = {
 
 /** oakridge's learners page with the panel first; `doc` may alter the compiled document (what an older or newer
  *  server would send). Returns the `filter` argument of every learner list read. */
-async function setUp(page: Page, doc: (d: any) => void = () => {}) {
+async function setUp(page: Page, doc: (d: any) => void = () => {}, metaOf: (entity: string, m: any) => void = () => {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.pages['page.learners'].layout.children.unshift(structuredClone(PANEL));
   const { bundle, errors } = buildBundle(core, files);
@@ -59,7 +59,9 @@ async function setUp(page: Page, doc: (d: any) => void = () => {}) {
       if (!blueprints[entity]) return json(route, 404, {});
       const m: any = meta(entity);
       const ops = core.records?.[entity]?.operators ?? {};
-      return json(route, 200, { ...m, list: { ...m.list, operators: ops, spans: ['today', 'this_week', 'this_month', 'last_days', 'next_days'] } });
+      const out = { ...m, list: { ...m.list, operators: ops, spans: ['today', 'this_week', 'this_month', 'last_days', 'next_days'] } };
+      metaOf(entity, out);
+      return json(route, 200, out);
     }
     if (kind === 'views') return json(route, 200, { items: [] });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
@@ -249,5 +251,76 @@ test('native: More filters toggles the folded fields, and a presence yes/no coun
   await panel.getByRole('group', { name: 'Has a group' }).getByRole('button', { name: 'Yes' }).click();
   await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
   await expect(toggle).toHaveText(/1 set/);
+  expect(errors).toEqual([]);
+});
+
+// G76 verification: a panel of the full 20 fields (FILTER_PANEL_MAX_FIELDS) on a people list, every one live; chips over
+// a reference list the rows of a query (the cohorts) and send their ids; a yes/no over a boolean sends `eq` true or
+// false. The extra learner fields (a boolean and 17 closed lists) are served by the mocked metadata, the server's
+// operators with them, and the props go into the compiled document, as for the tests above.
+const TAGS = Array.from({ length: 17 }, (_, i) => `tag${String(i + 1).padStart(2, '0')}`);
+const twenty = (d: any) => {
+  const visit = (n: any) => {
+    if (n?.id === 'panel') {
+      n.props.fields = [
+        { field: 'level', kind: 'chips' },
+        { field: 'group_id', kind: 'chips', query: 'q.cohorts.list', value: 'id', option_label: 'name' },
+        { field: 'consent', kind: 'yes_no' },
+        ...TAGS.map((t) => ({ field: t, kind: 'chips' })),
+      ];
+      n.props.more_after = 3;
+    }
+    for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+  };
+  visit(d.root);
+};
+const moreFields = (entity: string, m: any) => {
+  if (entity !== 'learner') return;
+  const field = (name: string, type: string, options: string[] = []) => ({ name, type, nullable: true, required: false, label: name === 'consent' ? 'Consent' : name.toUpperCase(), rules: options.length ? { options } : {}, ref: null, label_column: null, options: options.map((v) => ({ value: v, label: v })) });
+  m.fields = [...m.fields, field('consent', 'bool'), ...TAGS.map((t) => field(t, 'text', ['a', 'b']))];
+  m.list.filter = [...m.list.filter, 'consent', ...TAGS];
+  m.list.operators = { ...m.list.operators, consent: ['eq'], ...Object.fromEntries(TAGS.map((t) => [t, ['eq', 'in', 'not_in']])) };
+};
+
+test('web: a 20-field panel on a people list: chips from a query, yes/no over a boolean, the 20th field filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1200 });
+  const api = await setUp(page, twenty, moreFields);
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await expect(panel.getByRole('group', { name: 'Level' })).toBeVisible();
+  await panel.locator('details[data-more] summary').click();
+  // every one of the 20 fields shows a widget
+  await expect(panel.locator('fieldset.fp-field')).toHaveCount(20);
+  // chips over a reference: the query's rows, sent as their ids
+  const groups = panel.getByRole('group', { name: 'Group' });
+  await expect(groups.getByRole('button')).toHaveText(COHORTS.map((c) => c.name));
+  await groups.getByRole('button', { name: 'Thursday group' }).click();
+  await expect.poll(api.last).toEqual({ field: 'group_id', op: 'in', values: [COHORTS[1].id] });
+  // yes/no over a boolean: eq true, eq false, Any takes it off
+  const consent = panel.getByRole('group', { name: 'Consent' });
+  await consent.getByRole('button', { name: 'Yes' }).click();
+  await expect.poll(async () => (await api.last())?.and?.[1]).toEqual({ field: 'consent', op: 'eq', value: true });
+  await consent.getByRole('button', { name: 'No' }).click();
+  await expect.poll(async () => (await api.last())?.and?.[1]).toEqual({ field: 'consent', op: 'eq', value: false });
+  await consent.getByRole('button', { name: 'Any' }).click();
+  await expect.poll(api.last).toEqual({ field: 'group_id', op: 'in', values: [COHORTS[1].id] });
+  // the 20th field (tag17) filters like the first
+  await panel.getByRole('group', { name: 'TAG17' }).getByRole('button', { name: 'b' }).click();
+  await expect.poll(api.last).toEqual({ and: [{ field: 'group_id', op: 'in', values: [COHORTS[1].id] }, { field: 'tag17', op: 'in', values: ['b'] }] });
+  expect(errors).toEqual([]);
+});
+
+test('native: the 20-field panel: chips from a query and yes/no over a boolean', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 1400 });
+  const api = await setUp(page, twenty, moreFields);
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  await panel.getByRole('button', { name: /More filters/ }).click();
+  await panel.getByRole('group', { name: 'Group' }).getByRole('button', { name: 'Tuesday group' }).click();
+  await expect.poll(api.last).toEqual({ field: 'group_id', op: 'in', values: [COHORTS[0].id] });
+  await panel.getByRole('group', { name: 'Consent' }).getByRole('button', { name: 'No' }).click();
+  await expect.poll(async () => (await api.last())?.and?.[1]).toEqual({ field: 'consent', op: 'eq', value: false });
+  await panel.getByRole('group', { name: 'TAG17' }).getByRole('button', { name: 'a' }).click();
+  await expect.poll(async () => (await api.last())?.and?.[2]).toEqual({ field: 'tag17', op: 'in', values: ['a'] });
   expect(errors).toEqual([]);
 });
