@@ -274,6 +274,14 @@ picker.none: No match.
 picker.narrow: Type more of the name to narrow the list.
 calendar.continued: "continued"
 calendar.layers: "Shown"
+# The inbox block (G34): the signed-in person's own messages.
+inbox.title: Messages
+inbox.empty: No messages.
+inbox.unread: Unread
+inbox.unread_count: "{n} unread"
+inbox.mark_unread: Mark as unread
+inbox.more: Older messages are not shown here.
+inbox.message: A message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Close
 shell.search.open: Search

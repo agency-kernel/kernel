@@ -17,3 +17,11 @@ layout:
           - { label: { t: sec.work }, fields: [team, { field: hours_week, format: hours }] }
       actions:
         - { link: "https://help.northwind.example/carers", label: { t: nav.help } }
+    # The person's own messages (G34): newest first, opening one marks it read.
+    - type: block
+      id: inbox
+      block: inbox@1
+      props:
+        query: q.inbox
+        title: { t: title.inbox }
+        max: 5

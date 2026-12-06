@@ -39,8 +39,9 @@ for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'n
           const [route, args] = r.split('?');
           const errors = await open(page, url(base, { tenant, roles, route, args }, client), kind === 'native');
           noErrors(errors);
-          // open every collapsed region and the first tab of every tab list too
-          for (const b of await page.getByRole('button', { expanded: false }).all()) await b.click().catch(() => {});
+          // open every collapsed region and the first tab of every tab list too; the buttons are taken once, since
+          // opening one disclosure (an inbox message) can close another and shift positions
+          for (const b of await page.getByRole('button', { expanded: false }).elementHandles()) await b.click({ timeout: 2000 }).catch(() => {});
           const o = await horizontalOverflow(page);
           if (o.scroll > 320) fails.push(`${roles} ${r}: scrollWidth ${o.scroll}`);
         }

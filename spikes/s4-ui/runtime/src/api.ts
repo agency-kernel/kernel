@@ -17,6 +17,11 @@ export type Row = Record<string, any> & { can: Record<string, boolean> };
 export type QueryResult = { rows: Row[]; can: Record<string, boolean>; error?: ReasonCode; groups?: Record<string, Record<string, number>> };
 export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
 
+/** One message of the signed-in person's inbox, as `GET /v1/inbox` serves it (kernel `InboxItem`): the template key
+ * and its parameters (rendered in the reader's language by the client), the record it is about, when it was sent and
+ * when its owner marked it read. */
+export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; sent_at: string | null; read_at: string | null; read: boolean };
+export type Inbox = { items: InboxMessage[]; more: boolean };
 export type Principal = { roles: string[]; capabilities: string[]; org_units: string[] };
 
 export function principalFor(cedar: CedarFixture, roles: string[]): Principal {
@@ -36,7 +41,15 @@ export function decide(cedar: CedarFixture, roles: string[], kind: DecisionKind,
   return roles.some((r) => list(r)?.includes(id));
 }
 
+/** A mock inbox row as the kernel's read model serves a message (`read_at` overridden by a mark made here). */
+function mockMessage(r: Record<string, any>, marks: Map<string, string | null>): InboxMessage {
+  const readAt = marks.has(String(r.id)) ? marks.get(String(r.id))! : typeof r.read_at === 'string' ? r.read_at : null;
+  const params = r.params && typeof r.params === 'object' ? Object.fromEntries(Object.entries(r.params as object).map(([k, v]) => [k, String(v)])) : {};
+  return { id: String(r.id), entity: String(r.entity ?? ''), record_id: String(r.record_id ?? ''), template: String(r.template ?? ''), params, sent_at: typeof r.sent_at === 'string' ? r.sent_at : null, read_at: readAt, read: readAt !== null };
+}
+
 export function createMockApi(data: TenantData, roles: string[]) {
+  const marks = new Map<string, string | null>();
   const can = (cmd: string) => decide(data.cedar, roles, 'command', cmd);
   const pageCan = Object.fromEntries(data.commands.map((c) => [c, can(c)]));
   return {
@@ -59,6 +72,19 @@ export function createMockApi(data: TenantData, roles: string[]) {
         }),
         can: pageCan,
       };
+    },
+    /** The signed-in person's messages from the mock rows of an inbox query (newest first as listed); marks stay in
+     * memory for this API's life, as the kernel's read model keeps them. */
+    async inbox(id: string, o: { unread?: boolean } = {}): Promise<Inbox | { error: ReasonCode }> {
+      if (!decide(data.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
+      const items = (data.rows[id] ?? []).map((r) => mockMessage(r, marks)).filter((m) => !o.unread || !m.read);
+      return { items, more: false };
+    },
+    async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {
+      const row = Object.values(data.rows).flat().find((r) => r.id === msg && typeof r.template === 'string');
+      if (!row) return { ok: false, error: { code: 'record.not_found', params: {} } };
+      marks.set(msg, read ? '2026-11-26T12:00:00Z' : null);
+      return { ok: true, item: mockMessage(row, marks) };
     },
     command(id: string, _args: Record<string, string>): CommandResult {
       if (!can(id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };

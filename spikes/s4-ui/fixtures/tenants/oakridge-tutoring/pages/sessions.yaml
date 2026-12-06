@@ -9,6 +9,8 @@ layout:
   type: stack
   id: root
   children:
+    # the member's own messages (the kernel's inbox read model), newest first; opening one marks it read
+    - { type: block, id: inbox, block: inbox@1, props: { query: q.inbox, max: 5 } }
     - type: block
       id: filters
       block: filter-bar@1
