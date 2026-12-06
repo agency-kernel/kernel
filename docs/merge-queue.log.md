@@ -217,3 +217,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-05 21:48 | `approved/kgppl/page-header-actions/7695b5808081` | 1 | landed | main is now 7e1db19bd433; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47570421951 |
 | 2026-12-05 23:20 | `approved/kgses/format-minutes/290f8e7b87c0` | 1 | landed | main is now 0ede07f755fc; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47580749493 |
 | 2026-12-06 00:06 | `approved/kgses/chooser-session-kinds/36d40a1e1af9` | 1 | landed | main is now 697a1d5221c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47584741399 |
+| 2026-12-06 16:54 | `approved/kd5/g31-nav-role-sets/3a83eb23ad55` | 1 | landed | main is now 80c5bc342b79; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47674537527 |
