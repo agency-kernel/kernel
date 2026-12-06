@@ -37,6 +37,7 @@ pub fn routes() -> Router<Shared> {
         )
         .route("/v1/occurrences/{id}", get(occurrence))
         .route("/v1/occurrences/{id}/edit", post(edit_occurrence))
+        .route("/v1/occurrences/{id}/participants", post(add_participant))
         .route("/v1/occurrences/{id}/report", get(occurrence_report))
         .route("/v1/series", get(list_series).post(create_series))
         .route("/v1/series/{id}", get(series))
@@ -331,6 +332,48 @@ async fn create_occurrence(
         ));
     }
     Ok((StatusCode::CREATED, Json(occ_json(&o))))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticipantBody {
+    party_id: Uuid,
+    role: String,
+}
+
+/// G57: adds a party with a role to one session (the scheduling module's `participants`). The session is read under the
+/// caller's view first (unknown: 404, before anything about the body), then the party must be a member of the agency
+/// the caller sees, like an organiser at create: an unknown id, another agency's person and a member the caller may
+/// not see are refused alike.
+async fn add_participant(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+    Json(b): Json<ParticipantBody>,
+) -> Result<(StatusCode, Json<J>), Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let run = crate::modules::run_of(&p)?;
+    let id = id(&i)?;
+    let module = occurrences(&s).with_run(run);
+    module.detail(&c, id).await?;
+    let known = s.kernel.visible_members(&c, &[b.party_id]).await?;
+    if !known.contains(&b.party_id) {
+        return Err(bad("occurrence.participant_not_a_member", "party_id"));
+    }
+    let r = module.add_participant(&c, id, b.party_id, &b.role).await?;
+    let j = json!({
+        "id": r.get("id").and_then(|v| if let Value::Uuid(u) = v { Some(*u) } else { None }),
+        "occurrence_id": id.0, "party_id": b.party_id, "role": b.role,
+    });
+    Ok(match run {
+        Run::Preview => (
+            StatusCode::OK,
+            Json(json!({ "dry_run": true, "record": j })),
+        ),
+        Run::Commit => (StatusCode::CREATED, Json(j)),
+    })
 }
 
 #[derive(Deserialize)]

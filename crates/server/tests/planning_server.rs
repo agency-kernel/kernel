@@ -1097,7 +1097,8 @@ async fn route_inputs_are_what_the_handlers_read() {
             refused_body(st, &text),
             "{what}: an undeclared field was read: {st} {text}"
         );
-        // serde lists the body's fields: "expected one of `a`, `b`" (or "expected `a`" for one).
+        // serde lists the body's fields: "expected one of `a`, `b`, `c`", "expected `a` or `b`" for two, "expected `a`"
+        // for one.
         let expected = text
             .split("expected one of ")
             .nth(1)
@@ -1106,6 +1107,7 @@ async fn route_inputs_are_what_the_handlers_read() {
         let expected = expected.split(" at line ").next().unwrap_or(expected);
         let mut body_fields: Vec<&str> = expected
             .split(", ")
+            .flat_map(|x| x.split("` or `"))
             .map(|x| x.trim().trim_matches('`'))
             .collect();
         let mut declared = names.clone();
@@ -4295,4 +4297,255 @@ async fn a_cascade_to_a_command_that_never_runs_touches_nothing() {
         assert_eq!(o["starts_at"], json!("2026-12-10T16:00:00Z"), "{o}");
     }
     w.done().await;
+}
+
+/// G57: a coordinator adds a participant to a planned session (`POST /v1/occurrences/{id}/participants`): the row is
+/// listed with the session's participants and has its history. Refused: a role that is not a participation role, a
+/// party the writer does not see (an unknown id, a member of another site, another agency's person alike), a session
+/// that is no longer planned (cancelled), and a party already there. A session the writer does not see answers as an
+/// unknown one, whatever the body; the session's tutor and its learner add nobody.
+#[tokio::test]
+async fn a_coordinator_adds_a_participant_to_a_planned_session() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, child) = w.people(w.site_a).await;
+    let (organiser, _) = w.people(w.site_a).await;
+    let (site_b_tutor, _) = w.people(w.site_b).await;
+    let o = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            "2027-02-01T16:00:00Z",
+            "2027-02-01T17:00:00Z",
+        ))
+        .await;
+    let ob = w
+        .occ_ok(W::occ_body(
+            w.site_b,
+            (site_b_tutor, child),
+            None,
+            "2027-02-03T16:00:00Z",
+            "2027-02-03T17:00:00Z",
+        ))
+        .await;
+    let add = |occ: &J, t: String, body: J| {
+        let path = format!("/v1/occurrences/{}/participants", occ.as_str().unwrap());
+        let w = &w;
+        async move { w.req("POST", &path, &t, Some(body)).await }
+    };
+    let code = |j: &J| j["code"].as_str().unwrap_or_default().to_string();
+    let listed = |occ: &J| {
+        let path = format!(
+            "/v1/records/participation?f.occurrence_id={}",
+            occ.as_str().unwrap()
+        );
+        let w = &w;
+        async move {
+            w.ok("GET", &path, None).await["items"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        }
+    };
+    let before = listed(&o["id"]).await.len();
+    // A preview writes nothing.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!(
+                "/v1/occurrences/{}/participants?dry_run=true",
+                o["id"].as_str().unwrap()
+            ),
+            &w.admin.clone(),
+            Some(json!({ "party_id": organiser, "role": "organiser" })),
+        )
+        .await;
+    assert_eq!((st, &j["dry_run"]), (StatusCode::OK, &json!(true)), "{j}");
+    assert_eq!(
+        listed(&o["id"]).await.len(),
+        before,
+        "a preview added a participant"
+    );
+    // The coordinator of the site adds an organiser: the row is the session's, with its history.
+    let (st, j) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": organiser, "role": "organiser" }),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the coordinator adds a participant: {j}"
+    );
+    let rows = listed(&o["id"]).await;
+    assert_eq!(rows.len(), before + 1, "{rows:?}");
+    let row = rows
+        .iter()
+        .find(|r| r["party_id"] == json!(organiser))
+        .expect("the added row");
+    assert_eq!(
+        (&row["role"], &row["provider_id"]),
+        (&json!("organiser"), &json!(ta)),
+        "{row}"
+    );
+    let trail = w
+        .ok(
+            "GET",
+            &format!("/v1/history/participation/{}", row["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert!(
+        !trail["items"].as_array().unwrap().is_empty(),
+        "the added participant has no history: {trail}"
+    );
+    // Twice: the store keeps one participation per party and session.
+    let (st, j) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": organiser, "role": "organiser" }),
+    )
+    .await;
+    assert!(st.is_client_error(), "a party added twice: {st} {j}");
+    assert_eq!(
+        listed(&o["id"]).await.len(),
+        before + 1,
+        "a party added twice is listed twice"
+    );
+    // A role that is not a participation role.
+    let (st, j) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": organiser, "role": "admin" }),
+    )
+    .await;
+    assert_eq!(
+        (st, code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.participant_role".into()
+        ),
+        "an unknown role: {j}"
+    );
+    // A party the writer does not see: an unknown id, a member of another site, another agency's person alike.
+    let (st_u, j_u) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": Uuid::now_v7(), "role": "beneficiary" }),
+    )
+    .await;
+    assert_eq!(
+        (st_u, code(&j_u)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "occurrence.participant_not_a_member".into()
+        ),
+        "a party nobody sees is not a member: {j_u}"
+    );
+    let (st_b, j_b) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": site_b_tutor, "role": "beneficiary" }),
+    )
+    .await;
+    assert_eq!(
+        (st_b, &j_b),
+        (st_u, &j_u),
+        "a member of another site the writer does not see"
+    );
+    let elsewhere = TenantId(Uuid::new_v4());
+    w.db.add_tenant(elsewhere, true).await;
+    let site = Uuid::new_v4();
+    w.db.add_org(elsewhere, &[(site, None)]).await;
+    let outsider = Uuid::new_v4();
+    w.db.bootstrap_member(elsewhere, ActorId(outsider), site, "tutor", &[])
+        .await;
+    let (st_x, j_x) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": outsider, "role": "beneficiary" }),
+    )
+    .await;
+    assert_eq!((st_x, &j_x), (st_u, &j_u), "another agency's person");
+    // A session the writer does not see: as an unknown session, whatever the body says.
+    let (st_s, j_s) = add(
+        &ob["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": organiser, "role": "organiser" }),
+    )
+    .await;
+    let (st_n, j_n) = add(
+        &json!(Uuid::now_v7().to_string()),
+        w.coord_a.clone(),
+        json!({ "party_id": organiser, "role": "organiser" }),
+    )
+    .await;
+    assert_eq!(st_n, StatusCode::NOT_FOUND, "{j_n}");
+    assert_eq!(
+        (st_s, &j_s),
+        (st_n, &j_n),
+        "another site's session is reached"
+    );
+    let (st_sx, j_sx) = add(
+        &ob["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": Uuid::now_v7(), "role": "organiser" }),
+    )
+    .await;
+    assert_eq!(
+        (st_sx, &j_sx),
+        (st_n, &j_n),
+        "another site's session with an unknown party tells about the party"
+    );
+    // The session's tutor and its learner add nobody, not even a party they see (themselves): Cedar refuses the
+    // create, after the session and the party checks held.
+    for (who, what) in [(ta, "the session's tutor"), (child, "the learner")] {
+        let (st, j) = add(
+            &o["id"],
+            tok(who),
+            json!({ "party_id": who, "role": "organiser" }),
+        )
+        .await;
+        assert_eq!(
+            (st, code(&j)),
+            (StatusCode::FORBIDDEN, "access.forbidden".into()),
+            "{what} adds themselves as a participant: {j}"
+        );
+    }
+    assert_eq!(
+        listed(&o["id"]).await.len(),
+        before + 1,
+        "a refused add wrote a participant"
+    );
+    // Cancelled: no longer open.
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!(
+                "/v1/commands/occurrences/{}/cancel",
+                o["id"].as_str().unwrap()
+            ),
+            &w.admin.clone(),
+            Some(json!({ "inputs": { "reason": "site_closed" } })),
+        )
+        .await;
+    assert!(st.is_success(), "{j}");
+    let (other, _) = w.people(w.site_a).await;
+    let (st, j) = add(
+        &o["id"],
+        w.coord_a.clone(),
+        json!({ "party_id": other, "role": "organiser" }),
+    )
+    .await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["status"]),
+        (
+            StatusCode::CONFLICT,
+            "occurrence.not_open".into(),
+            &json!("cancelled")
+        ),
+        "a cancelled session takes a participant: {j}"
+    );
 }

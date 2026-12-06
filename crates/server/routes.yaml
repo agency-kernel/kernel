@@ -72,6 +72,18 @@ routes:
       - { name: budget_other, type: int, field: budget_other, only_if: { scope: [this] } }
       - { name: staff_fte, type: int, field: staff_fte, only_if: { scope: [this] } }
       - { name: staff_unit_cost, type: int, field: staff_unit_cost, only_if: { scope: [this] } }
+  # G57: one more participant on a session still planned (a party the writer sees, as an organiser or a role of the
+  # blueprint's participants).
+  - method: POST
+    path: "/v1/occurrences/{id}/participants"
+    action: edit
+    entity: occurrence
+    kind: write
+    preview: true
+    probe_body: { party_id: "00000000-0000-7000-8000-000000000001", role: organiser }
+    input:
+      - { name: party_id, type: ref, required: true }
+      - { name: role, type: choice, required: true, options: [organiser, provider, beneficiary] }
   - { method: GET, path: "/v1/occurrences/{id}/report", action: view, entity: report, id_of: occurrence, kind: detail }
   - { method: GET, path: "/v1/series", action: view, entity: series, kind: list }
   - method: POST
