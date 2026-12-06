@@ -53,3 +53,11 @@ nav.settings: Paramètres
 title.settings: Paramètres de l'agence
 command.report_section.approve: Valider
 title.edit_series: Modifier la série
+# The member's inbox (inbox block): the pack's message texts (packs/tutoring/i18n), as the kernel's inbox read model names them.
+message.occurrence.provider_late: "Votre tuteur n'a pas encore rejoint {title} ; le centre a été prévenu"
+message.occurrence.you_are_late: "Votre séance a commencé à {starts_at} ; merci de la rejoindre maintenant"
+message.occurrence.reminder: "Rappel : {title} commence à {starts_at}"
+message.occurrence.cancelled: "{title} du {starts_at} est annulée"
+message.occurrence.moved: "{title} a été déplacée : elle commence désormais à {starts_at}"
+message.report.write_now: "Merci de rédiger le compte rendu de {title}"
+message.report.section_overdue: "Votre partie de compte rendu était attendue le {due_at} : merci de la rédiger et de la remettre"

@@ -25,6 +25,8 @@ saved-views@1: { bound_to_targets: true }
 history@1:     {}
 # The agency's settings (effective value of each config key the tenant may set).
 settings@1:    {}
+# The signed-in person's own messages (a query of kind `inbox`); opening one marks it read.
+inbox@1:       {}
 # A form posting to a declared module route (fixtures/core/calls.yaml): sent only to whom may make the call.
 route-form@1:  {}
 # ...with inputs sent fixed (`values`, G56). No downgrade: route-form@1 would post without them.

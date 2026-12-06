@@ -17,6 +17,7 @@ import { ImportBlock } from './blocks/import/web.tsx';
 import { WeeklyGrid } from './blocks/weekly-grid/web.tsx';
 import { OrderBlock } from './blocks/order/web.tsx';
 import { Chooser } from './blocks/chooser/web.tsx';
+import { InboxBlock } from './blocks/inbox/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
@@ -561,6 +562,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'history@1': recordsOnly(HistoryBlock),
   'settings@1': recordsOnly(SettingsBlock),
   'route-form@2': recordsOnly(RouteFormBlock),
+  'inbox@1': InboxBlock,
   'route-form@1': recordsOnly(RouteFormBlock),
   'directory@1': recordsOnly(DirectoryBlock),
   'page-header@1': PageHeader,

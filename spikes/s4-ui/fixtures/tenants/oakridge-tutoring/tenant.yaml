@@ -32,6 +32,8 @@ queries:
   q.report_score.one:     { entity: report_score, kind: one, fields: [id, section_id, score, attitude, comment], params: { id: string } }
   # The agency's settings (the settings API, not a record): every key the agency may set, read by staff.
   q.settings:             { entity: settings, kind: settings, fields: [] }
+  # the signed-in member's own messages (the kernel's inbox read model, GET /v1/inbox): no entity contract, no fields
+  q.inbox:                { entity: inbox, kind: inbox, fields: [] }
 commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move, learner.create, learner.update, learner.archive, learner.reactivate, learner.assign_group]
 # Module routes the screens post to (fixtures/core/calls.yaml): the series edit dialog.
 calls: [occurrences.edit]

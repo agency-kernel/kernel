@@ -3,12 +3,12 @@
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
 import type { DocCall, ReasonCode } from '@s4/schema';
-import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type QueryResult, type Row } from './api.ts';
+import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
-export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory'; fields: string[]; args?: Record<string, string> };
+export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox'; fields: string[]; args?: Record<string, string> };
 /** A tenant as the renderer knows it. `cedar` (the spike's mock Cedar answers) is the tests' only: the product app
  *  ships none, shows what the server compiled for the reader's roles, and lets the API refuse the rest. */
 export type RecordsTenant = { tenant: string; commands: string[]; cedar?: CedarFixture; queries: Record<string, QueryDecl> };
@@ -116,6 +116,16 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       options: (x.options ?? []).map((o: any) => (typeof o === 'object' && o ? { value: String(o.value), label: String(o.label ?? o.value) } : { value: String(o), label: String(o) })),
       can_edit: x.can_edit === true,
     })),
+  });
+  const inboxItemOf = (x: any): InboxMessage => ({
+    id: String(x?.id ?? ''),
+    entity: String(x?.entity ?? ''),
+    record_id: String(x?.record_id ?? ''),
+    template: String(x?.template ?? ''),
+    params: Object.fromEntries(Object.entries(x?.params && typeof x.params === 'object' ? x.params : {}).map(([k, v]) => [k, String(v)])),
+    sent_at: typeof x?.sent_at === 'string' ? x.sent_at : null,
+    read_at: typeof x?.read_at === 'string' ? x.read_at : null,
+    read: x?.read === true || typeof x?.read_at === 'string',
   });
   const rowOf = (entity: string, j: any): Row => {
     const { _can, ...rest } = j;
@@ -231,6 +241,23 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const r = await fetch(`${base}/v1/settings`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       return { settings: settingsOf(await r.json()) };
+    },
+    /**
+     * The signed-in person's own messages, newest first, through a query of kind `inbox` (Cedar decides it like any
+     * query; the kernel decides whose rows and which records the reader still sees). `unread`: only those not read.
+     */
+    async inbox(id: string, o: { unread?: boolean } = {}): Promise<Inbox | { error: ReasonCode }> {
+      if (t.queries[id]?.kind !== 'inbox' || !decide(t.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
+      const r = await fetch(`${base}/v1/inbox${o.unread ? '?unread=true' : ''}`, { headers: headers() });
+      if (!r.ok) return { error: await problem(r) };
+      const j = await r.json().catch(() => null);
+      return { items: Array.isArray(j?.items) ? j.items.map(inboxItemOf) : [], more: j?.more === true };
+    },
+    /** Marks one of the caller's own messages read (or unread again); the kernel refuses anyone else's as not found. */
+    async markInbox(msg: string, read: boolean): Promise<{ ok: true; item: InboxMessage } | { ok: false; error: ReasonCode }> {
+      const r = await fetch(`${base}/v1/inbox/${encodeURIComponent(msg)}/${read ? 'read' : 'unread'}`, { method: 'POST', headers: headers(), body: '{}' });
+      if (!r.ok) return { ok: false, error: await problem(r) };
+      return { ok: true, item: inboxItemOf(await r.json().catch(() => null)) };
     },
     /**
      * Changes settings in one unit of work: `values` by key, `null` back to the pack or platform value, `version` the

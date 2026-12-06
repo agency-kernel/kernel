@@ -53,3 +53,11 @@ nav.settings: Settings
 title.settings: Agency settings
 command.report_section.approve: Validate
 title.edit_series: Edit the series
+# The member's inbox (inbox block): the pack's message texts (packs/tutoring/i18n), as the kernel's inbox read model names them.
+message.occurrence.provider_late: "Your tutor has not joined {title} yet; the centre has been told"
+message.occurrence.you_are_late: "Your session started at {starts_at}; please join now"
+message.occurrence.reminder: "Reminder: {title} starts at {starts_at}"
+message.occurrence.cancelled: "{title} on {starts_at} is cancelled"
+message.occurrence.moved: "{title} has moved: it now starts at {starts_at}"
+message.report.write_now: "Please write the report for {title}"
+message.report.section_overdue: "Your report section was due on {due_at}: please write it and hand it in"

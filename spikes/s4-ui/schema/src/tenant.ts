@@ -23,7 +23,7 @@ export const Tenant = z
     clients: z.object({ min_version: z.record(z.string(), z.string()) }).strict(),
     queries: z.record(
       QueryId,
-      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings', 'directory']).optional(), args: Args.optional() }).strict(),
+      z.object({ entity: z.string(), fields: z.array(z.string()), params: z.record(z.string(), z.string()).optional(), kind: z.enum(['list', 'one', 'count', 'history', 'settings', 'directory', 'inbox']).optional(), args: Args.optional() }).strict(),
     ),
     /** Where data comes from: the spike's mock API or the kernel's generic records API. */
     api: z.enum(['mock', 'records']).optional(),

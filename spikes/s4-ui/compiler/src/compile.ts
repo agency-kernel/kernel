@@ -77,6 +77,16 @@ function hasBinding(v: any): boolean {
   return false;
 }
 
+/** The tree without its `query` references to `personal` queries: those every member reads about themselves (kind
+ * inbox). Binding one says nothing about whether the page is meant for this principal, so it must not make a page
+ * worth linking (as static content does not). */
+function withoutPersonal(v: any, personal: ReadonlySet<string>): any {
+  if (personal.size === 0) return v;
+  if (Array.isArray(v)) return v.map((x) => withoutPersonal(x, personal));
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).filter(([k, x]) => !(k === 'query' && typeof x === 'string' && personal.has(x))).map(([k, x]) => [k, withoutPersonal(x, personal)]));
+}
+
 function semverLt(a: string, b: string): boolean {
   const pa = a.split('.').map(Number);
   const pb = b.split('.').map(Number);
@@ -293,7 +303,7 @@ export class Compiler {
     const resolved = p ? this.resolvePage(p, { record: false }) : null;
     // a page is worth linking when its tree still holds something this principal may use: a binding, or an action
     // (a page header's included) it may run
-    const ok = !!resolved && !!resolved.root && hasBinding(resolved.root);
+    const ok = !!resolved && !!resolved.root && hasBinding(withoutPersonal(resolved.root, this.personal));
     this.inProgress.delete(page);
     this.routeMemo.set(page, ok);
     return ok;
@@ -337,6 +347,11 @@ export class Compiler {
 
   private page: any;
   private record = true;
+  /** Queries that answer only the signed-in member's own data (kind `inbox`): they make no page worth showing. */
+  private get personal(): ReadonlySet<string> {
+    return (this.personalMemo ??= new Set(Object.entries<any>(this.b.files.tenant.queries ?? {}).filter(([, q]) => q?.kind === 'inbox').map(([id]) => id)));
+  }
+  private personalMemo?: ReadonlySet<string>;
 
   /**
    * A page for this principal: the authored page walked once (every reference its tree and data name is
@@ -353,6 +368,9 @@ export class Compiler {
       if (walked === DENY) return { root: null };
       this.page = walked;
       const tree = walked.layout ? this.node(walked.layout) : null;
+      // The signed-in member's own data (their inbox) rides on a page; it does not stand alone: a page left with
+      // nothing else this principal may use (its module off, the rest denied) shows nothing.
+      if (tree && this.personal.size > 0 && hasBinding(tree) && !hasBinding(withoutPersonal(tree, this.personal))) return { root: null };
       return { root: tree ? this.bindControls(tree) : null };
     } finally {
       this.page = prevPage;
@@ -683,7 +701,7 @@ function runtimeStrings(all: Record<string, string>, root: DocNode): Record<stri
   return Object.fromEntries(
     Object.entries(all).filter(
       ([k]) =>
-        /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker|shell)\./.test(k) ||
+        /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker|shell|inbox|message)\./.test(k) ||
         (k.startsWith('command.') && commands.has(k.slice('command.'.length))) ||
         (k.startsWith('call.') && callOf(k)),
     ),

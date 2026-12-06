@@ -26,3 +26,8 @@ sec.contact: Contact
 sec.work: Work
 search.my_visits: My visits today
 search.all_visits: All visits
+# Inbox (G34): the block title and the message templates the mock read model names.
+title.inbox: Messages
+message.visit.moved: "{title} has moved: it now starts at {starts_at}"
+message.visit.cancelled: "{title} at {starts_at} is cancelled"
+message.visit.reminder: "Reminder: {title} starts at {starts_at}"
