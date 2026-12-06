@@ -586,6 +586,13 @@ pub struct UpdateDecl {
     /// (`field.not_updatable`) and offers these as its update fields.
     #[serde(default)]
     pub edge_fields: Option<Vec<String>>,
+    /// Create only (G30): fields the kernel copies from a record's parent when the create leaves them out, as
+    /// `field: relation.field` (`site_id: occurrence.site_id`). The relation is a single `read: kernel` link through a
+    /// `ref` field (a fixed parent, checked at load), so the copy is made after the `ref` check: only a creator who
+    /// sees the parent gets it. A value the writer does send is kept, for the blueprint's own record rules to hold
+    /// against the parent. Each copied field has the parent field's type (checked at load).
+    #[serde(default)]
+    pub copy: BTreeMap<String, String>,
 }
 
 impl UpdateDecl {
