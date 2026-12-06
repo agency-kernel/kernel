@@ -254,6 +254,8 @@ reasons:
   - { code: ref_item.age_range, status: 422 }
   - { code: ref_item.parent_kind, status: 422 }
   - { code: ref_item.parent_depth, status: 422 }
+  - { code: ref_item.link_kind, status: 422 }
+  - { code: ref_item.link_archived, status: 422 }
   - { code: programme.dates, status: 422 }
   # Service-commitment reports (back office lane KD6, D15).
   - { code: vsc_report.own_report, status: 409 }
