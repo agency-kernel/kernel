@@ -660,6 +660,7 @@ mod tests {
             ("POST", "/v1/commands/{entity}/{id}/{command}"),
             ("POST", "/v1/occurrences"),
             ("POST", "/v1/occurrences/{id}/edit"),
+            ("POST", "/v1/occurrences/{id}/participants"),
             ("POST", "/v1/period-reports"),
             ("POST", "/v1/records/{entity}"),
             ("PATCH", "/v1/records/{entity}/{id}"),
