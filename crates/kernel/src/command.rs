@@ -564,21 +564,40 @@ pub(crate) fn changed<'a>(cur: &Record, fields: &'a Record) -> BTreeSet<&'a str>
         .collect()
 }
 
-/// A lock that covers a changed field and may hold refuses the write (409), for every such field.
+/// The changed fields whose new value is later than the stored one (both set, same type: a date, a timestamp or an
+/// int), which a lock with `later` lets through.
+pub(crate) fn later<'a>(cur: &Record, fields: &'a Record) -> BTreeSet<&'a str> {
+    fields
+        .iter()
+        .filter(|(k, v)| match (cur.get(k.as_str()), v) {
+            (Some(Value::Date(a)), Value::Date(b)) => b > a,
+            (Some(Value::Time(a)), Value::Time(b)) => b > a,
+            (Some(Value::Int(a)), Value::Int(b)) => b > a,
+            _ => false,
+        })
+        .map(|(k, _)| k.as_str())
+        .collect()
+}
+
+/// A lock that covers a changed field and may hold refuses the write (409), for every such field; a `later` lock
+/// lets through the fields in `later` (moved later).
 pub(crate) fn check_locks(
     locks: &[LockDecl],
     changed: &BTreeSet<&str>,
+    later: &BTreeSet<&str>,
     env: &Env,
 ) -> Result<(), KernelError> {
     let mut out = vec![];
     for l in locks {
+        let covered = |f: &&str| !(l.later && later.contains(f));
         let hit: Vec<&str> = if l.fields.is_empty() {
-            changed.iter().copied().collect()
+            changed.iter().copied().filter(covered).collect()
         } else {
             l.fields
                 .iter()
                 .map(String::as_str)
                 .filter(|f| changed.contains(f))
+                .filter(covered)
                 .collect()
         };
         if !hit.is_empty() && env.may_hold(&l.when) {
@@ -794,12 +813,14 @@ mod tests {
         )
         .unwrap();
         let title = BTreeSet::from(["title"]);
-        let (k, p) = code(check_locks(std::slice::from_ref(&lock), &title, &e).unwrap_err());
+        let (k, p) = code(
+            check_locks(std::slice::from_ref(&lock), &title, &BTreeSet::new(), &e).unwrap_err(),
+        );
         assert_eq!(
             (k.as_str(), &p["field"]),
             ("field.locked", &serde_json::json!("title"))
         );
-        assert!(check_locks(&[lock], &BTreeSet::from(["data"]), &e).is_ok());
+        assert!(check_locks(&[lock], &BTreeSet::from(["data"]), &BTreeSet::new(), &e).is_ok());
     }
 
     #[test]

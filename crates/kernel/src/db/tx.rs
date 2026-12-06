@@ -9,6 +9,9 @@ use kernel_api::{Reason, TenantId};
 use tokio_postgres::Row;
 use tokio_postgres::types::ToSql;
 
+use tokio_postgres::error::SqlState;
+
+use crate::catalog::Table;
 use crate::db::Param;
 use crate::query::Built;
 use crate::{DbResult, KernelError};
@@ -71,16 +74,44 @@ impl TenantTx {
 
     /// Runs a builder query. The builder always binds this transaction's tenant as `$1`; anything else is a bug.
     pub(crate) async fn query(&self, q: &Built) -> Result<Vec<Row>, KernelError> {
+        self.bound(q)?;
+        self.run(q).await.db()
+    }
+
+    /// Runs a builder write on table `t`: a unique violation of one of its partial unique indexes answers the
+    /// index's own reason (`period.current_taken`), the rule's answer when two writers both passed the rule; any
+    /// other error as [`TenantTx::query`].
+    pub(crate) async fn write(&self, q: &Built, t: &Table) -> Result<Vec<Row>, KernelError> {
+        self.bound(q)?;
+        let r = self.run(q).await;
+        if let Err(e) = &r
+            && let Some(p) = e
+                .as_db_error()
+                .filter(|d| *d.code() == SqlState::UNIQUE_VIOLATION)
+                .and_then(|d| d.constraint())
+                .and_then(|n| t.indexes.iter().find(|i| i.name == n))
+                .and_then(|i| i.partial.as_ref())
+        {
+            return Err(KernelError::Refused(Reason::new(p.refused)));
+        }
+        r.db()
+    }
+
+    fn bound(&self, q: &Built) -> Result<(), KernelError> {
         if q.params.first() != Some(&Param::Uuid(self.tenant.0)) {
             return Err(KernelError::Db(
                 "query does not bind this transaction's tenant as $1".into(),
             ));
         }
+        Ok(())
+    }
+
+    async fn run(&self, q: &Built) -> Result<Vec<Row>, tokio_postgres::Error> {
         let c = self.conn();
-        let stmt = c.prepare_cached(&q.sql).await.db()?;
+        let stmt = c.prepare_cached(&q.sql).await?;
         let refs: Vec<&(dyn ToSql + Sync)> =
             q.params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        c.query(&stmt, &refs).await.db()
+        c.query(&stmt, &refs).await
     }
 
     /// Runs a fixed statement on a platform table (no tenant column: `accounts`) inside this transaction, so it

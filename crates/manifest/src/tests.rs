@@ -4456,6 +4456,117 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     }
 }
 
+/// A partial unique index names literal values of a bool or an options field and a declared 409; a `later` lock
+/// covers named date, timestamp or int fields only.
+#[test]
+fn partial_indexes_and_later_locks_are_checked() {
+    const PERIOD: &str = "packs/tutoring/blueprints/period.yaml";
+    let index = "unique: true, where: { is_current: \"true\", kind: school_year }, refused: period.current_taken }";
+    let lock = "{ fields: [ends_on], when: \"related.series.size() > 0\", refused: period.in_use, later: true }";
+    for (from, to, needle) in [
+        (
+            index,
+            "unique: true, where: { is_current: \"yes\", kind: school_year }, refused: period.current_taken }",
+            "where is_current",
+        ),
+        (
+            index,
+            "unique: true, where: { is_current: \"true\", kind: summer }, refused: period.current_taken }",
+            "where kind",
+        ),
+        (
+            index,
+            "unique: true, where: { is_current: \"true\", name: x }, refused: period.current_taken }",
+            "where name",
+        ),
+        (
+            index,
+            "unique: true, where: { is_current: \"true\" } }",
+            "names its refused reason",
+        ),
+        (
+            index,
+            "where: { is_current: \"true\" }, refused: period.current_taken }",
+            "names its refused reason",
+        ),
+        (
+            index,
+            "unique: true, where: { is_current: \"true\" }, refused: period.current_kind }",
+            "not 409",
+        ),
+        (
+            index,
+            "unique: true, refused: period.current_taken }",
+            "refused needs where",
+        ),
+        (
+            lock,
+            "{ fields: [ends_on, name], when: \"related.series.size() > 0\", later: true }",
+            "later needs date",
+        ),
+        (
+            lock,
+            "{ when: \"related.series.size() > 0\", later: true }",
+            "later names its fields",
+        ),
+    ] {
+        refused(PERIOD, from, to, needle);
+    }
+}
+
+/// kd2 #11 SHOULD: a partial unique index holds one row per key only where its `where` holds, so a single (not
+/// `many`) relation cannot lean on it: periods_one_current is unique on (tenant_id, org_unit_id) for current school
+/// years only, and a site has many periods.
+#[test]
+fn a_partial_unique_index_makes_no_relation_single() {
+    const SERIES: &str = "packs/tutoring/blueprints/series.yaml";
+    let from = "locks:\n  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n";
+    let many = "relations:\n  site_periods: { entity: period, on: site_id, to: org_unit_id, many: true }\nlocks:\n  - { fields: [engagement_id, delivery_mode], when: \"true\" }\n";
+    tutoring_with(SERIES, from, many).expect("a many relation onto the periods of a unit loads");
+    let one = many.replace(", many: true", "");
+    let e = tutoring_with(SERIES, from, &one)
+        .expect_err("a single relation onto a partial unique index must be refused");
+    assert!(
+        e.to_string()
+            .contains("relation site_periods: period.org_unit_id is not unique"),
+        "a single relation onto a partial unique index must be refused: {e}"
+    );
+}
+
+/// `ref_covers` (kd2 #19 SHOULD) loads only on a `ref` whose both sides name a unit of the org tree: a uuid access
+/// attribute with a closure, on the target (`target`) and on this blueprint (`unit`).
+#[test]
+fn ref_covers_needs_a_ref_and_two_org_units() {
+    const SERIES: &str = "packs/tutoring/blueprints/series.yaml";
+    let from = "ref: period, ref_covers: { target: org_unit_id, unit: site_id } }";
+    tutoring_with(SERIES, from, from).expect("the pack's ref_covers loads");
+    for (to, needle, why) in [
+        (
+            "ref_covers: { target: org_unit_id, unit: site_id } }",
+            "period_id: ref_covers needs a ref",
+            "a ref_covers without a ref must be refused",
+        ),
+        (
+            "ref: period, ref_covers: { target: name, unit: site_id } }",
+            "period_id: ref_covers target name must name a unit of the org tree on period",
+            "a target that is not an org unit must be refused",
+        ),
+        (
+            "ref: period, ref_covers: { target: org_unit_id, unit: title } }",
+            "period_id: ref_covers unit title must name a unit of the org tree on series",
+            "a unit that is not an org unit must be refused",
+        ),
+        (
+            "ref: period, ref_covers: { target: org_unit_id, unit: provider_id } }",
+            "period_id: ref_covers unit provider_id must name a unit of the org tree on series",
+            "a unit attribute without a closure must be refused",
+        ),
+    ] {
+        let e = tutoring_with(SERIES, from, to).expect_err(why);
+        assert!(e.to_string().contains(needle), "{why}: {e}");
+    }
+}
+
 // `tree:` (back office D10): the nodes of a known closure, one blueprint per closure, a parent that is a uuid ref to
 // the same entity (and so an access map) and that no plain update or command sets; a closure's node table without
 // `tree` keeps its create closed. Each refusal names itself in the panic (one mutation per check: sites.yaml).
