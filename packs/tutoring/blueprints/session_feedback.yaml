@@ -80,6 +80,10 @@ locks:
   - { when: "record.status == 'complete'" }
 create:
   fields: [occurrence_id, site_id, provider_id, beneficiary_id, rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
+  # G30: a feedback started from its session sends the session only; the kernel copies its site, provider and
+  # beneficiary (read as the kernel, after the session ref check). Copies a writer sends are held to the session
+  # by session_feedback.occurrence_mismatch.
+  copy: { site_id: occurrence.site_id, provider_id: occurrence.provider_id, beneficiary_id: occurrence.beneficiary_id }
 update:
   fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
 list:

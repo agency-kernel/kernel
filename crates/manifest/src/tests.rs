@@ -4931,3 +4931,54 @@ fn input_choices_never_read_an_internal_field() {
         Err("choices: delivery_mode is internal".to_string())
     );
 }
+
+/// `create.copy` (G30): `relation.field` of a single `read: kernel` relation, into a field of the parent field's
+/// type that is not kernel-owned; never on an update.
+#[test]
+fn a_create_copy_is_checked() {
+    const FB: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    const C: &str = "copy: { site_id: occurrence.site_id, provider_id: occurrence.provider_id, beneficiary_id: occurrence.beneficiary_id }";
+    tutoring_with(FB, C, C).expect("the pack's copies load");
+    let refused = |to: &str, msg: &str, needle: &str| {
+        let e = tutoring_with(FB, C, to).expect_err(msg);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    };
+    refused(
+        "copy: { site_id: site_id }",
+        "a copy without a relation loads",
+        "create.copy site_id: names relation.field",
+    );
+    refused(
+        "copy: { site_id: session.site_id }",
+        "a copy through an unknown relation loads",
+        "create.copy site_id: its relation is not a single read: kernel link",
+    );
+    refused(
+        "copy: { site_id: occurrence.starts_at }",
+        "a copy of another type loads",
+        "create.copy site_id: is not a field of the linked record's type",
+    );
+    refused(
+        "copy: { created_at: occurrence.starts_at }",
+        "a copy into a kernel-owned field loads",
+        "create.copy created_at: is not a field of the linked record's type",
+    );
+    // An internal (masked) field of the parent is never copied: the child's readers would see it unmasked. A
+    // score's section has internal fields (`cross_curricular`) next to visible ones (`message_to_parent`).
+    const SC: &str = "packs/tutoring/blueprints/report_score.yaml";
+    const F: &str =
+        "  fields: [section_id, report_id, participation_id, site_id, author_id, beneficiary_id]\n";
+    let copy = |from: &str| format!("{F}  copy: {{ comment: section.{from} }}\n");
+    tutoring_with(SC, F, &copy("message_to_parent"))
+        .expect("a copy of a visible text field of the section loads");
+    let e = tutoring_with(SC, F, &copy("cross_curricular"))
+        .expect_err("a copy of an internal field of the section loads");
+    assert!(
+        e.to_string()
+            .contains("create.copy comment: is not a field of the linked record's type"),
+        "a copy of an internal field is refused: {e}"
+    );
+}

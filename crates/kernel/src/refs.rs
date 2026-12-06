@@ -9,6 +9,61 @@ use crate::catalog::Table;
 use crate::{Kernel, KernelError, Session, db, query};
 
 impl Kernel {
+    /// Fields a create copies from its parent (blueprint `create.copy`, G30), for those the create leaves out: read
+    /// with the kernel's rights through the declared `read: kernel` link (a `ref` the creator was just shown to see,
+    /// `check_refs`) and locked `FOR SHARE` with it, so the copy is the parent as the write lands. A value the writer
+    /// sends is kept for the blueprint's record rules to hold against the parent; no parent, no copy (the insert then
+    /// names a missing field).
+    pub(crate) async fn copy_from_parent(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        fields: &mut Record,
+    ) -> Result<(), KernelError> {
+        let mut parents: std::collections::BTreeMap<&str, Option<Record>> = Default::default();
+        for c in &t.create_copy {
+            if fields.contains_key(c.field) {
+                continue;
+            }
+            if !parents.contains_key(c.relation.as_str()) {
+                let rel = t.relations.get(&c.relation).ok_or_else(|| {
+                    KernelError::Config(format!("{}: no relation {}", t.name, c.relation))
+                })?;
+                let target = self.internal(rel.table)?;
+                let parent = match rel.lookup(fields) {
+                    None => None,
+                    Some(q) => {
+                        let built = query::select_list(
+                            target,
+                            ctx.tenant,
+                            &q.limit(1),
+                            &Residual::Always,
+                            self.limits.list,
+                        )?;
+                        let built = if s.write {
+                            query::for_share(built)
+                        } else {
+                            built
+                        };
+                        match s.tx.query(&built).await?.first() {
+                            Some(row) => Some(db::decode(target, row)?),
+                            None => None,
+                        }
+                    }
+                };
+                parents.insert(c.relation.as_str(), parent);
+            }
+            if let Some(Some(p)) = parents.get(c.relation.as_str()) {
+                fields.insert(
+                    c.field.to_string(),
+                    p.get(c.from).cloned().unwrap_or(Value::Null),
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// The reader's masks for `t`'s reference labels: each label shows only when its target is in the reader's
     /// view, exactly as the target itself would (a stored copy never widens what the source shows). With them, the
     /// masks of `t`'s internal fields: each shows only where the reader may `view_internal` the row (ADR 004).
