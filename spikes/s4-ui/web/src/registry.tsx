@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import type { Row } from '@s4/runtime';
+import { LinkFrom } from './link-from.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { ChartBlock } from './blocks/chart/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
@@ -29,6 +30,7 @@ const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space
 const gap = (n?: number): CSSProperties => ({ gap: GAPS[(n && n >= 1 && n <= 4 ? n : 4) - 1] });
 
 export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
+  if (a.kind === 'link_from') return <LinkFrom a={a} ctx={ctx} row={row} />;
   if (a.kind === 'link') {
     return (
       <a className="btn" href={a.href} target="_blank" rel="noopener noreferrer">

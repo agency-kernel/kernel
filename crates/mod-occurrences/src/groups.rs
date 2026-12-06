@@ -44,7 +44,6 @@ mod tests {
             title: "t".into(),
             starts_at: Utc::now(),
             ends_at: Utc::now(),
-            video_join_url: None,
             series_id: None,
             original_start: None,
             time_zone: None,

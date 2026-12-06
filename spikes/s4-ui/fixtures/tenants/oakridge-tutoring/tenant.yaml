@@ -7,7 +7,9 @@ locales: [en, fr]
 roles: [manager, coordinator, tutor]
 role_sets: [[manager], [coordinator], [tutor]]
 pack: tutoring
-link_hosts: []
+# Where links may go: the video provider's rooms (a session's join link, `occurrences.join`), and the demo machine's
+# local fake room (http is allowed to a loopback host only).
+link_hosts: [video.example.test, 127.0.0.1]
 # Modules switched on (the kernel's `modules.enabled` value for the tenant): what an off module provides is pruned.
 modules: [scheduling, roster, reporting]
 clients: { min_version: { ios: 1.0.0, android: 1.0.0, web: 1.0.0 } }
@@ -33,5 +35,5 @@ queries:
   # The agency's settings (the settings API, not a record): every key the agency may set, read by staff.
   q.settings:             { entity: settings, kind: settings, fields: [] }
 commands: [report_section.update, report_section.hand_in, report_section.approve, report_section.send_back, report_section.reopen, report_score.update, occurrence.cancel, occurrence.move, learner.create, learner.update, learner.archive, learner.reactivate, learner.assign_group]
-# Module routes the screens post to (fixtures/core/calls.yaml): the series edit dialog.
-calls: [occurrences.edit]
+# Module routes the screens use (fixtures/core/calls.yaml): the series edit dialog, and a session's join link.
+calls: [occurrences.edit, occurrences.join]

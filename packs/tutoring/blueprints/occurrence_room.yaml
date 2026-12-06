@@ -1,0 +1,22 @@
+# The video room of an online occurrence (G11): its id and join link, as the video adapter gave them when the module
+# opened the room. A record of its own, not a field of the occurrence, so no read of the occurrence (one, list,
+# search, export, history) can carry the link: no generic API, and only the module's flow principal may see or create
+# one (policies.d/occurrence_room.cedar). A participant gets the link from the module's join route only, inside the
+# join window.
+format: blueprint/1
+entity: occurrence_room
+table: occurrence_rooms
+label: entity.occurrence_room
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.occurrence_room.occurrence, ref: occurrence }
+  - { name: room_id, type: text, label: field.occurrence_room.room_id, rules: { min_len: 1, max_len: 200 } }
+  - { name: join_url, type: text, label: field.occurrence_room.join_url, rules: { min_len: 1, max_len: 2000 } }
+indexes:
+  - { name: occurrence_rooms_occurrence, columns: [tenant_id, occurrence_id], unique: true }
+create:
+  fields: [occurrence_id, room_id, join_url]
+access:
+  entity_type: OccurrenceRoom
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

@@ -7,7 +7,7 @@ version: 1.0.0
 label: module.scheduling
 provides:
   # Planning reference data and pairs (docs/planning-module.md step 1) are served by the generic records edge.
-  entities: [period, series, occurrence, participation, report, service_type, classroom, engagement, availability]
+  entities: [period, series, occurrence, occurrence_room, participation, report, service_type, classroom, engagement, availability]
   commands: [occurrence.cancel, occurrence.move, service_type.archive, service_type.reactivate, classroom.archive,
     classroom.reactivate, engagement.pause, engagement.resume, engagement.end_pair, engagement.change_referent, availability.archive, report.sign]
   routes:
@@ -16,6 +16,7 @@ provides:
     - { method: GET, path: "/v1/occurrences/{id}" }
     - { method: POST, path: "/v1/occurrences/{id}/edit" }
     - { method: GET, path: "/v1/occurrences/{id}/report" }
+    - { method: GET, path: "/v1/occurrences/{id}/join" }
     - { method: GET, path: "/v1/series" }
     - { method: POST, path: "/v1/series" }
     - { method: GET, path: "/v1/series/{id}" }

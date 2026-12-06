@@ -66,6 +66,8 @@ layout:
                     - { command: occurrence.move, form: { route: page.sessions, args: { move: params.id } }, label: { t: title.move } }
                     - { command: occurrence.cancel, form: { route: page.sessions, args: { cancel: params.id } }, label: { t: title.cancel } }
                     - { call: occurrences.edit, form: { route: page.sessions, args: { edit: params.id } }, label: { t: title.edit_series } }
+                    # The room's link, from the server: only a participant, inside the join window, gets one.
+                    - { call: occurrences.join, link_from: join_url, args: { id: params.id }, label: { t: action.join } }
             - id: history
               label: { t: tab.history }
               children:

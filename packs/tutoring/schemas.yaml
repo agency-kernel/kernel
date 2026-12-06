@@ -12,12 +12,12 @@ schemas:
   # The participants each generated occurrence of a series gets.
   roster_template: { type: list, items: roster_entry }
   roster_entry: { type: object, properties: { party_id: uuid, role: text } }
-  # Data of a delivery: the video room opened for an online occurrence, and a cancellation asked for through a
-  # form (applied by the `requested_cancellation` automation, automations.yaml).
+  # Data of a delivery: a cancellation asked for through a form (applied by the `requested_cancellation` automation, automations.yaml).
   delivery_data:
     type: object
-    properties: { video: video_room, cancel_requested: bool }
-    optional: [video, cancel_requested]
+    properties: { cancel_requested: bool }
+    optional: [cancel_requested]
+  # The video room of an online occurrence (its `room` field, internal: never in a generic read).
   video_room: { type: object, properties: { room_id: text, join_url: text } }
   # A report's answers by template field id.
   report_body: { type: object, additional: text }

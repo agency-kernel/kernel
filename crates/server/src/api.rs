@@ -37,6 +37,7 @@ pub fn routes() -> Router<Shared> {
         )
         .route("/v1/occurrences/{id}", get(occurrence))
         .route("/v1/occurrences/{id}/edit", post(edit_occurrence))
+        .route("/v1/occurrences/{id}/join", get(join_occurrence))
         .route("/v1/occurrences/{id}/report", get(occurrence_report))
         .route("/v1/series", get(list_series).post(create_series))
         .route("/v1/series/{id}", get(series))
@@ -80,7 +81,7 @@ pub(crate) fn occ_json(o: &Occurrence) -> J {
         "starts_at": rfc(o.starts_at), "ends_at": rfc(o.ends_at), "time_zone": o.time_zone,
         "local_start": local(o.starts_at, o.time_zone.as_deref()),
         "series_id": o.series_id, "original_start": o.original_start.map(rfc), "overridden": o.overridden,
-        "closed_day_allowed": o.closed_day_allowed, "video_join_url": o.video_join_url,
+        "closed_day_allowed": o.closed_day_allowed,
         "kind": o.kind, "parent_id": o.parent_id, "classroom_id": o.classroom_id, "version": o.version,
     })
 }
@@ -210,6 +211,48 @@ async fn occurrence(
         .pop()
         .unwrap_or_else(|| json!({}));
     Ok(Json(j))
+}
+
+/// The demo machine's fake join page (`tools/demo/join.py`, env `AP_DEMO_JOIN_URL`): no video provider is wired at
+/// the edge, so a test tenant's session without a room is joined there. Unset or empty: no such page.
+fn demo_join_page() -> Option<&'static str> {
+    static PAGE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PAGE.get_or_init(|| {
+        std::env::var("AP_DEMO_JOIN_URL")
+            .ok()
+            .filter(|v| !v.is_empty())
+    })
+    .as_deref()
+}
+
+/// G11: the room link of one session (the scheduling module's `join`): only to a participant, only inside its join window;
+/// the detail never carries it, so this is the one way to it. Anything else answers as an unknown session.
+async fn join_occurrence(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(i): Path<String>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let occurrence = id(&i)?;
+    let no_room = match demo_join_page() {
+        Some(base)
+            if s.kernel
+                .is_test_tenant(c.tenant)
+                .await
+                .map_err(PortError::from)? =>
+        {
+            Some(format!(
+                "{base}?tenant={}&session={}&party={}",
+                c.tenant, occurrence.0, c.subject.0
+            ))
+        }
+        _ => None,
+    };
+    let l = s.derivation()?.join_link(&c, occurrence, no_room).await?;
+    Ok(Json(
+        json!({ "join_url": l.join_url, "closes_at": rfc(l.closes_at) }),
+    ))
 }
 
 #[derive(Deserialize)]

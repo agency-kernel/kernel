@@ -350,3 +350,102 @@ fn a_placeholder_migration_never_ships() {
         "the local override"
     );
 }
+
+/// G11: a database that already holds online occurrences keeps their links in `data.video`, readable by every viewer.
+/// The occurrence-rooms migration moves each link to its room record and takes `video` out of `data`, in the shared
+/// tables and in an own-schema placement alike; a second run changes nothing.
+#[tokio::test]
+async fn the_room_migration_moves_old_links_out_of_the_occurrence() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let a = db.admin().await;
+    let sql = MIGRATIONS
+        .iter()
+        .find(|(n, _)| n.contains("occurrence_rooms"))
+        .expect("the occurrence-rooms migration")
+        .1;
+    let shared = Uuid::new_v4();
+    let placed = Uuid::new_v4();
+    let schema = format!("p_{}", placed.simple());
+    a.execute(
+        "INSERT INTO tenants (id, name) VALUES ($1, 'shared')",
+        &[&shared],
+    )
+    .await
+    .unwrap();
+    a.execute(
+        "INSERT INTO tenants (id, name, placement, schema_name) VALUES ($1, 'placed', 'own_schema', $2)",
+        &[&placed, &schema],
+    )
+    .await
+    .unwrap();
+    a.execute("SELECT kernel_create_tenant_schema($1)", &[&schema])
+        .await
+        .unwrap();
+    let plant = |s: &str| {
+        format!(
+            "INSERT INTO {s}.occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, title, starts_at, \
+             ends_at, data) VALUES ($1, $2, $3, $3, $3, 'planned', 'old', now(), now(), $4)"
+        )
+    };
+    let (o_shared, o_placed, o_none) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let video = |room: &str| serde_json::json!({ "video": { "room_id": room, "join_url": format!("https://video.example.test/{room}") }, "cancel_requested": false });
+    for (s, t, o, data) in [
+        ("public", shared, o_shared, video("r-shared")),
+        (schema.as_str(), placed, o_placed, video("r-placed")),
+        ("public", shared, o_none, serde_json::json!({})),
+    ] {
+        a.execute(&plant(s), &[&t, &o, &Uuid::new_v4(), &data])
+            .await
+            .unwrap();
+    }
+    for run in 0..2 {
+        a.batch_execute(sql).await.unwrap();
+        for (s, o, room) in [
+            ("public", o_shared, "r-shared"),
+            (schema.as_str(), o_placed, "r-placed"),
+        ] {
+            let rows = a
+                .query(
+                    &format!("SELECT room_id, join_url FROM {s}.occurrence_rooms WHERE occurrence_id = $1"),
+                    &[&o],
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                rows.len(),
+                1,
+                "run {run}: the old link has no room record in {s}"
+            );
+            assert_eq!(rows[0].get::<_, String>(0), room);
+            assert_eq!(
+                rows[0].get::<_, String>(1),
+                format!("https://video.example.test/{room}")
+            );
+            let data: serde_json::Value = a
+                .query_one(
+                    &format!("SELECT data FROM {s}.occurrences WHERE id = $1"),
+                    &[&o],
+                )
+                .await
+                .unwrap()
+                .get(0);
+            assert_eq!(
+                data,
+                serde_json::json!({ "cancel_requested": false }),
+                "run {run}: the old link stays in the occurrence's data in {s}"
+            );
+        }
+        let none: i64 = a
+            .query_one(
+                "SELECT count(*) FROM occurrence_rooms WHERE occurrence_id = $1",
+                &[&o_none],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(none, 0, "an occurrence without a link gets a room");
+    }
+    db.drop_all(&[]).await;
+}
