@@ -1,6 +1,6 @@
 {
   "$comment": "Resolver modes in the spirit of the DTCG 2025.10 resolver: brand = tenant overlay, then scheme, then density. Token tiers: `ref.*` is the reference palette (literal values, never read by a renderer); the component groups name block parts and alias system tokens; every other name is a system token. A scheme layer maps system colour and shadow tokens to the reference palette: every one of them has a dark value. A colour token names the tokens it must stay readable on in `$extensions.org.s4.contrast` (WCAG AA): the contrast pairs come from the token set.",
-  "tiers": { "reference": ["ref"], "component": ["nav", "tab", "table", "button", "tile", "panel", "field", "pill", "progress"] },
+  "tiers": { "reference": ["ref"], "component": ["nav", "tab", "table", "button", "iconButton", "tile", "panel", "field", "pill", "progress"] },
   "modifiers": {
     "scheme": {
       "light": {},

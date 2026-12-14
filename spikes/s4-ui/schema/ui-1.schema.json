@@ -1439,6 +1439,16 @@
                "fab"
               ]
              },
+             "icon": {
+              "type": "string",
+              "maxLength": 48,
+              "is": "icon"
+             },
+             "tone": {
+              "type": "string",
+              "maxLength": 48,
+              "is": "tone"
+             },
              "show_if": {
               "type": "string",
               "minLength": 1,
@@ -1760,6 +1770,16 @@
                }
               ],
               "is": "label"
+             },
+             "icon": {
+              "type": "string",
+              "maxLength": 48,
+              "is": "icon"
+             },
+             "tone": {
+              "type": "string",
+              "maxLength": 48,
+              "is": "tone"
              },
              "show_if": {
               "type": "string",
@@ -2181,6 +2201,16 @@
          "swipe",
          "fab"
         ]
+       },
+       "icon": {
+        "type": "string",
+        "maxLength": 48,
+        "is": "icon"
+       },
+       "tone": {
+        "type": "string",
+        "maxLength": 48,
+        "is": "tone"
        },
        "show_if": {
         "type": "string",

@@ -96,8 +96,19 @@ test('a value out of range is refused at its key while typing; the save carries 
   await late.fill('500');
   await expect(item(page, 'occurrence.late_alert_minutes').getByRole('alert')).toHaveText('Late alert after (minutes) must be between 0 and 120.');
   await expect(late).toHaveAttribute('aria-invalid', 'true');
+  // G-THEME-30: the refused field's border and label take the field.invalid tokens (the theme's danger colour)
+  const tokenColour = (v: string) => page.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; (document.querySelector('.app') ?? document.body).append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, v);
+  const invalidBorder = await tokenColour('--field-invalid-border');
+  const invalidLabel = await tokenColour('--field-invalid-label');
+  expect(invalidBorder).not.toBe('rgb(0, 0, 0)');
+  await expect(late).toHaveCSS('border-top-color', invalidBorder);
+  const lateLabel = item(page, 'occurrence.late_alert_minutes').locator('.ff-label');
+  await expect(lateLabel).toHaveCSS('color', invalidLabel);
   expect(writes.every((w) => w.dry)).toBe(true);
   await late.fill('30');
+  await expect(late).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(late).not.toHaveCSS('border-top-color', invalidBorder);
+  await expect(lateLabel).not.toHaveCSS('color', invalidLabel);
   await expect(page.locator('form[data-node=settings]')).toHaveAttribute('data-preview', 'ok');
   await expect(item(page, 'occurrence.late_alert_minutes').getByRole('alert')).toHaveCount(0);
   await form.getByRole('button', { name: 'Save' }).click();

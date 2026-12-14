@@ -7,4 +7,4 @@
 .segmented [role='radio']:last-child { border-inline-end: 0; }
 .segmented [role='radio'][aria-checked='true'] { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); font-weight: var(--font-weight-strong); }
 .segmented [role='radio']:disabled { opacity: 0.45; cursor: not-allowed; }
-.segmented[aria-invalid='true'] { border-color: var(--color-status-danger); }
+.segmented[aria-invalid='true'] { border-color: var(--field-invalid-border); }
