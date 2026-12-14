@@ -9,6 +9,7 @@ import { webRegistry } from './registry.tsx';
 import { IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
+import { Bell } from './shell/bell.tsx';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
 import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
@@ -179,6 +180,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
             </button>
           )}
           {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} />}
+          {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
               {qa.map((a, i) => (

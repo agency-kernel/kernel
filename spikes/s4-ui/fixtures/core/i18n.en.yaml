@@ -285,6 +285,8 @@ inbox.message: A message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Close
 shell.scheme.dark: Dark mode
+shell.bell: Inbox
+shell.bell.unread: "{label}, {n} unread"
 shell.search.open: Search
 shell.search.title: Search pages and records
 shell.search.input: Search for

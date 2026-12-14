@@ -1,0 +1,30 @@
+# kb/inbox-bell: the shell's inbox bell (spikes/s4-ui compiler, web shell).
+format: mutations/1
+mutations:
+  # The bell is sent from the walked navigation: a role set that may not read its query gets none.
+  - id: kb-bell-walked
+    rule: kb-14
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    const bell = nav.bell;"
+    replace: "    const bell = this.b.files.navigation.bell;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-bell.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a role set that may not read the inbox query gets no bell"
+  # Only a client that draws inbox@1 gets the bell.
+  - id: kb-bell-client-gate
+    rule: kb-14
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      ...(bell && this.sel.client.blocks.includes('inbox@1')"
+    replace: "      ...(bell"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-bell.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a client that does not draw inbox@1 gets no bell"
+  # The validator refuses a bell over a query that is not the inbox read model.
+  - id: kb-bell-inbox-kind
+    rule: kb-14
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "queries[nav.bell.query].kind !== 'inbox')"
+    replace: "queries[nav.bell.query].kind === 'never')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/inbox-bell.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the validator: the bell query must be an inbox query"

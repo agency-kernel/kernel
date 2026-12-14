@@ -10,6 +10,8 @@ items:
   - { id: help,     label: { t: nav.help },     icon: help,       kind: link, href: "https://help.northwind.example/carers", place: footer }
 # the shell's light/dark switch (the reader's choice, kept on the device)
 scheme_switch: true
+# the inbox bell: the signed-in person's unread messages, opening their page (where the inbox block lists them)
+bell: { query: q.inbox, route: page.me }
 quick_actions:
   - { command: incident.report, label: { t: action.report_incident }, presentation: fab }
 # the shell's search (Mod+K): the pages above, and these record sources for whoever may read and open them

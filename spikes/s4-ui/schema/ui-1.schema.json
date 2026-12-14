@@ -2331,6 +2331,56 @@
       "options"
      ],
      "additionalProperties": false
+    },
+    "bell": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "pattern": "^q\\.[a-z0-9_.]+$",
+       "ref": "query"
+      },
+      "route": {
+       "type": "string",
+       "pattern": "^page\\.[a-z0-9_.]+$",
+       "ref": "route"
+      },
+      "args": {
+       "type": "object",
+       "propertyNames": {
+        "type": "string"
+       },
+       "additionalProperties": {
+        "type": "string"
+       },
+       "is": "map"
+      },
+      "label": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "object",
+         "properties": {
+          "t": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "t"
+         ],
+         "additionalProperties": false
+        }
+       ],
+       "is": "label"
+      }
+     },
+     "required": [
+      "query",
+      "route"
+     ],
+     "additionalProperties": false
     }
    },
    "required": [

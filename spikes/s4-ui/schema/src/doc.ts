@@ -20,6 +20,8 @@ export type DocNode =
   | { type: 'block'; id: string; block: string; props: Record<string, any>; actions: DocAction[]; variant?: string; density?: string; show_if?: string; fallback_of?: string };
 /** The header's mode switch as the document carries it: labels resolved, only the options this principal may open,
  * at least two (else not sent). */
+/** The inbox bell as the document carries it: reached by this principal and drawn by this client (else not sent). */
+export type DocBell = { query: string; route: string; args?: Record<string, string>; label?: string };
 export type DocModeSwitch = { label: string; options: { label: string; route: string; args?: Record<string, string>; icon?: string }[] };
 /** A search source as the document carries it: label resolved, reached by this principal (else not sent). */
 export type DocSearchSource = { id: string; label: string; query: string; label_field: string; route: string; arg: string };
@@ -33,7 +35,7 @@ export type ScreenDoc = {
   title: string;
   key: { bundle: string; roles: string[]; size_class: SizeClass; client: string; caps: string; locale: string };
   theme: { scheme: string; density: string; ref: string };
-  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch };
+  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; bell?: DocBell };
   data: Record<string, { query: string; args?: Record<string, string> }>;
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];
