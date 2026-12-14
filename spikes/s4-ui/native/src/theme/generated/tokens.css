@@ -152,6 +152,10 @@
   --size-tile-icon-padding: 0px;
   --size-tile-icon-radius: 0px;
   --string-tile-icon-placement: start;
+  --font-weight-heading-title-weight: 700;
+  --size-heading-title-tracking: 0em;
+  --font-weight-heading-section-weight: 600;
+  --size-heading-section-tracking: 0em;
   --color-panel-background: #f5f6f8;
   --size-field-height: 40px;
   --size-field-radius: 4px;

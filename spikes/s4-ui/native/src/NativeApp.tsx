@@ -7,6 +7,7 @@ import { ICONS, LAYOUT } from '@s4/runtime';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
 import { navItemShape, sidebarShadow } from './nav-shape.ts';
+import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
@@ -188,7 +189,7 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
         {pattern !== 'bottom-tabs' && navView}
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }}>
           <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), fontWeight: '700', color: theme['color.text.default'], fontFamily: theme['font.family.body'] }}>
+            <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: theme['font.family.body'] }}>
               {doc.title}
             </Text>
             {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}

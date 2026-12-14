@@ -18,6 +18,7 @@ import { MINUTES_WIDGET, REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { buttonShape } from './button-shape.ts';
+import { headingType } from './heading-type.ts';
 import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 
@@ -51,8 +52,9 @@ export function Txt({ children, style, role, level }: { children: ReactNode; sty
 }
 export const H = ({ level, children }: { level: number; children: ReactNode }) => {
   const th = useT();
+  const size = level === 2 ? th.font * 1.1 : th.font;
   return (
-    <Txt role="heading" level={level} style={{ fontSize: level === 2 ? th.font * 1.1 : th.font, fontWeight: '700', marginBottom: 8, color: th.c('text.heading') }}>
+    <Txt role="heading" level={level} style={{ fontSize: size, ...headingType(th.t, 'section', size), marginBottom: 8, color: th.c('text.heading') }}>
       {children}
     </Txt>
   );
