@@ -62,6 +62,7 @@
   --radius-card: 8px;
   --border-width-thin: 1px;
   --border-width-thick: 2px;
+  --border-width-heavy: 3px;
   --shadow-raised: 0px 1px 2px 0px rgba(16, 24, 40, 0.08);
   --shadow-overlay: 0px 8px 24px 0px rgba(16, 24, 40, 0.18);
   --shadow-none: 0px 0px 0px 0px transparent;
@@ -89,6 +90,7 @@
   --control-padding-x-md: 14px;
   --inset-item-x: 10px;
   --inset-item-y: 6px;
+  --inset-tab-x: 16px;
   --icons-set: default;
   --icons-placement: start;
   --color-nav-group-background: transparent;
@@ -109,9 +111,13 @@
   --color-tab-background: transparent;
   --color-tab-text: #475467;
   --size-tab-radius: 0px;
+  --size-tab-padding-x: 16px;
+  --font-weight-tab-weight: 400;
   --color-tab-active-background: transparent;
   --color-tab-active-text: #101828;
   --color-tab-active-indicator: #2457d6;
+  --size-tab-active-indicator-width: 3px;
+  --font-weight-tab-active-weight: 600;
   --color-table-header-text: #475467;
   --color-table-header-rule: #d0d5dd;
   --size-table-header-rule-width: 1px;

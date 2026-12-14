@@ -19,6 +19,7 @@ import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { buttonShape } from './button-shape.ts';
 import { headingType } from './heading-type.ts';
+import { tabShape } from './tab-shape.ts';
 import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 
@@ -177,7 +178,7 @@ function TabsView({ id, tabs, scroll, chosen, choose }: { id: string; tabs: { id
   const cur = Math.min(active, tabs.length - 1);
   return (
     <View>
-      <View role="tablist" style={{ flexDirection: 'row', gap: 4, borderBottomWidth: 1, borderColor: th.c('surface.border'), marginBottom: 12, overflow: scroll ? 'scroll' : 'visible' } as any}>
+      <View role="tablist" style={{ flexDirection: 'row', gap: 4, borderBottomWidth: 1, ...tabShape(th.t, false).strip, marginBottom: 12, overflow: scroll ? 'scroll' : 'visible' } as any}>
         {tabs.map((t, i) => (
           <Pressable
             key={t.id}
@@ -186,9 +187,9 @@ function TabsView({ id, tabs, scroll, chosen, choose }: { id: string; tabs: { id
             aria-selected={i === cur}
             aria-controls={`panel-${id}`}
             onPress={() => setActive(i)}
-            style={{ minHeight: th.control, paddingHorizontal: 16, justifyContent: 'center', borderBottomWidth: 3, borderColor: i === cur ? th.c('brand.primary') : 'transparent' }}
+            style={{ minHeight: th.control, justifyContent: 'center', ...tabShape(th.t, i === cur).box }}
           >
-            <Text style={{ fontSize: th.font, fontFamily: th.family, color: i === cur ? th.c('text.default') : th.c('text.muted'), fontWeight: i === cur ? '600' : '400' }}>{t.label}</Text>
+            <Text style={{ fontSize: th.font, fontFamily: th.family, ...tabShape(th.t, i === cur).label }}>{t.label}</Text>
           </Pressable>
         ))}
       </View>
