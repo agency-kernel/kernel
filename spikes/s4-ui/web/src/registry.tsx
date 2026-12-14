@@ -168,9 +168,19 @@ const Split = ({ node, ctx }: NodeProps) => {
 };
 
 const Region = ({ node, ctx }: NodeProps) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(node.collapsible ? !node.collapsible.collapsed : false);
   const body = <div className="stack">{node.children.map((c: DocNode) => ctx.render(c))}</div>;
   if (node.drawer) return <Drawer node={node} ctx={ctx} body={body} />;
+  // G27: a disclosure button; folded children are not drawn, so their blocks query only once opened
+  if (node.collapsible)
+    return (
+      <section aria-label={node.label} className="region">
+        <button type="button" className="btn" aria-expanded={open} aria-controls={`${node.id}-fold`} onClick={() => setOpen(!open)}>
+          {node.collapsible.label}
+        </button>
+        <div id={`${node.id}-fold`}>{open && body}</div>
+      </section>
+    );
   if (node.collapse === 'sheet')
     return (
       <section aria-label={node.label} className="region">

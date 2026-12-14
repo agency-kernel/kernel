@@ -261,9 +261,19 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
 }
 
 function Region({ node, ctx }: NodeProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(node.collapsible ? !node.collapsible.collapsed : false);
   const body = <View style={{ gap: LAYOUT.gap }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
   if (node.drawer) return <Drawer node={node} ctx={ctx} body={body} />;
+  // G27, as on web: a disclosure button; folded children are not drawn, so their blocks query only once opened
+  if (node.collapsible)
+    return (
+      <View role="region" aria-label={node.label} style={{ minWidth: 0 }}>
+        <Pressable role="button" aria-expanded={open} onPress={() => setOpen(!open)} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Txt>{node.collapsible.label}</Txt>
+        </Pressable>
+        {open && body}
+      </View>
+    );
   return (
     <View role="region" aria-label={node.label} style={{ minWidth: 0 }}>
       {node.collapse === 'sheet' ? (

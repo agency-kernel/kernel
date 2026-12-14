@@ -86,6 +86,10 @@ export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
         children: z.array(Node),
         /** A drawer over the page, open while the route argument `open_on` is set; closing goes to `close`. */
         drawer: z.object({ open_on: z.string(), close: essential(RouteAction) }).strict().optional(),
+        /** Folds the children behind a disclosure button named `label` ("See more"), folded at first when `collapsed`.
+         *  Folded children are not drawn, so their blocks' own queries run only once the region is opened (G27).
+         *  A drawer region ignores it; with `collapse: 'sheet'` too, `collapsible` wins (the sheet is not drawn). */
+        collapsible: z.object({ label: Label, collapsed: z.boolean().optional() }).strict().optional(),
       })
       .strict(),
     z.object({ type: z.literal('repeat'), ...NodeCommon, source: SourceRef, max: z.number().int().min(1).max(50).optional(), template: Node }).strict(),
