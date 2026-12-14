@@ -751,6 +751,13 @@
       "is_empty",
       "is_not_empty"
     ],
+    "link_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "min_age": [
       "eq",
       "range",

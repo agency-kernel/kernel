@@ -345,6 +345,8 @@ config.bulk.create_max_items: "Rows one bulk create (import) may carry"
 reason.ref_item.age_range: "The minimum age cannot be above the maximum age"
 reason.ref_item.parent_kind: "A parent item must be another item of the same kind"
 reason.ref_item.parent_depth: "Items nest one level only: a parent item has no parent, and an item with sub-items has none"
+reason.ref_item.link_kind: "This kind of item cannot link to an item of that kind"
+reason.ref_item.link_archived: "An archived item cannot be chosen as a link"
 reason.programme.dates: "A programme cannot end before it starts"
 # ---- service-commitment reports (back office lane KD6, D15) ----
 reason.vsc_report.own_report: "You cannot validate, return or delete a report about yourself"

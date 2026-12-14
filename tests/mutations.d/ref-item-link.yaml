@@ -1,0 +1,22 @@
+# Mutation checks of area `ref-item-link` (format and rules: tests/mutations.d/README.md): lane KG-CFG G101, a reference
+# item's typed link goes only to the kind its own kind declares, and never to an archived item.
+format: mutations/1
+mutations:
+  # A link to any kind accepted (an activity to a subject).
+  - id: ref-item-link-kind
+    rule: rilink-1
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "(record.kind == 'activity' && related.link.kind == 'activity_type')"
+    replace: "true"
+    run: cargo test -p server --all-features --test ref_item_link a_link_goes_only_to_the_declared_kind
+    fails_with: "ref_item.link_kind must refuse"
+    needs: [db]
+  # A new link to an archived item accepted.
+  - id: ref-item-link-archived
+    rule: rilink-1
+    file: packs/tutoring/blueprints/ref_item.yaml
+    search: "related.link.status != 'archived'"
+    replace: "true"
+    run: cargo test -p server --all-features --test ref_item_link a_link_names_a_live_item_of_this_agency
+    fails_with: "ref_item.link_archived must refuse"
+    needs: [db]

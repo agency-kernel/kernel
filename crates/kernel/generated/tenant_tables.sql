@@ -747,6 +747,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   description text,
   cycle text,
   parent_id uuid,
+  link_id uuid,
   min_age int8 CHECK (min_age BETWEEN 0 AND 120),
   max_age int8 CHECK (max_age BETWEEN 0 AND 120),
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
@@ -754,6 +755,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
   sort_order int8 NOT NULL DEFAULT 0 CHECK (sort_order BETWEEN 0 AND 100000),
   status text NOT NULL,
   parent_label text,
+  link_label text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ref_items_status_values CHECK (status IN ('active', 'archived')),
@@ -762,6 +764,7 @@ CREATE TABLE IF NOT EXISTS ref_items (
 CREATE UNIQUE INDEX IF NOT EXISTS ref_items_kind_code ON ref_items (tenant_id, kind, code);
 CREATE INDEX IF NOT EXISTS ref_items_kind_order ON ref_items (tenant_id, kind, sort_order);
 CREATE INDEX IF NOT EXISTS ref_items_parent ON ref_items (tenant_id, parent_id);
+CREATE INDEX IF NOT EXISTS ref_items_link ON ref_items (tenant_id, link_id);
 SELECT kernel_protect('ref_items');
 
 CREATE TABLE IF NOT EXISTS programmes (
@@ -1200,6 +1203,7 @@ BEGIN
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS ref_items_kind_code ON %I.ref_items (tenant_id, kind, code)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_kind_order ON %I.ref_items (tenant_id, kind, sort_order)', s);
   EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_parent ON %I.ref_items (tenant_id, parent_id)', s);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS ref_items_link ON %I.ref_items (tenant_id, link_id)', s);
   IF to_regclass(format('%I.programmes', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.programmes (LIKE public.programmes INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.programmes ADD PRIMARY KEY (tenant_id, id)', s);

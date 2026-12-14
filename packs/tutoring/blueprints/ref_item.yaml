@@ -20,6 +20,9 @@ fields:
   # The school cycle or stage it belongs to, as the agency names it (free text: cycles differ between countries).
   - { name: cycle, type: text, nullable: true, label: field.ref_item.cycle, rules: { max_len: 40 } }
   - { name: parent_id, type: uuid, nullable: true, label: field.ref_item.parent, ref: ref_item }
+  # A typed link to an item of another kind, the one its own kind declares (the rules below): an activity to its
+  # activity type. Unlike `parent_id`, never the same kind.
+  - { name: link_id, type: uuid, nullable: true, label: field.ref_item.link, ref: ref_item }
   - { name: min_age, type: int, nullable: true, label: field.ref_item.min_age, rules: { min: 0, max: 120 } }
   - { name: max_age, type: int, nullable: true, label: field.ref_item.max_age, rules: { min: 0, max: 120 } }
   # The delivery modes it applies to (none set: any).
@@ -32,6 +35,7 @@ indexes:
   - { name: ref_items_kind_code, columns: [tenant_id, kind, code], unique: true }
   - { name: ref_items_kind_order, columns: [tenant_id, kind, sort_order] }
   - { name: ref_items_parent, columns: [tenant_id, parent_id] }
+  - { name: ref_items_link, columns: [tenant_id, link_id] }
 lifecycle:
   field: status
   initial: active
@@ -46,25 +50,31 @@ commands:
 relations:
   parent: { entity: ref_item, on: parent_id }
   children: { entity: ref_item, on: id, to: parent_id, many: true }
+  link: { entity: ref_item, on: link_id }
 rules:
   - { require: "record.min_age == null || record.max_age == null || record.min_age <= record.max_age", refused: ref_item.age_range, on_set: [min_age, max_age] }
   # A parent is another item of the same kind.
   - { require: "record.parent_id == null || (record.parent_id != record.id && related.parent.kind == record.kind)", refused: ref_item.parent_kind, on_set: [parent_id] }
   # One level only, so a chain never loops: a parent has no parent of its own, and an item with children takes none.
   - { require: "record.parent_id == null || (related.parent.parent_id == null && related.children.size() == 0)", refused: ref_item.parent_depth, on_set: [parent_id] }
+  # A link goes to the kind the item's own kind declares (activity: activity_type); a kind that declares none takes no link.
+  - { require: "record.link_id == null || (record.kind == 'activity' && related.link.kind == 'activity_type')", refused: ref_item.link_kind, on_set: [link_id] }
+  # A new link names a live item: an archived one is kept by records that already name it, never chosen anew.
+  - { require: "record.link_id == null || related.link.status != 'archived'", refused: ref_item.link_archived, on_set: [link_id] }
 # The kind is fixed at creation: a subject never becomes a sport (records that name it rely on what it is).
 create:
-  fields: [kind, code, label, description, cycle, parent_id, min_age, max_age, modes, main, sort_order]
+  fields: [kind, code, label, description, cycle, parent_id, link_id, min_age, max_age, modes, main, sort_order]
 update:
-  fields: [code, label, description, cycle, parent_id, min_age, max_age, modes, main, sort_order]
+  fields: [code, label, description, cycle, parent_id, link_id, min_age, max_age, modes, main, sort_order]
 # The parent's label, copied on each write of `parent_id` and rewritten when the parent's label changes (H8).
 read_model:
   labels:
     - { name: parent_label, of: parent_id, label: field.ref_item.parent_label }
+    - { name: link_label, of: link_id, label: field.ref_item.link_label }
 list:
   search: [label, code]
-  filter: [kind, status, main, cycle, parent_id, min_age, max_age]
-  sort: [sort_order, label, code, kind]
+  filter: [kind, status, main, cycle, parent_id, link_id, min_age, max_age]
+  sort: [sort_order, label, code, kind, link_label]
   default_sort: sort_order
 access:
   entity_type: RefItem
