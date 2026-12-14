@@ -246,3 +246,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-14 20:00 | `approved/kb/theme-nav/81a36055b729` | 1 | landed | main is now 6f3022608bab; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49375178289 |
 | 2026-12-14 20:01 | `approved/kb/theme-tabs/a1621c80f83b` | 1 | conflict | kb/theme-tabs does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49375178289 |
 | 2026-12-14 21:40 | `approved/kb/theme-heading/79cbcca69f4e` | 1 | landed | main is now 3d34328ec027; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49396313791 |
+| 2026-12-14 22:49 | `approved/kb/theme-brand/d3f1a20648ad` | 1 | landed | main is now 32b4f9e0ae52; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49408783780 |
