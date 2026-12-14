@@ -1,0 +1,30 @@
+# kb/theme-tabs: tab padding, weights and indicator width (G-THEME-27).
+format: mutations/1
+mutations:
+  # Each tab token defaults to what the tab rules read before it: a tenant that sets none renders as before.
+  - id: kb-tabs-defaults-unchanged
+    rule: kb-13
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "      \"indicatorWidth\": { \"$type\": \"dimension\", \"$value\": \"{border.width.heavy}\" },"
+    replace: "      \"indicatorWidth\": { \"$type\": \"dimension\", \"$value\": \"{border.width.thick}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-tabs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) tab tokens default to what the tab rules read before them"
+  # The web tab reads its indicator width (inactive tabs keep a clear border of that width: no layout shift).
+  - id: kb-tabs-web-indicator-width
+    rule: kb-13
+    file: spikes/s4-ui/web/src/styles.css
+    search: "border-bottom: var(--tab-active-indicatorWidth) solid transparent;"
+    replace: "border-bottom: 3px solid transparent;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-tabs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) web tabs read the tab tokens"
+  # Native tabs read the tab colour tokens, not the system colours behind them.
+  - id: kb-tabs-native-indicator-colour
+    rule: kb-13
+    file: spikes/s4-ui/native/src/tab-shape.ts
+    search: "(t[`${SEL}.indicator`] ?? t['color.brand.primary'])"
+    replace: "t['color.brand.primary']"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-tabs.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) native tabs read the tab tokens"

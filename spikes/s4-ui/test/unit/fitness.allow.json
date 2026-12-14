@@ -3,6 +3,12 @@
   "allow": [
     {
       "rule": "H1",
+      "file": "native/src/tab-shape.ts",
+      "what": "active",
+      "reason": "the theme's selected-tab token group `tab.active.*` (ui/1 vocabulary, as the web reads `--tab-active-*`), not a record status"
+    },
+    {
+      "rule": "H1",
       "file": "schema/src/blocks/form.ts",
       "what": "draft",
       "reason": "ui/1 vocabulary: the form autosave mode `draft`, not a report status"
