@@ -232,3 +232,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-14 16:12 | `approved/uifix/join-link-5/172220ae1576` | 1 | landed | main is now beb3a9b874e5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49326497540 |
 | 2026-12-14 16:49 | `approved/kb/theme-button/3a41e7edcc96` | 1 | landed | main is now fb20b3b94794; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49326498549 |
 | 2026-12-14 16:50 | `approved/kb/theme-nav/837b976fb3be` | 1 | conflict | kb/theme-nav does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49337449653 |
+| 2026-12-14 16:50 | `approved/kb/theme-heading/479116be4e6c` | 1 | conflict | kb/theme-heading does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49337449653 |
