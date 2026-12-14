@@ -101,3 +101,20 @@ export function columnFormat(col: unknown): { tones?: unknown; steps?: readonly 
   const c = col as { tone_map?: unknown; tones?: unknown; steps?: readonly StepConfig[] };
   return { tones: c.tone_map ?? c.tones, steps: c.steps };
 }
+
+/** A list card's badge tone map: the `tone_map` of the column that shows the badge field (G25), so the badge pill and
+ *  the stripe take the same tone as that column's pill; none: the plain pill tones. */
+export function cardTones(card: { title?: string; badge?: string; tones?: unknown } | undefined, columns: readonly unknown[] | undefined): unknown {
+  if (!card?.badge) return undefined;
+  if (card.tones !== undefined) return card.tones;
+  const col = (columns ?? []).find((c) => !!c && typeof c === 'object' && (c as { field?: unknown }).field === card.badge);
+  return columnFormat(col).tones;
+}
+/** A list card's accent (card.accent.width wide): the tone of its badge value in the card's tone map; none when neutral. */
+export function cardAccent(v: unknown, tones: unknown, ctx: RenderCtx): { tone: string; style?: { boxShadow: string } } {
+  const tone = badgeTone(v, tones, ctx);
+  return tone === 'neutral' ? { tone } : { tone, style: { boxShadow: `inset var(--card-accent-width) 0 0 0 ${toneCssVar(tone)}, var(--card-shadow)` } };
+}
+function badgeTone(v: unknown, tones: unknown, ctx: RenderCtx): ReturnType<typeof pillTone> {
+  return v === null || v === undefined || v === '' ? ('neutral' as const) : pillTone(v, formatOptions(ctx, tones));
+}

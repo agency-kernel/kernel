@@ -164,6 +164,12 @@
   --size-heading-section-tracking: 0em;
   --color-sidebar-background-start: #f5f6f8;
   --color-sidebar-background-end: #f5f6f8;
+  --size-card-radius: 8px;
+  --size-card-padding: 12px;
+  --shadow-card-shadow: 0px 0px 0px 0px transparent;
+  --color-card-border: #d0d5dd;
+  --color-card-title-text: #101828;
+  --size-card-accent-width: 0px;
   --color-panel-background: #f5f6f8;
   --size-field-height: 40px;
   --size-field-radius: 4px;
@@ -243,6 +249,8 @@
     --color-tile-icon-icon: #f5f5f6;
     --color-sidebar-background-start: #161b26;
     --color-sidebar-background-end: #161b26;
+    --color-card-border: #333741;
+    --color-card-title-text: #f5f5f6;
     --color-panel-background: #161b26;
     --color-field-border: #333741;
     --color-field-background: #0c111d;
