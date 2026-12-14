@@ -4,7 +4,7 @@
 const px = (v: string | undefined, d: number) => (v ? parseFloat(v) : d);
 
 /** A colour value with nothing to draw (`transparent`, or an alpha of 0): a shadow in it is left out. */
-const clear = (v: string | undefined) => !v || /transparent\s*$|\/\s*0\s*\)\s*$/.test(v.trim());
+export const clear = (v: string | undefined) => !v || /transparent\s*$|\/\s*0\s*\)\s*$/.test(v.trim());
 
 /**
  * A button's shape from the button tokens (G-THEME-23): its kind's radius and label weight, the shared horizontal

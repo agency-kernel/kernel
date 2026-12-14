@@ -135,6 +135,12 @@
       "md": { "$type": "dimension", "$value": { "value": 14, "unit": "px"  } }
     }
   },
+  "inset": {
+    "item": {
+      "x": { "$type": "dimension", "$value": { "value": 10, "unit": "px" } },
+      "y": { "$type": "dimension", "$value": { "value": 6, "unit": "px" } }
+    }
+  },
   "icons": {
     "$description": "The icon set a theme draws with (`icons.set`): one of the registry's set names (ICON_SET_NAMES), checked by validateTheme; the default draws as before.",
     "set": { "$type": "string", "$value": "default" },
@@ -253,10 +259,18 @@
       "padding":    { "$type": "dimension", "$value": "{space.0}" }
     },
     "item": {
+      "paddingX": { "$type": "dimension", "$value": "{inset.item.x}" },
+      "paddingY": { "$type": "dimension", "$value": "{inset.item.y}" },
+      "radius":   { "$type": "dimension", "$value": "{radius.card}" },
+      "weight":   { "$type": "fontWeight", "$value": "{font.weight.regular}" },
       "current": {
         "background": { "$type": "color", "$value": "{color.brand.primary}" },
-        "text":       { "$type": "color", "$value": "{color.brand.onPrimary}", "$extensions": { "org.s4.contrast": ["nav.item.current.background"]  } }
+        "text":       { "$type": "color", "$value": "{color.brand.onPrimary}", "$extensions": { "org.s4.contrast": ["nav.item.current.background"]  } },
+        "weight":     { "$type": "fontWeight", "$value": "{font.weight.strong}" }
       }
+    },
+    "sidebar": {
+      "shadow": { "$type": "shadow", "$value": "{shadow.none}" }
     }
   },
   "tab": {
