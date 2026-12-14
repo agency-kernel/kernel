@@ -575,3 +575,72 @@ async fn feedback_only_on_a_session_that_took_place() {
     let (_, j) = w.get("child", id).await;
     assert_eq!(j["status"], "draft", "{j}");
 }
+
+/// G30: a feedback started from its session sends the session only; the kernel copies the session's site, provider
+/// and beneficiary. The copies make the pupil's own row (another pupil sending only that session is refused by the
+/// create rule on the copied beneficiary); a creator who cannot see the session gets no copy, only the ref refusal;
+/// a copy the writer sends that differs is still `session_feedback.occurrence_mismatch` (above).
+#[tokio::test]
+async fn a_feedback_from_its_session_copies_the_session() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let only_the_session = || {
+        let mut b = json!({ "occurrence_id": occ });
+        for (k, v) in complete().as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    };
+    // Another pupil and another agency: refused, nothing written.
+    // Another pupil does not see child's session: the ref check answers before any copy is read.
+    let (st, j) = w.create("child2", only_the_session()).await;
+    assert_eq!(
+        (st, j["code"].as_str(), j["params"]["field"].as_str()),
+        (
+            StatusCode::NOT_FOUND,
+            Some("field.ref_not_found"),
+            Some("occurrence_id")
+        ),
+        "another pupil's feedback copied from child's session: {j}"
+    );
+    // Another agency writes no feedback in this tenant at all.
+    let (st, j) = w.create("other", only_the_session()).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::FORBIDDEN, Some("access.forbidden")),
+        "another agency gets the session's refusal, not a copy or a missing field: {j}"
+    );
+    assert_eq!(w.rows().await, 0, "a refused copy left a row");
+    // The pupil: the session's own site, provider and beneficiary.
+    let (st, j) = w.create("child", only_the_session()).await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "the pupil's feedback from the session only: {j}"
+    );
+    assert_eq!(
+        (&j["site_id"], &j["provider_id"], &j["beneficiary_id"]),
+        (
+            &json!(w.site_a),
+            &json!(w.id["tutor"]),
+            &json!(w.id["child"])
+        ),
+        "a feedback from its session copies the session's site, provider and beneficiary"
+    );
+    // A copy the pupil sends is kept, not replaced by the session's: one that differs is refused.
+    // On another of the pupil's sessions (one row per pupil and session).
+    let occ2 = w.session("tutor", "child", "2026-03-03T10:00:00Z").await;
+    let mut wrong = only_the_session();
+    wrong["occurrence_id"] = json!(occ2);
+    wrong["provider_id"] = json!(w.id["tutor2"]);
+    let (st, j) = w.create("child", wrong).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("session_feedback.occurrence_mismatch")
+        ),
+        "a sent copy that differs from the session is held to it, not replaced: {j}"
+    );
+    assert_eq!(w.rows().await, 1, "a refused copy left a row");
+}

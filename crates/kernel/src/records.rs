@@ -351,6 +351,8 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         self.check_refs(s, ctx, t, &fields).await?;
+        // Copies from the parent the creator was just shown to see (G30), for the fields the create leaves out.
+        self.copy_from_parent(s, ctx, t, &mut fields).await?;
         // A membership lists at most the configured number of children (any writer), and one a user creates is
         // within their reach: role rank and scope (kernel `reach`).
         self.check_children_count(t, &fields)?;
