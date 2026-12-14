@@ -14,6 +14,7 @@ notice.unknown_block: "Cette partie de l'écran ne peut pas s'afficher dans cett
 split.list: Liste
 split.detail: Détails
 split.map: Carte
+form.dismiss: Annuler
 form.submit: Enregistrer
 form.filters: Appliquer les filtres
 table.empty: Rien pour l'instant
@@ -276,7 +277,7 @@ calendar.continued: "suite"
 filter.panel.yes: "Oui"
 filter.panel.no: "Non"
 filter.panel.count: "{n} actifs"
-filter.panel.custom: "Personnalisé"
+filter.panel.custom: "Un filtre que ce panneau ne peut pas afficher est actif."
 filter.panel.last_days: "{n} derniers jours"
 filter.panel.next_days: "{n} prochains jours"
 calendar.layers: "Afficher"
@@ -300,3 +301,64 @@ shell.search.pages: Pages
 shell.search.none: Aucun résultat.
 shell.search.busy: Recherche…
 shell.search.close: Fermer
+# the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
+bulk.back: Retour
+bulk.selected: '{n} sélectionné(s)'
+bulk.summary: '{ok} réussi(s), {refused} refusé(s)'
+bulk.title: Lignes sélectionnées
+bulk.too_many: Au plus {max} lignes à la fois.
+calendar.show_day: Afficher {day}
+chart.empty: Rien à afficher pour l'instant.
+chart.error: Ce graphique n'a pas pu être chargé.
+chart.legend: Légende
+chart.title: Graphique
+chart.total: Total
+chooser.title: Créer
+filter.panel.more: Plus de filtres
+import.check: Vérifier
+import.columns: 'Colonnes : {columns}.'
+import.exit: Quitter
+import.file: Fichier CSV
+import.go: Importer {n} lignes
+import.not_run: Pas encore lancé
+import.ok: Ajouté
+import.paste: Texte CSV
+import.progress: '{count} sur {total}'
+import.read: '{n} lignes lues.'
+import.result: Résultat
+import.row: Ligne
+import.row_result: 'Ligne {row} : {result}'
+import.summary: '{ok} ajouté(s), {refused} refusé(s)'
+import.template: Télécharger le modèle
+import.title: Importer depuis un fichier
+media.blocked: 'Non affiché : cette adresse n''est pas autorisée ici.'
+media.play: Lire
+media.title: Médias
+order.down: Descendre
+order.full: Cette liste n'a pas de place pour cet ordre.
+order.handle: poignée de réordonnancement
+order.hint: Faites glisser une ligne par sa poignée, ou placez le focus sur la poignée et utilisez les flèches.
+order.new: Nouveau
+order.position: '{label} : position {pos} sur {count}'
+order.reorder: Réordonner
+order.title: Ordre
+order.up: Monter
+region.close_drawer: Fermer
+table.all: Tous
+table.export: Exporter en CSV
+table.next: Suivant
+table.pages: Pages
+table.prev: Précédent
+table.range: '{from}–{to} sur {total}'
+table.search: Rechercher
+table.view: Affichage
+table.view_table: Tableau
+table.view_cards: Cartes
+weekly.add: Ajouter
+weekly.clear: Effacer la sélection
+weekly.free: libre
+weekly.overlap: Ce créneau chevauche un horaire déjà défini.
+weekly.remove: Retirer
+weekly.selection: Sélection
+weekly.title: Horaires de la semaine
+weekly.unbound: "Renseignez d’abord {field} : les horaires sont gardés par {field}."

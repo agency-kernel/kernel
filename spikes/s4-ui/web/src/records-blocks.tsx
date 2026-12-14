@@ -15,6 +15,7 @@ import { Segmented } from './blocks/segmented/web.tsx';
 import { LinkFrom } from './link-from.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { MinutesInput } from './inputs/minutes.tsx';
+import { ConfirmDialog } from './blocks/confirm/web.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -95,6 +96,7 @@ export function actionLook(a: { icon?: string; tone?: string; label?: string }, 
 
 export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [val, setVal] = useState('');
   const enabled = row.can?.[a.command] === true;
   const opts = useBinding({}, ctx, {}, open && a.input ? a.input.query : undefined).res.rows;
@@ -138,24 +140,28 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
     );
   if (!a.input || !open)
     return (
-      <button
-        type="button"
-        className={look.className}
-        style={look.style}
-        aria-label={look['aria-label']}
-        title={look.title}
-        {...look.data}
-        aria-disabled={enabled ? undefined : true}
-        data-command={a.command}
-        onClick={() => {
-          if (!enabled) return;
-          if (a.input) return setOpen(true);
-          if (a.confirm && !window.confirm(a.confirm.text)) return;
-          ctx.run(a, { row });
-        }}
-      >
-        {look.body}
-      </button>
+      <>
+        <button
+          type="button"
+          className={look.className}
+          style={look.style}
+          aria-label={look['aria-label']}
+          title={look.title}
+          {...look.data}
+          aria-disabled={enabled ? undefined : true}
+          data-command={a.command}
+          onClick={() => {
+            if (!enabled) return;
+            if (a.input) return setOpen(true);
+            // a declared confirmation asks in the app's own dialog (G-UX-2), never the browser's box
+            if (a.confirm) return setAsking(true);
+            ctx.run(a, { row });
+          }}
+        >
+          {look.body}
+        </button>
+        {asking && a.confirm && <ConfirmDialog ask={{ text: a.confirm.text, label: a.label, danger: a.confirm.danger }} ctx={ctx} onNo={() => setAsking(false)} onYes={() => (setAsking(false), ctx.run(a, { row }))} />}
+      </>
     );
   const id = `in-${a.command}-${row.id}`;
   return (
@@ -193,7 +199,10 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const filter = tableFilter(ctx.state, node.id);
   const viewCols = ctx.state?.[stateKey.columns(node.id)];
   const [page, setPage] = useState(0);
-  const [view, setView] = useState<'table' | 'cards'>(p.default_view ?? 'table');
+  // A list declared `collapse: cards` shows cards at the compact size class (a phone; G36), card title from `card`
+  // or the first column; the reader's own pick on the view toggle wins. Derived, so a resize needs no remount.
+  const [picked, setView] = useState<'table' | 'cards' | null>(null);
+  const view = picked ?? (p.collapse === 'cards' && ctx.doc.key.size_class === 'compact' ? 'cards' : (p.default_view ?? 'table'));
   const size = p.page_size ?? 25;
   const extra = useMemo(() => {
     const e: Record<string, string> = { offset: String(page * size), limit: String(size) };
@@ -285,7 +294,8 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
       <p className="meta" role="status" data-total={total}>
         {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
       </p>
-      {res.rows.length === 0 && !loading && <p>{ctx.s('table.empty')}</p>}
+      {/* the page's own empty label (`empty.label`, localised by the compiler) when it has one, else the generic text */}
+      {res.rows.length === 0 && !loading && <p data-empty>{p.empty?.label ?? ctx.s('table.empty')}</p>}
       {!cards && res.rows.length > 0 && (
         <div className="tbl-wrap">
           <table className="tbl">
