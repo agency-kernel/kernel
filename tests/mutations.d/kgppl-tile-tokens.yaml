@@ -1,0 +1,43 @@
+# Mutation checks of lane KG-PPL's tile tokens (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgppl-tile-tokens.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # Each tile token defaults to what the tile rendered before it: a tenant that sets none renders as before.
+  - id: kgppl-tile-defaults-unchanged
+    rule: kgppl-tl-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"padding\": { \"$type\": \"dimension\", \"$value\": \"{space.4}\" },\n    \"shadow\":  { \"$type\": \"shadow\", \"$value\": \"{shadow.raised}\" },"
+    replace: "\"padding\": { \"$type\": \"dimension\", \"$value\": \"{space.3}\" },\n    \"shadow\":  { \"$type\": \"shadow\", \"$value\": \"{shadow.raised}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tile-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) tile tokens default to what the tile read before them"
+
+  # The web tile rule reads the tile tokens, not the system tokens behind them.
+  - id: kgppl-tile-reads-tokens
+    rule: kgppl-tl-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: "padding: var(--tile-padding); box-shadow: var(--tile-shadow); }"
+    replace: "padding: var(--space-4); box-shadow: var(--tile-shadow); }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tile-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a tile reads the tile tokens in the web renderer"
+
+  # `top-end` takes the icon out of the flow into the tile's top right corner.
+  - id: kgppl-tile-icon-top-end
+    rule: kgppl-tl-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: "svg.icon { position: absolute; top: var(--tile-padding);"
+    replace: "svg.icon { position: static; top: var(--tile-padding);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tile-tokens
+    fails_with: "✘ .*tile.icon.placement top-end puts the icon in the top right corner"
+
+  # An icon placement no renderer draws is refused.
+  - id: kgppl-tile-placement-refused
+    rule: kgppl-tl-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "      if (v !== undefined && !(typeof v === 'string' && TILE_ICON_PLACEMENTS.includes(v))) errs.push("
+    replace: "      if (false) errs.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tile-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a tenant overlay sets the tile tokens; an unknown tile token or icon placement is refused"

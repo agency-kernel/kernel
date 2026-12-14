@@ -1,0 +1,71 @@
+// Tile tokens (lane KG-PPL, G-THEME-26): a stat tile reads `tile.{radius,padding,shadow}`, its value
+// `tile.value.{size,tracking}` and places its icon by `tile.icon.placement` (`start`, or `top-end`: the top right
+// corner). Each defaults to what the tile rendered before, in every tenant, scheme and density, so a tenant that sets
+// none renders as before; a pack or tenant overlay sets them like any other token.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { compileTheme, listTenants, loadTenant, validateTheme } from '@s4/compiler';
+import { core } from './helpers.ts';
+
+const SPIKE = join(import.meta.dirname, '..', '..');
+const SCHEMES = Object.keys(core.resolver.modifiers.scheme);
+const DENSITIES = Object.keys(core.resolver.modifiers.density);
+const TILE_WAS: Record<string, string> = {
+  'tile.radius': 'radius.card',
+  'tile.padding': 'space.4',
+  'tile.shadow': 'shadow.raised',
+  'tile.value.size': 'font.size.display',
+  'tile.value.tracking': 'font.tracking.normal',
+};
+
+test('tile tokens default to what the tile read before them, in every tenant, scheme and density', () => {
+  const diff: string[] = [];
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    for (const scheme of SCHEMES)
+      for (const density of DENSITIES) {
+        const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, density, f.packTheme);
+        for (const [tok, was] of Object.entries(TILE_WAS)) if (t[tok] !== t[was]) diff.push(`${name} ${scheme} ${density} ${tok}=${t[tok]} was ${was}=${t[was]}`);
+        if (t['tile.icon.placement'] !== 'start') diff.push(`${name} ${scheme} ${density} tile.icon.placement=${t['tile.icon.placement']}`);
+      }
+  }
+  assert.deepEqual(diff, []);
+});
+
+test('tile padding follows density like the space token it aliases', () => {
+  const at = (density: string) => compileTheme(core.tokens, core.resolver, { set: {} }, 'light', density);
+  assert.deepEqual(DENSITIES.map((d) => at(d)['tile.padding']), DENSITIES.map((d) => at(d)['space.4']));
+});
+
+test('a tenant overlay sets the tile tokens; an unknown tile token or icon placement is refused', () => {
+  const set = { 'tile.radius': '{radius.lg}', 'tile.padding': '{space.5}', 'tile.shadow': '{shadow.overlay}', 'tile.value.size': '32px', 'tile.value.tracking': '-0.02em', 'tile.icon.placement': 'top-end' };
+  const t = compileTheme(core.tokens, core.resolver, { set }, 'light', 'comfortable');
+  assert.deepEqual(['tile.radius', 'tile.padding', 'tile.value.size', 'tile.value.tracking', 'tile.icon.placement'].map((k) => t[k]), ['12px', '20px', '32px', '-0.02em', 'top-end']);
+  assert.equal(t['tile.shadow'], t['shadow.overlay']);
+  assert.equal(compileTheme(core.tokens, core.resolver, { set: { 'icons.placement': 'top-end' } }, 'light', 'comfortable')['tile.icon.placement'], 'top-end', 'tile.icon.placement aliases icons.placement');
+  assert.deepEqual(validateTheme(core.tokens, core.resolver, { set }), []);
+  const codes = (o: any) => validateTheme(core.tokens, core.resolver, o).map((e) => `${e.code}:${e.params.token ?? e.params.placement}`);
+  assert.ok(codes({ set: { 'tile.gap': '4px' } }).includes('ui.theme.unknown_token:tile.gap'));
+  assert.ok(codes({ set: { 'tile.icon.placement': 'middle' } }).includes('ui.theme.unknown_icon_placement:middle'), 'a placement no renderer draws');
+  assert.ok(codes({ set: {}, schemes: { dark: { 'tile.icon.placement': 'left' } } }).includes('ui.theme.unknown_icon_placement:left'), 'also in a scheme\'s values');
+  assert.ok(codes({ set: { 'icons.placement': 'middle' } }).includes('ui.theme.unknown_icon_placement:middle'), 'the system token tile.icon.placement aliases is checked too');
+});
+
+test('a tile reads the tile tokens in the web renderer', () => {
+  const css = readFileSync(join(SPIKE, 'web', 'src', 'styles.css'), 'utf8');
+  // every declaration of every rule with exactly this selector
+  const decls = (selector: string) => {
+    const out: string[] = [];
+    for (let at = css.indexOf(`\n${selector} {`); at >= 0; at = css.indexOf(`\n${selector} {`, at + 1)) out.push(...css.slice(at + selector.length + 3, css.indexOf('}', at)).split(';').map((d) => d.trim()));
+    assert.ok(out.length > 0, `rule ${selector}`);
+    return out;
+  };
+  const tile = decls('.tile');
+  for (const d of ['border-radius: var(--tile-radius)', 'padding: var(--tile-padding)', 'box-shadow: var(--tile-shadow)']) assert.ok(tile.includes(d), `.tile sets ${d}`);
+  const value = decls('.tile-value');
+  assert.ok(value.includes('font-size: var(--tile-value-size)') && value.includes('letter-spacing: var(--tile-value-tracking)'), 'the value reads tile.value.size and tracking');
+  assert.ok(decls(".tile[data-icon-placement='top-end'] svg.icon").includes('position: absolute'), 'top-end takes the icon out of the flow, into the corner');
+  for (const f of ['registry.tsx', 'records-blocks.tsx']) assert.ok(readFileSync(join(SPIKE, 'web', 'src', f), 'utf8').includes("data-icon-placement={ctx.theme['tile.icon.placement']}"), `${f}: the tile carries its icon placement`);
+});

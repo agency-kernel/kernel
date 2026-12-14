@@ -442,7 +442,7 @@ const MockTile = ({ node, ctx }: NodeProps) => {
     </>
   );
   return (
-    <section aria-label={label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)} {...hintSection(hint, !!p.route)}>
+    <section aria-label={label} className="block tile" data-icon-placement={ctx.theme['tile.icon.placement']} data-node={node.id} data-tone={tone} style={tileAccent(tone)} {...hintSection(hint, !!p.route)}>
       {p.route ? (
         <a href={toHash(p.route.route, evalScope(p.route.args, ctx))} {...hintLink(hint)}>
           {body}

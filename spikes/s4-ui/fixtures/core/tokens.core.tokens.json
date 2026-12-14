@@ -137,7 +137,8 @@
   },
   "icons": {
     "$description": "The icon set a theme draws with (`icons.set`): one of the registry's set names (ICON_SET_NAMES), checked by validateTheme; the default draws as before.",
-    "set": { "$type": "string", "$value": "default" }
+    "set": { "$type": "string", "$value": "default" },
+    "placement": { "$type": "string", "$value": "start", "$description": "Where a tile's icon sits (`tile.icon.placement` aliases it): `start` in the flow, as before, or `top-end`; checked by validateTheme." }
   },
   "ref": {
     "color": {
@@ -306,8 +307,15 @@
     }
   },
   "tile": {
-    "border": { "$type": "color", "$value": "{color.surface.border}" },
-    "value":  { "text": { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["color.surface.raised"]  } } },
+    "border":  { "$type": "color", "$value": "{color.surface.border}" },
+    "radius":  { "$type": "dimension", "$value": "{radius.card}" },
+    "padding": { "$type": "dimension", "$value": "{space.4}" },
+    "shadow":  { "$type": "shadow", "$value": "{shadow.raised}" },
+    "value": {
+      "text":     { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["color.surface.raised"]  } },
+      "size":     { "$type": "dimension", "$value": "{font.size.display}" },
+      "tracking": { "$type": "dimension", "$value": "{font.tracking.normal}" }
+    },
     "label": {
       "text":   { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["color.surface.raised"]  } },
       "size":   { "$type": "dimension", "$value": "{font.size.body}" },
@@ -317,7 +325,8 @@
       "background": { "$type": "color", "$value": "{color.surface.clear}" },
       "icon":       { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["tile.icon.background"]  } },
       "padding":    { "$type": "dimension", "$value": "{space.0}" },
-      "radius":     { "$type": "dimension", "$value": "{radius.none}" }
+      "radius":     { "$type": "dimension", "$value": "{radius.none}" },
+      "placement":  { "$type": "string", "$value": "{icons.placement}" }
     }
   },
   "panel": {
