@@ -365,6 +365,14 @@
       "end":   { "$type": "color", "$value": "{color.surface.raised}" }
     }
   },
+  "card": {
+    "radius":  { "$type": "dimension", "$value": "{radius.card}" },
+    "padding": { "$type": "dimension", "$value": "{space.3}" },
+    "shadow":  { "$type": "shadow", "$value": "{shadow.none}" },
+    "border":  { "$type": "color", "$value": "{color.surface.border}" },
+    "title":   { "text": { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised"]  } } },
+    "accent":  { "width": { "$type": "dimension", "$value": "{space.0}" } }
+  },
   "panel": {
     "background": { "$type": "color", "$value": "{color.surface.raised}" }
   },

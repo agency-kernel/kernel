@@ -1,0 +1,8 @@
+# Findings: kgppl/theme-card
+
+Same columns as [lessons.md](../lessons.md). Lane KG-PPL, G-THEME-29, UI card tokens (`spikes/s4-ui`).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgppl-cd-1 | A list card read fixed values (`radius.card`, `space.3`, a 1px `surface.border`, no shadow, no stripe), so a tenant could not give cards a larger radius, a shadow or a tone stripe without changing every part reading those tokens | A list card reads `card.{radius,padding,shadow,border}`, its title `card.title.text` and a toned card's stripe `card.accent.width` (colour: the tone of its badge value in the card's tone map; none when neutral); each defaults to what the rule read before, in every density (an alias follows density) | `test/unit/card-tokens.test.ts` "card tokens default to what the card rule read before them", "a card reads the card tokens in the web renderer", "a card stripe takes the tone of its badge value"; mutations `kgppl-card-defaults-unchanged`, `kgppl-card-reads-tokens`, `kgppl-card-stripe-tone` | 012 | enforced (web; native cards read them later) |
+| kgppl-cd-2 | After G25 a pill's tone map lives on its table column (`tone_map`), and a table's `card` has no tone map of its own, so a card's stripe and badge fell back to the plain pill tones while the same value's column pill took the configured tone (review of f3d8b8c). | A card's badge and stripe take the `tone_map` of the column that shows the badge field, so card and table show the same value in the same tone. | test/unit/card-tokens.test.ts "a card badge and its stripe take the tone_map..."; mutation kgppl-card-column-tones | - | new |

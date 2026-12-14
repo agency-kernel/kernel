@@ -1,0 +1,42 @@
+# Mutation checks of lane KG-PPL's card tokens (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgppl-card-tokens.md.
+format: mutations/1
+mutations:
+  # Each card token defaults to what the card rule read before it: a tenant that sets none renders as before.
+  - id: kgppl-card-defaults-unchanged
+    rule: kgppl-cd-1
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"padding\": { \"$type\": \"dimension\", \"$value\": \"{space.3}\" },\n    \"shadow\""
+    replace: "\"padding\": { \"$type\": \"dimension\", \"$value\": \"{space.4}\" },\n    \"shadow\""
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/card-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) card tokens default to what the card rule read before them"
+
+  # The web card rule reads the card tokens, not the system tokens behind them.
+  - id: kgppl-card-reads-tokens
+    rule: kgppl-cd-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: "padding: var(--card-padding);"
+    replace: "padding: var(--space-3);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/card-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a card reads the card tokens in the web renderer"
+
+  # The stripe takes the tone of the badge value, not a fixed one.
+  - id: kgppl-card-stripe-tone
+    rule: kgppl-cd-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "0 0 0 ${toneCssVar(tone)}, var(--card-shadow)"
+    replace: "0 0 0 ${toneCssVar('danger')}, var(--card-shadow)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/card-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a card stripe takes the tone of its badge value"
+  # A card's badge and stripe take the tone_map of the column that shows the badge field.
+  - id: kgppl-card-column-tones
+    rule: kgppl-cd-2
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "  return columnFormat(col).tones;\n}"
+    replace: "  return col ? undefined : undefined;\n}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/card-tokens.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a card badge and its stripe take the tone_map of the column that shows the badge field"

@@ -2,7 +2,7 @@
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
 import { activePreset, celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
-import { CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
@@ -284,11 +284,13 @@ const MockTable = ({ node, ctx }: NodeProps) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
             const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale, formatOptions(ctx));
             const href = rowLink(row);
+            const tones = cardTones(card, p.columns);
+            const accent = cardAccent(card.badge ? getPath(row, card.badge) : undefined, tones, ctx);
             return (
-              <li key={row.id ?? JSON.stringify(row)} className="card">
+              <li key={row.id ?? JSON.stringify(row)} className="card" data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
                 {card.meta && <p className="meta">{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale, formatOptions(ctx))).join(' · ')}</p>}
-                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={card.tones} />}
+                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} />}
                 {acts.length > 0 && (
                   <div className="row-actions">
                     {acts.map((a, i) => (
