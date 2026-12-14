@@ -86,7 +86,8 @@ test('pruning follows Cedar, size classes follow the config', () => {
   const coord = compileScreen(nw, { roles: ['coordinator'], size: 'large', client: c, locale: 'en', route: 'page.home' }).doc as ScreenDoc;
   assert.equal(carer.page, 'page.round');
   assert.equal(coord.page, 'page.team');
-  assert.deepEqual(carer.nav.items.map((i) => i.id), ['round', 'visit', 'me', 'help']);
+  assert.deepEqual(carer.nav.items.map((i) => i.id), ['round', 'visit', 'me'], 'a footer item is never a bottom tab (the help link)');
+  assert.deepEqual(carer.nav.more.map((i) => i.id), ['help'], 'a footer item is never a bottom tab: it goes under "more"');
   assert.ok(!coord.nav.items.some((i) => i.id === 'round'), 'coordinator cannot run q.occurrences.mine_today');
   assert.equal(carer.nav.pattern, 'bottom-tabs');
   assert.equal(coord.nav.pattern, 'sidebar');

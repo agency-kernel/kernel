@@ -1,0 +1,41 @@
+# Shell footer and light/dark switch catalogue cases. Footer: `items` placed by the pattern (`tabs`, `more` on bottom
+# tabs; `foot` at the foot of a sidebar or rail). Scheme: what the host is asked for and what a press sets.
+footer:
+  - id: sidebar
+    title: A help link and settings sit at the foot of the sidebar
+    pattern: sidebar
+    items: [ { id: home }, { id: people }, { id: help, place: footer }, { id: settings, place: footer } ]
+    foot: [ help, settings ]
+  - id: tabs
+    title: On bottom tabs a footer item is never a tab; it goes under "more"
+    pattern: bottom-tabs
+    items: [ { id: home }, { id: people }, { id: help, place: footer } ]
+    tabs: [ home, people ]
+    more: [ help ]
+  - id: tabs-overflow
+    title: Tabs that do not fit come first under "more", then the footer items
+    pattern: bottom-tabs
+    items: [ { id: a }, { id: b }, { id: c }, { id: d }, { id: e }, { id: f }, { id: help, place: footer } ]
+    tabs: [ a, b, c, d ]
+    more: [ e, f, help ]
+scheme:
+  - id: no-choice
+    title: No choice and no address scheme; the theme's own scheme applies
+    address: null
+    stored: null
+    asks: null
+  - id: stored-dark
+    title: The reader chose dark on this device
+    address: null
+    stored: dark
+    asks: dark
+  - id: address-wins
+    title: The address's scheme wins over the stored choice
+    address: high-contrast
+    stored: dark
+    asks: high-contrast
+  - id: junk
+    title: A stored value that is not light or dark is ignored
+    address: null
+    stored: sepia
+    asks: null
