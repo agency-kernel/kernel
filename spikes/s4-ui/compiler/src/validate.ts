@@ -592,7 +592,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
  * interaction (a ref-picker's search, a command's input) do not load with the page: they have their own budget. So do
  * a route form's `sources` when the form sits in a drawer (its pickers' rows, read when the user opens the drawer),
  * counted once per query: the forms of one dialog (a session, a series) pick from the same lists. A form on the page
- * itself reads its sources with the page: they count there, once per query too.
+ * itself reads its sources with the page: they count there, once per query too. The queries of a region folded at
+ * first (`collapsible.collapsed`, G27) are lazy as well: they run when the user opens it.
  */
 export function pageQueries(page: any): { page: number; lazy: number } {
   let queryRefs = Object.keys(page.data ?? {}).length;
@@ -606,11 +607,13 @@ export function pageQueries(page: any): { page: number; lazy: number } {
     if (Array.isArray(x)) return x.forEach((y) => countQueries(y, lazy, drawer));
     if (!x || typeof x !== 'object') return;
     const inDrawer = drawer || (x.type === 'region' && !!x.drawer);
+    // a region folded at first (G27) draws its children, and runs their queries, only once the user opens it
+    const folded = lazy || (x.type === 'region' && x.collapsible?.collapsed === true);
     for (const [k, y] of Object.entries(x)) {
       if (FREE.has(k)) continue;
-      if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer ? lazySources : pageSources).add(src.query));
-      else if (k === 'query' && typeof y === 'string') lazy ? lazyRefs++ : queryRefs++;
-      else countQueries(y, lazy || LAZY.has(k), inDrawer);
+      if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazySources : pageSources).add(src.query));
+      else if (k === 'query' && typeof y === 'string') folded ? lazyRefs++ : queryRefs++;
+      else countQueries(y, folded || LAZY.has(k), inDrawer);
     }
   };
   countQueries(page.layout, false, false);

@@ -445,7 +445,9 @@ export class Compiler {
         if (!children.length) return this.prune(n.id, 'empty');
         const close = n.drawer ? this.action(n.drawer.close) : null;
         const drawer = n.drawer && close ? { drawer: { open_on: n.drawer.open_on, close } } : {};
-        return withSpan({ type: 'region', id: n.id, label: this.t(n.label), ...(o.collapse === 'sheet' ? { collapse: 'sheet' } : {}), ...drawer, children } as DocNode);
+        // a drawer is already folded away until its route opens it: `collapsible` only applies on the page itself
+        const fold = n.collapsible && !n.drawer ? { collapsible: { label: this.t(n.collapsible.label), collapsed: !!n.collapsible.collapsed } } : {};
+        return withSpan({ type: 'region', id: n.id, label: this.t(n.label), ...(o.collapse === 'sheet' ? { collapse: 'sheet' } : {}), ...drawer, ...fold, children } as DocNode);
       }
       case 'split': {
         const primary = kids(n.primary);

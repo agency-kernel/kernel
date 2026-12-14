@@ -1048,6 +1048,38 @@
           "close"
          ],
          "additionalProperties": false
+        },
+        "collapsible": {
+         "type": "object",
+         "properties": {
+          "label": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "object",
+             "properties": {
+              "t": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "t"
+             ],
+             "additionalProperties": false
+            }
+           ],
+           "is": "label"
+          },
+          "collapsed": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "label"
+         ],
+         "additionalProperties": false
         }
        },
        "required": [
