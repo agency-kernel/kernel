@@ -15,7 +15,7 @@ export type Layer = {
   item_route?: { route: string; args?: Record<string, string> };
   default_on?: boolean;
   tone?: string;
-  color_by?: { field: string; tones: Record<string, string> };
+  color_by?: { field: string; tone_map: Record<string, string> };
   choose?: { field: string; label?: string; options: string[]; value?: string };
 };
 export type Placed = { r: Row; l: Layer; tone: ToneName; key: string; day: string; time: string; continued: boolean; allDay: boolean };
@@ -62,7 +62,7 @@ export function place(layers: Layer[], rowsOf: (i: number) => Row[], hidden: Rea
       const w = allDay ? { day: String(startV), time: '' } : wallOf(startV, zone(r));
       if (!w) return [];
       const end = allDay ? (isDateOnly(endV) ? { day: String(endV), time: '23:59' } : null) : endV ? wallOf(endV, zone(r)) : null;
-      const by = l.color_by ? toneFor(l.color_by.tones, getPath(r, l.color_by.field)) : 'neutral';
+      const by = l.color_by ? toneFor(l.color_by.tone_map, getPath(r, l.color_by.field)) : 'neutral';
       const tone = by !== 'neutral' ? by : toneOf(l.tone);
       return spanDays(w, end, days[0], days[days.length - 1]).map((day) => ({ r, l, tone, key: `${l.id}:${String(r.id)}`, day, time: day === w.day ? w.time : '00:00', continued: !allDay && day !== w.day, allDay }));
     });

@@ -24,7 +24,7 @@ type Layer = {
   default_on?: boolean;
   /** The layer's colour (a tone of the registry; its swatch in the legend), and per item by a field's value. */
   tone?: string;
-  color_by?: { field: string; tones: Record<string, string> };
+  color_by?: { field: string; tone_map: Record<string, string> };
   /** A filter the reader chooses (e.g. a holiday layer's `zone`): sent as `f.<field>`; empty is every value. */
   choose?: { field: string; label?: string; options: string[]; value?: string };
 };
@@ -65,7 +65,7 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   });
   /** An item's tone: by its `color_by` value, else its layer's. */
   const toneOfItem = (l: Layer, r: Row): ToneName => {
-    const by = l.color_by ? toneFor(l.color_by.tones, getPath(r, l.color_by.field)) : 'neutral';
+    const by = l.color_by ? toneFor(l.color_by.tone_map, getPath(r, l.color_by.field)) : 'neutral';
     return by !== 'neutral' ? by : toneOf(l.tone);
   };
   const loading = reads.some((x) => x.loading);

@@ -1,8 +1,8 @@
 // B9: calendar layers. Besides its own items (sessions), a calendar shows further sources (holidays, personal notes),
 // each read with its own query, coloured by a tone of the registry (a legend), shown or hidden by the reader, and
 // filtered by a value the reader picks where the layer offers one (a holiday layer's zone). A layer given as dates only (a holiday) has no time
-// and covers each of its days. The `layers` prop joins the calendar's schema after the schema split (F0-a): until
-// then this test adds it to the compiled document, as the compiler will send it.
+// and covers each of its days. The layers are declared on the page (the calendar schema's `layers`, G55) and reach the
+// renderer through the compiler.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
@@ -40,21 +40,15 @@ async function setUp(page: Page) {
   files.tenant.queries['q.notes'] = { entity: 'availability', kind: 'list', fields: ['id', 'note', 'valid_from'] };
   files.tenant.queries['q.refused'] = { entity: 'cohort', kind: 'list', fields: ['id', 'name', 'starts_on'] };
   for (const r of ['coordinator']) files.cedar.roles[r].queries.push('q.holidays', 'q.notes', 'q.refused');
+  const cal = files.pages['page.calendar'].layout.children.find((n: any) => n.block === 'calendar@1');
+  cal.props = { ...cal.props, layer_label: 'Sessions', layers: LAYERS };
   const { bundle } = buildBundle(core, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
   const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
   await page.route(`**/docs/${TENANT}/web-1/**/*.json`, (route) => {
     const parts = new URL(route.request().url()).pathname.split('/');
     const size = parts.pop()!.replace('.json', '');
-    const doc: any = compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc;
-    // the layers, as the compiler will send them once the calendar's schema has them
-    const visit = (n: any) => {
-      if (!n || typeof n !== 'object') return;
-      if (n.type === 'block' && n.block === 'calendar@1') n.props = { ...n.props, layer_label: 'Sessions', layers: LAYERS };
-      Object.values(n).forEach(visit);
-    };
-    visit(doc.root);
-    return json(route, 200, doc);
+    return json(route, 200, compileScreen(bundle, { roles: ['coordinator'], size: size as any, client, locale: 'en', route: parts.pop()! }).doc);
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const asked: string[] = [];
