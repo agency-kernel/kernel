@@ -35,6 +35,12 @@
     },
     {
       "rule": "H1",
+      "file": "runtime/src/registry/icon-outline.ts",
+      "what": "archive",
+      "reason": "the outline icon set's `archive` icon (the same decided icon name, drawn from Ionicons), not the pack's archive command"
+    },
+    {
+      "rule": "H1",
       "file": "runtime/src/registry/names.ts",
       "what": "archive",
       "reason": "the icon registry's `archive` icon (a decided icon name, drawn from Lucide), not the pack's archive command"

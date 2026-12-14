@@ -131,6 +131,10 @@
       "md": { "$type": "dimension", "$value": { "value": 40, "unit": "px"  } }
     }
   },
+  "icons": {
+    "$description": "The icon set a theme draws with (`icons.set`): one of the registry's set names (ICON_SET_NAMES), checked by validateTheme; the default draws as before.",
+    "set": { "$type": "string", "$value": "default" }
+  },
   "ref": {
     "color": {
       "white":     { "$type": "color", "$value": { "colorSpace": "srgb", "hex": "#ffffff"  } },
