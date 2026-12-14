@@ -225,3 +225,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-14 12:25 | `approved/kd3/create-copy-from-ref/e32ddfcc5231` | 1 | landed | in a batch of 2; main is now b3d11b726b96; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49278629194 |
 | 2026-12-14 12:25 | `approved/kb/shell-header-slot/d6290c306fa6` | 1 | landed | in a batch of 2; main is now b3d11b726b96; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49278629194 |
 | 2026-12-14 12:42 | `approved/kgcfg/media-cards/89ef3888360c` | 1 | landed | in a batch of 2; main is now d3afcb48d3dd; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49284393699 |
+| 2026-12-14 12:42 | `approved/kgppl/cell-steps-pill/0b92f488ca81` | 1 | landed | in a batch of 2; main is now d3afcb48d3dd; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49284393699 |
