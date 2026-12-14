@@ -64,6 +64,7 @@ allow:
   # timer kinds and the errors naming a missing blueprint). The commands it runs are bound in its module manifest
   # (packs/tutoring/modules/scheduling.yaml `bindings`) and are no longer allowed here.
   - { rule: H1, file: crates/mod-occurrences/src/lib.rs, what: occurrences, max: 2, reason: "module binding: the occurrence blueprint and its table (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/lib.rs, what: occurrence_rooms, reason: "module binding: the occurrence_room table, the video rooms only its flow principal reads (G11, debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: series, max: 2, reason: "module binding: series blueprint and table constants (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: occurrence, reason: "module binding: error when the pack has no occurrence blueprint (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/series.rs, what: period, reason: "parameter name of the declared reason period.closed (reasons.yaml params)" }

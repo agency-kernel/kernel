@@ -84,3 +84,7 @@ occurrences.add_participant:
   at:
     occurrence.participant_not_a_member: party_id
     occurrence.participant_role: role
+# G11: a session's join link, answered only to a participant inside the join window (`link_from` actions read it).
+occurrences.join:
+  method: GET
+  path: /v1/occurrences/{id}/join

@@ -49,6 +49,8 @@ routes:
       - { name: engagement_id, type: ref, field: engagement_id }
       - { name: delivery_mode, type: choice, options: [in_person, remote], field: delivery_mode }
   - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
+  # G11: the room link of one session, for a participant inside its join window only (anything else: not found)
+  - { method: GET, path: "/v1/occurrences/{id}/join", action: view, entity: occurrence, kind: detail }
   - method: POST
     path: "/v1/occurrences/{id}/edit"
     action: edit

@@ -22,10 +22,20 @@ export const CommandAction = z
   .strict();
 export const RouteAction = z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), show_if: Cel.optional() }).strict();
 export const LinkAction = z.object({ link: z.string(), label: Label, show_if: Cel.optional() }).strict();
+/**
+ * A link the server gives per record (G11: a session's join link): the declared GET module route `call`, its path's
+ * `{name}`s from `args`, answers an object whose field `link_from` is the URL. Offered only when the route answers (who
+ * and when are the server's: a refusal or an unknown record offers nothing) and the URL is https (http only to a
+ * loopback host) on one of the tenant's `link_hosts`: checked when the screen is compiled (a tenant without hosts, or
+ * a route that is not a GET, gets no action) and again on the URL the route gave, when it renders.
+ */
+export const LinkFromAction = z
+  .object({ call: CallRef, link_from: z.string().regex(/^[a-z][a-z0-9_]*$/), args: Args.optional(), label: Label, show_if: Cel.optional() })
+  .strict();
 export const PluginAction = z.object({ plugin: PluginRef, args: Args.optional(), label: Label }).strict();
 /** Opens the form (a dialog drawer on a route) that posts to a declared module route: shown only to whom may make the
  * call and open the form. */
 export const CallAction = z.object({ call: CallRef, form: z.object({ route: RouteRef, args: Args.optional() }).strict(), label: Label.optional(), show_if: Cel.optional() }).strict();
-export const Action = z.union([CommandAction, RouteAction, LinkAction, PluginAction, CallAction]);
+export const Action = z.union([CommandAction, RouteAction, LinkAction, LinkFromAction, PluginAction, CallAction]);
 export type Action = z.infer<typeof Action>;
 export type CommandAction = z.infer<typeof CommandAction>;
