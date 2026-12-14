@@ -282,9 +282,9 @@ const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{
 
 // ---------------- formats (runtime/src/registry/formats.ts): the text from the registry, a tone colour for pills
 /** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */
-export function fmtOpts(ctx: RenderCtx, tones?: unknown): FormatOptions {
+export function fmtOpts(ctx: RenderCtx, tones?: unknown, steps?: unknown): FormatOptions {
   const cur = (ctx.doc as any)?.settings?.currency;
-  return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}) };
+  return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}), ...(Array.isArray(steps) ? { steps } : {}) };
 }
 /** A pill: its text in its tone's colour (the theme value of the tone's token); plain text when unknown. */
 export function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: unknown }) {
@@ -297,13 +297,13 @@ export function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: un
 function cellText(row: Row, col: any, ctx: RenderCtx) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  return formatValue(v, fmt, ctx.locale, fmtOpts(ctx, typeof col === 'string' ? undefined : col.tones));
+  return formatValue(v, fmt, ctx.locale, typeof col === 'string' ? fmtOpts(ctx) : fmtOpts(ctx, col.tone_map ?? col.tones, col.steps));
 }
 /** A table cell: pills in their tone, everything else as its text. */
 function CellView({ row, col, ctx, main }: { row: Row; col: any; ctx: RenderCtx; main?: ReactNode }) {
   const th = useT();
   const fmt = typeof col === 'string' ? undefined : col.format;
-  const value = main ?? (formatOf(fmt)?.render === 'pill' ? <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tones} /> : <Txt>{cellText(row, col, ctx)}</Txt>);
+  const value = main ?? (formatOf(fmt)?.render === 'pill' ? <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tone_map ?? col.tones} /> : <Txt>{cellText(row, col, ctx)}</Txt>);
   if (typeof col === 'string' || (!col.icon && !col.secondary)) return value;
   // Cells (Phase 1): an icon before the value (native draws none yet) and a muted second line from another field.
   return (

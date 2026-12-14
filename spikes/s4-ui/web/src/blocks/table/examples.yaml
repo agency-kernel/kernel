@@ -22,3 +22,26 @@ cases:
       id: list
       block: table@2
       props: { query: q.invoices.list, columns: [{ field: number, icon: no-such-icon, secondary: payer }] }
+  - id: pill-tone-map
+    title: A status pill with a per-column value -> tone map; a value the map lacks is neutral (G25)
+    node:
+      type: block
+      id: list
+      block: table@2
+      props: { query: q.invoices.list, columns: [number, { field: status, format: pill, tone_map: { paid: success, overdue: danger, sent: info } }] }
+  - id: steps
+    title: A row's steps as icons, done or not, in the configured order (G25)
+    node:
+      type: block
+      id: list
+      block: table@2
+      props:
+        query: q.invoices.list
+        columns:
+          - number
+          - field: onboarding
+            format: steps
+            steps:
+              - { key: email, label: Email, icon: mail }
+              - { key: contract, label: Contract, icon: file-text }
+              - { key: photo, label: Photo, icon: user }
