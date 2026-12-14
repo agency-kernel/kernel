@@ -16,6 +16,7 @@ import { BulkBar } from './blocks/bulk-bar/web.tsx';
 import { ImportBlock } from './blocks/import/web.tsx';
 import { WeeklyGrid } from './blocks/weekly-grid/web.tsx';
 import { OrderBlock } from './blocks/order/web.tsx';
+import { MediaCards } from './blocks/media-card/web.tsx';
 import { Chooser } from './blocks/chooser/web.tsx';
 import { InboxBlock } from './blocks/inbox/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
@@ -568,6 +569,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'page-header@1': PageHeader,
   'mode-switch@1': ModeSwitch,
   'order@1': recordsOnly(OrderBlock),
+  'media-card@1': recordsOnly(MediaCards),
 };
 
 /**

@@ -1,0 +1,16 @@
+# media-card@1 catalogue cases (gap G100). Rows are media items: an address (https on a listed host, or a pack asset),
+# a caption, a kind and a status. No upload.
+cases:
+  - id: gallery
+    title: Backgrounds and tutorial videos as cards, from an allowed host and the pack's assets
+    node:
+      type: block
+      id: media
+      block: media-card@1
+      props:
+        query: q.media.list
+        title: Media
+        fields: { url: url, caption: name, kind: kind, status: status }
+        video_kinds: [video]
+        hosts: [media.example.test]
+        asset_base: assets/

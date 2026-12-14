@@ -1,0 +1,14 @@
+/* media-card@1: tokens only. One column on a narrow container, more as it widens; media keep a 16:9 box. */
+.media-cards { container-type: inline-size; }
+.media-cards ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: 1fr; }
+@container (min-width: 520px) { .media-cards ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 860px) { .media-cards ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.media-cards li { display: flex; flex-direction: column; border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); background: var(--color-surface-base); overflow: hidden; }
+.media-cards .mc-media { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; background: var(--color-surface-raised); }
+.media-cards .mc-media img, .media-cards .mc-media video { width: 100%; height: 100%; object-fit: cover; }
+.media-cards .mc-media img:focus-visible, .media-cards .mc-play:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
+.media-cards .mc-play { min-width: var(--target-min-touch); min-height: var(--target-min-touch); width: 100%; height: 100%; border: 0; background: transparent; cursor: pointer; font-size: var(--font-size-heading); color: var(--color-text-default); }
+.media-cards .mc-blocked { margin: 0; padding: var(--space-3); font-size: var(--font-size-small); color: var(--color-text-muted); text-align: center; }
+.media-cards .mc-text { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.media-cards .mc-caption { min-width: 0; overflow-wrap: anywhere; }
+.media-cards .mc-badge { font-size: var(--font-size-small); font-weight: var(--font-weight-strong); color: var(--color-text-muted); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); padding: 0 var(--space-2); white-space: nowrap; }
