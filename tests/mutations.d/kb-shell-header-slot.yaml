@@ -1,0 +1,19 @@
+# kb/shell-header-slot (G29): the mode switch in the shell header (spikes/s4-ui).
+format: mutations/1
+mutations:
+  - id: kb-header-switch-two-options
+    rule: kb-9
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "...(nav.mode_switch && (nav.mode_switch.options ?? []).length >= 2 && this.sel.client.blocks.includes('mode-switch@1')"
+    replace: "...(nav.mode_switch && this.sel.client.blocks.includes('mode-switch@1')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/shell-header-slot.test.ts
+    fails_with: "one option left is no switch"
+  - id: kb-header-switch-client-gate
+    rule: kb-9
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "...(nav.mode_switch && (nav.mode_switch.options ?? []).length >= 2 && this.sel.client.blocks.includes('mode-switch@1')"
+    replace: "...(nav.mode_switch && (nav.mode_switch.options ?? []).length >= 2"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/shell-header-slot.test.ts
+    fails_with: "native 1.0 cannot draw mode-switch@1"

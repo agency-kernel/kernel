@@ -7,6 +7,7 @@ import { ICONS, LAYOUT } from '@s4/runtime';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
+import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
 
 type LocationAdapter = { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
 type Host = ReturnType<typeof useScreenHost>;
@@ -102,7 +103,8 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
   const pattern = doc.nav.pattern;
   const current = doc.route === 'page.home' ? doc.page : doc.route;
   const side = pattern === 'rail' ? LAYOUT.nav.rail : pattern === 'sidebar' ? LAYOUT.nav.sidebar : 0;
-  const ungrouped = doc.nav.items.filter((i) => !i.group || pattern === 'bottom-tabs');
+  const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
+  const ungrouped = doc.nav.items.filter((i) => i.place !== 'footer' && (!i.group || pattern === 'bottom-tabs'));
   const navView = (
     <View
       role="navigation"
@@ -132,7 +134,7 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
       </View>
       {pattern !== 'bottom-tabs' &&
         doc.nav.groups
-          .filter((g) => doc.nav.items.some((i) => i.group === g.id))
+          .filter((g) => doc.nav.items.some((i) => i.group === g.id && i.place !== 'footer'))
           .map((g) => (
             <View key={g.id} role="group" aria-label={g.label}>
               <Pressable
@@ -149,7 +151,7 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
               </Pressable>
               <View role="list" style={groupOpen(g, doc.nav.items, current, groupChoices) ? undefined : { display: 'none' }}>
                 {doc.nav.items
-                  .filter((i) => i.group === g.id)
+                  .filter((i) => i.group === g.id && i.place !== 'footer')
                   .map((it) => (
                     <View role="listitem" key={it.id}>
                       <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
@@ -158,6 +160,15 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
               </View>
             </View>
           ))}
+      {footer.length > 0 && (
+        <View role="list" style={{ marginTop: 'auto', paddingTop: 16, borderTopWidth: 1, borderColor: theme['color.surface.border'] }}>
+          {footer.map((it) => (
+            <View role="listitem" key={it.id}>
+              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
+            </View>
+          ))}
+        </View>
+      )}
       {moreOpen && (
         <View role="list">
           {doc.nav.more.map((it) => (
@@ -179,6 +190,7 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
             <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), fontWeight: '700', color: theme['color.text.default'], fontFamily: theme['font.family.body'] }}>
               {doc.title}
             </Text>
+            {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
             {pattern !== 'bottom-tabs' && qa.length > 0 && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {qa.map((a, i) => (

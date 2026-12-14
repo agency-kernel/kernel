@@ -1942,6 +1942,13 @@
        },
        "group": {
         "type": "string"
+       },
+       "place": {
+        "type": "string",
+        "enum": [
+         "main",
+         "footer"
+        ]
        }
       },
       "required": [
@@ -2235,6 +2242,94 @@
        }
       }
      },
+     "additionalProperties": false
+    },
+    "scheme_switch": {
+     "type": "boolean"
+    },
+    "mode_switch": {
+     "type": "object",
+     "properties": {
+      "label": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "object",
+         "properties": {
+          "t": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "t"
+         ],
+         "additionalProperties": false
+        }
+       ],
+       "is": "label"
+      },
+      "options": {
+       "minItems": 2,
+       "maxItems": 5,
+       "type": "array",
+       "items": {
+        "type": "object",
+        "properties": {
+         "label": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "object",
+            "properties": {
+             "t": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "t"
+            ],
+            "additionalProperties": false
+           }
+          ],
+          "is": "label"
+         },
+         "route": {
+          "type": "string",
+          "pattern": "^page\\.[a-z0-9_.]+$",
+          "ref": "route"
+         },
+         "args": {
+          "type": "object",
+          "propertyNames": {
+           "type": "string"
+          },
+          "additionalProperties": {
+           "type": "string"
+          },
+          "is": "map"
+         },
+         "icon": {
+          "type": "string",
+          "maxLength": 48,
+          "is": "icon"
+         }
+        },
+        "required": [
+         "label",
+         "route"
+        ],
+        "additionalProperties": false
+       }
+      }
+     },
+     "required": [
+      "label",
+      "options"
+     ],
      "additionalProperties": false
     }
    },

@@ -25,6 +25,10 @@ a { color: var(--color-link); }
 
 /* navigation patterns (closed set) */
 .nav ul { list-style: none; margin: 0; padding: 0; }
+/* footer items (help, settings) sit at the foot of the sidebar or rail */
+.nav-sidebar, .nav-rail { display: flex; flex-direction: column; }
+.nav .nav-footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--color-surface-border); }
+.scheme-switch[aria-checked='true'] { background: var(--nav-item-current-background); color: var(--nav-item-current-text); }
 .nav-link {
   display: flex; align-items: center; gap: 8px; min-height: var(--target-min-touch);
   padding: 6px 10px; color: var(--color-text-default); text-decoration: none; border-radius: var(--radius-card);

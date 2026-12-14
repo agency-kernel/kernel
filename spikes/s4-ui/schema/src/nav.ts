@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Args, Cel, IconName, Label, NodeId, PageId, SIZE_CLASSES } from './common.ts';
 import { QueryRef, RouteRef } from './refs.ts';
 import { CommandAction } from './actions.ts';
+import { modeSwitchProps } from './blocks/mode-switch.ts';
 
 const NavPattern = z.enum(['bottom-tabs', 'rail', 'sidebar']);
 
@@ -41,6 +42,8 @@ export const Navigation = z
             requires_query: QueryRef.optional(),
             show_if: Cel.optional(),
             group: z.string().optional(),
+            // `footer`: drawn at the foot of the sidebar or rail (help, settings); on bottom tabs it goes under "more"
+            place: z.enum(['main', 'footer']).optional(),
           })
           .strict(),
       )
@@ -51,6 +54,11 @@ export const Navigation = z
     quick_actions: z.array(CommandAction).max(3).optional(),
     // the shell's search (Mod+K); absent: no search
     search: Search.optional(),
+    // the shell's light/dark switch (the reader's choice, kept on the device); absent: no switch
+    scheme_switch: z.boolean().optional(),
+    // a mode switch in the shell header (mode-switch@1's props: two to five modes, each an explicit route, pruned like
+    // any route reference); absent: none. Drawn by a client whose manifest lists mode-switch@1.
+    mode_switch: modeSwitchProps({ Label, RouteRef, Args }).optional(),
   })
   .strict();
 export type Navigation = z.infer<typeof Navigation>;

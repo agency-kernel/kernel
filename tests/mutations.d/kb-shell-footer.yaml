@@ -1,0 +1,19 @@
+# kb/shell-footer (G29): footer navigation items and the light/dark switch (spikes/s4-ui).
+format: mutations/1
+mutations:
+  - id: kb-footer-not-a-tab
+    rule: kb-8
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "const tabs = items.filter((i) => i.place !== 'footer');"
+    replace: "const tabs = items;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/compile.test.ts
+    fails_with: "a footer item is never a bottom tab"
+  - id: kb-scheme-switch-web-only
+    rule: kb-8
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "...(nav.scheme_switch === true && SEARCH_PLATFORMS.has(this.sel.client.platform)"
+    replace: "...(nav.scheme_switch === true"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/shell-footer.test.ts
+    fails_with: "a native client draws no switch"
