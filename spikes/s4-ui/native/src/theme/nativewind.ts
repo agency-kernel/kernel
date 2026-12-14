@@ -19,12 +19,13 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['shadow.', 'shadow'],
   ['border.width.', 'border-width'],
   ['control.height.', 'control-height'],
+  ['control.paddingX.', 'control-padding-x'],
   // the theme's icon set (`icons.set`, a set name): a variable native can read when it draws a second set
   ['icons.', 'icons'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */
-const COMPONENT_NAMESPACE: Record<string, string> = { color: 'color', dimension: 'size', fontWeight: 'font-weight' };
+const COMPONENT_NAMESPACE: Record<string, string> = { color: 'color', dimension: 'size', fontWeight: 'font-weight', shadow: 'shadow' };
 
 const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/\./g, '-');
 

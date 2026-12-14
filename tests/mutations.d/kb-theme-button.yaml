@@ -1,0 +1,30 @@
+# kb/theme-button: button shape tokens, radius and weight per kind, padding, primary shadow (G-THEME-23).
+format: mutations/1
+mutations:
+  # Each button token defaults to what the button rules read before it: a tenant that sets none renders as before.
+  - id: kb-button-defaults-unchanged
+    rule: kb-10
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "      \"weight\": { \"$type\": \"fontWeight\", \"$value\": \"{font.weight.strong}\" },"
+    replace: "      \"weight\": { \"$type\": \"fontWeight\", \"$value\": \"{font.weight.regular}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-button.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) button tokens default to what the button rules read before them"
+  # The web primary button reads its shadow token.
+  - id: kb-button-web-primary-shadow
+    rule: kb-10
+    file: spikes/s4-ui/web/src/styles.css
+    search: " box-shadow: var(--button-primary-shadow); }"
+    replace: " }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-button.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) web buttons read the button tokens"
+  # Native draws no shadow while the token draws nothing (today's look), and the token's shadow once a tenant sets one.
+  - id: kb-button-native-clear-shadow
+    rule: kb-10
+    file: spikes/s4-ui/native/src/button-shape.ts
+    search: "...(clear(shadow) ? {} : { boxShadow: shadow })"
+    replace: "boxShadow: shadow"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-button.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) native buttons read the button tokens"

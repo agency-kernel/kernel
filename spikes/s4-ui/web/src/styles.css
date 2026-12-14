@@ -81,13 +81,13 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
 .block { background: var(--color-surface-raised); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); padding: var(--space-4); min-width: 0; box-shadow: var(--shadow-raised); }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-height-md); min-width: var(--target-min-pointer);
-  padding: 0 14px; border-radius: var(--radius-card); border: 1px solid var(--button-border); background: var(--button-background);
-  color: var(--button-text); font: inherit; cursor: pointer; text-decoration: none;
+  padding: 0 var(--button-paddingX); border-radius: var(--button-radius); border: 1px solid var(--button-border); background: var(--button-background);
+  color: var(--button-text); font: inherit; font-weight: var(--button-weight); cursor: pointer; text-decoration: none;
 }
-.btn.primary { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); border-color: transparent; font-weight: var(--font-weight-strong); }
+.btn.primary { background: var(--color-brand-primary); color: var(--color-brand-onPrimary); border-color: transparent; font-weight: var(--button-primary-weight); border-radius: var(--button-primary-radius); box-shadow: var(--button-primary-shadow); }
 .btn.primary:hover { background: var(--color-brand-primaryHover); }
 .btn.primary:active { background: var(--color-brand-primaryActive); }
-.btn.secondary { background: var(--color-brand-secondary); color: var(--color-brand-onSecondary); border-color: transparent; }
+.btn.secondary { background: var(--color-brand-secondary); color: var(--color-brand-onSecondary); border-color: transparent; font-weight: var(--button-secondary-weight); border-radius: var(--button-secondary-radius); }
 .btn.danger { color: var(--color-status-danger); }
 .btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
