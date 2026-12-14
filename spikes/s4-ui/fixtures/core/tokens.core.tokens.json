@@ -306,6 +306,12 @@
       "weight": { "$type": "fontWeight", "$value": "{font.weight.regular}" }
     }
   },
+  "iconButton": {
+    "background": { "$type": "color", "$value": "{color.surface.base}" },
+    "border":     { "$type": "color", "$value": "{color.surface.border}" },
+    "icon":       { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["iconButton.background"]  } },
+    "size":       { "$type": "dimension", "$value": "{control.height.md}" }
+  },
   "tile": {
     "border":  { "$type": "color", "$value": "{color.surface.border}" },
     "radius":  { "$type": "dimension", "$value": "{radius.card}" },
@@ -338,7 +344,12 @@
     "paddingX":   { "$type": "dimension", "$value": "{space.2}" },
     "paddingY":   { "$type": "dimension", "$value": "{space.0}" },
     "border":     { "$type": "color", "$value": "{color.surface.border}" },
-    "background": { "$type": "color", "$value": "{color.surface.base}" }
+    "background": { "$type": "color", "$value": "{color.surface.base}" },
+    "invalid": {
+      "$description": "A field whose value is refused (aria-invalid): its border and its label (G-THEME-30).",
+      "border": { "$type": "color", "$value": "{color.status.danger}" },
+      "label":  { "$type": "color", "$value": "{color.status.danger}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised"] } }
+    }
   },
   "pill": {
     "radius":     { "$type": "dimension", "$value": "{radius.pill}" },

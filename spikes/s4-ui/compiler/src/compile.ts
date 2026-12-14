@@ -327,6 +327,7 @@ export class Compiler {
         label: a.label ? this.t(a.label) : (this.strings[`command.${a.command}`] ?? a.command),
         ...(a.confirm ? { confirm: { text: this.t({ t: a.confirm.t }), ...(a.confirm.danger ? { danger: true } : {}) } } : {}),
         ...(a.presentation ? { presentation: a.presentation } : {}),
+        ...look(a),
         ...(a.on_success ? { on_success: a.on_success } : {}),
         ...(a.form ? { form: a.form } : {}),
         ...(a.input ? { input: a.input } : {}),
@@ -339,7 +340,7 @@ export class Compiler {
       return { kind: 'link_from', call: a.call, field: a.link_from, ...(a.args ? { args: a.args } : {}), hosts: [...hosts], label: this.t(a.label), ...client_if };
     }
     // the form is a route like any other; the call it posts to stays named on the action (pruning, labels)
-    if (a.call) return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...client_if };
+    if (a.call) return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...look(a), ...client_if };
     if (a.route) return { kind: 'route', route: a.route, ...(a.args ? { args: a.args } : {}), ...(a.label ? { label: this.t(a.label) } : {}), ...client_if };
     if (a.link) return { kind: 'link', href: a.link, label: this.t(a.label) };
     if (a.plugin) return { kind: 'plugin', plugin: a.plugin, ...(a.args ? { args: a.args } : {}), label: this.t(a.label) };
@@ -819,4 +820,9 @@ export function countBlocks(n: DocNode | any): number {
 function themeSizes(b: { files: { theme: unknown; packTheme?: unknown } }): { sizes?: SizeClass[] } {
   const sizes = sizesOf(b.files.theme, b.files.packTheme) as SizeClass[];
   return sizes.length ? { sizes } : {};
+}
+
+/** An action's icon-only look: its icon and tone names, as declared (the schema checked them against the registries). */
+function look(a: { icon?: string; tone?: string }): { icon?: string; tone?: string } {
+  return { ...(a.icon ? { icon: a.icon } : {}), ...(a.tone ? { tone: a.tone } : {}) };
 }

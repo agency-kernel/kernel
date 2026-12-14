@@ -143,7 +143,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
               const label = typeof f === 'object' && f.label ? f.label : (m?.label ?? labelOf(ctx.doc.strings, meta, f));
               return (
                 <View key={n} style={{ gap: th.space(1) }} testID={`ff-${n}`}>
-                  <Txt style={{ fontWeight: '600' }}>{`${label}${m?.required ? ' *' : ''}`}</Txt>
+                  <Txt style={{ fontWeight: '600', ...(errors[n] ? { color: th.t['field.invalid.label'] ?? th.c('status.danger') } : {}) }}>{`${label}${m?.required ? ' *' : ''}`}</Txt>
                   {typeof f === 'object' && f.picker ? (
                     <RefPicker m={m} f={f} id={id} ctx={ctx} value={values[n]} label={label} shown={labels[n] || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l) => change(n, v, { [n]: l ?? '' })} />
                   ) : (
