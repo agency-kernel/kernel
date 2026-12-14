@@ -6,6 +6,7 @@ import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS, LAYOUT } from '@s4/runtime';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
+import { navItemShape, sidebarShadow } from './nav-shape.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
@@ -39,6 +40,7 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
   const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
   const selected = !it.href && current === it.route;
   const vertical = pattern !== 'sidebar';
+  const shape = navItemShape(theme, selected, vertical);
   return (
     <Link
       it={it}
@@ -46,9 +48,7 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
       selected={selected}
       style={{
         minHeight: 44,
-        paddingVertical: 6,
-        paddingHorizontal: vertical ? 2 : 10,
-        borderRadius: 8,
+        ...shape.box,
         textAlign: vertical ? 'center' : 'left',
         fontSize: vertical ? 12 : 16,
         fontFamily: theme['font.family.body'],
@@ -64,7 +64,7 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
       <Text aria-hidden style={{ fontSize: 18 }}>
         {ICONS[it.icon] ?? '•'}
       </Text>
-      <Text numberOfLines={1}>{it.label}</Text>
+      <Text numberOfLines={1} style={shape.label}>{it.label}</Text>
     </Link>
   );
 }
@@ -113,7 +113,7 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
       style={
         pattern === 'bottom-tabs'
           ? ({ position: Platform.OS === 'web' ? 'fixed' : 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: theme['color.surface.raised'], borderTopWidth: 1, borderColor: theme['color.surface.border'] } as any)
-          : { width: side, paddingVertical: 16, paddingHorizontal: pattern === 'rail' ? 4 : 8, backgroundColor: theme['color.surface.raised'], borderRightWidth: 1, borderColor: theme['color.surface.border'] }
+          : { width: side, paddingVertical: 16, paddingHorizontal: pattern === 'rail' ? 4 : 8, backgroundColor: theme['color.surface.raised'], borderRightWidth: 1, borderColor: theme['color.surface.border'], ...sidebarShadow(theme) }
       }
     >
       <View role="list" style={pattern === 'bottom-tabs' ? { flexDirection: 'row' } : undefined}>

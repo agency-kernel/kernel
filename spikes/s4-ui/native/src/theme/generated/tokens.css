@@ -87,6 +87,8 @@
   --leading-heading: 1.2;
   --control-height-md: 40px;
   --control-padding-x-md: 14px;
+  --inset-item-x: 10px;
+  --inset-item-y: 6px;
   --icons-set: default;
   --icons-placement: start;
   --color-nav-group-background: transparent;
@@ -94,8 +96,14 @@
   --color-nav-group-text: #475467;
   --size-nav-group-radius: 8px;
   --size-nav-group-padding: 0px;
+  --size-nav-item-padding-x: 10px;
+  --size-nav-item-padding-y: 6px;
+  --size-nav-item-radius: 8px;
+  --font-weight-nav-item-weight: 400;
   --color-nav-item-current-background: #2457d6;
   --color-nav-item-current-text: #ffffff;
+  --font-weight-nav-item-current-weight: 600;
+  --shadow-nav-sidebar-shadow: 0px 0px 0px 0px transparent;
   --color-tab-strip-border: #d0d5dd;
   --color-tab-border: transparent;
   --color-tab-background: transparent;

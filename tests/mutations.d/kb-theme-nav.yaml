@@ -1,0 +1,30 @@
+# kb/theme-nav: menu item padding, radius and weight, side panel shadow (G-THEME-25).
+format: mutations/1
+mutations:
+  # Each navigation token defaults to what the navigation rules read before it: a tenant that sets none renders as before.
+  - id: kb-nav-defaults-unchanged
+    rule: kb-12
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "      \"paddingY\": { \"$type\": \"dimension\", \"$value\": \"{inset.item.y}\" },"
+    replace: "      \"paddingY\": { \"$type\": \"dimension\", \"$value\": \"{space.2}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-nav.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) navigation tokens default to what the navigation rules read before them"
+  # The web side panel reads its shadow token.
+  - id: kb-nav-web-sidebar-shadow
+    rule: kb-12
+    file: spikes/s4-ui/web/src/styles.css
+    search: "padding: 16px 8px; background: var(--color-surface-raised); border-right: 1px solid var(--color-surface-border); box-shadow: var(--nav-sidebar-shadow); }"
+    replace: "padding: 16px 8px; background: var(--color-surface-raised); border-right: 1px solid var(--color-surface-border); }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-nav.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) web menu items and the side panel read the navigation tokens"
+  # Native menu items read the current item's weight.
+  - id: kb-nav-native-current-weight
+    rule: kb-12
+    file: spikes/s4-ui/native/src/nav-shape.ts
+    search: "t[selected ? 'nav.item.current.weight' : 'nav.item.weight']"
+    replace: "t['nav.item.weight']"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-nav.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) native menu items and the side panel read the navigation tokens"
