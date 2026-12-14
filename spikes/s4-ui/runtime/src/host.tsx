@@ -182,7 +182,8 @@ export function useScreenHost(opts: {
   }, [docUrl]);
   const prefersDark = usePrefersDark();
   const scheme = doc && doc.kind === 'screen' ? resolveScheme(sel.scheme ?? doc.theme.scheme, prefersDark) : null;
-  const themeRef = doc && doc.kind === 'screen' ? `${scheme}-${sel.density ?? doc.theme.density}` : null;
+  // a size class the theme sets values for has its own file (G-THEME-28): `<scheme>-<density>-<size>`
+  const themeRef = doc && doc.kind === 'screen' ? `${scheme}-${sel.density ?? doc.theme.density}${doc.theme.sizes?.includes(sizeClass) ? `-${sizeClass}` : ''}` : null;
   useEffect(() => {
     if (!themeRef) return;
     fetch(`${base}/theme/${sel.tenant}/${themeRef}.json`).then((r) => r.json()).then(setTheme, (e) => setError(String(e)));

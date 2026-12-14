@@ -1,0 +1,43 @@
+# Mutation checks of lane KG-PPL's size-class theme values (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgppl-theme-sizes.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The agency's size values apply, over its scheme values.
+  - id: kgppl-size-values-apply
+    rule: kgppl-sz-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  if (size) layer(overlay?.sizes?.[size]);"
+    replace: "  if (false) layer(overlay?.sizes?.[size]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-sizes.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a size value applies at that size only, after the scheme values"
+
+  # An unknown size name in a pack's size values is refused.
+  - id: kgppl-size-unknown-refused
+    rule: kgppl-sz-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "      if (!(SIZE_CLASSES as readonly string[]).includes(size)) errs.push("
+    replace: "      if (false) errs.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-sizes.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the validator refuses an unknown size or token in size values"
+
+  # The contrast pairs are checked on the sized values, not only on the base theme.
+  - id: kgppl-size-contrast-checked
+    rule: kgppl-sz-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "  const sizeVariants: (string | undefined)[] = [undefined, ...sizesOf(overlay, pack)];"
+    replace: "  const sizeVariants: (string | undefined)[] = [undefined];"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-sizes.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) contrast is checked per scheme on the sized values"
+
+  # The client reads the size's own theme file at a size the screen doc lists.
+  - id: kgppl-size-theme-file
+    rule: kgppl-sz-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "doc.theme.sizes?.includes(sizeClass) ? `-${sizeClass}` : ''"
+    replace: "false ? `-${sizeClass}` : ''"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off theme-sizes
+    fails_with: "✘ .*a size class with theme values reads its own theme file"

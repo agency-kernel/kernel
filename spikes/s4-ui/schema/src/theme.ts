@@ -1,7 +1,10 @@
 // The agency's theme overlay and a pack's design tokens.
 import { z } from 'zod';
-import { Density } from './common.ts';
+import { Density, SIZE_CLASSES } from './common.ts';
 import { AssetRef } from './refs.ts';
+
+/** Values for one size class only (a phone's grey ground, larger card radii): same names as `set`. */
+const SizeValues = z.partialRecord(z.enum(SIZE_CLASSES), z.record(z.string(), z.unknown()));
 
 /** One image, or one per scheme (a light and a dark logo). */
 const SchemeAsset = z.union([AssetRef, z.partialRecord(z.enum(['light', 'dark', 'high-contrast']), AssetRef)]);
@@ -23,6 +26,12 @@ export const ThemeOverlay = z
      * `set`; an unknown scheme or token name is refused (`ui.theme.unknown_scheme`, `ui.theme.unknown_token`).
      */
     schemes: z.partialRecord(z.enum(['light', 'dark', 'high-contrast']), z.record(z.string(), z.unknown())).optional(),
+    /**
+     * Values for one size class only, over `set` and `schemes` (G-THEME-28: a phone's page ground, larger radii and
+     * another active colour). Same names as `set`; an unknown size or token name is refused (`ui.theme.unknown_size`,
+     * `ui.theme.unknown_token`), and the contrast pairs are checked per scheme on the sized values.
+     */
+    sizes: SizeValues.optional(),
     /** `auto`: the client follows the device's light/dark preference (prefers-color-scheme). */
     defaults: z.object({ scheme: z.enum(['auto', 'light', 'dark', 'high-contrast']), density: Density }).strict(),
     assets: BrandAssets.optional(),
@@ -40,6 +49,8 @@ export const PackTheme = z
     format: z.literal('theme/1'),
     set: z.record(z.string(), z.unknown()),
     schemes: z.partialRecord(z.enum(['light', 'dark', 'high-contrast']), z.record(z.string(), z.unknown())).default({}),
+    /** Values for one size class only, over the pack's `set` and `schemes` (G-THEME-28). */
+    sizes: SizeValues.default({}),
   })
   .strict();
 export type PackTheme = z.infer<typeof PackTheme>;

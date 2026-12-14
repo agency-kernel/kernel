@@ -2801,6 +2801,26 @@
       "additionalProperties": {}
      }
     },
+    "sizes": {
+     "type": "object",
+     "propertyNames": {
+      "type": "string",
+      "enum": [
+       "compact",
+       "medium",
+       "expanded",
+       "large",
+       "xlarge"
+      ]
+     },
+     "additionalProperties": {
+      "type": "object",
+      "propertyNames": {
+       "type": "string"
+      },
+      "additionalProperties": {}
+     }
+    },
     "defaults": {
      "type": "object",
      "properties": {
