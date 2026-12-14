@@ -228,6 +228,18 @@ use. In use today: `actions/checkout`, `actions/cache`, `actions/setup-node`, `a
 (MIT) for `infra.yml`, and this organisation's own pack-checks action (`own = true`). `Swatinem/rust-cache` (LGPL-3.0) was replaced
 by `actions/cache` for that reason (`.github/actions/rust-cache`).
 
+## Vendored data (icon sets)
+
+Shapes copied from icon packages into the tree as data: no package dependency, so no lockfile row for the gate to
+read. Each is listed here with its licence (on the allow-list) and keeps its notice at the top of the file, as the
+licence requires; `spikes/s4-ui/test/unit/icon-sets.test.ts` fails when a set file loses its notice or its row here.
+Only icons we ship are copied (the registry's names), and only from MIT or ISC sets.
+
+| Set | Source | Licence | File (notice at the top) | Obligations |
+|---|---|---|---|---|
+| `default` | Lucide, `lucide-static` 0.460.0 | ISC | `spikes/s4-ui/runtime/src/registry/icons.ts` | keep the notice |
+| `outline` | Ionicons 7.4.0, `*-outline` icons | MIT | `spikes/s4-ui/runtime/src/registry/icon-outline.ts` | keep the notice |
+
 ## How the gate works
 
 - `deny.toml` holds the allow-list and the Rust exceptions. `cargo deny check licenses` runs for every tracked

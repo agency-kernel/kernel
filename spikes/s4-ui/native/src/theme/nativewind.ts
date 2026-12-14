@@ -19,6 +19,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['shadow.', 'shadow'],
   ['border.width.', 'border-width'],
   ['control.height.', 'control-height'],
+  // the theme's icon set (`icons.set`, a set name): a variable native can read when it draws a second set
+  ['icons.', 'icons'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */

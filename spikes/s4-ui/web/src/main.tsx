@@ -6,6 +6,7 @@ import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS } from '@s4/runtime';
 import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
 import { webRegistry } from './registry.tsx';
+import { IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
@@ -122,7 +123,9 @@ function App({ manifest }: { manifest: ClientManifest }) {
     </nav>
   );
   const qa = doc.nav.quick_actions;
+  // the tenant theme's icon set (`icons.set`) for every icon on the page
   return (
+    <IconSetProvider set={theme['icons.set']}>
     <div className="app" data-state="ready" data-scheme={theme["mode.scheme"]} data-pattern={pattern} data-size={doc.key.size_class} data-page={doc.page} style={vars as any}>
       {pattern !== 'bottom-tabs' && nav}
       <div className="body">
@@ -149,6 +152,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
       )}
       {pattern === 'bottom-tabs' && nav}
     </div>
+    </IconSetProvider>
   );
 }
 

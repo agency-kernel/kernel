@@ -1,0 +1,63 @@
+# Mutation checks of lane KV's icon sets in spikes/s4-ui (format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kv-icon-sets.md.
+format: mutations/1
+mutations:
+  # A name the theme's set lacks draws from the default set, never nothing.
+  - id: kv-icon-set-fallback
+    rule: kv-3
+    file: spikes/s4-ui/runtime/src/registry/icon-sets.ts
+    search: "  if (s !== DEFAULT_ICON_SET && Object.hasOwn(def.shapes, name)) return { set: s, def, shape: def.shapes[name] };"
+    replace: "  if (s !== DEFAULT_ICON_SET) return { set: s, def, shape: def.shapes[name] };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/icon-sets.test.ts
+    fails_with: "door falls back to the default set"
+
+  # A theme value names a set only when it is one of the sets' own names (not an inherited key such as __proto__).
+  - id: kv-icon-set-own-name
+    rule: kv-3
+    file: spikes/s4-ui/runtime/src/registry/icon-sets.ts
+    search: "export const iconSetOf = (v: unknown): string => (typeof v === 'string' && Object.hasOwn(ICON_SETS, v) ? v : DEFAULT_ICON_SET);"
+    replace: "export const iconSetOf = (v: unknown): string => (typeof v === 'string' && v in ICON_SETS ? v : DEFAULT_ICON_SET);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/icon-sets.test.ts
+    fails_with: "__proto__ is not a set"
+
+  # The names stay the registry's: a name outside it draws nothing in any set.
+  - id: kv-icon-set-closed-names
+    rule: kv-3
+    file: spikes/s4-ui/runtime/src/registry/icon-sets.ts
+    search: "  if (typeof name !== 'string' || !iconShape(name)) return null;"
+    replace: "  if (typeof name !== 'string') return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/icon-sets.test.ts
+    fails_with: "nope is no icon in set default"
+
+  # `icons.set` is a declared core token: without the declaration the token build drops it from every theme.
+  - id: kv-icon-set-token
+    rule: kv-3
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: '"set": { "$type": "string", "$value": "default" }'
+    replace: '"style": { "$type": "string", "$value": "default" }'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/icon-sets.test.ts
+    fails_with: "a theme without icons.set draws the default set"
+
+  # A theme naming a set the registry lacks is refused at build (a renderer would silently draw the default).
+  - id: kv-icon-set-validated
+    rule: kv-3
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "if (v !== undefined && !(typeof v === 'string' && ICON_SET_NAMES.includes(v)))"
+    replace: "if (v !== undefined && typeof v !== 'string')"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/icon-sets.test.ts
+    fails_with: "an unknown set from a tenant"
+
+  # Per-scheme values are checked too, a tenant's scheme as well as a pack's.
+  - id: kv-icon-set-scheme-validated
+    rule: kv-3
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: "      iconSet(vals, `${source}:${scheme}`);"
+    replace: "      if (source === 'pack') iconSet(vals, `${source}:${scheme}`);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/icon-sets.test.ts
+    fails_with: "an unknown set in a tenant scheme"
