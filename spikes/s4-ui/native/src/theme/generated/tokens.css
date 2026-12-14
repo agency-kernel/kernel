@@ -88,6 +88,7 @@
   --control-height-md: 40px;
   --control-padding-x-md: 14px;
   --icons-set: default;
+  --icons-placement: start;
   --color-nav-group-background: transparent;
   --color-nav-group-border: transparent;
   --color-nav-group-text: #475467;
@@ -125,7 +126,12 @@
   --size-button-secondary-radius: 8px;
   --font-weight-button-secondary-weight: 400;
   --color-tile-border: #d0d5dd;
+  --size-tile-radius: 8px;
+  --size-tile-padding: 16px;
+  --shadow-tile-shadow: 0px 1px 2px 0px rgba(16, 24, 40, 0.08);
   --color-tile-value-text: #101828;
+  --size-tile-value-size: 28px;
+  --size-tile-value-tracking: 0em;
   --color-tile-label-text: #475467;
   --size-tile-label-size: 16px;
   --font-weight-tile-label-weight: 400;
@@ -133,6 +139,7 @@
   --color-tile-icon-icon: #101828;
   --size-tile-icon-padding: 0px;
   --size-tile-icon-radius: 0px;
+  --string-tile-icon-placement: start;
   --color-panel-background: #f5f6f8;
   --size-field-height: 40px;
   --size-field-radius: 4px;
@@ -201,6 +208,7 @@
     --color-button-border: #333741;
     --color-button-text: #f5f5f6;
     --color-tile-border: #333741;
+    --shadow-tile-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
     --color-tile-value-text: #f5f5f6;
     --color-tile-label-text: #cecfd2;
     --color-tile-icon-icon: #f5f5f6;

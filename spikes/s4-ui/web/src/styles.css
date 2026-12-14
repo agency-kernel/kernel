@@ -156,14 +156,16 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .date-list li { display: flex; gap: var(--space-2); align-items: center; }
 .tile { display: block; }
 .tile a { text-decoration: none; color: inherit; display: block; }
-.tile { border-color: var(--tile-border); }
-.tile-value { display: block; font-size: var(--font-size-display); font-weight: var(--font-weight-bold); color: var(--tile-value-text); }
+.tile { border-color: var(--tile-border); border-radius: var(--tile-radius); padding: var(--tile-padding); box-shadow: var(--tile-shadow); }
+.tile-value { display: block; font-size: var(--tile-value-size); letter-spacing: var(--tile-value-tracking); font-weight: var(--font-weight-bold); color: var(--tile-value-text); }
 .tile-label {
   display: block; color: var(--tile-label-text); font-size: var(--tile-label-size); font-weight: var(--tile-label-weight);
   text-transform: var(--font-label-transform); letter-spacing: var(--font-label-tracking);
 }
 /* the tile's icon: no tile by default; a theme may set it on a tinted, rounded square (content-box: padding grows it) */
 .tile svg.icon { box-sizing: content-box; color: var(--tile-icon-icon); background: var(--tile-icon-background); padding: var(--tile-icon-padding); border-radius: var(--tile-icon-radius); }
+/* tile.icon.placement `top-end`: the icon sits in the tile's top end corner (top right, top left right to left), out of the text's flow */
+.tile[data-icon-placement='top-end'] svg.icon { position: absolute; top: var(--tile-padding); inset-inline-end: var(--tile-padding); }
 .tile-caption { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
 /* a tile's hint (G20): a tooltip right under the tile (no gap: the pointer can move onto it) while the tile is hovered
    or holds focus, until Escape; hidden, not removed, otherwise (it stays the tile's accessible description) */

@@ -25,7 +25,7 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */
-const COMPONENT_NAMESPACE: Record<string, string> = { color: 'color', dimension: 'size', fontWeight: 'font-weight', shadow: 'shadow' };
+const COMPONENT_NAMESPACE: Record<string, string> = { color: 'color', dimension: 'size', fontWeight: 'font-weight', shadow: 'shadow', string: 'string' };
 
 const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/\./g, '-');
 

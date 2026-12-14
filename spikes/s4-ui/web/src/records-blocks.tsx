@@ -729,7 +729,7 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
     </>
   );
   return (
-    <section aria-label={p.label} className="block tile" data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined} {...hintSection(hint, !!p.route)}>
+    <section aria-label={p.label} className="block tile" data-icon-placement={ctx.theme['tile.icon.placement']} data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined} {...hintSection(hint, !!p.route)}>
       {p.route ? (
         <a href={toHash(p.route.route, scopeArgs(p.route.args, ctx))} {...hintLink(hint)}>
           {body}

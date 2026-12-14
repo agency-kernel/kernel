@@ -44,6 +44,12 @@ export function tokenNames(core: any): string[] {
   return Object.keys(flatten(core));
 }
 
+/** The token that places a tile's icon, and the placements the renderers draw (`start`: in the flow, as before). */
+export const TILE_ICON_PLACEMENT_KEY = 'tile.icon.placement';
+export const TILE_ICON_PLACEMENTS: readonly string[] = ['start', 'top-end'];
+/** The token names that carry a placement: the tile's own and the system token it aliases. */
+export const ICON_PLACEMENT_KEYS: readonly string[] = [TILE_ICON_PLACEMENT_KEY, 'icons.placement'];
+
 export type Tier = 'reference' | 'system' | 'component';
 
 /**
@@ -203,16 +209,26 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
     const v = vals?.[ICON_SET_KEY];
     if (v !== undefined && !(typeof v === 'string' && ICON_SET_NAMES.includes(v))) errs.push({ code: 'ui.theme.unknown_icon_set', params: { set: String(v), source } });
   };
+  // the tile's icon placement is one the renderers draw (a value none knows would silently draw the default)
+  const placement = (vals: Record<string, unknown> | undefined, source: string) => {
+    for (const key of ICON_PLACEMENT_KEYS) {
+      const v = vals?.[key];
+      if (v !== undefined && !(typeof v === 'string' && TILE_ICON_PLACEMENTS.includes(v))) errs.push({ code: 'ui.theme.unknown_icon_placement', params: { placement: String(v), source } });
+    }
+  };
   unknown(overlay?.set, 'tenant');
   unknown(pack?.set, 'pack');
   iconSet(overlay?.set, 'tenant');
   iconSet(pack?.set, 'pack');
+  placement(overlay?.set, 'tenant');
+  placement(pack?.set, 'pack');
   // per-scheme values (a pack's or the agency's): only a scheme the resolver declares, only known token names and icon sets
   for (const [source, schemes] of [['pack', pack?.schemes], ['tenant', overlay?.schemes]] as const)
     for (const [scheme, vals] of Object.entries<any>(schemes ?? {})) {
       if (!Object.hasOwn(resolver.modifiers.scheme, scheme)) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme, source } });
       unknown(vals, `${source}:${scheme}`);
       iconSet(vals, `${source}:${scheme}`);
+      placement(vals, `${source}:${scheme}`);
     }
   // per-size values (G-THEME-28): only a size class the schema names, only known token names and icon sets
   for (const [source, sizes] of [['pack', pack?.sizes], ['tenant', overlay?.sizes]] as const)
