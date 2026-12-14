@@ -22,7 +22,8 @@ async function open(page: Page, who: string, role: string, route: string) {
   page.on('pageerror', (e) => errors.push(e.message));
   if (!confirming.has(page)) {
     confirming.add(page);
-    page.on('dialog', (d) => d.accept());
+    // a confirmed action asks in the app's own dialog (G-UX-2): say yes each time it opens
+    await page.addLocatorHandler(page.getByRole('alertdialog'), (d) => d.locator('[data-confirm="yes"]').click());
   }
   await signIn(page, seeded().tokens[who]);
   await page.goto(`/?tenant=${UI}&roles=${role}&client=web-1&locale=en#/${route}`);

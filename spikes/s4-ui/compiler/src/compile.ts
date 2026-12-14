@@ -721,6 +721,10 @@ function namedOf(v: unknown, key: string, out = new Set<string>()): Set<string> 
   return out;
 }
 
+/** The key families the renderers ask for by key (`ctx.s`); each ships whole to every document, in its locale,
+ * plus the two loading and error texts of the `state` family (its other keys are packs' state labels). */
+export const RUNTIME_FAMILIES = /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker|shell|inbox|message|bulk|chart|chooser|import|media|order|weekly)\.|^state\.(loading|error)$/;
+
 /** Strings the renderer asks for by key at run time: fixed families, plus the labels of each command and each module
  * route (`call.<id>`, `call.<id>.<input>...`) the pruned document still names (never one a role may not use). The
  * `reason` family ships whole: refusal messages say what went wrong, never which commands or routes exist. */
@@ -731,7 +735,7 @@ function runtimeStrings(all: Record<string, string>, root: DocNode): Record<stri
   return Object.fromEntries(
     Object.entries(all).filter(
       ([k]) =>
-        /^(runtime|toast|reason|notice|form|table|calendar|region|field|option|filter|view|history|settings|action|directory|picker|shell|inbox|message)\./.test(k) ||
+        RUNTIME_FAMILIES.test(k) ||
         (k.startsWith('command.') && commands.has(k.slice('command.'.length))) ||
         (k.startsWith('call.') && callOf(k)),
     ),

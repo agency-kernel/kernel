@@ -27,11 +27,13 @@ import { RouteFormBlock } from './route-form-block.tsx';
 import { RecordsCalendar } from './calendar-block.tsx';
 import { initialView } from './calendar-views.ts';
 import { DirectoryBlock } from './directory-block.tsx';
+import { ConfirmDialog } from './blocks/confirm/web.tsx';
 
 const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space-4)'];
 const gap = (n?: number): CSSProperties => ({ gap: GAPS[(n && n >= 1 && n <= 4 ? n : 4) - 1] });
 
 export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; row?: Row }) {
+  const [asking, setAsking] = useState(false);
   if (a.kind === 'link_from') return <LinkFrom a={a} ctx={ctx} row={row} />;
   if (a.kind === 'link') {
     return (
@@ -50,15 +52,19 @@ export function ActionButton({ a, ctx, row }: { a: DocAction; ctx: RenderCtx; ro
   if (a.kind !== 'command') return null;
   if (a.show_if && !celBool(a.show_if, { ...ctx.scope, row })) return null;
   const enabled = row ? row.can?.[a.command] === true : ctx.api.decide('command', a.command);
+  const run = () => ctx.run(a, row ? { row } : undefined);
   return (
-    <button
-      type="button"
-      className={`btn${a.confirm?.danger ? ' danger' : ''}`}
-      aria-disabled={enabled ? undefined : true}
-      onClick={() => enabled && ctx.run(a, row ? { row } : undefined)}
-    >
-      {a.label}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`btn${a.confirm?.danger ? ' danger' : ''}`}
+        aria-disabled={enabled ? undefined : true}
+        onClick={() => enabled && (a.confirm ? setAsking(true) : run())}
+      >
+        {a.label}
+      </button>
+      {asking && a.confirm && <ConfirmDialog ask={{ text: a.confirm.text, label: a.label, danger: a.confirm.danger }} ctx={ctx} onNo={() => setAsking(false)} onYes={() => (setAsking(false), run())} />}
+    </>
   );
 }
 function evalScope(args: Record<string, string> | undefined, ctx: RenderCtx, row?: Row) {

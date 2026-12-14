@@ -191,7 +191,8 @@ test.describe('agency A: table, KPI cards and drawers', () => {
 
   test('row actions follow per-row flags: assign to a group, archive, reactivate', async ({ page }) => {
     await open(page, 'oakridge-tutoring', 'manager');
-    page.on('dialog', (d) => d.accept());
+    // a confirmed action asks in the app's own dialog (G-UX-2): say yes each time it opens
+    await page.addLocatorHandler(page.getByRole('alertdialog'), (d) => d.locator('[data-confirm="yes"]').click());
     const row = rows(page).filter({ hasText: 'Kim' });
     await row.getByRole('button', { name: 'Assign to a group' }).click();
     await row.getByLabel('Group').selectOption({ label: 'North evening' });

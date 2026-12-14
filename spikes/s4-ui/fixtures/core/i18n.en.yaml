@@ -15,6 +15,7 @@ notice.unknown_block: "This part of the screen cannot be shown in this version o
 split.list: List
 split.detail: Details
 split.map: Map
+form.dismiss: Cancel
 form.submit: Save
 form.filters: Apply filters
 table.empty: Nothing here yet
@@ -294,3 +295,70 @@ shell.search.pages: Pages
 shell.search.none: No match.
 shell.search.busy: Searching…
 shell.search.close: Close
+# the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
+bulk.back: Back
+bulk.selected: '{n} selected'
+bulk.summary: '{ok} succeeded, {refused} refused'
+bulk.title: Selected rows
+bulk.too_many: At most {max} rows at once.
+calendar.show_day: Show {day}
+chart.empty: Nothing to show yet.
+chart.error: This chart could not be loaded.
+chart.legend: Legend
+chart.title: Chart
+chart.total: Total
+chooser.title: Create
+filter.panel.more: More filters
+filter.panel.yes: "Yes"
+filter.panel.no: "No"
+filter.panel.count: "{n} set"
+filter.panel.custom: A filter this panel cannot show is in use.
+filter.panel.last_days: "Last {n} days"
+filter.panel.next_days: "Next {n} days"
+import.check: Check
+import.columns: 'Columns: {columns}.'
+import.exit: Exit
+import.file: CSV file
+import.go: Import {n} rows
+import.not_run: Not run yet
+import.ok: Added
+import.paste: CSV text
+import.progress: '{count} of {total}'
+import.read: '{n} rows read.'
+import.result: Result
+import.row: Row
+import.row_result: 'Row {row}: {result}'
+import.summary: '{ok} added, {refused} refused'
+import.template: Download the template
+import.title: Import from a file
+media.blocked: 'Not shown: this address is not allowed here.'
+media.play: Play
+media.title: Media
+order.down: Down
+order.full: This list has no room for that order.
+order.handle: reorder handle
+order.hint: Drag a row by its handle, or focus the handle and use the arrow keys.
+order.new: New
+order.position: '{label}: position {pos} of {count}'
+order.reorder: Reorder
+order.title: Order
+order.up: Up
+region.close_drawer: Close
+table.all: All
+table.export: Export CSV
+table.next: Next
+table.pages: Pages
+table.prev: Previous
+table.range: '{from}–{to} of {total}'
+table.search: Search
+table.view: View
+table.view_table: table
+table.view_cards: cards
+weekly.add: Add
+weekly.clear: Clear selection
+weekly.free: free
+weekly.overlap: This overlaps a time already set.
+weekly.remove: Remove
+weekly.selection: Selection
+weekly.title: Weekly times
+weekly.unbound: "Set {field} first: the times are kept per {field}."
