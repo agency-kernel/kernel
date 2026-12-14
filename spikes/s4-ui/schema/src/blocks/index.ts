@@ -26,6 +26,7 @@ import { weeklyGridProps } from './weekly-grid.ts';
 import { chooserProps } from './chooser.ts';
 import { ChartProps } from './chart.ts';
 import { orderProps } from './order.ts';
+import { mediaCardProps } from './media-card.ts';
 
 export * from './binding.ts';
 export * from './table.ts';
@@ -53,6 +54,7 @@ export * from './segmented.ts';
 export * from './chart.ts';
 export * from './order.ts';
 export * from './minutes.ts';
+export * from './media-card.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
 export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
@@ -66,6 +68,8 @@ export const ChooserProps = chooserProps({ Label, NodeId, RouteRef, CommandRef, 
 export const ModeSwitchProps = modeSwitchProps({ Label, RouteRef, Args });
 /** The display order of a list's rows, by drag or keyboard (gap G98): blocks/order.ts. */
 export const OrderProps = orderProps({ Label, QueryRef, CommandRef, Args, BindingRef });
+/** A list's rows as image and video cards (gap G100): blocks/media-card.ts. */
+export const MediaCardProps = mediaCardProps({ Label, QueryRef, Args });
 
 export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'table@2': TableProps,
@@ -94,6 +98,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'page-header@1': PageHeaderProps,
   'mode-switch@1': ModeSwitchProps,
   'order@1': OrderProps,
+  'media-card@1': MediaCardProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */

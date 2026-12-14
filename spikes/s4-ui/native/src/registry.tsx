@@ -12,6 +12,7 @@ import { NativeBulkBar } from '../../web/src/blocks/bulk-bar/native.tsx';
 import { NativeImport } from '../../web/src/blocks/import/native.tsx';
 import { NativeWeeklyGrid } from '../../web/src/blocks/weekly-grid/native.tsx';
 import { NativeOrder } from '../../web/src/blocks/order/native.tsx';
+import { NativeMediaCards } from '../../web/src/blocks/media-card/native.tsx';
 import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
 import { MINUTES_WIDGET, REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
@@ -282,9 +283,9 @@ const Repeat = ({ node, ctx }: NodeProps) => <View style={{ gap: LAYOUT.gap }}>{
 
 // ---------------- formats (runtime/src/registry/formats.ts): the text from the registry, a tone colour for pills
 /** The options a document gives every format: the tenant's declared currency, a column's value -> tone map. */
-export function fmtOpts(ctx: RenderCtx, tones?: unknown): FormatOptions {
+export function fmtOpts(ctx: RenderCtx, tones?: unknown, steps?: unknown): FormatOptions {
   const cur = (ctx.doc as any)?.settings?.currency;
-  return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}) };
+  return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}), ...(Array.isArray(steps) ? { steps } : {}) };
 }
 /** A pill: its text in its tone's colour (the theme value of the tone's token); plain text when unknown. */
 export function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: unknown }) {
@@ -297,13 +298,13 @@ export function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: un
 function cellText(row: Row, col: any, ctx: RenderCtx) {
   const v = getPath(row, fieldOf(col));
   const fmt = typeof col === 'string' ? undefined : col.format;
-  return formatValue(v, fmt, ctx.locale, fmtOpts(ctx, typeof col === 'string' ? undefined : col.tones));
+  return formatValue(v, fmt, ctx.locale, typeof col === 'string' ? fmtOpts(ctx) : fmtOpts(ctx, col.tone_map ?? col.tones, col.steps));
 }
 /** A table cell: pills in their tone, everything else as its text. */
 function CellView({ row, col, ctx, main }: { row: Row; col: any; ctx: RenderCtx; main?: ReactNode }) {
   const th = useT();
   const fmt = typeof col === 'string' ? undefined : col.format;
-  const value = main ?? (formatOf(fmt)?.render === 'pill' ? <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tones} /> : <Txt>{cellText(row, col, ctx)}</Txt>);
+  const value = main ?? (formatOf(fmt)?.render === 'pill' ? <Pill v={getPath(row, fieldOf(col))} ctx={ctx} tones={col.tone_map ?? col.tones} /> : <Txt>{cellText(row, col, ctx)}</Txt>);
   if (typeof col === 'string' || (!col.icon && !col.secondary)) return value;
   // Cells (Phase 1): an icon before the value (native draws none yet) and a muted second line from another field.
   return (
@@ -707,6 +708,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'chooser@1': NativeChooser,
   'order@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeOrder {...p} /> : null),
   ...Object.fromEntries(Object.entries(RECORDS_ONLY_BLOCKS).map(([k, C]) => [k, (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <C {...p} /> : null)])),
+  'media-card@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeMediaCards {...p} /> : null),
 });
 
 /**

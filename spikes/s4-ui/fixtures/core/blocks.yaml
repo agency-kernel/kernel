@@ -39,3 +39,5 @@ page-header@1: {}
 mode-switch@1: {}
 # The display order of a list's rows by drag or keyboard; writes only the rows whose order changes (gap G98).
 order@1:       {}
+# A list's rows as image and video cards; loads only listed https hosts and pack assets (gap G100).
+media-card@1:  {}
