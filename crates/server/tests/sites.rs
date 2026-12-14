@@ -731,14 +731,17 @@ async fn site_records_follow_the_unit_reach() {
                 None,
             )
             .await;
-        // A unit id is not a text field: the grouping is refused for every reader alike (no row decides it), so this
-        // probe proves only that the answer is row-independent; the filtered count above is the one that counts.
+        // Grouped by unit (a reference, G-PCA2-9): only the reader's own rows are counted, so the hidden unit is
+        // no category at all.
         assert_eq!(
-            (st, W::code(&j)),
-            (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Some("list.not_filterable")
-            ),
+            st,
+            StatusCode::OK,
+            "{who} groups {entity} by unit (a reference is groupable): {j}"
+        );
+        assert!(
+            j["by"]["org_unit_id"]
+                .get(unit.to_string().as_str())
+                .is_none(),
             "HIDDEN: {who} groups {entity} by unit: {j}"
         );
         // The export answers 200 with the reader's own rows only: neither the hidden row's id nor its term.
@@ -751,7 +754,7 @@ async fn site_records_follow_the_unit_reach() {
             "HIDDEN: {who} exports {entity}: {csv}"
         );
     }
-    // The grouping by unit is refused for the manager who sees every unit too: the same answer for all.
+    // The manager who sees every unit counts the north unit's profile under its id.
     let (st, j) = w
         .call(
             "GET",
@@ -760,13 +763,10 @@ async fn site_records_follow_the_unit_reach() {
             None,
         )
         .await;
-    assert_eq!(
-        (st, W::code(&j)),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Some("list.not_filterable")
-        ),
-        "{j}"
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(
+        j["by"]["org_unit_id"][w.north.to_string()].as_i64() >= Some(1),
+        "the manager counts the north unit: {j}"
     );
     // The same count, filtered on a unit the reader sees, does count it (the probes above compare with this).
     let (st, j) = w

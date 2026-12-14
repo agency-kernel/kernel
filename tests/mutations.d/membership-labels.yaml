@@ -19,7 +19,9 @@ mutations:
     search: "            format!(\" AND ({})\", render(r, b)?)\n        }\n    };\n    let cfg ="
     replace: "            format!(\" AND (({}) OR true)\", render(r, b)?)\n        }\n    };\n    let cfg ="
     run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
-    fails_with: "a coordinator reads the name of a person they may not see"
+    # The tutor's loop runs first (losing the residual fails there); without the rendering the tutor reads the first
+    # person's name, unit still null: that exact leak is this entry's.
+    fails_with: 'a tutor reads a name or unit through a lookup: \[\("tutor", \(String\("Tom Elsewhere"\), Null\)\)\]'
     needs: [db]
 
   # Load-time refusals (ADR 004 field masks): a lookup never matches by an internal field ...
