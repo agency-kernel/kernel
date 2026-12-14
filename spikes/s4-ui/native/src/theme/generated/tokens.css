@@ -64,6 +64,7 @@
   --border-width-thick: 2px;
   --shadow-raised: 0px 1px 2px 0px rgba(16, 24, 40, 0.08);
   --shadow-overlay: 0px 8px 24px 0px rgba(16, 24, 40, 0.18);
+  --shadow-none: 0px 0px 0px 0px transparent;
   --font-body: Inter;
   --font-heading: Inter;
   --text-caption: 12px;
@@ -85,6 +86,7 @@
   --leading-body: 1.45;
   --leading-heading: 1.2;
   --control-height-md: 40px;
+  --control-padding-x-md: 14px;
   --icons-set: default;
   --color-nav-group-background: transparent;
   --color-nav-group-border: transparent;
@@ -114,6 +116,14 @@
   --color-button-background: #ffffff;
   --color-button-border: #d0d5dd;
   --color-button-text: #101828;
+  --size-button-radius: 8px;
+  --size-button-padding-x: 14px;
+  --font-weight-button-weight: 400;
+  --size-button-primary-radius: 8px;
+  --font-weight-button-primary-weight: 600;
+  --shadow-button-primary-shadow: 0px 0px 0px 0px transparent;
+  --size-button-secondary-radius: 8px;
+  --font-weight-button-secondary-weight: 400;
   --color-tile-border: #d0d5dd;
   --color-tile-value-text: #101828;
   --color-tile-label-text: #475467;

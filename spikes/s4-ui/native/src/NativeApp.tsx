@@ -5,6 +5,7 @@ import { Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensio
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { ICONS, LAYOUT } from '@s4/runtime';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
+import { buttonShape } from './button-shape.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
@@ -194,8 +195,8 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
             {pattern !== 'bottom-tabs' && qa.length > 0 && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {qa.map((a, i) => (
-                  <Pressable key={i} role="button" onPress={() => ctx.run(a)} style={{ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 8, backgroundColor: theme['color.brand.primary'] }}>
-                    <Text style={{ color: theme['color.brand.onPrimary'], fontSize: 16 }}>{a.kind === 'command' ? a.label : ''}</Text>
+                  <Pressable key={i} role="button" onPress={() => ctx.run(a)} style={{ minHeight: 44, justifyContent: 'center', ...buttonShape(theme, 'primary').box, backgroundColor: theme['color.brand.primary'] }}>
+                    <Text style={{ color: theme['color.brand.onPrimary'], fontSize: 16, ...buttonShape(theme, 'primary').label }}>{a.kind === 'command' ? a.label : ''}</Text>
                   </Pressable>
                 ))}
               </View>

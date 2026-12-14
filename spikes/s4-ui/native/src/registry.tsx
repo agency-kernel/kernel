@@ -17,6 +17,7 @@ import { NativeChooser } from '../../web/src/blocks/chooser/native.tsx';
 import { MINUTES_WIDGET, REPEAT_ITEM, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from '../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
+import { buttonShape } from './button-shape.ts';
 import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 
@@ -84,6 +85,7 @@ export function Link({ to, children, ctx }: { to: { route: string; args: Record<
 export function Btn({ label, onPress, disabled, primary, danger, pressed, role }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab' }) {
   const th = useT();
   const on = primary || pressed;
+  const shape = buttonShape(th.t, on ? 'primary' : 'default');
   return (
     <Pressable
       role={role ?? 'button'}
@@ -96,8 +98,7 @@ export function Btn({ label, onPress, disabled, primary, danger, pressed, role }
       style={{
         minHeight: th.control,
         minWidth: 44,
-        paddingHorizontal: 14,
-        borderRadius: th.radius,
+        ...shape.box,
         borderWidth: 1,
         borderColor: on ? 'transparent' : th.c('surface.border'),
         backgroundColor: on ? th.c('brand.primary') : th.c('surface.base'),
@@ -106,7 +107,7 @@ export function Btn({ label, onPress, disabled, primary, danger, pressed, role }
         opacity: disabled ? 0.45 : 1,
       }}
     >
-      <Text style={{ color: on ? th.c('brand.onPrimary') : danger ? th.c('status.danger') : th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{label}</Text>
+      <Text style={{ color: on ? th.c('brand.onPrimary') : danger ? th.c('status.danger') : th.c('text.default'), fontSize: th.font, fontFamily: th.family, ...shape.label }}>{label}</Text>
     </Pressable>
   );
 }
