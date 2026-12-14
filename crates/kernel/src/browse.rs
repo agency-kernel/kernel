@@ -149,7 +149,10 @@ impl Kernel {
             q = q.order(&f, d);
         }
         for g in &b.group_by {
-            let text = t.column(g).is_some_and(|c| c.ty == SqlType::Text);
+            // A text field, or a reference field (G-PCA2-9: a chart counts by school), whose category is its id.
+            let text = t.column(g).is_some_and(|c| {
+                c.ty == SqlType::Text || (c.ty == SqlType::Uuid && t.refs.contains_key(c.name))
+            });
             if !l.filter.contains(g) || !text {
                 return Err(KernelError::Invalid(
                     Reason::new("list.not_filterable").with("field", g.as_str()),

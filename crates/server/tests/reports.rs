@@ -2568,6 +2568,9 @@ async fn families_read_validated_sections_without_internal_fields() {
     // The parent: what is written for the family, never the assessment, the author or the review.
     let (st, mine) = w.get("report_section", &own["id"], "parent").await;
     assert_eq!(st, StatusCode::OK, "{mine}");
+    // The author first: masking it on the record is the projection's own wall (mutation field-mask-projection); the
+    // in-person form below is the blueprint's (report-section-form-internal).
+    assert_eq!(mine["author_id"], J::Null, "parent reads author_id: {mine}");
     // ... nor the in-person form or the session's kind, on the record, in the list or through a filter on them.
     let form = [
         "subject_1_id",

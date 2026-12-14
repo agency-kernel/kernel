@@ -572,7 +572,7 @@ pub(crate) fn count_list(
     Ok(b.finish(format!("SELECT count(*) FROM {} {w}", t.name)))
 }
 
-/// Visible rows per value of one text column, under the same conditions as `count_list`.
+/// Visible rows per value of one text or reference column, under the same conditions as `count_list`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn count_grouped(
     t: &Table,
@@ -584,12 +584,17 @@ pub(crate) fn count_grouped(
     counts: &[Count],
     masks: &[LabelMask],
 ) -> Result<Built, KernelError> {
-    let col = t
+    let c = t
         .column(field)
-        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", field)))?
-        .name;
+        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", field)))?;
     let mut b = Binder::new(tenant);
-    let g = cond_col(t, col, masks, &mut b)?;
+    let g = cond_col(t, c.name, masks, &mut b)?;
+    // A reference groups by the referenced id, read back as text like every other category.
+    let g = if c.ty == crate::catalog::SqlType::Uuid {
+        format!("({g})::text")
+    } else {
+        g
+    };
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
     Ok(b.finish(format!(
