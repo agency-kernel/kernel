@@ -228,3 +228,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-14 12:42 | `approved/kgppl/cell-steps-pill/0b92f488ca81` | 1 | landed | in a batch of 2; main is now d3afcb48d3dd; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49284393699 |
 | 2026-12-14 12:43 | `approved/uifix/join-link-4/97100502f8b5` | 1 | conflict | uifix/join-link-4 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49284393699 |
 | 2026-12-14 14:27 | `approved/kb/inbox-bell/b8859d194a8d` | 1 | landed | main is now 0266ca7eeb15; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49305620957 |
+| 2026-12-14 14:57 | `approved/kgppl/region-collapsible/f75a02f5b717` | 1 | landed | main is now c94eeaf2d236; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49310904326 |
