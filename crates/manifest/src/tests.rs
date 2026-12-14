@@ -600,18 +600,18 @@ fn h9_schema_file_refuses_unknown_shapes() {
 #[test]
 fn h9_values_are_checked_against_the_schema() {
     let m = tutoring();
-    let ok = serde_json::json!({"video": {"room_id": "r", "join_url": "https://x.invalid"}});
-    assert_eq!(m.check_json("delivery_data", &ok), Ok(()));
+    let ok = serde_json::json!({"room_id": "r", "join_url": "https://x.invalid"});
+    assert_eq!(m.check_json("video_room", &ok), Ok(()));
     assert_eq!(
         m.check_json("delivery_data", &serde_json::json!({})),
         Ok(())
     );
     assert_eq!(
         m.check_json(
-            "delivery_data",
-            &serde_json::json!({"video": {"room_id": 1, "join_url": "u"}})
+            "video_room",
+            &serde_json::json!({"room_id": 1, "join_url": "u"})
         ),
-        Err("$.video.room_id".into())
+        Err("$.room_id".into())
     );
     assert_eq!(
         m.check_json("uuid_list", &serde_json::json!(["nope"])),

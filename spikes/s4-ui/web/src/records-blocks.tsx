@@ -11,6 +11,7 @@ import { DetailSection } from './sections.tsx';
 import { MINUTES_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from './blocks/segmented/logic.ts';
 import { Segmented } from './blocks/segmented/web.tsx';
+import { LinkFrom } from './link-from.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { MinutesInput } from './inputs/minutes.tsx';
 
@@ -84,6 +85,8 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
   if (!shownFor(a, ctx, row)) return null;
   const why = enabled ? null : unavailable(ctx, meta, row);
   const whyId = `why-${a.command}-${row.id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+  // a link the server gives for the row (a session's join link): offered only when it answers
+  if (a.kind === 'link_from') return <LinkFrom a={a} ctx={ctx} row={row} />;
   // a form on a route (a call's dialog): the server decides the row when the form posts
   if (a.kind === 'route')
     return (
@@ -355,7 +358,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const row = useBinding(p, ctx).res.rows[0];
   if (!row || !p.query) return null;
   const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} format={typeof f === 'string' ? undefined : f.format} tones={typeof f === 'string' ? undefined : f.tones} zone={zoneOf(p, row)} />;
-  const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
+  const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'link_from' ? <LinkFrom key={i} a={a} ctx={ctx} row={row} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
       {p.title && <h2>{v(p.title)}</h2>}

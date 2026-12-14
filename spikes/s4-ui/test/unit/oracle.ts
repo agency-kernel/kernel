@@ -13,7 +13,7 @@ type Table = Record<string, string[]>;
 export type Oracle = { queries: Table; commands: Table; plugins: Table; pages: Table; calls: Table };
 
 /** The entity each declared module route acts on (crates/server/routes.yaml, read by hand): its module decides it. */
-export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'series.create': 'series' };
+export const CALL_ENTITY: Record<string, string> = { 'occurrences.edit': 'occurrence', 'occurrences.create': 'occurrence', 'occurrences.join': 'occurrence', 'series.create': 'series' };
 
 export const ORACLE: Record<string, Oracle> = {
   'northwind-care': {
@@ -99,8 +99,10 @@ export const ORACLE: Record<string, Oracle> = {
     // and a section command is an edit. Families: none.
     queries: { 'q.settings': ['manager', 'coordinator', 'tutor'], 'q.inbox': ['manager', 'coordinator', 'tutor'], 'q.report_sections.list': ['manager', 'coordinator', 'tutor'], 'q.report_section.one': ['manager', 'coordinator', 'tutor'], 'q.report_section.history': ['manager', 'coordinator', 'tutor'], 'q.report_scores.list': ['manager', 'coordinator', 'tutor'], 'q.report_score.one': ['manager', 'coordinator', 'tutor'], 'q.sessions.list': ['coordinator', 'tutor'], 'q.sessions.calendar': ['coordinator', 'tutor'], 'q.session.one': ['coordinator', 'tutor'], 'q.session.history': ['coordinator', 'tutor'], 'q.learners.list': ['manager', 'coordinator'], 'q.learner.one': ['manager', 'coordinator'], 'q.learners.kpis': ['manager', 'coordinator'], 'q.cohorts.list': ['manager', 'coordinator'], 'q.org_units.list': ['manager', 'coordinator'] },
     commands: { 'report_section.update': ['coordinator', 'tutor'], 'report_section.hand_in': ['coordinator', 'tutor'], 'report_section.approve': ['coordinator', 'tutor'], 'report_section.send_back': ['coordinator', 'tutor'], 'report_section.reopen': ['coordinator', 'tutor'], 'report_score.update': ['coordinator', 'tutor'], 'occurrence.cancel': ['coordinator', 'tutor'], 'occurrence.move': ['coordinator', 'tutor'], 'learner.create': ['manager'], 'learner.update': ['manager', 'coordinator'], 'learner.archive': ['manager', 'coordinator'], 'learner.reactivate': ['manager', 'coordinator'], 'learner.assign_group': ['manager', 'coordinator'] },
-    // Module routes: the edit route is an `edit` on the occurrence (coordinator-scope, tutor-own).
-    calls: { 'occurrences.edit': ['coordinator', 'tutor'] },
+    // Module routes: the edit route is an `edit` on the occurrence (coordinator-scope, tutor-own). The join route
+    // (G11) is a `view` on the occurrence for the same two roles; which of them gets a link (a participant inside
+    // the join window) is the server's answer per request, not a compile-time one.
+    calls: { 'occurrences.edit': ['coordinator', 'tutor'], 'occurrences.join': ['coordinator', 'tutor'] },
     plugins: {},
     pages: { 'page.settings': ['manager', 'coordinator', 'tutor'], 'page.reports': ['manager', 'coordinator', 'tutor'], 'page.report': ['manager', 'coordinator', 'tutor'], 'page.sessions': ['coordinator', 'tutor'], 'page.calendar': ['coordinator', 'tutor'], 'page.learners': ['manager', 'coordinator'], 'page.cohorts': ['manager', 'coordinator'] },
   },

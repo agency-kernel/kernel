@@ -5,6 +5,7 @@ export * from "./records.ts";
 export * from "./filters.ts";
 export * from "./preview.ts";
 export * from "./calls.ts";
+export * from "./links.ts";
 export * from "./people.ts";
 export * from "./calendar.ts";
 export * from "./minutes.ts";
