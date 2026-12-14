@@ -1,0 +1,30 @@
+# kb/theme-heading: page title and section heading weight and tracking tokens (G-THEME-24).
+format: mutations/1
+mutations:
+  # Each heading token defaults to what the heading rules read before it: a tenant that sets none renders as before.
+  - id: kb-heading-defaults-unchanged
+    rule: kb-11
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "      \"weight\":   { \"$type\": \"fontWeight\", \"$value\": \"{font.weight.bold}\" },"
+    replace: "      \"weight\":   { \"$type\": \"fontWeight\", \"$value\": \"{font.weight.strong}\" },"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-heading.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) heading tokens default to what the heading rules read before them"
+  # The web page title reads its tracking token.
+  - id: kb-heading-web-title-tracking
+    rule: kb-11
+    file: spikes/s4-ui/web/src/styles.css
+    search: "letter-spacing: var(--heading-title-tracking);"
+    replace: "letter-spacing: normal;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-heading.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) web page titles and section headings read the heading tokens"
+  # Native tracking in em is a ratio of the font size, as on the web.
+  - id: kb-heading-native-em-scales
+    rule: kb-11
+    file: spikes/s4-ui/native/src/heading-type.ts
+    search: "Math.round(n * size * 100) / 100 : n"
+    replace: "n : n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-heading.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) native page titles and section headings read the heading tokens"

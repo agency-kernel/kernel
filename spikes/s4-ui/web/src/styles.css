@@ -18,8 +18,8 @@ body { background: var(--color-surface-base); }
 .body { flex: 1; min-width: 0; padding: 16px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 h1, h2, h3 { font-family: var(--font-family-heading); line-height: var(--font-lineHeight-heading); color: var(--color-text-heading); }
-h1 { font-size: var(--font-size-title); font-weight: var(--font-weight-bold); margin: 0; }
-h2 { font-size: var(--font-size-heading); font-weight: var(--font-weight-strong); margin: 0 0 var(--space-2); }
+h1 { font-size: var(--font-size-title); font-weight: var(--heading-title-weight); letter-spacing: var(--heading-title-tracking); margin: 0; }
+h2 { font-size: var(--font-size-heading); font-weight: var(--heading-section-weight); letter-spacing: var(--heading-section-tracking); margin: 0 0 var(--space-2); }
 h3 { font-size: var(--font-size-lead); font-weight: var(--font-weight-strong); margin: var(--space-2) 0 var(--space-1); }
 a { color: var(--color-link); }
 

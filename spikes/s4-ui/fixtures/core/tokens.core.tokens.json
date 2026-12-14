@@ -349,6 +349,16 @@
       "placement":  { "$type": "string", "$value": "{icons.placement}" }
     }
   },
+  "heading": {
+    "title": {
+      "weight":   { "$type": "fontWeight", "$value": "{font.weight.bold}" },
+      "tracking": { "$type": "dimension",  "$value": "{font.tracking.normal}" }
+    },
+    "section": {
+      "weight":   { "$type": "fontWeight", "$value": "{font.weight.strong}" },
+      "tracking": { "$type": "dimension",  "$value": "{font.tracking.normal}" }
+    }
+  },
   "panel": {
     "background": { "$type": "color", "$value": "{color.surface.raised}" }
   },
