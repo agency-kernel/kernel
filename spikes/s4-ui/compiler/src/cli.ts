@@ -13,6 +13,7 @@ import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
+import { brandFor, copyBrandFiles } from './brand.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
@@ -113,6 +114,10 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
     for (const scheme of Object.keys(core.resolver.modifiers.scheme))
       for (const density of Object.keys(core.resolver.modifiers.density))
         write(join(OUT, 'theme', name, `${scheme}-${density}-${size}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme, size));
+  // the brand's files (logo, favicon, fonts) next to the theme, and what the shell reads per scheme
+  const refused = copyBrandFiles(files.theme?.assets, join(TENANTS, name), join(OUT, 'brand', name));
+  if (refused.length) stop(`${name}: brand assets refused: ${refused.join('; ')}`);
+  write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(files.theme?.assets, s, `brand/${name}/`)])));
   // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
   write(
     join(OUT, 'data', `${name}.json`),

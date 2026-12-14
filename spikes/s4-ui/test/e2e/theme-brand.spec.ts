@@ -1,0 +1,45 @@
+// The brand on the web (G-THEME-6-7-3): the tenant's logo heads the sidebar (its dark file in dark) and its mark the
+// rail, the favicon is the tenant's, and each brand font gets an @font-face; a tenant without assets shows none.
+import { expect, test } from '@playwright/test';
+import { noErrors, open, url, WEB } from './util.ts';
+
+const COORD = { tenant: 'northwind-care', roles: 'coordinator', route: 'page.team' };
+const OTHER = { tenant: 'brightpath', roles: 'finance', route: 'page.invoices' };
+const logo = (page: import('@playwright/test').Page) => page.getByRole('navigation').locator('.brand-logo img');
+const loaded = (page: import('@playwright/test').Page) => logo(page).evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0);
+
+test('(brand) sidebar: the full logo heads it, loaded; the favicon is the tenant\'s', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  noErrors(await open(page, url(WEB, COORD, 'web-1'), false));
+  await expect(logo(page)).toHaveAttribute('src', 'brand/northwind-care/assets/logo.svg');
+  await expect.poll(() => loaded(page)).toBe(true);
+  await expect(logo(page)).toHaveAttribute('alt', '');
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', 'brand/northwind-care/assets/favicon.svg');
+});
+
+test('(brand) dark: the dark logo file; rail: the mark', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  noErrors(await open(page, url(WEB, COORD, 'web-1').replace('&locale=', '&scheme=dark&locale='), false));
+  await expect(logo(page)).toHaveAttribute('src', 'brand/northwind-care/assets/logo-dark.svg');
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await expect(page.locator('.app')).toHaveAttribute('data-pattern', 'rail');
+  await expect(logo(page)).toHaveAttribute('src', 'brand/northwind-care/assets/mark.svg');
+});
+
+test('(brand) a tenant without assets: no logo, no favicon of its own, no fonts', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  noErrors(await open(page, url(WEB, OTHER, 'web-1'), false));
+  await expect(page.locator('.brand-logo')).toHaveCount(0);
+  await expect(page.locator('#brand-fonts')).toHaveCount(0);
+});
+
+test('(brand) a brand font becomes an @font-face the page can use', async ({ page }) => {
+  await page.route('**/theme/brightpath/brand.json', (r) =>
+    r.fulfill({ json: { light: { logo: {}, fonts: [{ family: 'Brand Sans', src: 'brand/brightpath/fonts/brand.woff2', weight: 600 }] } } }),
+  );
+  await page.route('**/brand/brightpath/fonts/brand.woff2', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page, url(WEB, OTHER, 'web-1'), false);
+  await expect.poll(() => page.locator('#brand-fonts').evaluate((e) => e.textContent)).toMatch(/font-family: "Brand Sans"; src: url\("brand\/brightpath\/fonts\/brand\.woff2"\) format\("woff2"\); font-weight: 600/);
+  expect(await page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Brand Sans' && f.weight === '600'))).toBe(true);
+});

@@ -2,3 +2,7 @@ format: ui/1
 extends: core/tokens.core
 set: { color.brand.primary: "#0f766e", font.size.body: 18px, font.family.body: ["Atkinson Hyperlegible", "system-ui", "sans-serif"] }
 defaults: { scheme: light, density: spacious }
+# the brand's files (copied by the build): the full logo heads the sidebar (its own file in dark), the mark the rail
+assets:
+  logo: { full: { light: assets/logo.svg, dark: assets/logo-dark.svg }, mark: assets/mark.svg }
+  favicon: assets/favicon.svg

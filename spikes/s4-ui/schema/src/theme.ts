@@ -13,6 +13,20 @@ export const BrandAssets = z
   .object({
     logo: z.object({ full: SchemeAsset.optional(), mark: SchemeAsset.optional(), icon: SchemeAsset.optional() }).strict().optional(),
     favicon: AssetRef.optional(),
+    /** Web fonts the build ships: a family name (what `font.family.*` names) and its file, one entry per weight/style. */
+    fonts: z
+      .array(
+        z
+          .object({
+            family: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 -]{0,59}$/),
+            src: AssetRef.refine((p) => /\.(woff2?|ttf|otf)$/.test(p), 'a font file (.woff2, .woff, .ttf, .otf)'),
+            weight: z.number().int().min(100).max(900).optional(),
+            style: z.enum(['normal', 'italic']).optional(),
+          })
+          .strict(),
+      )
+      .max(8)
+      .optional(),
   })
   .strict();
 
