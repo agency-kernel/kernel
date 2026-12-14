@@ -630,6 +630,8 @@ export class Compiler {
     // and quick actions are resolved, whatever keys they sit under
     const walked = this.walk(Navigation, this.b.files.navigation);
     const nav: any = walked === DENY ? { items: [], groups: [], quick_actions: [] } : walked;
+    // the inbox bell as walked: gone when this principal may not read its query or open its route
+    const bell = nav.bell;
     const pattern = (cascade<string>(this.b.files.navigation.pattern, this.sel.size) ?? 'bottom-tabs') as ScreenDoc['nav']['pattern'];
     const items: DocNavItem[] = [];
     for (const it of nav.items ?? []) {
@@ -666,6 +668,11 @@ export class Compiler {
       // sent only with two or more left and to a client that draws mode-switch@1
       ...(nav.mode_switch && (nav.mode_switch.options ?? []).length >= 2 && this.sel.client.blocks.includes('mode-switch@1')
         ? { mode_switch: { label: nav.mode_switch.label, options: nav.mode_switch.options.map((o: any) => ({ label: o.label, route: o.route, ...(o.args ? { args: o.args } : {}), ...(o.icon ? { icon: o.icon } : {}) })) } }
+        : {}),
+      // the inbox bell: walked above (a principal that may not read its query or open its route has none); sent to a
+      // client that draws inbox@1, which reads the inbox read model the bell counts from
+      ...(bell && this.sel.client.blocks.includes('inbox@1')
+        ? { bell: { query: bell.query, route: bell.route, ...(bell.args ? { args: bell.args } : {}), ...(bell.label !== undefined ? { label: bell.label } : {}) } }
         : {}),
     };
   }

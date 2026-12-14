@@ -23,6 +23,10 @@ export const SearchSource = z
   })
   .strict();
 export const Search = z.object({ sources: z.array(SearchSource).max(SEARCH_MAX_SOURCES).optional() }).strict();
+/** The shell's inbox bell: the signed-in person's unread messages, counted through a query of kind `inbox`, and the
+ * page that lists them. `query` and `route` are references, so the walk drops the bell for a role set that may not read
+ * the query or open the route. */
+export const Bell = z.object({ query: QueryRef, route: RouteRef, args: Args.optional(), label: Label.optional() }).strict();
 export const Navigation = z
   .object({
     format: z.literal('ui/1'),
@@ -59,6 +63,9 @@ export const Navigation = z
     // a mode switch in the shell header (mode-switch@1's props: two to five modes, each an explicit route, pruned like
     // any route reference); absent: none. Drawn by a client whose manifest lists mode-switch@1.
     mode_switch: modeSwitchProps({ Label, RouteRef, Args }).optional(),
+    // the inbox bell in the shell header (unread count, opens the inbox page); absent: none. Drawn by a client whose
+    // manifest lists inbox@1 (it reads the inbox read model as the block does).
+    bell: Bell.optional(),
   })
   .strict();
 export type Navigation = z.infer<typeof Navigation>;

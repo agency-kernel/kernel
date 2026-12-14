@@ -1,7 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, MINUTES_WIDGET, REF_FREE_KEYS, Navigation, Page, Search, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, FILTER_PANEL_OP, HISTORY_FIELDS, MINUTES_WIDGET, REF_FREE_KEYS, Navigation, Page, Search, Bell, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
@@ -175,6 +175,12 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   for (const a of nav.quick_actions ?? []) action('nav.quick_actions', a);
   // the shell's search: every source's query and route must exist, every label a translation in every locale
   if (nav.search) schemaChecks('nav.search', Search, nav.search);
+  // the inbox bell: its query and route must exist, and the query is the inbox read model (kind `inbox`)
+  if (nav.bell) {
+    schemaChecks('nav.bell', Bell, nav.bell);
+    if (typeof nav.bell.query === 'string' && nav.bell.query in queries && queries[nav.bell.query].kind !== 'inbox')
+      out.push({ code: 'ui.query.wrong_kind', params: { node: 'nav.bell', query: nav.bell.query, kind: 'inbox' } });
+  }
 
   // screens
   for (const [route, r] of Object.entries<any>(f.screens.routes ?? {})) {
