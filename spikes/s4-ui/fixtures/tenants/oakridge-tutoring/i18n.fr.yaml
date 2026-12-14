@@ -12,6 +12,7 @@ action.archive: Archiver
 action.reactivate: Réactiver
 action.assign: Affecter à un groupe
 action.edit: Modifier
+action.join: Rejoindre la séance
 confirm.archive: Archiver cet apprenant ?
 prompt.group: Groupe
 sec.identity: Identité

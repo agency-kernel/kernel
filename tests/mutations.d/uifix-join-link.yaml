@@ -1,0 +1,196 @@
+# Mutation checks of a session's join link (G11; crates/mod-occurrences/src/join.rs, the UI spike's `link_from`
+# action; format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/uifix.md (ujl-1). The link is
+# answered only to a participant, inside the join window, while the session is not cancelled and has a room; the
+# occurrence envelope never carries it; the UI offers it only on an https host the tenant lists.
+format: mutations/1
+mutations:
+  # The server answers only a participant of the session.
+  - id: join-link-participant
+    rule: ujl-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "            .any(|f| o.get(f) == Some(&me));"
+    replace: "            .any(|_| true);"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "not a participant"
+    needs: [db]
+
+  # ... only inside the join window.
+  - id: join-link-window
+    rule: ujl-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "        if now < opens || now > closes {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "before the window"
+    needs: [db]
+
+  # ... the window closes too.
+  - id: join-link-window-closes
+    rule: ujl-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "        if now < opens || now > closes {"
+    replace: "        if now < opens {"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "after the window"
+    needs: [db]
+
+  # ... never for a cancelled session.
+  - id: join-link-cancelled
+    rule: ujl-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "            if state.is_some_and(|st| c.ignore_states.contains(&st)) {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "cancelled"
+    needs: [db]
+
+  # ... and never a link the room did not give.
+  - id: join-link-no-room
+    rule: ujl-1
+    file: crates/mod-occurrences/src/join.rs
+    search: "            .or(no_room)"
+    replace: "            .or(Some(\"https://video.example.test/any\".to_string()))"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "no room"
+    needs: [db]
+
+  # The link is read as the flow principal, the only one that may see a room record: under the caller's own view a
+  # participant gets nothing.
+  - id: join-link-room-flow-read
+    rule: ujl-1
+    file: crates/mod-occurrences/src/lib.rs
+    search: ".list(&flow(ctx), ROOMS, q)"
+    replace: ".list(ctx, ROOMS, q)"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "a participant inside the window gets the link"
+    needs: [db]
+
+  # No person may see or create a room record (the policy names the flow principal only).
+  - id: join-link-room-no-person
+    rule: ujl-1
+    file: packs/tutoring/access/policies.d/occurrence_room.cedar
+    search: 'permit (principal in Role::"system_flow", action in [Action::"view", Action::"create"], resource is OccurrenceRoom)'
+    replace: 'permit (principal, action in [Action::"view", Action::"create"], resource is OccurrenceRoom)'
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "a person reads a room record"
+    needs: [db]
+
+  # The system timer reads no room record: its blanket view of tenant records would reach every link (the @id stays,
+  # so the policy set still parses; the forbid never applies).
+  - id: join-link-room-no-timer
+    rule: ujl-1
+    file: packs/tutoring/access/policies.d/occurrence_room.cedar
+    search: 'forbid (principal in Role::"system_timer", action, resource is OccurrenceRoom);'
+    replace: 'forbid (principal in Role::"system_timer", action, resource is OccurrenceRoom) when { false };'
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "a system principal other than the flow lists room records"
+    needs: [db]
+
+  # The occurrence's readable `data` takes no video room (it held the link, readable by every viewer).
+  - id: join-link-room-not-in-data
+    rule: ujl-1
+    file: packs/tutoring/schemas.yaml
+    search: "    properties: { cancel_requested: bool }\n    optional: [cancel_requested]"
+    replace: "    properties: { video: video_room, cancel_requested: bool }\n    optional: [video, cancel_requested]"
+    run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
+    fails_with: "the occurrence's data takes a video room"
+    needs: [db]
+
+  # The UI offers a URL only on a host the tenant lists.
+  - id: ui-link-from-host
+    rule: ujl-1
+    file: spikes/s4-ui/runtime/src/links.ts
+    search: "  return scheme && hosts.includes(u.hostname) ? u.href : null;"
+    replace: "  return scheme ? u.href : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "offered: https://elsewhere.example.test/r/1"
+
+  # ... as the renderer draws it.
+  - id: ui-link-from-host-rendered
+    rule: ujl-1
+    file: spikes/s4-ui/web/src/link-from.tsx
+    search: "setHref(r.ok ? allowedLink(r.body?.[a.field], a.hosts) : null)"
+    replace: "setHref(r.ok ? String(r.body?.[a.field]) : null)"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off join-link
+    fails_with: "a link to https://elsewhere.example.test/room-o1 is offered"
+
+  # ... over https, plain http only to a loopback host.
+  - id: ui-link-from-scheme
+    rule: ujl-1
+    file: spikes/s4-ui/runtime/src/links.ts
+    search: "(u.protocol === 'http:' && LOOPBACK.has(u.hostname))"
+    replace: "u.protocol === 'http:'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "offered: http://video.example.test/r/1"
+
+  # ... never with a user part.
+  - id: ui-link-from-user-part
+    rule: ujl-1
+    file: spikes/s4-ui/runtime/src/links.ts
+    search: "  if (u.username || u.password) return null;"
+    replace: "  if (false) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "offered: https://user:pw@video.example.test/r"
+
+  # The compiler sends no join action to a tenant without link hosts ...
+  - id: ui-link-from-compile-hosts
+    rule: ujl-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "?.method !== 'GET' || hosts.length === 0) return null;"
+    replace: "?.method !== 'GET') return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "a tenant without link hosts gets a join action"
+
+  # ... nor one on a route that is not a read.
+  - id: ui-link-from-compile-get
+    rule: ujl-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "?.method !== 'GET' || hosts.length === 0) return null;"
+    replace: "?.method === 'DELETE' || hosts.length === 0) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "a link_from on a POST route is sent"
+
+  # The validator says why.
+  - id: ui-link-from-validate-hosts
+    rule: ujl-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "      if (hosts.size === 0) out.push({ code: 'ui.link.no_hosts', params: { where, call: a.call } });"
+    replace: "      if (false) out.push({ code: 'ui.link.no_hosts', params: { where, call: a.call } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "no ui.link.no_hosts"
+
+  - id: ui-link-from-validate-get
+    rule: ujl-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "core.calls[a.call].method !== 'GET') out.push"
+    replace: "core.calls[a.call].method === 'DELETE') out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/join-link.test.ts
+    fails_with: "no ui.link.call_not_get"
+
+  # Old occurrences: their link moves to a room record (without it, their /join finds no room)...
+  - id: join-link-migration-moves-link
+    rule: ujl-1
+    file: crates/kernel/migrations/NEXT_occurrence_rooms.sql
+    search: "WHERE tenant_id = $1 AND coalesce(data->'video'->>'join_url', '') <> ''"
+    replace: "WHERE false"
+    run: cargo test -p kernel --all-features the_room_migration_moves_old_links
+    fails_with: "the old link has no room record"
+    needs: [db]
+
+  # ...and leaves the occurrence's data, which every viewer of the occurrence reads.
+  - id: join-link-migration-strips-data
+    rule: ujl-1
+    file: crates/kernel/migrations/NEXT_occurrence_rooms.sql
+    search: "SET data = data - 'video' WHERE"
+    replace: "SET data = data WHERE"
+    run: cargo test -p kernel --all-features the_room_migration_moves_old_links
+    fails_with: "the old link stays in the occurrence's data"
+    needs: [db]

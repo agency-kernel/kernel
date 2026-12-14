@@ -1612,6 +1612,61 @@
            {
             "type": "object",
             "properties": {
+             "call": {
+              "type": "string",
+              "pattern": "^[a-z_]+\\.[a-z_]+$",
+              "ref": "call"
+             },
+             "link_from": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+             },
+             "args": {
+              "type": "object",
+              "propertyNames": {
+               "type": "string"
+              },
+              "additionalProperties": {
+               "type": "string"
+              },
+              "is": "map"
+             },
+             "label": {
+              "anyOf": [
+               {
+                "type": "string"
+               },
+               {
+                "type": "object",
+                "properties": {
+                 "t": {
+                  "type": "string"
+                 }
+                },
+                "required": [
+                 "t"
+                ],
+                "additionalProperties": false
+               }
+              ],
+              "is": "label"
+             },
+             "show_if": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+             }
+            },
+            "required": [
+             "call",
+             "link_from",
+             "label"
+            ],
+            "additionalProperties": false
+           },
+           {
+            "type": "object",
+            "properties": {
              "plugin": {
               "type": "string",
               "pattern": "^[a-z0-9-]+\\.[a-z_]+$",

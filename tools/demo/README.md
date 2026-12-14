@@ -8,6 +8,7 @@ Generic: everything shown comes from the seed specs you pass.
 |---|---|
 | `demo.sh` | `reset [spec.json...]`: fresh database, seed, start the API and the pages, warm up. `stop`, `status`. |
 | `pages.py` | The local pages (standard library Python): `/messages`, `/video`, `/video/join`, and the outbox pump. |
+| `join.py` | The fake join page a session's join action lands on (`/join`), on `127.0.0.1:8092`. |
 | `offline.sh` | Watches the running demo's connections; `--self-test` shows it catches an outside one. |
 | `LAPTOP.md` | The demo laptop: option B chosen (a prebuilt bundle), how to build and fetch it, and the measured comparison. |
 | `BUNDLE.md` | The README of the laptop bundle `.github/workflows/demo-binary.yml` builds (testkit, demo only): what is in it and how to run it. |
@@ -53,6 +54,10 @@ UI configs and seed specs, as in the second line.
 - **Video** (`/video`): each tenant's sessions with a join link per participant. The link opens a fake video room
   (`/video/join`); its Join button marks presence through the provider webhook the platform already normalises
   (`POST /test/webhooks/joined`). A refusal (not a participant, session closed) shows its reason code.
+- **Join** (`join.py`, `http://127.0.0.1:8092/join`): where the app's join action lands. A session's join link
+  (`GET /v1/occurrences/{id}/join`, a participant inside the join window only) has no provider to come from here, so
+  the API runs with `AP_DEMO_JOIN_URL` set to this page and a test tenant's link opens the same fake room, as the
+  participant who asked; Join marks their presence through the same webhook.
 
 ## Offline
 
