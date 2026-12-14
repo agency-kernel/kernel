@@ -7,6 +7,7 @@ import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FRE
 import { z } from 'zod';
 import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
+import { sizesOf } from './tokens.ts';
 import type { Core, TenantFiles } from './load.ts';
 
 export type Bundle = {
@@ -782,7 +783,7 @@ export function compileScreen(b: Bundle, sel: Selection, opts: CompileOptions = 
       caps: createHash('sha256').update([...sel.client.blocks, ...sel.client.widgets].sort().join(',')).digest('hex').slice(0, 8),
       locale: sel.locale,
     },
-    theme: { scheme: b.files.theme.defaults.scheme, density: b.files.theme.defaults.density, ref: `${b.files.theme.defaults.scheme === 'auto' ? 'light' : b.files.theme.defaults.scheme}-${b.files.theme.defaults.density}` },
+    theme: { scheme: b.files.theme.defaults.scheme, density: b.files.theme.defaults.density, ref: `${b.files.theme.defaults.scheme === 'auto' ? 'light' : b.files.theme.defaults.scheme}-${b.files.theme.defaults.density}`, ...themeSizes(b) },
     nav: c.nav(),
     data,
     root,
@@ -812,4 +813,10 @@ export function countBlocks(n: DocNode | any): number {
     if (x.type === 'block') c++;
   });
   return c;
+}
+
+/** The size classes the theme sets values for, as the screen doc lists them (empty: the base theme file at every size). */
+function themeSizes(b: { files: { theme: unknown; packTheme?: unknown } }): { sizes?: SizeClass[] } {
+  const sizes = sizesOf(b.files.theme, b.files.packTheme) as SizeClass[];
+  return sizes.length ? { sizes } : {};
 }

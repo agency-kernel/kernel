@@ -1,6 +1,6 @@
 // DTCG tokens → flat resolved map per (brand overlay, scheme, density). Web turns it into CSS variables,
 // native into a theme object; one source for both (ADR 012 point 5).
-import type { ReasonCode } from '@s4/schema';
+import { SIZE_CLASSES, type ReasonCode } from '@s4/schema';
 import { ICON_SET_KEY, ICON_SET_NAMES, TONE_NAMES, TONE_TOKENS } from '@s4/runtime';
 
 type Flat = Record<string, unknown>;
@@ -69,12 +69,13 @@ export type ResolvedToken = { $type: string; $value: unknown };
 /**
  * Layers per (scheme, density): core defaults, pack base, the core scheme layer, the pack's own values for that
  * scheme (on top: a pack lists only what differs from the core mapping), the agency overlay, the agency's own values
- * for that scheme (`schemes.<scheme>`), then density. Only
+ * for that scheme (`schemes.<scheme>`), then density. With a size class (G-THEME-28), the pack's `sizes.<size>` follows
+ * the pack's scheme values and the agency's follows the agency's. Only
  * known names are written. Reference tokens resolve the others and are not part of the result: renderers read
  * system and component tokens only. The values stay typed (DTCG), so each renderer converts them itself: the web
  * to CSS (`compileTheme`), native to React Native values (`native/src/theme`).
  */
-export function resolveTokens(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, ResolvedToken> {
+export function resolveTokens(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any, size?: string): Record<string, ResolvedToken> {
   const defs = flatten(core);
   const raw: Flat = Object.fromEntries(Object.entries(defs).map(([k, d]) => [k, d.$value]));
   const layer = (vals: Record<string, unknown> | undefined) => {
@@ -83,8 +84,10 @@ export function resolveTokens(core: any, resolver: any, overlay: any, scheme: st
   layer(pack?.set);
   layer(resolver.modifiers.scheme[scheme]);
   layer(pack?.schemes?.[scheme]);
+  if (size) layer(pack?.sizes?.[size]);
   layer(overlay?.set);
   layer(overlay?.schemes?.[scheme]);
+  if (size) layer(overlay?.sizes?.[size]);
   const dens = resolver.modifiers.density[density] ?? {};
   // `out` holds each token's resolved value, then (below) the typed token itself.
   const out: Record<string, any> = {};
@@ -123,13 +126,14 @@ export function resolveTokens(core: any, resolver: any, overlay: any, scheme: st
 }
 
 /** The resolved tokens of one (scheme, density) as CSS values, plus the target sizes and the mode names. */
-export function compileTheme(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any): Record<string, string> {
+export function compileTheme(core: any, resolver: any, overlay: any, scheme: string, density: string, pack?: any, size?: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, t] of Object.entries(resolveTokens(core, resolver, overlay, scheme, density, pack))) out[k] = toCss(t.$type, t.$value);
+  for (const [k, t] of Object.entries(resolveTokens(core, resolver, overlay, scheme, density, pack, size))) out[k] = toCss(t.$type, t.$value);
   out['target.min.pointer'] = `${resolver.constraints.min_target_px.pointer}px`;
   out['target.min.touch'] = `${resolver.constraints.min_target_px.touch}px`;
   out['mode.scheme'] = scheme;
   out['mode.density'] = density;
+  if (size) out['mode.size'] = size;
   return out;
 }
 
@@ -170,6 +174,12 @@ export function isClear(v: string | undefined): boolean {
   return typeof v === 'string' && (v.trim() === 'transparent' || /^rgba?\([^)]*[,/]\s*0(\.0+)?\s*\)$/.test(v.trim()));
 }
 
+/** The size classes a theme sets values for (the pack's and the agency's), in size order: each has its own theme file. */
+export function sizesOf(overlay: any, pack?: any): string[] {
+  const names = new Set([...Object.keys(pack?.sizes ?? {}), ...Object.keys(overlay?.sizes ?? {})]);
+  return SIZE_CLASSES.filter((n) => names.has(n));
+}
+
 /**
  * The pairs to check in one compiled theme: a pair whose background is clear (a tab or menu group drawn with no fill,
  * the default) is checked on every surface it can show through to instead, so a transparent ground never hides a
@@ -204,16 +214,33 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
       unknown(vals, `${source}:${scheme}`);
       iconSet(vals, `${source}:${scheme}`);
     }
+  // per-size values (G-THEME-28): only a size class the schema names, only known token names and icon sets
+  for (const [source, sizes] of [['pack', pack?.sizes], ['tenant', overlay?.sizes]] as const)
+    for (const [size, vals] of Object.entries<any>(sizes ?? {})) {
+      if (!(SIZE_CLASSES as readonly string[]).includes(size)) errs.push({ code: 'ui.theme.unknown_size', params: { size, source } });
+      unknown(vals, `${source}:${size}`);
+      iconSet(vals, `${source}:${size}`);
+    }
   const min = resolver.constraints.min_contrast.text;
+  // the contrast pairs hold for the theme as the base draws it and, per scheme, as each size class draws it
+  const sizeVariants: (string | undefined)[] = [undefined, ...sizesOf(overlay, pack)];
   for (const scheme of Object.keys(resolver.modifiers.scheme)) {
-    const t = compileTheme(core, resolver, overlay, scheme, 'comfortable', pack);
-    for (const [fg, bg] of themePairs(t, contrastPairs(core))) {
-      const r = contrast(t[fg], t[bg]);
-      if (!(r >= min)) errs.push({ code: 'ui.theme.contrast_low', params: { scheme, pair: `${fg}/${bg}`, ratio: r.toFixed(2), min: String(min) } });
+    for (const size of sizeVariants) {
+      const t = compileTheme(core, resolver, overlay, scheme, 'comfortable', pack, size);
+      for (const [fg, bg] of themePairs(t, contrastPairs(core))) {
+        const r = contrast(t[fg], t[bg]);
+        if (!(r >= min)) errs.push({ code: 'ui.theme.contrast_low', params: { scheme, ...(size ? { size } : {}), pair: `${fg}/${bg}`, ratio: r.toFixed(2), min: String(min) } });
+      }
     }
   }
   const fs = parseFloat(String(overlay?.set?.['font.size.body'] ?? pack?.set?.['font.size.body'] ?? '16'));
   if (fs < resolver.constraints.min_font_px.touch) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(fs), min: String(resolver.constraints.min_font_px.touch) } });
+  // a size value never lowers it either
+  const floor = resolver.constraints.min_font_px.touch;
+  for (const [size, vals] of Object.entries<any>(overlay?.sizes ?? {})) {
+    const sized = parseFloat(String(vals?.['font.size.body'] ?? '16'));
+    if (sized < floor) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(sized), min: String(floor), size } });
+  }
   // a scheme value never lowers the body size below the floor either
   for (const [scheme, vals] of Object.entries<any>(overlay?.schemes ?? {})) {
     const px = parseFloat(String(vals?.['font.size.body'] ?? '16'));

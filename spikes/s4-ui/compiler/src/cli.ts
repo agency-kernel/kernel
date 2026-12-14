@@ -13,7 +13,7 @@ import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
-import { compileTheme } from './tokens.ts';
+import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
 const PRODUCT = process.argv.includes('--product');
@@ -108,6 +108,11 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   for (const scheme of Object.keys(core.resolver.modifiers.scheme))
     for (const density of Object.keys(core.resolver.modifiers.density))
       write(join(OUT, 'theme', name, `${scheme}-${density}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme));
+  // a size class the theme sets values for has its own file: `<scheme>-<density>-<size>.json` (G-THEME-28)
+  for (const size of sizesOf(files.theme, files.packTheme))
+    for (const scheme of Object.keys(core.resolver.modifiers.scheme))
+      for (const density of Object.keys(core.resolver.modifiers.density))
+        write(join(OUT, 'theme', name, `${scheme}-${density}-${size}.json`), compileTheme(core.tokens, core.resolver, files.theme, scheme, density, files.packTheme, size));
   // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
   write(
     join(OUT, 'data', `${name}.json`),
