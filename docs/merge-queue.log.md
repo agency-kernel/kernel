@@ -220,3 +220,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-06 16:54 | `approved/kd5/g31-nav-role-sets/3a83eb23ad55` | 1 | landed | main is now 80c5bc342b79; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47674537527 |
 | 2026-12-06 17:22 | `approved/uifix/occurrence-participants-3/fd821d6b97f8` | 1 | landed | main is now 7df1e4caa526; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47677490450 |
 | 2026-12-06 18:44 | `approved/kb/inbox-block/c2b938688f49` | 1 | landed | main is now ecf92defbfae; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/47684870833 |
+| 2026-12-14 11:29 | `approved/kv/icon-sets-2/b2d168f31dfd` | 1 | landed | main is now 639d85d093c1; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49272386344 |
