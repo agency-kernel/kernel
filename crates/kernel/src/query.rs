@@ -81,7 +81,13 @@ fn label_expr(
     let label = is_label(t, col);
     // Hidden: null, typed as the column (an internal field keeps its own type in a write's answer).
     let hidden = if label {
-        "NULL::text".to_string()
+        // A label copying a field (G61) has that field's type; a display label is text.
+        let ty = t
+            .columns
+            .iter()
+            .find(|c| c.name == col)
+            .map_or("text", |c| c.ty.sql());
+        format!("NULL::{ty}")
     } else {
         format!("(CASE WHEN false THEN {}.{col} END)", t.name)
     };

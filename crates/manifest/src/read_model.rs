@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-use crate::model::Blueprint;
+use crate::model::{Blueprint, FieldType};
 
 /// Read-model columns of a blueprint. None of them is writable by a caller.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -19,15 +19,29 @@ pub struct ReadModel {
     pub lookups: Vec<LookupDecl>,
 }
 
-/// A stored copy of the `display` of the record a `ref` field points at. The kernel sets it on every write of
-/// the reference and rewrites it when the target changes.
+/// A stored copy of the `display` of the record a `ref` field points at, or of one `field` of it. The kernel sets
+/// it on every write of the reference and rewrites it when the target changes (its display, or that field: a
+/// moved session's start, G61).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LabelDecl {
     pub name: String,
     /// The `ref` field whose target's display this column holds.
     pub of: String,
+    /// A field of the target copied instead of its display: a visible (not internal), non-json field. Needs `type`.
+    #[serde(default)]
+    pub field: Option<String>,
+    /// The column's type with `field`: the target field's own type (checked at load). Without `field`: text.
+    #[serde(default, rename = "type")]
+    pub ty: Option<FieldType>,
     pub label: String,
+}
+
+impl LabelDecl {
+    /// The column's type: the copied field's (`type`), else text (a display).
+    pub fn column_type(&self) -> FieldType {
+        self.ty.unwrap_or(FieldType::Text)
+    }
 }
 
 /// A closed expression (a CEL subset: the record's own fields, literals, `+ - *`,
