@@ -34,8 +34,8 @@
       "clear":  { "$type": "color", "$value": "{ref.color.transparent}" }
     },
     "text": {
-      "default": { "$type": "color", "$value": "{ref.color.neutral.900}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "color.brand.soft", "panel.background", "field.background"]  } },
-      "muted":   { "$type": "color", "$value": "{ref.color.neutral.600}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "panel.background"]  } },
+      "default": { "$type": "color", "$value": "{ref.color.neutral.900}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "sidebar.background.start", "sidebar.background.end", "color.brand.soft", "panel.background", "field.background"]  } },
+      "muted":   { "$type": "color", "$value": "{ref.color.neutral.600}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised", "panel.background", "sidebar.background.start", "sidebar.background.end"]  } },
       "heading": { "$type": "color", "$value": "{ref.color.neutral.900}", "$extensions": { "org.s4.contrast": ["color.surface.base", "color.surface.raised"]  } },
       "inverse": { "$type": "color", "$value": "{ref.color.white}", "$extensions": { "org.s4.contrast": ["color.text.default"]  } }
     },
@@ -357,6 +357,12 @@
     "section": {
       "weight":   { "$type": "fontWeight", "$value": "{font.weight.strong}" },
       "tracking": { "$type": "dimension",  "$value": "{font.tracking.normal}" }
+    }
+  },
+  "sidebar": {
+    "background": {
+      "start": { "$type": "color", "$value": "{color.surface.raised}" },
+      "end":   { "$type": "color", "$value": "{color.surface.raised}" }
     }
   },
   "panel": {

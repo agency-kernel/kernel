@@ -1,0 +1,30 @@
+# kb/theme-brand: logo slots, favicon, web fonts and the side panel gradient (G-THEME-6-7-3).
+format: mutations/1
+mutations:
+  # The build refuses a brand file that resolves outside the tenant directory (a symlink out).
+  - id: kb-brand-copy-stays-inside
+    rule: kb-16
+    file: spikes/s4-ui/compiler/src/brand.ts
+    search: "if (!real.startsWith(root + sep) || !statSync(real).isFile()) {"
+    replace: "if (!statSync(real).isFile()) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-brand.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the build copies the brand files and refuses one that is missing or resolves outside"
+  # A scheme's own logo file wins over the light one.
+  - id: kb-brand-scheme-file
+    rule: kb-16
+    file: spikes/s4-ui/compiler/src/brand.ts
+    search: "return (a as Record<string, string>)[scheme] ?? a.light;"
+    replace: "return a.light;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-brand.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the brand of a scheme: its own file, else the light one"
+  # Both gradient stops default to the side panel's flat fill: a tenant that sets none sees no gradient.
+  - id: kb-brand-gradient-default
+    rule: kb-16
+    file: spikes/s4-ui/fixtures/core/tokens.core.tokens.json
+    search: "\"end\":   { \"$type\": \"color\", \"$value\": \"{color.surface.raised}\" }"
+    replace: "\"end\":   { \"$type\": \"color\", \"$value\": \"{color.surface.base}\" }"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-brand.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) side panel gradient: both stops default to its flat fill"

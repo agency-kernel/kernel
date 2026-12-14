@@ -114,7 +114,7 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
       style={
         pattern === 'bottom-tabs'
           ? ({ position: Platform.OS === 'web' ? 'fixed' : 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: theme['color.surface.raised'], borderTopWidth: 1, borderColor: theme['color.surface.border'] } as any)
-          : { width: side, paddingVertical: 16, paddingHorizontal: pattern === 'rail' ? 4 : 8, backgroundColor: theme['color.surface.raised'], borderRightWidth: 1, borderColor: theme['color.surface.border'], ...sidebarShadow(theme) }
+          : { width: side, paddingVertical: 16, paddingHorizontal: pattern === 'rail' ? 4 : 8, backgroundColor: theme['sidebar.background.start'] ?? theme['color.surface.raised'], borderRightWidth: 1, borderColor: theme['color.surface.border'], ...sidebarShadow(theme) }
       }
     >
       <View role="list" style={pattern === 'bottom-tabs' ? { flexDirection: 'row' } : undefined}>

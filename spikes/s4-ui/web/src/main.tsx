@@ -10,6 +10,8 @@ import { IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
 import { Bell } from './shell/bell.tsx';
+import { useBrand } from './shell/brand-host.tsx';
+import { logoFor } from './shell/brand.ts';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
 import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
@@ -65,6 +67,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const [scheme, setScheme] = useState<string | undefined>(() => chosenScheme(sel.scheme, stored(SCHEME_KEY)));
   const selNow = useMemo(() => ({ ...sel, scheme }), [scheme]);
   const st = useScreenHost({ base: '.', sel: selNow, width, registry, home: 'page.home', location: location_, openLink: (h) => window.open(h, '_blank', 'noopener') });
+  // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
+  const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
   // a new page opens the group that holds it (the reader's earlier choice for that group is forgotten)
@@ -91,8 +95,14 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const groups = doc.nav.groups;
   const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
   const ungrouped = doc.nav.items.filter((i) => i.place !== 'footer' && (!i.group || pattern === 'bottom-tabs'));
+  const logo = logoFor(brand, pattern);
   const nav = (
     <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}`}>
+      {logo && (
+        <div className="brand-logo">
+          <img src={logo} alt="" />
+        </div>
+      )}
       <ul>
         {ungrouped.map((it) => (
           <li key={it.id}>
