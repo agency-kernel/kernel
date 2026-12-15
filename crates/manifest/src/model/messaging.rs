@@ -84,6 +84,23 @@ pub struct MessagingFile {
     pub purposes: Vec<String>,
     #[serde(default)]
     pub templates: Vec<TemplateDecl>,
+    /// Where a Party's language is kept (x-locale-per-person): the record of `entity` whose `party` field holds the
+    /// Party, its `field` a BCP-47 tag. A message is sent in the reached Party's language; none (no source, no
+    /// record, an empty or malformed value) reads the pack's default language.
+    #[serde(default)]
+    pub recipient_locale: Option<RecipientLocale>,
+}
+
+/// The record field holding a Party's language (`messaging.yaml` `recipient_locale`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecipientLocale {
+    /// A declared entity.
+    pub entity: String,
+    /// Its uuid field holding the Party (the user id people hold in memberships and records).
+    pub party: String,
+    /// Its text field holding the language (BCP-47, `fr`, `fr-CA`).
+    pub field: String,
 }
 
 /// A step that sends, with where it is declared: a blueprint timer (`flow` = the entity, `step` =

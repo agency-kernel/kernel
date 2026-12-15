@@ -15,6 +15,7 @@ pub fn sample(environment: Environment, key: &str) -> Message {
         template: "message.sample".into(),
         variant: "default".into(),
         audience: Audience::Recipient,
+        locale: None,
         record: RecordId(Uuid::new_v4()),
         params: kernel_api::Json::Object(Default::default()),
         idempotency_key: key.into(),

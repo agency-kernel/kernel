@@ -4,7 +4,7 @@
 //! legal authority when the step says so, or not at all, with a reason code. Login identifiers are never read here
 //! (fitness test `messaging_reads_no_login_identifiers`).
 use kernel_api::messaging::Audience;
-use kernel_api::{ListQuery, Op, Reason, TenantId, Value};
+use kernel_api::{Dir, ListQuery, Op, Reason, TenantId, Value};
 use manifest::Fallback;
 use uuid::Uuid;
 
@@ -119,6 +119,42 @@ impl Kernel {
                     .map_err(|e| KernelError::Db(e.to_string()))
             })
             .collect()
+    }
+
+    /// The reached Party's language (x-locale-per-person): the first record of the declared source (id order) whose
+    /// party field is the Party and whose locale field holds a valid tag, canonical. `None` reads the pack default.
+    pub(crate) async fn party_locale(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        src: Option<&super::LocaleSource>,
+        party: Uuid,
+    ) -> Result<Option<String>, KernelError> {
+        let Some(src) = src else { return Ok(None) };
+        let Some(t) = self.catalog.table(&src.table) else {
+            return Ok(None);
+        };
+        let q = ListQuery::default()
+            .filter(&src.party, Op::Eq, Value::Uuid(party))
+            .order("id", Dir::Asc)
+            .limit(self.limits.list.max);
+        let rows = tx
+            .query(&query::select_list(
+                t,
+                tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        for row in &rows {
+            if let Some(Value::Text(v)) = db::decode(t, row)?.get(&src.field)
+                && let Some(tag) = manifest::i18n::canonical_tag(v.trim())
+            {
+                return Ok(Some(tag));
+            }
+        }
+        Ok(None)
     }
 
     /// Resolves who receives a message and where. `Ok(Err(reason))` is a refusal (the delivery is refused with the

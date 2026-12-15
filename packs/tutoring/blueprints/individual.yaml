@@ -38,6 +38,9 @@ fields:
   - { name: birth_date, type: date, nullable: true, label: field.individual.birth_date }
   - { name: email, type: text, nullable: true, label: field.individual.email, rules: { max_len: 200, format: email } }
   - { name: phone, type: text, nullable: true, label: field.individual.phone, rules: { max_len: 40 } }
+  # The language messages reach this person in (x-locale-per-person; messaging.yaml `recipient_locale`): one of the
+  # pack's languages; null reads the pack's default. Not internal: a language names no one.
+  - { name: locale, type: text, nullable: true, label: field.individual.locale, rules: { options: [en, fr] } }
   - { name: address_line, type: text, nullable: true, label: field.individual.address_line, rules: { max_len: 200 } }
   - { name: postal_code, type: text, nullable: true, label: field.individual.postal_code, rules: { max_len: 20 } }
   - { name: city, type: text, nullable: true, label: field.individual.city, rules: { max_len: 100 } }
@@ -70,9 +73,9 @@ indexes:
   - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
   - { name: individuals_actor, columns: [tenant_id, actor_id] }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether

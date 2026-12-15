@@ -98,7 +98,8 @@ async fn run_timers(State(s): State<Shared>, h: HeaderMap) -> Res {
     })))
 }
 
-/// `?locale=` of `/test/messages`: the language the captured texts are shown in (BCP-47; English when absent).
+/// `?locale=` of `/test/messages`: the language the captured texts are shown in (BCP-47). Absent, each message reads
+/// in its recipient's stored language (`Message::locale`), else English.
 #[derive(Deserialize)]
 pub struct MessagesQuery {
     locale: Option<String>,
@@ -106,7 +107,7 @@ pub struct MessagesQuery {
 
 /// Captured messages, newest last, each with the text its recipient gets (G32): its variant's template in `locale`
 /// (a key that language lacks reads English, `Manifest::label_in`), its values filled as the channel would; the
-/// template key when the pack has no text for it. No recipient locale is stored yet: the reader names one.
+/// template key when the pack has no text for it. The reader's `?locale=` wins over the recipient's stored language.
 async fn messages(State(s): State<Shared>, h: HeaderMap, Query(q): Query<MessagesQuery>) -> Res {
     let c = test_ctx(&s, &h).await?;
     let locale = q.locale.as_deref();
@@ -115,10 +116,11 @@ async fn messages(State(s): State<Shared>, h: HeaderMap, Query(q): Query<Message
         .captured(c.tenant)
         .iter()
         .map(|m| {
-            let (text_key, text) = captured_text(s.manifest, m, locale);
+            let (text_key, text) =
+                captured_text(s.manifest, m, locale.or(m.locale.as_deref()));
             json!({
                 "to": m.to, "address": m.address, "channel": m.channel, "template": m.template,
-                "variant": m.variant, "audience": m.audience.as_str(), "params": m.params,
+                "variant": m.variant, "audience": m.audience.as_str(), "locale": m.locale, "params": m.params,
                 "record": m.record.0, "idempotency_key": m.idempotency_key,
                 "text_key": text_key, "text": text,
             })
@@ -255,6 +257,7 @@ mod tests {
             template: template.into(),
             variant: variant.into(),
             audience: Audience::Recipient,
+            locale: None,
             record: RecordId(Uuid::nil()),
             params: json!({ "title": "Maths", "starts_at": "2026-12-08T16:00:00Z" }),
             idempotency_key: "k".into(),

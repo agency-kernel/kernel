@@ -443,15 +443,23 @@ impl Dispatcher {
                 },
             )
             .await;
-        let _ = tx.commit().await;
         let Resolved {
             reached,
             address,
             audience,
         } = match resolved? {
             Ok(x) => x,
-            Err(reason) => return Ok(Err(Hold::Refuse(reason))),
+            Err(reason) => {
+                let _ = tx.commit().await;
+                return Ok(Err(Hold::Refuse(reason)));
+            }
         };
+        // The reached Party's language, read in the same transaction (x-locale-per-person).
+        let locale = k
+            .party_locale(&tx, tenant, decl.locale.as_ref(), reached)
+            .await;
+        let _ = tx.commit().await;
+        let locale = locale?;
 
         // Environment (GM4): the allow-list matches the address, or the Party for inbox channels.
         let allow_listed = r
@@ -504,6 +512,7 @@ impl Dispatcher {
                 template,
                 variant,
                 audience,
+                locale,
                 record: RecordId(c.uuid("record_id")),
                 params: c.json("params"),
                 idempotency_key: c.key(tenant),

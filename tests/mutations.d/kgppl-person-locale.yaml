@@ -1,0 +1,80 @@
+# Mutation checks of lane KG-PPL's kgppl/person-locale (x-locale-per-person), format and rules:
+# tests/mutations.d/README.md. A message reaches its Party in the language stored on that Party's person record (the
+# pack's `recipient_locale`), read by the dispatcher. Lesson in docs/lessons.d/kgppl-person-locale.md (kgppl-pl-1).
+format: mutations/1
+mutations:
+  # The dispatcher reads the stored language ...
+  - id: person-locale-read
+    rule: kgppl-pl-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".party_locale(&tx, tenant, decl.locale.as_ref(), reached)"
+    replace: ".party_locale(&tx, tenant, None, reached)"
+    run: cargo test -p server --all-features --test commands a_recipient_reads_messages_in_their_stored_language
+    fails_with: "the guardian reads French, as stored, with no \\?locale="
+    needs: [db]
+
+  # ... of the Party reached (a guardian's own, not the pupil's the message is about) ...
+  - id: person-locale-of-the-reached-party
+    rule: kgppl-pl-1
+    file: crates/kernel/src/messaging/dispatch.rs
+    search: ".party_locale(&tx, tenant, decl.locale.as_ref(), reached)"
+    replace: ".party_locale(&tx, tenant, decl.locale.as_ref(), party)"
+    run: cargo test -p server --all-features --test commands a_recipient_reads_messages_in_their_stored_language
+    fails_with: "the guardian's own language, not the pupil's the message is about"
+    needs: [db]
+
+  # ... only when it is a language tag (anything else reads the pack's default) ...
+  - id: person-locale-canonical
+    rule: kgppl-pl-1
+    file: crates/kernel/src/messaging/recipients.rs
+    search: "&& let Some(tag) = manifest::i18n::canonical_tag(v.trim())"
+    replace: "&& let Some(tag) = Some(v.clone())"
+    run: cargo test -p server --all-features --test commands a_recipient_reads_messages_in_their_stored_language
+    fails_with: "a value that is no language tag reads the pack's default"
+    needs: [db]
+
+  # ... and a reader's ?locale= still wins on the demo's message page.
+  - id: person-locale-reader-wins
+    rule: kgppl-pl-1
+    file: crates/server/src/testapi.rs
+    search: "locale.or(m.locale.as_deref())"
+    replace: "m.locale.as_deref().or(locale)"
+    run: cargo test -p server --all-features --test commands a_recipient_reads_messages_in_their_stored_language
+    fails_with: "the reader's \\?locale= wins over the stored language"
+    needs: [db]
+
+  # The declaration is checked at load: the party field is a uuid.
+  - id: person-locale-party-is-a-uuid
+    rule: kgppl-pl-1
+    file: crates/manifest/src/validate.rs
+    search: "typed(&rl.party, FieldType::Uuid, \"uuid\")?;"
+    replace: "let _ = (&rl.party, FieldType::Uuid);"
+    run: cargo test -p manifest --lib recipient_locale_is_checked_at_load
+    fails_with: "is not a uuid field"
+
+  # rev1 #107: every load refusal of the declaration has its entry. The locale field is a text field ...
+  - id: person-locale-field-is-text
+    rule: kgppl-pl-1
+    file: crates/manifest/src/validate.rs
+    search: "    typed(&rl.field, FieldType::Text, \"text\")\n"
+    replace: "    typed(&rl.field, b.field(&rl.field).map_or(FieldType::Text, |f| f.ty), \"text\")\n"
+    run: cargo test -p manifest --lib recipient_locale_is_checked_at_load
+    fails_with: "loaded, want the refusal: individual.birth_date is not a text field"
+
+  # ... of a known entity ...
+  - id: person-locale-known-entity
+    rule: kgppl-pl-1
+    file: crates/manifest/src/validate.rs
+    search: "        .blueprint(&rl.entity)\n        .ok_or_else(|| format!(\"recipient_locale: unknown entity {}\", rl.entity))?;"
+    replace: "        .blueprint(&rl.entity)\n        .or_else(|| m.blueprint(\"individual\"))\n        .ok_or_else(|| format!(\"recipient_locale: unknown entity {}\", rl.entity))?;"
+    run: cargo test -p manifest --lib recipient_locale_is_checked_at_load
+    fails_with: "loaded, want the refusal: unknown entity nobody"
+
+  # ... and both fields exist.
+  - id: person-locale-known-field
+    rule: kgppl-pl-1
+    file: crates/manifest/src/validate.rs
+    search: "        None => Err(format!(\n            \"recipient_locale: unknown field {}.{name}\","
+    replace: "        None => Ok::<(), ()>(()).map_err(|_| format!(\n            \"recipient_locale: unknown field {}.{name}\","
+    run: cargo test -p manifest --lib recipient_locale_is_checked_at_load
+    fails_with: "loaded, want the refusal: unknown field individual.language"
