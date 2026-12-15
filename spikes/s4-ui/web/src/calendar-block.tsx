@@ -5,7 +5,7 @@
 // per week across a DST change, and one that runs past midnight shows on each day it spans (`event.end`). An item leads to the route `item_route` names (a drawer, a detail page). The block names no
 // entity, field or state: the config gives them, the labels come from the metadata.
 import { useState } from 'react';
-import { evalArgs, formatValue, getPath, interpolate, readWindow, spanDays, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
+import { evalArgs, formatValue, getPath, interpolate, readWindow, spanDays, startTypeOf, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
 import { dayMs, initialView, shiftAnchor, viewDays, VIEWS } from './calendar-views.ts';
@@ -54,14 +54,18 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   const layers: Layer[] = [{ id: MAIN, label: p.layer_label ?? p.title, query: p.query, event: ev, zone_field: p.zone_field, item_route: p.item_route }, ...((p.layers as Layer[] | undefined) ?? [])];
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(layers.filter((l) => l.default_on === false).map((l) => l.id)));
   const meta = useMeta(ctx, p.query);
-  const range = readWindow(days[0], days[days.length - 1]);
   // Read by start, with margins for zones and for an item that starts the evening before (`readWindow`). One read per
-  // layer, in the document's fixed order.
+  // layer, in the document's fixed order. A start field of type `date` is read with dates (G69): on a records API each
+  // layer, the block's own items included, waits for its entity's metadata to know the type (no refused first read).
   // the reader's choice per layer that offers one (its `choose`), else the configured value
   const [picks, setPicks] = useState<Record<string, string>>(() => Object.fromEntries(layers.filter((l) => l.choose).map((l) => [l.id, l.choose!.value ?? ''])));
-  const reads = layers.map((l) => {
+  const metas = layers.map((l) => (l.id === MAIN ? meta : useMeta(ctx, l.query)));
+  const records = (ctx.api as any).kind === 'records';
+  const reads = layers.map((l, i) => {
     const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};
-    return useBinding(l.id === MAIN ? p : { query: l.query, args: l.args }, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
+    const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));
+    const props = !metas[i] && records ? {} : l.id === MAIN ? p : { query: l.query, args: l.args };
+    return useBinding(props, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
   });
   /** An item's tone: by its `color_by` value, else its layer's. */
   const toneOfItem = (l: Layer, r: Row): ToneName => {

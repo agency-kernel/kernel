@@ -7,7 +7,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
-import { WEB } from './util';
+import { NATIVE, WEB } from './util';
 
 test.use({ timezoneId: 'Europe/Paris', locale: 'en-GB', viewport: { width: 1400, height: 900 } });
 
@@ -52,26 +52,42 @@ async function setUp(page: Page) {
   });
   await page.route(`**/data/${TENANT}.json`, (route) => json(route, 200, data));
   const asked: string[] = [];
+  const refused: string[] = [];
+  const dated: string[] = [];
   await page.route('**/v1/**', (route) => {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
     if (kind === 'records' && !id) asked.push(`${entity} ${JSON.parse(u.searchParams.get('filter') ?? '{}').field}${u.searchParams.get('f.zone') ? ` zone=${u.searchParams.get('f.zone')}` : ''}`);
     if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
     if (kind === 'records' && entity === 'cohort' && !id) return json(route, 403, { code: 'access.forbidden' });
+    // the range bounds, typed as the kernel's filter takes them (G69): a date field takes `YYYY-MM-DD` only, an
+    // instant field an RFC 3339 instant; anything else is a 422
+    const f = JSON.parse(u.searchParams.get('filter') ?? 'null');
+    if (kind === 'records' && !id && f?.op === 'range') {
+      const type = String(blueprints[entity]?.fields?.find((x: any) => x.name === f.field)?.type ?? '');
+      const ok = (v: string) => (type === 'date' ? /^\d{4}-\d{2}-\d{2}$/.test(v) : /^\d{4}-\d{2}-\d{2}T/.test(v));
+      if (!ok(f.from) || !ok(f.to)) {
+        refused.push(`${entity} ${f.field} ${f.from}..${f.to}`);
+        return json(route, 422, { code: 'filter.invalid_value' });
+      }
+      if (type === 'date') dated.push(`${entity} ${f.from}..${f.to}`);
+    }
     // equality filters (f.<field>), as the server applies them
     const eq = [...u.searchParams].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]);
     const items = (ROWS[entity] ?? []).filter((r) => eq.every(([k, v]) => String(r[k]) === v));
     if (kind === 'records' && !id) return json(route, 200, { items, total: items.length, can: {} });
     return json(route, 200, { items: [], total: 0, can: {} });
   });
-  return { asked };
+  return { asked, refused, dated };
 }
 
 test('B9: a calendar shows its layers, each read by its own query and turned on or off by the reader', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const { asked } = await setUp(page);
+  const { asked, refused, dated } = await setUp(page);
   await page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-15`);
+  // G69: the holidays' start is a date: read with YYYY-MM-DD bounds (the kernel's filter refuses an instant there)
+  await expect.poll(() => dated.length, { message: 'G69 web: a date start is read with YYYY-MM-DD bounds' }).toBeGreaterThan(0);
   const cal = page.locator('[data-node="calendar"]');
   await cal.getByRole('button', { name: 'Week' }).click();
   const toggles = cal.getByRole('group', { name: 'Shown' });
@@ -108,5 +124,21 @@ test('B9: a calendar shows its layers, each read by its own query and turned on 
   await expect(cal.locator('[data-day="2027-03-16"] [data-layer="holidays"][data-row="h3"]')).toHaveText('Zone C break');
   await expect(cal.locator('[data-row="h1"]')).toHaveCount(0);
   expect(asked).toContain('period starts_on zone=C');
+  // G69: the holidays' start is a date: read with date bounds (the week with its margins), never refused
+  expect(refused, 'G69: no layer read with bounds its start field refuses').toEqual([]);
+  expect(dated, 'G69: a date start is read with YYYY-MM-DD bounds').toContain('period 2027-03-13..2027-03-23');
+  expect(errors).toEqual([]);
+});
+
+test('B9 native (G69): each layer read with bounds its start field takes, a date start with dates', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const { asked, refused, dated } = await setUp(page);
+  await page.goto(`${NATIVE}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-15`);
+  // the holidays layer (a date start) is read, and with YYYY-MM-DD bounds
+  await expect.poll(() => dated.filter((d) => /^period \d{4}-\d{2}-\d{2}\.\.\d{4}-\d{2}-\d{2}$/.test(d)).length, { message: 'G69 native: a date start is read with YYYY-MM-DD bounds' }).toBeGreaterThan(0);
+  await expect.poll(() => asked.filter((a) => a.startsWith('occurrence ')).length, { message: 'the block\'s own items are read' }).toBeGreaterThan(0);
+  await expect(page.getByText('Teacher day').first()).toBeVisible();
+  expect(refused, 'G69: no layer read with bounds its start field refuses').toEqual([]);
   expect(errors).toEqual([]);
 });

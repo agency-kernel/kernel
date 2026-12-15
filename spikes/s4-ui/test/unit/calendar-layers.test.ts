@@ -65,3 +65,15 @@ test('the schema refuses a layer it does not allow', () => {
   assert.ok(!BLOCK_PROPS['calendar@1'].safeParse(props([{ ...LAYERS[0], colour: 'red' }])).success, 'an unknown key');
   assert.ok(!BLOCK_PROPS['calendar@1'].safeParse(props([{ ...LAYERS[0], query: undefined }])).success, 'a layer without its query');
 });
+
+test('G69: a start field of type date is read with YYYY-MM-DD bounds, an instant field with instants', async () => {
+  const { readWindow, startTypeOf } = await import('@s4/runtime');
+  assert.deepEqual(readWindow('2027-03-15', '2027-03-21', 'date'), { from: '2027-03-13', to: '2027-03-23' });
+  assert.deepEqual(readWindow('2027-03-15', '2027-03-21', 'timestamptz'), { from: '2027-03-13T00:00:00.000Z', to: '2027-03-23T00:00:00.000Z' });
+  assert.deepEqual(readWindow('2027-03-15', '2027-03-21'), readWindow('2027-03-15', '2027-03-21', 'timestamptz'), 'no type: instants, as before');
+  const meta = { fields: [{ name: 'starts_on', type: 'date' }, { name: 'valid_from', type: 'timestamptz' }] };
+  assert.equal(startTypeOf(meta, 'starts_on'), 'date');
+  assert.equal(startTypeOf(meta, 'valid_from'), 'timestamptz');
+  assert.equal(startTypeOf(null, 'starts_on'), undefined, 'metadata not known yet');
+  assert.equal(startTypeOf({ code: 'not_found' } as any, 'starts_on'), undefined, 'a refused metadata read (no fields) is an unknown type, never a throw');
+});
