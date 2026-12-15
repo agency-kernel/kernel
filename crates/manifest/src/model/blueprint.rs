@@ -38,6 +38,21 @@ pub struct Field {
     /// is a change of that group): else `field.ref_not_found` (404), the same answer as a target it cannot see.
     #[serde(default)]
     pub ref_edit: bool,
+    /// A reference into this record's branch of the org tree: the target's org-unit field must be this record's
+    /// org-unit field or one of its ancestors (the org closure), checked whenever either side is written (create,
+    /// update, command), else `field.ref_out_of_scope` (422). A series in a period of another branch would put rows
+    /// under that period that its writers cannot see, so a guard or lock reading them would miss them.
+    #[serde(default)]
+    pub ref_covers: Option<RefCovers>,
+}
+
+/// `ref_covers`: `target` names the target's org-unit field, `unit` this record's (each an access attribute with
+/// the org closure, checked at load).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefCovers {
+    pub target: String,
+    pub unit: String,
 }
 
 impl Field {
@@ -101,6 +116,14 @@ pub struct IndexDecl {
     pub columns: Vec<String>,
     #[serde(default)]
     pub unique: bool,
+    /// A partial index over the rows whose fields equal these literals (`where: { is_current: true, kind:
+    /// school_year }`): bool fields, or text fields with options. Unique ones only, with `refused`.
+    #[serde(default, rename = "where")]
+    pub where_eq: BTreeMap<String, String>,
+    /// The reason (409) a write that breaks a partial unique index answers: the rule the pack checks first can race
+    /// (two writers both pass it), so the database's refusal must give the same answer.
+    #[serde(default)]
+    pub refused: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -292,6 +315,11 @@ pub struct LockDecl {
     pub when: String,
     /// Declared reason code with status 409; default `field.locked`.
     pub refused: Option<String>,
+    /// The locked fields may still move later (a date, a timestamp or a number that grows): only a write that makes
+    /// one earlier, or clears or sets it from null, is refused. Widening a period that series run in is fine;
+    /// shortening it under them is not.
+    #[serde(default)]
+    pub later: bool,
 }
 
 /// A record rule (planning step 3b). Variables: `record` (the record as written: the row after the create, update

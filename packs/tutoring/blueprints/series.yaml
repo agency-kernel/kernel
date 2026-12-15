@@ -14,7 +14,9 @@ fields:
   - { name: site_id, type: uuid, label: field.common.site }
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
   - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
-  - { name: period_id, type: uuid, label: field.series.period }
+  # The period's org unit is the series' site or one of its ancestors (`ref_covers`, on create and on any change of
+  # either): whoever writes the period then sees every series in it, so its `period.in_use` locks see them all.
+  - { name: period_id, type: uuid, label: field.series.period, ref: period, ref_covers: { target: org_unit_id, unit: site_id } }
   - { name: title, type: text, label: field.common.title }
   - { name: status, type: text, label: field.common.status }
   # First occurrence's start (UTC); its wall time in `time_zone` is the series' local time.

@@ -480,29 +480,46 @@ async fn an_import_of_memberships_meets_every_membership_check() {
 
 /// Review of the bulk create (MUST 1 and 2): the bulk route serves the entities of the records edge only, and writes
 /// nothing a module owns. A delegation (off the edge: a coordinator would create one for themselves to act as an
-/// admin) and a command on a period (off the edge) answer like an unknown entity; a module's create (occurrences)
-/// is `record.module_only`. Nothing is planned for any of them.
+/// admin) answers like an unknown entity, and so does every blueprint the manifest keeps off the edge, by entity and
+/// by table, on create and on a command; a module's create (occurrences) is `record.module_only`. Nothing is planned
+/// for any of them. The off-edge list is read from the manifest, not named here, so a blueprint that moves onto the
+/// edge (period, D7/D8) leaves the probe and one that leaves the edge joins it.
 #[tokio::test]
 async fn the_bulk_route_writes_only_what_the_records_edge_serves() {
     let Some(w) = world().await else { return };
     let jobs = w.db.jobs(w.tenant).await.len();
-    for (path, body) in [
-        (
-            "/v1/bulk/delegation/create",
-            json!({ "items": [ { "fields": { "actor_id": w.coord_id, "subject_id": Uuid::new_v4(),
-                                              "org_unit_id": w.site } } ] }),
-        ),
-        (
-            "/v1/bulk/delegations/create",
-            json!({ "items": [ { "fields": { "actor_id": w.coord_id } } ] }),
-        ),
-        // A command on an entity off the edge (without the filter: `command.unknown`, a different answer).
-        // Not `period`: it is on the edge for reading (G17).
-        (
-            "/v1/bulk/delegation/archive",
-            json!({ "items": [ { "id": Uuid::new_v4() } ] }),
-        ),
-    ] {
+    let off_edge: Vec<&manifest::Blueprint> =
+        w.s.manifest
+            .blueprints
+            .iter()
+            .filter(|b| !b.generic_api)
+            .collect();
+    assert!(
+        off_edge.iter().any(|b| b.entity == "delegation"),
+        "the probe needs the delegation off the edge"
+    );
+    let mut probes = vec![(
+        "/v1/bulk/delegation/create".to_string(),
+        json!({ "items": [ { "fields": { "actor_id": w.coord_id, "subject_id": Uuid::new_v4(),
+                                          "org_unit_id": w.site } } ] }),
+    )];
+    for b in &off_edge {
+        // A command the blueprint declares, else any name: without the filter an undeclared one answers
+        // `command.unknown`, a different answer, so the command path is probed either way.
+        let command = b.commands.keys().next().map_or("archive", String::as_str);
+        for name in [b.entity.as_str(), b.table.as_str()] {
+            probes.push((
+                format!("/v1/bulk/{name}/create"),
+                json!({ "items": [ { "fields": { "actor_id": w.coord_id } } ] }),
+            ));
+            probes.push((
+                format!("/v1/bulk/{name}/{command}"),
+                json!({ "items": [ { "id": Uuid::new_v4() } ] }),
+            ));
+        }
+    }
+    for (path, body) in probes {
+        let path = path.as_str();
         let (st, j) = w.call("POST", path, &w.coord, None, Some(body)).await;
         assert_eq!(
             (st, &j["code"]),
