@@ -2,7 +2,7 @@
 // rules as the web renderer's records blocks (web/src/records-blocks.tsx): a value is shown by its option or state
 // label from the entity metadata, else by its format; labels come from the block, then the metadata, then the
 // document strings. Nothing here names an entity, a field or a role: everything comes from the document and the API.
-import { fieldLabel, fieldOf, formatValue, getPath, interpolate, toneOf, type EntityMeta, type FormatOptions, type Row } from '@s4/runtime';
+import { decimalScale, decimalText, fieldLabel, fieldOf, formatValue, getPath, interpolate, toneOf, type EntityMeta, type FormatOptions, type Row } from '@s4/runtime';
 
 /** The options a document gives every format: its declared currency, a column's value -> tone map, a row's zone. */
 export function formatOptions(doc: unknown, tones?: unknown, zone?: string): FormatOptions {
@@ -15,13 +15,15 @@ export function formatOptions(doc: unknown, tones?: unknown, zone?: string): For
 }
 
 /** The display text of a field's value: option labels (several, in the order chosen), the state's label for the
- *  status field, else the value in its format. */
+ *  status field, a decimal in its own digits, else the value in its format. */
 export function display(meta: EntityMeta | null, field: string, v: unknown, format: string | undefined, locale: string, o: FormatOptions = {}): string {
   const f = meta?.fields.find((x) => x.name === field);
   const optionLabel = (x: unknown) => f?.options.find((op) => op.value === x)?.label ?? formatValue(x, undefined, locale);
   if (f && f.options.length && Array.isArray(v)) return v.length ? v.map(optionLabel).join(', ') : '—';
   if (f && f.options.length) return optionLabel(v);
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
+  // a decimal in its own digits, grouped in the locale (x-decimal-ui), unless a format is asked for
+  if (f?.type === 'decimal' && !format) return decimalText(v, locale, decimalScale(f.rules)) ?? formatValue(v, format, locale, o);
   return formatValue(v, format, locale, o);
 }
 

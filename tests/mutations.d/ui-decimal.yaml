@@ -1,0 +1,54 @@
+# Mutation checks of the decimal field type in the UI (x-decimal-ui; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-decimal-ui.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # More decimals than the field's scale are refused, never rounded or kept.
+  - id: ui-decimal-scale-refused
+    rule: uifix-dec-1
+    file: spikes/s4-ui/runtime/src/decimal.ts
+    search: "  if (d.frac.length > scale) return null;"
+    replace: "  if (false) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/decimal.test.ts
+    fails_with: "x-decimal-ui: 12\\.505 \\(en, scale 2\\) is not a value"
+
+  # A value has at most 18 digits (numeric(18, scale)).
+  - id: ui-decimal-precision
+    rule: uifix-dec-1
+    file: spikes/s4-ui/runtime/src/decimal.ts
+    search: "  if (int.length > DECIMAL_PRECISION - scale) return null;"
+    replace: "  if (false) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/decimal.test.ts
+    fails_with: "x-decimal-ui: 1234567890123456789 \\(en, scale 0\\) is not a value"
+
+  # A served float is never read as a decimal (only a canonical string or a whole number).
+  - id: ui-decimal-no-float
+    rule: uifix-dec-1
+    file: spikes/s4-ui/runtime/src/decimal.ts
+    search: "  const t = typeof v === 'number' ? (Number.isSafeInteger(v) ? String(v) : '') : typeof v === 'string' ? v.trim() : '';"
+    replace: "  const t = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/decimal.test.ts
+    fails_with: "a float is never read as a decimal"
+
+  # The web input sends the canonical string, not the text as typed.
+  - id: ui-decimal-web-sends-canonical
+    rule: uifix-dec-1
+    file: spikes/s4-ui/web/src/inputs/decimal.tsx
+    search: "        set(decimalInput(e.target.value, locale, scale));"
+    replace: "        set(e.target.value);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off decimal
+    fails_with: "x-decimal-ui: 980\\.2 is sent as the string"
+
+  # The native input sends the canonical string too.
+  - id: ui-decimal-native-sends-canonical
+    rule: uifix-dec-1
+    file: spikes/s4-ui/native/src/blocks/records/inputs.tsx
+    search: "        set(decimalInput(t, locale, scale));"
+    replace: "        set(t);"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off decimal
+    fails_with: "x-decimal-ui native: 7,5 in French"

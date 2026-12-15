@@ -19,7 +19,7 @@ export function scaledNumber(v: unknown): number | null {
 }
 
 /** The decimal and group separators of a locale. */
-function separators(locale: string): { decimal: string; group: string } {
+export function separators(locale: string): { decimal: string; group: string } {
   let decimal = '.';
   let group = ',';
   try {
@@ -44,13 +44,12 @@ export function scaledInputText(v: unknown, locale: string, money: boolean): str
   return `${n < 0 ? '-' : ''}${Math.floor(abs / SCALE)}${frac ? decimal + frac : ''}`;
 }
 
-/** The stored integer of a typed decimal, in the reader's locale: its decimal separator or a dot marks the decimals, at
- *  most two. A group separator (the locale's, or a space) is taken only between groups of exactly three digits before
- *  the decimals (`1,234.5`, `1 234,5`): anywhere else it is refused, never dropped, so a comma typed as a decimal mark
- *  in English (`12,5`) is not read as 125. `1,005` in English is one thousand and five (a grouping, as written).
- *  Empty is null (the field cleared); a negative, a third decimal or anything not a number is undefined (not a value
- *  yet). Exact: computed on the digits. */
-export function scaledOf(text: string, locale: string): number | null | undefined {
+/** A typed number's sign and digits, in the reader's locale: its decimal separator or a dot marks the decimals. A group
+ *  separator (the locale's, or a space) is taken only between groups of exactly three digits before the decimals
+ *  (`1,234.5`, `1 234,5`): anywhere else it is refused, never dropped, so a comma typed as a decimal mark in English
+ *  (`12,5`) is not read as 125. `1,005` in English is one thousand and five (a grouping, as written). Empty is null;
+ *  anything not a number is undefined. Text only: no float ever holds the value. */
+export function localeDigits(text: string, locale: string): { negative: boolean; int: string; frac: string } | null | undefined {
   const { decimal, group } = separators(locale);
   let t = text.trim();
   if (t === '') return null;
@@ -58,11 +57,20 @@ export function scaledOf(text: string, locale: string): number | null | undefine
     if (t.includes(decimal) && t.includes('.')) return undefined;
     t = t.split(decimal).join('.');
   }
-  const m = /^([^.]+)(?:\.(\d{0,2}))?$/.exec(t);
+  const m = /^(-?)([^.]+)(?:\.(\d*))?$/.exec(t);
   if (!m) return undefined;
-  const seps = [' ', '\u00a0', '\u202f', ...(group !== decimal && group !== '.' ? [group] : [])];
-  const groups = m[1].split(new RegExp(`[${seps.map((c) => c.replace(/[\]\\^-]/g, '\\$&')).join('')}]`));
+  const seps = [' ', ' ', ' ', ...(group !== decimal && group !== '.' ? [group] : [])];
+  const groups = m[2].split(new RegExp(`[${seps.map((c) => c.replace(/[\]\\^-]/g, '\\$&')).join('')}]`));
   if (groups.length === 1 ? !/^\d+$/.test(groups[0]) : !/^\d{1,3}$/.test(groups[0]) || groups.slice(1).some((g) => !/^\d{3}$/.test(g))) return undefined;
-  const n = Number(groups.join('')) * SCALE + Number((m[2] ?? '').padEnd(2, '0'));
+  return { negative: m[1] === '-', int: groups.join(''), frac: m[3] ?? '' };
+}
+
+/** The stored integer of a typed decimal (`localeDigits`), at most two decimals. Empty is null (the field cleared); a
+ *  negative, a third decimal or anything not a number is undefined (not a value yet). Exact: computed on the digits. */
+export function scaledOf(text: string, locale: string): number | null | undefined {
+  const d = localeDigits(text, locale);
+  if (!d) return d;
+  if (d.negative || d.frac.length > 2) return undefined;
+  const n = Number(d.int) * SCALE + Number(d.frac.padEnd(2, '0'));
   return Number.isSafeInteger(n) ? n : undefined;
 }

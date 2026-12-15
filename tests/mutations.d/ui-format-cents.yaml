@@ -17,8 +17,8 @@ mutations:
   - id: ui-cents-exact-digits
     rule: uifix-cents-1
     file: spikes/s4-ui/runtime/src/scaled.ts
-    search: "  const n = Number(groups.join('')) * SCALE + Number((m[2] ?? '').padEnd(2, '0'));"
-    replace: "  const n = Math.trunc(Number(`${groups.join('')}.${m[2] ?? '0'}`) * SCALE);"
+    search: "  const n = Number(d.int) * SCALE + Number(d.frac.padEnd(2, '0'));"
+    replace: "  const n = Math.trunc(Number(`${d.int}.${d.frac || '0'}`) * SCALE);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/scaled.test.ts
     fails_with: "no float drift"
@@ -27,8 +27,8 @@ mutations:
   - id: ui-cents-negative-refused
     rule: uifix-cents-1
     file: spikes/s4-ui/runtime/src/scaled.ts
-    search: "  const m = /^([^.]+)(?:\\.(\\d{0,2}))?$/.exec(t);"
-    replace: "  const m = /^-?([^.]+)(?:\\.(\\d{0,2}))?$/.exec(t);"
+    search: "  if (d.negative || d.frac.length > 2) return undefined;"
+    replace: "  if (d.frac.length > 2) return undefined;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/scaled.test.ts
     fails_with: "-1 \\(en\\)"

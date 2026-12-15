@@ -6,14 +6,39 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { SEGMENTED_WIDGET } from '@s4/schema';
-import { displayOf, interpolate, type FieldMeta, type Row } from '@s4/runtime';
+import { decimalInput, decimalInputText, decimalOf, decimalScale, displayOf, interpolate, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
 import { NativeSegmented } from '../../../../web/src/blocks/segmented/native.tsx';
 import { Btn, useMeta, useRecords, useT } from '../kit.tsx';
 import { fromLocalInput, intOf, localInput, scaleOf, toggled } from './logic.ts';
 
-type InputProps = { m: FieldMeta | undefined; f: any; value: any; set: (v: any) => void; id: string; label: string; err?: string; zone?: string };
+type InputProps = { m: FieldMeta | undefined; f: any; value: any; set: (v: any) => void; id: string; label: string; err?: string; zone?: string; locale?: string };
+
+/** A decimal box: the text as typed, the field set by `decimalInput`; a value set from outside replaces the text. */
+function NativeDecimal({ th, err, a11y, value, set, locale = 'en', scale }: { th: any; err?: string; a11y: any; value: unknown; set: (v: string | null) => void; locale?: string; scale: number }) {
+  const [text, setText] = useState(() => decimalInputText(value, locale, scale));
+  useEffect(() => {
+    if (decimalInput(text, locale, scale) !== (value === '' || value === undefined ? null : value)) setText(decimalInputText(value, locale, scale));
+  }, [value]);
+  const bad = decimalOf(text, locale, scale) === undefined;
+  return (
+    <Box
+      th={th}
+      err={err || bad}
+      {...a11y}
+      aria-invalid={bad || a11y['aria-invalid']}
+      testID="ff-decimal"
+      inputMode="decimal"
+      keyboardType="decimal-pad"
+      value={text}
+      onChangeText={(t: string) => {
+        setText(t);
+        set(decimalInput(t, locale, scale));
+      }}
+    />
+  );
+}
 
 export function Box({ th, err, ...rest }: any) {
   return (
@@ -36,7 +61,7 @@ export function Check({ on, label, onPress, role = 'checkbox' }: { on: boolean; 
   );
 }
 
-export function Input({ m, f, value, set, id, label, err, zone }: InputProps) {
+export function Input({ m, f, value, set, id, label, err, zone, locale }: InputProps) {
   const th = useT();
   const a11y = { 'aria-label': label, 'aria-invalid': err ? true : undefined, 'aria-required': m?.required || undefined, nativeID: id };
   if (m?.options.length && m.rules.multiple)
@@ -47,6 +72,9 @@ export function Input({ m, f, value, set, id, label, err, zone }: InputProps) {
         ))}
       </View>
     );
+  // a decimal (x-decimal-ui): typed in the reader's locale, held as `decimalInput` reads it (the canonical value, null
+  // when cleared, else the text, which the server refuses for that field), marked invalid while it is not a value
+  if (m?.type === 'decimal' && decimalScale(m.rules) !== null) return <NativeDecimal th={th} err={err} a11y={a11y} value={value} set={set} locale={locale} scale={decimalScale(m.rules)!} />;
   if (m?.type === 'int') {
     const scale = scaleOf(m.rules.min, m.rules.max);
     if (scale)
