@@ -9,12 +9,13 @@ import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOption
 import { toneCssVar, toneOf } from '@s4/runtime';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
-import { MINUTES_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
+import { HUNDREDTHS_WIDGET, MINUTES_WIDGET, MONEY_CENTS_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from './blocks/segmented/logic.ts';
 import { Segmented } from './blocks/segmented/web.tsx';
 import { LinkFrom } from './link-from.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { MinutesInput } from './inputs/minutes.tsx';
+import { ScaledInput } from './inputs/scaled.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
@@ -501,7 +502,7 @@ function fromLocalInput(local: string, zone?: string): string {
 /** The largest integer range drawn as a scale of choices (a 1–5 rating); a wider one is a number box. */
 const SCALE_MAX_STEPS = 11;
 
-function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; f: any; zone?: string }) {
+function Input({ m, value, set, id, err, f, zone, locale }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; f: any; zone?: string; locale?: string }) {
   const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? `${id}-err` : undefined, 'aria-required': m?.required || undefined };
   const group = { ...common, role: 'group', 'aria-labelledby': `${id}-label` };
   // Several options (`multiple`, a json list): a box per option, and the chosen ones sent as a list, in the
@@ -522,6 +523,8 @@ function Input({ m, value, set, id, err, f, zone }: { m: FieldMeta | undefined; 
   }
   // Minutes after midnight (G62): a time of day, sent as the integer.
   if (m?.type === 'int' && f?.widget === MINUTES_WIDGET) return <MinutesInput common={common} value={value} set={set} />;
+  // Cents or hundredths (G63): a decimal in the reader's locale, sent as the exact integer.
+  if (m?.type === 'int' && (f?.widget === MONEY_CENTS_WIDGET || f?.widget === HUNDREDTHS_WIDGET)) return <ScaledInput common={common} value={value} set={set} locale={locale ?? 'en'} money={f.widget === MONEY_CENTS_WIDGET} />;
   // A bounded integer (`min`, `max`): a scale of choices when short (a 1–5 rating), else a number box; sent as a
   // number, an emptied box as null.
   if (m?.type === 'int') {
@@ -732,7 +735,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                       set={(v, l) => change(n, v, { [n]: l ?? '' })}
                     />
                   ) : (
-                    <Input m={m} f={f} id={id} value={values[n]} err={errors[n]} zone={zone} set={(v) => change(n, v)} />
+                    <Input m={m} f={f} id={id} value={values[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
                   )}
                   {errors[n] && (
                     <span id={`${id}-err`} className="ff-error" role="alert">

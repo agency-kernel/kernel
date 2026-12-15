@@ -36,8 +36,8 @@ mutations:
   - id: ui-minutes-widget-entity-int-only
     rule: kgses-min-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "fl.widget === MINUTES_WIDGET && ent[fieldOf(fl)]?.type !== 'int') out.push("
-    replace: "fl.widget === MINUTES_WIDGET && fieldOf(fl) in ent && ent[fieldOf(fl)]?.type !== 'int') out.push("
+    search: "INT_WIDGETS.includes(fl.widget) && ent[fieldOf(fl)]?.type !== 'int') out.push("
+    replace: "INT_WIDGETS.includes(fl.widget) && fieldOf(fl) in ent && ent[fieldOf(fl)]?.type !== 'int') out.push("
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/minutes.test.ts
     fails_with: "G62: the minutes widget off an int field of the entity is refused"
@@ -66,8 +66,8 @@ mutations:
   - id: ui-minutes-widget-int-only
     rule: kgses-min-1
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "fl.widget === MINUTES_WIDGET && ent[fieldOf(fl)]?.type !== 'int') out.push("
-    replace: "fl.widget === MINUTES_WIDGET && !ent[fieldOf(fl)]) out.push("
+    search: "INT_WIDGETS.includes(fl.widget) && ent[fieldOf(fl)]?.type !== 'int') out.push("
+    replace: "INT_WIDGETS.includes(fl.widget) && !ent[fieldOf(fl)]) out.push("
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/minutes.test.ts
     fails_with: "G62: the minutes widget on a text field is refused"

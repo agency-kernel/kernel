@@ -23,7 +23,7 @@ export const TONE_NAMES = [
 export const FORMAT_NAMES = [
   'text', 'number', 'integer', 'count', 'ratio', 'percent', 'progress', 'hours', 'currency',
   'date', 'datetime', 'datetime-short', 'time', 'when',
-  'pill', 'badge', 'check', 'person', 'contact', 'email', 'phone', 'rank', 'minutes', 'steps',
+  'pill', 'badge', 'check', 'person', 'contact', 'email', 'phone', 'rank', 'minutes', 'steps', 'money_cents', 'hundredths',
 ] as const satisfies readonly string[];
 
 export type IconName = (typeof ICON_NAMES)[number];
