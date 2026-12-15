@@ -250,3 +250,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-14 23:13 | `approved/uifix/bundle-1/0dd4f6662761` | 1 | landed | main is now 21eba90e78a8; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49414055261 |
 | 2026-12-14 23:46 | `approved/kb/theme-tabs/c73e5799c5d6` | 1 | landed | main is now 2ef0cde65b77; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49419857842 |
 | 2026-12-15 00:19 | `approved/kgppl/theme-card/a06f1a19debb` | 1 | landed | main is now 4a109ad3d2da; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49425084741 |
+| 2026-12-15 04:26 | `approved/kb/native-fallback-after-prune/5d86ea54e710` | 1 | landed | main is now b7db7075b257; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49460175012 |
