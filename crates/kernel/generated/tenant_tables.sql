@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0031_individual_locale.sql
+-- Newest migration when written: 0032_individual_ref_lists.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -483,6 +483,8 @@ CREATE TABLE IF NOT EXISTS individuals (
   department text,
   managed_by uuid,
   modes jsonb CHECK (jsonb_typeof(modes) = 'array' AND modes <@ '["in_person", "remote"]'::jsonb),
+  subject_ids jsonb,
+  level_ids jsonb,
   volunteer_roles jsonb CHECK (jsonb_typeof(volunteer_roles) = 'array' AND volunteer_roles <@ '["teacher", "civic_service", "other"]'::jsonb),
   entered_on date,
   exited_on date,

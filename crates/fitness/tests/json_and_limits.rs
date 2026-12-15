@@ -24,7 +24,8 @@ fn jsonb_columns(sql: &str) -> BTreeSet<String> {
 }
 
 /// `table.column` of blueprint json fields that declare a schema, or are a multi-select (`rules.multiple` with
-/// `options`: the option list is its schema, checked on every write and by a database CHECK).
+/// `options`: the option list is its schema, checked on every write and by a database CHECK) or a list of references
+/// (`rules.multiple` with `ref`: each id is checked against the target on every write).
 fn declared_json() -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for f in files(&root().join("packs"), &["yaml"])
@@ -33,10 +34,12 @@ fn declared_json() -> BTreeSet<String> {
     {
         let b = yaml(f);
         for fd in b["fields"].as_sequence().into_iter().flatten() {
+            // A list of references (G79: `multiple` with a `ref`) holds ids the kernel checks against the target.
             let multi = fd["rules"]["multiple"].as_bool() == Some(true)
-                && fd["rules"]["options"]
+                && (fd["rules"]["options"]
                     .as_sequence()
-                    .is_some_and(|o| !o.is_empty());
+                    .is_some_and(|o| !o.is_empty())
+                    || fd["ref"].as_str().is_some());
             if fd["type"].as_str() == Some("json") && (fd["schema"].as_str().is_some() || multi) {
                 out.insert(format!(
                     "{}.{}",

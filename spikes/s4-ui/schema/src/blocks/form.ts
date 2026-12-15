@@ -18,7 +18,7 @@ export const FormField = z.union([
        *  field whose picker the principal may not search is not sent (never a ref field with no way to choose).
        *  A people picker (G16): on a uuid person field with no ref, `query` is a directory query and `send` the
        *  person's link field the form sends (`actor_id`), which the query returns and never leaves empty. */
-      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional() }).strict().optional()),
+      picker: essential(z.object({ query: QueryRef, placeholder: Label.optional(), send: z.string().regex(/^[a-z][a-z0-9_]*$/).optional(), multiple: z.boolean().optional() }).strict().optional()),
       /** form@2 (G66): the field is required while another field of the form holds `equals` (a detail when the
        *  reason is "other"). A display hint only: the form marks it required, and the server refuses the write
        *  (an input's `required_when`), so the form is never the only check. `field` is laid out in the same form. */

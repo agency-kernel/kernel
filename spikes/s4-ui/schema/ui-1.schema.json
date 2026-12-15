@@ -1863,7 +1863,8 @@
           "relative",
           "is_empty",
           "is_not_empty",
-          "contains"
+          "contains",
+          "contains_any"
          ]
         },
         "value": {

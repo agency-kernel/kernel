@@ -26,8 +26,8 @@ mutations:
   - id: field-multiple-checked
     rule: rft-1
     file: crates/kernel/src/query.rs
-    search: "        Value::Json(j) if r.multiple => return check_multiple(r, col, j),\n"
-    replace: "        Value::Json(_) if r.multiple => return Ok(()),\n"
+    search: "        Value::Json(j) if r.multiple && !r.options.is_empty() => return check_multiple(r, col, j),\n"
+    replace: "        Value::Json(_) if r.multiple && !r.options.is_empty() => return Ok(()),\n"
     run: cargo test -p server --all-features --test reports the_report_form_takes_ratings_and_activities_from_config
     fails_with: "field.not_an_option"
     needs: [db]
@@ -64,10 +64,10 @@ mutations:
   - id: field-multiple-on-json-options
     rule: rft-1
     file: crates/manifest/src/validate.rs
-    search: "    if r.multiple && (fd.ty != FieldType::Json || r.options.is_empty() || fd.schema.is_some()) {\n"
+    search: "    if r.multiple && (fd.ty != FieldType::Json || !listed || fd.schema.is_some()) {\n"
     replace: "    if false {\n"
     run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
-    fails_with: "no refusal: activities: multiple needs a json field with options and no schema"
+    fails_with: "no refusal: activities: multiple needs a json field with options or a ref \\(not both\\) and no schema"
 
   # A command's declared `requires`: each empty field is refused, one reason per field ...
   - id: command-requires-checked

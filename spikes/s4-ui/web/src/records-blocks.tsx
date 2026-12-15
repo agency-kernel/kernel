@@ -18,6 +18,7 @@ import { MinutesInput } from './inputs/minutes.tsx';
 import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
+import { MultiPicker } from './multi-picker.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -432,8 +433,10 @@ export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldM
   const send: string | undefined = f.picker.send;
   const target = useMeta(ctx, send ? undefined : f.picker.query);
   const dq = useDebounced(q, 300);
-  const rows = useBinding({}, ctx, dq ? { q: dq } : {}, open ? f.picker.query : undefined).res.rows;
+  const rows = useBinding({}, ctx, dq ? { q: dq } : {}, open && !f.picker.multiple ? f.picker.query : undefined).res.rows;
   const list = `${id}-options`;
+  // Several references in one field (G79): a list of ids, chosen as chips.
+  if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} display={target?.display} set={(v) => set(v)} />;
   return (
     <div className="ref-picker" data-ref={m?.ref ?? undefined}>
       <input
@@ -893,7 +896,7 @@ function TermEditor({ t, f, meta, ctx, set, idBase, fields, alt }: { t: DraftTer
         ) : (
           <input aria-label={name} type={t.op === 'contains' ? 'search' : fm?.type === 'bool' ? 'text' : input} value={t.value} onChange={(e) => up({ value: e.target.value })} />
         ))}
-      {(t.op === 'in' || t.op === 'not_in') &&
+      {(t.op === 'in' || t.op === 'not_in' || t.op === 'contains_any') &&
         (options.length ? (
           <span className="filter-values" role="group" aria-label={`${name}: ${ctx.s(`filter.op.${t.op}`)}`}>
             {options.map((o) => (
