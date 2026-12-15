@@ -332,6 +332,7 @@ import.summary: '{ok} added, {refused} refused'
 import.template: Download the template
 import.title: Import from a file
 media.blocked: 'Not shown: this address is not allowed here.'
+media.empty: Nothing to show yet.
 media.play: Play
 media.title: Media
 order.down: Down

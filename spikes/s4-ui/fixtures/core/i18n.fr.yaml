@@ -332,6 +332,7 @@ import.summary: '{ok} ajouté(s), {refused} refusé(s)'
 import.template: Télécharger le modèle
 import.title: Importer depuis un fichier
 media.blocked: 'Non affiché : cette adresse n''est pas autorisée ici.'
+media.empty: Rien à afficher pour l’instant.
 media.play: Lire
 media.title: Médias
 order.down: Descendre

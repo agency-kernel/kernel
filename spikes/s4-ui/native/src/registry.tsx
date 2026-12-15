@@ -22,6 +22,7 @@ import { headingType } from './heading-type.ts';
 import { tabShape } from './tab-shape.ts';
 import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
+import { NativeMedia } from '../../web/src/blocks/media/native.tsx';
 
 export type Theme = Record<string, string>;
 export const ThemeCtx = createContext<Theme>({});
@@ -725,6 +726,7 @@ const ALL_BLOCKS: Registry['blocks'] = byDoor({
   'order@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeOrder {...p} /> : null),
   ...Object.fromEntries(Object.entries(RECORDS_ONLY_BLOCKS).map(([k, C]) => [k, (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <C {...p} /> : null)])),
   'media-card@1': (p: NodeProps) => ((p.ctx.api as any).kind === 'records' ? <NativeMediaCards {...p} /> : null),
+  'media@1': NativeMedia,
 });
 
 /**

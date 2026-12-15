@@ -20,6 +20,7 @@ import { OrderBlock } from './blocks/order/web.tsx';
 import { MediaCards } from './blocks/media-card/web.tsx';
 import { Chooser } from './blocks/chooser/web.tsx';
 import { InboxBlock } from './blocks/inbox/web.tsx';
+import { Media } from './blocks/media/web.tsx';
 import { Drawer, FilterBar, RecordsDetail, RecordsForm, RecordsTable, RecordsTile, SavedViews } from './records-blocks.tsx';
 import { HistoryBlock } from './history-block.tsx';
 import { SettingsBlock } from './settings-block.tsx';
@@ -579,6 +580,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'import@1': recordsOnly(ImportBlock),
   'weekly-grid@1': recordsOnly(WeeklyGrid),
   'chooser@1': Chooser,
+  'media@1': Media,
   'saved-views@1': recordsOnly(SavedViews),
   'history@1': recordsOnly(HistoryBlock),
   'settings@1': recordsOnly(SettingsBlock),

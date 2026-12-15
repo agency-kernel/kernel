@@ -11,3 +11,4 @@ export * from './theme.ts';
 export * from './tenant.ts';
 export * from './doc.ts';
 export * from './walk.ts';
+export * from './hosts.ts';

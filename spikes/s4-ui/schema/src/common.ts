@@ -17,9 +17,10 @@ export const BlockRef = z.string().regex(/^(plugin:)?[a-z][a-z0-9-]*@\d+$/);
 export const Cel = z.string().min(1).max(500);
 // ---- prop roles (schema metadata). What a prop *is* is declared here once, on the schema, and every generic walk
 // reads it: access pruning and the security oracle (`ref`, refs.ts), localisation (`label`), free-key maps whose keys
-// are names (`map`), and closed vocabularies checked against the runtime registries (`icon`, `tone`, `format`).
+// are names (`map`), closed vocabularies checked against the runtime registries (`icon`, `tone`, `format`), and
+// hosts a block may open, checked against the tenant's `link_hosts` (`host`).
 // `essential` marks an optional sub-object whose loss denies its parent (a command's form: no form, no button).
-export const PROP_ROLES = ['label', 'map', 'icon', 'tone', 'format', 'asset'] as const;
+export const PROP_ROLES = ['label', 'map', 'icon', 'tone', 'format', 'asset', 'host'] as const;
 export type PropRole = (typeof PROP_ROLES)[number];
 /** Declares a prop's role on its schema (zod metadata, read by `roleOf`). */
 export const role = <T extends z.ZodTypeAny>(t: T, r: PropRole): T => t.meta({ is: r }) as T;
