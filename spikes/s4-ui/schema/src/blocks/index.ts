@@ -27,6 +27,7 @@ import { chooserProps } from './chooser.ts';
 import { ChartProps } from './chart.ts';
 import { orderProps } from './order.ts';
 import { mediaCardProps } from './media-card.ts';
+import { mediaProps } from './media.ts';
 
 export * from './binding.ts';
 export * from './table.ts';
@@ -56,6 +57,7 @@ export * from './order.ts';
 export * from './minutes.ts';
 export * from './scaled.ts';
 export * from './media-card.ts';
+export * from './media.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
 export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
@@ -65,6 +67,8 @@ export const ImportProps = importProps({ Label, CommandRef, Args });
 export const WeeklyGridProps = weeklyGridProps({ Label, QueryRef, CommandRef, Args });
 /** What to create, as a list of options each leading to one ref (block B6): blocks/chooser.ts. */
 export const ChooserProps = chooserProps({ Label, NodeId, RouteRef, CommandRef, CallRef, Args });
+/** Rows as media cards or a gallery, opening declared hosts only (block B7): blocks/media.ts. */
+export const MediaProps = mediaProps({ Label, QueryRef, Args });
 /** Modes of a page as explicit routes: blocks/mode-switch.ts. */
 export const ModeSwitchProps = modeSwitchProps({ Label, RouteRef, Args });
 /** The display order of a list's rows, by drag or keyboard (gap G98): blocks/order.ts. */
@@ -89,6 +93,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'weekly-grid@1': WeeklyGridProps,
   'chooser@1': ChooserProps,
   'chart@1': ChartProps,
+  'media@1': MediaProps,
   'saved-views@1': SavedViewsProps,
   'history@1': HistoryProps,
   'settings@1': SettingsProps,

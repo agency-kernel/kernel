@@ -1,0 +1,29 @@
+# media@1 catalogue cases (block B7). Links and thumbnails come from rows and follow the D11 address rules: https on a
+# declared host (no @, no port, no IP literal or localhost), or an asset: path; anything else is plain text.
+cases:
+  - id: cards
+    title: Video and image cards with descriptions
+    node:
+      type: block
+      id: media
+      block: media@1
+      props:
+        query: q.media.list
+        title: Resources
+        hosts: [media.example.org]
+        icon: video
+        fields: { url: url, title: title, description: description, thumbnail: thumbnail }
+  - id: gallery
+    title: A gallery of thumbnails (pack assets need no host)
+    node:
+      type: block
+      id: media
+      block: media@1
+      props: { query: q.media.list, variant: gallery, fields: { url: url, title: title, thumbnail: thumbnail } }
+  - id: refused
+    title: A row whose URL is javascript:, data:, protocol-relative, http, has an @, an IP literal, or an undeclared host shows its title only
+    node:
+      type: block
+      id: media
+      block: media@1
+      props: { query: q.media.list, hosts: [media.example.org], fields: { url: url, title: title } }

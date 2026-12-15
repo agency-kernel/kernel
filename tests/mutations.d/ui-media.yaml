@@ -1,0 +1,185 @@
+# Mutation checks of the media block, lane KU block B7 (spikes/s4-ui): a row's URL matches kernel D11's core format
+# `https_or_asset` (copied verbatim as HTTPS_OR_ASSET in schema/src/blocks/media.ts), is no IP literal or localhost
+# (`localOrIp`) and sits on a declared host; declared hosts have the D11 host shape, are never local, and are in the
+# tenant's link_hosts (ku-2). Format and rules: tests/mutations.d/README.md. Each entry fails its own named test.
+format: mutations/1
+mutations:
+  # Only https: an http (or any other scheme) URL on a declared host is not opened.
+  - id: ui-media-https-only
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "String.raw`^(https://"
+    replace: "String.raw`^(https?://"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 1, schemes"
+
+  # No `@` anywhere: not in the host part (no user info) and not in the path either.
+  - id: ui-media-no-at-sign
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?"
+    replace: "(/[A-Za-z0-9._~%!$&*+,;=:/?#@-]*)?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 2, at sign"
+
+  # No whitespace, quote, parenthesis or backslash in the path.
+  - id: ui-media-path-chars
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "(/[A-Za-z0-9._~%!$&*+,;=:/?#-]*)?"
+    replace: "(/[^@]*)?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 2b, path characters"
+
+  # Declared hosts only, by exact name: any other host is not opened.
+  - id: ui-media-declared-host
+    rule: ku-1
+    file: spikes/s4-ui/web/src/blocks/media/logic.ts
+    search: "  return hosts.includes(u.hostname) ? u.href : null;"
+    replace: "  return u.href;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 3, hosts"
+
+  # No explicit port, :443 included (as D11).
+  - id: ui-media-no-port
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "\\.[a-z][a-z0-9-]*(/"
+    replace: "\\.[a-z][a-z0-9-]*(:[0-9]+)?(/"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 3b, port"
+
+  # No IP literal or localhost at run time, even when a block declares one (`*.localhost` passes the D11 pattern).
+  - id: ui-media-no-ip-or-localhost
+    rule: ku-1
+    file: spikes/s4-ui/web/src/blocks/media/logic.ts
+    search: "  if (localOrIp(u.hostname)) return null;"
+    replace: "  // (mutated away)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 4, local"
+
+  # No trailing dot on a row's host, even when declared with it (as D11).
+  - id: ui-media-trailing-dot
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "\\.[a-z][a-z0-9-]*(/"
+    replace: "\\.[a-z][a-z0-9-]*\\.?(/"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 4b, trailing dot"
+
+  # The pattern alone refuses IP literals: the last label starts with a letter (hex IPv4 forms too).
+  - id: ui-media-ip-pattern
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "\\.[a-z][a-z0-9-]*(/"
+    replace: "\\.[a-z0-9][a-z0-9-]*(/"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 4c, ip pattern"
+
+  # An asset path takes [a-z0-9_-] names only.
+  - id: ui-media-asset-charset
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "|asset:[a-z0-9_-]+("
+    replace: "|asset:[A-Za-z0-9_-]+("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 5a, asset charset"
+
+  # An asset path joins names by single dots and slashes: no `..`, `.` or empty segment, no leading `/`.
+  - id: ui-media-asset-no-dot-segments
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "(/[a-z0-9_-]+(\\.[a-z0-9_-]+)*)*)$"
+    replace: "(/[a-z0-9_.-]*)*)$"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusal 5b, asset segments"
+
+  # `localhost.` is localhost: the deny-list predicate ignores a trailing dot.
+  - id: ui-hosts-deny-one-dot
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/hosts.ts
+    search: "  const h = hostname.replace(/\\.+$/, '');"
+    replace: "  const h = hostname;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/hosts.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) localOrIp a, one trailing dot"
+
+  # `localhost..` and `127.0.0.1..` are still local: every trailing dot is stripped, not just one.
+  - id: ui-hosts-deny-all-dots
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/hosts.ts
+    search: "  const h = hostname.replace(/\\.+$/, '');"
+    replace: "  const h = hostname.replace(/\\.$/, '');"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/hosts.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) localOrIp b, several trailing dots"
+
+  # hostKey drops one trailing dot and only one (`example.test..` matches no declared host).
+  - id: ui-hosts-key-one-dot
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/hosts.ts
+    search: "  return hostname.endsWith('.') ? hostname.slice(0, -1) : hostname;"
+    replace: "  return hostname.replace(/\\.+$/, '');"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/hosts.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) hostKey: one trailing dot"
+
+  # The build's link check compares a link's host by hostKey: `https://help.example.test./x` is the declared host.
+  - id: ui-link-host-key
+    rule: ku-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "!hosts.has(hostKey(u.hostname))) out.push"
+    replace: "!hosts.has(u.hostname)) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/hosts.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) link check a, link host"
+
+  # ... and each `link_hosts` entry by hostKey too: `help.example.test.` declares `help.example.test`.
+  - id: ui-link-hosts-entry-key
+    rule: ku-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "(f.tenant.link_hosts ?? []).map((h: string) => hostKey(h))"
+    replace: "(f.tenant.link_hosts ?? []).map((h: string) => h)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/hosts.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) link check b, link_hosts entry"
+
+  # The build refuses a declared host that parses to an IP literal or localhost (same predicate as the renderer).
+  - id: ui-media-schema-host-not-local
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "              return p !== null && !localOrIp(p);"
+    replace: "              return p !== null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) schema hosts a, not local"
+
+  # A declared host has the D11 host shape (last label starts with a letter), no edge hyphen, no trailing dot.
+  - id: ui-media-schema-host-shape
+    rule: ku-1
+    file: spikes/s4-ui/schema/src/blocks/media.ts
+    search: "            .regex(MEDIA_LINK_HOST)"
+    replace: "            .regex(/^[a-z0-9.-]+$/)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) schema hosts b, shape"
+
+  # ku-2: a block's declared hosts (role `host`, read by F0-a's walk) must be in the tenant's link_hosts, or the build refuses them.
+  - id: ui-block-hosts-in-link-hosts
+    rule: ku-2
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (r === 'host' && (typeof h !== 'string' || !hosts.has(hostKey(h)))) out.push({ code: 'ui.link.not_allowed', params: { where, href: String(h) } });"
+    replace: "        void r, h;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/hosts.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) block hosts: a declared host outside"
