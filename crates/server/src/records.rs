@@ -558,7 +558,8 @@ async fn meta(
                 // A closed list, or the labelled known values of an open field (`value_labels`; `rules` tells which).
                 "options": f.rules.options.iter().chain(&f.rules.value_labels).map(|o| json!({ "value": o,
                     "label": label(&format!("option.{}.{}.{o}", b.entity, f.name)) })).collect::<Vec<_>>(),
-                // A reference: its target entity and the read-model column holding the target's label.
+                // A reference: its target entity and the read-model column holding the target's label. A list of
+                // references (`refs`, a json list of ids) names its target the same way.
                 "ref": f.ref_to,
                 "label_column": b.read_model.labels.iter().find(|l| l.of == f.name).map(|l| l.name.clone()),
             })

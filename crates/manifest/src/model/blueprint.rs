@@ -44,6 +44,11 @@ pub struct Field {
     /// under that period that its writers cannot see, so a guard or lock reading them would miss them.
     #[serde(default)]
     pub ref_covers: Option<RefCovers>,
+    /// Fixed values the targets of a reference must hold (`{ kind: subject }`: reference items of one kind), for a
+    /// list of references (`ref` on a json field with `rules: { multiple: true }`, G79): a target that does not is
+    /// refused like one the caller cannot see (`field.ref_not_found`).
+    #[serde(default)]
+    pub ref_where: BTreeMap<String, String>,
 }
 
 /// `ref_covers`: `target` names the target's org-unit field, `unit` this record's (each an access attribute with
@@ -56,6 +61,26 @@ pub struct RefCovers {
 }
 
 impl Field {
+    /// The target of a single reference (a uuid field with `ref`).
+    pub fn single_ref(&self) -> Option<&str> {
+        if self.ty == FieldType::Json {
+            None
+        } else {
+            self.ref_to.as_deref()
+        }
+    }
+
+    /// The target of a list of references (G79): a json field with `ref` and `rules: { multiple: true }`, holding a
+    /// list of ids. On every write each id is checked as a single reference is (the caller sees the target and it
+    /// holds `ref_where`, else `field.ref_not_found`), and an id is listed once (`field.repeated_option`).
+    pub fn ref_list(&self) -> Option<&str> {
+        if self.ty == FieldType::Json && self.rules.multiple {
+            self.ref_to.as_deref()
+        } else {
+            None
+        }
+    }
+
     /// Set at insert from its default and never written by callers (`timestamp` with `default: now`). The kernel
     /// stamps it with the request's clock (the tenant's test-clock shift included), as a command's `set: now`.
     pub fn kernel_owned(&self) -> bool {

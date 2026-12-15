@@ -50,7 +50,8 @@ export function loadCalls(file = join(FIXTURES, 'core', 'calls.yaml'), routes = 
 
 /** A blueprint field as far as lists care: its type, closed list, nullability and reference target. */
 /** `scale`: a `decimal` field's declared decimals (`rules.scale`; x-decimal-ui), null for any other field. */
-export type RecordField = { options: string[]; type: string; nullable: boolean; ref: string | null; scale?: number | null };
+/** `list`: a list of references (G79: a json field with `ref` and `rules.multiple`): its picker chooses several. */
+export type RecordField = { options: string[]; type: string; nullable: boolean; ref: string | null; scale?: number | null; list?: boolean };
 
 /** What disappears for a tenant when a module is off: its entities (their queries and commands) and its blocks. */
 export type ModuleDecl = { id: string; entities: string[]; blocks: string[] };
@@ -106,7 +107,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
       const b = y(join(bdir, f));
       out[b.entity] = {
         served: b.generic_api === true,
-        fields: Object.fromEntries((b.fields ?? []).map((x: any) => [x.name, { options: x.rules?.options ?? [], type: String(x.type), nullable: x.nullable === true, ref: x.ref ?? null, scale: x.type === 'decimal' ? decimalScale(x.rules) : null }])),
+        fields: Object.fromEntries((b.fields ?? []).map((x: any) => [x.name, { options: x.rules?.options ?? [], type: String(x.type), nullable: x.nullable === true, ref: x.ref ?? null, scale: x.type === 'decimal' ? decimalScale(x.rules) : null, ...(x.ref && x.type === 'json' && x.rules?.multiple ? { list: true } : {}) }])),
         read: ['labels', 'computed', 'counts', 'lookups'].flatMap((k) => (b.read_model?.[k] ?? []).map((x: any) => x.name)),
         display: [...String(b.display ?? '').matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]),
         create: b.create?.fields ?? null,
