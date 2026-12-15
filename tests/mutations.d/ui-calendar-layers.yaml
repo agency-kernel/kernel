@@ -31,3 +31,23 @@ mutations:
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
     fails_with: "✘ .*B9: a calendar shows its layers"
+
+  # A layer whose start is a date is read with YYYY-MM-DD bounds, the kernel's filter refuses an instant there (G69).
+  - id: ui-calendar-date-window-web
+    rule: cl-1
+    file: spikes/s4-ui/web/src/calendar-block.tsx
+    search: "    const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));"
+    replace: "    const range = readWindow(days[0], days[days.length - 1]);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "G69 web: a date start is read with YYYY-MM-DD bounds"
+
+  # The same on native.
+  - id: ui-calendar-date-window-native
+    rule: cl-1
+    file: spikes/s4-ui/native/src/blocks/records/calendar.tsx
+    search: "    const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));"
+    replace: "    const range = readWindow(days[0], days[days.length - 1]);"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "G69 native: a date start is read with YYYY-MM-DD bounds"

@@ -32,9 +32,19 @@ export const READ_DAYS_BEFORE = 2;
 /** Days read after the window's last day: a wall date in a zone behind UTC. */
 export const READ_DAYS_AFTER = 2;
 
-/** The instants to read the items of the window `[first, last]` (both `YYYY-MM-DD`) by their start. */
-export function readWindow(first: string, last: string): { from: string; to: string } {
-  return { from: new Date(dayMs(first) - READ_DAYS_BEFORE * DAY).toISOString(), to: new Date(dayMs(last) + READ_DAYS_AFTER * DAY).toISOString() };
+/** The bounds to read the items of the window `[first, last]` (both `YYYY-MM-DD`) by their start. A start field of
+ *  type `date` (the entity metadata's; a holiday's `starts_on`) takes calendar dates, `YYYY-MM-DD`: the kernel's range
+ *  filter refuses an instant there (G69). Any other start takes instants. */
+export function readWindow(first: string, last: string, startType?: string): { from: string; to: string } {
+  const from = dayMs(first) - READ_DAYS_BEFORE * DAY;
+  const to = dayMs(last) + READ_DAYS_AFTER * DAY;
+  return startType === 'date' ? { from: isoDay(from), to: isoDay(to) } : { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+}
+
+/** The type of a layer's start field in its entity's metadata, or undefined while the metadata is not known. */
+export function startTypeOf(meta: { fields?: readonly { name: string; type: string }[] } | null | undefined, start: string): string | undefined {
+  // a refused metadata read can resolve to a body with no `fields`: the type is then unknown (an instant window)
+  return meta?.fields?.find((f) => f.name === start)?.type;
 }
 
 /**

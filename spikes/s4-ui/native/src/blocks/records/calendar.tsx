@@ -5,9 +5,9 @@
 // as the web block (schema/src/blocks/calendar.ts).
 import { useState } from 'react';
 import { View } from 'react-native';
-import { evalArgs, formatValue, readWindow, toneValue, type Row } from '@s4/runtime';
+import { evalArgs, formatValue, readWindow, startTypeOf, toneValue, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { BlockState, Btn, Card, ErrorState, H, Link, Txt, useRecords, useT, type Records } from '../kit.tsx';
+import { BlockState, Btn, Card, ErrorState, H, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { daysOf, entryText, MAIN, onDay, place, shifted, validDay, viewsOf, type Layer, type Placed } from './calendar-logic.ts';
 import { reasonText } from './logic.ts';
 
@@ -26,11 +26,16 @@ export function NativeRecordsCalendar({ node, ctx }: NodeProps) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(layers.filter((l) => l.default_on === false).map((l) => l.id)));
   const [picks, setPicks] = useState<Record<string, string>>(() => Object.fromEntries(layers.filter((l) => l.choose).map((l) => [l.id, l.choose!.value ?? ''])));
   const days = daysOf(view, anchor);
-  const range = readWindow(days[0], days[days.length - 1]);
-  // One read per layer, in the document's fixed order (the layer list never changes for a mounted block).
-  const reads = layers.map((l) => {
+  // One read per layer, in the document's fixed order (the layer list never changes for a mounted block). A start field
+  // of type `date` is read with dates (G69): on a records API each layer, the block's own items included, waits for its
+  // entity's metadata to know the type (no refused first read).
+  const metas = layers.map((l) => useMeta(ctx, l.id === MAIN ? p.query : l.query));
+  const records = (ctx.api as any)?.kind === 'records';
+  const reads = layers.map((l, i) => {
     const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};
-    return useRecords(l.id === MAIN ? p : { query: l.query, args: l.args }, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
+    const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));
+    const props = !metas[i] && records ? {} : l.id === MAIN ? p : { query: l.query, args: l.args };
+    return useRecords(props, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
   });
   return (
     <CalendarView
