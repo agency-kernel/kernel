@@ -258,3 +258,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-15 17:35 | `approved/kgppl/person-locale/1d3169505312` | 1 | landed | main is now eeb614f31433; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49599834396 |
 | 2026-12-15 17:35 | `approved/kgppl/multi-picker-ref7/fb94645dbdb1` | 1 | conflict | kgppl/multi-picker-ref7 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49599834396 |
 | 2026-12-15 17:55 | `approved/uifix/decimal-ui/a4fc09059cb5` | 1 | landed | main is now 07b8b337578e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49601425805 |
+| 2026-12-15 20:06 | `approved/kgppl/multi-picker-ref7/03d9f7757543` | 1 | landed | main is now 1f6f52a3966a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49630638946 |
