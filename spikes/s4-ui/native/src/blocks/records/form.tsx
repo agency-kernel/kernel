@@ -147,7 +147,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
                   {typeof f === 'object' && f.picker ? (
                     <RefPicker m={m} f={f} id={id} ctx={ctx} value={values[n]} label={label} shown={labels[n] || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l) => change(n, v, { [n]: l ?? '' })} />
                   ) : (
-                    <Input m={m} f={f} id={id} label={label} value={values[n]} err={errors[n]} zone={zone} set={(v) => change(n, v)} />
+                    <Input m={m} f={f} id={id} label={label} value={values[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
                   )}
                   {errors[n] ? (
                     <View role="alert" testID={`ff-error-${n}`}>

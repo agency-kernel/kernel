@@ -6,7 +6,7 @@ import type { DocAction, DocNode } from '@s4/schema';
 import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
-import { toneCssVar, toneOf } from '@s4/runtime';
+import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { HUNDREDTHS_WIDGET, MINUTES_WIDGET, MONEY_CENTS_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
@@ -16,6 +16,7 @@ import { LinkFrom } from './link-from.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
 import { MinutesInput } from './inputs/minutes.tsx';
 import { ScaledInput } from './inputs/scaled.tsx';
+import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
@@ -41,6 +42,8 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   if (f && f.options.length && Array.isArray(v)) return v.length ? v.map(optionLabel).join(', ') : '—';
   if (f && f.options.length) return optionLabel(v);
   if (meta?.status_field === field) return meta.states.find((s) => s.value === v)?.label ?? String(v ?? '—');
+  // a decimal in its own digits, grouped in the locale (x-decimal-ui), unless a format is asked for
+  if (f?.type === 'decimal' && !format) return decimalText(v, locale, decimalScale(f.rules)) ?? formatValue(v, format, locale, o);
   return formatValue(v, format, locale, o);
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
@@ -525,6 +528,8 @@ function Input({ m, value, set, id, err, f, zone, locale }: { m: FieldMeta | und
   if (m?.type === 'int' && f?.widget === MINUTES_WIDGET) return <MinutesInput common={common} value={value} set={set} />;
   // Cents or hundredths (G63): a decimal in the reader's locale, sent as the exact integer.
   if (m?.type === 'int' && (f?.widget === MONEY_CENTS_WIDGET || f?.widget === HUNDREDTHS_WIDGET)) return <ScaledInput common={common} value={value} set={set} locale={locale ?? 'en'} money={f.widget === MONEY_CENTS_WIDGET} />;
+  // A decimal (x-decimal-ui): entered in the reader's locale, sent as the canonical text at the field's scale.
+  if (m?.type === 'decimal' && decimalScale(m.rules) !== null) return <DecimalInput common={common} value={value} set={set} locale={locale ?? 'en'} scale={decimalScale(m.rules)!} />;
   // A bounded integer (`min`, `max`): a scale of choices when short (a 1–5 rating), else a number box; sent as a
   // number, an emptied box as null.
   if (m?.type === 'int') {
