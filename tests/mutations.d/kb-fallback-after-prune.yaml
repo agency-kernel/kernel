@@ -1,0 +1,27 @@
+# kb/native-fallback-after-prune: a block the principal may not read is pruned before any client fallback (compiler).
+format: mutations/1
+mutations:
+  - id: kb-fallback-prunes-unreadable-first
+    rule: kb-15
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      if (!this.readable(n.block, n.props)) return this.prune(n.id, 'access');"
+    replace: "      if (false) return this.prune(n.id, 'access');"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/fallback-after-prune.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a block the principal may not read is pruned for access before the update notice"
+  - id: kb-fallback-authored-fallback-pruned
+    rule: kb-15
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      if (!this.readable(n.block, n.props)) return this.prune(n.id, 'access');\n      let cur = block;"
+    replace: "      let cur = block;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/fallback-after-prune.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a block the principal may not read is pruned for access before its authored fallback"
+  - id: kb-fallback-form-rows-in-check
+    rule: kb-15
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "    this.formProps = block.startsWith('form@') ? p : null;"
+    replace: "    this.formProps = null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/fallback-after-prune.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a form the principal may write is still downgraded on an older client"
