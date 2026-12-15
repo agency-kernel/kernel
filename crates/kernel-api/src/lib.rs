@@ -1082,6 +1082,9 @@ pub mod messaging {
         /// The variant chosen by `applies_when`.
         pub variant: String,
         pub audience: Audience,
+        /// The reached Party's language (BCP-47, canonical: `fr`, `fr-CA`), from the pack's `recipient_locale`;
+        /// `None` reads the pack's default language. Texts are looked up in it; values are never translated.
+        pub locale: Option<String>,
         pub record: RecordId,
         pub params: serde_json::Value,
         /// Same for every attempt of one outbox row; providers deduplicate on it.

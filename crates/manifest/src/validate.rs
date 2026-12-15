@@ -2010,7 +2010,31 @@ fn messaging(
             }
         }
     }
+    if let Some(rl) = &mf.recipient_locale {
+        recipient_locale(m, rl).map_err(|e| err(f, e))?;
+    }
     Ok(())
+}
+
+/// `recipient_locale` names a declared entity, its uuid field holding the Party and its text field holding the
+/// language; anything else is refused at load, so the dispatcher never reads a column that is not there.
+fn recipient_locale(m: &Manifest, rl: &RecipientLocale) -> Result<(), String> {
+    let b = m
+        .blueprint(&rl.entity)
+        .ok_or_else(|| format!("recipient_locale: unknown entity {}", rl.entity))?;
+    let typed = |name: &str, ty: FieldType, what: &str| match b.field(name) {
+        Some(fd) if fd.ty == ty => Ok(()),
+        Some(_) => Err(format!(
+            "recipient_locale: {}.{name} is not a {what} field",
+            rl.entity
+        )),
+        None => Err(format!(
+            "recipient_locale: unknown field {}.{name}",
+            rl.entity
+        )),
+    };
+    typed(&rl.party, FieldType::Uuid, "uuid")?;
+    typed(&rl.field, FieldType::Text, "text")
 }
 
 /// The internal fields of `b`.

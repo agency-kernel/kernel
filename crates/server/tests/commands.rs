@@ -356,6 +356,114 @@ async fn captured_messages_read_as_their_text_in_a_locale() {
     w.done().await;
 }
 
+/// x-locale-per-person: a recipient reads their message in the language stored on their person record (the pack's
+/// `recipient_locale`: the individual whose `actor_id` is the reached Party), with no `?locale=`; a reader's
+/// `?locale=` still wins; a Party with no stored language reads the pack's default.
+#[tokio::test]
+async fn a_recipient_reads_messages_in_their_stored_language() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (parent, child, _) = w.family().await;
+    // The guardian's person records: one says French, one says nothing (skipped). The pupil's says English. The
+    // tutor's holds a value that is no language tag (written behind the edge, which offers only the pack's
+    // languages): read as none.
+    let person = |actor: Uuid, locale: &str| {
+        format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, locale) \
+             VALUES ('{}', '{}', '{}', 'Ada', 'Person', 'guardian', '{actor}', {locale});",
+            w.tenant.0,
+            Uuid::new_v4(),
+            w.site
+        )
+    };
+    // The pack's closed list refuses such a value in the column too: dropped here, as for a pack whose locale field
+    // has none.
+    w.db.exec(&format!(
+        "ALTER TABLE individuals DROP CONSTRAINT individuals_locale_check;{}{}{}{}",
+        person(parent, "NULL"),
+        person(parent, "'fr'"),
+        person(child, "'en'"),
+        person(tutor, "'not a tag'")
+    ))
+    .await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    let (st, j) = w
+        .call(
+            &format!("/v1/commands/occurrences/{id}/cancel"),
+            &tutor_tok,
+            None,
+            Some(json!({ "inputs": { "reason": "provider_unavailable" } })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.run_timers().await;
+    let read = |q: &'static str| {
+        let w = &w;
+        async move {
+            let j = w.ok("GET", &format!("/test/messages{q}"), None).await;
+            let pick = |to: Uuid| {
+                j["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|m| m["template"] == CANCELLED && m["to"] == json!(to))
+                    .cloned()
+                    .unwrap_or_else(|| panic!("no cancel message to {to}: {j}"))
+            };
+            (pick(parent), pick(child), pick(tutor))
+        }
+    };
+    let filled = |m: &J, text: &str| {
+        text.replace("{title}", m["params"]["title"].as_str().unwrap())
+            .replace("{starts_at}", m["params"]["starts_at"].as_str().unwrap())
+    };
+    let (fam, pupil, tut) = read("").await;
+    assert_ne!(
+        fam["locale"],
+        json!("en"),
+        "the guardian's own language, not the pupil's the message is about"
+    );
+    assert_eq!(
+        (&fam["locale"], &fam["text"]),
+        (
+            &json!("fr"),
+            &json!(filled(
+                &fam,
+                "La séance {title} de votre enfant du {starts_at} est annulée"
+            ))
+        ),
+        "the guardian reads French, as stored, with no ?locale="
+    );
+    assert_eq!(
+        (&pupil["locale"], &pupil["text"]),
+        (
+            &json!("en"),
+            &json!(filled(&pupil, "{title} on {starts_at} is cancelled"))
+        ),
+        "the pupil reads English, as stored"
+    );
+    assert_eq!(
+        tut["locale"],
+        json!(null),
+        "a value that is no language tag reads the pack's default"
+    );
+    let (fam, _, _) = read("?locale=en").await;
+    assert_eq!(
+        fam["text"],
+        json!(filled(
+            &fam,
+            "Your child's session {title} on {starts_at} is cancelled"
+        )),
+        "the reader's ?locale= wins over the stored language"
+    );
+    w.done().await;
+}
+
 /// T5a, reports: a session with a draft report can still be cancelled (dropping the draft is the step 8
 /// cascade); then its report is frozen with `occurrence.cancelled`, while the report of a live session is not.
 #[tokio::test]

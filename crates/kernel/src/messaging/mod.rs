@@ -61,6 +61,16 @@ pub(crate) struct Declarations {
     pub steps: BTreeMap<(String, String), StepDecl>,
     pub templates: BTreeMap<String, TemplateDecl>,
     pub targets: Vocabulary,
+    /// Where a reached Party's language is read (x-locale-per-person): table, party field, locale field.
+    pub locale: Option<LocaleSource>,
+}
+
+/// The pack's `recipient_locale`, resolved to its table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocaleSource {
+    pub table: String,
+    pub party: String,
+    pub field: String,
 }
 
 impl Declarations {
@@ -92,6 +102,13 @@ impl Declarations {
                 .map(|t| (t.key.clone(), t.clone()))
                 .collect(),
             targets: m.targets.clone(),
+            locale: m.messaging.recipient_locale.as_ref().and_then(|rl| {
+                m.blueprint(&rl.entity).map(|b| LocaleSource {
+                    table: b.table.clone(),
+                    party: rl.party.clone(),
+                    field: rl.field.clone(),
+                })
+            }),
         }
     }
 }

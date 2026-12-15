@@ -5153,3 +5153,46 @@ fn a_label_copying_a_field_is_checked() {
         "a copied start is a timestamp column"
     );
 }
+
+/// x-locale-per-person: the pack says where a Party's language is kept, and the load checks it names a known entity,
+/// a uuid party field and a text locale field.
+#[test]
+fn recipient_locale_is_checked_at_load() {
+    let rl = tutoring().messaging.recipient_locale.clone();
+    assert_eq!(
+        rl,
+        Some(RecipientLocale {
+            entity: "individual".into(),
+            party: "actor_id".into(),
+            field: "locale".into(),
+        })
+    );
+    let decl = "recipient_locale: { entity: individual, party: actor_id, field: locale }";
+    for (to, why) in [
+        (
+            "recipient_locale: { entity: nobody, party: actor_id, field: locale }",
+            "unknown entity nobody",
+        ),
+        (
+            "recipient_locale: { entity: individual, party: first_name, field: locale }",
+            "individual.first_name is not a uuid field",
+        ),
+        (
+            "recipient_locale: { entity: individual, party: actor_id, field: birth_date }",
+            "individual.birth_date is not a text field",
+        ),
+        (
+            "recipient_locale: { entity: individual, party: actor_id, field: language }",
+            "unknown field individual.language",
+        ),
+    ] {
+        let e = match tutoring_with(MSG, decl, to) {
+            Ok(_) => panic!("{to}: loaded, want the refusal: {why}"),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.contains(why), "{to}: {e}");
+    }
+    // Without the declaration, nothing is read: every message reads the pack's default language.
+    let m = tutoring_with(MSG, decl, "").unwrap();
+    assert_eq!(m.messaging.recipient_locale, None);
+}

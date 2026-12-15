@@ -476,6 +476,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   birth_date date,
   email text,
   phone text,
+  locale text CHECK (locale IN ('en', 'fr')),
   address_line text,
   postal_code text,
   city text,

@@ -5,6 +5,8 @@
 format: messaging/1
 channels: [in_app, sms, email]
 purposes: [session_updates, billing, emergency]
+# A reached Party's language (x-locale-per-person): the `locale` of the individual whose `actor_id` is that Party.
+recipient_locale: { entity: individual, party: actor_id, field: locale }
 templates:
   - key: message.occurrence.provider_late
     variables: { title: text, starts_at: time }
