@@ -716,6 +716,14 @@ permit (principal in Role::"remote_coordinator", action == Action::"view", resou
 when { resource.tenant == principal.tenant };
 // ---- end: sites (D10) ----
 
+// ---- begin: periods and holidays (back office lane KD2, D7 + D8) ----
+// Managers keep the agency's school years, terms and holidays everywhere (coordinators already do in their scope:
+// `coordinator-periods`); every member reads them (`members-see-periods`). Deleting is a command (a state).
+@id("manager-periods")
+permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is Period)
+when { resource.tenant == principal.tenant };
+// ---- end: periods and holidays (D7, D8) ----
+
 // ---- begin: self edit (G6 second half, D49, lane KD6) ----
 // A person changes their own first name, last name and phone (individual.yaml `access.self_update`): `self_update`
 // on their own individual, under exactly the conditions of their self profile above (the role that goes with its

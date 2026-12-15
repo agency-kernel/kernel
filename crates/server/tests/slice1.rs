@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 49] = [
+    const UNPROBED: [(&str, &str); 50] = [
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
@@ -710,6 +710,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/assessments/{id}/end_moment",
             "assessments are not in this world: covered by assessments.rs only_staff_in_scope_write (the pupil, a guardian, a tutor, another site and another agency cannot end a moment)",
+        ),
+        (
+            "/v1/commands/periods/{id}/archive",
+            "this world's school years carry its series and stay live: covered by crates/server/tests/periods.rs who_writes_periods_and_holidays (403 access.forbidden on this route for a tutor, a parent, a pupil and coord_b outside the unit; coord_a and the manager archive)",
         ),
         (
             "/v1/commands/partners/{id}/archive",

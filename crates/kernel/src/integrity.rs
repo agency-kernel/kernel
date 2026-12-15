@@ -166,7 +166,7 @@ impl Kernel {
         // A create writes every column (defaults included): a unique index naming an internal field is refused
         // before the statement for a caller who may not `view_internal` every row, duplicate or not.
         self.refuse_unique_internal(s, ctx, t, t.columns.iter().map(|c| c.name))?;
-        let rows = s.tx.query(&built).await?;
+        let rows = s.tx.write(&built, t).await?;
         // A node of a closure gets its closure rows before the create condition judges it (kernel `tree`).
         crate::tree::add_node(s, ctx, t, id, fields).await?;
         if matches!(create, Residual::Conditional(_))
@@ -232,18 +232,17 @@ impl Kernel {
         self.refuse_unique_internal(s, ctx, t, fields.keys().map(String::as_str))?;
         // A node's parent is fixed once created, for every writer (kernel `tree`).
         crate::tree::parent_fixed(t, cur, fields)?;
-        let rows =
-            s.tx.query(&query::update_with(
-                t,
-                ctx.tenant,
-                id,
-                fields,
-                &derived,
-                edit,
-                &self.write_masks(s, ctx, t)?,
-                &RecordWrite(()),
-            )?)
-            .await?;
+        let update = query::update_with(
+            t,
+            ctx.tenant,
+            id,
+            fields,
+            &derived,
+            edit,
+            &self.write_masks(s, ctx, t)?,
+            &RecordWrite(()),
+        )?;
+        let rows = s.tx.write(&update, t).await?;
         if rows.is_empty() {
             return Err(KernelError::Forbidden);
         }
