@@ -1,0 +1,34 @@
+# Mutation checks of integers of cents and hundredths shown and entered as decimals (G63; spikes/s4-ui; format and
+# rules: tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-format-cents.md.
+format: mutations/1
+mutations:
+  # A group separator stands only between groups of three digits: a comma typed as a decimal mark in English is not
+  # dropped (that would write the amount 10 or 100 times too large).
+  - id: ui-cents-group-of-three
+    rule: uifix-cents-2
+    file: spikes/s4-ui/runtime/src/scaled.ts
+    search: "  if (groups.length === 1 ? !/^\\d+$/.test(groups[0]) : !/^\\d{1,3}$/.test(groups[0]) || groups.slice(1).some((g) => !/^\\d{3}$/.test(g))) return undefined;"
+    replace: "  if (!groups.every((g) => /^\\d+$/.test(g))) return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/scaled.test.ts
+    fails_with: "12,5(\\.0)? \\(en\\)"
+
+  # The decimals are computed on the digits, never through a float (0.29 is 29, not 28).
+  - id: ui-cents-exact-digits
+    rule: uifix-cents-1
+    file: spikes/s4-ui/runtime/src/scaled.ts
+    search: "  const n = Number(groups.join('')) * SCALE + Number((m[2] ?? '').padEnd(2, '0'));"
+    replace: "  const n = Math.trunc(Number(`${groups.join('')}.${m[2] ?? '0'}`) * SCALE);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/scaled.test.ts
+    fails_with: "no float drift"
+
+  # A negative amount is refused, not stored.
+  - id: ui-cents-negative-refused
+    rule: uifix-cents-1
+    file: spikes/s4-ui/runtime/src/scaled.ts
+    search: "  const m = /^([^.]+)(?:\\.(\\d{0,2}))?$/.exec(t);"
+    replace: "  const m = /^-?([^.]+)(?:\\.(\\d{0,2}))?$/.exec(t);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/scaled.test.ts
+    fails_with: "-1 \\(en\\)"

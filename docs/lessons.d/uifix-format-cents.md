@@ -1,0 +1,9 @@
+# Findings: uifix/format-cents
+
+Same columns as [lessons.md](../lessons.md). G63: integers of cents and hundredths (an event session's budget, staff
+time) shown and entered as decimals.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| uifix-cents-1 | Packs could only show and enter an amount kept in cents (or a time in hundredths) as the raw integer, so a budget of 12.50 read and was typed as 1250 | Formats `money_cents` (the tenant's currency, two decimals: a two-decimal currency only) and `hundredths` (as few decimals as needed), and widgets of the same names on an `int` field: the reader types a decimal in their locale and the field sends the exact integer, computed on the digits (never through a float), empty as null. The compiler refuses any int widget (`INT_WIDGETS`) on another field type (`ui.form.widget_not_int`). One helper pair (`scaledInputText`, `scaledOf`, runtime `scaled.ts`) for both ways; every value round-trips in en and fr | `spikes/s4-ui/test/unit/scaled.test.ts`; e2e `scaled.spec.ts`; mutations `tests/mutations.d/ui-format-cents.yaml` | 012 | enforced |
+| uifix-cents-2 | Review round 1: the parse dropped the locale's group separator wherever it stood, so in English `12,5` (a comma typed as the decimal mark, as many readers do) was read as 125.00 and `12,50` as 1,250.00, with no error shown: money written 10 or 100 times too large | A typed amount's group separator (or a space) is taken only between groups of exactly three digits before the decimals; anywhere else the text is not an amount (the input is marked invalid), never silently regrouped. `1,005` in English is a grouping as written (1005) | unit `scaled.test.ts` (`12,5`, `12,50`, `1,2` and others refused in en, `1 2` in fr); mutation `ui-cents-group-of-three` | 012 | enforced |

@@ -4,6 +4,7 @@
 import type { FormatName, ToneName } from './names.ts';
 import { toneFor } from './tones.ts';
 import { minutesText } from '../minutes.ts';
+import { scaledNumber } from '../scaled.ts';
 
 export type FormatOptions = {
   /** The record's own time zone (a session's `time_zone`): instants show as wall times there, else in the reader's
@@ -114,6 +115,21 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
     ),
     example: 1250,
   },
+  /** An integer of cents (G63) in the tenant's currency with two decimals, locale separators (12345 reads 123.45);
+   *  without a declared currency, the number with two decimals. A value that is not a whole number is plain text. */
+  money_cents: {
+    render: 'text',
+    text: (v, l, o) => {
+      const n = scaledNumber(v);
+      if (n === null) return plain(v);
+      return o.currency && /^[A-Z]{3}$/.test(o.currency)
+        ? new Intl.NumberFormat(l, { style: 'currency', currency: o.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)
+        : new Intl.NumberFormat(l, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+    },
+    example: 125050,
+  },
+  /** An integer of hundredths (G63) as a decimal (150 reads 1.5), locale separators; else plain text. */
+  hundredths: { render: 'text', text: (v, l) => { const n = scaledNumber(v); return n === null ? plain(v) : new Intl.NumberFormat(l, { maximumFractionDigits: 2 }).format(n); }, example: 150 },
   // Instants in the record's zone, else the reader's (G19); never UTC.
   datetime: { render: 'text', text: dated({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
   'datetime-short': { render: 'text', text: dated({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
