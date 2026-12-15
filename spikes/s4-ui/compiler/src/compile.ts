@@ -422,6 +422,20 @@ export class Compiler {
     if (this.record) this.fallbacks.push(f);
   }
 
+  /** Whether this principal may read an authored block: its props walk with no reference denied (a form's own
+   *  `row.<field>` bindings resolve as in the main walk). */
+  private readable(block: string, props: unknown): boolean {
+    const schema = blockSchema(this.b, block);
+    if (!schema) return true;
+    const p = structuredClone(props ?? {});
+    this.formProps = block.startsWith('form@') ? p : null;
+    try {
+      return this.walk(schema, p) !== DENY;
+    } finally {
+      this.formProps = null;
+    }
+  }
+
   private prune(node: string, reason: string): null {
     if (this.record) this.pruned.push({ node, reason });
     return null;
@@ -521,7 +535,8 @@ export class Compiler {
     const sc = this.sel.size;
     const fb = (f: ScreenDoc['fallbacks'][number]) => recorded.push(f);
     // 1. client capabilities first, on the authored props: downgrade, node fallback or the update notice.
-    //    Access is checked afterwards on whatever is actually sent, fallbacks included.
+    //    Access is checked first on the authored block (a client that lacks it gets nothing for a block it may not
+    //    read), then on whatever is actually sent, fallbacks included.
     let block: string = n.block;
     // A block of a module that is off goes, with its fallback: the module is not there for this tenant.
     if (this.blockOff(block)) return this.prune(n.id, 'module_off');
@@ -531,6 +546,9 @@ export class Compiler {
     const caps = this.sel.client.blocks;
     const required: string[] = [block, ...(n.requires?.client ?? [])];
     if (!required.every((r) => caps.includes(r))) {
+      // A block this principal may not read is pruned here, as it is on a client that has the block: no downgrade,
+      // authored fallback or update notice stands in for something the reader could never see, and says it is there.
+      if (!this.readable(n.block, n.props)) return this.prune(n.id, 'access');
       let cur = block;
       let p = props;
       while (!caps.includes(cur) && this.b.core.blocks[cur]?.downgrade) {
