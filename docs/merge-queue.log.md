@@ -256,3 +256,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-15 12:36 | `approved/feat/period-holidays/e0ffaf019010` | 1 | landed | main is now 97159b81e95a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49538271163 |
 | 2026-12-15 16:47 | `approved/uifix/media-gallery/e84a779f5b78` | 1 | landed | main is now b1fc4ccc5a60; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49587492649 |
 | 2026-12-15 17:35 | `approved/kgppl/person-locale/1d3169505312` | 1 | landed | main is now eeb614f31433; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49599834396 |
+| 2026-12-15 17:35 | `approved/kgppl/multi-picker-ref7/fb94645dbdb1` | 1 | conflict | kgppl/multi-picker-ref7 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/49599834396 |
