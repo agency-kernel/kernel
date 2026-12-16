@@ -25,6 +25,8 @@ pub(crate) fn cel_of(v: &Value) -> Cel {
         Value::Uuid(u) => Cel::String(Arc::new(u.to_string())),
         Value::Text(s) => Cel::String(Arc::new(s.clone())),
         Value::Int(i) => Cel::Int(*i),
+        // Rules compare a decimal as a double (x-decimal-field); its canonical text parses.
+        Value::Decimal(d) => Cel::Float(d.parse().unwrap_or_default()),
         Value::Bool(b) => Cel::Bool(*b),
         Value::Time(t) => Cel::Timestamp(t.fixed_offset()),
         Value::Date(d) => Cel::String(Arc::new(d.to_string())),
@@ -89,6 +91,7 @@ pub(crate) fn value_json(v: &Value) -> serde_json::Value {
         Value::Uuid(u) => u.to_string().into(),
         Value::Text(s) => s.as_str().into(),
         Value::Int(i) => (*i).into(),
+        Value::Decimal(d) => d.as_str().into(),
         Value::Bool(b) => (*b).into(),
         Value::Time(t) => t
             .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)

@@ -392,6 +392,7 @@ pub(crate) fn display_of(t: &Table, r: &Record) -> Value {
         Some(Value::Text(s)) => Some(s.clone()),
         Some(Value::Uuid(u)) => Some(u.to_string()),
         Some(Value::Int(i)) => Some(i.to_string()),
+        Some(Value::Decimal(d)) => Some(d.clone()),
         Some(Value::Bool(b)) => Some(b.to_string()),
         Some(Value::Date(d)) => Some(d.to_string()),
         Some(Value::Time(t)) => Some(t.to_rfc3339()),

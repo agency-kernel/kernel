@@ -115,6 +115,9 @@ pub enum Value {
     Uuid(Uuid),
     Text(String),
     Int(i64),
+    /// A decimal field's value (x-decimal-field): its canonical text, exactly the field's scale of decimals, no
+    /// exponent (`"12.50"`). Exact: never a float.
+    Decimal(String),
     Bool(bool),
     Time(DateTime<Utc>),
     Date(NaiveDate),

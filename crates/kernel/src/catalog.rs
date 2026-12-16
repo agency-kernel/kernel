@@ -14,6 +14,8 @@ pub enum SqlType {
     Uuid,
     Text,
     Int8,
+    /// `numeric(18, scale)`: a decimal field (x-decimal-field).
+    Numeric(u8),
     Bool,
     Timestamptz,
     Date,
@@ -26,6 +28,16 @@ impl SqlType {
             SqlType::Uuid => "uuid",
             SqlType::Text => "text",
             SqlType::Int8 => "int8",
+            SqlType::Numeric(s) => match s {
+                0 => "numeric(18,0)",
+                1 => "numeric(18,1)",
+                2 => "numeric(18,2)",
+                3 => "numeric(18,3)",
+                4 => "numeric(18,4)",
+                5 => "numeric(18,5)",
+                // The load refuses a scale over 6.
+                _ => "numeric(18,6)",
+            },
             SqlType::Bool => "boolean",
             SqlType::Timestamptz => "timestamptz",
             SqlType::Date => "date",

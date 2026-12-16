@@ -20,6 +20,7 @@ fn pg_type(p: &Param) -> &'static str {
         Param::Uuid(_) => "uuid",
         Param::Text(_) => "text",
         Param::Int8(_) => "bigint",
+        Param::Numeric(_) => "numeric",
         Param::Time(_) => "timestamptz",
         Param::Date(_) => "date",
         Param::UuidArray(_) => "uuid[]",

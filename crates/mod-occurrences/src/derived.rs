@@ -35,6 +35,7 @@ fn json_of(v: &Value) -> serde_json::Value {
         Value::Uuid(u) => serde_json::Value::String(u.to_string()),
         Value::Text(s) => serde_json::Value::String(s.clone()),
         Value::Int(i) => serde_json::json!(i),
+        Value::Decimal(d) => serde_json::Value::String(d.clone()),
         Value::Bool(b) => serde_json::Value::Bool(*b),
         Value::Time(t) => serde_json::Value::String(t.to_rfc3339()),
         Value::Date(d) => serde_json::Value::String(d.to_string()),
@@ -105,6 +106,8 @@ fn cel_of(v: &Value) -> Cel {
         Value::Uuid(u) => Cel::String(Arc::new(u.to_string())),
         Value::Text(s) => Cel::String(Arc::new(s.clone())),
         Value::Int(i) => Cel::Int(*i),
+        // Rules compare a decimal as a double (x-decimal-field); its text is canonical, so it parses.
+        Value::Decimal(d) => Cel::Float(d.parse().unwrap_or_default()),
         Value::Bool(b) => Cel::Bool(*b),
         Value::Time(t) => Cel::Timestamp(t.fixed_offset()),
         Value::Date(d) => Cel::String(Arc::new(d.to_string())),

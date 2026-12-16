@@ -878,6 +878,7 @@ fn value_json(v: &Value) -> serde_json::Value {
         Value::Uuid(u) => u.to_string().into(),
         Value::Text(s) => s.clone().into(),
         Value::Int(i) => (*i).into(),
+        Value::Decimal(d) => d.clone().into(),
         Value::Bool(b) => (*b).into(),
         Value::Time(t) => t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true).into(),
         Value::Date(d) => d.to_string().into(),
