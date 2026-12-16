@@ -108,8 +108,8 @@ mutations:
   - id: partners-contacts-not-sorted
     rule: partners-1
     file: packs/tutoring/blueprints/partner.yaml
-    search: "  sort: [name, code, kind, city, sport_label]"
-    replace: "  sort: [name, code, kind, city, sport_label, contact_name]"
+    search: "  sort: [name, code, kind, city, department, sport_label]"
+    replace: "  sort: [name, code, kind, city, department, sport_label, contact_name]"
     run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
     fails_with: "SORT: (manager|coord|remote) sorts on a contact"
     needs: [db]
@@ -118,8 +118,8 @@ mutations:
   - id: partners-contacts-not-filtered
     rule: partners-1
     file: packs/tutoring/blueprints/partner.yaml
-    search: "  filter: [kind, status, sport_id, city, postal_code]"
-    replace: "  filter: [kind, status, sport_id, city, postal_code, contact_email]"
+    search: "  filter: [kind, status, sport_id, city, postal_code, department]"
+    replace: "  filter: [kind, status, sport_id, city, postal_code, department, contact_email]"
     run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
     fails_with: "FILTER: (manager|coord|remote) filters on a contact"
     needs: [db]

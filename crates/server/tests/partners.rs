@@ -183,12 +183,93 @@ fn club(sport: &str) -> J {
         "postal_code": "75002",
         "city": "Paris",
         "country": "France",
+        "department": "75",
         "contact_name": "C. Coach",
         "contact_email": "coach@example.test",
         "contact_phone": "+33 1 00 00 00 10",
         "website": "https://club.example.test",
         "notes": "Demo"
     })
+}
+
+/// G131: a partner's department is written on create and update, read by every staff reader, and lists filter and
+/// sort by it; a value over 100 characters is refused at the field.
+#[tokio::test]
+async fn partners_are_listed_by_department() {
+    let Some(w) = world().await else { return };
+    let paris = w
+        .create(
+            "manager",
+            "partner",
+            json!({ "kind": "partner", "name": "Paris library", "department": "75" }),
+        )
+        .await;
+    let lyon = w
+        .create(
+            "manager",
+            "partner",
+            json!({ "kind": "partner", "name": "Lyon library", "department": "69" }),
+        )
+        .await;
+    w.create(
+        "manager",
+        "partner",
+        json!({ "kind": "partner", "name": "Nowhere" }),
+    )
+    .await;
+    for who in READERS.iter().chain(["manager"].iter()) {
+        let (st, j) = w
+            .call("GET", "/v1/records/partner?f.department=75", who, None)
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let ids: Vec<&str> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![paris.as_str()],
+            "G131: {who} filters by department: {j}"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/partner?sort=department&f.kind=partner",
+            "coord",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let deps: Vec<&J> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["department"])
+        .collect();
+    assert_eq!(
+        &deps[..2],
+        &[&json!("69"), &json!("75")],
+        "G131: sorted by department: {j}"
+    );
+    let (st, j) = w
+        .patch("manager", &lyon, json!({ "department": "13" }))
+        .await;
+    assert_eq!(
+        (st, j["department"].as_str()),
+        (StatusCode::OK, Some("13")),
+        "G131: the department is updated: {j}"
+    );
+    let (st, j) = w
+        .patch("manager", &lyon, json!({ "department": "x".repeat(101) }))
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("field.too_long")),
+        "G131: a department over 100 characters: {j}"
+    );
 }
 
 /// D9: staff read partners and clubs, only managers write them; the sport is an item of the sport list and

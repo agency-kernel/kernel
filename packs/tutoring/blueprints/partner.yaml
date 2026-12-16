@@ -24,6 +24,8 @@ fields:
   - { name: postal_code, type: text, nullable: true, label: field.partner.postal_code, rules: { max_len: 20 } }
   - { name: city, type: text, nullable: true, label: field.partner.city, rules: { max_len: 120 } }
   - { name: country, type: text, nullable: true, label: field.partner.country, rules: { max_len: 80 } }
+  # A district, county or department code (G131), as a person's: where the partner is, for lists and counts.
+  - { name: department, type: text, nullable: true, label: field.partner.department, rules: { max_len: 100 } }
   # The person to call there.
   - { name: contact_name, type: text, nullable: true, label: field.partner.contact_name, rules: { max_len: 120 } }
   - { name: contact_email, type: text, nullable: true, label: field.partner.contact_email, rules: { max_len: 254, format: email } }
@@ -55,9 +57,9 @@ rules:
   # An https address with no user part: `https://club.example.test@elsewhere.example.test/` would open another host.
   - { require: "record.website == null || (record.website.startsWith('https://') && !record.website.contains('@'))", refused: partner.website, on_set: [website] }
 create:
-  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, contact_name, contact_email, contact_phone, website, notes]
+  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, department, contact_name, contact_email, contact_phone, website, notes]
 update:
-  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, contact_name, contact_email, contact_phone, website, notes]
+  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, department, contact_name, contact_email, contact_phone, website, notes]
 # The sport's label, copied on each write of `sport_id` and rewritten when the item's label changes (H8).
 read_model:
   labels:
@@ -65,8 +67,8 @@ read_model:
 list:
   # Never an internal field: a search would tell a masked reader what it holds.
   search: [name, code, city]
-  filter: [kind, status, sport_id, city, postal_code]
-  sort: [name, code, kind, city, sport_label]
+  filter: [kind, status, sport_id, city, postal_code, department]
+  sort: [name, code, kind, city, department, sport_label]
   default_sort: name
 access:
   entity_type: Partner
