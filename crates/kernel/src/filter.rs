@@ -378,7 +378,7 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
             Kind::Closed(_) | Kind::Ref(_) => &["eq", "in", "not_in"][..],
             Kind::RefList(_) => &[][..],
             Kind::Plain(SqlType::Text | SqlType::Uuid) => &["eq", "in", "not_in"][..],
-            Kind::Plain(SqlType::Int8) => &["eq", "range"][..],
+            Kind::Plain(SqlType::Int8 | SqlType::Numeric(_)) => &["eq", "range"][..],
             Kind::Plain(SqlType::Date | SqlType::Timestamptz) => &["range", "relative"][..],
             Kind::Plain(SqlType::Bool) => &["eq"][..],
             Kind::Plain(SqlType::Jsonb) => &[][..],
@@ -492,6 +492,18 @@ pub(crate) fn typed_value(ty: SqlType, j: &J) -> Option<Value> {
             J::String(s) => s.parse().ok()?,
             _ => j.as_i64()?,
         }),
+        // Exact (x-decimal-field): the text, or an integer; refused when it does not fit the scale, never rounded.
+        SqlType::Numeric(scale) => Value::Decimal(
+            crate::db::numeric::canonical(
+                &match j {
+                    J::String(s) => s.clone(),
+                    J::Number(n) if n.is_i64() => n.to_string(),
+                    _ => return None,
+                },
+                scale,
+            )
+            .ok()?,
+        ),
         SqlType::Bool => Value::Bool(match j {
             J::String(s) => s.parse().ok()?,
             _ => j.as_bool()?,
@@ -903,6 +915,7 @@ fn param(v: &Value) -> Result<Param, KernelError> {
         Value::Uuid(u) => Param::Uuid(*u),
         Value::Text(s) => Param::Text(s.clone()),
         Value::Int(i) => Param::Int8(*i),
+        Value::Decimal(d) => Param::Numeric(d.clone()),
         Value::Bool(b) => Param::Bool(*b),
         Value::Time(t) => Param::Time(*t),
         Value::Date(d) => Param::Date(*d),

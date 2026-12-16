@@ -1,4 +1,5 @@
 //! Database layer. `pub(crate)` only: no type from here appears in the kernel's public API.
+pub(crate) mod numeric;
 pub(crate) mod tx;
 
 use std::error::Error as StdError;
@@ -21,6 +22,8 @@ pub(crate) enum Param {
     Uuid(Uuid),
     Text(String),
     Int8(i64),
+    /// A decimal's canonical text, sent as NUMERIC (x-decimal-field).
+    Numeric(String),
     Bool(bool),
     Time(DateTime<Utc>),
     Date(NaiveDate),
@@ -41,6 +44,7 @@ impl ToSql for Param {
             Param::Uuid(v) => v.to_sql_checked(ty, out),
             Param::Text(v) => v.to_sql_checked(ty, out),
             Param::Int8(v) => v.to_sql_checked(ty, out),
+            Param::Numeric(v) => numeric::Numeric(v.clone()).to_sql_checked(ty, out),
             Param::Bool(v) => v.to_sql_checked(ty, out),
             Param::Time(v) => v.to_sql_checked(ty, out),
             Param::Date(v) => v.to_sql_checked(ty, out),
@@ -70,6 +74,12 @@ pub(crate) fn param_for(table: &Table, column: &str, v: &Value) -> Result<Param,
         (SqlType::Uuid, Value::Uuid(u)) => Param::Uuid(*u),
         (SqlType::Text, Value::Text(s)) => Param::Text(s.clone()),
         (SqlType::Int8, Value::Int(i)) => Param::Int8(*i),
+        // Every writer (records, bulk, automations, modules) binds the canonical text: more decimals than the scale
+        // are refused here, never rounded by the column (x-decimal-field).
+        (SqlType::Numeric(scale), Value::Decimal(d)) => Param::Numeric(
+            numeric::canonical(d, scale)
+                .map_err(|e| KernelError::Invalid(numeric::reason(e, column, scale)))?,
+        ),
         (SqlType::Bool, Value::Bool(b)) => Param::Bool(*b),
         (SqlType::Timestamptz, Value::Time(t)) => Param::Time(*t),
         (SqlType::Date, Value::Date(d)) => Param::Date(*d),
@@ -92,6 +102,10 @@ pub(crate) fn decode(table: &Table, row: &Row) -> Result<kernel_api::Record, Ker
             SqlType::Uuid => row.try_get::<_, Option<Uuid>>(i).db()?.map(Value::Uuid),
             SqlType::Text => row.try_get::<_, Option<String>>(i).db()?.map(Value::Text),
             SqlType::Int8 => row.try_get::<_, Option<i64>>(i).db()?.map(Value::Int),
+            SqlType::Numeric(_) => row
+                .try_get::<_, Option<numeric::Numeric>>(i)
+                .db()?
+                .map(|n| Value::Decimal(n.0)),
             SqlType::Bool => row.try_get::<_, Option<bool>>(i).db()?.map(Value::Bool),
             SqlType::Timestamptz => row
                 .try_get::<_, Option<DateTime<Utc>>>(i)

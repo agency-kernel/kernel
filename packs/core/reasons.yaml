@@ -21,6 +21,8 @@ reasons:
   - { code: field.not_an_option, status: 422, params: [field, options] }
   - { code: field.bad_format, status: 422, params: [field, format] }
   - { code: field.too_small, status: 422, params: [field, min] }
+  - { code: field.decimal_invalid, status: 422, params: [field] }
+  - { code: field.decimal_scale, status: 422, params: [field, scale] }
   - { code: field.too_large, status: 422, params: [field, max] }
   - { code: field.repeated_option, status: 422, params: [field, value] }
   - { code: list.not_filterable, status: 422, params: [field] }

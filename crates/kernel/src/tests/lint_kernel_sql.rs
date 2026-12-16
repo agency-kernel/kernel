@@ -308,6 +308,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 SqlType::Uuid => Value::Uuid(id),
                 SqlType::Text => Value::Text("x".into()),
                 SqlType::Int8 => Value::Int(1),
+                SqlType::Numeric(_) => Value::Decimal("1".into()),
                 SqlType::Bool => Value::Bool(true),
                 SqlType::Timestamptz => Value::Time(chrono::Utc::now()),
                 SqlType::Date => Value::Date(chrono::Utc::now().date_naive()),

@@ -14,6 +14,8 @@ pub(crate) fn of_value(v: &Value) -> Cel {
         Value::Uuid(u) => Cel::String(Arc::new(u.to_string())),
         Value::Text(s) => Cel::String(Arc::new(s.clone())),
         Value::Int(i) => Cel::Int(*i),
+        // A decimal compares as a double in rules (x-decimal-field); its canonical text parses.
+        Value::Decimal(d) => Cel::Float(d.parse().unwrap_or_default()),
         Value::Bool(b) => Cel::Bool(*b),
         Value::Time(t) => Cel::Timestamp(t.fixed_offset()),
         Value::Date(d) => Cel::String(Arc::new(d.to_string())),

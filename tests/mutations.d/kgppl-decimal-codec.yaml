@@ -1,0 +1,31 @@
+# Mutation checks of lane KG-PPL's kgppl/decimal-codec (x-decimal-field, part A1), format and rules:
+# tests/mutations.d/README.md. A decimal is exact both ways and refused rather than rounded, at the kernel's write
+# boundary for every writer. Lesson in docs/lessons.d/kgppl-decimal-codec.md (kgppl-dec-1).
+format: mutations/1
+mutations:
+  # More decimals than the scale are refused: without the check, Postgres rounds 1.55 to 1.6 in silence.
+  - id: decimal-scale-refused
+    rule: kgppl-dec-1
+    file: crates/kernel/src/db/numeric.rs
+    search: "    if kept.len() > scale {\n"
+    replace: "    if kept.len() > scale + 18 {\n"
+    run: cargo test -p kernel --lib db::numeric::tests::every_writer_binds_the_canonical_text_or_is_refused
+    fails_with: "1.55: bound, want the refusal field.decimal_scale"
+
+  # Every writer (records, bulk, automations, a module's Records port) binds the canonical text through param_for.
+  - id: decimal-param-for-canonical
+    rule: kgppl-dec-1
+    file: crates/kernel/src/db/mod.rs
+    search: "            numeric::canonical(d, scale)\n"
+    replace: "            Ok::<_, numeric::Refused>(d.clone())\n"
+    run: cargo test -p kernel --lib db::numeric::tests::every_writer_binds_the_canonical_text_or_is_refused
+    fails_with: "01.50 binds 1.5"
+
+  # A negative decimal reads back negative from the binary format.
+  - id: decimal-codec-sign
+    rule: kgppl-dec-1
+    file: crates/kernel/src/db/numeric.rs
+    search: "        let minus = if sign == NEG && !zero { \"-\" } else { \"\" };"
+    replace: "        let minus = if sign == NEG && zero { \"-\" } else { \"\" };"
+    run: cargo test -p kernel --lib db::numeric::tests::numeric_text_round_trips_through_the_binary_format
+    fails_with: "failed: -1"

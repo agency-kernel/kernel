@@ -773,6 +773,8 @@ fn value_json(v: &Value) -> J {
         Value::Uuid(u) => json!(u),
         Value::Text(t) => json!(t),
         Value::Int(i) => json!(i),
+        // Exact (x-decimal-field): the canonical text, never a JSON number.
+        Value::Decimal(d) => json!(d),
         Value::Bool(b) => json!(b),
         Value::Time(t) => json!(rfc(*t)),
         Value::Date(d) => json!(d.to_string()),
