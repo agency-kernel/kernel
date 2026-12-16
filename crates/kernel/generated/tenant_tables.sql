@@ -973,6 +973,7 @@ CREATE TABLE IF NOT EXISTS partners (
   postal_code text,
   city text,
   country text,
+  department text,
   contact_name text,
   contact_email text,
   contact_phone text,
