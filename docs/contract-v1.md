@@ -196,7 +196,7 @@ as `packs/tutoring` does.
 | O3 | `entity` in `Records` and `Write` | It is the table name (`service_types`), while HTTP and manifests use the blueprint entity (`service_type`); modules keep table constants (debt H4) | v2 |
 | O4 | `format:` of `pack.yaml`, `reasons.yaml`, `config-registry.yaml`, `config.yaml` | Not checked by the loader: any value loads | Small fix, next version |
 | O5 | `ListQuery` | Equality and comparisons only; the rich typed filter (`kernel::filter`) is HTTP-only, so modules cannot use it | When a module needs it |
-| O6 | `Value` | No decimal or money variant; charges and invoices (ADR 018) will need one | Money work |
+| O6 | `Value` | No decimal or money variant; charges and invoices (ADR 018) will need one | Money work; `Value::Decimal` (exact canonical text) from x-decimal-field, contract v61 |
 | O7 | Meta `type` | Written as the Rust variant name lower-cased (`format!("{:?}")`): renaming a variant renames the wire value (now caught by the snapshot) | v2 |
 | O8 | Problem status | Mapped through the built-in pack's reasons (`manifest::tutoring()`), not the tenant's pack | External packs serving tenants |
 | O9 | Module slots | `Slot` and `bound` (resolving a binding) live in `mod-occurrences`; each new module would copy them | Move to `manifest` in v2 |

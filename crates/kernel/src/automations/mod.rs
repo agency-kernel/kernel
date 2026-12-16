@@ -391,6 +391,8 @@ pub(crate) fn command_inputs(
         let value = match i.ty {
             manifest::FieldType::Text => Value::Text(v.clone()),
             manifest::FieldType::Int => Value::Int(v.parse().map_err(|_| bad(name))?),
+            // Refused as a command input at load (x-decimal-field, part A).
+            manifest::FieldType::Decimal => return Err(bad(name)),
             manifest::FieldType::Bool => Value::Bool(v.parse().map_err(|_| bad(name))?),
             manifest::FieldType::Uuid => Value::Uuid(Uuid::parse_str(v).map_err(|_| bad(name))?),
             manifest::FieldType::Timestamp => Value::Time(

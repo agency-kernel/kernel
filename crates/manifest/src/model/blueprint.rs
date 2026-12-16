@@ -7,6 +7,8 @@ pub enum FieldType {
     Uuid,
     Text,
     Int,
+    /// An exact decimal (x-decimal-field): `rules.scale` decimals, 18 digits in all, never a float.
+    Decimal,
     Bool,
     Timestamp,
     Date,
@@ -109,6 +111,10 @@ pub struct FieldRules {
     /// Largest value (int).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<i64>,
+    /// A decimal's number of decimals, 0 to 6 (required on `decimal`, refused elsewhere). Its `min` and `max` are in
+    /// whole units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u8>,
     /// Several values (a json field with `options`): a list of distinct options, any number of them (a multi-select).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiple: bool,

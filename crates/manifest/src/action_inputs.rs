@@ -11,6 +11,8 @@ pub fn input_reads_as(ty: FieldType, v: &str) -> bool {
     match ty {
         FieldType::Text | FieldType::Json => true,
         FieldType::Int => v.parse::<i64>().is_ok(),
+        // Refused as a command input at load (x-decimal-field, part A).
+        FieldType::Decimal => false,
         FieldType::Bool => v.parse::<bool>().is_ok(),
         FieldType::Uuid => v.len() == 36 && v.chars().all(|c| c.is_ascii_hexdigit() || c == '-'),
         FieldType::Timestamp => chrono::DateTime::parse_from_rfc3339(v).is_ok(),

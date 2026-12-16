@@ -214,6 +214,13 @@ fn command_rules(
             return Err(err(f, format!("{what} is malformed or declared twice")));
         }
         label(f, &i.label)?;
+        // Command inputs read decimals in part B (x-decimal-field).
+        if i.ty == FieldType::Decimal {
+            return Err(err(
+                f,
+                format!("{what}: a decimal input is not offered yet"),
+            ));
+        }
         let text = i.ty == FieldType::Text;
         if (!i.options.is_empty() || i.format.is_some()) && !text {
             return Err(err(f, format!("{what}: options and format need type text")));
@@ -1482,7 +1489,10 @@ fn read_model(
             // A copied field (G61): one the target's readers see whole (never internal: the label is masked by the
             // target's view, not its `view_internal`), of the declared type.
             (Some(t), Some(tf)) => {
-                let fd = t.field(tf).filter(|fd| fd.ty != FieldType::Json);
+                // A decimal's copy would need its scale on the label's column (x-decimal-field, part B).
+                let fd = t
+                    .field(tf)
+                    .filter(|fd| !matches!(fd.ty, FieldType::Json | FieldType::Decimal));
                 if fd.is_none() || internal(t, tf) {
                     return Err(err(
                         f,
@@ -1788,6 +1798,18 @@ fn module_reach(m: &Manifest) -> Result<(), ManifestError> {
 }
 
 /// Field rules fit the field type, formats are known, and every option has a label.
+/// A decimal (x-decimal-field): a scale of 0 to 6 decimals, on a decimal field only, and no reference. A default is
+/// refused with every type it does not fit (no decimal default until part B).
+fn decimal(fd: &Field) -> Result<(), String> {
+    match (fd.ty, fd.rules.scale) {
+        (FieldType::Decimal, None) => Err("a decimal needs rules.scale (0 to 6)".into()),
+        (FieldType::Decimal, Some(s)) if s > 6 => Err(format!("scale {s} is over 6")),
+        (FieldType::Decimal, Some(_)) => Ok(()),
+        (_, Some(_)) => Err("scale applies to decimal fields only".into()),
+        (_, None) => Ok(()),
+    }
+}
+
 fn rules(
     b: &Blueprint,
     fd: &Field,
@@ -1843,12 +1865,17 @@ fn rules(
             ));
         }
     }
-    if (r.min.is_some() || r.max.is_some()) && fd.ty != FieldType::Int {
+    if (r.min.is_some() || r.max.is_some()) && !matches!(fd.ty, FieldType::Int | FieldType::Decimal)
+    {
         return Err(err(
             f,
-            format!("{}: min and max apply to int fields only", fd.name),
+            format!(
+                "{}: min and max apply to int and decimal fields only",
+                fd.name
+            ),
         ));
     }
+    decimal(fd).map_err(|e| err(f, format!("{}: {e}", fd.name)))?;
     if let (Some(a), Some(z)) = (r.min, r.max)
         && a > z
     {

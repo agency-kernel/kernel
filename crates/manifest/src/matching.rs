@@ -101,7 +101,7 @@ fn lit_fits(ty: FieldType, v: &J) -> bool {
             .is_some_and(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()),
         FieldType::Int => v.is_i64(),
         FieldType::Bool => v.is_boolean(),
-        FieldType::Timestamp | FieldType::Json => false,
+        FieldType::Timestamp | FieldType::Json | FieldType::Decimal => false,
     }
 }
 
@@ -212,7 +212,7 @@ fn node(e: &IdedExpr, b: &Blueprint, request: &[InputDecl]) -> Result<Constraint
                 FieldType::Bool => op == CmpOp::Eq,
                 FieldType::Int | FieldType::Date => op != CmpOp::Ne,
                 FieldType::Timestamp => matches!(op, CmpOp::Ge | CmpOp::Lt),
-                FieldType::Json => false,
+                FieldType::Json | FieldType::Decimal => false,
             };
             if !fits {
                 return Err(format!("{name} does not apply to candidate.{field}"));
@@ -243,6 +243,7 @@ pub fn typed(ty: FieldType, v: &J) -> Result<Value, String> {
                 .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
                 .ok_or_else(bad)?,
         ),
+        FieldType::Decimal => return Err(bad()),
         FieldType::Int => Value::Int(v.as_i64().ok_or_else(bad)?),
         FieldType::Bool => Value::Bool(v.as_bool().ok_or_else(bad)?),
         FieldType::Timestamp => Value::Time(
