@@ -1,0 +1,59 @@
+# Mutation checks of lane KG-PPL's kgppl/decimal-type (x-decimal-field, part A2), format and rules:
+# tests/mutations.d/README.md. A blueprint's decimal field declares its scale. Lesson in
+# docs/lessons.d/kgppl-decimal-type.md (kgppl-dec-2).
+format: mutations/1
+mutations:
+  # A decimal declares its scale at load.
+  - id: decimal-needs-scale
+    rule: kgppl-dec-2
+    file: crates/manifest/src/validate.rs
+    search: "        (FieldType::Decimal, None) => Err(\"a decimal needs rules.scale (0 to 6)\".into()),"
+    replace: "        (FieldType::Decimal, None) => Ok(()),"
+    run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
+    fails_with: "decimal refusal missing: no scale"
+
+  # At most 6 decimals: SqlType::sql() has no column type past numeric(18,6), so a scale of 7 would be rounded by
+  # Postgres, the silent rounding A1 removed.
+  - id: decimal-scale-at-most-6
+    rule: kgppl-dec-2
+    file: crates/manifest/src/validate.rs
+    search: "        (FieldType::Decimal, Some(s)) if s > 6 => Err(format!(\"scale {s} is over 6\")),"
+    replace: "        (FieldType::Decimal, Some(s)) if s > 60 => Err(format!(\"scale {s} is over 6\")),"
+    run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
+    fails_with: "decimal refusal missing: scale over 6"
+
+  # A decimal is not a reference: the general ref check (a uuid field or a json list with multiple) refuses it.
+  - id: decimal-not-a-ref
+    rule: kgppl-dec-2
+    file: crates/manifest/src/validate.rs
+    search: "            if (fd.ty != FieldType::Uuid && fd.ref_list().is_none()) || !known {\n"
+    replace: "            if false || !known {\n"
+    run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
+    fails_with: "decimal refusal missing: a reference"
+
+  # A scale only on a decimal.
+  - id: decimal-scale-only-on-decimal
+    rule: kgppl-dec-2
+    file: crates/manifest/src/validate.rs
+    search: "        (_, Some(_)) => Err(\"scale applies to decimal fields only\".into()),"
+    replace: "        (_, Some(_)) => Ok(()),"
+    run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
+    fails_with: "decimal refusal missing: scale on text"
+
+  # No decimal command input until part B (automations would refuse every value at run time).
+  - id: decimal-no-command-input
+    rule: kgppl-dec-2
+    file: crates/manifest/src/validate.rs
+    search: "        if i.ty == FieldType::Decimal {\n"
+    replace: "        if i.ty == FieldType::Decimal && false {\n"
+    run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
+    fails_with: "decimal refusal missing: a decimal command input"
+
+  # No label copying a decimal until part B (its column would need the decimal's scale).
+  - id: decimal-no-label-copy
+    rule: kgppl-dec-2
+    file: crates/manifest/src/validate.rs
+    search: "                    .filter(|fd| !matches!(fd.ty, FieldType::Json | FieldType::Decimal));"
+    replace: "                    .filter(|fd| !matches!(fd.ty, FieldType::Json));"
+    run: cargo test -p manifest --lib a_decimal_field_is_checked_at_load
+    fails_with: "decimal refusal missing: a label copying a decimal"

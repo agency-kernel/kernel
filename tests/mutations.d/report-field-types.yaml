@@ -55,10 +55,10 @@ mutations:
   - id: field-int-range-on-ints
     rule: rft-1
     file: crates/manifest/src/validate.rs
-    search: "    if (r.min.is_some() || r.max.is_some()) && fd.ty != FieldType::Int {\n"
-    replace: "    if false && fd.ty != FieldType::Int {\n"
+    search: "    if (r.min.is_some() || r.max.is_some()) && !matches!(fd.ty, FieldType::Int | FieldType::Decimal)\n"
+    replace: "    if false && !matches!(fd.ty, FieldType::Int | FieldType::Decimal)\n"
     run: cargo test -p manifest --lib int_ranges_and_multi_selects_fit_their_field_types
-    fails_with: "no refusal: rating_focus: min and max apply to int fields only"
+    fails_with: "no refusal: rating_focus: min and max apply to int and decimal fields only"
 
   # ... and `multiple` a json field with options.
   - id: field-multiple-on-json-options

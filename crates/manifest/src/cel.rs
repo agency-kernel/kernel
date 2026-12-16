@@ -53,6 +53,8 @@ pub fn field_ty(t: FieldType) -> Ty {
     match t {
         FieldType::Uuid | FieldType::Text | FieldType::Date => Ty::String,
         FieldType::Int => Ty::Int,
+        // Rules compare a decimal as a double; the stored value stays exact (x-decimal-field).
+        FieldType::Decimal => Ty::Double,
         FieldType::Bool => Ty::Bool,
         FieldType::Timestamp => Ty::Timestamp,
         FieldType::Json => Ty::Dyn,

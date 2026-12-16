@@ -45,8 +45,8 @@ mutations:
   - id: label-field-not-json
     rule: kd3-10
     file: crates/manifest/src/validate.rs
-    search: "let fd = t.field(tf).filter(|fd| fd.ty != FieldType::Json);"
-    replace: "let fd = t.field(tf);"
+    search: ".filter(|fd| !matches!(fd.ty, FieldType::Json | FieldType::Decimal));"
+    replace: ".filter(|fd| !matches!(fd.ty, FieldType::Decimal));"
     run: cargo test -p manifest --lib tests::a_label_copying_a_field_is_checked
     fails_with: "data is not a visible field of occurrence"
 

@@ -35,8 +35,9 @@ impl SqlType {
                 3 => "numeric(18,3)",
                 4 => "numeric(18,4)",
                 5 => "numeric(18,5)",
-                // The load refuses a scale over 6.
-                _ => "numeric(18,6)",
+                6 => "numeric(18,6)",
+                // The load refuses a scale over 6: never a narrower column that Postgres would round into.
+                s => unreachable!("decimal scale {s} is over 6"),
             },
             SqlType::Bool => "boolean",
             SqlType::Timestamptz => "timestamptz",
@@ -1010,7 +1011,7 @@ impl Catalog {
             for f in &b.fields {
                 columns.push(Column {
                     name: intern(&f.name),
-                    ty: sql_type(f.ty),
+                    ty: field_sql_type(f),
                     nullable: f.nullable,
                     kernel_owned: f.kernel_owned(),
                     default: sql_default(f),
@@ -1403,12 +1404,23 @@ impl Catalog {
     }
 }
 
+/// The column type of a blueprint field: a decimal's carries its scale (x-decimal-field).
+fn field_sql_type(f: &manifest::Field) -> SqlType {
+    match f.ty {
+        FieldType::Decimal => SqlType::Numeric(f.rules.scale.unwrap_or(0)),
+        t => sql_type(t),
+    }
+}
+
 /// The column type of a blueprint field type.
 fn sql_type(t: FieldType) -> SqlType {
     match t {
         FieldType::Uuid => SqlType::Uuid,
         FieldType::Text => SqlType::Text,
         FieldType::Int => SqlType::Int8,
+        // A label copying a decimal is refused at load (x-decimal-field, part A); a field goes through
+        // `field_sql_type`.
+        FieldType::Decimal => SqlType::Numeric(6),
         FieldType::Bool => SqlType::Bool,
         FieldType::Timestamp => SqlType::Timestamptz,
         FieldType::Date => SqlType::Date,

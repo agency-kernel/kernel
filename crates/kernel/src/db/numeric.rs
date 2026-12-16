@@ -145,7 +145,7 @@ pub(crate) fn canonical(s: &str, scale: u8) -> Result<String, Refused> {
     if kept.len() > scale {
         return Err(Refused::Scale);
     }
-    if int.len() > 18 - scale {
+    if int.len() > 18usize.saturating_sub(scale) {
         return Err(Refused::Invalid);
     }
     let frac = format!("{kept:0<scale$}");

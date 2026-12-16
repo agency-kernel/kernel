@@ -3662,7 +3662,7 @@ fn int_ranges_and_multi_selects_fit_their_field_types() {
         (
             rating,
             "  - { name: rating_focus, type: text, nullable: true, label: field.report_section.rating_focus, rules: { min: 1, max: 5 } }\n",
-            "rating_focus: min and max apply to int fields only",
+            "rating_focus: min and max apply to int and decimal fields only",
         ),
         (
             rating,
@@ -5283,4 +5283,85 @@ fn recipient_locale_is_checked_at_load() {
     // Without the declaration, nothing is read: every message reads the pack's default language.
     let m = tutoring_with(MSG, decl, "").unwrap();
     assert_eq!(m.messaging.recipient_locale, None);
+}
+
+/// x-decimal-field: a decimal declares its scale (0 to 6) and nothing a decimal cannot hold; what reads decimals only
+/// in part B (a default, a command input, a label copy) is refused at load. Each refusal names itself in the panic.
+#[test]
+fn a_decimal_field_is_checked_at_load() {
+    const ENG: &str = "packs/tutoring/blueprints/engagement.yaml";
+    const AT: &str = "  - { name: status, type: text, label: field.common.status }\n";
+    let field = "{ name: hours, type: decimal, nullable: true, label: field.engagement.notes, \
+                 rules: { scale: 1, min: 0, max: 40 } }";
+    let add = |f: &str| format!("  - {f}\n{AT}");
+    let m = tutoring_with(ENG, AT, &add(field)).expect("a decimal field loads");
+    let f = m.blueprint("engagement").unwrap().field("hours").unwrap();
+    assert_eq!((f.ty, f.rules.scale), (FieldType::Decimal, Some(1)));
+    let refuses =
+        |what: &str, edits: &[(&str, &str, &str)], needle: &str| match tutoring_with_all(edits) {
+            Ok(_) => panic!("decimal refusal missing: {what}"),
+            Err(e) => assert!(
+                e.to_string().contains(needle),
+                "decimal refusal {what}: {e}"
+            ),
+        };
+    let with = |rules: &str| field.replace("rules: { scale: 1, min: 0, max: 40 }", rules);
+    refuses(
+        "no scale",
+        &[(ENG, AT, &add(&with("rules: { min: 0 }")))],
+        "hours: a decimal needs rules.scale (0 to 6)",
+    );
+    refuses(
+        "scale over 6",
+        &[(ENG, AT, &add(&with("rules: { scale: 7 }")))],
+        "hours: scale 7 is over 6",
+    );
+    refuses(
+        "a default",
+        &[(
+            ENG,
+            AT,
+            &add(&field.replace("nullable: true,", "nullable: true, default: 1,")),
+        )],
+        "hours: default does not fit Decimal",
+    );
+    refuses(
+        "a reference",
+        &[(
+            ENG,
+            AT,
+            &add(&field.replace("nullable: true,", "nullable: true, ref: org_unit,")),
+        )],
+        "hours: ref org_unit must be a uuid field",
+    );
+    refuses(
+        "scale on text",
+        &[(
+            ENG,
+            "rules: { min_len: 2, max_len: 120 } }",
+            "rules: { min_len: 2, max_len: 120, scale: 2 } }",
+        )],
+        "title: scale applies to decimal fields only",
+    );
+    refuses(
+        "a decimal command input",
+        &[(
+            ENG,
+            "      - name: detail\n",
+            "      - { name: amount, type: decimal, label: input.engagement.end_pair.end_kind }\n      - name: detail\n",
+        )],
+        "input amount: a decimal input is not offered yet",
+    );
+    refuses(
+        "a label copying a decimal",
+        &[
+            (ENG, AT, &add(field)),
+            (
+                "packs/tutoring/blueprints/occurrence.yaml",
+                "read_model:\n  labels:\n",
+                "read_model:\n  labels:\n    - { name: pair_hours, of: engagement_id, field: hours, type: decimal, label: field.engagement.notes }\n",
+            ),
+        ],
+        "label pair_hours: hours is not a visible field of engagement",
+    );
 }

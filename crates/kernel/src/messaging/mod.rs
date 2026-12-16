@@ -137,6 +137,8 @@ pub(crate) fn check_params(
         let ok = match ty {
             FieldType::Text => v.is_string(),
             FieldType::Int => v.is_i64(),
+            // A decimal travels as its canonical text (x-decimal-field).
+            FieldType::Decimal => s.is_some_and(|s| super::db::numeric::canonical(s, 6).is_ok()),
             FieldType::Bool => v.is_boolean(),
             FieldType::Json => true,
             FieldType::Uuid => s.is_some_and(|s| Uuid::parse_str(s).is_ok()),

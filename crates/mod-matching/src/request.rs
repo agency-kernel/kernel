@@ -69,7 +69,9 @@ fn typed(d: &InputDecl, v: &J) -> PortResult<()> {
         FieldType::Bool => {
             v.as_bool().ok_or_else(|| refuse(n, "bool"))?;
         }
-        FieldType::Timestamp | FieldType::Json => return Err(refuse(n, "type")),
+        FieldType::Timestamp | FieldType::Json | FieldType::Decimal => {
+            return Err(refuse(n, "type"));
+        }
     }
     Ok(())
 }
