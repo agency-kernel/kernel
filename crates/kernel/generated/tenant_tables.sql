@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0033_partner_department.sql
+-- Newest migration when written: 0034_engagement_weekly_hours.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -579,6 +579,7 @@ CREATE TABLE IF NOT EXISTS engagements (
   end_kind text CHECK (end_kind IN ('completed', 'provider_left', 'beneficiary_left', 'reassigned', 'other')),
   ended_at timestamptz,
   notes text,
+  weekly_hours numeric(18,1) CHECK (weekly_hours BETWEEN 0 AND 40),
   status text NOT NULL,
   site_label text,
   service_type_label text,

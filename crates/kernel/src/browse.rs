@@ -79,6 +79,13 @@ impl Kernel {
         if j.is_null() {
             return Ok(Value::Null);
         }
+        // A decimal's own refusals (x-decimal-field): not a number, or more decimals than its scale (never rounded).
+        if let (SqlType::Numeric(scale), Some(s)) = (ty, j.as_str()) {
+            use crate::db::numeric::{canonical, reason};
+            return canonical(s, scale)
+                .map(Value::Decimal)
+                .map_err(|e| PortError::Invalid(reason(e, field, scale)));
+        }
         crate::filter::typed_value(ty, j)
             .ok_or_else(|| PortError::Invalid(Reason::new("field.wrong_type").with("field", field)))
     }
@@ -243,8 +250,16 @@ impl Kernel {
                     }
                     let base = base + counts.len();
                     for (i, c) in lookups.iter().enumerate() {
-                        let v = row.get::<_, Option<String>>(base + i);
-                        r.insert(c.name.to_string(), v.map_or(Value::Null, Value::Text));
+                        let v = match c.list {
+                            // List labels (G-PCA-6): `[{id, label}, ...]`, or null with the list.
+                            true => row
+                                .get::<_, Option<serde_json::Value>>(base + i)
+                                .map_or(Value::Null, Value::Json),
+                            false => row
+                                .get::<_, Option<String>>(base + i)
+                                .map_or(Value::Null, Value::Text),
+                        };
+                        r.insert(c.name.to_string(), v);
                     }
                     Ok(r)
                 })
@@ -365,6 +380,7 @@ impl Kernel {
                 by: k.by,
                 on: k.on,
                 view,
+                list: k.list,
             });
         }
         Ok(out)

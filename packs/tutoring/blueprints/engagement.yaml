@@ -26,6 +26,8 @@ fields:
   # platform has no field-level read rules yet. Nothing private goes here; staff-only notes wait for field-level
   # hiding (gap plan-11, docs/lessons.d/planning-pack.md).
   - { name: notes, type: text, nullable: true, label: field.engagement.notes, rules: { max_len: 2000 } }
+  # Hours a week the pair plans (x-decimal-field): an exact decimal of one place, 0 to 40 (`1.5`, never rounded).
+  - { name: weekly_hours, type: decimal, nullable: true, label: field.engagement.weekly_hours, rules: { scale: 1, min: 0, max: 40 } }
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: engagements_tenant_site, columns: [tenant_id, site_id] }
@@ -98,9 +100,9 @@ rules:
   - { require: "record.referent_id == null || related.referent_roles.exists(m, m.role in ['referent', 'coordinator', 'manager'])", refused: engagement.referent_not_eligible, on_set: [referent_id] }
 # The service type and the mode are fixed at creation (they choose the lifecycle variant later, step 9).
 create:
-  fields: [site_id, title, service_type_id, delivery_mode, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, notes]
+  fields: [site_id, title, service_type_id, delivery_mode, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, notes, weekly_hours]
 update:
-  fields: [title, commitment_ends_on, notes]
+  fields: [title, commitment_ends_on, notes, weekly_hours]
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.engagement.site_label }
@@ -112,8 +114,8 @@ read_model:
     - { name: report_count, entity: report, by: engagement_id, label: field.engagement.report_count }
 list:
   search: [title]
-  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind]
-  sort: [title, starts_on, commitment_ends_on, site_label, service_type_label, sessions_done, sessions_planned, report_count]
+  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, weekly_hours]
+  sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, report_count]
   default_sort: title
 access:
   entity_type: Engagement

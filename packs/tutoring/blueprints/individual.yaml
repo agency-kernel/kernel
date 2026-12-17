@@ -130,6 +130,11 @@ read_model:
     # each counted once. Both reads are under the reader's own view: a membership the reader cannot see (a family's,
     # for a remote coordinator) counts nothing, nor does a child the reader cannot see.
     - { name: children_count, entity: individual, by: actor_id, on: actor_id, through: { entity: membership, by: actor_id, list: children }, label: field.individual.children_count }
+  # The names of the subjects and levels (G-PCA-6): `[{id, label}]` in the list's order, each label under the reader's
+  # own view of reference items (null for one they cannot see), read with the list rows, nothing stored.
+  list_labels:
+    - { name: subject_labels, of: subject_ids, label: field.individual.subject_labels }
+    - { name: level_labels, of: level_ids, label: field.individual.level_labels }
 list:
   search: [first_name, last_name]
   filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count]

@@ -190,6 +190,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     by: c.by,
                     on: c.on,
                     view: r,
+                    list: c.list,
                 }];
                 let lq = ListQuery::default().order(c.name, Dir::Asc);
                 let lim = crate::Limits::declared().list;

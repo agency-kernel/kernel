@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { evalArgs, fieldOf, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { cardFieldFormat, evalArgs, fieldOf, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -110,11 +110,11 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       <View role="list" style={{ gap: th.space(2) }}>
         {res.rows.map((row) => {
           const l = link(row);
-          const title = display(meta, card.title, row[card.title], undefined, ctx.locale, opts(row));
+          const title = display(meta, card.title, row[card.title], cardFieldFormat(card.title, p.columns, meta), ctx.locale, opts(row));
           return (
             <View role="listitem" key={String(row.id)} testID={`row-${row.id}`} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
               {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
-              {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, row[m], undefined, ctx.locale, opts(row))).join(' · ')}</Txt> : null}
+              {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, row[m], cardFieldFormat(m, p.columns, meta), ctx.locale, opts(row))).join(' · ')}</Txt> : null}
               {card.badge ? <Formatted v={row[card.badge]} format="pill" ctx={ctx} tones={card.tones} text={display(meta, card.badge, row[card.badge], 'pill', ctx.locale, opts(row, card.tones))} /> : null}
               {actions(row)}
             </View>

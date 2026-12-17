@@ -30,6 +30,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | reference (`ref:`), uuid | `eq`, `in`, `not_in` |
 | other text | `eq`, `in`, `not_in`; `contains` when the field is in `list.search` |
 | int | `eq`, `range` |
+| decimal | `eq`, `range` (values as decimal text or an integer, compared as numbers) |
 | date, timestamp | `range`, `relative` |
 | bool | `eq` |
 | multi-select (a json list of declared `options`, `multiple: true`) | `contains_any` (`values`: the row's list holds at least one, each a declared option) |

@@ -321,6 +321,8 @@ pub(crate) struct Lookup<'a> {
     pub by: &'static str,
     pub on: Option<&'static str>,
     pub view: Residual,
+    /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
+    pub list: bool,
 }
 
 /// `(SELECT <display> FROM rel AS _lk WHERE _lk.tenant_id = $1 AND _lk.by = outer.on AND (view) ORDER BY _lk.id
@@ -330,6 +332,9 @@ pub(crate) fn lookup_expr(
     outer: &Table,
     b: &mut Binder,
 ) -> Result<String, KernelError> {
+    if c.list {
+        return list_labels_expr(c, outer, b);
+    }
     let access = match &(c.view) {
         Residual::Never => return Ok("NULL::text".into()),
         Residual::Always => String::new(),
@@ -353,6 +358,50 @@ pub(crate) fn lookup_expr(
         t1 = Binder::TENANT,
         o = outer.name,
         id = c.table.id_column,
+    ))
+}
+
+/// `[{id, label}, ...]` for the ids of the listed row's ref list `by`, in its order, each label the display of that row
+/// of `table` among the rows the reader sees: null for one the reader may not see, its id still listed. Null when the
+/// list is. Every write parses the ids (G79); one not in the hyphenated form is never cast, so it reads a null label
+/// rather than failing the read.
+fn list_labels_expr(c: &Lookup, outer: &Table, b: &mut Binder) -> Result<String, KernelError> {
+    let of = outer
+        .column(c.by)
+        .filter(|x| x.ty == crate::catalog::SqlType::Jsonb)
+        .ok_or_else(|| KernelError::Config(format!("list_labels {}: {}", c.name, c.by)))?
+        .name;
+    let access = match &(c.view) {
+        // The reader sees no row of the target (view Never): every label is null.
+        Residual::Never => None,
+        Residual::Always => Some(String::new()),
+        Residual::Conditional(r) => {
+            c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
+            Some(format!(" AND ({})", render(r, b)?))
+        }
+    };
+    let label = match access {
+        None => "NULL::text".to_string(),
+        Some(access) => {
+            let hex = |n: usize| format!("[0-9a-fA-F]{{{n}}}");
+            let form = format!("^{}-{}-{}-{}-{}$", hex(8), hex(4), hex(4), hex(4), hex(12));
+            format!(
+                "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{id} = \
+                 (CASE WHEN _it._ref ~ {form} THEN _it._ref::uuid END){access})",
+                display = display_sql(c.table, "_lk", b)?,
+                rel = c.table.name,
+                tc = c.table.tenant_column,
+                t1 = Binder::TENANT,
+                id = c.table.id_column,
+                form = b.bind(Param::Text(form)),
+            )
+        }
+    };
+    Ok(format!(
+        "(CASE WHEN {o}.{of} IS NULL THEN NULL ELSE (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', _it._ref, \
+         'label', {label}) ORDER BY _it._ord), '[]'::jsonb) FROM jsonb_array_elements_text({o}.{of}) WITH ORDINALITY \
+         AS _it(_ref, _ord)) END)",
+        o = outer.name,
     ))
 }
 
@@ -852,6 +901,7 @@ pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelE
     let s = match v {
         Value::Text(s) => s,
         Value::Int(i) => return check_range(r, col, *i),
+        Value::Decimal(d) => return check_decimal_range(r, col, d),
         // a list of references (no options) is checked against its target (`refs::check_ref_lists`)
         Value::Json(j) if r.multiple && !r.options.is_empty() => return check_multiple(r, col, j),
         _ => return Ok(()),
@@ -907,6 +957,35 @@ fn check_range(r: &manifest::FieldRules, col: &str, i: i64) -> Result<(), Kernel
     }
     if let Some(m) = r.max
         && i > m
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_large")
+                .with("field", col)
+                .with("max", m),
+        ));
+    }
+    Ok(())
+}
+
+/// A decimal's range (x-decimal-field): `min` and `max` are whole units, compared exactly on the digits (18 at most,
+/// so an i128 holds the value and the bound at the value's scale).
+fn check_decimal_range(r: &manifest::FieldRules, col: &str, d: &str) -> Result<(), KernelError> {
+    let (int, frac) = d.split_once('.').unwrap_or((d, ""));
+    let unit = 10i128.pow(frac.len() as u32);
+    let scaled: i128 = format!("{int}{frac}").parse().map_err(|_| {
+        KernelError::Invalid(Reason::new("field.decimal_invalid").with("field", col))
+    })?;
+    if let Some(m) = r.min
+        && scaled < i128::from(m) * unit
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_small")
+                .with("field", col)
+                .with("min", m),
+        ));
+    }
+    if let Some(m) = r.max
+        && scaled > i128::from(m) * unit
     {
         return Err(KernelError::Invalid(
             Reason::new("field.too_large")

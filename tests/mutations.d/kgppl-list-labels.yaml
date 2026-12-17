@@ -1,0 +1,60 @@
+# Mutation checks of lane KG-PPL's kgppl/ref-list-labels (G-PCA-6), format and rules: tests/mutations.d/README.md.
+# A list read names the items of a ref list under the reader's own view of the target, and a pack may name only a
+# visible ref list into a shown target, never sorted on. Lesson in docs/lessons.d/kgppl-ref-list-labels.md (kgppl-ll-1).
+format: mutations/1
+mutations:
+  # Each label is read under the reader's view: without it the coordinator reads the name of another site's person.
+  - id: list-labels-under-view
+    rule: kgppl-ll-1
+    file: crates/kernel/src/query.rs
+    search: "            Some(format!(\" AND ({})\", render(r, b)?))\n"
+    replace: "            Some(format!(\" AND (({}) OR true)\", render(r, b)?))\n"
+    run: cargo test -p server --all-features --test ref_lists an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one
+    fails_with: "hidden peer named"
+    needs: [db]
+
+  # A reader whose view of the target is Never reads every label null: without the arm they read the names.
+  - id: list-labels-view-never
+    rule: kgppl-ll-1
+    file: crates/kernel/src/query.rs
+    search: "        Residual::Never => None,\n"
+    replace: "        Residual::Never => Some(String::new()),\n"
+    run: cargo test -p server --all-features --test ref_lists a_reader_who_sees_no_item_reads_ids_without_names
+    fails_with: "an item named to a reader who sees no item"
+    needs: [db]
+
+  # `of` is a ref list: a single reference (site_id) is refused at load.
+  - id: list-labels-ref-list-only
+    rule: kgppl-ll-1
+    file: crates/manifest/src/validate.rs
+    search: "                .and_then(|fd| fd.ref_list())\n                .filter(|_| !internal)\n"
+    replace: "                .and_then(|fd| fd.ref_to.as_deref())\n                .filter(|_| !internal)\n"
+    run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
+    fails_with: "list labels case of: site_id"
+
+  # `of` is never internal: its names would show what the list holds to a reader who may not see it.
+  - id: list-labels-not-internal
+    rule: kgppl-ll-1
+    file: crates/manifest/src/validate.rs
+    search: "                .and_then(|fd| fd.ref_list())\n                .filter(|_| !internal)\n"
+    replace: "                .and_then(|fd| fd.ref_list())\n"
+    run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
+    fails_with: "list labels case internal: \\[subject_ids"
+
+  # The target is shown as a lookup's is: a display of plain fields (a timestamp's SQL text would differ).
+  - id: list-labels-target-shown
+    rule: kgppl-ll-1
+    file: crates/manifest/src/validate.rs
+    search: "            shown(m, target, &bad)?;\n"
+    replace: "            let _ = (target, &bad);\n"
+    run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
+    fails_with: "list labels showing a timestamp: loaded"
+
+  # List labels are a JSON list of names: never in list.sort.
+  - id: list-labels-not-sorted
+    rule: kgppl-ll-1
+    file: crates/manifest/src/validate.rs
+    search: "                Some(_) => !names,\n"
+    replace: "                Some(_) => true || names,\n"
+    run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
+    fails_with: "list labels case sort: \\[subject_labels"

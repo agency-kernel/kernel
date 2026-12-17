@@ -338,3 +338,13 @@ export type BulkJob = {
   processed: number;
   results: { item: number; id?: string; outcome: 'ok' | 'refused'; code?: string; params?: Record<string, string>; errors?: ReasonCode[] }[];
 };
+
+/** The format a list card draws one of its fields in (G48), as the table draws that field: the format of the column
+ *  that shows it; else, for a field no column shows, a date as a date and a timestamp as a date and time (never the
+ *  raw ISO text); else none. */
+export function cardFieldFormat(field: string, columns: readonly unknown[] | undefined, meta: EntityMeta | null | undefined): string | undefined {
+  const col = (columns ?? []).find((c) => (typeof c === 'string' ? c : (c as { field?: unknown } | null)?.field) === field);
+  if (col && typeof col === 'object' && typeof (col as { format?: unknown }).format === 'string') return (col as { format: string }).format;
+  const type = meta?.fields.find((f) => f.name === field)?.type;
+  return type === 'date' ? 'date' : type === 'timestamp' ? 'datetime' : undefined;
+}

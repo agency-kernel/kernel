@@ -1,0 +1,34 @@
+# Mutation checks of list cards drawing dates as the table does (G48; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-card-dates.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A field no column formats: a date as a date, a timestamp as a date and time.
+  - id: ui-card-dates-type-default
+    rule: uifix-cd-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "  return type === 'date' ? 'date' : type === 'timestamp' ? 'datetime' : undefined;"
+    replace: "  return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/card-dates.test.ts
+    fails_with: "G48: a date field"
+
+  # The web card uses the helper.
+  - id: ui-card-dates-web
+    rule: uifix-cd-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "card.meta.map((m: string) => display(meta, m, getPath(row, m), cardFieldFormat(m, p.columns, meta),"
+    replace: "card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined,"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cards
+    fails_with: "G48 web: the card meta shows the birth date"
+
+  # The native card uses it too.
+  - id: ui-card-dates-native
+    rule: uifix-cd-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "card.meta.map((m) => display(meta, m, row[m], cardFieldFormat(m, p.columns, meta),"
+    replace: "card.meta.map((m) => display(meta, m, row[m], undefined,"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cards
+    fails_with: "G48 native: the card meta shows the birth date"

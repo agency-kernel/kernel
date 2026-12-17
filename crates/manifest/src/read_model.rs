@@ -17,6 +17,8 @@ pub struct ReadModel {
     pub counts: Vec<CountDecl>,
     #[serde(default)]
     pub lookups: Vec<LookupDecl>,
+    #[serde(default)]
+    pub list_labels: Vec<ListLabelsDecl>,
 }
 
 /// A stored copy of the `display` of the record a `ref` field points at, or of one `field` of it. The kernel sets
@@ -107,8 +109,23 @@ pub struct LookupDecl {
     pub label: String,
 }
 
+/// The labels of a list of references (G-PCA-6): `of` is a ref list (G79), and the column reads, on list rows, as a
+/// JSON list of `{id, label}`, one per id in the field's order, `label` the display of that record under the
+/// reader's own view of the target: null for a record the reader may not see (or a tenant with the target's module
+/// off), so it never shows more than opening each record would. Read at read time like a lookup: nothing stored,
+/// nothing stale. Null when the field is. Never sorted, filtered or searched.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListLabelsDecl {
+    pub name: String,
+    /// The ref-list field whose items are labelled.
+    pub of: String,
+    pub label: String,
+}
+
 impl Blueprint {
-    /// Names of the declared read-model columns (labels, computed, counts, lookups), in declaration order.
+    /// Names of the declared read-model columns (labels, computed, counts, lookups, list labels), in declaration
+    /// order.
     pub fn read_columns(&self) -> impl Iterator<Item = &str> {
         let r = &self.read_model;
         r.labels
@@ -117,6 +134,7 @@ impl Blueprint {
             .chain(r.computed.iter().map(|c| c.name.as_str()))
             .chain(r.counts.iter().map(|c| c.name.as_str()))
             .chain(r.lookups.iter().map(|c| c.name.as_str()))
+            .chain(r.list_labels.iter().map(|c| c.name.as_str()))
     }
     /// The `{field}` placeholders of the display template.
     pub fn display_fields(&self) -> Vec<&str> {

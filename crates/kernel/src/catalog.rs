@@ -335,6 +335,9 @@ pub struct LookupCol {
     pub table: &'static str,
     pub by: &'static str,
     pub on: Option<&'static str>,
+    /// List labels (G-PCA-6): `by` is a ref list of this record (`on` unused), and `name` the `{id, label}` of each
+    /// of its items, a label the display of that row of `table` among the rows the reader sees.
+    pub list: bool,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -1317,8 +1320,18 @@ impl Catalog {
                             table: table_of(&c.entity)?,
                             by: intern(&c.by),
                             on: c.on.as_deref().map(intern),
+                            list: false,
                         })
                     })
+                    .chain(b.read_model.list_labels.iter().filter_map(|c| {
+                        Some(LookupCol {
+                            name: intern(&c.name),
+                            table: table_of(b.field(&c.of)?.ref_list()?)?,
+                            by: intern(&c.of),
+                            on: None,
+                            list: true,
+                        })
+                    }))
                     .collect(),
                 tree: b.tree.as_ref().map(|x| Tree {
                     closure: intern(&x.closure),
