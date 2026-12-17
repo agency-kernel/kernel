@@ -37,7 +37,8 @@ mutations:
     search: "            Some(Value::Uuid(u)) => units.push(*u),"
     replace: "            Some(Value::Uuid(_)) => {}"
     run: cargo test -p kernel --all-features --lib tests::reach::rank_and_scope_come_from_one_membership
-    fails_with: "a unit only a lower-ranked membership manages refused"
+    # G-PCA2-9b: an unseen unit is refused by `ref: org_unit` first; the probe with every unit in view meets reach.
+    fails_with: "a unit in view that only a lower-ranked membership manages refused"
     needs: [db]
 
   - id: reach-duplicate-order

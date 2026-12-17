@@ -12,7 +12,7 @@ partitioned: true
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: site_id, type: uuid, label: field.common.site }
+  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
   - { name: provider_id, type: uuid, label: field.occurrence.provider }
   - { name: beneficiary_id, type: uuid, label: field.occurrence.beneficiary }
   - { name: substitute_id, type: uuid, nullable: true, label: field.occurrence.substitute }

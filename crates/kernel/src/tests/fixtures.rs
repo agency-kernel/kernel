@@ -86,6 +86,21 @@ pub(crate) async fn seed_tenant(data: &Client, schema: &str) -> TenantFx {
                 .expect("closure row");
         }
     }
+    // The units themselves, so a `ref: org_unit` (a site, a membership's unit) finds them (G-PCA2-9b).
+    let unit = format!(
+        "INSERT INTO {schema}.org_units (tenant_id, id, parent_id, kind, name) VALUES ($1, $2, $3, $4, 'unit') \
+         ON CONFLICT (tenant_id, id) DO NOTHING"
+    );
+    let mut units = vec![(org.net, None, "network")];
+    for (r, sites) in org.regions.iter().zip(&org.sites) {
+        units.push((*r, Some(org.net), "region"));
+        units.extend(sites.iter().map(|s| (*s, Some(*r), "site")));
+    }
+    for (u, parent, kind) in units {
+        data.execute(&unit, &[&id.0, &u, &parent, &kind])
+            .await
+            .expect("org unit row");
+    }
     TenantFx {
         id,
         org,

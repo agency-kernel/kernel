@@ -234,7 +234,16 @@ async fn rank_and_scope_come_from_one_membership() {
         code(create(&w, &c, membership(w.site, "tutor", &[])).await),
         "created"
     );
-    // The coordinator's rank with the tutor's network scope: refused.
+    // The coordinator's rank with the tutor's network scope: refused. G-PCA2-9b: the network unit is outside the
+    // coordinator membership's org reach, so `ref: org_unit` answers first, as for a unit nobody holds (hidden =
+    // unknown, policies.cedar "Org reach"); it was membership.beyond_reach. The update below still meets reach.
+    let at_net = "SELECT count(*) FROM memberships WHERE tenant_id = $1 AND org_unit_id = $2 AND role = 'coordinator'";
+    let before: i64 = w
+        .admin
+        .query_one(at_net, &[&w.t.id.0, &w.t.org.net])
+        .await
+        .unwrap()
+        .get(0);
     assert_eq!(
         code(
             create(
@@ -244,14 +253,46 @@ async fn rank_and_scope_come_from_one_membership() {
             )
             .await
         ),
-        "membership.beyond_reach",
+        "field.ref_not_found",
         "one membership's rank with another's scope refused on create"
     );
+    let after: i64 = w
+        .admin
+        .query_one(at_net, &[&w.t.id.0, &w.t.org.net])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(after, before, "the refused create wrote no membership");
+    // The same rank-and-scope mix at a unit the coordinator sees (their own site): reach still refuses it.
+    assert_eq!(
+        code(create(&w, &c, membership(w.site, "coordinator", &[w.t.org.net])).await),
+        "membership.beyond_reach",
+        "one membership's rank with another's scope refused on create, at a unit in reach"
+    );
     // Cedar allows it (the union of scopes holds the other site); only the tutor membership manages that site.
+    // G-PCA2-9b: that site is outside the coordinator membership's org reach, so `ref: org_unit` answers first (hidden
+    // = unknown); it was membership.beyond_reach.
+    let at_other = "SELECT count(*) FROM memberships WHERE tenant_id = $1 AND org_unit_id = $2 AND role = 'coordinator'";
+    let before: i64 = w
+        .admin
+        .query_one(at_other, &[&w.t.id.0, &w.other_site])
+        .await
+        .unwrap()
+        .get(0);
     assert_eq!(
         code(create(&w, &c, membership(w.other_site, "coordinator", &[])).await),
-        "membership.beyond_reach",
+        "field.ref_not_found",
         "a unit only a lower-ranked membership manages refused"
+    );
+    let after: i64 = w
+        .admin
+        .query_one(at_other, &[&w.t.id.0, &w.other_site])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        after, before,
+        "the refused create at the other site wrote no membership"
     );
     // Self-promotion: the writer's own site membership widened to the network.
     let v: i64 = w
@@ -271,6 +312,20 @@ async fn rank_and_scope_come_from_one_membership() {
         code(w.k.update(&c, "memberships", RecordId(own), widen).await),
         "membership.self_grant",
         "self-promotion through another membership's scope refused"
+    );
+    // G-PCA2-9b: with a tenant set letting a tutor see every unit, the other site is in the writer's view, so the ref
+    // finds it and reach alone judges the unit: still refused (only the tutor membership manages it).
+    let set = format!(
+        "{}\n@id(\"probe-tutor-org-units\")\npermit (principal in Role::\"tutor\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n",
+        manifest::tutoring().policies
+    );
+    w.k.publish_policies(&w.net_coord, &set)
+        .await
+        .expect("the network coordinator publishes");
+    assert_eq!(
+        code(create(&w, &c, membership(w.other_site, "coordinator", &[])).await),
+        "membership.beyond_reach",
+        "a unit in view that only a lower-ranked membership manages refused"
     );
 }
 

@@ -419,7 +419,7 @@ async fn who_imports_how_much_and_replay() {
 
 /// Review of the memberships edge (D18 note): an import of memberships runs every row through the single write's
 /// membership checks, as the sender: reach, no self-grant, children only on a guardian role. A coordinator's file
-/// with one good row and three bad ones makes the good one only, each bad row with the single write's reason.
+/// with one good row and four bad ones makes the good one only, each bad row with the single write's reason.
 #[tokio::test]
 async fn an_import_of_memberships_meets_every_membership_check() {
     let Some(w) = world().await else { return };
@@ -434,7 +434,10 @@ async fn an_import_of_memberships_meets_every_membership_check() {
         row(w.coord_id, w.site, "tutor", vec![], vec![]),
         // Children on a role that carries no guardian authority.
         row(new2, w.site, "tutor", vec![], vec![new1]),
-        // Beyond the coordinator's reach: the whole network.
+        // Beyond the coordinator's reach: their own site, scoped to the whole network.
+        row(new2, w.site, "coordinator", vec![w.net], vec![]),
+        // At the network unit, outside their org reach (G-PCA2-9b): `ref: org_unit` answers first, as for a unit
+        // nobody holds (hidden = unknown). Before the ref this row was membership.beyond_reach.
         row(new2, w.net, "coordinator", vec![w.net], vec![]),
     ];
     let before = w.db.count(w.tenant, "memberships").await;
@@ -462,12 +465,13 @@ async fn an_import_of_memberships_meets_every_membership_check() {
     let r = job["results"].as_array().unwrap();
     let code = |i: usize| r[i]["code"].as_str().unwrap_or("ok").to_string();
     assert_eq!(
-        (0..4).map(code).collect::<Vec<_>>(),
+        (0..5).map(code).collect::<Vec<_>>(),
         [
             "ok",
             "membership.self_grant",
             "membership.children_role",
-            "membership.beyond_reach"
+            "membership.beyond_reach",
+            "field.ref_not_found"
         ],
         "each imported membership meets the single write's checks: {job}"
     );

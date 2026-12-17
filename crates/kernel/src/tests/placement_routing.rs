@@ -198,6 +198,14 @@ async fn stale_cache_does_not_pick_the_schema() {
         )
         .await
         .unwrap();
+    // The units move with the closure (a site is a `ref: org_unit`, G-PCA2-9b).
+    admin
+        .execute(
+            "INSERT INTO tenant_moved.org_units SELECT * FROM public.org_units WHERE tenant_id = $1",
+            &[&t.id.0],
+        )
+        .await
+        .unwrap();
     admin
         .execute(
             "UPDATE tenants SET placement = 'own_schema', schema_name = 'tenant_moved' WHERE id = $1",
