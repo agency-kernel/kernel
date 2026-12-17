@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, evalArgs, fieldOf, formFieldMeta, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, evalArgs, fieldOf, formFieldMeta, formWrite, writeFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -41,9 +41,11 @@ function RecordForm({ node, ctx }: NodeProps) {
   }, [src]);
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
   const zone = p.zone_field && src?.[p.zone_field] ? String(src[p.zone_field]) : undefined;
-  const enabled = p.command ? ctx.api.decide('command', p.command) && (p.mode === 'create' || src?.can?.[p.command] === true) : false;
+  // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.
+  const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
+  const enabled = write !== null;
   const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
-  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, [...all, ...Object.keys(fixed)], { ...v, ...fixed });
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...all, ...Object.keys(fixed)]), { ...v, ...fixed });
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
   const preview = useMemo(

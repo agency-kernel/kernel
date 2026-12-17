@@ -155,3 +155,25 @@ export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>
 export function formKey(p: Record<string, any>, scope: Record<string, unknown>): string {
   return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), evalArgs(p.values, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
 }
+
+/** A form's props as far as its write goes: `self_update` is set by the compiler (G89) on an edit form of the
+ *  entity's own update whose every field the record's own person may change themself (`access.self_update`). */
+export type FormWriteProps = { entity: string; mode: string; command?: string; self_update?: string[] };
+
+/**
+ * Which write a form may make on its record, from the server's flags on the row: `full` for a create or where the
+ * caller may run the form's command (`_can.edit` or the command's flag); `self` for a self-edit form (G89) where the
+ * caller may set the record's `self_update` fields as its own person (`_can.self_update`); null otherwise. The
+ * server decides the write either way.
+ */
+export function formWrite(p: FormWriteProps, row: { can?: Record<string, boolean> } | undefined): 'full' | 'self' | null {
+  if (!p.command) return null;
+  if (p.mode === 'create' || row?.can?.[p.command] === true) return 'full';
+  if (p.mode === 'edit' && p.self_update?.length && p.command === `${p.entity}.update` && row?.can?.[`${p.entity}.self_update`] === true) return 'self';
+  return null;
+}
+
+/** The fields a write sends: on a self edit only the record's `self_update` fields (a plain update of those). */
+export function writeFields(p: FormWriteProps, write: 'full' | 'self' | null, shown: string[]): string[] {
+  return write === 'self' ? shown.filter((f) => p.self_update!.includes(f)) : shown;
+}

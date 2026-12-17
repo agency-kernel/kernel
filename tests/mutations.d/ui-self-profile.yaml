@@ -1,0 +1,74 @@
+# Mutation checks of the UI runtime following the kernel's self edit and "my profile" (G89; spikes/s4-ui; format and
+# rules: tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-self-profile.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # `self` dropped from list, count and export reads.
+  - id: ui-self-profile-list-param
+    rule: uifix-sp-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter', 'self']);"
+    replace: "const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter']);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/self-profile.test.ts
+    fails_with: "SELF PASSES THROUGH the list"
+
+  # `self` dropped from a one-record read.
+  - id: ui-self-profile-one-param
+    rule: uifix-sp-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "${all.self === 'true' ? '?self=true' : ''}"
+    replace: "${''}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/self-profile.test.ts
+    fails_with: "SELF PASSES THROUGH the one-record read"
+
+  # A self-edit form not enabled on the row's self_update flag.
+  - id: ui-self-profile-enabled
+    rule: uifix-sp-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "row?.can?.[`${p.entity}.self_update`] === true) return 'self';"
+    replace: "row?.can?.[`${p.entity}.self_update`] === true) return null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/self-profile.test.ts
+    fails_with: "SELF EDIT ENABLED on the row flag"
+
+  # A self edit sending every shown field (the kernel would refuse the write).
+  - id: ui-self-profile-only-own-fields
+    rule: uifix-sp-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "return write === 'self' ? shown.filter((f) => p.self_update!.includes(f)) : shown;"
+    replace: "return shown;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/self-profile.test.ts
+    fails_with: "SELF EDIT SENDS only its fields"
+
+  # The compiler no longer marks a self-edit form.
+  - id: ui-self-profile-compiler-mark
+    rule: uifix-sp-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      if (self) props.self_update = self;"
+    replace: "      if (self) void 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/self-profile.test.ts
+    fails_with: "COMPILED FORM CARRIES self_update"
+
+  # The web form ignores the self flag (needs edit, as before G89).
+  - id: ui-self-profile-web
+    rule: uifix-sp-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;"
+    replace: "  const write = p.command && ctx.api.decide('command', p.command) ? formWrite({ ...p, self_update: undefined }, src) : null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "G89 web: the person"'
+    fails_with: "G89 web: SELF FORM ENABLED on _can.self_update"
+
+  # The native form too.
+  - id: ui-self-profile-native
+    rule: uifix-sp-1
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "  const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;"
+    replace: "  const write = p.command && ctx.api.decide('command', p.command) ? formWrite({ ...p, self_update: undefined }, src) : null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off self-profile -g "G89 native: the person"'
+    fails_with: "G89 native: SELF FORM ENABLED on _can.self_update"

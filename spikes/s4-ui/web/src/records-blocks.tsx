@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { cardFieldFormat, celBool, createPreview, DEFAULT_SPANS, formFieldMeta, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { cardFieldFormat, celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
@@ -628,9 +628,11 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const text = (code: string, params: Record<string, string>) =>
     interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
   // Policy reachable at all (compile time) and, when editing, this record's own flag from the API (state, rows).
-  const enabled = p.command ? ctx.api.decide('command', p.command) && (p.mode === 'create' || src?.can?.[p.command] === true) : false;
+  // G89: a self-edit form (compiled `self_update`) is enabled on the row's `_can.self_update` and sends only those fields.
+  const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
+  const enabled = write !== null;
   const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
-  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, [...all, ...Object.keys(fixed)], { ...v, ...fixed });
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...all, ...Object.keys(fixed)]), { ...v, ...fixed });
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
   const preview = useMemo(
