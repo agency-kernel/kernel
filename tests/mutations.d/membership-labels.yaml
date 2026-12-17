@@ -37,8 +37,8 @@ mutations:
   - id: lookup-display-no-timestamp
     rule: ml-2
     file: crates/manifest/src/validate.rs
-    search: "                .is_some_and(|fd| fd.ty != FieldType::Timestamp && fd.ty != FieldType::Json)"
-    replace: "                .is_some_and(|fd| fd.ty != FieldType::Json)"
+    search: "            .is_some_and(|fd| fd.ty != FieldType::Timestamp && fd.ty != FieldType::Json)"
+    replace: "            .is_some_and(|fd| fd.ty != FieldType::Json)"
     run: cargo test -p manifest --lib tests::a_lookup_matches_and_shows_no_internal_field
     fails_with: "a lookup showing a timestamp: loaded"
 

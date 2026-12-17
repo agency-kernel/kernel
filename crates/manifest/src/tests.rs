@@ -4532,6 +4532,70 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     }
 }
 
+/// G-PCA-6: list labels name the items of a ref list (G79) of the record, never internal (the names would show what it
+/// holds), on a target shown as a lookup's is (a display of plain fields); they are a JSON list, so never sorted on.
+/// All checked at load.
+#[test]
+fn list_labels_name_a_visible_ref_list() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    let cases = [
+        (
+            IND,
+            "of: subject_ids,",
+            "of: modes,",
+            "list_labels subject_labels: modes is not a ref list",
+        ),
+        (
+            IND,
+            "of: subject_ids,",
+            "of: site_id,",
+            "list_labels subject_labels: site_id is not a ref list",
+        ),
+        (
+            IND,
+            "internal: [email,",
+            "internal: [subject_ids, email,",
+            "list_labels subject_labels: subject_ids is not a ref list (or it is internal)",
+        ),
+        (
+            IND,
+            "sort: [last_name,",
+            "sort: [subject_labels, last_name,",
+            "list.sort: subject_labels is not a usable field",
+        ),
+    ];
+    for (path, from, to, needle) in cases {
+        match tutoring_with(path, from, to) {
+            Ok(_) => panic!("list labels case {to} loads"),
+            Err(e) => assert!(e.to_string().contains(needle), "list labels case {to}: {e}"),
+        }
+    }
+    // A target whose display shows a timestamp (a field added for the case): rendered in SQL, its text would differ.
+    const ITEM: &str = "packs/tutoring/blueprints/ref_item.yaml";
+    match tutoring_with_all(&[
+        (ITEM, "display: \"{label}\"", "display: \"{label} {since}\""),
+        (
+            ITEM,
+            "  - { name: main,",
+            "  - { name: since, type: timestamp, nullable: true, label: field.ref_item.label }\n  - { name: main,",
+        ),
+    ]) {
+        Ok(_) => panic!("list labels showing a timestamp: loaded"),
+        Err(e) => assert!(
+            e.to_string().contains(
+                "list_labels subject_labels: ref_item's display field since is not a plain field"
+            ),
+            "list labels showing a timestamp: {e}"
+        ),
+    }
+    let m = tutoring();
+    let b = m.blueprint("individual").unwrap();
+    assert_eq!(
+        crate::validate::column_type(b, "level_labels"),
+        Some(FieldType::Json)
+    );
+}
+
 /// A partial unique index names literal values of a bool or an options field and a declared 409; a `later` lock
 /// covers named date, timestamp or int fields only.
 #[test]

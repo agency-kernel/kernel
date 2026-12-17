@@ -456,6 +456,7 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
     }
     lookups(m, &label)?;
+    list_labels(m, &label)?;
     automations(m, &label)?;
     modules(m, &label)?;
     module_reach(m)?;
@@ -1310,10 +1311,12 @@ fn blueprint(
             });
             // A count filters too (`eq`, `range`): the kernel renders the list's own count under the reader's view.
             let count = b.read_model.counts.iter().any(|c| &c.name == x);
+            // List labels (G-PCA-6) are only read: a JSON list of names, nothing to order by.
+            let names = b.read_model.list_labels.iter().any(|c| &c.name == x);
             let ok = match column_type(b, x) {
                 Some(t) if what == "search" => base && t == FieldType::Text,
                 Some(t) if what == "filter" => (base && (t != FieldType::Json || multi)) || count,
-                Some(_) => true,
+                Some(_) => !names,
                 None => false,
             };
             if !ok {
@@ -1421,6 +1424,9 @@ pub fn column_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     }
     if r.lookups.iter().any(|c| c.name == name) {
         return Some(FieldType::Text);
+    }
+    if r.list_labels.iter().any(|c| c.name == name) {
+        return Some(FieldType::Json);
     }
     let c = r.computed.iter().find(|c| c.name == name)?;
     crate::expr::compile(&c.expr, &|n| base_type(b, n))
@@ -1676,29 +1682,7 @@ fn lookups(
         let f = b.entity.as_str();
         label(f, &k.label)?;
         let bad = |why: &str| err(f, format!("lookup {}: {why}", k.name));
-        let Some(x) = m.blueprints.iter().find(|x| x.entity == k.entity) else {
-            return Err(bad(&format!("{} is not an entity", k.entity)));
-        };
-        // Read under the reader's view of the target: it needs an access map, and a display to show.
-        if x.access.is_none() {
-            return Err(bad(&format!("{} has no access map", k.entity)));
-        }
-        let Some(d) = &x.display else {
-            return Err(bad(&format!("{} declares no display", k.entity)));
-        };
-        // The display is rendered in SQL as text: every placeholder a plain field, not a timestamp (whose text form
-        // would differ from the display elsewhere). An internal field is never in a display (`access internal`).
-        for p in crate::read_model::template_fields(d) {
-            if !x
-                .field(p)
-                .is_some_and(|fd| fd.ty != FieldType::Timestamp && fd.ty != FieldType::Json)
-            {
-                return Err(bad(&format!(
-                    "{}'s display field {p} is not a plain field (a timestamp, json or read-model column)",
-                    k.entity
-                )));
-            }
-        }
+        let x = shown(m, &k.entity, &bad)?;
         // `by`: a uuid of the target, never internal (which row matches would tell what it holds).
         if !x.field(&k.by).is_some_and(|fd| fd.ty == FieldType::Uuid) || internal(x, &k.by) {
             return Err(bad(&format!(
@@ -1714,6 +1698,70 @@ fn lookups(
                 "on {on} is not a uuid field of {} (or it is internal)",
                 b.entity
             )));
+        }
+    }
+    Ok(())
+}
+
+/// The target of a lookup or list labels (`entity`), read at read time under the reader's view: it exists, has an
+/// access map, and a display rendered in SQL as plain text.
+fn shown<'m>(
+    m: &'m Manifest,
+    entity: &str,
+    bad: &dyn Fn(&str) -> ManifestError,
+) -> Result<&'m Blueprint, ManifestError> {
+    let Some(x) = m.blueprints.iter().find(|x| x.entity == entity) else {
+        return Err(bad(&format!("{entity} is not an entity")));
+    };
+    // Read under the reader's view of the target: it needs an access map, and a display to show.
+    if x.access.is_none() {
+        return Err(bad(&format!("{} has no access map", entity)));
+    }
+    let Some(d) = &x.display else {
+        return Err(bad(&format!("{} declares no display", entity)));
+    };
+    // The display is rendered in SQL as text: every placeholder a plain field, not a timestamp (whose text form
+    // would differ from the display elsewhere). An internal field is never in a display (`access internal`).
+    for p in crate::read_model::template_fields(d) {
+        if !x
+            .field(p)
+            .is_some_and(|fd| fd.ty != FieldType::Timestamp && fd.ty != FieldType::Json)
+        {
+            return Err(bad(&format!(
+                "{}'s display field {p} is not a plain field (a timestamp, json or read-model column)",
+                entity
+            )));
+        }
+    }
+    Ok(x)
+}
+
+/// List labels (G-PCA-6): `of` is a ref list of the blueprint (G79), not internal (the labels would show what it
+/// holds), into a target read as a lookup's is (`shown`).
+fn list_labels(
+    m: &Manifest,
+    label: &dyn Fn(&str, &str) -> Result<(), ManifestError>,
+) -> Result<(), ManifestError> {
+    for b in &m.blueprints {
+        let f = b.entity.as_str();
+        for k in &b.read_model.list_labels {
+            label(f, &k.label)?;
+            let bad = |why: &str| err(f, format!("list_labels {}: {why}", k.name));
+            let internal = b
+                .access
+                .as_ref()
+                .is_some_and(|a| a.internal.contains(&k.of));
+            let Some(target) = b
+                .field(&k.of)
+                .and_then(|fd| fd.ref_list())
+                .filter(|_| !internal)
+            else {
+                return Err(bad(&format!(
+                    "{} is not a ref list (or it is internal)",
+                    k.of
+                )));
+            };
+            shown(m, target, &bad)?;
         }
     }
     Ok(())

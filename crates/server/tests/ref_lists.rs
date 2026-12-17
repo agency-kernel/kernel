@@ -2,7 +2,7 @@
 //! the people directory's `subject_ids` (`ref: ref_item`, `ref_where: { kind: subject }`, `rules: { multiple: true }`).
 //! A list of subjects is created, read back and changed; an item of another kind, an id nobody holds and another
 //! agency's item are refused alike (`field.ref_not_found`, 404 like a single reference), and a repeated id is refused; the list filter "contains any of" finds the people naming one of the items and matches
-//! nothing for an id the reader cannot see.
+//! nothing for an id the reader cannot see. List rows name the items (G-PCA-6), each under the reader's own view.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -46,6 +46,14 @@ fn with_peers() -> &'static manifest::Manifest {
     assert!(f.1.contains("level_ids, entered_on"));
     f.1 =
         f.1.replace("level_ids, entered_on", "level_ids, peer_ids, entered_on");
+    // and named on list reads (G-PCA-6)
+    let labels = "    - { name: level_labels,";
+    assert!(f.1.contains(labels));
+    f.1 = f.1.replacen(
+        labels,
+        "    - { name: peer_labels, of: peer_ids, label: field.individual.subject_labels }\n    - { name: level_labels,",
+        1,
+    );
     let m = manifest::Manifest::from_sources(&manifest::Sources {
         files: files
             .iter()
@@ -64,6 +72,8 @@ struct W {
     other_manager: String,
     /// A coordinator of `site` only: sees the people of `site`, not those of `site_b`.
     coordinator: String,
+    /// A tenant-wide coordinator (the pack's admin role) as a kernel caller, to publish the tenant's policies.
+    as_admin: RequestCtx,
     db: TestDb,
 }
 
@@ -93,6 +103,9 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     db.bootstrap_member(tenant, ActorId(m), net, "manager", &[net])
         .await;
     db.bootstrap_member(tenant, ActorId(co), site, "coordinator", &[site])
+        .await;
+    let admin = Uuid::new_v4();
+    db.bootstrap_member(tenant, ActorId(admin), net, "coordinator", &[net])
         .await;
     db.add_tenant(other, true).await;
     db.add_org(other, &[(other_site, None)]).await;
@@ -127,6 +140,7 @@ async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
         manager,
         other_manager,
         coordinator,
+        as_admin: RequestCtx::user(tenant, ActorId(admin)),
         db,
     })
 }
@@ -173,6 +187,15 @@ impl W {
         )
         .await
     }
+    /// Column `col` of `last`'s row in the people list `tok` reads (read-model columns are on list rows only).
+    async fn listed(&self, tok: &str, last: &str, col: &str) -> J {
+        let (_, j) = self.call("GET", "/v1/records/individual", tok, None).await;
+        let rows = j["items"].as_array().unwrap().iter();
+        rows.filter(|r| r["last_name"] == last)
+            .map(|r| r[col].clone())
+            .next()
+            .unwrap()
+    }
     /// Last names of the people the manager lists with `filter`.
     async fn names(&self, filter: J) -> Vec<String> {
         self.names_as(&self.manager, filter).await
@@ -196,6 +219,39 @@ impl W {
             .map(|r| r["last_name"].as_str().unwrap().to_string())
             .collect()
     }
+}
+
+/// G-PCA-6, a reader whose view of the target is Never (REV-1): the tenant forbids coordinators to view reference
+/// items. The coordinator still lists the person, and reads each id of the list with a null name; the manager reads
+/// the name.
+#[tokio::test]
+async fn a_reader_who_sees_no_item_reads_ids_without_names() {
+    let Some(w) = world().await else { return };
+    let maths = w.item(&w.manager, "subject", "maths").await;
+    let (st, j) = w.person("Ess", json!([maths])).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let base = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../packs/tutoring/access/policies.cedar"),
+    )
+    .unwrap();
+    let closed = format!(
+        "{base}\n@id(\"test-no-ref-items\")\nforbid (principal in Role::\"coordinator\", action == Action::\"view\", resource is RefItem);\n"
+    );
+    w.s.kernel
+        .publish_policies(&w.as_admin, &closed)
+        .await
+        .expect("the admin publishes");
+    let named = |label: J| json!([{ "id": maths, "label": label }]);
+    assert_eq!(
+        w.listed(&w.coordinator, "Ess", "subject_labels").await,
+        named(J::Null),
+        "an item named to a reader who sees no item"
+    );
+    assert_eq!(
+        w.listed(&w.manager, "Ess", "subject_labels").await,
+        named(json!("Item maths"))
+    );
 }
 
 fn urlencode(s: &str) -> String {
@@ -249,6 +305,10 @@ async fn a_list_of_subjects_takes_subjects_only() {
         (StatusCode::OK, &json!([history, maths])),
         "{j}"
     );
+    // G-PCA-6: list rows name the items, in the list's order.
+    let named =
+        json!([{ "id": history, "label": "Item history" }, { "id": maths, "label": "Item maths" }]);
+    assert_eq!(w.listed(&m, "Three", "subject_labels").await, named);
 
     // An unknown id, another kind, another agency's subject: one answer, at the field.
     let unknown = w.person("Unknown", json!([maths, Uuid::new_v4()])).await;
@@ -504,6 +564,23 @@ async fn an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one() {
     // Filter side: the manager writes Dee (site A) naming Bo. The manager finds Dee by Bo; the coordinator, who sees
     // Dee but not Bo, finds nobody, as for an id nobody holds, and still finds Cy by Ana.
     at(w.site, "Dee", json!([bo_id])).await;
+    // Read side (G-PCA-6): each name under the reader's own view. The coordinator reads Bo's id with a null name.
+    let peer = |id: &str, label: J| json!([{ "id": id, "label": label }]);
+    assert_eq!(
+        w.listed(&m, "Dee", "peer_labels").await,
+        peer(bo_id, json!("Pia Bo"))
+    );
+    let hidden = w.listed(&c, "Dee", "peer_labels").await;
+    assert_eq!(hidden, peer(bo_id, J::Null), "hidden peer named");
+    assert_eq!(
+        w.listed(&c, "Cy", "peer_labels").await,
+        peer(ana_id, json!("Pia Ana"))
+    );
+    assert_eq!(
+        w.listed(&m, "Ana", "peer_labels").await,
+        J::Null,
+        "no list, no names"
+    );
     let any = |ids: J| json!({ "field": PEERS, "op": "contains_any", "values": ids });
     assert_eq!(w.names(any(json!([bo_id]))).await, ["Dee"]);
     assert_eq!(w.names_as(&c, any(json!([ana_id]))).await, ["Cy"]);

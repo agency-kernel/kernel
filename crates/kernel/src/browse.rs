@@ -243,8 +243,16 @@ impl Kernel {
                     }
                     let base = base + counts.len();
                     for (i, c) in lookups.iter().enumerate() {
-                        let v = row.get::<_, Option<String>>(base + i);
-                        r.insert(c.name.to_string(), v.map_or(Value::Null, Value::Text));
+                        let v = match c.list {
+                            // List labels (G-PCA-6): `[{id, label}, ...]`, or null with the list.
+                            true => row
+                                .get::<_, Option<serde_json::Value>>(base + i)
+                                .map_or(Value::Null, Value::Json),
+                            false => row
+                                .get::<_, Option<String>>(base + i)
+                                .map_or(Value::Null, Value::Text),
+                        };
+                        r.insert(c.name.to_string(), v);
                     }
                     Ok(r)
                 })
@@ -365,6 +373,7 @@ impl Kernel {
                 by: k.by,
                 on: k.on,
                 view,
+                list: k.list,
             });
         }
         Ok(out)
