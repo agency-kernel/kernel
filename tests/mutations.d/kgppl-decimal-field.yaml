@@ -1,0 +1,44 @@
+# Mutation checks of lane KG-PPL's kgppl/decimal-field (x-decimal-field, part A3), format and rules:
+# tests/mutations.d/README.md. A decimal on the records edge: exact, refused rather than rounded, range checked on
+# the digits. Lesson in docs/lessons.d/kgppl-decimal-field.md (kgppl-dec-3).
+format: mutations/1
+mutations:
+  # A JSON float is refused: decimals travel as text (or an integer), never through a float.
+  - id: decimal-no-float
+    rule: kgppl-dec-3
+    file: crates/kernel/src/filter.rs
+    search: "                    J::Number(n) if n.is_i64() => n.to_string(),"
+    replace: "                    J::Number(n) => n.to_string(),"
+    run: cargo test -p server --all-features --test decimal_field
+    fails_with: "a JSON float is refused"
+    needs: [db]
+
+  # The range is checked on the digits by the API (its own reason code), not left to the column's check.
+  - id: decimal-range-min
+    rule: kgppl-dec-3
+    file: crates/kernel/src/query.rs
+    search: "        && scaled < i128::from(m) * unit\n"
+    replace: "        && scaled < i128::from(m) * unit * 0 - 1\n"
+    run: cargo test -p server --all-features --test decimal_field
+    fails_with: "under min refused"
+    needs: [db]
+
+  # Over max is the API's field.too_large (422), not the column CHECK's 409 constraint error.
+  - id: decimal-range-max
+    rule: kgppl-dec-3
+    file: crates/kernel/src/query.rs
+    search: "        && scaled > i128::from(m) * unit\n"
+    replace: "        && scaled > i128::from(m) * unit * 1000\n"
+    run: cargo test -p server --all-features --test decimal_field
+    fails_with: "over max refused"
+    needs: [db]
+
+  # The edge answers a decimal's own reasons (decimal_scale {scale}, decimal_invalid), not field.wrong_type.
+  - id: decimal-edge-reasons
+    rule: kgppl-dec-3
+    file: crates/kernel/src/browse.rs
+    search: "        if let (SqlType::Numeric(scale), Some(s)) = (ty, j.as_str()) {\n"
+    replace: "        if let (SqlType::Numeric(scale), Some(s), false) = (ty, j.as_str(), true) {\n"
+    run: cargo test -p server --all-features --test decimal_field
+    fails_with: "never rounded: "
+    needs: [db]

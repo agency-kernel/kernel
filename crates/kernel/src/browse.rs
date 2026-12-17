@@ -79,6 +79,13 @@ impl Kernel {
         if j.is_null() {
             return Ok(Value::Null);
         }
+        // A decimal's own refusals (x-decimal-field): not a number, or more decimals than its scale (never rounded).
+        if let (SqlType::Numeric(scale), Some(s)) = (ty, j.as_str()) {
+            use crate::db::numeric::{canonical, reason};
+            return canonical(s, scale)
+                .map(Value::Decimal)
+                .map_err(|e| PortError::Invalid(reason(e, field, scale)));
+        }
         crate::filter::typed_value(ty, j)
             .ok_or_else(|| PortError::Invalid(Reason::new("field.wrong_type").with("field", field)))
     }

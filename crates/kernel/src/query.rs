@@ -852,6 +852,7 @@ pub(crate) fn check_rules(t: &Table, col: &str, v: &Value) -> Result<(), KernelE
     let s = match v {
         Value::Text(s) => s,
         Value::Int(i) => return check_range(r, col, *i),
+        Value::Decimal(d) => return check_decimal_range(r, col, d),
         // a list of references (no options) is checked against its target (`refs::check_ref_lists`)
         Value::Json(j) if r.multiple && !r.options.is_empty() => return check_multiple(r, col, j),
         _ => return Ok(()),
@@ -907,6 +908,35 @@ fn check_range(r: &manifest::FieldRules, col: &str, i: i64) -> Result<(), Kernel
     }
     if let Some(m) = r.max
         && i > m
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_large")
+                .with("field", col)
+                .with("max", m),
+        ));
+    }
+    Ok(())
+}
+
+/// A decimal's range (x-decimal-field): `min` and `max` are whole units, compared exactly on the digits (18 at most,
+/// so an i128 holds the value and the bound at the value's scale).
+fn check_decimal_range(r: &manifest::FieldRules, col: &str, d: &str) -> Result<(), KernelError> {
+    let (int, frac) = d.split_once('.').unwrap_or((d, ""));
+    let unit = 10i128.pow(frac.len() as u32);
+    let scaled: i128 = format!("{int}{frac}").parse().map_err(|_| {
+        KernelError::Invalid(Reason::new("field.decimal_invalid").with("field", col))
+    })?;
+    if let Some(m) = r.min
+        && scaled < i128::from(m) * unit
+    {
+        return Err(KernelError::Invalid(
+            Reason::new("field.too_small")
+                .with("field", col)
+                .with("min", m),
+        ));
+    }
+    if let Some(m) = r.max
+        && scaled > i128::from(m) * unit
     {
         return Err(KernelError::Invalid(
             Reason::new("field.too_large")

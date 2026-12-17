@@ -502,6 +502,12 @@
       "is_empty",
       "is_not_empty"
     ],
+    "weekly_hours": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
     "status": [
       "eq",
       "in",

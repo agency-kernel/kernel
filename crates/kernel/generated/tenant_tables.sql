@@ -579,6 +579,7 @@ CREATE TABLE IF NOT EXISTS engagements (
   end_kind text CHECK (end_kind IN ('completed', 'provider_left', 'beneficiary_left', 'reassigned', 'other')),
   ended_at timestamptz,
   notes text,
+  weekly_hours numeric(18,1) CHECK (weekly_hours BETWEEN 0 AND 40),
   status text NOT NULL,
   site_label text,
   service_type_label text,
