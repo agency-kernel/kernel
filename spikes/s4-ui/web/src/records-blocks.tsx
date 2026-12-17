@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { celBool, createPreview, DEFAULT_SPANS, formFieldMeta, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { cardFieldFormat, celBool, createPreview, DEFAULT_SPANS, formFieldMeta, requiredIf, formKey, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
@@ -343,13 +343,13 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           {res.rows.map((row) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
             const href = rowLink(row);
-            const title = display(meta, card.title, getPath(row, card.title), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
+            const title = display(meta, card.title, getPath(row, card.title), cardFieldFormat(card.title, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
             const tones = cardTones(card, p.columns);
             const accent = cardAccent(card.badge ? getPath(row, card.badge) : undefined, tones, ctx);
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)} data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
-                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)))).join(' · ')}</p>}
+                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), cardFieldFormat(m, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)))).join(' · ')}</p>}
                 {card.badge && <Cell ctx={ctx} meta={meta} row={row} field={card.badge} format="pill" tones={tones} />}
                 {actions(row)}
               </li>

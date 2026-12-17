@@ -5,12 +5,12 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
-import { WEB } from './util';
+import { NATIVE, WEB } from './util';
 
 const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const ROWS = [
-  { id: 'l1', last_name: 'Martin', first_name: 'Ana', level: 'b1', status: 'active' },
+  { id: 'l1', last_name: 'Martin', first_name: 'Ana', level: 'b1', status: 'active', birth_date: '2011-04-09', created_at: '2027-03-16T08:30:00Z' },
   { id: 'l2', last_name: 'Bernard', first_name: 'Leo', level: 'a2', status: 'active' },
 ];
 
@@ -74,3 +74,19 @@ test('on a phone, a list without collapse: cards stays a table', async ({ page }
   await open(page);
   await expect(page.locator('[data-node="list"] table.tbl tbody tr'), 'no collapse, no cards').toHaveCount(2);
 });
+
+// G48: a card draws a date or a timestamp as the table would, never the raw ISO text: the column's format when a column
+// shows the field, else a date as a date and a timestamp as a date and time.
+const ISO = /\d{4}-\d{2}-\d{2}/;
+for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`G48 ${kind}: a card's date and timestamp fields are formatted, never raw`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await setUp(page, { collapse: 'cards', card: { title: 'first_name', meta: ['birth_date', 'created_at'] } });
+    await page.goto(`${base}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+    const meta = kind === 'web' ? page.locator('[data-node="list"] li.card .meta').first() : page.getByText(/Apr/).first();
+    // the date as the table's `date` format draws it (weekday, day, month), the timestamp with its year and time
+    await expect(meta, `G48 ${kind}: the card meta shows the birth date`).toContainText('Apr 9');
+    const text = (await meta.textContent()) ?? '';
+    expect(text, `G48 ${kind}: no raw ISO date on a card (${text})`).not.toMatch(ISO);
+    expect(text, `G48 ${kind}: the timestamp is drawn too (${text})`).toMatch(/2027/);
+  });
