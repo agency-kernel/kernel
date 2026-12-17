@@ -81,6 +81,8 @@ export type RecordContract = {
   display: string[];
   create: string[] | null;
   update: string[] | null;
+  /** `access.self_update.fields`: what the record's own person may change themself (G89); empty when none. */
+  self_update: string[];
   /** Blueprint commands: the fields each sets and its declared inputs (what a command form may lay out). */
   commands: Record<string, { fields: string[]; inputs: string[] }>;
   states: string[];
@@ -112,6 +114,7 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         display: [...String(b.display ?? '').matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]),
         create: b.create?.fields ?? null,
         update: b.update?.fields ?? null,
+        self_update: b.access?.self_update?.fields ?? [],
         commands: Object.fromEntries(Object.entries<any>(b.commands ?? {}).map(([n, c]) => [n, { fields: c.fields ?? [], inputs: (c.inputs ?? []).map((i: any) => i.name) }])),
         states: (b.lifecycle?.states ?? []).map((st: any) => st.id),
         status_field: b.lifecycle?.field ?? null,

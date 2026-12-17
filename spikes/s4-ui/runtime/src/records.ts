@@ -78,9 +78,9 @@ export type Settings = { items: SettingItem[]; version: number };
 export type SettingsWrite = { ok: true; settings: Settings | null } | { ok: false; conflict: boolean; error: ReasonCode; errors: ReasonCode[] };
 export type ViewInput = { name?: string; role?: string | null; definition?: SavedView['definition'] };
 
-/** Args with these names are list controls (`filter`: the typed filter, JSON); `f.<field>` are equality filters;
- * everything else is ignored by lists. */
-const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter']);
+/** Args with these names are list controls (`filter`: the typed filter, JSON; `self`: `true` for the caller's own
+ * records only, G89 "my profile"); `f.<field>` are equality filters; everything else is ignored by lists. */
+const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter', 'self']);
 
 /** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture).
  *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
@@ -198,7 +198,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         kind === 'history'
           ? `${base}/v1/history/${q.entity}/${encodeURIComponent(all.id ?? '')}`
           : kind === 'one'
-          ? `${base}/v1/records/${q.entity}/${encodeURIComponent(all.id ?? '')}`
+          ? `${base}/v1/records/${q.entity}/${encodeURIComponent(all.id ?? '')}${all.self === 'true' ? '?self=true' : ''}`
           : `${base}/v1/records/${q.entity}${kind === 'count' ? '/count' : ''}?${listParams(all)}`;
       const r = await fetch(url, { headers: headers() });
       if (!r.ok) return { rows: [], can: {}, error: await problem(r) };

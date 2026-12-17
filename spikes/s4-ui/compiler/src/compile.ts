@@ -632,6 +632,8 @@ export class Compiler {
         }).filter(Boolean);
       }
       props.fields_meta = this.b.core.entities[props.entity] ?? {};
+      const self = selfUpdateOf(this.b.core.records?.[props.entity], props);
+      if (self) props.self_update = self;
     }
     // 5. per-size-class values inside props
     if (Array.isArray(props.columns)) {
@@ -847,4 +849,16 @@ function themeSizes(b: { files: { theme: unknown; packTheme?: unknown } }): { si
 /** An action's icon-only look: its icon and tone names, as declared (the schema checked them against the registries). */
 function look(a: { icon?: string; tone?: string }): { icon?: string; tone?: string } {
   return { ...(a.icon ? { icon: a.icon } : {}), ...(a.tone ? { tone: a.tone } : {}) };
+}
+
+/**
+ * G89 self edit: an edit form of its entity's own update whose every field (laid out, and fixed by `values`) is one
+ * the record's own person may change themself (`access.self_update`) gets that list, so the runtime enables it on the
+ * row's `_can.self_update` and sends only those fields. Any other form: undefined (it needs `edit`, as before).
+ */
+export function selfUpdateOf(rc: { self_update?: string[] } | undefined, props: any): string[] | undefined {
+  const own = rc?.self_update ?? [];
+  if (!own.length || props.mode !== 'edit' || props.command !== `${props.entity}.update`) return undefined;
+  const fields = [...(props.layout ?? []).flatMap((g: any) => (g.fields ?? []).map((f: any) => (typeof f === 'string' ? f : f.field))), ...Object.keys(props.values ?? {})];
+  return fields.length && fields.every((f: string) => own.includes(f)) ? [...own] : undefined;
 }
