@@ -302,6 +302,15 @@ async fn children_are_judged_on_every_seat_through_the_closure_with_one_membersh
         "ok",
         "a referent over a child at site A (the coordinator membership alone)"
     );
+    // G-PCA2-9b: site B is outside the coordinator membership's org reach, so `ref: org_unit` answers first, as for a
+    // unit nobody holds (hidden = unknown, policies.cedar "Org reach"); it was membership.beyond_reach.
+    let at_b_rows = "SELECT count(*) FROM memberships WHERE tenant_id = $1 AND org_unit_id = $2 AND role = 'referent'";
+    let before: i64 = w
+        .admin
+        .query_one(at_b_rows, &[&w.t.id.0, &w.other])
+        .await
+        .unwrap()
+        .get(0);
     assert_eq!(
         code(
             w.k.create(
@@ -311,8 +320,31 @@ async fn children_are_judged_on_every_seat_through_the_closure_with_one_membersh
             )
             .await
         ),
-        "membership.beyond_reach",
+        "field.ref_not_found",
         "a referent over a child at site B (the coordinator's rank with the tutor's scope)"
+    );
+    let after: i64 = w
+        .admin
+        .query_one(at_b_rows, &[&w.t.id.0, &w.other])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        after, before,
+        "the refused referent at site B wrote no membership"
+    );
+    // The same child from a seat at site A (a unit the coordinator sees): reach still refuses it.
+    assert_eq!(
+        code(
+            w.k.create(
+                &tctx,
+                "memberships",
+                membership(w.site, "referent", &[at_b])
+            )
+            .await
+        ),
+        "membership.beyond_reach",
+        "a referent at site A over a child at site B (the coordinator's rank with the tutor's scope)"
     );
 }
 
@@ -348,7 +380,8 @@ async fn a_membership_lists_at_most_the_configured_number_of_children() {
     let Some(w) = world_on(None).await else {
         return;
     };
-    // A tenant set letting the flow principal write memberships, published by a network coordinator.
+    // A tenant set letting the flow principal write memberships, published by a network coordinator, and see the
+    // units (`ref: org_unit` on a membership's unit, G-PCA2-9b: an unseen unit is not found).
     let net = Uuid::new_v4();
     seat(
         &w.admin,
@@ -361,7 +394,8 @@ async fn a_membership_lists_at_most_the_configured_number_of_children() {
     )
     .await;
     let set = format!(
-        "{}\n@id(\"probe-flow-memberships\")\npermit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Membership)\nwhen {{ resource.tenant == principal.tenant }};\n",
+        "{}\n@id(\"probe-flow-memberships\")\npermit (principal in Role::\"system_flow\", action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Membership)\nwhen {{ resource.tenant == principal.tenant }};\n\
+         @id(\"probe-flow-org-units\")\npermit (principal in Role::\"system_flow\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n",
         manifest::tutoring().policies
     );
     w.k.publish_policies(&ctx(w.t.id, net), &set)

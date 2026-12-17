@@ -91,9 +91,22 @@ async fn tenants_cannot_reach_each_other() {
             new_occ(a.org.sites[1][0], tutor, a.children[0])
         )
         .await,
-        Err(PortError::Forbidden),
+        // G-PCA2-9b: a site outside the coordinator's org reach is a unit they cannot see, so `ref: org_unit` answers
+        // first, as for a unit nobody holds (hidden = unknown, policies.cedar "Org reach"); it was Forbidden.
+        Err(PortError::Invalid(
+            kernel_api::Reason::new("field.ref_not_found").with("field", "site_id")
+        )),
         "outside the coordinator's scope"
     );
+    let at: i64 = admin
+        .query_one(
+            "SELECT count(*) FROM occurrences WHERE tenant_id = $1 AND site_id = $2",
+            &[&a.id.0, &a.org.sites[1][0]],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(at, 0, "the refused create outside the scope wrote no row");
     k.create(
         &xb,
         "occurrences",
@@ -206,9 +219,13 @@ async fn tenants_cannot_reach_each_other() {
     let mut mv = Record::new();
     mv.insert("site_id".into(), Value::Uuid(a.org.sites[2][0]));
     mv.insert("version".into(), Value::Int(2));
+    // G-PCA2-9b: the new site is outside the coordinator's org reach, so `ref: org_unit` answers first, as for a unit
+    // nobody holds (hidden = unknown); it was Forbidden. The row stays where it was (`still` below).
     assert_eq!(
         k.update(&xa, "occurrences", id, mv).await,
-        Err(PortError::Forbidden)
+        Err(PortError::Invalid(
+            kernel_api::Reason::new("field.ref_not_found").with("field", "site_id")
+        ))
     );
     let still: Uuid = admin
         .query_one("SELECT site_id FROM occurrences WHERE id = $1", &[&id.0])

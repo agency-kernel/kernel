@@ -1,0 +1,23 @@
+# Mutation checks of lane KG-PPL's kgppl/org-unit-refs (G-PCA2-9b), format and rules: tests/mutations.d/README.md.
+# A membership's unit and an occurrence's site are refs to org_unit, so lists count them by unit (a ref's category is
+# its id, G-PCA2-9) under the reader's view. Lesson in docs/lessons.d/kgppl-org-unit-refs.md (kgppl-ou-1).
+format: mutations/1
+mutations:
+  # Without the ref a count by unit is refused (list.not_filterable).
+  - id: membership-unit-is-a-ref
+    rule: kgppl-ou-1
+    file: packs/tutoring/blueprints/membership.yaml
+    search: "label: field.membership.org_unit, ref: org_unit }"
+    replace: "label: field.membership.org_unit }"
+    run: cargo test -p server --all-features --test memberships_edge admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_view
+    fails_with: "memberships by unit for manager"
+    needs: [db]
+
+  - id: occurrence-site-is-a-ref
+    rule: kgppl-ou-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }"
+    replace: "  - { name: site_id, type: uuid, label: field.common.site }"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "occurrences by site"
+    needs: [db]

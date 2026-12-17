@@ -531,13 +531,24 @@ async fn escalations_through_a_grant_are_refused() {
             "{who} grants themselves {role}: {j}"
         );
     }
-    // A unit this agency does not have (another agency's, or made up): refused like any unit outside the scope.
+    // A unit this agency does not have (another agency's, or made up): G-PCA2-9b, `ref: org_unit` answers it as any
+    // reference to a record nobody here holds (404 field.ref_not_found, hidden = unknown); it was 403
+    // membership.beyond_reach. Nothing is written.
     let foreign = Uuid::new_v4();
     let (st, j) = w.grant("manager", "new4", foreign, "tutor", &[]).await;
     assert_eq!(
         (st, &j["code"]),
-        (StatusCode::FORBIDDEN, &json!("membership.beyond_reach")),
+        (StatusCode::NOT_FOUND, &json!("field.ref_not_found")),
         "a grant at a unit of no agency here: {j}"
+    );
+    let at_foreign =
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM memberships WHERE org_unit_id = '{foreign}'"
+        ))
+        .await;
+    assert_eq!(
+        at_foreign, 0,
+        "a refused grant at a unit of no agency wrote a row"
     );
     // A network coordinator is an admin: not the manager's to make, the admin's.
     let (st, j) = w.grant("manager", "new4", net, "coordinator", &[net]).await;
@@ -849,6 +860,25 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
         other.len() == 1 && other[0].0 == "other" && other[0].1.0 == J::Null,
         "another agency reads a name of ours through a lookup: {other:?}"
     );
+    // G-PCA2-9b: memberships count by unit (`org_unit_id` a ref to org_unit), as each reader lists them.
+    for who in ["manager", "coord_a"] {
+        let by_unit = "/v1/records/membership/count?by=org_unit_id";
+        let (st, j) = w.call("GET", by_unit, who, None).await;
+        let (_, l) = w
+            .call("GET", "/v1/records/membership?limit=100", who, None)
+            .await;
+        let mut want = BTreeMap::new();
+        for r in l["items"].as_array().unwrap() {
+            *want
+                .entry(r["org_unit_id"].as_str().unwrap().to_string())
+                .or_insert(0) += 1;
+        }
+        assert_eq!(
+            (st, &j["by"]["org_unit_id"]),
+            (StatusCode::OK, &json!(want)),
+            "memberships by unit for {who}: {j}"
+        );
+    }
     let manager: BTreeMap<_, _> = labels("manager", "").await.into_iter().collect();
     assert_eq!(
         manager["tutor"],

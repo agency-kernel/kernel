@@ -4513,8 +4513,8 @@ fn a_lookup_matches_and_shows_no_internal_field() {
     // `on` an internal uuid of the record (a field added for the case): each row's label would tell what it holds.
     match tutoring_with_all(&[(
         MEMBERSHIP,
-        "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit }\n",
-        "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
+        "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, ref: org_unit }\n",
+        "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, ref: org_unit }\n  - { name: buddy_id, type: uuid, nullable: true, label: field.membership.actor }\n",
     ), (
         MEMBERSHIP,
         "by: actor_id, on: actor_id,",
@@ -4951,7 +4951,7 @@ fn value_labels_name_values_of_an_open_text_field() {
     match tutoring_with_all(&[
         (
             MEMBERSHIP,
-            "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit }\n",
+            "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, ref: org_unit }\n",
             "  - { name: org_unit_id, type: uuid, label: field.membership.org_unit, rules: { value_labels: [x] } }\n",
         ),
         (

@@ -94,7 +94,9 @@ async fn world() -> Option<World> {
     for (unit, name) in [(net, "net"), (site, "site")] {
         admin
             .execute(
-                "INSERT INTO org_units (tenant_id, id, kind, name) VALUES ($1, $2, 'site', $3)",
+                // Upsert: the shared fixture seeds the tenant's units (G-PCA2-9b); this test's own values win.
+                "INSERT INTO org_units (tenant_id, id, parent_id, kind, name) VALUES ($1, $2, NULL, 'site', $3) \
+                 ON CONFLICT (tenant_id, id) DO UPDATE SET parent_id = EXCLUDED.parent_id, kind = EXCLUDED.kind, name = EXCLUDED.name",
                 &[&t.id.0, &unit, &name],
             )
             .await

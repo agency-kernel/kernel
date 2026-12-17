@@ -3686,6 +3686,15 @@ async fn occurrence_details_organisers_and_delivery_mode() {
         rows.len() >= 4 && rows.iter().all(|o| o["delivery_mode"] == json!("remote")),
         "{occ}"
     );
+    // G-PCA2-9b: occurrences count by site, `site_id` being a ref to org_unit (a ref's category is its id).
+    let path = format!("/v1/records/occurrence/count?by=site_id&f.series_id={sid}");
+    let (st, by) = w.req("GET", &path, &w.admin.clone(), None).await;
+    let want = json!({ w.site_a.to_string(): rows.len() });
+    assert_eq!(
+        (st, &by["by"]["site_id"]),
+        (StatusCode::OK, &want),
+        "occurrences by site: {by}"
+    );
     let srow = w
         .ok("GET", &format!("/v1/records/series/{sid}"), None)
         .await;
