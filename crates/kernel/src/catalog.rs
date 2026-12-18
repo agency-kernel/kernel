@@ -1066,6 +1066,8 @@ impl Catalog {
                             FieldType::Int => SqlType::Int8,
                             FieldType::Bool => SqlType::Bool,
                             FieldType::Date => SqlType::Date,
+                            // A map literal (G-PCA-5).
+                            FieldType::Json => SqlType::Jsonb,
                             _ => SqlType::Text,
                         },
                         None,

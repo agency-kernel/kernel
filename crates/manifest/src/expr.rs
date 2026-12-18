@@ -8,7 +8,9 @@
 //! positive int literal (integer division, truncating toward zero as the database does; a zero, negative or
 //! non-literal divisor is a load error, so the column never fails at a write), comparisons
 //! of two values of one type, `x == null` / `x != null`, `&&`, `||`, `!`, `c ? a : b`, `size(text)` and
-//! `add_months(date, int)` (a date some whole months later; null when either is null).
+//! `add_months(date, int)` (a date some whole months later; null when either is null), and a map literal of
+//! identifier keys to bools (`{'info_meeting': info_meeting_on != null}`, G-PCA-5: a JSON object, never null, for a
+//! `steps` cell), only as the whole expression.
 use cel_parser::ast::{Expr, IdedExpr};
 use cel_parser::reference::Val;
 
@@ -30,6 +32,8 @@ pub enum Closed {
     Size(Box<Closed>),
     /// A date plus whole months (both immutable in SQL, so the column can be generated).
     AddMonths(Box<Closed>, Box<Closed>),
+    /// A JSON object of identifier keys to bools, in declaration order (a null bool reads false).
+    Map(Vec<(String, Closed)>),
 }
 
 impl Closed {
@@ -60,6 +64,19 @@ impl Closed {
                     n.sql()
                 )
             }
+            // Text cast to jsonb: jsonb_build_object is only stable, and a generated column needs an immutable
+            // expression. Keys are identifiers (checked at compile), so they need no escaping; a null value reads false.
+            Closed::Map(entries) => format!(
+                "('{{' || {} || '}}')::jsonb",
+                entries
+                    .iter()
+                    .map(|(k, v)| format!(
+                        "'\"{k}\":' || CASE WHEN {} THEN 'true' ELSE 'false' END",
+                        v.sql()
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(" || ',' || ")
+            ),
         }
     }
 
@@ -100,6 +117,7 @@ impl Closed {
                 a.walk(f);
                 b.walk(f);
             }
+            Closed::Map(entries) => entries.iter().for_each(|(_, v)| v.walk(f)),
             _ => {}
         }
     }
@@ -108,13 +126,16 @@ impl Closed {
 /// Types inside the subset (`None` = the `null` literal, which fits any).
 type Ty = Option<FieldType>;
 
-/// Parses and types `src`. `column` gives the type of a readable column name. The result type is text, int, bool
-/// or date.
+/// Parses and types `src`. `column` gives the type of a readable column name. The result type is text, int, bool,
+/// date, or json for a map literal (the whole expression only).
 pub fn compile(
     src: &str,
     column: &dyn Fn(&str) -> Option<FieldType>,
 ) -> Result<(Closed, FieldType), String> {
     let ast = crate::cel::parse(src)?;
+    if let Expr::Map(m) = &ast.expr {
+        return map(m, column).map(|e| (e, FieldType::Json));
+    }
     let (e, t) = node(&ast, column)?;
     match t {
         Some(t @ (FieldType::Text | FieldType::Int | FieldType::Bool | FieldType::Date)) => {
@@ -122,6 +143,41 @@ pub fn compile(
         }
         _ => Err("an expression gives text, int, bool or date".into()),
     }
+}
+
+/// A map literal: 1 to 20 entries, each an identifier key (a text literal of `[a-z][a-z0-9_]*`, once) to a bool.
+fn map(
+    m: &cel_parser::ast::MapExpr,
+    column: &dyn Fn(&str) -> Option<FieldType>,
+) -> Result<Closed, String> {
+    if m.entries.is_empty() || m.entries.len() > 20 {
+        return Err("a map takes 1 to 20 entries".into());
+    }
+    let mut out: Vec<(String, Closed)> = vec![];
+    for en in &m.entries {
+        let cel_parser::ast::EntryExpr::MapEntry(en) = &en.expr else {
+            return Err("a map entry is 'key': value".into());
+        };
+        let key = match &en.key.expr {
+            Expr::Literal(Val::String(k))
+                if !en.optional
+                    && k.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                    && k.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') =>
+            {
+                k.to_string()
+            }
+            _ => return Err("a map key is an identifier text literal".into()),
+        };
+        if out.iter().any(|(k, _)| *k == key) {
+            return Err(format!("map key {key} given twice"));
+        }
+        match node(&en.value, column)? {
+            (v, Some(FieldType::Bool)) => out.push((key, v)),
+            _ => return Err(format!("map value of {key}: a bool")),
+        }
+    }
+    Ok(Closed::Map(out))
 }
 
 fn node(e: &IdedExpr, column: &dyn Fn(&str) -> Option<FieldType>) -> Result<(Closed, Ty), String> {
@@ -279,6 +335,34 @@ mod tests {
             "age" => Some(FieldType::Int),
             "birth_date" => Some(FieldType::Date),
             _ => None,
+        }
+    }
+
+    #[test]
+    fn a_map_of_bools_compiles_to_a_json_object() {
+        let (e, t) = compile("{'named': first_name != null, 'adult': age >= 18}", &cols).unwrap();
+        assert_eq!(t, FieldType::Json);
+        assert_eq!(
+            e.sql(),
+            "('{' || '\"named\":' || CASE WHEN (first_name IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '\"adult\":' || CASE WHEN (age >= 18) THEN 'true' ELSE 'false' END || '}')::jsonb"
+        );
+        for (bad, why) in [
+            ("{'n': first_name}", "map value of n: a bool"),
+            (
+                "{'N x': age > 1}",
+                "a map key is an identifier text literal",
+            ),
+            ("{'a': age > 1, 'a': age > 2}", "map key a given twice"),
+            (
+                "age > 1 ? {'a': true} : {'a': false}",
+                "outside the expression subset",
+            ),
+        ] {
+            assert_eq!(
+                compile(bad, &cols).map(|_| ()),
+                Err(why.to_string()),
+                "{bad}"
+            );
         }
     }
 

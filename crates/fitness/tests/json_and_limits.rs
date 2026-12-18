@@ -25,7 +25,7 @@ fn jsonb_columns(sql: &str) -> BTreeSet<String> {
 
 /// `table.column` of blueprint json fields that declare a schema, or are a multi-select (`rules.multiple` with
 /// `options`: the option list is its schema, checked on every write and by a database CHECK) or a list of references
-/// (`rules.multiple` with `ref`: each id is checked against the target on every write).
+/// (`rules.multiple` with `ref`: each id is checked against the target on every write), and computed maps.
 fn declared_json() -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for f in files(&root().join("packs"), &["yaml"])
@@ -45,6 +45,24 @@ fn declared_json() -> BTreeSet<String> {
                     "{}.{}",
                     b["table"].as_str().unwrap(),
                     fd["name"].as_str().unwrap()
+                ));
+            }
+        }
+        // A computed map (G-PCA-5): its keys are the expression's own identifier literals and its values bools, all
+        // checked at load (manifest expr.rs), so the expression is its schema.
+        for c in b["read_model"]["computed"]
+            .as_sequence()
+            .into_iter()
+            .flatten()
+        {
+            if c["expr"]
+                .as_str()
+                .is_some_and(|e| e.trim_start().starts_with('{'))
+            {
+                out.insert(format!(
+                    "{}.{}",
+                    b["table"].as_str().unwrap(),
+                    c["name"].as_str().unwrap()
                 ));
             }
         }

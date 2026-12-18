@@ -513,6 +513,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
   engagement_ends_on date GENERATED ALWAYS AS ((CASE WHEN ((engagement_starts_on IS NULL) OR (engagement_months IS NULL)) THEN NULL ELSE ((engagement_starts_on + make_interval(months => engagement_months::int))::date) END)) STORED,
   onboarding_steps int8 GENERATED ALWAYS AS ((((((CASE WHEN (info_meeting_on IS NOT NULL) THEN 1 ELSE 0 END) + (CASE WHEN (rules_accepted_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (record_validated_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (contract_signed_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (certificate_on IS NOT NULL) THEN 1 ELSE 0 END))) STORED,
+  onboarding_done jsonb GENERATED ALWAYS AS (('{' || '"info_meeting":' || CASE WHEN (info_meeting_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"rules":' || CASE WHEN (rules_accepted_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"record":' || CASE WHEN (record_validated_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"contract":' || CASE WHEN (contract_signed_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"certificate":' || CASE WHEN (certificate_on IS NOT NULL) THEN 'true' ELSE 'false' END || '}')::jsonb) STORED,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)
