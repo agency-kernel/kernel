@@ -1,0 +1,74 @@
+# Mutation checks of data blocks' and the shell's loading and error states (G-UX-1, G37; spikes/s4-ui; format and
+# rules: tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-block-states.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web detail block shows nothing for a refused read again.
+  - id: ui-block-states-web-detail-error
+    rule: uifix-bs-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  if (res.error) return <div className=\"block detail\" data-node={node.id}><ErrorState ctx={ctx} error={res.error} meta={meta} /></div>;"
+    replace: "  if (res.error) return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G37 web: a refused"'
+    fails_with: "G37 web: ERROR STATE WITH RETRY"
+
+  # The native error state has no retry.
+  - id: ui-block-states-native-retry
+    rule: uifix-bs-1
+    file: spikes/s4-ui/native/src/blocks/kit.tsx
+    search: "      {ctx.refresh ? ("
+    replace: "      {false ? ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G37 native: a refused"'
+    fails_with: "G37 native: ERROR STATE WITH RETRY"
+
+  # A block reading a page data entry is never loading: it shows an empty value while the page data is on its way.
+  - id: ui-block-states-page-loading
+    rule: uifix-bs-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "loading: fromPage && !!ctx.pageLoading };"
+    replace: "loading: false };"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G-UX-1 web: a tile"'
+    fails_with: "G-UX-1 web: BLOCK LOADING SHOWN"
+
+  # The web shell is an empty busy box again while its document loads.
+  - id: ui-block-states-shell-loading
+    rule: uifix-bs-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "          {shellText(sel.locale).loading}"
+    replace: "          {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G-UX-1 web: the shell"'
+    fails_with: "G-UX-1 web: SHELL LOADING SHOWN"
+
+  # The native shell shows the raw failure instead of the error in words.
+  - id: ui-block-states-native-shell-error
+    rule: uifix-bs-1
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "        <Text>{shellText(locale).error}</Text>"
+    replace: "        <Text>{st.message}</Text>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G-UX-1 native: the shell"'
+    fails_with: "G37 native: SHELL ERROR IN WORDS"
+
+  # The shell's words drift from the core strings.
+  - id: ui-block-states-shell-text
+    rule: uifix-bs-1
+    file: spikes/s4-ui/runtime/src/shell-text.ts
+    search: "  fr: { loading: 'Chargement',"
+    replace: "  fr: { loading: 'Patientez',"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/shell-text.test.ts
+    fails_with: "G-UX-1: SHELL TEXT IS THE CORE STRINGS, fr"
+
+  # The shell's Retry clears the error but fetches nothing again: the page never comes.
+  - id: ui-block-states-shell-retry
+    rule: uifix-bs-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  }, [docUrl, attempt]);"
+    replace: "  }, [docUrl]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G-UX-1 web: the shell"'
+    fails_with: "G37 web: SHELL RETRY LOADS THE PAGE"

@@ -3973,6 +3973,136 @@ async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
     w.done().await;
 }
 
+/// G130: a participation list names who takes part (their directory record, through their user id) and the session
+/// (its title and start), each read under the reader's own view: a reader who may not see the person's record reads
+/// no name, while the row itself and the session stay. The start sorts the list.
+#[tokio::test]
+async fn participations_name_their_party_and_session() {
+    let Some(w) = world().await else { return };
+    let (t, c) = w.people(w.site_a).await;
+    // Directory records linked to the two users (as the people pages write them; the admin here may not create
+    // one through the edge).
+    let person = |actor: Uuid, first: &str| {
+        let (w, first) = (&w, first.to_string());
+        async move {
+            let id = Uuid::now_v7();
+            let kind = if first == "Ann" { "tutor" } else { "learner" };
+            w.db.exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+                 VALUES ('{}', '{id}', '{}', '{first}', 'Doe', '{kind}', '{actor}')",
+                w.tenant.0, w.site_a
+            ))
+            .await;
+            id
+        }
+    };
+    let ann = person(t, "Ann").await;
+    person(c, "Bob").await;
+    let early = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            (t, c),
+            None,
+            "2027-03-09T09:00:00Z",
+            "2027-03-09T10:00:00Z",
+        ))
+        .await;
+    let mut b = W::occ_body(
+        w.site_a,
+        (t, c),
+        None,
+        "2027-03-02T09:00:00Z",
+        "2027-03-02T10:00:00Z",
+    );
+    b["title"] = json!("Physics");
+    let late_first = w.occ_ok(b).await;
+    // Both take part in both sessions (G57's route, as the planning page adds them).
+    for o in [&early, &late_first] {
+        let path = format!("/v1/occurrences/{}/participants", o["id"].as_str().unwrap());
+        for (party, role) in [(t, "provider"), (c, "beneficiary")] {
+            w.ok(
+                "POST",
+                &path,
+                Some(json!({ "party_id": party, "role": role })),
+            )
+            .await;
+        }
+    }
+    let rows = |tok: String, q: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .req("GET", &format!("/v1/records/participation?{q}"), &tok, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{q}: {j}");
+            j["items"].as_array().unwrap().clone()
+        }
+    };
+    let mine = rows(
+        w.admin.clone(),
+        format!("f.party_id={t}&sort=occurrence_starts_at"),
+    )
+    .await;
+    let seen: Vec<(J, J, J)> = mine
+        .iter()
+        .map(|p| {
+            (
+                p["party_label"].clone(),
+                p["occurrence_label"].clone(),
+                p["occurrence_starts_at"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (
+                json!("Ann Doe"),
+                json!("Physics"),
+                json!("2027-03-02T09:00:00Z")
+            ),
+            (
+                json!("Ann Doe"),
+                json!("Maths"),
+                json!("2027-03-09T09:00:00Z")
+            ),
+        ],
+        "by the session's start, with names: {mine:?}"
+    );
+    let one = rows(
+        w.admin.clone(),
+        format!("f.occurrence_id={}", uuid(&early["id"])),
+    )
+    .await;
+    let mut names: Vec<J> = one.iter().map(|p| p["party_label"].clone()).collect();
+    names.sort_by_key(|n| n.to_string());
+    assert_eq!(names, vec![json!("Ann Doe"), json!("Bob Doe")], "{one:?}");
+    // A narrower reader: the site-A coordinator still reads the rows, but no name for a person whose record now
+    // sits at a site they do not see.
+    w.db.exec(&format!(
+        "UPDATE individuals SET site_id = '{}' WHERE id = '{ann}'",
+        w.site_b
+    ))
+    .await;
+    let narrow = rows(
+        w.coord_a.clone(),
+        format!("f.occurrence_id={}&f.party_id={t}", uuid(&late_first["id"])),
+    )
+    .await;
+    assert_eq!(narrow.len(), 1, "{narrow:?}");
+    assert_eq!(
+        (&narrow[0]["party_label"], &narrow[0]["occurrence_label"]),
+        (&J::Null, &json!("Physics")),
+        "no name from a record the reader cannot see: {narrow:?}"
+    );
+    let wide = rows(
+        w.admin.clone(),
+        format!("f.occurrence_id={}&f.party_id={t}", uuid(&late_first["id"])),
+    )
+    .await;
+    assert_eq!(wide[0]["party_label"], json!("Ann Doe"), "{wide:?}");
+}
+
 /// Demo lane A1, a1-4 and G18: attendance is recorded on the generic records edge by staff and by the session's
 /// provider (a tutor, volunteers included), and by nobody else. A participation carries its session's provider (set
 /// at create by the roster and by a join, checked against the session, never rewritten; the session's provider is

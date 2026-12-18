@@ -4,6 +4,7 @@ import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { hashLocation, readSelection, signOut, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
+import { shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
@@ -82,8 +83,28 @@ function App({ manifest }: { manifest: ClientManifest }) {
     if (shown) setGroupChoices((c) => onPage(c, shown.nav.items, page));
   }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (st.status === 'loading') return <div className="app" data-state="loading" aria-busy="true" />;
-  if (st.status === 'error') return <div className="app" data-state="error" role="alert">{st.message}</div>;
+  // G-UX-1, G37: the shell's own states before a document is there: a visible loading state, and an error that says
+  // so in the reader's language (never the raw failure, kept in data-detail) with a retry.
+  if (st.status === 'loading')
+    return (
+      <div className="app" data-state="loading" aria-busy="true">
+        <div className="block-state" role="status">
+          <span className="spinner" aria-hidden="true" />
+          {shellText(sel.locale).loading}
+        </div>
+      </div>
+    );
+  if (st.status === 'error')
+    return (
+      <div className="app" data-state="error" data-detail={st.message}>
+        <div className="block-state" data-state="error" role="alert">
+          <span>{shellText(sel.locale).error}</span>
+          <button type="button" className="btn" data-retry onClick={st.retry}>
+            {shellText(sel.locale).retry}
+          </button>
+        </div>
+      </div>
+    );
   if (st.status === 'update')
     return (
       <div className="app update" data-state="ready" data-reason={st.doc.reason.code}>

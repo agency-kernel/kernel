@@ -155,6 +155,10 @@ pub struct LookupDecl {
     /// The field of this record `by` holds (default: the id).
     #[serde(default)]
     pub on: Option<String>,
+    /// The field of the target to show instead of its display (G130: a session's start on its participations):
+    /// a plain field, never internal or json; an instant reads as RFC 3339 text in UTC.
+    #[serde(default)]
+    pub field: Option<String>,
     pub label: String,
 }
 

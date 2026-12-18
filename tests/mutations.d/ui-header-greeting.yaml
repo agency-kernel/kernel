@@ -41,3 +41,14 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off header-greeting -g "G40 native: the page header"'
     fails_with: "G40 native: FALLBACK WHILE THE READ IS ON ITS WAY"
+
+  # The validator no longer refuses a fallback title written without `title_from` (NIT #112): the fallback would replace
+  # the written title for everyone.
+  - id: ui-header-greeting-fallback-unbound
+    rule: uifix-htf-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (blockRef.startsWith('page-header@') && !props.title_from && props.title_fallback !== undefined) out.push"
+    replace: "        if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/header-greeting.test.ts
+    fails_with: "G40 A FALLBACK NEEDS A BINDING"

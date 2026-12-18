@@ -40,6 +40,9 @@ export interface RenderCtx {
   /** Re-reads every live binding after a write that did not go through `run` (forms). */
   refresh?: () => void;
   data: Record<string, QueryResult>;
+  /** G-UX-1: the page data entries are still being fetched (records API): a block reading one (`source`) shows its
+   *  loading state, not an empty value. */
+  pageLoading?: boolean;
   /** Page state shared between blocks of the page (a filter bar and its target tables), reset on navigation. */
   state: Record<string, string>;
   setState(key: string, value: string | null): void;
@@ -130,18 +133,25 @@ export function useBinding(props: Record<string, any>, ctx: RenderCtx, extra?: R
   useEffect(() => {
     if (!live) return;
     let on = true;
-    (ctx.api as RecordsApi).query(q, args!).then((res) => on && setSt({ key, res }));
+    (ctx.api as RecordsApi)
+      .query(q, args!)
+      .then((res) => on && setSt({ key, res }))
+      // G37: a read that never answers (server unreachable) is an error the block shows with a retry, not loading
+      .catch(() => on && setSt({ key, res: { ...EMPTY, error: { code: 'network.unreachable', params: {} } } }));
     return () => {
       on = false;
     };
   }, [live, key]);
-  if (!live) return { res: !args ? EMPTY : query ? (ctx.api.kind === 'records' ? EMPTY : (ctx.api as MockApi).query(query, args)) : bindingResult(props, ctx), loading: false };
+  if (!live) {
+    const fromPage = typeof props.source === 'string' && !query;
+    return { res: !args ? EMPTY : query ? (ctx.api.kind === 'records' ? EMPTY : (ctx.api as MockApi).query(query, args)) : bindingResult(props, ctx), loading: fromPage && !!ctx.pageLoading };
+  }
   return { res: st?.res ?? EMPTY, loading: st?.key !== key };
 }
 
 type State =
   | { status: 'loading' }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: string; retry: () => void }
   | { status: 'update'; doc: UpdateRequiredDoc }
   | { status: 'ready'; doc: ScreenDoc; theme: Record<string, string>; ctx: RenderCtx };
 
@@ -166,11 +176,13 @@ export function useScreenHost(opts: {
   const [toastId, setToastId] = useState(0);
   const [tick, setTick] = useState(0);
   const [pageState, setPageState] = useState<{ page: string; vals: Record<string, string> }>({ page: '', vals: {} });
+  // G37: the shell's Retry fetches the tenant data, document and theme again in place (no page reload: native has none)
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => location.subscribe(() => setLoc(location.get())), [location]);
   useEffect(() => {
     fetch(`${base}/data/${sel.tenant}.json`).then((r) => r.json()).then(setTenantData, (e) => setError(String(e)));
-  }, [base, sel.tenant]);
+  }, [base, sel.tenant, attempt]);
   const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${loc.page}/${sizeClass}.json`;
   useEffect(() => {
     let live = true;
@@ -180,7 +192,7 @@ export function useScreenHost(opts: {
     return () => {
       live = false;
     };
-  }, [docUrl]);
+  }, [docUrl, attempt]);
   const prefersDark = usePrefersDark();
   const scheme = doc && doc.kind === 'screen' ? resolveScheme(sel.scheme ?? doc.theme.scheme, prefersDark) : null;
   // a size class the theme sets values for has its own file (G-THEME-28): `<scheme>-<density>-<size>`
@@ -188,7 +200,7 @@ export function useScreenHost(opts: {
   useEffect(() => {
     if (!themeRef) return;
     fetch(`${base}/theme/${sel.tenant}/${themeRef}.json`).then((r) => r.json()).then(setTheme, (e) => setError(String(e)));
-  }, [base, sel.tenant, themeRef]);
+  }, [base, sel.tenant, themeRef, attempt]);
 
   const api = useMemo<DataApi | null>(
     () =>
@@ -207,6 +219,7 @@ export function useScreenHost(opts: {
     const scope: Record<string, unknown> = { params: loc.args, principal: api.principal, client: { id: sel.client } };
     const dataKey = JSON.stringify([doc.key, doc.page, loc.args, tick]);
     let data: Record<string, QueryResult> = {};
+    const pageLoading = api.kind === 'records' && pageData?.key !== dataKey && Object.keys(doc.data).length > 0;
     if (api.kind === 'records') {
       data = pageData?.key === dataKey ? pageData.data : {};
     } else {
@@ -232,6 +245,7 @@ export function useScreenHost(opts: {
         }),
       refresh: () => setTick((t) => t + 1),
       data,
+      pageLoading,
       scope,
       locale: doc.key.locale,
       sizeClass,
@@ -279,7 +293,7 @@ export function useScreenHost(opts: {
     };
   }, [api, doc, loc, tick]);
 
-  if (error) return { status: 'error', message: error, toast, toastId, loc };
+  if (error) return { status: 'error', message: error, retry: () => (setError(null), setAttempt((a) => a + 1)), toast, toastId, loc };
   if (doc && doc.kind === 'update_required') return { status: 'update', doc, toast, toastId, loc };
   if (!ctx || !doc || doc.kind !== 'screen' || !theme) return { status: 'loading', toast, toastId, loc };
   // test hook: which document is on screen (key, fallbacks), read by the Playwright specs

@@ -335,6 +335,8 @@ pub struct LookupCol {
     pub table: &'static str,
     pub by: &'static str,
     pub on: Option<&'static str>,
+    /// The target's field shown instead of its display (G130); `None`: the display.
+    pub field: Option<&'static str>,
     /// List labels (G-PCA-6): `by` is a ref list of this record (`on` unused), and `name` the `{id, label}` of each
     /// of its items, a label the display of that row of `table` among the rows the reader sees.
     pub list: bool,
@@ -1066,6 +1068,8 @@ impl Catalog {
                             FieldType::Int => SqlType::Int8,
                             FieldType::Bool => SqlType::Bool,
                             FieldType::Date => SqlType::Date,
+                            // A map literal (G-PCA-5).
+                            FieldType::Json => SqlType::Jsonb,
                             _ => SqlType::Text,
                         },
                         None,
@@ -1375,6 +1379,7 @@ impl Catalog {
                             table: table_of(&c.entity)?,
                             by: intern(&c.by),
                             on: c.on.as_deref().map(intern),
+                            field: c.field.as_deref().map(intern),
                             list: false,
                         })
                     })
@@ -1384,6 +1389,7 @@ impl Catalog {
                             table: table_of(b.field(&c.of)?.ref_list()?)?,
                             by: intern(&c.of),
                             on: None,
+                            field: None,
                             list: true,
                         })
                     }))

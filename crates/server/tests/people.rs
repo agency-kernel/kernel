@@ -963,6 +963,12 @@ async fn the_people_profile_masks_contacts_and_holds_its_rules() {
         (&json!("2027-03-15"), &json!(2), &json!("pre_registered")),
         "{p}"
     );
+    // The steps done as keys (G-PCA-5), next to their count: what a `steps` cell draws.
+    assert_eq!(
+        p["onboarding_done"],
+        json!({ "info_meeting": true, "rules": true, "record": false, "contract": false, "certificate": false }),
+        "the steps done as keys: {p}"
+    );
 
     // Contacts and notes by audience: the manager and the site's coordinator read them, the remote coordinator
     // (who reads the directory) reads null, and the rest of the profile alike.

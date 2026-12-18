@@ -1,9 +1,9 @@
 // Expo app shell: same host and document as web, native components. Tenant and roles are runtime
 // context (one binary for every agency), never build-time constants.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { LAYOUT } from '@s4/runtime';
+import { LAYOUT, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
@@ -77,7 +77,7 @@ export function NativeApp({ base, sel, manifest, location, onSignOut }: { base: 
   const registry = useMemo(() => nativeRegistry(manifest.blocks), [manifest]);
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
   const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
-  return <NativeChrome st={st} Link={Link} onSignOut={onSignOut} />;
+  return <NativeChrome st={st} Link={Link} locale={sel.locale} onSignOut={onSignOut} />;
 }
 
 /** The app's chrome around the document on screen: the navigation in the document's pattern (bottom tabs, rail or
@@ -85,7 +85,7 @@ export function NativeApp({ base, sel, manifest, location, onSignOut }: { base: 
  *  router app renders it from the route on screen); `Link` renders the navigation's links. */
 /** `onSignOut` (G105): how this app signs out (its entry knows: a browser tab forgets its token and leaves; a device
  *  has no sign-in yet); absent, the document's Sign out is not drawn. */
-export function NativeChrome({ st, Link, children, onSignOut }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; onSignOut?: (endSession?: string) => void }) {
+export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; locale?: string; onSignOut?: (endSession?: string) => void }) {
   const { height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
@@ -95,8 +95,23 @@ export function NativeChrome({ st, Link, children, onSignOut }: { st: Host; Link
   useEffect(() => {
     if (shown) setGroupChoices((c) => onPage(c, shown.nav.items, page));
   }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (st.status === 'loading') return <View aria-busy testID="state-loading" />;
-  if (st.status === 'error') return <Text role="alert">{st.message}</Text>;
+  // G-UX-1, G37: the shell's own states before a document is there (see the web shell)
+  if (st.status === 'loading')
+    return (
+      <View aria-busy testID="state-loading" role="status" style={{ padding: 16, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+        <ActivityIndicator />
+        <Text>{shellText(locale).loading}</Text>
+      </View>
+    );
+  if (st.status === 'error')
+    return (
+      <View role="alert" testID="state-error" style={{ padding: 16, gap: 8, alignItems: 'flex-start' }}>
+        <Text>{shellText(locale).error}</Text>
+        <Pressable role="button" testID="state-retry" onPress={st.retry}>
+          <Text>{shellText(locale).retry}</Text>
+        </Pressable>
+      </View>
+    );
   if (st.status === 'update')
     return (
       <View testID="state-ready" style={{ padding: 16 }}>

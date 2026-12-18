@@ -32,7 +32,7 @@ indexes:
   - { name: part_occurrence_party, columns: [tenant_id, occurrence_id, party_id], unique: true }
 list:
   filter: [occurrence_id, party_id, role, attendance, site_id]
-  sort: [role, attendance]
+  sort: [role, attendance, party_label, occurrence_starts_at]
   default_sort: role
 create: { module_only: true }
 # A plain update sets presence and attendance only: who takes part, in which session, and its provider are fixed at
@@ -41,6 +41,14 @@ create: { module_only: true }
 update:
   fields: [joined_at, left_at, attendance, absence_reason, attendance_note]
   edge_fields: [attendance, absence_reason, attendance_note]
+# Who takes part and in which session, on a list (G130): the participant's name (their directory record, through their
+# user id) and the session's title and start, each read under the reader's own view of the person and the session,
+# nothing stored. Sortable, never filtered or searched (the list filters by `occurrence_id` and `party_id`).
+read_model:
+  lookups:
+    - { name: party_label, entity: individual, by: actor_id, on: party_id, label: field.participation.party_label }
+    - { name: occurrence_label, entity: occurrence, by: id, on: occurrence_id, label: field.participation.occurrence_label }
+    - { name: occurrence_starts_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.participation.occurrence_starts_at }
 relations:
   occurrence: { entity: occurrence, on: occurrence_id }
 # An absence carries its reason; a reason goes with an absence only (every writer).

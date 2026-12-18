@@ -116,6 +116,8 @@ read_model:
     - { name: engagement_ends_on, expr: "engagement_starts_on == null || engagement_months == null ? null : add_months(engagement_starts_on, engagement_months)", label: field.individual.engagement_ends_on }
     # Onboarding steps done, out of five.
     - { name: onboarding_steps, expr: "(info_meeting_on != null ? 1 : 0) + (rules_accepted_on != null ? 1 : 0) + (record_validated_on != null ? 1 : 0) + (contract_signed_on != null ? 1 : 0) + (certificate_on != null ? 1 : 0)", label: field.individual.onboarding_steps }
+    # The steps done as keys (G-PCA-5), for a `steps` cell: each key true once its date is set.
+    - { name: onboarding_done, expr: "{'info_meeting': info_meeting_on != null, 'rules': rules_accepted_on != null, 'record': record_validated_on != null, 'contract': contract_signed_on != null, 'certificate': certificate_on != null}", label: field.individual.onboarding_done }
   # Activity counts (D2), keyed on the user id the person holds (`actor_id`), each under the reader's own view of
   # the counted records (nobody counts what they cannot see), 0 for a tenant with the scheduling module off.
   counts:

@@ -145,6 +145,7 @@ action.unavailable_in: "Not possible while {state}"
 action.back: Back
 state.loading: Loading
 state.error: This cannot be shown right now.
+state.retry: Retry
 history.title: History
 history.empty: No changes yet
 history.by_me: You

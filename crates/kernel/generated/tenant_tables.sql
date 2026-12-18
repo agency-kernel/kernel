@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0035_session_teaching_context.sql
+-- Newest migration when written: 0036_onboarding_done.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -513,6 +513,7 @@ CREATE TABLE IF NOT EXISTS individuals (
   display_name text GENERATED ALWAYS AS (((coalesce(first_name, '') || ' ') || coalesce(last_name, ''))) STORED,
   engagement_ends_on date GENERATED ALWAYS AS ((CASE WHEN ((engagement_starts_on IS NULL) OR (engagement_months IS NULL)) THEN NULL ELSE ((engagement_starts_on + make_interval(months => engagement_months::int))::date) END)) STORED,
   onboarding_steps int8 GENERATED ALWAYS AS ((((((CASE WHEN (info_meeting_on IS NOT NULL) THEN 1 ELSE 0 END) + (CASE WHEN (rules_accepted_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (record_validated_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (contract_signed_on IS NOT NULL) THEN 1 ELSE 0 END)) + (CASE WHEN (certificate_on IS NOT NULL) THEN 1 ELSE 0 END))) STORED,
+  onboarding_done jsonb GENERATED ALWAYS AS (('{' || '"info_meeting":' || CASE WHEN (info_meeting_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"rules":' || CASE WHEN (rules_accepted_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"record":' || CASE WHEN (record_validated_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"contract":' || CASE WHEN (contract_signed_on IS NOT NULL) THEN 'true' ELSE 'false' END || ',' || '"certificate":' || CASE WHEN (certificate_on IS NOT NULL) THEN 'true' ELSE 'false' END || '}')::jsonb) STORED,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, id)

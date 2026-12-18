@@ -4,7 +4,8 @@ import type { Row } from './api.ts';
 
 /** The title with every placeholder of `title_from.params` filled from `row`; the fallback while the row is absent,
  *  any of its values is empty, or the binding was pruned for this principal (a greeting never shows a raw
- *  `{first_name}` or "Hello, !"). */
+ *  `{first_name}` or "Hello, !"). Without `title_from` the fallback shows: compile prunes a binding this principal may
+ *  not read, and the validator refuses a fallback written without one (`ui.page_header.title_fallback_unbound`). */
 export function headerTitle(p: { title: string; title_from?: { params: Record<string, string> }; title_fallback?: string }, row: Row | undefined): string {
   if (!p.title_from) return p.title_fallback ?? p.title;
   const params: Record<string, string> = {};
