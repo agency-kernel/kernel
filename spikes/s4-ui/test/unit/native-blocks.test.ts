@@ -174,6 +174,16 @@ test('a read that never reached the server shows the general error text, never i
   // the pack's own text for a code still wins over the general one
   const meta = { fields: [], messages: { 'reason.network.unreachable': 'Offline: try again.' } } as any;
   assert.match(textOf(html(h(ErrorState, { ctx, error: UNREACHABLE, meta }))), /Offline: try again\./);
+  // a tile passes its metadata on, as a detail or a form does
+  assert.match(textOf(html(h(TileView, { node: plain, ctx, meta, data: data([], { error: UNREACHABLE }) }))), /Offline: try again\./, 'G37 TILE SHOWS THE PACK TEXT');
+});
+
+test("a block's query: its own, or the query of the page data entry it names", async () => {
+  const { bindingQuery } = await import('../../runtime/src/host.tsx');
+  const ctx = { doc: { data: { kpis: { query: 'q.learners.kpis' } } } };
+  assert.equal(bindingQuery({ source: 'kpis' }, ctx), 'q.learners.kpis', 'G37 TILE META FROM ITS PAGE ENTRY');
+  assert.equal(bindingQuery({ query: 'q.own' }, ctx), 'q.own');
+  assert.equal(bindingQuery({ source: 'gone' }, ctx), undefined);
 });
 
 // ---- the shared logic

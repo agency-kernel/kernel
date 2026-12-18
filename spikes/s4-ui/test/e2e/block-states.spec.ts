@@ -10,7 +10,7 @@ import { NATIVE, WEB } from './util';
 
 const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-type Opts = { record?: (n: number) => [number, unknown]; kpisDelay?: Promise<void>; docs?: (route: Route) => Promise<boolean | void> | boolean | void };
+type Opts = { record?: (n: number) => [number, unknown]; kpisDelay?: Promise<void>; kpis?: [number, unknown]; messages?: Record<string, string>; docs?: (route: Route) => Promise<boolean | void> | boolean | void };
 
 async function open(page: Page, base: string, hash: string, o: Opts = {}) {
   const files: any = structuredClone(loadTenant(TENANT));
@@ -30,10 +30,11 @@ async function open(page: Page, base: string, hash: string, o: Opts = {}) {
   await page.route('**/v1/**', async (route) => {
     const u = new URL(route.request().url());
     const [, kind, entity, id] = u.pathname.split('/').filter(Boolean);
-    if (kind === 'meta') return blueprints[entity] ? json(route, 200, meta(entity)) : json(route, 404, {});
+    if (kind === 'meta') return blueprints[entity] ? json(route, 200, { ...meta(entity), messages: { ...(meta(entity) as { messages?: Record<string, string> }).messages, ...o.messages } }) : json(route, 404, {});
     if (kind === 'views') return json(route, 200, { items: [] });
     if (kind === 'records' && id === 'count') {
       if (o.kpisDelay) await o.kpisDelay;
+      if (o.kpis) return json(route, o.kpis[0], o.kpis[1]);
       return json(route, 200, { total: 3, by: { status: { active: 3 } } });
     }
     if (kind === 'records' && entity === 'learner' && id === 'l-1' && o.record) {
@@ -54,6 +55,16 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
     await expect(alert, `G37 ${name}: ERROR STATE WITH RETRY`).toBeVisible();
     await alert.getByRole('button', { name: 'Retry' }).click();
     await expect(page.getByText('Lovelace').first(), `G37 ${name}: retry reads again`).toBeVisible();
+  });
+
+  test(`G37 ${name}: a tile whose page data read is refused shows the pack's own text for the reason`, async ({ page }) => {
+    // the tile reads the page entry `kpis`: its metadata comes from that entry's query, as a detail's from its own
+    await open(page, base, 'page.learners', {
+      kpis: [403, { code: 'learner.kpis_closed', params: {} }],
+      messages: { 'reason.learner.kpis_closed': 'Figures are closed until the term starts.' },
+    });
+    const tile = page.getByRole('region', { name: 'Active learners' });
+    await expect(tile.getByRole('alert').filter({ hasText: 'Figures are closed until the term starts.' }), `G37 ${name}: TILE ERROR IN THE PACK'S WORDS`).toBeVisible();
   });
 
   test(`G-UX-1 ${name}: a tile waiting for its page data shows a loading state, then its value`, async ({ page }) => {

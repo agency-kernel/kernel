@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { cardFieldFormat, celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
-import { bindingArgs, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
 import { Icon } from './icons.tsx';
@@ -784,6 +784,8 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const hint = useTileHint(p.hint);
   const { res, loading } = useBinding(p, ctx);
+  // the pack's own text for a refused read, as a detail or a form shows it
+  const meta = useMeta(ctx, bindingQuery(p, ctx));
   const row = res.rows[0];
   const value = row ? getPath(row, p.value) : undefined;
   const tone = tileTone('neutral', p.tone);
@@ -791,7 +793,7 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
       {res.error ? (
-        <ErrorState ctx={ctx} error={res.error} />
+        <ErrorState ctx={ctx} error={res.error} meta={meta} />
       ) : loading && !row ? (
         <BlockState kind="loading" ctx={ctx} />
       ) : (

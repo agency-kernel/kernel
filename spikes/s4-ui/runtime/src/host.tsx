@@ -102,6 +102,13 @@ export function rolesKey(roles: string[]): string {
 
 const EMPTY: QueryResult = { rows: [], can: {} };
 
+/** The query a block reads: its own, or the query of the page data entry it names (`source`). A block's metadata (the
+ *  pack's reason texts, labels) comes from that query's entity. */
+export function bindingQuery(props: Record<string, any>, ctx: { doc: { data?: Record<string, { query: string }> } }): string | undefined {
+  if (typeof props.source === 'string') return ctx.doc.data?.[props.source]?.query;
+  return typeof props.query === 'string' ? props.query : undefined;
+}
+
 /** Block data: a page data entry (`source`) or the block's own query (mock API only: synchronous). */
 export function bindingResult(props: Record<string, any>, ctx: RenderCtx): QueryResult {
   if (typeof props.source === 'string') return ctx.data[props.source] ?? EMPTY;

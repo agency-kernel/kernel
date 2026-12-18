@@ -1,0 +1,34 @@
+# Mutation checks of a tile's error state in the pack's own words (NIT on G37, #113; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-tile-error-meta.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web tile drops its metadata again: a refused read shows the general text, not the pack's.
+  - id: ui-tile-error-meta-web
+    rule: uifix-tem-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "        <ErrorState ctx={ctx} error={res.error} meta={meta} />\n      ) : loading && !row ? ("
+    replace: "        <ErrorState ctx={ctx} error={res.error} />\n      ) : loading && !row ? ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off block-states -g "G37 web: a tile"'
+    fails_with: "G37 web: TILE ERROR IN THE PACK'S WORDS"
+
+  # The native tile drops its metadata again.
+  - id: ui-tile-error-meta-native
+    rule: uifix-tem-1
+    file: spikes/s4-ui/native/src/blocks/records/tile.tsx
+    search: "<ErrorState ctx={ctx} error={data.error} meta={meta} />"
+    replace: "<ErrorState ctx={ctx} error={data.error} />"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-name-pattern="never reached the server" test/unit/native-blocks.test.ts
+    fails_with: "G37 TILE SHOWS THE PACK TEXT"
+
+  # A block naming a page data entry reads no metadata: its query is not looked up through the entry.
+  - id: ui-tile-error-meta-source
+    rule: uifix-tem-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  if (typeof props.source === 'string') return ctx.doc.data?.[props.source]?.query;"
+    replace: "  if (typeof props.source === 'string') return undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test --test-name-pattern="a block's query" test/unit/native-blocks.test.ts
+    fails_with: "G37 TILE META FROM ITS PAGE ENTRY"

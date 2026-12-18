@@ -2,16 +2,16 @@
 // caption and a tone accent (the tile's tone; the web records tile uses no threshold either), and the route it opens.
 // Same props as the web block (schema/src/blocks/tile.ts). Native draws no icon yet (native/src/registry.tsx `Icon`).
 import { View } from 'react-native';
-import { evalArgs, formatValue, toneValue, type Row } from '@s4/runtime';
-import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { BlockState, ErrorState, Link, Txt, useRecords, useT, type Records } from '../kit.tsx';
+import { evalArgs, formatValue, toneValue, type EntityMeta, type Row } from '@s4/runtime';
+import { bindingQuery, type NodeProps, type RenderCtx } from '@s4/runtime/host';
+import { BlockState, ErrorState, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { formatOptions, tileTone } from './logic.ts';
 
 export function NativeRecordsTile({ node, ctx }: NodeProps) {
-  return <TileView node={node} ctx={ctx} data={useRecords(node.props, ctx)} />;
+  return <TileView node={node} ctx={ctx} meta={useMeta(ctx, bindingQuery(node.props, ctx))} data={useRecords(node.props, ctx)} />;
 }
 
-export function TileView({ node, ctx, data }: { node: any; ctx: RenderCtx; data: Records }) {
+export function TileView({ node, ctx, data, meta }: { node: any; ctx: RenderCtx; data: Records; meta?: EntityMeta | null }) {
   const p = node.props;
   const th = useT();
   const row: Row | undefined = data.res.rows[0];
@@ -46,7 +46,7 @@ export function TileView({ node, ctx, data }: { node: any; ctx: RenderCtx; data:
         ...(tone === 'neutral' ? {} : { borderLeftWidth: 4, borderLeftColor: toneValue(tone as any, th.t) }),
       }}
     >
-      {data.error ? <ErrorState ctx={ctx} error={data.error} /> : data.loading && !row ? <BlockState kind="loading" ctx={ctx} /> : body}
+      {data.error ? <ErrorState ctx={ctx} error={data.error} meta={meta} /> : data.loading && !row ? <BlockState kind="loading" ctx={ctx} /> : body}
     </View>
   );
 }
