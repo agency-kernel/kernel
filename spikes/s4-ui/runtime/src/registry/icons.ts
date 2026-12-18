@@ -95,11 +95,3 @@ export const ICON_SHAPES: Readonly<Record<string, readonly IconNode[]>> = {
 export function iconShape(name: string): readonly IconNode[] | null {
   return Object.hasOwn(ICON_SHAPES, name) ? ICON_SHAPES[name] : null;
 }
-
-
-/** @deprecated The emoji the nav showed before the registry; re-exported as `ICONS` from layout.ts until the shell
- * draws `<Icon name>` (lane F0-a removes both). */
-export const ICON_GLYPHS: Record<string, string> = {
-  route: '🧭', 'home-heart': '🏠', calendar: '📅', chart: '📊', user: '👤', help: '❔', users: '👥',
-  layers: '🗂', receipt: '🧾', door: '🚪', chat: '💬', settings: '⚙️',
-};
