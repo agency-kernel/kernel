@@ -247,3 +247,56 @@ test('a donut and a line draw from the same counts', async ({ page }) => {
   await l.locator('.chart-row').first().hover();
   await expect(l.getByRole('tooltip')).toContainText('Group B');
 });
+
+// G-PCA2-4: a subtitle counting the categories shown, a series at an opacity, the legend's series as toggles (a series
+// off is neither drawn nor counted, with no new read), and the chart's own empty and error texts.
+const TOGGLED = {
+  ...STATUS_CHART,
+  props: {
+    ...STATUS_CHART.props,
+    subtitle: { one: '{count} group · by total', other: '{count} groups · by total' },
+    toggles: true,
+    counts: [STATUS_CHART.props.counts[0], { ...STATUS_CHART.props.counts[1], opacity: 0.3 }],
+  },
+};
+
+test('G-PCA2-4: subtitle, a series at an opacity, and series toggles that redraw without reading again', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const reads = await setUp(page, [TOGGLED]);
+  const errors = await open(page);
+  const chart = page.getByRole('region', { name: 'Learners per group' });
+  await expect(rows(page, 'by_group')).toHaveCount(10);
+  await expect(chart.locator('.chart-subtitle'), 'G-PCA2-4: the subtitle counts the groups shown').toHaveText('10 groups · by total');
+  const segs = rows(page, 'by_group').nth(0).locator('.chart-seg');
+  expect(await segs.evaluateAll((els) => els.map((e) => (e as HTMLElement).style.background))).toEqual(['var(--color-category-1)', 'color-mix(in srgb, var(--color-category-2) 30%, transparent)']);
+  const archived = chart.getByRole('button', { name: 'Archived' });
+  await expect(archived).toHaveAttribute('aria-pressed', 'true');
+  const before = reads.counts.length;
+  await archived.click();
+  await expect(archived, 'G-PCA2-4: a toggle switched off').toHaveAttribute('aria-pressed', 'false');
+  // Archived off: B falls from 7 to 1, D (7) leads; no segment of the archived series is left
+  await expect(rows(page, 'by_group').first()).toHaveAttribute('data-key', G(4));
+  await expect(chart.locator('.chart-seg[data-count="1"]')).toHaveCount(0);
+  await expect(chart.locator('.chart-total').first()).toHaveText('7');
+  expect(reads.counts.length, 'G-PCA2-4: toggles read nothing again').toBe(before);
+  await archived.click();
+  await expect(rows(page, 'by_group').first()).toHaveAttribute('data-key', G(2));
+  expect(errors).toEqual([]);
+});
+
+test("G-PCA2-4: the chart's own empty and error texts", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const own = (props: object) => ({ ...STATUS_CHART, props: { ...STATUS_CHART.props, ...props } });
+  await setUp(page, [own({ empty: { title: 'No learners for these filters', hint: 'Change the period' }, subtitle: '{count} groups' })], () => ({ status: 200, body: { total: 0, by: { group_id: {} } } }));
+  await open(page);
+  const chart = page.getByRole('region', { name: 'Learners per group' });
+  await expect(chart.getByRole('status')).toHaveText('No learners for these filtersChange the period');
+  await expect(chart.locator('.chart-subtitle'), 'G-PCA2-4: no subtitle when empty').toHaveCount(0);
+});
+
+test("G-PCA2-4: the chart's own error text", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, [{ ...STATUS_CHART, props: { ...STATUS_CHART.props, error: 'The data could not be loaded.' } }], () => ({ status: 403, body: { code: 'access.denied' } }));
+  await open(page);
+  await expect(page.getByRole('region', { name: 'Learners per group' }).getByRole('alert')).toHaveText('The data could not be loaded.');
+});

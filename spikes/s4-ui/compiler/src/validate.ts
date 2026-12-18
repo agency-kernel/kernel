@@ -1,6 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
+import { ONE_LOAD_BLOCKS } from '@s4/schema';
 import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
@@ -633,6 +634,9 @@ export function pageQueries(page: any): { page: number; lazy: number } {
     const inDrawer = drawer || (x.type === 'region' && !!x.drawer);
     // a region folded at first (G27) draws its children, and runs their queries, only once the user opens it
     const folded = lazy || (x.type === 'region' && x.collapsible?.collapsed === true);
+    // a block that loads as one (ONE_LOAD_BLOCKS, G-PCA2-8) is one query of the budget: a chart sends at most
+    // CHART_MAX_SERIES (8) series counts plus one read of its category names, so one chart is up to 9 reads in one load
+    if (x.type === 'block' && typeof x.block === 'string' && ONE_LOAD_BLOCKS.has(x.block)) return void (folded ? lazyRefs++ : queryRefs++);
     for (const [k, y] of Object.entries(x)) {
       if (FREE.has(k)) continue;
       if (k === 'sources' && y && typeof y === 'object') Object.values<any>(y).forEach((src) => typeof src?.query === 'string' && (inDrawer || folded ? lazySources : pageSources).add(src.query));

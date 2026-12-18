@@ -47,3 +47,17 @@ cases:
   - id: donut
     title: A donut (one slice per group, or per series when there are several)
     node: { type: block, id: chart_donut, block: chart@1, props: { query: q.learners.kpis, by: status, kind: donut, title: Learners by status, counts: [{ label: Learners }] } }
+  - id: toggles
+    title: A subtitle, series toggles, a lighter series and the chart's own empty text
+    node:
+      type: block
+      id: chart_toggles
+      block: chart@1
+      props:
+        query: q.learners.kpis
+        by: level
+        kind: stacked_bar
+        subtitle: { one: '{count} level', other: '{count} levels' }
+        toggles: true
+        empty: { title: No learners for these filters, hint: Change the filters }
+        counts: [{ label: Active, args: { f.status: '"active"' }, tone: success }, { label: Archived, args: { f.status: '"archived"' }, tone: danger, opacity: 0.3 }]

@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { useChart } from './hooks.ts';
-import { donutArcs, linePoints, maxValue, pct, slicesOf, type Category, type Chart, type ChartProp } from './logic.ts';
+import { donutArcs, linePoints, maxValue, pct, slicesOf, subtitleText, visibleChart, type Category, type Chart, type ChartProp } from './logic.ts';
 import './styles.css';
 
 const num = (ctx: RenderCtx, n: number) => new Intl.NumberFormat(ctx.locale || 'en').format(n);
@@ -34,7 +34,21 @@ function Tip({ ctx, c, chart }: { ctx: RenderCtx; c: Category; chart: Chart }) {
   );
 }
 
-function Legend({ ctx, items }: { ctx: RenderCtx; items: { label: string; color: string; value?: number }[] }) {
+function Legend({ ctx, items, on, toggle }: { ctx: RenderCtx; items: { label: string; color: string; value?: number }[]; on?: boolean[]; toggle?: (i: number) => void }) {
+  // toggles (G-PCA2-4): each series a pressed button; a series off keeps its place, greyed, and can come back
+  if (toggle)
+    return (
+      <ul className="chart-legend" aria-label={ctx.s('chart.legend', 'Legend')}>
+        {items.map((x, i) => (
+          <li key={i}>
+            <button type="button" className="chart-toggle" aria-pressed={on?.[i] !== false} onClick={() => toggle(i)}>
+              <i className="chart-swatch" style={{ background: x.color, opacity: on?.[i] === false ? 0.3 : undefined }} aria-hidden="true" />
+              {x.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
   return (
     <ul className="chart-legend" aria-label={ctx.s('chart.legend', 'Legend')}>
       {items.map((x, i) => (
@@ -137,28 +151,40 @@ function Donut({ ctx, chart }: { ctx: RenderCtx; chart: Chart }) {
   );
 }
 
+function Empty({ ctx, p }: { ctx: RenderCtx; p: ChartProp }) {
+  return (
+    <div role="status" className="chart-note chart-empty">
+      <p>{p.empty?.title ?? ctx.s('chart.empty', 'Nothing to show yet.')}</p>
+      {p.empty?.hint && <p className="chart-hint">{p.empty.hint}</p>}
+    </div>
+  );
+}
+
 export function ChartBlock({ node, ctx }: NodeProps) {
   const p = node.props as ChartProp & { title?: string };
   const data = useChart(p, node.id, ctx);
+  const [on, setOn] = useState<boolean[]>([]);
   const title = p.title;
   let body: ReactNode = null;
   let legend: ReactNode = null;
-  if (data.status === 'error') body = <p role="alert" className="chart-note">{ctx.s('chart.error', 'This chart could not be loaded.')}</p>;
-  else if (data.status === 'ready' && !data.chart.categories.length) body = <p role="status" className="chart-note">{ctx.s('chart.empty', 'Nothing to show yet.')}</p>;
+  let subtitle: string | null = null;
+  if (data.status === 'error') body = <p role="alert" className="chart-note">{p.error ?? ctx.s('chart.error', 'This chart could not be loaded.')}</p>;
+  else if (data.status === 'ready' && !data.chart.categories.length) body = <Empty ctx={ctx} p={p} />;
   else if (data.status === 'ready') {
-    const chart = data.chart;
+    const toggles = p.toggles === true && data.chart.counts.length > 1;
+    const chart = toggles && on.includes(false) ? visibleChart(data.reads, data.counts, on, { top: p.top, locale: ctx.locale, names: data.names, only: data.chart.categories.map((c) => c.key) }) : data.chart;
     const kind = p.kind ?? 'bar';
-    if (kind === 'donut') {
-      body = <Donut ctx={ctx} chart={chart} />;
-      legend = <Legend ctx={ctx} items={slicesOf(chart)} />;
-    } else {
-      body = kind === 'line' ? <Line ctx={ctx} chart={chart} /> : <Bars p={p} ctx={ctx} chart={chart} />;
-      legend = <Legend ctx={ctx} items={chart.counts} />;
-    }
+    if (!chart.categories.length) body = <Empty ctx={ctx} p={p} />;
+    else if (kind === 'donut') body = <Donut ctx={ctx} chart={chart} />;
+    else body = kind === 'line' ? <Line ctx={ctx} chart={chart} /> : <Bars p={p} ctx={ctx} chart={chart} />;
+    if (chart.categories.length) subtitle = subtitleText(p.subtitle, chart.categories.length, ctx.locale);
+    if (kind === 'donut' && !toggles) legend = chart.categories.length ? <Legend ctx={ctx} items={slicesOf(chart)} /> : null;
+    else legend = <Legend ctx={ctx} items={data.chart.counts} on={on} toggle={toggles ? (i) => setOn((o) => data.chart.counts.map((_, j) => (j === i ? o[j] === false : o[j] !== false))) : undefined} />;
   }
   return (
     <section className="block chart" data-node={node.id} data-kind={p.kind ?? 'bar'} data-compact={ctx.sizeClass === 'compact' || undefined} aria-label={title ?? ctx.s('chart.title', 'Chart')} aria-busy={data.status === 'loading' || undefined}>
       {title && <h2 className="chart-title">{title}</h2>}
+      {subtitle && <p className="chart-subtitle">{subtitle}</p>}
       {legend}
       {body}
     </section>

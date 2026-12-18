@@ -29,6 +29,8 @@ import { RecordsCalendar } from './calendar-block.tsx';
 import { initialView } from './calendar-views.ts';
 import { DirectoryBlock } from './directory-block.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
+import { RowActionsMenu } from './blocks/table-limits/web.tsx';
+import { splitActions } from './blocks/table-limits/overflow.ts';
 
 const GAPS = ['var(--space-1)', 'var(--space-2)', 'var(--space-3)', 'var(--space-4)'];
 const gap = (n?: number): CSSProperties => ({ gap: GAPS[(n && n >= 1 && n <= 4 ? n : 4) - 1] });
@@ -223,6 +225,18 @@ function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; i
   );
 }
 
+/** A mock row's actions: the first `inline` inline, the rest in its overflow menu (G77). */
+function RowActions({ acts, ctx, row, inline: n }: { acts: DocAction[]; ctx: RenderCtx; row: Row; inline: unknown }) {
+  const { inline, more } = splitActions(acts.map((a, i) => ({ a, i })), n);
+  const el = ({ a, i }: { a: DocAction; i: number }) => <ActionButton key={i} a={a} ctx={ctx} row={row} />;
+  return (
+    <div className="row-actions">
+      {inline.map(el)}
+      <RowActionsMenu label={ctx.s('table.more_actions', 'More actions')} items={more.map(el)} />
+    </div>
+  );
+}
+
 const Table = (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsTable {...props} /> : <MockTable {...props} />);
 const MockTable = ({ node, ctx }: NodeProps) => {
   const p = node.props;
@@ -266,11 +280,7 @@ const MockTable = ({ node, ctx }: NodeProps) => {
                   ))}
                   {acts.length > 0 && (
                     <td>
-                      <div className="row-actions">
-                        {acts.map((a, i) => (
-                          <ActionButton key={i} a={a} ctx={ctx} row={row} />
-                        ))}
-                      </div>
+                      <RowActions acts={acts} ctx={ctx} row={row} inline={p.row_actions_inline} />
                     </td>
                   )}
                 </tr>

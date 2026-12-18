@@ -2,6 +2,12 @@
 .chart { display: flex; flex-direction: column; gap: var(--space-3); }
 .chart-title { margin: 0; }
 .chart-note { margin: 0; color: var(--color-text-muted); }
+.chart-subtitle { margin: 0; font-size: var(--font-size-small); color: var(--color-text-muted); }
+.chart-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-4) 0; text-align: center; }
+.chart-empty p { margin: 0; }
+.chart-hint { font-size: var(--font-size-small); opacity: 0.7; }
+.chart-toggle { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-2); border: 1px solid var(--color-surface-border); border-radius: var(--radius-sm); background: var(--color-surface-base); color: inherit; font: inherit; cursor: pointer; }
+.chart-toggle[aria-pressed="false"] { color: var(--color-text-muted); text-decoration: line-through; }
 .chart-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); justify-content: flex-start; font-size: var(--font-size-small); color: var(--color-text-default); }
 .chart-legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
 /* phones: the legend under the plot, centred */
