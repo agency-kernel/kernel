@@ -52,8 +52,9 @@ export const Navigation = z
           .strict(),
       )
       .min(1)
-      // what one principal sees after pruning is limited per pattern by the validator (7 tabs, 12 in a sidebar)
-      .max(40),
+      // the file may hold up to 100 items for all role sets together; what one principal sees after pruning is limited
+      // per role set and pattern by the validator (7 tabs, 12 in a sidebar, 12 in a group) (G133)
+      .max(100),
     groups: z.array(z.object({ id: z.string(), label: Label, collapsed: z.boolean().optional() }).strict()).optional(),
     quick_actions: z.array(CommandAction).max(3).optional(),
     // the shell's search (Mod+K); absent: no search

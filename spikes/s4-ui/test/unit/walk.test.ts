@@ -98,6 +98,28 @@ test('navigation items are limited per role set after pruning, not over the conf
   assert.deepEqual([...new Set(flat.map((e) => e.params.roles))].sort(), ['tutor']);
 });
 
+test('G133: the file holds more than 40 items when each role set sees few; a role set that sees too many is still limited', () => {
+  // 42 configured items in six groups of seven: 14 only the tutor sees, 14 only the planner sees, 14 only finance
+  // sees. Each declared role set sees at most four groups: within the per-pattern limits, so the file compiles
+  const route: Record<string, string> = { t: 'page.my_week', p: 'page.planning', f: 'page.invoices' };
+  const items = (f: any) => {
+    for (const k of ['t', 'p', 'f']) {
+      for (const g of [1, 2]) {
+        f.navigation.groups.push({ id: `${k}g${g}`, label: { t: 'nav.my_week' } });
+        f.navigation.items.push(...Array.from({ length: 7 }, (_, i) => ({ id: `${k}${g}_${i}`, label: { t: 'nav.my_week' }, icon: 'calendar', route: route[k], group: `${k}g${g}` })));
+      }
+    }
+  };
+  const many = bundleFor('brightpath', items);
+  assert.ok(many.bundle.files.navigation.items.length > 40, `the file holds ${many.bundle.files.navigation.items.length} items`);
+  const refused = many.errors.filter((e) => /nav|schema/.test(e.code));
+  assert.deepEqual(refused, [], `G133 FILE OVER 40 ITEMS COMPILES: ${JSON.stringify(refused)}`);
+  // the limit still applies per role set after pruning: 13 ungrouped tutor items are too many on the tutor's phone
+  const over = bundleFor('brightpath', (f: any) => { items(f); f.navigation.items.push(...Array.from({ length: 13 }, (_, i) => ({ id: `x${i}`, label: { t: 'nav.my_week' }, icon: 'calendar', route: 'page.my_week' }))); })
+    .errors.filter((e) => e.code === 'ui.limit.nav_items');
+  assert.ok(over.some((e) => e.params.roles === 'tutor'), `G133 ONE ROLE SET OVER ITS LIMIT IS REFUSED: ${JSON.stringify(over)}`);
+});
+
 test('G31: two disjoint role sets of seven items each compile; a declared set holding both is limited', () => {
   // 14 configured items: 7 only the tutor sees, 7 only the planner sees. Brightpath declares [planner], [tutor],
   // [finance] and [planner, finance]: no set holds the tutor and the planner together, so each sees one menu of its own
