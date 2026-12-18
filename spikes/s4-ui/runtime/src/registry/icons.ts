@@ -89,6 +89,14 @@ export const ICON_SHAPES: Readonly<Record<string, readonly IconNode[]>> = {
   'link': [['path', {'d': 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'}], ['path', {'d': 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'}]], // link
   'tag': [['path', {'d': 'M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z'}], ['circle', {'cx': '7.5', 'cy': '7.5', 'r': '.5', 'fill': 'currentColor'}]], // tag
   'clipboard': [['rect', {'width': '8', 'height': '4', 'x': '8', 'y': '2', 'rx': '1', 'ry': '1'}], ['path', {'d': 'M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'}]], // clipboard
+  'user-plus': [['path', {'d': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'}], ['circle', {'cx': '9', 'cy': '7', 'r': '4'}], ['line', {'x1': '19', 'x2': '19', 'y1': '8', 'y2': '14'}], ['line', {'x1': '22', 'x2': '16', 'y1': '11', 'y2': '11'}]], // user-plus
+  'user-x': [['path', {'d': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'}], ['circle', {'cx': '9', 'cy': '7', 'r': '4'}], ['line', {'x1': '17', 'x2': '22', 'y1': '8', 'y2': '13'}], ['line', {'x1': '22', 'x2': '17', 'y1': '8', 'y2': '13'}]], // user-x
+  'user-minus': [['path', {'d': 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'}], ['circle', {'cx': '9', 'cy': '7', 'r': '4'}], ['line', {'x1': '22', 'x2': '16', 'y1': '11', 'y2': '11'}]], // user-minus
+  'user-search': [['circle', {'cx': '10', 'cy': '7', 'r': '4'}], ['path', {'d': 'M10.3 15H7a4 4 0 0 0-4 4v2'}], ['circle', {'cx': '17', 'cy': '17', 'r': '3'}], ['path', {'d': 'm21 21-1.9-1.9'}]], // user-search
+  'user-cog': [['circle', {'cx': '18', 'cy': '15', 'r': '3'}], ['circle', {'cx': '9', 'cy': '7', 'r': '4'}], ['path', {'d': 'M10 15H6a4 4 0 0 0-4 4v2'}], ['path', {'d': 'm21.7 16.4-.9-.3'}], ['path', {'d': 'm15.2 13.9-.9-.3'}], ['path', {'d': 'm16.6 18.7.3-.9'}], ['path', {'d': 'm19.1 12.2.3-.9'}], ['path', {'d': 'm19.6 18.7-.4-1'}], ['path', {'d': 'm16.8 12.3-.4-1'}], ['path', {'d': 'm14.3 16.6 1-.4'}], ['path', {'d': 'm20.7 13.8 1-.4'}]], // user-cog
+  'shield-check': [['path', {'d': 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'}], ['path', {'d': 'm9 12 2 2 4-4'}]], // shield-check
+  'gauge': [['path', {'d': 'm12 14 4-4'}], ['path', {'d': 'M3.34 19a10 10 0 1 1 17.32 0'}]], // gauge
+  'trending-up': [['polyline', {'points': '22 7 13.5 15.5 8.5 10.5 2 17'}], ['polyline', {'points': '16 7 22 7 22 13'}]], // trending-up
 };
 
 /** The shape of a registry icon, or null for a name outside the registry (a renderer then draws nothing). */

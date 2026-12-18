@@ -27,6 +27,8 @@ MAP = {
     "plane": "airplane", "shield": "shield", "trophy": "trophy", "moon": "moon", "sun": "sunny",
     "school": "library", "monitor": "desktop", "archive": "archive", "link": "link", "tag": "pricetag",
     "clipboard": "clipboard",
+    "user-plus": "person-add", "user-minus": "person-remove", "shield-check": "shield-checkmark",
+    "gauge": "speedometer", "trending-up": "trending-up",
 }
 TAGS = {"path", "circle", "rect", "line", "polyline", "polygon", "ellipse"}
 ATTRS = {"d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "points", "fill",

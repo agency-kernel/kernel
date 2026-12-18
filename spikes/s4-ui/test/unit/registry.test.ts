@@ -15,7 +15,7 @@ test('each registry lists distinct names and isKnown answers from them alone', (
     assert.equal(new Set(names).size, names.length, `${kind} names are distinct`);
     for (const n of names) assert.ok(isKnown(kind, n), `${kind} ${n} is known`);
   }
-  assert.ok(ICON_NAMES.length >= 60 && ICON_NAMES.length <= 70, 'the decided set (about 45) and the names in use');
+  assert.ok(ICON_NAMES.length >= 70 && ICON_NAMES.length <= 80, 'the decided set (about 45), the names in use and the admin set (G-PCA2-3)');
   for (const t of ['success', 'warning', 'danger', 'info', 'neutral', 'brand']) assert.ok(isKnown('tone', t));
   for (let i = 1; i <= 8; i++) assert.ok(isKnown('tone', `category.${i}`));
   assert.equal(isKnown('tone', 'category.9'), false);

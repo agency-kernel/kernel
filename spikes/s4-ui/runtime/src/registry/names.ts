@@ -11,6 +11,7 @@ export const ICON_NAMES = [
   'alert-triangle', 'file-text', 'building', 'briefcase', 'graduation-cap', 'book-open', 'star',
   'gear', 'user-check', 'id-card', 'video', 'hierarchy', 'plane', 'shield', 'trophy', 'moon', 'sun', 'school',
   'monitor', 'archive', 'handshake', 'link', 'tag', 'clipboard',
+  'user-plus', 'user-x', 'user-minus', 'user-search', 'user-cog', 'shield-check', 'gauge', 'trending-up',
 ] as const satisfies readonly string[];
 
 /** Tone names: the meaning a pill or badge carries; each maps to colour tokens, never to a value-named class. */
