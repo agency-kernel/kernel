@@ -1,0 +1,23 @@
+# uifix/nav-cap (G133): the navigation file holds up to 100 items for all role sets together; what one principal
+# sees after pruning stays limited per role set and pattern (spikes/s4-ui).
+format: mutations/1
+mutations:
+  # The file-level cap no longer refuses a menu that is long only because several role sets share the file.
+  - id: ui-nav-cap-file
+    rule: uifix-nc-1
+    file: spikes/s4-ui/schema/src/nav.ts
+    search: "      .max(100),"
+    replace: "      .max(40),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "G133 FILE OVER 40 ITEMS COMPILES"
+
+  # With the larger file, one role set that sees too many entries is still refused.
+  - id: ui-nav-cap-role-set-limit
+    rule: uifix-nc-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "        if (top > LIMITS.nav_side_items)"
+    replace: "        if (top > LIMITS.nav_side_items + 100)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/walk.test.ts
+    fails_with: "G133 ONE ROLE SET OVER ITS LIMIT IS REFUSED"

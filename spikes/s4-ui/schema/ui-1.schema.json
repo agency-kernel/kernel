@@ -1979,7 +1979,7 @@
     },
     "items": {
      "minItems": 1,
-     "maxItems": 40,
+     "maxItems": 100,
      "type": "array",
      "items": {
       "type": "object",
