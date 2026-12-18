@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { ICONS, LAYOUT } from '@s4/runtime';
+import { LAYOUT } from '@s4/runtime';
+import { Icon } from './theme/Icon.tsx';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
 import { navItemShape, sidebarShadow } from './nav-shape.ts';
@@ -62,9 +63,10 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
         gap: vertical ? 0 : 8,
       } as any}
     >
-      <Text aria-hidden style={{ fontSize: 18 }}>
-        {ICONS[it.icon] ?? '•'}
-      </Text>
+      {/* G-UX-6: the item's registry icon, in the link's text colour (unknown: nothing) */}
+      <View aria-hidden testID={`nav-icon-${it.icon}`}>
+        <Icon name={it.icon} size={20} color={selected ? theme['color.brand.onPrimary'] : theme['color.text.default']} />
+      </View>
       <Text numberOfLines={1} style={shape.label}>{it.label}</Text>
     </Link>
   );
@@ -126,9 +128,9 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
         {doc.nav.more.length > 0 && (
           <View role="listitem" style={{ flex: 1 }}>
             <Pressable role="button" aria-expanded={moreOpen} onPress={() => setMoreOpen(!moreOpen)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-              <Text aria-hidden style={{ fontSize: 18 }}>
-                ⋯
-              </Text>
+              <View aria-hidden testID="nav-icon-more-horizontal">
+                <Icon name="more-horizontal" size={20} color={theme['color.text.default']} />
+              </View>
               <Text style={{ fontSize: 12 }}>{doc.strings['runtime.more']}</Text>
             </Pressable>
           </View>

@@ -1,0 +1,24 @@
+# Mutation checks of the shell drawing nav icons from the icon registry (G-UX-6; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-nav-icons.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web shell draws no icon for a nav item.
+  - id: ui-nav-icons-web
+    rule: uifix-ni-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "      <Icon name={it.icon} />"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-icons -g "web sidebar"'
+    fails_with: "G-UX-6 web: NAV ICON drawn"
+
+  # The native shell draws no icon for a nav item.
+  - id: ui-nav-icons-native
+    rule: uifix-ni-1
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "        <Icon name={it.icon} size={20} color={selected ? theme['color.brand.onPrimary'] : theme['color.text.default']} />"
+    replace: "        {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-icons -g "native sidebar"'
+    fails_with: "G-UX-6 native: NAV ICON drawn"

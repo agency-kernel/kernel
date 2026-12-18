@@ -3,10 +3,9 @@ import './no-eval.ts';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { ICONS } from '@s4/runtime';
 import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
 import { webRegistry } from './registry.tsx';
-import { IconSetProvider } from './icons.tsx';
+import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
 import { Bell } from './shell/bell.tsx';
@@ -22,7 +21,12 @@ const sel = { ...readSelection(location.search), token: takeToken(window) };
 const location_ = hashLocation('page.home');
 
 function NavLink({ it, current }: { it: DocNavItem; current: string }) {
-  const icon = <span aria-hidden="true" className="ico">{ICONS[it.icon] ?? '•'}</span>;
+  // G-UX-6: the item's registry icon, in the theme's icon set and the link's text colour (unknown: nothing)
+  const icon = (
+    <span aria-hidden="true" className="ico" data-nav-icon={it.icon}>
+      <Icon name={it.icon} />
+    </span>
+  );
   if (it.href)
     return (
       <a className="nav-link" href={it.href} target="_blank" rel="noopener noreferrer">
@@ -112,7 +116,9 @@ function App({ manifest }: { manifest: ClientManifest }) {
         {doc.nav.more.length > 0 && (
           <li>
             <button type="button" className="nav-link" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
-              <span aria-hidden="true" className="ico">⋯</span>
+              <span aria-hidden="true" className="ico" data-nav-icon="more-horizontal">
+                <Icon name="more-horizontal" />
+              </span>
               <span>{doc.strings['runtime.more']}</span>
             </button>
           </li>

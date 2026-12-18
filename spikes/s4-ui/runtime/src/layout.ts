@@ -15,4 +15,3 @@ export function bodyWidth(width: number, pattern: string): number {
 
 /** @deprecated Emoji stand-ins the nav still reads until the shell draws `<Icon name>` (lane F0-a); new code draws
  * icons from the registry (`iconShape`, web `<Icon>`). */
-export { ICON_GLYPHS as ICONS } from './registry/icons.ts';
