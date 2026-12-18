@@ -550,9 +550,17 @@ const Calendar = ({ node, ctx }: NodeProps) => {
   );
 };
 
-const Notice = ({ node }: NodeProps) => (
+// G-PCA-10: a notice's actions (a dashboard's "see the charts") are drawn after its text, as page-header draws its own.
+const Notice = ({ node, ctx }: NodeProps) => (
   <div role="status" className="block notice" data-node={node.id} data-reason={node.props.reason?.code} data-tone={node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : undefined}>
     {node.props.label}
+    {(node.actions ?? []).length > 0 && (
+      <div className="row-actions">
+        {node.actions.map((a: DocAction, i: number) => (
+          <ActionButton key={i} a={a} ctx={ctx} />
+        ))}
+      </div>
+    )}
   </div>
 );
 const Fallback = ({ node, ctx }: NodeProps) => (

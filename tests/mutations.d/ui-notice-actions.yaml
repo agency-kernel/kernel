@@ -1,0 +1,24 @@
+# Mutation checks of notice@1 drawing its node actions (G-PCA-10; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-notice-actions.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web notice drops its actions again.
+  - id: ui-notice-actions-web
+    rule: uifix-na-1
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "          <ActionButton key={i} a={a} ctx={ctx} />"
+    replace: "          null"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off notice-actions -g "G-PCA-10 web"'
+    fails_with: "G-PCA-10 web: NOTICE ACTION drawn"
+
+  # The native notice drops its actions again.
+  - id: ui-notice-actions-native
+    rule: uifix-na-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "<ActionBtn key={i} a={a} ctx={ctx} />)}</RowActions>}"
+    replace: "null)}</RowActions>}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off notice-actions -g "G-PCA-10 native"'
+    fails_with: "G-PCA-10 native: NOTICE ACTION drawn"
