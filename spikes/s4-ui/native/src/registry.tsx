@@ -672,7 +672,7 @@ function Calendar({ node, ctx }: NodeProps) {
   );
 }
 
-function Notice({ node }: NodeProps) {
+function Notice({ node, ctx }: NodeProps) {
   const th = useT();
   // A toned notice (palette): the status's soft background and its text colour; untoned, the dashed outline.
   const tone = node.props.tone === 'info' || node.props.tone === 'warning' ? node.props.tone : null;
@@ -686,6 +686,8 @@ function Notice({ node }: NodeProps) {
       }
     >
       <Txt style={{ color: tone ? th.c(`status.on${tone === 'info' ? 'Info' : 'Warning'}`) : th.c('text.muted') }}>{node.props.label}</Txt>
+      {/* G-PCA-10: the notice's actions, after its text */}
+      {(node.actions ?? []).length > 0 && <RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} />)}</RowActions>}
     </View>
   );
 }
