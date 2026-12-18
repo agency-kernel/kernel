@@ -274,3 +274,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-18 14:11 | `approved/uifix/notice-actions/a61f893cce49` | 1 | landed | main is now e50e2e718a3d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50306507726 |
 | 2026-12-18 16:38 | `approved/uifix/theme-size-schemes/08c8474b7c99` | 1 | landed | main is now 096db1cb1d1b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50330475077 |
 | 2026-12-18 16:56 | `approved/uifix/drawer-query-idle/d006577d8e74` | 1 | landed | in a batch of 5; main is now 6565589b0de0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50337772675 |
+| 2026-12-18 16:56 | `approved/kglook/pack-media/dc24adaefe7c` | 1 | landed | in a batch of 5; main is now 6565589b0de0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50337772675 |
