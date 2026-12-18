@@ -191,6 +191,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // the shell's search: every source's query and route must exist, every label a translation in every locale
   if (nav.search) schemaChecks('nav.search', Search, nav.search);
   // the inbox bell: its query and route must exist, and the query is the inbox read model (kind `inbox`)
+  // G105: the end-session URL is a link like any other: https on one of the tenant's link_hosts
+  if (typeof nav.sign_out?.end_session === 'string') link('nav.sign_out', nav.sign_out.end_session);
   if (nav.bell) {
     schemaChecks('nav.bell', Bell, nav.bell);
     if (typeof nav.bell.query === 'string' && nav.bell.query in queries && queries[nav.bell.query].kind !== 'inbox')

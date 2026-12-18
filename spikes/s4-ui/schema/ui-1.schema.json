@@ -2365,6 +2365,16 @@
     "scheme_switch": {
      "type": "boolean"
     },
+    "sign_out": {
+     "type": "object",
+     "properties": {
+      "end_session": {
+       "type": "string",
+       "maxLength": 500
+      }
+     },
+     "additionalProperties": false
+    },
     "mode_switch": {
      "type": "object",
      "properties": {

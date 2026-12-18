@@ -1,0 +1,53 @@
+# uifix/sign-out (G105): the shell's Sign out forgets the tab's sign-in, then opens the identity provider's
+# end-session page, a link checked like any other (spikes/s4-ui). Lesson rows: docs/lessons.d/uifix-sign-out.md.
+format: mutations/1
+mutations:
+  # Signing out leaves the token in the tab's storage.
+  - id: ui-sign-out-forgets-token
+    rule: uifix-so-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  for (const k of [TOKEN_KEY, ...keys]) {"
+    replace: "  for (const k of keys) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/sign-out.test.ts
+    fails_with: "G105 TOKEN FORGOTTEN"
+
+  # The end-session URL is not checked against the tenant's link hosts.
+  - id: ui-sign-out-host-checked
+    rule: uifix-so-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  if (typeof nav.sign_out?.end_session === 'string') link('nav.sign_out', nav.sign_out.end_session);"
+    replace: "  if (false) link('nav.sign_out', nav.sign_out.end_session);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/sign-out.test.ts
+    fails_with: "G105 END SESSION HOST CHECKED"
+
+  # The compiled document drops the declared sign out.
+  - id: ui-sign-out-compiled
+    rule: uifix-so-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "      ...(nav.sign_out ? { sign_out:"
+    replace: "      ...(false ? { sign_out:"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/sign-out.test.ts
+    fails_with: "G105 SIGN OUT IN THE"
+
+  # The web shell does not draw Sign out.
+  - id: ui-sign-out-web
+    rule: uifix-so-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "          {doc.nav.sign_out && ("
+    replace: "          {false && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "G105 web"'
+    fails_with: "G105 web"
+
+  # The native entry gives the chrome no way to sign out in a browser.
+  - id: ui-sign-out-native
+    rule: uifix-so-1
+    file: spikes/s4-ui/native/App.tsx
+    search: "  const onSignOut = Platform.OS === 'web' ? (end?: string) => signOut(globalThis as any, end) : undefined;"
+    replace: "  const onSignOut = undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "G105 native"'
+    fails_with: "G105 native"

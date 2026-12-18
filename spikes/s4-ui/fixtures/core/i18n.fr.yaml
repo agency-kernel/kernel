@@ -295,6 +295,7 @@ inbox.message: Un message
 # The shell (navigation, search, inbox, toasts).
 shell.toast.close: Fermer
 shell.scheme.dark: Mode sombre
+shell.sign_out: Se déconnecter
 shell.bell: Messages
 shell.bell.unread: "{label}, {n} non lus"
 shell.search.open: Rechercher

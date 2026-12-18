@@ -3,7 +3,7 @@ import './no-eval.ts';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { hashLocation, readSelection, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
+import { hashLocation, readSelection, signOut, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
@@ -197,6 +197,12 @@ function App({ manifest }: { manifest: ClientManifest }) {
           )}
           {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} />}
           {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />}
+          {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page) */}
+          {doc.nav.sign_out && (
+            <button type="button" className="btn sign-out" onClick={() => signOut(window, doc.nav.sign_out!.end_session)}>
+              {doc.strings['shell.sign_out'] ?? 'shell.sign_out'}
+            </button>
+          )}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
               {qa.map((a, i) => (

@@ -38,7 +38,7 @@ export type ScreenDoc = {
   key: { bundle: string; roles: string[]; size_class: SizeClass; client: string; caps: string; locale: string };
   /** `sizes`: the size classes with a theme file of their own (`<scheme>-<density>-<size>`); the client reads that file at those sizes. */
   theme: { scheme: string; density: string; ref: string; sizes?: SizeClass[] };
-  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; bell?: DocBell };
+  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; bell?: DocBell; sign_out?: { end_session?: string } };
   data: Record<string, { query: string; args?: Record<string, string> }>;
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];
