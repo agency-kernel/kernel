@@ -240,29 +240,9 @@ impl Kernel {
                     t, ctx.tenant, &q, f, &view, limits, &counts, &masks, &lookups,
                 )?)
                 .await?;
-            let base = t.columns.len();
             page.rows = rows
                 .iter()
-                .map(|row| {
-                    let mut r = db::decode(t, row)?;
-                    for (i, c) in counts.iter().enumerate() {
-                        r.insert(c.name.to_string(), Value::Int(row.get::<_, i64>(base + i)));
-                    }
-                    let base = base + counts.len();
-                    for (i, c) in lookups.iter().enumerate() {
-                        let v = match c.list {
-                            // List labels (G-PCA-6): `[{id, label}, ...]`, or null with the list.
-                            true => row
-                                .get::<_, Option<serde_json::Value>>(base + i)
-                                .map_or(Value::Null, Value::Json),
-                            false => row
-                                .get::<_, Option<String>>(base + i)
-                                .map_or(Value::Null, Value::Text),
-                        };
-                        r.insert(c.name.to_string(), v);
-                    }
-                    Ok(r)
-                })
+                .map(|row| decode_row(t, row, &counts, &lookups))
                 .collect::<Result<_, KernelError>>()?;
             if !b.export {
                 page.permits = self.permits_of(&s, ctx, t, &page.rows).await?;
@@ -271,6 +251,99 @@ impl Kernel {
         }
         .await;
         self.finish(s, r).await
+    }
+}
+
+/// A list row: the table's own columns, then the read model's counts and lookups in the order `select_list_with`
+/// put them.
+fn decode_row(
+    t: &Table,
+    row: &tokio_postgres::Row,
+    counts: &[query::Count],
+    lookups: &[query::Lookup],
+) -> Result<Record, KernelError> {
+    let mut r = db::decode(t, row)?;
+    let base = t.columns.len();
+    for (i, c) in counts.iter().enumerate() {
+        r.insert(c.name.to_string(), Value::Int(row.get::<_, i64>(base + i)));
+    }
+    let base = base + counts.len();
+    for (i, c) in lookups.iter().enumerate() {
+        let v = match c.list {
+            // List labels (G-PCA-6): `[{id, label}, ...]`, or null with the list.
+            true => row
+                .get::<_, Option<serde_json::Value>>(base + i)
+                .map_or(Value::Null, Value::Json),
+            false => row
+                .get::<_, Option<String>>(base + i)
+                .map_or(Value::Null, Value::Text),
+        };
+        r.insert(c.name.to_string(), v);
+    }
+    Ok(r)
+}
+
+impl Kernel {
+    /// One record as the list reads it (G-PCA-2): the record read (`s_get_in`: module gate, view, masks and, with
+    /// `own`, only the caller's own record, G86), plus the read model's counts and lookups, each under the caller's
+    /// own view of the related table, through the same query as a list row (`select_list_with` narrowed to the id).
+    /// The detail read of the generic edge; the module port's `get` stays the stored fields only.
+    pub async fn read_detail(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: kernel_api::RecordId,
+        own: bool,
+    ) -> PortResult<Record> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let mut rec = self.s_get_in(&s, ctx, entity, id, own).await?;
+            let t = self.exposed(entity)?;
+            if t.counts.is_empty() && t.lookups.is_empty() {
+                return Ok(rec);
+            }
+            let counts = self.read_counts(&s, ctx, t).await?;
+            let lookups = self.read_lookups(&s, ctx, t).await?;
+            let masks = self.label_masks(&s, ctx, t)?;
+            let q = ListQuery {
+                filters: vec![kernel_api::FieldFilter {
+                    field: t.id_column.to_string(),
+                    op: kernel_api::Op::Eq,
+                    value: Value::Uuid(id.0),
+                }],
+                limit: Some(1),
+                ..ListQuery::default()
+            };
+            // The row read again under the same view, in the same transaction: only its read-model columns are kept.
+            let within = self.residual(&s, ctx, t, "view")?;
+            let rows =
+                s.tx.query(&query::select_list_with(
+                    t,
+                    ctx.tenant,
+                    &q,
+                    None,
+                    &within,
+                    self.limits.list,
+                    &counts,
+                    &masks,
+                    &lookups,
+                )?)
+                .await?;
+            let row = rows.first().ok_or(KernelError::NotFound)?;
+            let mut full = decode_row(t, row, &counts, &lookups)?;
+            for name in counts
+                .iter()
+                .map(|c| c.name)
+                .chain(lookups.iter().map(|k| k.name))
+            {
+                if let Some(v) = full.remove(name) {
+                    rec.insert(name.to_string(), v);
+                }
+            }
+            Ok(rec)
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
     }
 }
 

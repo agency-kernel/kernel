@@ -342,12 +342,12 @@ async fn detail(
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
-    // `self=true`: the caller's own record only; another person's reads as not found (G86).
-    let r = if self_of(&p)? {
-        s.kernel.get_own(&c, &b.table, bad_id(&i)?).await?
-    } else {
-        s.kernel.get(&c, &b.table, bad_id(&i)?).await?
-    };
+    // `self=true`: the caller's own record only; another person's reads as not found (G86). The read model's counts
+    // and lookups come with it, as on a list row (G-PCA-2).
+    let r = s
+        .kernel
+        .read_detail(&c, &b.table, bad_id(&i)?, self_of(&p)?)
+        .await?;
     // Same action flags as a list row, so a detail screen gates its form and buttons on the server's answer.
     let can = s.kernel.record_permits(&c, &b.table, &r).await?;
     let mut j = record_json(&r);

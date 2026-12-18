@@ -946,6 +946,54 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
         ),
         "a lookup filters: {j}"
     );
+    // G-PCA-2: the detail read carries the same lookups as the list row, under the same reader's view (a detail
+    // drawer names the person and unit). Every reader, every row they list.
+    let mut seen = vec![];
+    for who in ["manager", "coord_a", "tutor", "other"] {
+        let (_, l) = w
+            .call("GET", "/v1/records/membership?limit=100", who, None)
+            .await;
+        for row in l["items"].as_array().unwrap() {
+            let id = row["id"].as_str().unwrap();
+            let (st, d) = w
+                .call("GET", &format!("/v1/records/membership/{id}"), who, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who} reads {id}: {d}");
+            assert_eq!(
+                (&d["person_label"], &d["org_unit_label"]),
+                (&row["person_label"], &row["org_unit_label"]),
+                "the detail read's lookups differ from the list row's for {who}: {d}"
+            );
+            seen.push((who, row["actor_id"].clone(), d["person_label"].clone()));
+        }
+    }
+    let tutor_id = json!(w.id["tutor"].to_string());
+    assert!(
+        seen.contains(&("manager", tutor_id.clone(), json!("Tom Elsewhere")))
+            && seen.contains(&("coord_a", tutor_id, J::Null)),
+        "the detail read names the person under the reader's view (manager: the name, coord_a: null): {seen:?}"
+    );
+    // A membership outside the reader's view stays not found, lookups or not.
+    let (_, l) = w
+        .call("GET", "/v1/records/membership?limit=100", "manager", None)
+        .await;
+    let hidden = l["items"].as_array().unwrap()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (st, d) = w
+        .call(
+            "GET",
+            &format!("/v1/records/membership/{hidden}"),
+            "other",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, d.get("person_label")),
+        (StatusCode::NOT_FOUND, None),
+        "another agency reads our membership's detail: {d}"
+    );
 }
 
 /// G106: the admins page shows role names, not codes. Every role the manager's membership list returns has a value
