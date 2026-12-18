@@ -33,7 +33,7 @@ test('a set only redraws registry names; a name it lacks falls back to the defau
     else assert.deepEqual([r.set, r.shape], ['default', iconShape(n)], `${n} falls back to the default set`);
   }
   // the names without a faithful outline drawing today
-  assert.deepEqual(REGISTRY.filter((n) => !Object.hasOwn(ICON_SETS.outline.shapes, n)).sort(), ['door', 'handshake', 'user-check']);
+  assert.deepEqual(REGISTRY.filter((n) => !Object.hasOwn(ICON_SETS.outline.shapes, n)).sort(), ['door', 'handshake', 'user-check', 'user-cog', 'user-search', 'user-x']);
   assert.equal(resolveIcon('gear', 'outline')?.shape, resolveIcon('settings', 'outline')?.shape, 'gear stays an alias of settings');
   assert.ok(Object.keys(OUTLINE_SHAPES).length >= 50);
 });
