@@ -328,8 +328,8 @@ mutations:
   - id: ui-form-values-essential
     rule: uif0a-14
     file: spikes/s4-ui/schema/src/blocks/form.ts
-    search: "    values: essential(map(BindingRef).optional()),"
-    replace: "    values: map(BindingRef).optional(),"
+    search: "    values: essential(map(z.union([BindingRef, z.array(z.string().max(100)).max(50)])).optional()),"
+    replace: "    values: map(z.union([BindingRef, z.array(z.string().max(100)).max(50)])).optional(),"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/refs.test.ts
     fails_with: "a refused form value denies the form"

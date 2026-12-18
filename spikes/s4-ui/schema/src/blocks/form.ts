@@ -49,8 +49,9 @@ export const FormProps = z
      *  declares), `row.<field>` (a field of the form's record) or a quoted literal, as the renderer reads it. A field
      *  the form lays out starts with its value and stays editable; any other is fixed and sent with every preview and
      *  write. Every key is a field the form's command writes, every value a binding the walk decides: one the
-     *  principal may not read denies the form (checked by the validator and the compiler). */
-    values: essential(map(BindingRef).optional()),
+     *  principal may not read denies the form (checked by the validator and the compiler). A multi-select field (a list
+     *  of options) may take a list of its options instead (G-PCA-1: `modes: [in_person]`), fixed or as its start. */
+    values: essential(map(z.union([BindingRef, z.array(z.string().max(100)).max(50)])).optional()),
   })
   .strict()
   .superRefine((p, ctx) => {

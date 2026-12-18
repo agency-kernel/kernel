@@ -1,0 +1,8 @@
+# Findings: uifix/form-list-values
+
+Same columns as [lessons.md](../lessons.md). G-PCA-1: a form value may be a list of options for a multi-select.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| uifix-flv-1 | A records form's `values` took only one binding string, so a pack could not fix or preset a multi-select field (`modes: [in_person]`) and the form kept asking for it | A form value may be a list of options, only for a multi-select field (a json list of options), each item one of them, refused at compile otherwise (`ui.form.value_list_not_multiple`, `ui.form.value_not_option`); web and native read values through one runtime helper (`formValues`), so neither can drop a list | `spikes/s4-ui/test/unit/form-list-values.test.ts`; `spikes/s4-ui/test/e2e/form-list-values.spec.ts` (web and native); `tests/mutations.d/ui-form-list-values.yaml` | - | enforced |
+| uifix-flv-2 | Widening `values` from `map(BindingRef)` to a map of `BindingRef` or a list made the walk stop denying a form whose value the principal may not read: a map is denied by a refused entry only when its value type is a reference, and the union hid it (caught by the existing refs test, f0a #11) | A map whose value type is a union with a reference option is denied by a refused entry, as a map of references is (`schema/src/walk.ts`); widening a schema around a reference reruns the walk's access tests | `spikes/s4-ui/test/unit/refs.test.ts` "a refused form value denies the form" and `form-list-values.test.ts` "G-PCA-1: REFUSED BINDING DENIES THE VALUES"; `tests/mutations.d/ui-form-list-values.yaml` ui-form-list-values-walk-union, `ui-walk.yaml` ui-form-values-essential | - | enforced |

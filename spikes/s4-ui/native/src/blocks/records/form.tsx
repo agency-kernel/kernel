@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, evalArgs, fieldOf, formFieldMeta, formWrite, writeFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -21,7 +21,7 @@ function RecordForm({ node, ctx }: NodeProps) {
   const meta = useMeta(ctx, undefined, p.entity);
   const rec = useRecords({ query: p.record?.query, args: p.record?.args }, ctx);
   const src = rec.res.rows[0];
-  const given = evalArgs(p.values, { ...ctx.scope, row: src });
+  const given = formValues(p.values, { ...ctx.scope, row: src });
   const latest = useRef<{ values: Record<string, any>; touched: Set<string>; labels: Record<string, string> }>({ values: { ...given }, touched: new Set(), labels: {} });
   const [values, setValues] = useState<Record<string, any>>(() => ({ ...given }));
   const [labels, setLabels] = useState<Record<string, string>>({});

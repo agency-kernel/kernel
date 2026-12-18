@@ -451,6 +451,13 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           // parameter the page declares, `row.<field>` a field the form's record query returns.
           for (const [k, v] of Object.entries<any>(props.values ?? {})) {
             if (ent && !(k in ent) && !inputs.has(k)) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: k } });
+            // A list of options (G-PCA-1): only for a multi-select field (a json list of options), each one of them.
+            if (Array.isArray(v)) {
+              const fm = rc?.fields[k];
+              if (fm && !(fm.type === 'json' && fm.options.length > 0)) out.push({ code: 'ui.form.value_list_not_multiple', params: { node: where, field: k } });
+              else if (fm) for (const o of v) if (!fm.options.includes(o)) out.push({ code: 'ui.form.value_not_option', params: { node: where, field: k, value: String(o) } });
+              continue;
+            }
             const [root, name] = String(v).split('.');
             if (root === 'params' && !(page.params && Object.hasOwn(page.params, name))) out.push({ code: 'ui.form.value_unknown_param', params: { node: where, field: k, param: name } });
             if (root === 'row') {

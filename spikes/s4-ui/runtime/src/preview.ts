@@ -153,7 +153,15 @@ export function createPreview<B>(opts: { run: (body: B) => Promise<WriteOutcome>
  *  record, only args), the values it is given (`values`: its parent, from the route or the row), the command, entity
  *  and mode. A form rendered for anything else starts afresh. */
 export function formKey(p: Record<string, any>, scope: Record<string, unknown>): string {
-  return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), evalArgs(p.values, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
+  return JSON.stringify([evalArgs(p.record?.args, scope), evalArgs(p.args, scope), formValues(p.values, scope), p.entity ?? null, p.command ?? null, p.mode ?? null]);
+}
+
+/** A records form's `values` (G26) read in `scope`: a binding gives its value, a list of options (G-PCA-1, a
+ *  multi-select field) is taken as it is. */
+export function formValues(values: Record<string, string | string[]> | undefined, scope: Record<string, unknown>): Record<string, string | string[]> {
+  const entries = Object.entries(values ?? {});
+  const bound = evalArgs(Object.fromEntries(entries.filter((e): e is [string, string] => typeof e[1] === 'string')), scope);
+  return { ...bound, ...Object.fromEntries(entries.filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, [...(v as string[])]])) };
 }
 
 /** A form's props as far as its write goes: `self_update` is set by the compiler (G89) on an edit form of the
