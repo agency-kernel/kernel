@@ -924,6 +924,56 @@ fn urlencode(s: &str) -> String {
         .collect()
 }
 
+/// G88: a pupil's profile flags (minor, special needs) are personal data of minors, internal like the birth date: a
+/// remote coordinator, who reads every person but no internal field, reads null and cannot single out the pupils
+/// holding one by filtering; staff of the pupil's site read and filter them.
+#[tokio::test]
+async fn profile_flags_are_internal_for_a_remote_coordinator() {
+    let Some(w) = world().await else { return };
+    let mut ids = vec![];
+    for (first, flags) in [("Nina", json!(["special_needs"])), ("Noah", J::Null)] {
+        let body = json!({ "site_id": w.site_a, "first_name": first, "last_name": "Field", "kind": "learner", "profile_flags": flags });
+        let (st, j) = w
+            .call("POST", "/v1/records/individual", &w.manager, Some(body))
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{j}");
+        ids.push(j["id"].as_str().unwrap().to_string());
+    }
+    let (_, j) = w.get(&w.manager, &ids[0]).await;
+    assert_eq!(
+        j["profile_flags"],
+        json!(["special_needs"]),
+        "staff read the flags: {j}"
+    );
+    let (_, j) = w.get(&w.remote, &ids[0]).await;
+    assert_eq!(
+        j["profile_flags"],
+        J::Null,
+        "a remote coordinator reads no profile flags: {j}"
+    );
+    let q = format!(
+        "/v1/records/individual?limit=100&filter={}",
+        urlencode(r#"{"field":"profile_flags","op":"contains_any","values":["special_needs"]}"#)
+    );
+    let found = |tok: String| {
+        let (w, q, want) = (&w, q.clone(), ids[0].clone());
+        async move {
+            let (st, j) = w.call("GET", &q, &tok, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"].as_str() == Some(want.as_str()))
+        }
+    };
+    assert!(found(w.manager.clone()).await, "staff filter on the flags");
+    assert!(
+        !found(w.remote.clone()).await,
+        "a remote coordinator cannot single out the pupils with special needs by filtering"
+    );
+}
+
 /// The people profile (D1, G22, G23, G70, G71): a person's profile fields, with contact fields and notes masked by
 /// audience (staff who look after the person read them, a remote coordinator reads null), the computed engagement
 /// end and onboarding steps, the profile rules (name length on create and on change, birth date range, engagement

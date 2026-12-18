@@ -261,6 +261,9 @@ pub struct Table {
     /// Lists of references (`refs`, G79): field → target table and the values its targets must hold (`ref_where`).
     /// Each id is checked on every write against the caller's view of the target, as a `ref` is.
     pub ref_lists: BTreeMap<&'static str, RefList>,
+    /// Fixed values the target of a single reference must hold (`ref_where`, G88: a level is a reference item of
+    /// kind level), checked with the target's visibility on every write.
+    pub ref_where: BTreeMap<&'static str, Vec<(&'static str, String)>>,
     /// Fields a plain update may set (`None`: any writable field).
     pub update_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
@@ -581,6 +584,7 @@ fn internal(
         ref_edit: vec![],
         ref_covers: vec![],
         ref_lists: BTreeMap::new(),
+        ref_where: BTreeMap::new(),
         update_fields: None,
         create_fields: None,
         create_module_only: false,
@@ -1250,6 +1254,20 @@ impl Catalog {
                                     .collect(),
                             },
                         ))
+                    })
+                    .collect(),
+                ref_where: b
+                    .fields
+                    .iter()
+                    .filter(|f| f.single_ref().is_some() && !f.ref_where.is_empty())
+                    .map(|f| {
+                        (
+                            intern(&f.name),
+                            f.ref_where
+                                .iter()
+                                .map(|(k, v)| (intern(k), v.clone()))
+                                .collect(),
+                        )
                     })
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),

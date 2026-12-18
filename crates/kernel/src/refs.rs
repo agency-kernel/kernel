@@ -168,12 +168,15 @@ impl Kernel {
                 "view"
             };
             let view = self.residual(s, ctx, tt, action)?;
-            let seen = view != Residual::Never
-                && !s
-                    .tx
-                    .query(&query::exists_by_id(tt, ctx.tenant, *id, &view)?)
-                    .await?
-                    .is_empty();
+            // With `ref_where` (G88) the target must also hold the fixed values: anything else reads as unknown.
+            let built = match t.ref_where.get(f) {
+                Some(eq) => {
+                    let eq: Vec<(&str, String)> = eq.iter().map(|(k, v)| (*k, v.clone())).collect();
+                    query::ids_matching_where(tt, ctx.tenant, &[*id], &view, &eq)?
+                }
+                None => query::exists_by_id(tt, ctx.tenant, *id, &view)?,
+            };
+            let seen = view != Residual::Never && !s.tx.query(&built).await?.is_empty();
             if !seen {
                 return Err(KernelError::Invalid(
                     Reason::new("field.ref_not_found").with("field", *f),

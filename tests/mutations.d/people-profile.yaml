@@ -6,8 +6,8 @@ mutations:
   - id: profile-contacts-internal
     rule: pp-1
     file: packs/tutoring/blueprints/individual.yaml
-    search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
-    replace: "  internal: [email, phone, address_line, postal_code, city, exit_reason, birth_date, gender]\n"
+    search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags]\n"
+    replace: "  internal: [email, phone, address_line, postal_code, city, exit_reason, birth_date, gender, profile_flags]\n"
     run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
     fails_with: "remote coordinator reads notes"
     needs: [db]
@@ -26,8 +26,8 @@ mutations:
   - id: profile-exit-reason-internal
     rule: pp-1
     file: packs/tutoring/blueprints/individual.yaml
-    search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]\n"
-    replace: "  internal: [email, phone, address_line, postal_code, city, notes, birth_date, gender]\n"
+    search: "  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags]\n"
+    replace: "  internal: [email, phone, address_line, postal_code, city, notes, birth_date, gender, profile_flags]\n"
     run: cargo test -p server --all-features --test people the_people_profile_masks_contacts_and_holds_its_rules
     fails_with: "remote coordinator reads exit_reason"
     needs: [db]

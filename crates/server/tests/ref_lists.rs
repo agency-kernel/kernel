@@ -624,3 +624,97 @@ async fn an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one() {
     );
     assert_eq!(view["degraded"][0]["code"], json!("view.value_hidden"));
 }
+
+/// G88: a person's school level is one reference item of kind level (`ref_where` on a single reference): a level is
+/// taken, a subject or another agency's level answers like an id nobody holds, on create and update. Profile flags
+/// and the kind of support are closed lists; all four read back and filter.
+#[tokio::test]
+async fn a_school_level_takes_one_level_of_the_writer_s_agency() {
+    let Some(w) = world().await else { return };
+    let m = w.manager.clone();
+    let level = w.item(&m, "level", "grade_6").await;
+    let maths = w.item(&m, "subject", "maths").await;
+    let theirs = w.item(&w.other_manager, "level", "grade_6").await;
+    let create = |extra: J| {
+        let site = w.site;
+        let m = m.clone();
+        let w = &w;
+        async move {
+            let mut body = json!({ "site_id": site, "first_name": "Sol", "last_name": "School", "kind": "learner" });
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            w.call("POST", "/v1/records/individual", &m, Some(body))
+                .await
+        }
+    };
+    let (st, j) = create(
+        json!({ "level_id": level, "profile_flags": ["minor"], "support_kind": "collective" }),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "a level, flags and a kind of support: {j}"
+    );
+    assert_eq!(
+        (&j["level_id"], &j["profile_flags"], &j["support_kind"]),
+        (&json!(level), &json!(["minor"]), &json!("collective")),
+        "{j}"
+    );
+    for (what, id) in [
+        ("a subject as a level", &maths),
+        ("another agency's level", &theirs),
+    ] {
+        let (st, j) = create(json!({ "level_id": id })).await;
+        assert_eq!(
+            (st, j["code"].as_str(), j["params"]["field"].as_str()),
+            (
+                StatusCode::NOT_FOUND,
+                Some("field.ref_not_found"),
+                Some("level_id")
+            ),
+            "{what}: {j}"
+        );
+    }
+    // Update: the same check.
+    let id = j_id(&create(json!({})).await.1);
+    let (_, cur) = w
+        .call("GET", &format!("/v1/records/individual/{id}"), &m, None)
+        .await;
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/individual/{id}"),
+            &m,
+            Some(json!({ "level_id": maths, "version": cur["version"] })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("field.ref_not_found")),
+        "an update to a subject as a level: {j}"
+    );
+    for (bad, field) in [
+        (json!({ "profile_flags": ["adult"] }), "profile_flags"),
+        (json!({ "support_kind": "solo" }), "support_kind"),
+    ] {
+        let (st, j) = create(bad.clone()).await;
+        assert_eq!(
+            (st, j["params"]["field"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(field)),
+            "a value outside the closed list {bad}: {j}"
+        );
+    }
+    // Filterable: the people at that level.
+    assert_eq!(
+        w.names(json!({ "field": "level_id", "op": "eq", "value": level }))
+            .await,
+        ["School"],
+        "filtered by level"
+    );
+}
+
+fn j_id(j: &J) -> String {
+    j["id"].as_str().unwrap().to_string()
+}

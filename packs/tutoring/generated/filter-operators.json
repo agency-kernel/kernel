@@ -428,6 +428,32 @@
       "is_empty",
       "is_not_empty"
     ],
+    "level_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "profile_flags": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "support_kind": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "programme_id": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
     "engagement_ends_on": [
       "range",
       "relative",
