@@ -34,7 +34,7 @@ const LAYERS = [
   { id: 'refused', label: 'Elsewhere', query: 'q.refused', event: { title: 'name', start: 'starts_on' } },
 ];
 
-async function setUp(page: Page) {
+async function setUp(page: Page, edit: (cal: any) => void = () => {}) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.tenant.queries['q.holidays'] = { entity: 'period', kind: 'list', fields: ['id', 'name', 'starts_on', 'ends_on', 'zone'] };
   files.tenant.queries['q.notes'] = { entity: 'availability', kind: 'list', fields: ['id', 'note', 'valid_from'] };
@@ -42,6 +42,7 @@ async function setUp(page: Page) {
   for (const r of ['coordinator']) files.cedar.roles[r].queries.push('q.holidays', 'q.notes', 'q.refused');
   const cal = files.pages['page.calendar'].layout.children.find((n: any) => n.block === 'calendar@1');
   cal.props = { ...cal.props, layer_label: 'Sessions', layers: LAYERS };
+  edit(cal);
   const { bundle } = buildBundle(core, files);
   const client = core.clients.find((c) => c.id === 'web-1')!;
   const data = { tenant: TENANT, commands: files.tenant.commands, cedar: files.cedar, rows: files.data, api: files.tenant.api ?? 'mock', queries: files.tenant.queries };
@@ -141,4 +142,33 @@ test('B9 native (G69): each layer read with bounds its start field takes, a date
   await expect(page.getByText('Teacher day').first()).toBeVisible();
   expect(refused, 'G69: no layer read with bounds its start field refuses').toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('G-PCB-1: the day view shows one day, and the block\'s own items take their tone from event.color_by', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await setUp(page, (cal) => {
+    cal.props.views = { compact: ['agenda'], medium: ['month', 'week', 'day', 'agenda'] };
+    cal.props.event = { ...cal.props.event, color_by: { field: 'status', tone_map: { planned: 'category.6' } } };
+  });
+  ROWS.occurrence.push({ id: 's2', title: 'Physics', starts_at: '2027-03-16T08:00:00Z', ends_at: '2027-03-16T09:00:00Z', status: 'done', time_zone: 'Europe/Paris' });
+  try {
+    await page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-16`);
+    const cal = page.locator('[data-node="calendar"]');
+    await cal.getByRole('button', { name: 'Day', exact: true }).click();
+    await expect(cal).toHaveAttribute('data-view', 'day');
+    await expect(cal.locator('.cal-cell')).toHaveCount(1);
+    await expect(cal.locator('.cal-cell')).toHaveAttribute('data-day', '2027-03-16');
+    // a value the map names takes its tone; one it leaves out keeps the source's (neutral) colour
+    await expect(cal.locator('[data-layer="main"][data-row="s1"]')).toHaveAttribute('data-tone', 'category.6');
+    await expect(cal.locator('[data-layer="main"][data-row="s1"]')).toHaveAttribute('style', /var\(--color-category-6\)/);
+    await expect(cal.locator('[data-layer="main"][data-row="s2"]')).toHaveAttribute('data-tone', 'neutral');
+    // Next steps one day
+    await cal.getByRole('button', { name: 'Next' }).click();
+    await expect(cal.locator('.cal-cell')).toHaveAttribute('data-day', '2027-03-17');
+    await expect(cal.locator('[data-layer="main"].cal-event')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    ROWS.occurrence.pop();
+  }
 });

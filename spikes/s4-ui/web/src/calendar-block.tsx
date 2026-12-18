@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { evalArgs, formatValue, getPath, interpolate, readWindow, spanDays, startTypeOf, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
-import { dayMs, initialView, shiftAnchor, viewDays, VIEWS } from './calendar-views.ts';
+import { dayMs, initialView, itemTone, shiftAnchor, viewDays, VIEWS, type ColorBy } from './calendar-views.ts';
 
 /** The block's own items, the first layer. */
 const MAIN = 'main';
@@ -24,7 +24,7 @@ type Layer = {
   default_on?: boolean;
   /** The layer's colour (a tone of the registry; its swatch in the legend), and per item by a field's value. */
   tone?: string;
-  color_by?: { field: string; tone_map: Record<string, string> };
+  color_by?: ColorBy;
   /** A filter the reader chooses (e.g. a holiday layer's `zone`): sent as `f.<field>`; empty is every value. */
   choose?: { field: string; label?: string; options: string[]; value?: string };
 };
@@ -51,7 +51,8 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   // Layers (B9): the block's own items first, then each extra source (holidays, personal notes...), each shown or
   // hidden by the reader. Every layer is its own query: the compiler prunes a layer whose query the reader may not
   // read, and the server checks each read.
-  const layers: Layer[] = [{ id: MAIN, label: p.layer_label ?? p.title, query: p.query, event: ev, zone_field: p.zone_field, item_route: p.item_route }, ...((p.layers as Layer[] | undefined) ?? [])];
+  // The block's own items take their colour per item from `event.color_by` as a layer does (G-PCB-1).
+  const layers: Layer[] = [{ id: MAIN, label: p.layer_label ?? p.title, query: p.query, event: ev, zone_field: p.zone_field, item_route: p.item_route, color_by: ev.color_by }, ...((p.layers as Layer[] | undefined) ?? [])];
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(layers.filter((l) => l.default_on === false).map((l) => l.id)));
   const meta = useMeta(ctx, p.query);
   // Read by start, with margins for zones and for an item that starts the evening before (`readWindow`). One read per
@@ -68,10 +69,8 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
     return useBinding(props, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
   });
   /** An item's tone: by its `color_by` value, else its layer's. */
-  const toneOfItem = (l: Layer, r: Row): ToneName => {
-    const by = l.color_by ? toneFor(l.color_by.tone_map, getPath(r, l.color_by.field)) : 'neutral';
-    return by !== 'neutral' ? by : toneOf(l.tone);
-  };
+  const toneOfItem = (l: Layer, r: Row): ToneName =>
+    itemTone(l.color_by, l.color_by ? getPath(r, l.color_by.field) : undefined, toneOf(l.tone), toneFor) as ToneName;
   const loading = reads.some((x) => x.loading);
   // One entry per wall day an item covers in its own zone: its start's day with its start time, then each day it runs
   // on into (`continued`), so a session past midnight shows on both days. An item given as dates only (a closed day,
