@@ -410,6 +410,15 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // a detail's subtitle names fields; a page header's is a label (G102)
         if (blockRef.startsWith('detail@') && Array.isArray(props.subtitle)) for (const x of props.subtitle) fieldRefs.push(x);
         if (blockRef.startsWith('tile')) fieldRefs.push(props.value);
+        // G40: a page header's title placeholders read fields of the row `title_from` binds (a query or a page data
+        // entry, never neither), and a fallback title shows while that row is absent, refused or missing a value
+        if (blockRef.startsWith('page-header@') && props.title_from) {
+          const tf = props.title_from;
+          if (tf.source === undefined && tf.query === undefined) out.push({ code: 'ui.page_header.title_from_unbound', params: { node: where } });
+          if (props.title_fallback === undefined) out.push({ code: 'ui.page_header.title_fallback_missing', params: { node: where } });
+          const cols = tf.query ? queries[tf.query]?.fields : tf.source ? queries[page.data?.[tf.source]?.query]?.fields : undefined;
+          if (cols) for (const fr of Object.values<string>(tf.params ?? {})) if (!cols.includes(fr.split('.')[0])) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: fr } });
+        }
         if (props.label_field) fieldRefs.push(props.label_field);
         if (typeof props.zone_field === 'string') fieldRefs.push(props.zone_field);
         if (props.card) fieldRefs.push(props.card.title, ...(props.card.meta ?? []), ...(props.card.badge ? [props.card.badge] : []));

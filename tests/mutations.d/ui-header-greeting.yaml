@@ -1,0 +1,43 @@
+# uifix/header-greeting (G40): page-header@1 fills its title from one bound row (`title_from`) with a fallback title
+# (spikes/s4-ui). Lesson rows: docs/lessons.d/uifix-header-greeting.md.
+format: mutations/1
+mutations:
+  # An absent row or an empty value no longer falls back: the title shows a raw placeholder.
+  - id: ui-header-greeting-fallback
+    rule: uifix-hg-1
+    file: spikes/s4-ui/runtime/src/page-header.ts
+    search: "    if (v === undefined || v === null || String(v).trim() === '') return p.title_fallback ?? p.title;"
+    replace: "    if (v === undefined || v === null) continue;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/header-greeting.test.ts
+    fails_with: "G40 FALLBACK WITHOUT A ROW"
+
+  # The validator no longer asks for a fallback title with `title_from`.
+  - id: ui-header-greeting-fallback-required
+    rule: uifix-hg-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (props.title_fallback === undefined) out.push"
+    replace: "          if (false) out.push"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/header-greeting.test.ts
+    fails_with: "G40 PARAMS NEED A FALLBACK"
+
+  # The web header draws the title as written, ignoring its binding.
+  - id: ui-header-greeting-web
+    rule: uifix-hg-1
+    file: spikes/s4-ui/web/src/blocks/page-header/web.tsx
+    search: "<span>{headerTitle(p, row)}</span>"
+    replace: "<span>{p.title}</span>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off header-greeting -g "G40 web: the page header"'
+    fails_with: "G40 web: FALLBACK WHILE THE READ IS ON ITS WAY"
+
+  # The native header draws the title as written, ignoring its binding.
+  - id: ui-header-greeting-native
+    rule: uifix-hg-1
+    file: spikes/s4-ui/web/src/blocks/page-header/native.tsx
+    search: "          {headerTitle(p, row)}"
+    replace: "          {p.title}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off header-greeting -g "G40 native: the page header"'
+    fails_with: "G40 native: FALLBACK WHILE THE READ IS ON ITS WAY"
