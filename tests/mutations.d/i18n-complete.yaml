@@ -1,0 +1,12 @@
+# Mutation checks of complete pack translations (G-PCA-11; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-fr-labels.md.
+format: mutations/1
+mutations:
+  # A French label dropped: the screen would fall back to English.
+  - id: i18n-complete-fr
+    rule: uifix-fr-1
+    file: packs/tutoring/i18n/fr.yaml
+    search: 'option.individual.gender.female: "Féminin"'
+    replace: '# dropped'
+    run: cargo test -p manifest --test i18n_complete
+    fails_with: "TRANSLATION INCOMPLETE"
