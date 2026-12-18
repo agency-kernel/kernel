@@ -7,7 +7,7 @@
 // it, so the router sees only app routes, and a reload or a deep link in the same tab signs in again from storage.
 // The documents are the export's own files, under its base URL; the API is the page's own origin (/v1).
 import './reset.css';
-import { parseHash, readSelection, takeToken, type Loc, type Selection } from '@s4/runtime/host';
+import { parseHash, readSelection, signOut, takeToken, type Loc, type Selection } from '@s4/runtime/host';
 import { NATIVE_CLIENT, type Session } from './session.ts';
 import { HOME, pathFor } from './routes.ts';
 
@@ -51,7 +51,8 @@ export function startSession(): Session {
   const path = hash.startsWith('#/') ? `${BASE}${pathFor(parseHash(hash, HOME))}` : window.location.pathname;
   if (path !== window.location.pathname || search || hash) window.history.replaceState(null, '', path);
   installHashBridge();
-  started = { base: BASE, sel: { ...sel, token } };
+  // G105: signing out forgets the tab's token and selection, then leaves for the end-session page or the app's start
+  started = { base: BASE, sel: { ...sel, token }, signOut: (end) => signOut(window, end, [SEL_KEY], `${BASE}/`) };
   return started;
 }
 

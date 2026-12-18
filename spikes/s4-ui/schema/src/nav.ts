@@ -61,6 +61,10 @@ export const Navigation = z
     search: Search.optional(),
     // the shell's light/dark switch (the reader's choice, kept on the device); absent: no switch
     scheme_switch: z.boolean().optional(),
+    // G105: "Sign out" in the shell header; absent: none. It forgets this tab's sign-in, then opens the identity
+    // provider's end-session URL (`end_session`: https on one of the tenant's `link_hosts`), or the app's start page
+    // without one
+    sign_out: z.object({ end_session: z.string().max(500).optional() }).strict().optional(),
     // a mode switch in the shell header (mode-switch@1's props: two to five modes, each an explicit route, pruned like
     // any route reference); absent: none. Drawn by a client whose manifest lists mode-switch@1.
     mode_switch: modeSwitchProps({ Label, RouteRef, Args }).optional(),

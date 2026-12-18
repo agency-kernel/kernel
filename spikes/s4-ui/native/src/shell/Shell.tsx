@@ -73,7 +73,7 @@ function Hosted({ session, manifest }: { session: Session; manifest: ClientManif
   (globalThis as any).__s4route = st.loc;
   return (
     <HostCtx.Provider value={st}>
-      <NativeChrome st={st} Link={RouterNavLink}>
+      <NativeChrome st={st} Link={RouterNavLink} onSignOut={session.signOut}>
         <Slot />
       </NativeChrome>
     </HostCtx.Provider>

@@ -72,18 +72,20 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
   );
 }
 
-export function NativeApp({ base, sel, manifest, location }: { base: string; sel: Selection; manifest: ClientManifest; location: LocationAdapter }) {
+export function NativeApp({ base, sel, manifest, location, onSignOut }: { base: string; sel: Selection; manifest: ClientManifest; location: LocationAdapter; onSignOut?: (endSession?: string) => void }) {
   const { width } = useWindowDimensions();
   const registry = useMemo(() => nativeRegistry(manifest.blocks), [manifest]);
   const st = useScreenHost({ base, sel, width, registry, home: 'page.home', location, openLink: (h) => Linking.openURL(h) });
   const Link = useMemo(() => (p: NavLinkProps) => <HashNavLink {...p} nav={(l) => location.set(l)} />, [location]);
-  return <NativeChrome st={st} Link={Link} />;
+  return <NativeChrome st={st} Link={Link} onSignOut={onSignOut} />;
 }
 
 /** The app's chrome around the document on screen: the navigation in the document's pattern (bottom tabs, rail or
  *  sidebar, groups, "more"), the header, quick actions and the toast. `children` replaces the document's body (the
  *  router app renders it from the route on screen); `Link` renders the navigation's links. */
-export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode }) {
+/** `onSignOut` (G105): how this app signs out (its entry knows: a browser tab forgets its token and leaves; a device
+ *  has no sign-in yet); absent, the document's Sign out is not drawn. */
+export function NativeChrome({ st, Link, children, onSignOut }: { st: Host; Link: (p: NavLinkProps) => ReactNode; children?: ReactNode; onSignOut?: (endSession?: string) => void }) {
   const { height } = useWindowDimensions();
   const [moreOpen, setMoreOpen] = useState(false);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
@@ -195,6 +197,11 @@ export function NativeChrome({ st, Link, children }: { st: Host; Link: (p: NavLi
               {doc.title}
             </Text>
             {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
+            {doc.nav.sign_out && onSignOut && (
+              <Pressable role="button" testID="sign-out" onPress={() => onSignOut(doc.nav.sign_out!.end_session)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}>
+                <Text style={{ fontSize: 16, color: theme['color.text.default'] }}>{doc.strings['shell.sign_out'] ?? 'shell.sign_out'}</Text>
+              </Pressable>
+            )}
             {pattern !== 'bottom-tabs' && qa.length > 0 && (
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {qa.map((a, i) => (

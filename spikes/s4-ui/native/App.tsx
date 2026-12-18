@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, Text } from 'react-native';
 import type { ClientManifest } from '@s4/schema';
-import { hashLocation, memoryLocation, readSelection } from '@s4/runtime/host';
+import { hashLocation, memoryLocation, readSelection, signOut } from '@s4/runtime/host';
 import { NativeApp } from './src/NativeApp';
 
 const BASE = Platform.OS === 'web' ? '' : (process.env.EXPO_PUBLIC_S4_DOCS_URL ?? 'http://localhost:47302');
@@ -23,5 +23,7 @@ export default function App() {
       .then((all: ClientManifest[]) => setManifest(all.find((c) => c.id === sel.client) ?? all.find((c) => c.id === 'native-1.4')!));
   }, [sel.client]);
   if (!manifest) return <Text>…</Text>;
-  return <NativeApp base={BASE} sel={sel} manifest={manifest} location={loc} />;
+  // G105: in a browser, sign out of the tab; a device has no sign-in yet, so no Sign out there
+  const onSignOut = Platform.OS === 'web' ? (end?: string) => signOut(globalThis as any, end) : undefined;
+  return <NativeApp base={BASE} sel={sel} manifest={manifest} location={loc} onSignOut={onSignOut} />;
 }

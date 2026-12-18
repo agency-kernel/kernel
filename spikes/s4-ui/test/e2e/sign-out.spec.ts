@@ -1,0 +1,39 @@
+// G105 in the browser, web and native: the shell's "Sign out" forgets the tab's token, then opens the identity
+// provider's end-session page; back on the app, the tab is no longer signed in.
+import { test, expect } from '@playwright/test';
+import { NATIVE, noErrors, open, url, WEB } from './util.ts';
+
+const PLANNER = { tenant: 'brightpath', roles: 'planner', route: 'page.learners' };
+const END = 'https://idp.example.test/oidc/v1/end_session';
+
+async function setUp(page: any) {
+  // a signed-in tab: the token is in this tab's storage once (a later load must not put it back)
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      sessionStorage.setItem('s4.token', 'secret-token');
+    }
+  });
+  await page.route('**/docs/**', async (route: any) => {
+    const res = await route.fetch().catch(() => null);
+    const doc = res && (await res.json().catch(() => null));
+    if (!res || !doc) return;
+    if (doc.kind === 'screen') doc.nav.sign_out = { end_session: END };
+    await route.fulfill({ response: res, json: doc }).catch(() => {});
+  });
+  await page.route('https://idp.example.test/**', (route: any) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Signed out at the provider</p>' }));
+}
+
+for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'native-1.4']] as const) {
+  test(`G105 ${kind}: Sign out forgets the token and opens the end-session page`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await setUp(page);
+    noErrors(await open(page, url(base, PLANNER, client), kind === 'native'));
+    expect(await page.evaluate(() => sessionStorage.getItem('s4.token'))).toBe('secret-token');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByText('Signed out at the provider'), `G105 ${kind}: END SESSION OPENED`).toBeVisible();
+    expect(page.url()).toBe(END);
+    await page.goto(url(base, PLANNER, client));
+    expect(await page.evaluate(() => sessionStorage.getItem('s4.token')), `G105 ${kind}: TOKEN FORGOTTEN`).toBeNull();
+  });
+}

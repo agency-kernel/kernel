@@ -4,7 +4,8 @@
 // native entry). The web export's session is session.web.ts (the address bar and the tab's storage).
 import { readSelection, type Loc, type Selection } from '@s4/runtime/host';
 
-export type Session = { base: string; sel: Selection };
+/** `signOut` (G105): how this session ends; absent where there is no sign-in to end (a device, until it has one). */
+export type Session = { base: string; sel: Selection; signOut?: (endSession?: string) => void };
 
 /** The client manifest a native build declares when the address names none. */
 export const NATIVE_CLIENT = 'native-1.4';

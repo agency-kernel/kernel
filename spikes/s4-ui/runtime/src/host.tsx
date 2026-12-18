@@ -370,4 +370,20 @@ export function takeToken(w: { location: Location; history: History; sessionStor
   }
 }
 
+/**
+ * G105: sign out of this tab. The token (and any other `keys` the app keeps for the tab) is forgotten first, so nothing
+ * signed in is left even if the next page never loads; then the identity provider's end-session URL is opened (it ends
+ * the provider's own session and sends the person back to sign in), or, without one, the app's start page.
+ */
+export function signOut(w: { sessionStorage: Pick<Storage, 'removeItem'>; location: { pathname: string; assign(url: string): void } }, endSession?: string, keys: readonly string[] = [], start?: string): void {
+  for (const k of [TOKEN_KEY, ...keys]) {
+    try {
+      w.sessionStorage.removeItem(k);
+    } catch {
+      // storage refused (a private window): the token lived in the page only, and the page is left below
+    }
+  }
+  w.location.assign(endSession ?? start ?? w.location.pathname);
+}
+
 export const Frag = Fragment;
