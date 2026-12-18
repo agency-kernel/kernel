@@ -5,7 +5,7 @@ import { evalArgs, interpolate, type BulkJob, type EntityMeta, type RecordsApi }
 import type { RenderCtx } from '@s4/runtime/host';
 import { IMPORT_MAX_ROWS } from '@s4/schema';
 import { runJob } from '../bulk-bar/client.ts';
-import { mapRows, parse, template, type Mapped } from './csv.ts';
+import { mapRows, parse, readRefRows, refIndex, template, type Mapped, type RefLookup, type RefPage } from './csv.ts';
 
 export type RowResult = { row: number; ok: boolean; text: string };
 export type Phase = { at: 'idle' } | { at: 'ready'; mapped: Mapped } | { at: 'running'; mapped: Mapped; count: number } | { at: 'finished'; results: RowResult[]; error?: string };
@@ -35,9 +35,22 @@ export function useImport(node: any, ctx: RenderCtx) {
   const label = (f: string) => meta?.fields.find((x) => x.name === f)?.label ?? f;
   const reason = (code: string, params: Record<string, string> = {}) =>
     interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? IMPORT_TEXT[code] ?? code), { ...params, ...(params.field ? { field: label(params.field) } : {}) });
-  const load = (text: string) => {
+  const load = async (text: string) => {
     if (!meta) return;
-    setPhase({ at: 'ready', mapped: mapRows(parse(text), fields, meta, fixed(), p.max_rows ?? IMPORT_MAX_ROWS) });
+    const refs = await refIndexes();
+    setPhase({ at: 'ready', mapped: mapRows(parse(text), fields, meta, fixed(), p.max_rows ?? IMPORT_MAX_ROWS, refs) });
+  };
+  // G-PCA-4: the records each reference column may name, read under the reader's own view: a field the template
+  // keeps, whose query lists the entity the field references (any other spec is left out: its cells go as written)
+  const refIndexes = async (): Promise<Record<string, RefLookup>> => {
+    const out: Record<string, RefLookup> = {};
+    for (const [f, spec] of Object.entries((p.refs ?? {}) as Record<string, { query: string; value?: string; label?: string; code?: string }>)) {
+      const target = meta?.fields.find((x) => x.name === f)?.ref;
+      if (!fields.includes(f) || !target || api.queries?.[spec.query]?.entity !== target) continue;
+      const rows = await readRefRows((offset) => api.query(spec.query, { limit: String(REF_PAGE), offset: String(offset) }) as Promise<RefPage>, REF_ROWS, f);
+      out[f] = Array.isArray(rows) ? refIndex(rows, spec) : rows;
+    }
+    return out;
   };
   const submit = async () => {
     if (phase.at !== 'ready' || !phase.mapped.items.length) return;
@@ -59,8 +72,15 @@ export function useImport(node: any, ctx: RenderCtx) {
   return { meta, allowed: allowed === true, fields, label, phase, load, submit, reset: () => setPhase({ at: 'idle' }), reason, template: meta ? template(fields, meta) : '' };
 }
 
+/** Most records one reference column is looked up among (G-PCA-4): a site or a group list, read page by page. */
+const REF_ROWS = 1000;
+const REF_PAGE = 200;
+
 /** English fallbacks of the block's own reasons until core i18n has them (lane F). */
 const IMPORT_TEXT: Record<string, string> = {
+  'import.ref_unknown': 'Row {row}: "{value}" names no {field} you can see; the row is left out.',
+  'import.ref_ambiguous': 'Row {row}: "{value}" names more than one {field}; give its code. The row is left out.',
+  'import.ref_list_too_long': 'You can see more than {max} {field} records, too many to look names up; rows that fill this column are left out.',
   'import.empty': 'The file is empty.',
   'import.unknown_column': 'Column "{column}" is not one of the template\'s; it is left out.',
   'import.too_many_rows': 'The file has {count} rows; at most {max} can be imported at once.',

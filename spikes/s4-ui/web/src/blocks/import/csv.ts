@@ -53,12 +53,60 @@ export type Mapped = { columns: (string | null)[]; items: { row: number; fields:
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+/** The records a reference cell may name (G-PCA-4): each normalised label or code to the values (ids) it names. */
+export type RefIndex = Map<string, string[]>;
+/** A reference column that cannot be looked up (its list is too long, or its query refused): reported once, and
+ *  every row filling that column is left out, so a name is never resolved from a partial list. */
+export type RefRefused = { refused: { code: string; params: Record<string, string> } };
+export type RefLookup = RefIndex | RefRefused;
+
+/** One page of a reference's query, as `RecordsApi.query` answers it. */
+export type RefPage = { rows: Record<string, unknown>[]; error?: { code: string; params?: Record<string, string> }; total?: number; more?: boolean };
+
+/** Reads every row of a reference's query, page by page (`page(offset)`), up to `max` (G-PCA-4). The server may clamp
+ *  a page below what is asked, so the next offset is the rows read so far and the end is the reported total (or `more`
+ *  false, or an empty page). Past `max`, or on the query's own error, the column is refused rather than read in part. */
+export async function readRefRows(page: (offset: number) => Promise<RefPage>, max: number, field: string): Promise<Record<string, unknown>[] | RefRefused> {
+  const rows: Record<string, unknown>[] = [];
+  const tooLong: RefRefused = { refused: { code: 'import.ref_list_too_long', params: { row: '1', field, max: String(max) } } };
+  for (;;) {
+    const r = await page(rows.length);
+    if (r.error) return { refused: { code: r.error.code, params: { ...(r.error.params ?? {}), row: '1', field } } };
+    if ((r.total ?? 0) > max) return tooLong;
+    rows.push(...r.rows);
+    if (rows.length > max) return tooLong;
+    const done = !r.rows.length || (r.total !== undefined ? rows.length >= r.total : r.more !== true);
+    if (done) return rows;
+  }
+}
+
+/** Indexes the rows of a reference's query by value, label and code; a key naming two records keeps both (ambiguous). */
+export function refIndex(rows: Record<string, unknown>[], spec: { value?: string; label?: string; code?: string }): RefIndex {
+  const idx: RefIndex = new Map();
+  const add = (k: unknown, v: string) => {
+    if (typeof k !== 'string' && typeof k !== 'number') return;
+    const key = norm(String(k));
+    if (!key) return;
+    const at = idx.get(key) ?? [];
+    if (!at.includes(v)) idx.set(key, [...at, v]);
+  };
+  for (const r of rows) {
+    const v = r[spec.value ?? 'id'];
+    if (typeof v !== 'string' || !v) continue;
+    add(v, v);
+    add(r[spec.label ?? 'name'], v);
+    if (spec.code) add(r[spec.code], v);
+  }
+  return idx;
+}
+
 /** Maps parsed rows to create items. Row numbers are the file's (the header is row 1). Unknown headers are reported
- *  and ignored; a closed-list cell takes the option whose label or value it names; ints become numbers; an empty
+ *  and ignored; a closed-list cell takes the option whose label or value it names; a reference cell in `refs` the one
+ *  record it names by label or code (none or two: reported, the row not sent); ints become numbers; an empty
  *  cell is left out. A file over `max` rows is refused whole (nothing sent). The `fixed` values (e.g. the page's site
  *  and the kind of person) go with every row and win: a column naming one of them is not read (reported as unknown),
  *  so a file can never move its rows elsewhere. */
-export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string>, max: number): Mapped {
+export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string>, max: number, refs: Record<string, RefLookup> = {}): Mapped {
   const problems: Problem[] = [];
   const fixed = Object.fromEntries(Object.entries(fixedIn).filter(([, v]) => v !== ''));
   const fields = fieldsIn.filter((f) => !(f in fixed));
@@ -68,18 +116,35 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
     if (!f && h.trim() !== '') problems.push({ row: 1, code: 'import.unknown_column', params: { column: h.trim() } });
     return f ?? null;
   });
+  // a reference column that cannot be looked up is reported once (at the header row) when the file fills it
+  for (const f of new Set(columns)) {
+    const at = f ? refs[f] : undefined;
+    if (at && 'refused' in at && rows.slice(1).some((r) => columns.some((c, j) => c === f && (r[j] ?? '').trim() !== '')))
+      problems.push({ row: 1, code: at.refused.code, params: at.refused.params });
+  }
   const body = rows.slice(1);
   if (body.length > max) return { columns, items: [], problems: [...problems, { row: 1, code: 'import.too_many_rows', params: { max: String(max), count: String(body.length) } }] };
-  const items = body.map((r, i) => {
+  const items = body.flatMap((r, i) => {
     const out: Record<string, unknown> = {};
+    let named = true;
     columns.forEach((f, j) => {
       const raw = (r[j] ?? '').trim();
       if (!f || raw === '') return;
+      // a reference cell names one record the reader may read, by label or code (G-PCA-4); else its row is not sent
+      if (f in refs) {
+        const at = refs[f];
+        if ('refused' in at) return void (named = false);
+        const ids = at.get(norm(raw)) ?? [];
+        if (ids.length === 1) return void (out[f] = ids[0]);
+        named = false;
+        problems.push({ row: i + 2, code: ids.length ? 'import.ref_ambiguous' : 'import.ref_unknown', params: { row: String(i + 2), field: f, value: raw } });
+        return;
+      }
       const m = meta.fields.find((x) => x.name === f);
       const opt = m?.options?.find((o) => norm(o.label) === norm(raw) || norm(o.value) === norm(raw));
       out[f] = opt ? opt.value : m?.type === 'int' && /^-?\d+$/.test(raw) ? Number(raw) : m?.type === 'bool' && /^(true|false)$/i.test(raw) ? raw.toLowerCase() === 'true' : raw;
     });
-    return { row: i + 2, fields: { ...fixed, ...out, ...fixed } };
+    return named ? [{ row: i + 2, fields: { ...fixed, ...out, ...fixed } }] : [];
   });
   return { columns, items, problems };
 }

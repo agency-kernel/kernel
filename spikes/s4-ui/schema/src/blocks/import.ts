@@ -7,7 +7,7 @@ import { z } from 'zod';
 /** Most rows one import sends (the demo's honest minimum is 50). */
 export const IMPORT_MAX_ROWS = 50;
 
-export function importProps(t: { Label: z.ZodTypeAny; CommandRef: z.ZodTypeAny; Args: z.ZodTypeAny }) {
+export function importProps(t: { Label: z.ZodTypeAny; CommandRef: z.ZodTypeAny; Args: z.ZodTypeAny; QueryRef: z.ZodTypeAny }) {
   return z
     .object({
       /** The create command (`<entity>.create`): pruned with it, so a reader who may not create gets no import. */
@@ -16,6 +16,17 @@ export function importProps(t: { Label: z.ZodTypeAny; CommandRef: z.ZodTypeAny; 
       fields: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).min(1).max(30),
       /** Fixed values sent with every row (bindings, e.g. the page's site). */
       values: t.Args.optional(),
+      /** Reference fields a cell names by the referenced record's label or code instead of its id (G-PCA-4: a pupils
+       * file naming each pupil's school): the cell is looked up among the rows of `query` (a list of the referenced
+       * entity, read under the reader's own view, so a file can name only records the reader may read), matched on
+       * `label` (default `name`) or `code`, case and surrounding spaces ignored, and sent as its `value` (default
+       * `id`). A cell naming no record, or more than one, is reported at its row, and the row is not sent. */
+      refs: z
+        .record(
+          z.string().regex(/^[a-z][a-z0-9_]*$/),
+          z.object({ query: t.QueryRef, value: z.string().optional(), label: z.string().optional(), code: z.string().optional() }).strict(),
+        )
+        .optional(),
       title: t.Label.optional(),
       max_rows: z.number().int().min(1).max(IMPORT_MAX_ROWS).optional(),
     })
