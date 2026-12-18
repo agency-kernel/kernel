@@ -12,8 +12,9 @@ import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
-import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant } from './load.ts';
+import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
 import { brandFor, copyBrandFiles } from './brand.ts';
+import { copyPackMedia } from './media.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
 
@@ -50,6 +51,9 @@ const core = loadCore();
 const stats: any = { tenants: {}, docs: 0, compile_ms_total: 0, max_gz: { bytes: 0, doc: '' }, max_blocks: 0 };
 const rows: any[] = [];
 let failed = false;
+// pack media already copied in this build, and which pack wrote each asset path
+const mediaDone = new Set<string>();
+const mediaTaken = new Map<string, string>();
 
 for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   const files = loadTenant(name, join(TENANTS, name), PACK_ROOTS);
@@ -117,6 +121,14 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   // the brand's files (logo, favicon, fonts) next to the theme, and what the shell reads per scheme
   const refused = copyBrandFiles(files.theme?.assets, join(TENANTS, name), join(OUT, 'brand', name));
   if (refused.length) stop(`${name}: brand assets refused: ${refused.join('; ')}`);
+  // the pack's media files (`<pack>/media/`) under assets/, where `asset:<path>` rows load from (G-PCB-9); each pack
+  // once, through the pack path guard, and a path two packs ship is refused rather than overwritten
+  if (files.pack?.root && !mediaDone.has(files.pack.id)) {
+    mediaDone.add(files.pack.id);
+    const dir = packFile(files.pack.root, files.pack.id, 'media');
+    const media = dir ? copyPackMedia(files.pack.id, dir, OUT, mediaTaken) : { copied: [], refused: [] };
+    if (media.refused.length) stop(`${name}: pack ${files.pack.id} media refused: ${media.refused.join('; ')}`);
+  }
   write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(files.theme?.assets, s, `brand/${name}/`)])));
   // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
   write(

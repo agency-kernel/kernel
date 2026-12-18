@@ -1,6 +1,8 @@
 // The product web app of ONE tenant: compiles its screen documents in product mode (compiler/src/cli.ts
 // `--product`: no rows, no mock Cedar answers, no tenant index, no test documents) from the fixtures' tenants or from
 // `--tenants <dir>` (a private pack's UI config), then builds the web renderer with them into out/app/<tenant>. The
+// tenant's pack ships its images and videos in `<pack>/media/`: they are copied to the app's `assets/`, where rows
+// addressed `asset:<path>` load from (compiler/src/media.ts; media types only, the build stops on a refused file). The
 // server serves that directory under /app/ when AP_UI_DIR names it (crates/server/src/ui.rs). One tenant per build
 // and per directory: no other agency is listed in it or reachable from it.
 //
