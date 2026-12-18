@@ -36,8 +36,8 @@ mutations:
   - id: ui-size-schemes-floor
     rule: uifix-tss-1
     file: spikes/s4-ui/compiler/src/tokens.ts
-    search: '      if (px < floor) errs.push({ code: ''ui.theme.font_too_small'', params: { px: String(px), min: String(floor), size, scheme } });'
-    replace: '      void 0;'
+    search: '    for (const [scheme, sv] of Object.entries<any>(sizeSchemes(vals))) tooSmall('
+    replace: '    for (const [scheme, sv] of Object.entries<any>({})) tooSmall('
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/theme-size-schemes.test.ts
     fails_with: SIZE SCHEME FLOOR held

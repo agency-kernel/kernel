@@ -142,6 +142,9 @@ export function compileTheme(core: any, resolver: any, overlay: any, scheme: str
   for (const [k, t] of Object.entries(resolveTokens(core, resolver, overlay, scheme, density, pack, size))) out[k] = toCss(t.$type, t.$value);
   out['target.min.pointer'] = `${resolver.constraints.min_target_px.pointer}px`;
   out['target.min.touch'] = `${resolver.constraints.min_target_px.touch}px`;
+  // the body size floors (G-THEME-12): native draws body text at least at the touch one, whatever the size class
+  out['font.min.pointer'] = `${resolver.constraints.min_font_px.pointer}px`;
+  out['font.min.touch'] = `${resolver.constraints.min_font_px.touch}px`;
   out['mode.scheme'] = scheme;
   out['mode.density'] = density;
   if (size) out['mode.size'] = size;
@@ -215,6 +218,11 @@ export function themePairs(theme: Record<string, string>, pairs: [string, string
   return dedupe(pairs.flatMap(([fg, bg]): [string, string][] => (isClear(theme[bg]) ? grounds.map((g): [string, string] => [fg, g]) : [[fg, bg]])));
 }
 
+/** The input class of a size class (G-THEME-12): `touch` or `pointer`, from the resolver; an unlisted size is touch. */
+export function inputOf(resolver: any, size: string): 'touch' | 'pointer' {
+  return resolver.constraints.input?.[size] === 'pointer' ? 'pointer' : 'touch';
+}
+
 export function validateTheme(core: any, resolver: any, overlay: any, pack?: any): ReasonCode[] {
   const errs: ReasonCode[] = [];
   const names = new Set(tokenNames(core));
@@ -275,22 +283,20 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
       }
     }
   }
-  const fs = parseFloat(String(overlay?.set?.['font.size.body'] ?? pack?.set?.['font.size.body'] ?? '16'));
-  if (fs < resolver.constraints.min_font_px.touch) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(fs), min: String(resolver.constraints.min_font_px.touch) } });
-  // a size value never lowers it either
-  const floor = resolver.constraints.min_font_px.touch;
+  // The body size floor follows the input class (G-THEME-12): a size class is touch or pointer
+  // (resolver constraints.input), and min_font_px names each one's floor. The base set and the scheme values reach
+  // every size class, so they keep the touch floor; a size class's own values may go down to its input's floor.
+  const touch = resolver.constraints.min_font_px.touch;
+  const tooSmall = (px: number, input: string, where: Record<string, string>) => {
+    const min = resolver.constraints.min_font_px[input] ?? touch;
+    if (px < min) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(px), min: String(min), input, ...where } });
+  };
+  tooSmall(parseFloat(String(overlay?.set?.['font.size.body'] ?? pack?.set?.['font.size.body'] ?? '16')), 'touch', {});
   for (const [size, vals] of Object.entries<any>(overlay?.sizes ?? {})) {
-    const sized = parseFloat(String(vals?.['font.size.body'] ?? '16'));
-    if (sized < floor) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(sized), min: String(floor), size } });
-    for (const [scheme, sv] of Object.entries<any>(sizeSchemes(vals))) {
-      const px = parseFloat(String(sv?.['font.size.body'] ?? '16'));
-      if (px < floor) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(px), min: String(floor), size, scheme } });
-    }
+    const input = inputOf(resolver, size);
+    tooSmall(parseFloat(String(vals?.['font.size.body'] ?? '16')), input, { size });
+    for (const [scheme, sv] of Object.entries<any>(sizeSchemes(vals))) tooSmall(parseFloat(String(sv?.['font.size.body'] ?? '16')), input, { size, scheme });
   }
-  // a scheme value never lowers the body size below the floor either
-  for (const [scheme, vals] of Object.entries<any>(overlay?.schemes ?? {})) {
-    const px = parseFloat(String(vals?.['font.size.body'] ?? '16'));
-    if (px < resolver.constraints.min_font_px.touch) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(px), min: String(resolver.constraints.min_font_px.touch), scheme } });
-  }
+  for (const [scheme, vals] of Object.entries<any>(overlay?.schemes ?? {})) tooSmall(parseFloat(String(vals?.['font.size.body'] ?? '16')), 'touch', { scheme });
   return errs;
 }

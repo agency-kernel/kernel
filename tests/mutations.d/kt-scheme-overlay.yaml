@@ -26,8 +26,8 @@ mutations:
   - id: kt-overlay-scheme-font-floor
     rule: kt-4
     file: spikes/s4-ui/compiler/src/tokens.ts
-    search: "    if (px < resolver.constraints.min_font_px.touch) errs.push"
-    replace: "    if (px < 0) errs.push"
+    search: "  for (const [scheme, vals] of Object.entries<any>(overlay?.schemes ?? {})) tooSmall("
+    replace: "  for (const [scheme, vals] of Object.entries<any>({})) tooSmall("
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/theme.test.ts
     fails_with: "(✖|not ok [0-9]+ -) per-scheme font floor"
