@@ -86,6 +86,8 @@ pub struct SeriesOptions {
     pub engagement_id: Option<Uuid>,
     /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
     pub delivery_mode: Option<String>,
+    /// Its teaching context (fields of [`crate::CONTEXT`], as the kernel takes them), given to every occurrence.
+    pub context: Record,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,6 +117,8 @@ pub struct Series {
     /// the blueprints' default, for the series and its occurrences.
     pub engagement_id: Option<Uuid>,
     pub delivery_mode: Option<String>,
+    /// Its teaching context (G-PCB-4): the set fields of [`crate::CONTEXT`], given to every occurrence it generates.
+    pub context: Record,
     /// The kernel's version of the row (GT13).
     pub version: i64,
 }
@@ -158,6 +162,13 @@ impl Series {
             classroom_id: read::opt_uuid(r, "classroom_id")?,
             engagement_id: read::opt_uuid(r, crate::PAIR_FIELD)?,
             delivery_mode: read::opt_text(r, "delivery_mode")?,
+            context: crate::CONTEXT
+                .iter()
+                .filter_map(|f| match r.get(*f) {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some((f.to_string(), v.clone())),
+                })
+                .collect(),
             rules: json_list(r, "rules")?
                 .iter()
                 .filter_map(|x| {
@@ -487,6 +498,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         let horizon_end = period.end_instant()?;
         let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
         let o = new.options;
+        crate::check_context(&o.context)?;
         let closed_days = match o.closed_days {
             Some(p) => p,
             None => ClosedDays::parse(
@@ -521,6 +533,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 o.delivery_mode,
             )
             .await?,
+            context: o.context,
             rules: o.rules,
             rdates: o.rdates,
             closed_days,
@@ -650,7 +663,10 @@ impl<R: Records, S: Settings> Planner<R, S> {
                     ),
                 ])
             })
-            .map(|mut r| {
+            .map(|own| {
+                // The series' teaching context for every occurrence (G-PCB-4); the generated fields win.
+                let mut r = s.context.clone();
+                r.extend(own);
                 // The series' mode for every occurrence (none: the blueprint's default).
                 if let Some(m) = &s.delivery_mode {
                     r.insert("delivery_mode".into(), Value::Text(m.clone()));
@@ -1413,6 +1429,8 @@ fn series_record(s: &Series) -> Record {
     if let Some(m) = &s.delivery_mode {
         r.insert("delivery_mode".into(), Value::Text(m.clone()));
     }
+    // Its teaching context first: the series' own fields win (G-PCB-4).
+    let mut r: Record = s.context.clone().into_iter().chain(r).collect();
     set_fields(&mut r, s);
     r
 }

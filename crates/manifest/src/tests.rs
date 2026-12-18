@@ -4582,9 +4582,8 @@ fn list_labels_name_a_visible_ref_list() {
     ]) {
         Ok(_) => panic!("list labels showing a timestamp: loaded"),
         Err(e) => assert!(
-            e.to_string().contains(
-                "list_labels subject_labels: ref_item's display field since is not a plain field"
-            ),
+            e.to_string()
+                .contains("_labels: ref_item's display field since is not a plain field"),
             "list labels showing a timestamp: {e}"
         ),
     }

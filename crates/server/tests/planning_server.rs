@@ -4792,3 +4792,336 @@ async fn join_link_only_for_a_participant_inside_the_window() {
     assert!(st.is_success(), "{j}");
     assert_eq!(join(&o["id"], child).await, unknown, "cancelled");
 }
+
+/// G-PCB-4: a session's teaching context (programme, levels, subjects, specialties, class) is chosen when it is
+/// planned, one-off or series, and shown on it with the names of its references. A series gives its own to every
+/// occurrence it generates. Each reference is of its own kind: a theme given as a subject is refused as unknown.
+#[tokio::test]
+async fn a_session_and_a_series_carry_their_teaching_context() {
+    let Some(w) = world().await else { return };
+    let (t, c) = w.people(w.site_a).await;
+    let item = |kind: &str| {
+        let (w, kind) = (&w, kind.to_string());
+        async move {
+            let id = Uuid::now_v7();
+            w.db.exec(&format!(
+                "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+                 VALUES ('{}', '{id}', '{kind}', '{kind}-{id}', 'Item {kind}', 'active')",
+                w.tenant.0
+            ))
+            .await;
+            id
+        }
+    };
+    let (level, subject, specialty, theme) = (
+        item("level").await,
+        item("subject").await,
+        item("specialty").await,
+        item("theme").await,
+    );
+    let prog = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{}', '{prog}', 'Programme A', 'active')",
+        w.tenant.0
+    ))
+    .await;
+    let context = |b: &mut J| {
+        b["programme_id"] = json!(prog);
+        b["level_ids"] = json!([level]);
+        b["subject_ids"] = json!([subject]);
+        b["specialty_ids"] = json!([specialty]);
+        b["class_name"] = json!("4th B");
+    };
+    let mut b = W::occ_body(
+        w.site_a,
+        (t, c),
+        None,
+        "2027-03-02T09:00:00Z",
+        "2027-03-02T10:00:00Z",
+    );
+    context(&mut b);
+    let o = w.occ_ok(b).await;
+    let named = |id: Uuid, label: &str| json!([{ "id": id, "label": label }]);
+    let r = w
+        .ok(
+            "GET",
+            &format!("/v1/records/occurrence/{}", uuid(&o["id"])),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            &r["programme_id"],
+            &r["level_ids"],
+            &r["subject_ids"],
+            &r["specialty_ids"],
+            &r["class_name"]
+        ),
+        (
+            &json!(prog),
+            &json!([level]),
+            &json!([subject]),
+            &json!([specialty]),
+            &json!("4th B")
+        ),
+        "the context as planned: {r}"
+    );
+    // The programme's name, on its list row (a lookup under the reader's own view of programmes).
+    let listed = w
+        .ok(
+            "GET",
+            "/v1/records/occurrence?f.kind=tutorial&limit=200",
+            None,
+        )
+        .await;
+    let row = listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == o["id"])
+        .cloned()
+        .unwrap_or_else(|| panic!("the session is listed: {listed}"));
+    assert_eq!(row["programme_label"], json!("Programme A"), "{row}");
+    // A reference of another kind is refused, and nothing is stored.
+    let mut bad = W::occ_body(
+        w.site_a,
+        (t, c),
+        None,
+        "2027-03-03T09:00:00Z",
+        "2027-03-03T10:00:00Z",
+    );
+    bad["subject_ids"] = json!([theme]);
+    let (st, j) = w
+        .req("POST", "/v1/occurrences", &w.admin.clone(), Some(bad))
+        .await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["field"]),
+        (
+            StatusCode::NOT_FOUND,
+            &json!("field.ref_not_found"),
+            &json!("subject_ids")
+        ),
+        "a theme as a subject reads as no such subject: {j}"
+    );
+    // ... as does another agency's subject.
+    let elsewhere = TenantId(Uuid::new_v4());
+    w.db.add_tenant(elsewhere, true).await;
+    let foreign = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO ref_items (tenant_id, id, kind, code, label, status)
+         VALUES ('{}', '{foreign}', 'subject', 'subject-x', 'Their subject', 'active')",
+        elsewhere.0
+    ))
+    .await;
+    let mut theirs = W::occ_body(
+        w.site_a,
+        (t, c),
+        None,
+        "2027-03-04T09:00:00Z",
+        "2027-03-04T10:00:00Z",
+    );
+    theirs["subject_ids"] = json!([foreign]);
+    let (st_f, j_f) = w
+        .req("POST", "/v1/occurrences", &w.admin.clone(), Some(theirs))
+        .await;
+    assert_eq!((st_f, &j_f), (st, &j), "another agency's subject");
+    // ... and an id of no item at all.
+    let probe = |field: &'static str, value: J, day: u32| {
+        let w = &w;
+        let mut b = W::occ_body(
+            w.site_a,
+            (t, c),
+            None,
+            &format!("2027-03-{day:02}T09:00:00Z"),
+            &format!("2027-03-{day:02}T10:00:00Z"),
+        );
+        b[field] = value;
+        async move {
+            let (st, j) = w
+                .req("POST", "/v1/occurrences", &w.admin.clone(), Some(b))
+                .await;
+            (st, j["code"].clone(), j["params"]["field"].clone())
+        }
+    };
+    let none = |field: &str| {
+        (
+            StatusCode::NOT_FOUND,
+            json!("field.ref_not_found"),
+            json!(field),
+        )
+    };
+    assert_eq!(
+        probe("subject_ids", json!([Uuid::now_v7()]), 5).await,
+        none("subject_ids"),
+        "an unknown subject reads as no such subject"
+    );
+    // A programme: an unknown id and another agency's read alike, as no such programme.
+    let their_prog = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO programmes (tenant_id, id, label, status) VALUES ('{}', '{their_prog}', 'Theirs', 'active')",
+        elsewhere.0
+    ))
+    .await;
+    assert_eq!(
+        probe("programme_id", json!(Uuid::now_v7()), 6).await,
+        none("programme_id"),
+        "an unknown programme on a session reads as no such programme"
+    );
+    assert_eq!(
+        probe("programme_id", json!(their_prog), 7).await,
+        none("programme_id"),
+        "another agency's programme on a session"
+    );
+    // A series is held to the same references: a theme as a level, an unknown programme.
+    let period = w.period().await;
+    let series_probe = |field: &'static str, value: J| {
+        let w = &w;
+        let mut b = W::series_body(w.site_a, period, (t, c), None, "2027-01-04T16:00:00Z");
+        b[field] = value;
+        async move {
+            let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(b)).await;
+            (st, j["code"].clone(), j["params"]["field"].clone())
+        }
+    };
+    assert_eq!(
+        series_probe("level_ids", json!([theme])).await,
+        none("level_ids"),
+        "a theme as a series level, refused with its sessions"
+    );
+    assert_eq!(
+        series_probe("programme_id", json!(Uuid::now_v7())).await,
+        none("programme_id"),
+        "an unknown programme on a series, refused with its sessions"
+    );
+    assert_eq!(
+        series_probe("programme_id", json!(their_prog)).await,
+        none("programme_id"),
+        "another agency's programme on a series"
+    );
+    // The module takes no other key as a series' context, whoever calls it: a generated field stays the series'.
+    let ctx = kernel_api::RequestCtx::user(w.tenant, ActorId(w.admin_id));
+    let refused =
+        w.s.planner()
+            .unwrap()
+            .create(
+                &ctx,
+                mod_occurrences::series::NewSeries {
+                    site_id: w.site_a,
+                    provider_id: t,
+                    beneficiary_id: c,
+                    period_id: period,
+                    title: "Maths".into(),
+                    starts_at: "2027-01-04T16:00:00Z".parse().unwrap(),
+                    time_zone: Some("Europe/Paris".into()),
+                    rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
+                    duration_minutes: 60,
+                    options: mod_occurrences::series::SeriesOptions {
+                        until_on: Some("2027-01-31".parse().unwrap()),
+                        context: [("site_id".to_string(), Value::Uuid(w.site_b))]
+                            .into_iter()
+                            .collect(),
+                        ..Default::default()
+                    },
+                },
+            )
+            .await;
+    match refused {
+        Err(kernel_api::PortError::Invalid(r)) => assert_eq!(
+            (
+                r.code.as_str(),
+                r.params.get("field").and_then(|v| v.as_str())
+            ),
+            ("field.unknown", Some("site_id")),
+            "a series context outside the teaching fields is refused: {r:?}"
+        ),
+        other => panic!("a series context outside the teaching fields is refused: {other:?}"),
+    }
+    // A series: stored on it, and given to each occurrence it generates.
+    let mut s = W::series_body(w.site_a, period, (t, c), None, "2027-01-04T16:00:00Z");
+    context(&mut s);
+    let (st, j) = w.req("POST", "/v1/series", &w.admin.clone(), Some(s)).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let sid = uuid(&j["series"]["id"]);
+    let series = w
+        .ok("GET", &format!("/v1/records/series/{sid}"), None)
+        .await;
+    assert_eq!(
+        (&series["subject_ids"], &series["class_name"]),
+        (&json!([subject]), &json!("4th B")),
+        "{series}"
+    );
+    // The series row itself is held to its own references (a write of it alone, through the kernel port the
+    // module writes with): a theme as a level, an unknown programme.
+    let port = w.s.kernel.as_ref();
+    let rewrite = |field: &'static str, value: Value| async move {
+        let r = kernel_api::Records::get(port, &ctx, "series", kernel_api::RecordId(sid))
+            .await
+            .expect("the series");
+        let set = [
+            (field.to_string(), value),
+            ("version".to_string(), r["version"].clone()),
+        ]
+        .into_iter()
+        .collect();
+        match kernel_api::Records::update(port, &ctx, "series", kernel_api::RecordId(sid), set)
+            .await
+        {
+            Ok(_) => "stored".to_string(),
+            Err(e) => format!("{e:?}"),
+        }
+    };
+    let refused = rewrite("level_ids", Value::Json(json!([theme]))).await;
+    assert!(
+        refused.contains("field.ref_not_found") && refused.contains("level_ids"),
+        "a theme as a series level reads as no such level: {refused}"
+    );
+    let refused = rewrite("programme_id", Value::Uuid(Uuid::now_v7())).await;
+    assert!(
+        refused.contains("field.ref_not_found") && refused.contains("programme_id"),
+        "an unknown programme on a series reads as no such programme: {refused}"
+    );
+    let occs = w
+        .ok(
+            "GET",
+            &format!("/v1/records/occurrence?f.series_id={sid}"),
+            None,
+        )
+        .await;
+    let items = occs["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4, "{occs}");
+    for o in items {
+        assert_eq!(
+            (
+                &o["programme_id"],
+                &o["level_ids"],
+                &o["subject_ids"],
+                &o["specialty_ids"],
+                &o["class_name"]
+            ),
+            (
+                &json!(prog),
+                &json!([level]),
+                &json!([subject]),
+                &json!([specialty]),
+                &json!("4th B")
+            ),
+            "every generated occurrence: {o}"
+        );
+        // The names, on list rows (the reader's own view of reference items).
+        assert_eq!(
+            (
+                &o["programme_label"],
+                &o["level_labels"],
+                &o["subject_labels"],
+                &o["specialty_labels"]
+            ),
+            (
+                &json!("Programme A"),
+                &named(level, "Item level"),
+                &named(subject, "Item subject"),
+                &named(specialty, "Item specialty")
+            ),
+            "the context's names: {o}"
+        );
+    }
+}

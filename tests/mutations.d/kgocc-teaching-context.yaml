@@ -1,0 +1,55 @@
+# Mutation checks of a session's teaching context (G-PCB-4; format and rules: tests/mutations.d/README.md). Each
+# entry removes one reference check of the occurrence or series blueprint, or the module's own context allowlist,
+# and shows that crates/server/tests/planning_server.rs a_session_and_a_series_carry_their_teaching_context catches
+# it. Lesson rows: docs/lessons.d/kgocc-teaching-context.md.
+format: mutations/1
+mutations:
+  # A session's subjects are subjects: a theme reads as no such subject.
+  - id: teaching-context-occurrence-subject-kind
+    rule: kgocc-teaching-context-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules"
+    replace: "label: field.occurrence.subject_ids, ref: ref_item, rules"
+    run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
+    fails_with: "a theme as a subject reads as no such subject"
+    needs: [db]
+
+  # A session's programme is a programme of the agency the writer sees.
+  - id: teaching-context-occurrence-programme-ref
+    rule: kgocc-teaching-context-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "label: field.occurrence.programme, ref: programme }"
+    replace: "label: field.occurrence.programme }"
+    run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
+    fails_with: "an unknown programme on a session reads as no such programme"
+    needs: [db]
+
+  # A series' levels are levels.
+  - id: teaching-context-series-level-kind
+    rule: kgocc-teaching-context-1
+    file: packs/tutoring/blueprints/series.yaml
+    search: "label: field.occurrence.level_ids, ref: ref_item, ref_where: { kind: level }, rules"
+    replace: "label: field.occurrence.level_ids, ref: ref_item, rules"
+    run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
+    fails_with: "a theme as a series level reads as no such level"
+    needs: [db]
+
+  # A series' programme is a programme of the agency the writer sees.
+  - id: teaching-context-series-programme-ref
+    rule: kgocc-teaching-context-1
+    file: packs/tutoring/blueprints/series.yaml
+    search: "label: field.occurrence.programme, ref: programme }"
+    replace: "label: field.occurrence.programme }"
+    run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
+    fails_with: "an unknown programme on a series reads as no such programme"
+    needs: [db]
+
+  # The module takes the teaching fields only as a series' context (a generated field stays the series' own).
+  - id: teaching-context-series-keys
+    rule: kgocc-teaching-context-2
+    file: crates/mod-occurrences/src/series.rs
+    search: "        crate::check_context(&o.context)?;"
+    replace: "        // context not checked"
+    run: cargo test -p server --all-features --test planning_server a_session_and_a_series_carry_their_teaching_context
+    fails_with: "a series context outside the teaching fields is refused"
+    needs: [db]

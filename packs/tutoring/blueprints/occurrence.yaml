@@ -57,6 +57,13 @@ fields:
   - { name: budget_other, type: int, nullable: true, label: field.occurrence.budget_other, rules: { min: 0, max: 100000000 } }
   - { name: staff_fte, type: int, nullable: true, label: field.occurrence.staff_fte, rules: { min: 0, max: 100000 } }
   - { name: staff_unit_cost, type: int, nullable: true, label: field.occurrence.staff_unit_cost, rules: { min: 0, max: 10000000 } }
+  # Its teaching context (G-PCB-4): the programme, the levels, subjects and specialties it covers (reference items, each
+  # of its own kind and checked where set) and the class it is for. Chosen when it is planned (`occurrences.create`).
+  - { name: programme_id, type: uuid, nullable: true, label: field.occurrence.programme, ref: programme }
+  - { name: level_ids, type: json, nullable: true, label: field.occurrence.level_ids, ref: ref_item, ref_where: { kind: level }, rules: { multiple: true } }
+  - { name: subject_ids, type: json, nullable: true, label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules: { multiple: true } }
+  - { name: specialty_ids, type: json, nullable: true, label: field.occurrence.specialty_ids, ref: ref_item, ref_where: { kind: specialty }, rules: { multiple: true } }
+  - { name: class_name, type: text, nullable: true, label: field.occurrence.class_name, rules: { max_len: 80 } }
 read_model:
   labels:
     - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }
@@ -68,6 +75,15 @@ read_model:
   counts:
     # Who takes part (its participations): a field event's head count.
     - { name: head_count, entity: participation, by: occurrence_id, label: field.occurrence.head_count }
+  # The names of the teaching context's levels, subjects and specialties (G-PCB-4): `[{id, label}]` in the list's
+  # order, each under the reader's own view of reference items, read with the list rows, nothing stored.
+  # The teaching context's programme name (G-PCB-4), read under the reader's own view of programmes.
+  lookups:
+    - { name: programme_label, entity: programme, by: id, on: programme_id, label: field.occurrence.programme_label }
+  list_labels:
+    - { name: level_labels, of: level_ids, label: field.occurrence.level_labels }
+    - { name: subject_labels, of: subject_ids, label: field.occurrence.subject_labels }
+    - { name: specialty_labels, of: specialty_ids, label: field.occurrence.specialty_labels }
 indexes:
   - { name: occ_tenant_starts, columns: [tenant_id, starts_at DESC] }
   - { name: occ_series_key, columns: [tenant_id, series_id, original_start], unique: true }

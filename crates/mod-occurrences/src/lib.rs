@@ -181,7 +181,7 @@ pub struct NewOccurrence {
 /// The optional parts of a new occurrence a back-office form gives (D12, G51, G60).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewDetails {
-    /// Fields of [`DETAILS`] and `meeting_type`, as the kernel takes them (it checks types, options and ranges).
+    /// Fields of [`DETAILS`], [`CONTEXT`] and `meeting_type`, as the kernel takes them (it checks types, options and ranges).
     pub details: Record,
     /// Who organises it: a participation with role `organiser` each, in the same unit of work. A field event and a
     /// collective meeting need at least one (`occurrence.organiser_required`).
@@ -204,11 +204,38 @@ pub const DETAILS: [&str; 8] = [
     "staff_unit_cost",
 ];
 
+/// A session's teaching context (G-PCB-4), chosen when it is planned: given by `occurrences.create` and by
+/// `series.create`, whose occurrences each take the series' own.
+pub const CONTEXT: [&str; 5] = [
+    "programme_id",
+    "level_ids",
+    "subject_ids",
+    "specialty_ids",
+    "class_name",
+];
+
+/// Refuses a teaching context key outside [`CONTEXT`] (the server's body is closed; this keeps the module's own
+/// promise for a series, whose context every generated occurrence takes).
+pub(crate) fn check_context(context: &Record) -> PortResult<()> {
+    let bad: Vec<Reason> = context
+        .keys()
+        .filter(|k| !CONTEXT.contains(&k.as_str()))
+        .map(|k| Reason::new("field.unknown").with("field", k.as_str()))
+        .collect();
+    match Reason::gather(bad) {
+        Some(r) => Err(PortError::Invalid(r)),
+        None => Ok(()),
+    }
+}
+
 /// Refuses a detail name outside the list (the server's body is closed; this keeps the module's own promise).
 pub(crate) fn check_details(details: &Record, create: bool) -> PortResult<()> {
     let bad: Vec<Reason> = details
         .keys()
-        .filter(|k| !(DETAILS.contains(&k.as_str()) || (create && k.as_str() == "meeting_type")))
+        .filter(|k| {
+            let k = k.as_str();
+            !(DETAILS.contains(&k) || (create && (k == "meeting_type" || CONTEXT.contains(&k))))
+        })
         .map(|k| Reason::new("field.unknown").with("field", k.as_str()))
         .collect();
     match Reason::gather(bad) {
