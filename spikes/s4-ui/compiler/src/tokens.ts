@@ -87,13 +87,18 @@ export function resolveTokens(core: any, resolver: any, overlay: any, scheme: st
   const layer = (vals: Record<string, unknown> | undefined) => {
     for (const [k, v] of Object.entries(vals ?? {})) if (k in raw) raw[k] = v;
   };
+  // A size class's values, then its values for this scheme (G-THEME-31: `sizes.<size>.schemes.<scheme>`).
+  const sized = (vals: any) => {
+    layer(vals);
+    layer(sizeSchemes(vals)[scheme]);
+  };
   layer(pack?.set);
   layer(resolver.modifiers.scheme[scheme]);
   layer(pack?.schemes?.[scheme]);
-  if (size) layer(pack?.sizes?.[size]);
+  if (size) sized(pack?.sizes?.[size]);
   layer(overlay?.set);
   layer(overlay?.schemes?.[scheme]);
-  if (size) layer(overlay?.sizes?.[size]);
+  if (size) sized(overlay?.sizes?.[size]);
   const dens = resolver.modifiers.density[density] ?? {};
   // `out` holds each token's resolved value, then (below) the typed token itself.
   const out: Record<string, any> = {};
@@ -180,6 +185,18 @@ export function isClear(v: string | undefined): boolean {
   return typeof v === 'string' && (v.trim() === 'transparent' || /^rgba?\([^)]*[,/]\s*0(\.0+)?\s*\)$/.test(v.trim()));
 }
 
+/** The per-scheme values inside one size class's values (G-THEME-31): `schemes` is the one key there that is not a
+ *  token name. */
+export const SIZE_SCHEMES_KEY = 'schemes';
+export function sizeSchemes(vals: any): Record<string, Record<string, unknown>> {
+  const s = vals?.[SIZE_SCHEMES_KEY];
+  return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+}
+/** A size class's own token values, without its per-scheme ones. */
+function sizeTokens(vals: any): Record<string, unknown> {
+  return Object.fromEntries(Object.entries<unknown>(vals ?? {}).filter(([k]) => k !== SIZE_SCHEMES_KEY));
+}
+
 /** The size classes a theme sets values for (the pack's and the agency's), in size order: each has its own theme file. */
 export function sizesOf(overlay: any, pack?: any): string[] {
   const names = new Set([...Object.keys(pack?.sizes ?? {}), ...Object.keys(overlay?.sizes ?? {})]);
@@ -234,8 +251,17 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
   for (const [source, sizes] of [['pack', pack?.sizes], ['tenant', overlay?.sizes]] as const)
     for (const [size, vals] of Object.entries<any>(sizes ?? {})) {
       if (!(SIZE_CLASSES as readonly string[]).includes(size)) errs.push({ code: 'ui.theme.unknown_size', params: { size, source } });
-      unknown(vals, `${source}:${size}`);
+      unknown(sizeTokens(vals), `${source}:${size}`);
       iconSet(vals, `${source}:${size}`);
+      // per-scheme values inside the size (G-THEME-31): only a scheme the resolver declares, only known token names
+      const own = vals?.[SIZE_SCHEMES_KEY];
+      if (own !== undefined && (own === null || typeof own !== 'object' || Array.isArray(own))) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme: String(own), source: `${source}:${size}` } });
+      for (const [scheme, sv] of Object.entries<any>(sizeSchemes(vals))) {
+        if (!Object.hasOwn(resolver.modifiers.scheme, scheme)) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme, source: `${source}:${size}` } });
+        unknown(sv, `${source}:${size}:${scheme}`);
+        iconSet(sv, `${source}:${size}:${scheme}`);
+        placement(sv, `${source}:${size}:${scheme}`);
+      }
     }
   const min = resolver.constraints.min_contrast.text;
   // the contrast pairs hold for the theme as the base draws it and, per scheme, as each size class draws it
@@ -256,6 +282,10 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
   for (const [size, vals] of Object.entries<any>(overlay?.sizes ?? {})) {
     const sized = parseFloat(String(vals?.['font.size.body'] ?? '16'));
     if (sized < floor) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(sized), min: String(floor), size } });
+    for (const [scheme, sv] of Object.entries<any>(sizeSchemes(vals))) {
+      const px = parseFloat(String(sv?.['font.size.body'] ?? '16'));
+      if (px < floor) errs.push({ code: 'ui.theme.font_too_small', params: { px: String(px), min: String(floor), size, scheme } });
+    }
   }
   // a scheme value never lowers the body size below the floor either
   for (const [scheme, vals] of Object.entries<any>(overlay?.schemes ?? {})) {

@@ -13,7 +13,7 @@ const json = (route: Route, status: number, body: unknown) => route.fulfill({ st
 const PHONE_RADIUS = '16px';
 const sized = (n: string) => /-(compact|comfortable|spacious)-(compact|medium|expanded|large|xlarge)$/.test(n);
 
-async function openWith(page: Page, sizes: Record<string, Record<string, string>> | undefined, width: number): Promise<string[]> {
+async function openWith(page: Page, sizes: Record<string, Record<string, unknown>> | undefined, width: number, scheme = 'light'): Promise<string[]> {
   const files: any = structuredClone(loadTenant(TENANT));
   if (sizes) files.theme = { ...files.theme, sizes };
   const { bundle, errors } = buildBundle(core, files);
@@ -51,7 +51,7 @@ async function openWith(page: Page, sizes: Record<string, Record<string, string>
   });
   await page.setViewportSize({ width, height: 900 });
   await signIn(page, 't');
-  await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en&scheme=light#/page.learners`);
+  await page.goto(`${WEB}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en&scheme=${scheme}#/page.learners`);
   await page.locator('.app[data-state="ready"]').waitFor();
   return served;
 }
@@ -74,4 +74,26 @@ test('the same theme at a size without values reads the base file, not the phone
 test('a theme without sizes reads the one file at the phone width too', async ({ page }) => {
   const served = await openWith(page, undefined, 360);
   expect(served.some(sized), served.join(',')).toBe(false);
+});
+
+// G-THEME-31: per-scheme values inside a size class. The phone's dark value is read in dark at the phone size only;
+// light at the phone size reads the size value, and dark on a wide screen the base.
+const PHONE_DARK_RADIUS = '20px';
+const PER_SCHEME = { compact: { 'radius.card': PHONE_RADIUS, schemes: { dark: { 'radius.card': PHONE_DARK_RADIUS } } } };
+const radius = (page: Page) => page.locator('.app').evaluate((el) => getComputedStyle(el).getPropertyValue('--radius-card').trim());
+
+test('G-THEME-31 a phone in dark reads the size class\'s dark value', async ({ page }) => {
+  const served = await openWith(page, PER_SCHEME, 360, 'dark');
+  expect(served.some((n) => n.startsWith('dark-') && n.endsWith('-compact')), served.join(',')).toBe(true);
+  expect(await radius(page), 'G-THEME-31: SIZE SCHEME VALUE on the phone in dark').toBe(PHONE_DARK_RADIUS);
+});
+
+test('G-THEME-31 a phone in light reads the size value; a wide screen in dark the base', async ({ page }) => {
+  await openWith(page, PER_SCHEME, 360, 'light');
+  expect(await radius(page)).toBe(PHONE_RADIUS);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await openWith(page, PER_SCHEME, 1400, 'dark');
+  const wide = await radius(page);
+  expect(wide).not.toBe(PHONE_DARK_RADIUS);
+  expect(wide).not.toBe(PHONE_RADIUS);
 });

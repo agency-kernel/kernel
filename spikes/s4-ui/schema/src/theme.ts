@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { Density, SIZE_CLASSES } from './common.ts';
 import { AssetRef } from './refs.ts';
 
-/** Values for one size class only (a phone's grey ground, larger card radii): same names as `set`. */
+/** Values for one size class only (a phone's grey ground, larger card radii): same names as `set`, plus
+ *  `schemes: { <scheme>: {...} }` for values of that size in one scheme only (G-THEME-31: a phone's dark ground). */
 const SizeValues = z.partialRecord(z.enum(SIZE_CLASSES), z.record(z.string(), z.unknown()));
 
 /** One image, or one per scheme (a light and a dark logo). */

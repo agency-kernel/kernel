@@ -1,0 +1,53 @@
+# Mutation checks of per-scheme theme values inside a size class (G-THEME-31; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-theme-size-schemes.md.
+format: mutations/1
+mutations:
+  # A size class's scheme values never applied.
+  - id: ui-size-schemes-layer
+    rule: uifix-tss-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: '    layer(sizeSchemes(vals)[scheme]);'
+    replace: '    void 0;'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-size-schemes.test.ts
+    fails_with: SIZE SCHEME VALUE at compact dark
+
+  # A scheme the resolver does not declare accepted inside a size.
+  - id: ui-size-schemes-unknown-scheme
+    rule: uifix-tss-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: '        if (!Object.hasOwn(resolver.modifiers.scheme, scheme)) errs.push({ code: ''ui.theme.unknown_scheme'', params: { scheme, source: `${source}:${size}` } });'
+    replace: '        void 0;'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-size-schemes.test.ts
+    fails_with: UNKNOWN SIZE SCHEME refused
+
+  # An unknown token name accepted in a size's scheme values.
+  - id: ui-size-schemes-unknown-token
+    rule: uifix-tss-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: '        unknown(sv, `${source}:${size}:${scheme}`);'
+    replace: '        void 0;'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-size-schemes.test.ts
+    fails_with: UNKNOWN SIZE SCHEME TOKEN refused
+
+  # A body size below the floor accepted in a size's scheme values.
+  - id: ui-size-schemes-floor
+    rule: uifix-tss-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: '      if (px < floor) errs.push({ code: ''ui.theme.font_too_small'', params: { px: String(px), min: String(floor), size, scheme } });'
+    replace: '      void 0;'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-size-schemes.test.ts
+    fails_with: SIZE SCHEME FLOOR held
+
+  # The `schemes` key itself refused as an unknown token.
+  - id: ui-size-schemes-key-not-token
+    rule: uifix-tss-1
+    file: spikes/s4-ui/compiler/src/tokens.ts
+    search: '      unknown(sizeTokens(vals), `${source}:${size}`);'
+    replace: '      unknown(vals, `${source}:${size}`);'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/theme-size-schemes.test.ts
+    fails_with: a valid phone theme passes
