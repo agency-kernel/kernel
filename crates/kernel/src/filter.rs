@@ -390,6 +390,11 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
     if t.list.search.iter().any(|f| f == field) && o.ty() == SqlType::Text {
         ops.push("contains");
     }
+    // The record id is read back by a set of ids on every entity (G-PCA-7: a chart names its top categories), under
+    // the reader's own view as any list read: an id the reader cannot see just drops out.
+    if field == t.id_column && o.ty() == SqlType::Uuid && !ops.contains(&"in") {
+        ops.push("in");
+    }
     ops
 }
 
@@ -525,7 +530,9 @@ fn check_term(t: &Table, x: &Term, lim: &FilterLimits) -> Result<Leaf, KernelErr
     if !operators(t, field).contains(&x.op.name()) {
         return Err(match &x.op {
             TermOp::Contains(_) => refused("filter.not_searchable"),
-            _ if !t.list.filter.iter().any(|f| f == field) || operand(t, field).is_none() => {
+            _ if (!t.list.filter.iter().any(|f| f == field) && field != t.id_column)
+                || operand(t, field).is_none() =>
+            {
                 refused("list.not_filterable")
             }
             op => KernelError::Invalid(
@@ -755,6 +762,18 @@ pub(crate) fn degrade(t: &Table, f: &Filter, lim: &FilterLimits) -> (Option<Filt
     }
 }
 
+/// The table a filter term's values are ids of: a reference's target, a list of references' target, or the entity
+/// itself for its own id (G-PCA-7: `id in [..]` names records of `t`, hidden from a reader like any reference).
+fn id_target(t: &Table, field: &str) -> Option<String> {
+    if let Some(target) = t.refs.get(field) {
+        return Some(target.clone());
+    }
+    if let Some(rl) = t.ref_lists.get(field) {
+        return Some(rl.target.clone());
+    }
+    (field == t.id_column).then(|| t.name.to_string())
+}
+
 /// The reference values a filter holds, per target table (to ask which the reader can see).
 pub(crate) fn ref_values(
     t: &Table,
@@ -764,11 +783,7 @@ pub(crate) fn ref_values(
     match f {
         Filter::All(xs) | Filter::Any(xs) => xs.iter().for_each(|x| ref_values(t, x, out)),
         Filter::Term(x) => {
-            let Some(target) = t
-                .refs
-                .get(x.field.as_str())
-                .or_else(|| t.ref_lists.get(x.field.as_str()).map(|rl| &rl.target))
-            else {
+            let Some(target) = id_target(t, x.field.as_str()) else {
                 return;
             };
             let vals: Vec<&J> = match &x.op {
@@ -779,7 +794,7 @@ pub(crate) fn ref_values(
             let ids = vals
                 .into_iter()
                 .filter_map(|v| v.as_str().and_then(|s| uuid::Uuid::parse_str(s).ok()));
-            out.entry(target.clone()).or_default().extend(ids);
+            out.entry(target).or_default().extend(ids);
         }
     }
 }
@@ -808,10 +823,7 @@ pub(crate) fn hide_refs(
                 _ => Filter::Any(kept),
             })
         }
-        Filter::Term(x)
-            if t.refs.contains_key(x.field.as_str())
-                || t.ref_lists.contains_key(x.field.as_str()) =>
-        {
+        Filter::Term(x) if id_target(t, x.field.as_str()).is_some() => {
             let seen = |v: &J| {
                 v.as_str()
                     .and_then(|s| uuid::Uuid::parse_str(s).ok())
