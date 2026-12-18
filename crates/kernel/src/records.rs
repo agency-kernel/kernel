@@ -201,7 +201,7 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
-    async fn s_get_in(
+    pub(crate) async fn s_get_in(
         &self,
         s: &Session,
         ctx: &RequestCtx,
