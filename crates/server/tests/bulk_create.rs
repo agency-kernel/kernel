@@ -434,8 +434,9 @@ async fn an_import_of_memberships_meets_every_membership_check() {
         row(w.coord_id, w.site, "tutor", vec![], vec![]),
         // Children on a role that carries no guardian authority.
         row(new2, w.site, "tutor", vec![], vec![new1]),
-        // Beyond the coordinator's reach: their own site, scoped to the whole network.
-        row(new2, w.site, "coordinator", vec![w.net], vec![]),
+        // Beyond the coordinator's reach: a role above their own, at their own site. (Scoped to the whole network it
+        // would now be refused by `ref: org_unit` on scope first, G-PCA-9, as the next row is on org_unit_id.)
+        row(new2, w.site, "manager", vec![], vec![]),
         // At the network unit, outside their org reach (G-PCA2-9b): `ref: org_unit` answers first, as for a unit
         // nobody holds (hidden = unknown). Before the ref this row was membership.beyond_reach.
         row(new2, w.net, "coordinator", vec![w.net], vec![]),

@@ -17,8 +17,10 @@ fields:
   # The roles of `access.role_order` (lowest first) carry a name, so admin lists show names, not codes (G106). Value
   # labels, not a closed list: roles are tenant data (ADR 004), and reach decides which a writer may grant.
   - { name: role, type: text, label: field.membership.role, rules: { value_labels: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager] } }
-  # Org units this membership manages (uuid strings), for scoped roles.
-  - { name: scope, type: json, schema: uuid_list, default: "[]", label: field.membership.scope }
+  # Org units this membership manages, for scoped roles: a list of references (G79, G-PCA-9), so a form offers a
+  # multiple org-unit picker and every id written is an org unit the writer sees, listed once (`field.ref_not_found`,
+  # `field.repeated_option`). Kernel `reach` still holds the scope inside the writer's own.
+  - { name: scope, type: json, ref: org_unit, rules: { multiple: true }, default: "[]", label: field.membership.scope }
   # Parties this person has legal authority for (uuid strings).
   - { name: children, type: json, schema: uuid_list, default: "[]", label: field.membership.children }
 indexes:

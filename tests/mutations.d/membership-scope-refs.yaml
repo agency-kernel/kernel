@@ -1,0 +1,22 @@
+# Mutation checks of membership `scope` as a list of org-unit references (G-PCA-9; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-membership-scope-ref.md.
+format: mutations/1
+mutations:
+  # scope back to a bare uuid list: the kernel no longer checks each id as a reference.
+  - id: membership-scope-ref-kernel
+    rule: uifix-msr-1
+    file: packs/tutoring/blueprints/membership.yaml
+    search: '  - { name: scope, type: json, ref: org_unit, rules: { multiple: true }, default: "[]", label: field.membership.scope }'
+    replace: '  - { name: scope, type: json, schema: uuid_list, default: "[]", label: field.membership.scope }'
+    run: cargo test -p kernel --all-features --test membership_scope_refs
+    fails_with: "SCOPE REF CHECKED"
+
+  # scope back to a bare uuid list: the UI record contract names no target, so no form can pick its org units.
+  - id: membership-scope-ref-ui
+    rule: uifix-msr-1
+    file: packs/tutoring/blueprints/membership.yaml
+    search: '  - { name: scope, type: json, ref: org_unit, rules: { multiple: true }, default: "[]", label: field.membership.scope }'
+    replace: '  - { name: scope, type: json, schema: uuid_list, default: "[]", label: field.membership.scope }'
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/membership-scope-picker.test.ts
+    fails_with: "G-PCA-9: SCOPE NAMES ITS TARGET"

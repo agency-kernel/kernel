@@ -127,8 +127,8 @@ async fn a_coordinator_grants_roles_up_to_their_own_inside_their_scope() {
             )
             .await
         ),
-        "membership.beyond_reach",
-        "a membership whose scope reaches beyond the coordinator's refused"
+        "field.ref_not_found",
+        "a membership whose scope names a unit the coordinator cannot see refused"
     );
     assert_eq!(
         code(create(&w, &w.net_coord, membership(w.site, "night_nurse", &[])).await),
@@ -140,6 +140,28 @@ async fn a_coordinator_grants_roles_up_to_their_own_inside_their_scope() {
         create(&w, &w.site_coord, membership(w.other_site, "tutor", &[]))
             .await
             .is_err()
+    );
+    // G-PCA-9: `scope` is a list of `ref: org_unit`, so a scope unit outside the coordinator's org reach is refused by
+    // the ref first (hidden = unknown), above. With a tenant set letting a coordinator see every unit, the network is
+    // in view, the ref finds it and reach alone judges the scope: still refused.
+    let set = format!(
+        "{}\n@id(\"probe-coordinator-org-units\")\npermit (principal in Role::\"coordinator\", action == Action::\"view\", resource is OrgUnitRecord)\nwhen {{ resource.tenant == principal.tenant }};\n",
+        manifest::tutoring().policies
+    );
+    w.k.publish_policies(&w.net_coord, &set)
+        .await
+        .expect("the network coordinator publishes");
+    assert_eq!(
+        code(
+            create(
+                &w,
+                &w.site_coord,
+                membership(w.site, "coordinator", &[w.t.org.net])
+            )
+            .await
+        ),
+        "membership.beyond_reach",
+        "a membership whose scope reaches beyond the coordinator's refused"
     );
 }
 
@@ -263,10 +285,12 @@ async fn rank_and_scope_come_from_one_membership() {
         .unwrap()
         .get(0);
     assert_eq!(after, before, "the refused create wrote no membership");
-    // The same rank-and-scope mix at a unit the coordinator sees (their own site): reach still refuses it.
+    // The same rank-and-scope mix at a unit the coordinator sees (their own site): G-PCA-9, its scope names the
+    // network, outside the coordinator membership's org reach, so `ref: org_unit` on scope answers first (hidden =
+    // unknown); it was membership.beyond_reach. The probe with every unit in view, at the end, meets reach.
     assert_eq!(
         code(create(&w, &c, membership(w.site, "coordinator", &[w.t.org.net])).await),
-        "membership.beyond_reach",
+        "field.ref_not_found",
         "one membership's rank with another's scope refused on create, at a unit in reach"
     );
     // Cedar allows it (the union of scopes holds the other site); only the tutor membership manages that site.
@@ -308,9 +332,11 @@ async fn rank_and_scope_come_from_one_membership() {
         ),
         ("version".into(), Value::Int(v)),
     ]);
+    // G-PCA-9: the network is outside the coordinator membership's org reach, so `ref: org_unit` on scope answers
+    // first (hidden = unknown); it was membership.self_grant. The probe with every unit in view, at the end, meets it.
     assert_eq!(
         code(w.k.update(&c, "memberships", RecordId(own), widen).await),
-        "membership.self_grant",
+        "field.ref_not_found",
         "self-promotion through another membership's scope refused"
     );
     // G-PCA2-9b: with a tenant set letting a tutor see every unit, the other site is in the writer's view, so the ref
@@ -326,6 +352,29 @@ async fn rank_and_scope_come_from_one_membership() {
         code(create(&w, &c, membership(w.other_site, "coordinator", &[])).await),
         "membership.beyond_reach",
         "a unit in view that only a lower-ranked membership manages refused"
+    );
+    assert_eq!(
+        code(create(&w, &c, membership(w.site, "coordinator", &[w.t.org.net])).await),
+        "membership.beyond_reach",
+        "one membership's rank with another's scope refused, every unit in view"
+    );
+    let v: i64 = w
+        .admin
+        .query_one("SELECT version FROM memberships WHERE id = $1", &[&own])
+        .await
+        .unwrap()
+        .get(0);
+    let widen = Record::from([
+        (
+            "scope".into(),
+            Value::Json(serde_json::json!([w.t.org.net.to_string()])),
+        ),
+        ("version".into(), Value::Int(v)),
+    ]);
+    assert_eq!(
+        code(w.k.update(&c, "memberships", RecordId(own), widen).await),
+        "membership.self_grant",
+        "self-promotion through another membership's scope refused, every unit in view"
     );
 }
 

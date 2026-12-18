@@ -1,0 +1,8 @@
+# Findings: uifix/membership-scope-ref
+
+Same columns as [lessons.md](../lessons.md). G-PCA-9: membership scope is a list of org-unit references.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| uifix-msr-1 | A membership's `scope` (the org units a scoped role manages, read by the policies as `Role::"<role>".scope`) was a bare uuid list naming no target, so form@2 refused a multiple org-unit picker on it and "add a collaborator" could not set it; an id that was no org unit, or one listed twice, was written as it came | A list of ids that names records is declared as a list of references (`ref` with `rules.multiple`, G79), never a bare uuid list: each id is then checked as a reference on every write (seen by the writer, listed once) and a form can pick it | `crates/kernel/tests/membership_scope_refs.rs`; `spikes/s4-ui/test/unit/membership-scope-picker.test.ts`; `tests/mutations.d/membership-scope-refs.yaml` | - | enforced |
+| uifix-msr-2 | Declaring `scope` a reference list moved which check answers first: a scope unit outside the writer's org reach is now `field.ref_not_found` (hidden = unknown) before kernel `reach` sees it, so reach's own scope and self-grant asserts in `tests/reach.rs` and the bulk import row stopped reaching reach, and its `reach-scope` mutation would have survived | When a new earlier check takes over a refusal, keep the later check tested: a probe with the unit in the writer's view (a tenant set letting the role see every unit), and point the later check's mutation at that probe | `crates/kernel/src/tests/reach.rs` (`... every unit in view` asserts); `tests/mutations.d/kernel-reach.yaml` reach-scope | - | enforced |
