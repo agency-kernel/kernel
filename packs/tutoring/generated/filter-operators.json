@@ -456,7 +456,19 @@
       "eq",
       "range"
     ],
+    "minutes_given": [
+      "eq",
+      "range"
+    ],
     "children_count": [
+      "eq",
+      "range"
+    ],
+    "attendance_rate": [
+      "eq",
+      "range"
+    ],
+    "months_since_entry": [
       "eq",
       "range"
     ]

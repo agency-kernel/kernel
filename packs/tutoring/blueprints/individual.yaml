@@ -123,6 +123,8 @@ read_model:
     - { name: pairs_received, entity: engagement, by: beneficiary_id, on: actor_id, where: { status: [active, paused] }, label: field.individual.pairs_received }
     - { name: sessions_given, entity: occurrence, by: provider_id, on: actor_id, where: { status: [done] }, label: field.individual.sessions_given }
     - { name: sessions_attended, entity: occurrence, by: beneficiary_id, on: actor_id, where: { status: [done] }, label: field.individual.sessions_attended }
+    # Minutes given (G-PCA2-1): the summed lengths of the sessions done, shown as hours.
+    - { name: minutes_given, entity: occurrence, by: provider_id, on: actor_id, where: { status: [done] }, sum: { minutes_between: [starts_at, ends_at] }, label: field.individual.minutes_given }
     # Presence: attendances recorded present or late, out of every recorded attendance.
     - { name: attendance_present, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late] }, label: field.individual.attendance_present }
     - { name: attendance_recorded, entity: participation, by: party_id, on: actor_id, where: { attendance: [present, late, absent_excused, absent_unexcused] }, label: field.individual.attendance_recorded }
@@ -135,10 +137,16 @@ read_model:
   list_labels:
     - { name: subject_labels, of: subject_ids, label: field.individual.subject_labels }
     - { name: level_labels, of: level_ids, label: field.individual.level_labels }
+  # Attendance rate (G-PCA2-1): present or late over recorded, a whole percent, null with none recorded.
+  ratios:
+    - { name: attendance_rate, of: attendance_present, over: attendance_recorded, label: field.individual.attendance_rate }
+  # Seniority (G-PCA2-1): whole months since entry, to the tenant's today, null without an entry date.
+  ages:
+    - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count]
-  sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry]
+  sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
   default_sort: last_name
 access:
   entity_type: Individual

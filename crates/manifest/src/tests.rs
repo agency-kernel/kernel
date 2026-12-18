@@ -5429,3 +5429,41 @@ fn a_decimal_field_is_checked_at_load() {
         "label pair_hours: hours is not a visible field of engagement",
     );
 }
+
+/// G-PCA2-1: a summing count adds two visible timestamps of the counted entity, a ratio divides two plain counts of
+/// the blueprint, an age reads a visible date of the record. Each refusal names its case.
+#[test]
+fn sums_ratios_and_ages_read_only_what_they_may() {
+    const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
+    let refused_as = |what: &str, from: &str, to: &str, needle: &str| match tutoring_with(
+        INDIVIDUAL, from, to,
+    ) {
+        Ok(_) => panic!("{what}: loaded"),
+        Err(e) => assert!(e.to_string().contains(needle), "{what}: {e}"),
+    };
+    tutoring_with(INDIVIDUAL, "", "").expect("the tutoring pack loads with its sum, ratio and age");
+    refused_as(
+        "a sum over a field that is no timestamp",
+        "minutes_between: [starts_at, ends_at]",
+        "minutes_between: [starts_at, status]",
+        "count minutes_given: sum: minutes_between must name two visible timestamp fields of occurrence",
+    );
+    refused_as(
+        "a ratio over a field that is no count",
+        "over: attendance_recorded,",
+        "over: entered_on,",
+        "ratio attendance_rate: of and over must be counts of individual (not sums)",
+    );
+    refused_as(
+        "a ratio over a sum",
+        "of: attendance_present,",
+        "of: minutes_given,",
+        "ratio attendance_rate: of and over must be counts of individual (not sums)",
+    );
+    refused_as(
+        "an age of a field that is no date",
+        "of: entered_on, unit: months",
+        "of: first_name, unit: months",
+        "age months_since_entry: first_name is not a visible date field of individual",
+    );
+}

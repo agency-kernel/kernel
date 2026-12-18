@@ -1836,6 +1836,99 @@ async fn a_person_counts_their_pairs_sessions_and_attendance() {
         Vec::<String>::new(),
         "a count filter under the reader's view"
     );
+    // G-PCA2-1: minutes given (the summed lengths of the sessions done: one hour each), an attendance rate (present
+    // or late over recorded, a whole percent, null with none recorded) and months since entry, each under the
+    // reader's view like the counts they read: the site-A coordinator leaves site B's session and attendance out.
+    let entered = chrono::Utc::now()
+        .date_naive()
+        .checked_sub_months(chrono::Months::new(14))
+        .unwrap()
+        - chrono::Days::new(5);
+    w.db.exec(&format!(
+        "UPDATE individuals SET entered_on = '{entered}' WHERE tenant_id = '{t}' AND id = '{t_ind}';"
+    ))
+    .await;
+    let measures = |id: String, tok: String| {
+        let w = &w;
+        async move {
+            let (st, list) = w
+                .call("GET", "/v1/records/individual?limit=100", &tok, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{list}");
+            let row = list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == json!(id))
+                .cloned()
+                .unwrap_or(J::Null);
+            ["minutes_given", "attendance_rate", "months_since_entry"].map(|f| row[f].clone())
+        }
+    };
+    assert_eq!(
+        measures(t_ind.clone(), w.coord_a.clone()).await,
+        [json!(120), J::Null, json!(14)],
+        "the tutor's minutes given (site B's session not counted), no attendance recorded, 14 months since entry"
+    );
+    assert_eq!(
+        measures(k_ind.clone(), w.coord_a.clone()).await,
+        [json!(0), json!(67), J::Null],
+        "the learner's attendance rate as the site-A coordinator reads it (2 of 3), no entry date"
+    );
+    assert_eq!(
+        measures(t_ind.clone(), w.manager.clone()).await[0],
+        json!(180),
+        "the manager's total minutes for the tutor"
+    );
+    assert_eq!(
+        measures(k_ind.clone(), w.manager.clone()).await[1],
+        json!(75),
+        "the manager's attendance rate for the learner (3 of 4)"
+    );
+    // The detail read carries them too (G-PCA-2).
+    let (st, d) = w
+        .call(
+            "GET",
+            &format!("/v1/records/individual/{t_ind}"),
+            &w.coord_a,
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &d["minutes_given"], &d["months_since_entry"]),
+        (StatusCode::OK, &json!(120), &json!(14)),
+        "the detail read's measures: {d}"
+    );
+    // They filter and sort like counts, under the reader's view: 67 for the site-A coordinator, 75 for the manager.
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), "?f.attendance_rate=67".into()).await,
+        vec![k_ind.clone()],
+        "a filter on a ratio"
+    );
+    assert_eq!(
+        with_pairs(w.manager.clone(), "?f.attendance_rate=67".into()).await,
+        Vec::<String>::new(),
+        "a filter on a ratio under the reader's view"
+    );
+    let range = format!(
+        "?filter={}",
+        urlencode(r#"{"field":"months_since_entry","op":"range","from":12}"#)
+    );
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), range).await,
+        vec![t_ind.clone()],
+        "a filter on an age"
+    );
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), "?f.minutes_given=120".into()).await,
+        vec![t_ind.clone()],
+        "a filter on a sum"
+    );
+    assert_eq!(
+        with_pairs(w.coord_a.clone(), "?sort=-minutes_given&limit=1".into()).await,
+        vec![t_ind.clone()],
+        "sorted by a sum"
+    );
     // With the scheduling module off for the tenant, every count reads 0, the directory still answers.
     // (Every module off: the others need scheduling.)
     w.s.kernel

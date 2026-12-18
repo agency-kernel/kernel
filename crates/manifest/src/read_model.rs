@@ -19,6 +19,10 @@ pub struct ReadModel {
     pub lookups: Vec<LookupDecl>,
     #[serde(default)]
     pub list_labels: Vec<ListLabelsDecl>,
+    #[serde(default)]
+    pub ratios: Vec<RatioDecl>,
+    #[serde(default)]
+    pub ages: Vec<AgeDecl>,
 }
 
 /// A stored copy of the `display` of the record a `ref` field points at, or of one `field` of it. The kernel sets
@@ -76,7 +80,52 @@ pub struct CountDecl {
     /// Both reads are under the caller's own view: a list on a row the caller cannot see counts nothing.
     #[serde(default)]
     pub through: Option<CountThrough>,
+    /// Instead of the number of rows, the sum of a measure of them (G-PCA2-1: hours given are the summed lengths of
+    /// the sessions done). 0 when there is none.
+    #[serde(default)]
+    pub sum: Option<CountSum>,
     pub label: String,
+}
+
+/// What a summing count adds up on each counted row.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountSum {
+    /// Two timestamp fields of the counted entity, `[from, to]`: whole minutes from one to the other (a row missing
+    /// either adds nothing).
+    pub minutes_between: [String; 2],
+}
+
+/// A whole percentage of two counts of the same blueprint (G-PCA2-1: attendance rate, present over recorded), rounded
+/// to the nearest integer, null when `over` is 0. Read with the counts, under the same reader's view, so it shows
+/// nothing those counts do not. Sorts and filters like a count.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RatioDecl {
+    pub name: String,
+    /// The numerator: a count of this blueprint.
+    pub of: String,
+    /// The denominator: a count of this blueprint.
+    pub over: String,
+    pub label: String,
+}
+
+/// Whole months from a date field of this record to the tenant's today (G-PCA2-1: seniority since entry), read at
+/// read time (nothing stored goes stale), null when the field is. Sorts and filters like a count.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgeDecl {
+    pub name: String,
+    /// A date field of this record, never internal.
+    pub of: String,
+    pub unit: AgeUnit,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgeUnit {
+    Months,
 }
 
 /// The hop of a count through a list (G24): a guardian's children are the `children` of the guardian's memberships.
@@ -135,6 +184,15 @@ impl Blueprint {
             .chain(r.counts.iter().map(|c| c.name.as_str()))
             .chain(r.lookups.iter().map(|c| c.name.as_str()))
             .chain(r.list_labels.iter().map(|c| c.name.as_str()))
+            .chain(r.ratios.iter().map(|c| c.name.as_str()))
+            .chain(r.ages.iter().map(|c| c.name.as_str()))
+    }
+    /// Whether `name` is a read-model column that sorts and filters as a count: a count, a ratio or an age.
+    pub fn is_count_like(&self, name: &str) -> bool {
+        let r = &self.read_model;
+        r.counts.iter().any(|c| c.name == name)
+            || r.ratios.iter().any(|c| c.name == name)
+            || r.ages.iter().any(|c| c.name == name)
     }
     /// The `{field}` placeholders of the display template.
     pub fn display_fields(&self) -> Vec<&str> {

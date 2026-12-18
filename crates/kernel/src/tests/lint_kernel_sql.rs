@@ -260,7 +260,23 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         list: th.list,
                         view: ths[i % ths.len()].clone(),
                     }),
+                    measure: query::Measure::Rows,
                 };
+                // Sums, ratios and ages (G-PCA2-1) render their own SQL: a ratio over this count twice.
+                let measure = match &c.measure {
+                    crate::catalog::Measure::Rows => query::Measure::Rows,
+                    crate::catalog::Measure::SumMinutes { from, to } => {
+                        query::Measure::SumMinutes { from, to }
+                    }
+                    crate::catalog::Measure::Ratio { .. } => {
+                        query::Measure::Ratio(Box::new(count.clone()), Box::new(count.clone()))
+                    }
+                    crate::catalog::Measure::MonthsSince { of } => query::Measure::MonthsSince {
+                        of,
+                        today: chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+                    },
+                };
+                let count = query::Count { measure, ..count };
                 let cq = ListQuery::default()
                     .filter(c.name, Op::Ge, Value::Int(1))
                     .order(c.name, Dir::Desc);

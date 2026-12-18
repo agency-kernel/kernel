@@ -211,6 +211,7 @@ fn writable_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
 
 /// A count of related rows selected with a list (read model): rows of `table` whose `by` holds the listed row's
 /// id, under the caller's `view` of `table`.
+#[derive(Clone)]
 pub(crate) struct Count<'a> {
     pub name: &'static str,
     pub table: &'a Table,
@@ -223,10 +224,29 @@ pub(crate) struct Count<'a> {
     pub view: Residual,
     /// Counted through a list (G24), read under the caller's view of the list's table.
     pub through: Option<Through<'a>>,
+    /// What the column reads (G-PCA2-1).
+    pub measure: Measure<'a>,
+}
+
+/// The value of a count column: the rows' number, a sum over them, a ratio of two counts of the same row (each
+/// rendered under its own view, as listed), or whole months since a date of the listed row to the tenant's today.
+#[derive(Clone)]
+pub(crate) enum Measure<'a> {
+    Rows,
+    SumMinutes {
+        from: &'static str,
+        to: &'static str,
+    },
+    Ratio(Box<Count<'a>>, Box<Count<'a>>),
+    MonthsSince {
+        of: &'static str,
+        today: chrono::NaiveDate,
+    },
 }
 
 /// The hop of a count through a uuid list (G24): the items of `list` on the rows of `table` whose `by` holds the
 /// listed row's `on`, among the rows of the caller's `view` of `table`.
+#[derive(Clone)]
 pub(crate) struct Through<'a> {
     pub table: &'a Table,
     pub by: &'static str,
@@ -237,6 +257,30 @@ pub(crate) struct Through<'a> {
 /// `(SELECT count(*) FROM rel AS _rel WHERE _rel.tenant_id = $1 AND _rel.by = outer.id AND (view))`. The view's
 /// columns are unqualified and resolve to `_rel` (they are the related table's own columns).
 pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<String, KernelError> {
+    match &c.measure {
+        // Both counts as listed (each under its own view), so the ratio shows nothing they do not.
+        Measure::Ratio(of, over) => {
+            let n = count_expr(of, outer, b)?;
+            let d = count_expr(over, outer, b)?;
+            return Ok(format!(
+                "(SELECT CASE WHEN _r._d = 0 THEN NULL ELSE round(100.0 * _r._n / _r._d)::int8 END \
+                 FROM (SELECT {n} AS _n, {d} AS _d) AS _r)"
+            ));
+        }
+        Measure::MonthsSince { of, today } => {
+            let col = outer
+                .column(of)
+                .ok_or_else(|| KernelError::Config(format!("count {}: no column {of}", c.name)))?
+                .name;
+            let ph = b.bind(Param::Date(*today));
+            return Ok(format!(
+                "(SELECT (extract(year FROM _a) * 12 + extract(month FROM _a))::int8 \
+                 FROM (SELECT age({ph}::date, {o}.{col}) AS _a) AS _g)",
+                o = outer.name
+            ));
+        }
+        Measure::Rows | Measure::SumMinutes { .. } => {}
+    }
     let access = match &c.view {
         Residual::Never => return Ok("0::int8".into()),
         Residual::Always => String::new(),
@@ -304,8 +348,24 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             o = outer.name,
         ));
     }
+    let value = match c.measure {
+        Measure::SumMinutes { from, to } => {
+            let col = |n: &str| {
+                c.table
+                    .column(n)
+                    .map(|x| x.name)
+                    .ok_or_else(|| KernelError::Config(format!("count {}: no column {n}", c.name)))
+            };
+            format!(
+                "coalesce(sum(floor(extract(epoch FROM (_rel.{} - _rel.{})) / 60)), 0)::int8",
+                col(to)?,
+                col(from)?
+            )
+        }
+        _ => "count(*)".to_string(),
+    };
     Ok(format!(
-        "(SELECT count(*) FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{on}{narrow}{access})",
+        "(SELECT {value} FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{on}{narrow}{access})",
         rel = c.table.name,
         tc = c.table.tenant_column,
         t1 = Binder::TENANT,
