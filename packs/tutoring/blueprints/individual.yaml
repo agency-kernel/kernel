@@ -71,15 +71,22 @@ fields:
   - { name: contract_signed_on, type: date, nullable: true, label: field.individual.contract_signed_on }
   - { name: certificate_on, type: date, nullable: true, label: field.individual.certificate_on }
   - { name: notes, type: text, nullable: true, label: field.individual.notes, rules: { max_len: 2000 } }
+  # A learner's schooling (G88): their school level (a reference item of kind level), profile flags, the kind of
+  # support they get and the programme they follow. Not internal: lists filter on them.
+  - { name: level_id, type: uuid, nullable: true, label: field.individual.level_id, ref: ref_item, ref_where: { kind: level } }
+  # Personal data of minors (G88 review): internal, like the birth date; the pupil's staff read and filter it.
+  - { name: profile_flags, type: json, nullable: true, label: field.individual.profile_flags, rules: { multiple: true, options: [minor, special_needs] } }
+  - { name: support_kind, type: text, nullable: true, label: field.individual.support_kind, rules: { options: [individual, collective] } }
+  - { name: programme_id, type: uuid, nullable: true, label: field.individual.programme_id, ref: programme }
 indexes:
   - { name: individuals_tenant_name, columns: [tenant_id, last_name, first_name] }
   - { name: individuals_tenant_site, columns: [tenant_id, site_id] }
   - { name: individuals_tenant_kind, columns: [tenant_id, kind, last_name] }
   - { name: individuals_actor, columns: [tenant_id, actor_id] }
 create:
-  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
+  fields: [site_id, first_name, last_name, kind, actor_id, status, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes, level_id, profile_flags, support_kind, programme_id]
 update:
-  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes]
+  fields: [site_id, first_name, last_name, kind, status, actor_id, gender, birth_date, email, phone, locale, address_line, postal_code, city, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, exit_reason, engagement_starts_on, engagement_months, hours_target, info_meeting_on, rules_accepted_on, record_validated_on, contract_signed_on, certificate_on, notes, level_id, profile_flags, support_kind, programme_id]
 # The linked user holds a membership at this individual's site in the role that goes with its kind: a tutor
 # individual a tutor membership, a learner a learner one, a guardian a parent one, staff a staff role. The relation
 # reads only the memberships the writer sees at that site (`also`, `read: visible`), and the rule only asks whether
@@ -147,7 +154,7 @@ read_model:
     - { name: months_since_entry, of: entered_on, unit: months, label: field.individual.months_since_entry }
 list:
   search: [first_name, last_name]
-  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry]
+  filter: [kind, site_id, status, created_at, actor_id, department, managed_by, modes, volunteer_roles, subject_ids, level_ids, entered_on, exited_on, engagement_starts_on, engagement_ends_on, hours_target, onboarding_steps, pairs_provided, pairs_received, sessions_given, sessions_attended, children_count, minutes_given, attendance_rate, months_since_entry, level_id, profile_flags, support_kind, programme_id]
   sort: [last_name, first_name, display_name, site_label, kind, created_at, entered_on, engagement_ends_on, onboarding_steps, managed_by_label, pairs_provided, pairs_received, sessions_given, sessions_attended, attendance_present, attendance_recorded, children_count, minutes_given, attendance_rate, months_since_entry]
   default_sort: last_name
 access:
@@ -159,7 +166,7 @@ access:
     status: { field: status, kind: string }
     # The user this person is (`actor_id`): the self profile reads the individual whose actor is the caller (G6).
     actor: { field: actor_id, ref: User }
-  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender]
+  internal: [email, phone, address_line, postal_code, city, notes, exit_reason, birth_date, gender, profile_flags]
   # The person reads their own contact fields, birth date and gender (G6): where they may `view` the row and are its
   # `actor`. Never the notes or the exit reason, which stay with staff.
   self_view: { by: actor, fields: [email, phone, address_line, postal_code, city, birth_date, gender] }

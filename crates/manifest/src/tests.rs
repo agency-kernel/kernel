@@ -1636,7 +1636,7 @@ fn a_list_of_references_is_checked_at_load() {
         ),
         (
             "schema: uuid_list, ref_where: { kind: subject }".to_string(),
-            "ref_where needs a list of references",
+            "ref_where needs a reference (ref)",
         ),
         (
             "ref: ref_item, rules: { multiple: true, options: [a] }".to_string(),
@@ -1654,10 +1654,12 @@ fn a_list_of_references_is_checked_at_load() {
         let e = with(&field(&rest)).expect_err(&rest);
         assert!(e.contains(why), "{rest}: {e}");
     }
-    // A single reference is still a uuid field, and takes no ref_where.
-    let e = with("{ name: notes, type: uuid, nullable: true, label: field.learner.notes, ref: ref_item, ref_where: { kind: subject } }")
-        .expect_err("ref_where on a single reference");
-    assert!(e.contains("ref_where needs a list of references"), "{e}");
+    // A single reference takes ref_where too (G88), checked against its target alike.
+    with("{ name: notes, type: uuid, nullable: true, label: field.learner.notes, ref: ref_item, ref_where: { kind: subject } }")
+        .expect("ref_where on a single reference");
+    let e = with("{ name: notes, type: uuid, nullable: true, label: field.learner.notes, ref: ref_item, ref_where: { kind: colour } }")
+        .expect_err("ref_where on a single reference, a value its target does not hold");
+    assert!(e.contains("ref_where kind: colour"), "{e}");
 }
 
 const AUTO: &str = "packs/tutoring/automations.yaml";

@@ -3230,20 +3230,17 @@ fn ref_covers(m: &Manifest, b: &Blueprint, fd: &Field, c: &RefCovers) -> Result<
     Ok(())
 }
 
-/// A list of references (`refs`, G79): a json field whose schema is a list of uuids, to a known entity with access
-/// (its view decides what the caller may list, fail closed); `ref_where` names text fields of that entity, each with
-/// a value its closed list allows (when it has one). Never with `ref` or `ref_edit` (one uuid, not a list).
+/// `ref_where` on a reference (one, G88, or a list, G79): text fields of the target entity, each with a value its
+/// closed list allows (when it has one); every target written must hold them (a level is a reference item of kind
+/// level).
 fn ref_list(m: &Manifest, f: &str, fd: &Field) -> Result<(), ManifestError> {
     if fd.ref_where.is_empty() {
         return Ok(());
     }
-    let Some(target) = fd.ref_list() else {
+    let Some(target) = fd.ref_list().or(fd.single_ref()) else {
         return Err(err(
             f,
-            format!(
-                "{}: ref_where needs a list of references (ref with multiple)",
-                fd.name
-            ),
+            format!("{}: ref_where needs a reference (ref)", fd.name),
         ));
     };
     let Some(tb) = m.blueprints.iter().find(|x| x.entity == target) else {

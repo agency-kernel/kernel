@@ -1,0 +1,21 @@
+# Lane KG-READ (18 Dec), G88: a single reference with `ref_where` takes only a target holding the fixed values.
+format: mutations/1
+mutations:
+  # Without the `ref_where` read, a subject is taken as a pupil's level.
+  - id: kgread-single-ref-where
+    rule: G88
+    file: crates/kernel/src/refs.rs
+    search: "let built = match t.ref_where.get(f) {"
+    replace: "let built = match None::<&Vec<(&str, String)>> {"
+    run: cargo test -p server --all-features --test ref_lists a_school_level_takes_one_level_of_the_writer_s_agency
+    fails_with: "a subject as a level"
+    needs: [db]
+  # Without `profile_flags` among the internal fields, a remote coordinator reads every pupil's special needs.
+  - id: kgread-profile-flags-internal
+    rule: G88
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "birth_date, gender, profile_flags]"
+    replace: "birth_date, gender]"
+    run: cargo test -p server --all-features --test people profile_flags_are_internal_for_a_remote_coordinator
+    fails_with: "a remote coordinator reads no profile flags"
+    needs: [db]
