@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { BlockState, Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
+import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
 
@@ -104,7 +104,7 @@ function RecordForm({ node, ctx }: NodeProps) {
     if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   if (rec.error) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
-  if (p.record && rec.loading && !src) return <Card><BlockState kind="loading" ctx={ctx} /></Card>;
+  // no loading state: the form is usable while its record is on its way, and keeps edits made meanwhile (form-race)
   return <FormView node={node} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} change={change} submit={submit} />;
 }
 

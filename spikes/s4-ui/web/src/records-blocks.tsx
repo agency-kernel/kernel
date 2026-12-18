@@ -19,6 +19,7 @@ import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
+import { BlockState, ErrorState } from './block-state.tsx';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
 
@@ -404,8 +405,12 @@ function Filter({ f, meta, ctx, value, set }: { f: any; meta: EntityMeta | null;
 export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const meta = useMeta(ctx, p.query);
-  const row = useBinding(p, ctx).res.rows[0];
-  if (!row || !p.query) return null;
+  const { res, loading } = useBinding(p, ctx);
+  const row = res.rows[0];
+  if (!p.query) return null;
+  // G37, G-UX-1: a refused or failed read says so (with a retry); one under way says it is loading
+  if (res.error) return <div className="block detail" data-node={node.id}><ErrorState ctx={ctx} error={res.error} meta={meta} /></div>;
+  if (!row) return loading ? <div className="block detail" data-node={node.id}><BlockState kind="loading" ctx={ctx} /></div> : null;
   const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} format={typeof f === 'string' ? undefined : f.format} {...columnFormat(f)} zone={zoneOf(p, row)} />;
   const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'link_from' ? <LinkFrom key={i} a={a} ctx={ctx} row={row} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
@@ -599,7 +604,8 @@ export const RecordsForm = (props: NodeProps) => {
 const RecordForm = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const meta = useMeta(ctx, undefined, p.entity);
-  const src = useBinding({ query: p.record?.query, args: p.record?.args }, ctx).res.rows[0];
+  const rec = useBinding({ query: p.record?.query, args: p.record?.args }, ctx);
+  const src = rec.res.rows[0];
   // Values from the route or the record (`values`, G26): a field the form lays out starts with its value; any other is
   // fixed, sent with every preview and write (a room created under its school, a contact under its organisation).
   // `row.<field>` reads the form's record (the compiler sends the form only to whom may read it).
@@ -712,6 +718,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
     if (editedSince && enabled && meta) preview.schedule(bodyOf(cur.values));
   };
   const title = p.title ?? '';
+  // G37: an edit form whose record is refused or failed says so. No loading state: the form is usable while its record
+  // is on its way and keeps the edits made meanwhile (form-race.spec.ts)
+  if (p.record && rec.res.error) return <div className="block form" data-node={node.id}><ErrorState ctx={ctx} error={rec.res.error} meta={meta} /></div>;
   return (
     <form className="block form" aria-label={title || node.id} data-node={node.id} data-preview={state} noValidate onSubmit={(e) => (e.preventDefault(), submit())}>
       {title && <h2>{title}</h2>}
@@ -774,13 +783,20 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
 export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const hint = useTileHint(p.hint);
-  const row = useBinding(p, ctx).res.rows[0];
+  const { res, loading } = useBinding(p, ctx);
+  const row = res.rows[0];
   const value = row ? getPath(row, p.value) : undefined;
   const tone = tileTone('neutral', p.tone);
   const body = (
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
-      <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
+      {res.error ? (
+        <ErrorState ctx={ctx} error={res.error} />
+      ) : loading && !row ? (
+        <BlockState kind="loading" ctx={ctx} />
+      ) : (
+        <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
+      )}
       <span className="tile-label">{p.label}</span>
       {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
     </>

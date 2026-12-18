@@ -144,6 +144,7 @@ action.unavailable_in: "Impossible tant que : {state}"
 action.back: Retour
 state.loading: Chargement
 state.error: Impossible d’afficher ceci pour le moment.
+state.retry: Réessayer
 history.title: Historique
 history.empty: Aucune modification
 history.by_me: Vous

@@ -3,7 +3,7 @@
 // Styling reads theme tokens only (`useT`): when the native theme lands (native/src/theme), `useT` is the one place
 // that changes. No DOM here: React Native components only.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { celBool, evalArgs, formatHref, formatOf, formatValue, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
 import { bindingArgs, type RenderCtx } from '@s4/runtime/host';
@@ -54,7 +54,8 @@ export function useRecords(props: Record<string, any>, ctx: RenderCtx, extra?: R
   }, [key]);
   if (!req) {
     const res: QueryResult = typeof props.source === 'string' ? (ctx.data[props.source] ?? EMPTY) : EMPTY;
-    return { res, loading: false, error: res.error ?? null };
+    // G-UX-1: a page data entry still being fetched is loading, not empty
+    return { res, loading: typeof props.source === 'string' && !!ctx.pageLoading, error: res.error ?? null };
   }
   const fresh = st?.key === key;
   return { res: fresh ? st!.res : EMPTY, loading: !fresh, error: fresh ? st!.error : null };
@@ -83,8 +84,10 @@ export function BlockState({ kind, ctx, text }: { kind: 'loading' | 'empty' | 'e
   const th = useT();
   if (kind === 'loading')
     return (
-      <View aria-busy testID="block-loading" style={{ minHeight: th.control, justifyContent: 'center' }}>
-        <ActivityIndicator color={th.c('brand.primary')} accessibilityLabel={ctx.s('state.loading', 'Loading')} />
+      // G-UX-1: a status with the visible "Loading" text beside the spinner, as on the web
+      <View aria-busy role="status" testID="block-loading" style={{ minHeight: th.control, flexDirection: 'row', alignItems: 'center', gap: th.space(2) }}>
+        <ActivityIndicator color={th.c('brand.primary')} />
+        <Txt style={{ color: th.c('text.muted') }}>{ctx.s('state.loading', 'Loading')}</Txt>
       </View>
     );
   if (kind === 'empty')
@@ -94,8 +97,14 @@ export function BlockState({ kind, ctx, text }: { kind: 'loading' | 'empty' | 'e
       </View>
     );
   return (
-    <View role="alert" testID="block-error" style={{ paddingVertical: th.space(3) }}>
+    <View role="alert" testID="block-error" style={{ paddingVertical: th.space(3), gap: th.space(2), alignItems: 'flex-start' }}>
       <Txt style={{ color: th.c('status.danger') }}>{text ?? ctx.s('state.error', 'This cannot be shown right now.')}</Txt>
+      {/* G37: read the block again */}
+      {ctx.refresh ? (
+        <Pressable role="button" testID="block-retry" onPress={ctx.refresh} style={{ paddingVertical: th.space(1), paddingHorizontal: th.space(3), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius }}>
+          <Txt>{ctx.s('state.retry', 'Retry')}</Txt>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

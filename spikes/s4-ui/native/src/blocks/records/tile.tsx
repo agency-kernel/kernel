@@ -4,7 +4,7 @@
 import { View } from 'react-native';
 import { evalArgs, formatValue, toneValue, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { ErrorState, Link, Txt, useRecords, useT, type Records } from '../kit.tsx';
+import { BlockState, ErrorState, Link, Txt, useRecords, useT, type Records } from '../kit.tsx';
 import { formatOptions, tileTone } from './logic.ts';
 
 export function NativeRecordsTile({ node, ctx }: NodeProps) {
@@ -46,7 +46,7 @@ export function TileView({ node, ctx, data }: { node: any; ctx: RenderCtx; data:
         ...(tone === 'neutral' ? {} : { borderLeftWidth: 4, borderLeftColor: toneValue(tone as any, th.t) }),
       }}
     >
-      {data.error ? <ErrorState ctx={ctx} error={data.error} /> : body}
+      {data.error ? <ErrorState ctx={ctx} error={data.error} /> : data.loading && !row ? <BlockState kind="loading" ctx={ctx} /> : body}
     </View>
   );
 }

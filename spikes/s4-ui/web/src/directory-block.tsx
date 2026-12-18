@@ -6,6 +6,7 @@
 import { interpolate } from '@s4/runtime';
 import { useBinding, type NodeProps } from '@s4/runtime/host';
 import { MoreOrNarrow, useDirectorySearch } from './route-form-block.tsx';
+import { BlockState, ErrorState } from './block-state.tsx';
 
 export function DirectoryBlock({ node, ctx }: NodeProps) {
   const p = node.props;
@@ -18,9 +19,11 @@ export function DirectoryBlock({ node, ctx }: NodeProps) {
       <h2>{title}</h2>
       <input type="search" className="directory-search" aria-label={ctx.s('directory.search', 'Search by name')} value={text} onChange={(e) => setText(e.target.value)} />
       {res.error ? (
-        <p className="meta" role="status" data-refused>
-          {interpolate(ctx.s(`reason.${res.error.code}`, res.error.code), res.error.params)}
-        </p>
+        <div data-refused>
+          <ErrorState ctx={ctx} error={res.error} />
+        </div>
+      ) : loading && people.length === 0 ? (
+        <BlockState kind="loading" ctx={ctx} />
       ) : people.length ? (
         <ul className="directory-list">
           {people.map((r) => (

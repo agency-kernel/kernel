@@ -4,6 +4,7 @@
 import { formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
+import { BlockState, ErrorState } from './block-state.tsx';
 
 type Entry = Row & { id: string; at: string; action: string; by_me: boolean; cause: string; from_state?: string | null; to_state?: string | null; inputs?: Record<string, string> | null };
 
@@ -30,7 +31,8 @@ export const HistoryBlock = ({ node, ctx }: NodeProps) => {
   return (
     <section className="block history" data-node={node.id} aria-label={p.title ?? ctx.s('history.title', 'History')} aria-busy={loading || undefined}>
       {p.title && <h2>{p.title}</h2>}
-      {!loading && rows.length === 0 && <p>{ctx.s('history.empty', 'No changes yet')}</p>}
+      {res.error ? <ErrorState ctx={ctx} error={res.error} meta={meta} /> : loading && rows.length === 0 ? <BlockState kind="loading" ctx={ctx} /> : null}
+      {!res.error && !loading && rows.length === 0 && <p>{ctx.s('history.empty', 'No changes yet')}</p>}
       <ol className="history-list">
         {rows.map((e) => {
           // Declared order of the command's inputs, then any other key the trail kept.
