@@ -33,6 +33,9 @@ pub struct Browse {
     pub export: bool,
     /// Text fields to count by (each must be filterable): one grouped count per field, same filters and access.
     pub group_by: Vec<String>,
+    /// Count the distinct values of this field instead of rows, in the total and every group (G-PCA2-7: the people
+    /// met in the sessions of a period, per site). Same rule as `group_by`: a filterable text or reference field.
+    pub distinct: Option<String>,
     /// Only the caller's own rows (G86 "my profile"): those whose person attribute (`access.self_view` or
     /// `self_update` `by`) is the caller, inside their view; `list.no_self` for an entity without one.
     pub self_only: bool,
@@ -155,6 +158,18 @@ impl Kernel {
             }
             q = q.order(&f, d);
         }
+        // The field a count counts the distinct values of (G-PCA2-7): one the list filters on, a text or an id (a
+        // person's id: the people met), never a field the list keeps to itself.
+        if let Some(d) = &b.distinct {
+            let id_or_text = t
+                .column(d)
+                .is_some_and(|c| c.ty == SqlType::Text || c.ty == SqlType::Uuid);
+            if !l.filter.contains(d) || !id_or_text {
+                return Err(KernelError::Invalid(
+                    Reason::new("list.not_filterable").with("field", d.as_str()),
+                ));
+            }
+        }
         for g in &b.group_by {
             // A text field, or a reference field (G-PCA2-9: a chart counts by school), whose category is its id.
             let text = t.column(g).is_some_and(|c| {
@@ -196,8 +211,15 @@ impl Kernel {
             };
             let f = compiled.as_ref();
             let total: i64 =
-                s.tx.query(&query::count_list(
-                    t, ctx.tenant, &q, f, &view, &counts, &masks,
+                s.tx.query(&query::count_list_of(
+                    t,
+                    ctx.tenant,
+                    &q,
+                    f,
+                    &view,
+                    &counts,
+                    &masks,
+                    b.distinct.as_deref(),
                 )?)
                 .await?[0]
                     .get(0);
@@ -207,7 +229,17 @@ impl Kernel {
                 ..Page::default()
             };
             for g in &b.group_by {
-                let built = query::count_grouped(t, ctx.tenant, &q, f, &view, g, &counts, &masks)?;
+                let built = query::count_grouped_of(
+                    t,
+                    ctx.tenant,
+                    &q,
+                    f,
+                    &view,
+                    g,
+                    &counts,
+                    &masks,
+                    b.distinct.as_deref(),
+                )?;
                 let counts =
                     s.tx.query(&built)
                         .await?

@@ -7,8 +7,8 @@ mutations:
   - id: ui-self-profile-list-param
     rule: uifix-sp-1
     file: spikes/s4-ui/runtime/src/records.ts
-    search: "const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter', 'self']);"
-    replace: "const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter']);"
+    search: "const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'filter', 'self']);"
+    replace: "const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'filter']);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/self-profile.test.ts
     fails_with: "SELF PASSES THROUGH the list"

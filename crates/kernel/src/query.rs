@@ -606,6 +606,7 @@ pub(crate) fn select_list_with(
 }
 
 /// `SELECT count(*)` over the same conditions as `select_list` (paging totals, counters).
+#[cfg(test)]
 pub(crate) fn count_list(
     t: &Table,
     tenant: TenantId,
@@ -615,13 +616,52 @@ pub(crate) fn count_list(
     counts: &[Count],
     masks: &[LabelMask],
 ) -> Result<Built, KernelError> {
+    count_list_of(t, tenant, q, filter, access, counts, masks, None)
+}
+
+/// `count_list`, counting the distinct values of the column `distinct` among those rows instead of the rows
+/// (G-PCA2-7: the people met in a period's sessions); `None`: the rows. A row whose value is null, or masked from the
+/// reader, adds nothing.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn count_list_of(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    counts: &[Count],
+    masks: &[LabelMask],
+    distinct: Option<&str>,
+) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
+    let n = counted(t, distinct, masks, &mut b)?;
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
-    Ok(b.finish(format!("SELECT count(*) FROM {} {w}", t.name)))
+    Ok(b.finish(format!("SELECT {n} FROM {} {w}", t.name)))
+}
+
+/// What a count counts: `count(*)`, or `count(DISTINCT <column>)` of a column of the table, read as the reader may
+/// (a masked column through its mask, so a hidden value is never told apart).
+fn counted(
+    t: &Table,
+    distinct: Option<&str>,
+    masks: &[LabelMask],
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    let Some(f) = distinct else {
+        return Ok("count(*)".to_string());
+    };
+    let c = t
+        .column(f)
+        .ok_or_else(|| KernelError::Invalid(Reason::new("field.unknown").with("field", f)))?;
+    Ok(format!(
+        "count(DISTINCT {})",
+        cond_col(t, c.name, masks, b)?
+    ))
 }
 
 /// Visible rows per value of one text or reference column, under the same conditions as `count_list`.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn count_grouped(
     t: &Table,
@@ -632,6 +672,22 @@ pub(crate) fn count_grouped(
     field: &str,
     counts: &[Count],
     masks: &[LabelMask],
+) -> Result<Built, KernelError> {
+    count_grouped_of(t, tenant, q, filter, access, field, counts, masks, None)
+}
+
+/// `count_grouped`, each group counting the distinct values of `distinct` (G-PCA2-7, see `count_list_of`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn count_grouped_of(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    field: &str,
+    counts: &[Count],
+    masks: &[LabelMask],
+    distinct: Option<&str>,
 ) -> Result<Built, KernelError> {
     let c = t
         .column(field)
@@ -644,12 +700,10 @@ pub(crate) fn count_grouped(
     } else {
         g
     };
+    let n = counted(t, distinct, masks, &mut b)?;
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
-    Ok(b.finish(format!(
-        "SELECT {g}, count(*) FROM {} {w} GROUP BY 1",
-        t.name
-    )))
+    Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w} GROUP BY 1", t.name)))
 }
 
 /// Ids among `ids` that satisfy an access condition (per-row action flags).
@@ -1350,6 +1404,118 @@ mod where_tests {
         assert_eq!(
             w,
             "WHERE tenant_id = $1 AND (a = 1 OR b = 2) AND (c = 3) AND false"
+        );
+    }
+}
+
+#[cfg(test)]
+mod distinct_tests {
+    use super::*;
+
+    /// G-PCA2-7: a count of the distinct values of an internal field reads the field through the reader's mask, as a
+    /// list reads it: a reader without `view_internal` counts it as null (nothing), never the stored values; a reader
+    /// with it counts them. The total and the grouped counts alike.
+    #[test]
+    fn a_distinct_count_reads_an_internal_field_through_its_mask() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("report_sections").unwrap();
+        assert!(
+            t.internal.contains(&"author_id"),
+            "the probe needs an internal field"
+        );
+        let mask = |view| LabelMask {
+            column: "author_id",
+            of: "author_id",
+            target: t,
+            view,
+            internal: true,
+        };
+        let q = ListQuery::default();
+        let tenant = TenantId(Uuid::nil());
+        let total = |m: &[LabelMask]| {
+            count_list_of(
+                t,
+                tenant,
+                &q,
+                None,
+                &Residual::Always,
+                &[],
+                m,
+                Some("author_id"),
+            )
+            .unwrap()
+            .sql
+        };
+        let grouped = |m: &[LabelMask]| {
+            count_grouped_of(
+                t,
+                tenant,
+                &q,
+                None,
+                &Residual::Always,
+                "site_id",
+                &[],
+                m,
+                Some("author_id"),
+            )
+            .unwrap()
+            .sql
+        };
+        for sql in [
+            total(&[mask(Residual::Never)]),
+            grouped(&[mask(Residual::Never)]),
+        ] {
+            assert!(
+                sql.contains(
+                    "count(DISTINCT (CASE WHEN false THEN report_sections.author_id END))"
+                ),
+                "G-PCA2-7: a hidden internal field is counted through its mask: {sql}"
+            );
+        }
+        for sql in [
+            total(&[mask(Residual::Always)]),
+            grouped(&[mask(Residual::Always)]),
+        ] {
+            assert!(
+                sql.contains("count(DISTINCT report_sections.author_id)"),
+                "{sql}"
+            );
+        }
+        // without masks (a kernel read): as stored; and without `distinct`, rows
+        assert!(
+            total(&[]).contains("count(DISTINCT author_id)"),
+            "{}",
+            total(&[])
+        );
+        let rows = count_list_of(t, tenant, &q, None, &Residual::Always, &[], &[], None)
+            .unwrap()
+            .sql;
+        assert!(
+            rows.starts_with("SELECT count(*) FROM report_sections WHERE tenant_id = $1"),
+            "{rows}"
+        );
+    }
+
+    /// G-PCA2-7: a distinct field the table does not have is refused, never put into SQL.
+    #[test]
+    fn a_distinct_count_of_an_unknown_column_is_refused() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("occurrences").unwrap();
+        let q = ListQuery::default();
+        let e = count_list_of(
+            t,
+            TenantId(Uuid::nil()),
+            &q,
+            None,
+            &Residual::Always,
+            &[],
+            &[],
+            Some("x; drop"),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(e, KernelError::Invalid(ref r) if r.code == "field.unknown"),
+            "{e:?}"
         );
     }
 }

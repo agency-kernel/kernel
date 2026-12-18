@@ -80,7 +80,8 @@ export type ViewInput = { name?: string; role?: string | null; definition?: Save
 
 /** Args with these names are list controls (`filter`: the typed filter, JSON; `self`: `true` for the caller's own
  * records only, G89 "my profile"); `f.<field>` are equality filters; everything else is ignored by lists. */
-const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'filter', 'self']);
+// `distinct` (G-PCA2-7): a count of the distinct values of a field instead of rows (a chart series' args)
+const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'filter', 'self']);
 
 /** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture).
  *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
