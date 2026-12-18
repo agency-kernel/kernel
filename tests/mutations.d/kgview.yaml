@@ -21,3 +21,24 @@ mutations:
     run: cargo test -p server --all-features --test count_distinct a_distinct_count_takes_only_a_filterable_field
     fails_with: "G-PCA2-7: a distinct field the list does not filter on is refused"
     needs: [db]
+
+  # G-PCA-4: a name two readable records share is ambiguous; keeping only the first record of a key would silently
+  # send the row to it.
+  - id: kgview-import-ref-ambiguous
+    rule: S66
+    file: spikes/s4-ui/web/src/blocks/import/csv.ts
+    search: "    if (!at.includes(v)) idx.set(key, [...at, v]);"
+    replace: "    if (!idx.has(key)) idx.set(key, [v]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-refs.test.ts
+    fails_with: "G-PCA-4: only the row naming one school is sent"
+
+  # G-PCA-4: the reference list is read to its end; stopping after the first page resolves a name from a partial list.
+  - id: kgview-import-ref-pages
+    rule: S66
+    file: spikes/s4-ui/web/src/blocks/import/csv.ts
+    search: "    if (done) return rows;"
+    replace: "    return rows;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-refs.test.ts
+    fails_with: "G-PCA-4: every group is read, past one page"
