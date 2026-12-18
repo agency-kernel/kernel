@@ -1,7 +1,8 @@
 // The brand on the web (G-THEME-6-7-3): reads `theme/<tenant>/brand.json` once per tenant, then keeps the favicon and
-// the brand's @font-face rules in the document head for the scheme shown. No file (a tenant without assets): nothing.
+// a link to the brand's font stylesheet in the document head for the scheme shown: a linked file, since the CSP
+// (`default-src 'self'`) refuses an inline <style> (G-THEME-32). No file (a tenant without assets): nothing.
 import { useEffect, useState } from 'react';
-import { fontFaceCss, type Brand } from './brand.ts';
+import type { Brand } from './brand.ts';
 
 export function useBrand(tenant: string | undefined, scheme: string | undefined): Brand | null {
   const [all, setAll] = useState<Record<string, Brand> | null>(null);
@@ -24,16 +25,17 @@ export function useBrand(tenant: string | undefined, scheme: string | undefined)
     }
     link.href = brand.favicon;
   }, [brand?.favicon]);
-  const css = brand ? fontFaceCss(brand.fonts) : '';
+  const href = brand?.fontsCss;
   useEffect(() => {
-    let style = document.getElementById('brand-fonts');
-    if (!css) return void style?.remove();
-    if (!style) {
-      style = document.createElement('style');
-      style.id = 'brand-fonts';
-      document.head.appendChild(style);
+    let link = document.getElementById('brand-fonts') as HTMLLinkElement | null;
+    if (!href) return void link?.remove();
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.id = 'brand-fonts';
+      document.head.appendChild(link);
     }
-    style.textContent = css;
-  }, [css]);
+    link.href = href;
+  }, [href]);
   return brand;
 }

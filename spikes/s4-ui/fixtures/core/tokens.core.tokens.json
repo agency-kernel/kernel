@@ -97,7 +97,8 @@
   "font": {
     "family": {
       "body":    { "$type": "fontFamily", "$value": ["Inter", "system-ui", "sans-serif"] },
-      "heading": { "$type": "fontFamily", "$value": "{font.family.body}" }
+      "heading": { "$type": "fontFamily", "$value": "{font.family.body}" },
+      "accent":  { "$type": "fontFamily", "$value": "{font.family.heading}", "$description": "Display figures: a stat tile's value (G-THEME-8). Defaults to the heading family." }
     },
     "size": {
       "caption": { "$type": "dimension", "$value": { "value": 12, "unit": "px"  } },
@@ -339,13 +340,18 @@
     "radius":  { "$type": "dimension", "$value": "{radius.card}" },
     "padding": { "$type": "dimension", "$value": "{space.4}" },
     "shadow":  { "$type": "shadow", "$value": "{shadow.raised}" },
+    "background": {
+      "start": { "$type": "color", "$value": "{color.surface.raised}", "$description": "A highlight tile's gradient, top stop (G-THEME-3); defaults to the flat fill." },
+      "end":   { "$type": "color", "$value": "{color.surface.raised}", "$description": "A highlight tile's gradient, bottom stop (G-THEME-3); defaults to the flat fill." }
+    },
     "value": {
-      "text":     { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["color.surface.raised"]  } },
+      "text":     { "$type": "color", "$value": "{color.text.default}", "$extensions": { "org.s4.contrast": ["color.surface.raised", "tile.background.start", "tile.background.end"]  } },
       "size":     { "$type": "dimension", "$value": "{font.size.display}" },
-      "tracking": { "$type": "dimension", "$value": "{font.tracking.normal}" }
+      "tracking": { "$type": "dimension", "$value": "{font.tracking.normal}" },
+      "family":   { "$type": "fontFamily", "$value": "{font.family.accent}" }
     },
     "label": {
-      "text":   { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["color.surface.raised"]  } },
+      "text":   { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["color.surface.raised", "tile.background.start", "tile.background.end"]  } },
       "size":   { "$type": "dimension", "$value": "{font.size.body}" },
       "weight": { "$type": "fontWeight", "$value": "{font.weight.regular}" }
     },
@@ -371,6 +377,14 @@
     "background": {
       "start": { "$type": "color", "$value": "{color.surface.raised}" },
       "end":   { "$type": "color", "$value": "{color.surface.raised}" }
+    },
+    "logo": {
+      "background": {
+        "start": { "$type": "color", "$value": "{color.surface.clear}" },
+        "end":   { "$type": "color", "$value": "{color.surface.clear}" }
+      },
+      "radius":  { "$type": "dimension", "$value": "{radius.none}" },
+      "padding": { "$type": "dimension", "$value": "{space.0}" }
     }
   },
   "card": {

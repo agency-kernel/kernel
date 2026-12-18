@@ -4,12 +4,13 @@
 // panel's flat fill, so it looks as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { brandFiles, brandFor, compileTheme, contrastPairs, copyBrandFiles, listTenants, loadTenant, validateTheme } from '@s4/compiler';
+import { brandFiles, brandFor, compileTheme, contrastPairs, copyBrandFiles, fontFaceCss, listTenants, loadTenant, validateTheme } from '@s4/compiler';
 import { ThemeOverlay } from '@s4/schema';
-import { fontFaceCss, logoFor } from '../../web/src/shell/brand.ts';
+import { logoFor } from '../../web/src/shell/brand.ts';
 import { core } from './helpers.ts';
 
 const SPIKE = join(import.meta.dirname, '..', '..');
@@ -34,6 +35,37 @@ test('the brand of a scheme: its own file, else the light one; files under the t
   assert.equal(brandFor(a, 'high-contrast', 'brand/t/').logo.full, 'brand/t/l.svg');
   assert.deepEqual(brandFor(undefined, 'light', 'brand/t/'), { logo: {}, fonts: [] });
   assert.deepEqual(brandFiles(a).sort(), ['b.woff2', 'd.svg', 'f.svg', 'l.svg', 'm.svg']);
+});
+
+test('G-THEME-32: a brand with fonts names their stylesheet; one without fonts names none', () => {
+  const css = 'theme/t/brand-fonts.css';
+  assert.equal(brandFor({ fonts: [{ family: 'Brand Sans', src: 'b.woff2' }] }, 'dark', 'brand/t/', css).fontsCss, css);
+  assert.equal(brandFor({ favicon: 'f.svg' }, 'light', 'brand/t/', css).fontsCss, undefined);
+  assert.equal(brandFor(undefined, 'light', 'brand/t/', css).fontsCss, undefined);
+});
+
+test('G-THEME-32: the build writes the fonts\' @font-face rules to a stylesheet the shell links, its URLs relative to it', () => {
+  const t = mkdtempSync(join(tmpdir(), 'brand-css-'));
+  const tenants = join(t, 'tenants');
+  cpSync(join(SPIKE, 'fixtures', 'tenants', 'northwind-care'), join(tenants, 'northwind-care'), { recursive: true });
+  const ov = join(tenants, 'northwind-care', 'theme.overlay.yaml');
+  writeFileSync(ov, readFileSync(ov, 'utf8').replace('  favicon: assets/favicon.svg', '  favicon: assets/favicon.svg\n  fonts: [{ family: Brand Sans, src: fonts/brand.woff2, weight: 600 }]'));
+  mkdirSync(join(tenants, 'northwind-care', 'fonts'));
+  writeFileSync(join(tenants, 'northwind-care', 'fonts', 'brand.woff2'), 'wOF2');
+  const out = join(SPIKE, 'out', `test-brand-css-${process.pid}`); // a build that is not --product writes under out/
+  const r = spawnSync('npx', ['tsx', 'compiler/src/cli.ts', '--tenants', tenants, '--tenant', 'northwind-care', '--out', out], { cwd: SPIKE, encoding: 'utf8' });
+  try {
+    assert.equal(r.status, 0, r.stderr.slice(-600));
+    const brand = JSON.parse(readFileSync(join(out, 'theme', 'northwind-care', 'brand.json'), 'utf8'));
+    for (const s of SCHEMES) assert.equal(brand[s].fontsCss, 'theme/northwind-care/brand-fonts.css', s);
+    assert.equal(
+      readFileSync(join(out, 'theme', 'northwind-care', 'brand-fonts.css'), 'utf8'),
+      '@font-face { font-family: "Brand Sans"; src: url("../../brand/northwind-care/fonts/brand.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }\n',
+    );
+    assert.equal(readFileSync(join(out, 'brand', 'northwind-care', 'fonts', 'brand.woff2'), 'utf8'), 'wOF2', 'the url resolves to the copied font');
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test('the build copies the brand files and refuses one that is missing or resolves outside the tenant directory', () => {
@@ -81,4 +113,33 @@ test('side panel gradient: both stops default to its flat fill, for every tenant
   assert.ok(codes.includes('ui.theme.contrast_low:color.text.default/sidebar.background.end'), codes.join(' '));
   const css = readFileSync(join(SPIKE, 'web', 'src', 'styles.css'), 'utf8');
   assert.match(css, /^\.nav-sidebar, \.nav-rail \{ background-image: linear-gradient\(var\(--sidebar-background-start\), var\(--sidebar-background-end\)\); \}$/m);
+});
+
+test('G-THEME-3: highlight tiles and the logo tile take a gradient; each stop defaults to what they drew, text is checked on both', () => {
+  const WAS: Record<string, string> = {
+    'tile.background.start': 'color.surface.raised',
+    'tile.background.end': 'color.surface.raised',
+    'sidebar.logo.background.start': 'color.surface.clear',
+    'sidebar.logo.background.end': 'color.surface.clear',
+    'sidebar.logo.radius': 'radius.none',
+    'sidebar.logo.padding': 'space.0',
+  };
+  const diff: string[] = [];
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    for (const scheme of SCHEMES) {
+      const t = compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme);
+      for (const [k, was] of Object.entries(WAS)) if (t[k] !== t[was]) diff.push(`${name} ${scheme} ${k}=${t[k]} was ${was}=${t[was]}`);
+    }
+  }
+  assert.deepEqual(diff, []);
+  const pairs = contrastPairs(core.tokens).map(([f, b]) => `${f}/${b}`);
+  for (const fg of ['tile.value.text', 'tile.label.text']) for (const bg of ['tile.background.start', 'tile.background.end']) assert.ok(pairs.includes(`${fg}/${bg}`), `${fg}/${bg}`);
+  const set = { 'tile.background.start': '{color.brand.soft}', 'tile.background.end': '{color.surface.raised}', 'sidebar.logo.background.start': '{color.brand.primary}', 'sidebar.logo.background.end': '{color.brand.soft}', 'sidebar.logo.radius': '{radius.lg}', 'sidebar.logo.padding': '{space.2}' };
+  assert.deepEqual(validateTheme(core.tokens, core.resolver, { set }), []);
+  const codes = validateTheme(core.tokens, core.resolver, { set: { 'tile.background.end': '#475467' } }).map((e) => `${e.code}:${e.params.pair}`);
+  assert.ok(codes.includes('ui.theme.contrast_low:tile.value.text/tile.background.end'), codes.join(' '));
+  const css = readFileSync(join(SPIKE, 'web', 'src', 'styles.css'), 'utf8');
+  assert.match(css, /^\.tile \{[^}]*background-image: linear-gradient\(var\(--tile-background-start\), var\(--tile-background-end\)\);/m);
+  assert.match(css, /^\.brand-logo img \{[^}]*background-image: linear-gradient\(var\(--sidebar-logo-background-start\), var\(--sidebar-logo-background-end\)\); border-radius: var\(--sidebar-logo-radius\); padding: var\(--sidebar-logo-padding\);/m);
 });

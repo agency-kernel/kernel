@@ -1,6 +1,7 @@
 // The brand's files (G-THEME-6-7-3): the logo per slot and scheme, the favicon and the web fonts a theme overlay
 // names under `assets`. The build copies each file next to the theme files and writes `theme/<tenant>/brand.json`, which
-// the web shell reads: the logo at the head of the side panel, the favicon, an @font-face per font. Every path is an
+// the web shell reads: the logo at the head of the side panel, the favicon. The fonts' @font-face rules go in
+// `theme/<tenant>/brand-fonts.css`, which the shell links: the CSP (`default-src 'self'`) refuses inline CSS (G-THEME-32). Every path is an
 // AssetRef (relative, no `..`), and the copy refuses a file that resolves outside the tenant directory.
 import { copyFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
@@ -12,7 +13,28 @@ export type BrandAssets = {
   fonts?: { family: string; src: string; weight?: number; style?: 'normal' | 'italic' }[];
 };
 /** What the shell reads for one scheme: URLs relative to the app, and the font faces. */
-export type Brand = { logo: { full?: string; mark?: string; icon?: string }; favicon?: string; fonts: { family: string; src: string; weight?: number; style?: string }[] };
+export type Brand = {
+  logo: { full?: string; mark?: string; icon?: string };
+  favicon?: string;
+  fonts: { family: string; src: string; weight?: number; style?: string }[];
+  /** The stylesheet of the fonts' @font-face rules (G-THEME-32): a linked file, which the CSP allows, not inline CSS. */
+  fontsCss?: string;
+};
+
+/** The stylesheet the build writes next to `brand.json` when the brand has fonts. */
+export const BRAND_FONTS_CSS = 'brand-fonts.css';
+const FORMAT: Record<string, string> = { woff2: 'woff2', woff: 'woff', ttf: 'truetype', otf: 'opentype' };
+
+/** One @font-face rule per font (the schema keeps family names and paths to plain characters). */
+export function fontFaceCss(fonts: Brand['fonts']): string {
+  return fonts
+    .filter((f) => /^[A-Za-z0-9][A-Za-z0-9 -]{0,59}$/.test(f.family) && /^[a-z0-9_./-]+$/.test(f.src))
+    .map((f) => {
+      const ext = f.src.split('.').pop() ?? '';
+      return `@font-face { font-family: "${f.family}"; src: url("${f.src}") format("${FORMAT[ext] ?? ext}"); font-weight: ${f.weight ?? 400}; font-style: ${f.style ?? 'normal'}; font-display: swap; }`;
+    })
+    .join('\n');
+}
 
 const SLOTS = ['full', 'mark', 'icon'] as const;
 
@@ -35,8 +57,11 @@ export function brandFiles(assets: BrandAssets | undefined): string[] {
   return [...out];
 }
 
-/** The brand of one scheme, each file under `base` (`brand/<tenant>/`). No assets: no logo, no favicon, no fonts. */
-export function brandFor(assets: BrandAssets | undefined, scheme: string, base: string): Brand {
+/**
+ * The brand of one scheme, each file under `base` (`brand/<tenant>/`); `fontsCss` is the URL of the fonts' stylesheet,
+ * named only when there are fonts. No assets: no logo, no favicon, no fonts.
+ */
+export function brandFor(assets: BrandAssets | undefined, scheme: string, base: string, fontsCss?: string): Brand {
   const url = (p: string | undefined) => (p === undefined ? undefined : `${base}${p}`);
   const logo: Brand['logo'] = {};
   for (const s of SLOTS) {
@@ -47,6 +72,7 @@ export function brandFor(assets: BrandAssets | undefined, scheme: string, base: 
     logo,
     ...(assets?.favicon ? { favicon: url(assets.favicon) } : {}),
     fonts: (assets?.fonts ?? []).map((f) => ({ family: f.family, src: url(f.src)!, ...(f.weight ? { weight: f.weight } : {}), ...(f.style ? { style: f.style } : {}) })),
+    ...(assets?.fonts?.length && fontsCss ? { fontsCss } : {}),
   };
 }
 

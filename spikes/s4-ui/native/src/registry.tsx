@@ -41,6 +41,8 @@ export function useT() {
     small: px(t['font.size.small'], 14),
     title: px(t['font.size.title'], 22),
     family: t['font.family.body'],
+    /** A display figure's family (G-THEME-8): `tile.value.family`, which defaults to `font.family.accent`. */
+    figure: t['tile.value.family'] ?? t['font.family.body'],
     radius: px(t['radius.card'], 8),
   };
 }
@@ -589,7 +591,7 @@ function Tile({ node, ctx }: NodeProps) {
   const body = (
     <>
       <Icon name={p.icon} />
-      <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
+      <Txt style={{ fontSize: 28, fontWeight: '700', fontFamily: th.figure }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
       <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
       {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
       {flagged !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}

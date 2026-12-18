@@ -68,6 +68,7 @@
   --shadow-none: 0px 0px 0px 0px transparent;
   --font-body: Inter;
   --font-heading: Inter;
+  --font-accent: Inter;
   --text-caption: 12px;
   --text-small: 14px;
   --text-body: 16px;
@@ -147,9 +148,12 @@
   --size-tile-radius: 8px;
   --size-tile-padding: 16px;
   --shadow-tile-shadow: 0px 1px 2px 0px rgba(16, 24, 40, 0.08);
+  --color-tile-background-start: #f5f6f8;
+  --color-tile-background-end: #f5f6f8;
   --color-tile-value-text: #101828;
   --size-tile-value-size: 28px;
   --size-tile-value-tracking: 0em;
+  --font-tile-value-family: Inter;
   --color-tile-label-text: #475467;
   --size-tile-label-size: 16px;
   --font-weight-tile-label-weight: 400;
@@ -164,6 +168,10 @@
   --size-heading-section-tracking: 0em;
   --color-sidebar-background-start: #f5f6f8;
   --color-sidebar-background-end: #f5f6f8;
+  --color-sidebar-logo-background-start: transparent;
+  --color-sidebar-logo-background-end: transparent;
+  --size-sidebar-logo-radius: 0px;
+  --size-sidebar-logo-padding: 0px;
   --size-card-radius: 8px;
   --size-card-padding: 12px;
   --shadow-card-shadow: 0px 0px 0px 0px transparent;
@@ -244,6 +252,8 @@
     --color-icon-button-icon: #f5f5f6;
     --color-tile-border: #333741;
     --shadow-tile-shadow: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
+    --color-tile-background-start: #161b26;
+    --color-tile-background-end: #161b26;
     --color-tile-value-text: #f5f5f6;
     --color-tile-label-text: #cecfd2;
     --color-tile-icon-icon: #f5f5f6;
