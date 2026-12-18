@@ -20,15 +20,19 @@ const FR: &str = "\
 entity.occurrence: \"Séance\"
 option.occurrence.delivery_mode.remote: \"À distance\"
 state.occurrence.planned: \"Prévue\"
+";
+/// A core refusal text in French, in the core's own French file (a pack's would define it twice).
+const CORE_FR: &str = "\
 reason.membership.too_many_children: \"Une adhésion liste au plus {max} enfants\"
 ";
 
-/// The tutoring pack with the French file above, for the life of the test process.
+/// The tutoring pack with the French files above, for the life of the test process.
 fn french_pack() -> &'static Manifest {
     let mut files = tutoring_sources().files;
     // this test's French labels in place of the pack's own
-    files.retain(|(p, _)| *p != "packs/tutoring/i18n/fr.yaml");
+    files.retain(|(p, _)| *p != "packs/tutoring/i18n/fr.yaml" && *p != "packs/core/i18n/fr.yaml");
     files.push(("packs/tutoring/i18n/fr.yaml", FR));
+    files.push(("packs/core/i18n/fr.yaml", CORE_FR));
     Box::leak(Box::new(
         Manifest::from_sources(&Sources { files }).expect("tutoring pack with French labels"),
     ))

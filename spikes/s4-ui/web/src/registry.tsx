@@ -314,7 +314,7 @@ const MockDetail = ({ node, ctx }: NodeProps) => {
   const row = bindingResult(p, ctx).rows[0];
   if (!row) return null;
   const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, formatOptions(ctx));
-  const actions = node.actions.map((a: DocAction, i: number) => <ActionButton key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />);
+  const actions = node.actions.map((a: DocAction, i: number) => <ActionButton key={i} a={a} ctx={ctx} row={row} />);
   if (p.variant === 'header')
     return (
       <div className="block detail-header" data-node={node.id}>

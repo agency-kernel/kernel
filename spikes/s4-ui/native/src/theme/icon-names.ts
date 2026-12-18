@@ -66,6 +66,14 @@ export const LUCIDE = {
   'link': 'link',
   'tag': 'tag',
   'clipboard': 'clipboard',
+  'user-plus': 'user-plus',
+  'user-x': 'user-x',
+  'user-minus': 'user-minus',
+  'user-search': 'user-search',
+  'user-cog': 'user-cog',
+  'shield-check': 'shield-check',
+  'gauge': 'gauge',
+  'trending-up': 'trending-up',
 } as const;
 
 export type IconName = keyof typeof LUCIDE;

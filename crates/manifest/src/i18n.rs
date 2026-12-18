@@ -137,6 +137,7 @@ mod tests {
     }
 
     const FR: &str = "packs/tutoring/i18n/fr.yaml";
+    const CORE_FR: &str = "packs/core/i18n/fr.yaml";
     const FR_TEXT: &str =
         "entity.occurrence: \"Séance\"\noption.occurrence.delivery_mode.remote: \"À distance\"\n";
 
@@ -258,24 +259,21 @@ mod tests {
         let e = with(&[(FR, "entity.nothing: \"Rien\"\n")])
             .expect_err("no refusal: a translation with no English label");
         assert!(e.to_string().contains("has no English label"), "{e}");
+        // a core reason is translated in the core's own French file (a pack's would define it twice)
         let e = with(&[(
-            FR,
+            CORE_FR,
             "reason.membership.too_many_children: \"Trop d'enfants\"\n",
         )])
         .expect_err("no refusal: a translation that drops a placeholder");
         assert!(e.to_string().contains("placeholders"), "{e}");
         assert!(
             with(&[(
-                FR,
+                CORE_FR,
                 "reason.membership.too_many_children: \"Au plus {max} enfants\"\n"
             )])
             .is_ok()
         );
-        let e = with(&[
-            (FR, FR_TEXT),
-            ("packs/core/i18n/fr.yaml", "entity.occurrence: \"Cours\"\n"),
-        ])
-        .unwrap_err();
+        let e = with(&[(FR, FR_TEXT), (CORE_FR, "entity.occurrence: \"Cours\"\n")]).unwrap_err();
         assert!(e.to_string().contains("defined twice"), "{e}");
     }
 

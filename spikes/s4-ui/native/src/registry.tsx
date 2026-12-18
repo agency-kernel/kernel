@@ -415,7 +415,7 @@ function Detail({ node, ctx }: NodeProps) {
   const row = bindingResult(p, ctx).rows[0];
   if (!row) return null;
   const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, fmtOpts(ctx));
-  const actions = node.actions.length > 0 && <RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />)}</RowActions>;
+  const actions = node.actions.length > 0 && <RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>;
   if (p.variant === 'header')
     return (
       <Card style={{ gap: 6 }}>

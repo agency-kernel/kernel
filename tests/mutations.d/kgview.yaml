@@ -1,0 +1,23 @@
+# Mutation checks of the KG-VIEW lane (tables, charts, tiles, cell formats, import; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # G-PCA2-7: a distinct count reads the field through the reader's mask; without it a reader lacking view_internal
+  # counts the stored values of an internal field.
+  - id: kgview-distinct-count-masked
+    rule: GQ1
+    file: crates/kernel/src/query.rs
+    search: "        \"count(DISTINCT {})\",\n        cond_col(t, c.name, masks, b)?\n"
+    replace: "        \"count(DISTINCT {})\",\n        c.name\n"
+    run: cargo test -p kernel --lib distinct_tests::a_distinct_count_reads_an_internal_field_through_its_mask
+    fails_with: "G-PCA2-7: a hidden internal field is counted through its mask"
+
+  # G-PCA2-7: only a field the list filters on is counted distinct; without the check any column is.
+  - id: kgview-distinct-count-filterable
+    rule: GQ1
+    file: crates/kernel/src/browse.rs
+    search: "            if !l.filter.contains(d) || !id_or_text {"
+    replace: "            if !id_or_text {"
+    run: cargo test -p server --all-features --test count_distinct a_distinct_count_takes_only_a_filterable_field
+    fails_with: "G-PCA2-7: a distinct field the list does not filter on is refused"
+    needs: [db]

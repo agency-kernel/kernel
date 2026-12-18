@@ -1,0 +1,23 @@
+# uifix/detail-route-row (G42): every action of a detail on the mock door reads the shown record as `row`, routes as
+# well as commands (spikes/s4-ui). Lesson rows: docs/lessons.d/uifix-detail-route-row.md.
+format: mutations/1
+mutations:
+  # The web detail gives the row to commands only again.
+  - id: ui-detail-route-row-web
+    rule: uifix-drr-1
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "  const actions = node.actions.map((a: DocAction, i: number) => <ActionButton key={i} a={a} ctx={ctx} row={row} />);"
+    replace: "  const actions = node.actions.map((a: DocAction, i: number) => <ActionButton key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-route-row -g "G42 web"'
+    fails_with: "G42 web: ROUTE ACTION GETS THE ROW"
+
+  # The native detail gives the row to commands only again.
+  - id: ui-detail-route-row-native
+    rule: uifix-drr-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "<RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>;"
+    replace: "<RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={a.kind === 'command' ? row : undefined} />)}</RowActions>;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-route-row -g "G42 native"'
+    fails_with: "G42 native: ROUTE ACTION GETS THE ROW"

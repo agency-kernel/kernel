@@ -92,6 +92,8 @@ pub(crate) fn bad_id(s: &str) -> Result<RecordId, Problem> {
 
 /// `/count?by=a,b`: the fields to group the count by.
 const COUNT_BY: &str = "by";
+/// `distinct=<field>` on a count: distinct values of the field instead of rows (G-PCA2-7).
+const COUNT_DISTINCT: &str = "distinct";
 /// `/export.csv?fields=a,b`: the columns of the export.
 const EXPORT_FIELDS: &str = "fields";
 /// The query parameters every list route reads (besides `f.<field>`).
@@ -216,7 +218,7 @@ async fn count(
 ) -> Res {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
-    let mut q = browse_of(&s, b, &p, u32::MAX, &[COUNT_BY])?;
+    let mut q = browse_of(&s, b, &p, u32::MAX, &[COUNT_BY, COUNT_DISTINCT])?;
     q.count_only = true;
     // `by=a,b`: grouped counts in the same request (several KPI cards, one query).
     q.group_by = p
@@ -228,6 +230,7 @@ async fn count(
                 .collect()
         })
         .unwrap_or_default();
+    q.distinct = p.get(COUNT_DISTINCT).filter(|v| !v.is_empty()).cloned();
     let page = s.kernel.browse(&c, &b.table, q).await?;
     Ok(Json(json!({ "total": page.total, "by": page.groups })))
 }
