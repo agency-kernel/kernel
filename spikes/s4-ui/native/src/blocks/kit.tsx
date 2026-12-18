@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { celBool, evalArgs, formatHref, formatOf, formatValue, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
-import type { RenderCtx } from '@s4/runtime/host';
+import { bindingArgs, type RenderCtx } from '@s4/runtime/host';
 import { Btn, Link, Txt, useT } from '../registry.tsx';
 import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
 
@@ -18,29 +18,41 @@ const EMPTY: QueryResult = { rows: [], can: {} };
 export const UNREACHABLE: ReasonCode = { code: 'network.unreachable', params: {} };
 
 /**
- * A block's data on the records API: the block's own query (or `query`) with its fixed args and the list controls in
- * `extra`, read again after every command (`ctx.tick`). Unlike the shared `useBinding`, a failed read is an error
- * state (the refusal's reason, or unreachable), never an endless loading one. A page data entry (`source`) and the mock
- * door answer at once, as `useBinding` does.
+ * What a block asks the records API: its query and args, as the shared live hook (`useBinding`) builds them: the
+ * block's fixed args, its list controls in `extra`, then the page record's narrowing (`filter_from`, G81), which no
+ * control replaces (`bindingArgs`). A query given here (a picker's, an action input's) is another list: only `extra`.
+ * Null when nothing is asked: no records door, no query, a page data entry (`source`), or a narrowing value still
+ * empty (never the list unfiltered).
+ */
+export function recordsRequest(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): { q: string; args: Record<string, string> } | null {
+  const q: string | undefined = query ?? props.query;
+  if (ctx.api.kind !== 'records' || !q || (typeof props.source === 'string' && !query)) return null;
+  const args = query ? withControls({}, extra) : bindingArgs(props, ctx, extra);
+  return args && { q, args };
+}
+
+/**
+ * A block's data on the records API, read through `recordsRequest` (the shared live hook's args) and again after every
+ * command (`ctx.tick`). Unlike the shared `useBinding`, a failed read is an error state (the refusal's reason, or
+ * unreachable), never an endless loading one. A page data entry (`source`) and the mock door answer at once, as
+ * `useBinding` does; a block narrowed by an empty record value lists nothing and asks nothing.
  */
 export function useRecords(props: Record<string, any>, ctx: RenderCtx, extra?: Record<string, string>, query?: string): Records {
-  const q: string | undefined = query ?? props.query;
-  const live = ctx.api.kind === 'records' && !!q && !(typeof props.source === 'string' && !query);
-  const args = withControls(evalArgs(query ? undefined : props.args, ctx.scope), extra);
-  const key = JSON.stringify([q, args, ctx.tick]);
+  const req = recordsRequest(props, ctx, extra, query);
+  const key = JSON.stringify([req, ctx.tick]);
   const [st, setSt] = useState<{ key: string; res: Records['res']; error: ReasonCode | null } | null>(null);
   useEffect(() => {
-    if (!live) return;
+    if (!req) return;
     let on = true;
     (ctx.api as RecordsApi)
-      .query(q!, args)
+      .query(req.q, req.args)
       .then((res) => on && setSt({ key, res, error: res.error ?? null }))
       .catch(() => on && setSt({ key, res: EMPTY, error: UNREACHABLE }));
     return () => {
       on = false;
     };
-  }, [live, key]);
-  if (!live) {
+  }, [key]);
+  if (!req) {
     const res: QueryResult = typeof props.source === 'string' ? (ctx.data[props.source] ?? EMPTY) : EMPTY;
     return { res, loading: false, error: res.error ?? null };
   }

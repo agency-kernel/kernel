@@ -20,6 +20,7 @@ import { NativeSegmented } from '../../web/src/blocks/segmented/native.tsx';
 import { buttonShape } from './button-shape.ts';
 import { headingType } from './heading-type.ts';
 import { tabShape } from './tab-shape.ts';
+import { drawerFrame, SHEET } from './drawer-sheet.ts';
 import { initialView } from '../../web/src/calendar-views.ts';
 import { RECORDS_BLOCKS, RECORDS_ONLY_BLOCKS } from './blocks/index.ts';
 import { NativeMedia } from '../../web/src/blocks/media/native.tsx';
@@ -241,13 +242,33 @@ const Split = ({ node, ctx }: NodeProps) => {
     </View>
   );
 };
-/** Drawer region: shown while the route argument `open_on` is set, over the page (a sheet at phone size), with a
- *  link to its `close` route; nothing at all while closed (the web renderer's Drawer, records-blocks.tsx). */
+/** Drawer region: shown while the route argument `open_on` is set, with a link to its `close` route; nothing at all
+ *  while closed (the web renderer's Drawer, records-blocks.tsx). On a device it opens as a sheet (a system modal over
+ *  the whole screen; back and swipe-down go to `close`), in a browser as a fixed overlay (drawer-sheet.ts, G44). */
 function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNode }) {
   const th = useT();
   const params = (ctx.scope.params ?? {}) as Record<string, string>;
   if (!params[node.drawer.open_on]) return null;
   const close = node.drawer.close;
+  const content = (
+    <ScrollView contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }}>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Link ctx={ctx} to={{ route: close.route, args: scopeArgs(close.args, ctx) }}>
+          {ctx.s('region.close_drawer', 'Close')}
+        </Link>
+      </View>
+      {body}
+    </ScrollView>
+  );
+  const frame = drawerFrame(Platform.OS);
+  if (frame.kind === 'sheet')
+    return (
+      <SHEET.Modal visible animationType={frame.animationType} presentationStyle={frame.presentationStyle} onRequestClose={() => ctx.navigate(close.route, scopeArgs(close.args, ctx))}>
+        <View role="dialog" aria-modal aria-label={node.label} style={{ flex: 1, backgroundColor: th.c('surface.base') }}>
+          {content}
+        </View>
+      </SHEET.Modal>
+    );
   return (
     <View
       role="dialog"
@@ -255,14 +276,7 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
       aria-label={node.label}
       style={{ position: Platform.OS === 'web' ? 'fixed' : 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, backgroundColor: th.c('surface.base') } as any}
     >
-      <ScrollView contentContainerStyle={{ padding: LAYOUT.pad, gap: LAYOUT.gap }}>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Link ctx={ctx} to={{ route: close.route, args: scopeArgs(close.args, ctx) }}>
-            {ctx.s('region.close_drawer', 'Close')}
-          </Link>
-        </View>
-        {body}
-      </ScrollView>
+      {content}
     </View>
   );
 }
