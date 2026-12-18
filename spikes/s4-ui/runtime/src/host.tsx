@@ -7,6 +7,7 @@ import { createMockApi, type MockApi, type QueryResult, type TenantData } from '
 import { createRecordsApi, type RecordsApi } from './records.ts';
 import { evalArgs, interpolate, sizeClassFor } from './core.ts';
 import { narrowArgs, withControls } from './filters.ts';
+import { idleEntries } from './drawers.ts';
 
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {
@@ -209,8 +210,9 @@ export function useScreenHost(opts: {
     if (api.kind === 'records') {
       data = pageData?.key === dataKey ? pageData.data : {};
     } else {
+      const idle = idleEntries(doc.root, doc.data, loc.args);
       for (const [name, b] of Object.entries(doc.data)) {
-        data[name] = (api as MockApi).query(b.query, evalArgs(b.args, scope));
+        data[name] = idle.has(name) ? EMPTY : (api as MockApi).query(b.query, evalArgs(b.args, scope));
       }
     }
     for (const name of Object.keys(doc.data)) scope[name] = data[name]?.rows[0] ?? {};
@@ -267,7 +269,9 @@ export function useScreenHost(opts: {
     const scope: Record<string, unknown> = { params: loc.args, principal: api.principal, client: { id: sel.client } };
     const key = JSON.stringify([doc.key, doc.page, loc.args, tick]);
     let on = true;
-    Promise.all(Object.entries(doc.data).map(async ([n, b]) => [n, await api.query(b.query, evalArgs(b.args, scope))] as const)).then(
+    // G9: an entry that waits on a closed drawer is not fetched (`idleEntries`).
+    const idle = idleEntries(doc.root, doc.data, loc.args);
+    Promise.all(Object.entries(doc.data).map(async ([n, b]) => [n, idle.has(n) ? EMPTY : await api.query(b.query, evalArgs(b.args, scope))] as const)).then(
       (es) => on && setPageData({ key, data: Object.fromEntries(es) }),
     );
     return () => {
