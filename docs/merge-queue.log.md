@@ -291,3 +291,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-18 20:24 | `approved/uifix/header-greeting/ade9b69728ff` | 1 | landed | in a batch of 4; main is now c6d8a333b184; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50375028744 |
 | 2026-12-18 20:24 | `approved/kgread/people-measures/3ca301c1bca0` | 1 | landed | in a batch of 4; main is now c6d8a333b184; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50375028744 |
 | 2026-12-18 20:24 | `approved/kgocc/occurrence-teaching-context/4bf99a5e9502` | 1 | landed | in a batch of 4; main is now c6d8a333b184; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50375028744 |
+| 2026-12-18 20:25 | `approved/uifix/block-states/d58ef9b4ea71` | 1 | conflict | uifix/block-states does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50375028744 |
