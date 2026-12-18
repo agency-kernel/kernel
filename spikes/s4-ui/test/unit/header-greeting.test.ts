@@ -46,6 +46,10 @@ test('G40: a bound header compiles; the validator asks for a binding, a fallback
   const bad = withGreeting({ title: 'Hello, {name}', title_from: { params: { name: 'nickname' } } }).errors.map((e) => e.code);
   assert.ok(bad.includes('ui.page_header.title_from_unbound'), `G40 TITLE_FROM NEEDS A BINDING: ${bad}`);
   assert.ok(bad.includes('ui.page_header.title_fallback_missing'), `G40 PARAMS NEED A FALLBACK: ${bad}`);
+  const unbound = withGreeting({ title: 'Welcome', title_fallback: 'Hello' }).errors.map((e) => e.code);
+  assert.ok(unbound.includes('ui.page_header.title_fallback_unbound'), `G40 A FALLBACK NEEDS A BINDING: ${unbound}`);
+  const plain = withGreeting({ title: 'Welcome' }).errors.filter((e) => /page_header/.test(e.code));
+  assert.deepEqual(plain, [], 'a plain header compiles');
   const field = withGreeting({ ...greet, title_from: { query: 'q.parties.learners', params: { name: 'nickname' } } }).errors;
   assert.ok(field.some((e) => e.code === 'ui.ref.unknown_field' && e.params.field === 'nickname'), `G40 PARAM FIELD CHECKED: ${JSON.stringify(field)}`);
 });

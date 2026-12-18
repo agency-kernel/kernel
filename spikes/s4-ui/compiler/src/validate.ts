@@ -415,6 +415,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (blockRef.startsWith('tile')) fieldRefs.push(props.value);
         // G40: a page header's title placeholders read fields of the row `title_from` binds (a query or a page data
         // entry, never neither), and a fallback title shows while that row is absent, refused or missing a value
+        // a fallback without `title_from` would replace the written title for everyone: the author meant a binding
+        if (blockRef.startsWith('page-header@') && !props.title_from && props.title_fallback !== undefined) out.push({ code: 'ui.page_header.title_fallback_unbound', params: { node: where } });
         if (blockRef.startsWith('page-header@') && props.title_from) {
           const tf = props.title_from;
           if (tf.source === undefined && tf.query === undefined) out.push({ code: 'ui.page_header.title_from_unbound', params: { node: where } });
