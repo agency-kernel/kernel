@@ -79,7 +79,7 @@ indexes:
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
   search: [title]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, meeting_type, event_type_id, activity_id]
   sort: [starts_at, title, status]
   default_sort: starts_at
 create: { module_only: true }
