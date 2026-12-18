@@ -20,7 +20,7 @@ export function TileView({ node, ctx, data }: { node: any; ctx: RenderCtx; data:
   const text = row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx.doc)) : '…';
   const body = (
     <View style={{ gap: th.space(1) }}>
-      <Txt style={{ fontSize: th.title * 1.3, fontWeight: '700' }}>{text}</Txt>
+      <Txt style={{ fontSize: th.title * 1.3, fontWeight: '700', fontFamily: th.figure }}>{text}</Txt>
       {p.route ? (
         <Link ctx={ctx} to={{ route: p.route.route, args: evalArgs(p.route.args, ctx.scope) }}>
           {p.label}

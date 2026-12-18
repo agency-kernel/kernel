@@ -25,9 +25,9 @@ mutations:
   # The reader's choice on a layer (a holiday layer's zone) filters its read.
   - id: ui-calendar-layer-choice
     rule: cl-1
-    file: spikes/s4-ui/web/src/calendar-block.tsx
-    search: "    const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};"
-    replace: "    const pick = {};"
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "  if (!choose.or_empty) return { filter: JSON.stringify(span), [`f.${choose.field}`]: pick };"
+    replace: "  if (!choose.or_empty) return { filter: JSON.stringify(span) };"
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
     fails_with: "✘ .*B9: a calendar shows its layers"
@@ -51,3 +51,21 @@ mutations:
     dir: spikes/s4-ui
     run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
     fails_with: "G69 native: a date start is read with YYYY-MM-DD bounds"
+  # A zone pick with `or_empty` keeps the items of no zone (G-PCB-7): sent inside the typed filter, never as f.<field>.
+  - id: ui-calendar-layer-or-empty
+    rule: cl-1
+    file: spikes/s4-ui/web/src/calendar-views.ts
+    search: "  if (!choose.or_empty) return { filter: JSON.stringify(span), [`f.${choose.field}`]: pick };"
+    replace: "  if (true) return { filter: JSON.stringify(span), [`f.${choose.field}`]: pick };"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "G-PCB-7 web: a zone pick keeps the national holiday"
+  # The same on native: its reads take the web block's layerParams, `or_empty` included.
+  - id: ui-calendar-layer-or-empty-native
+    rule: cl-1
+    file: spikes/s4-ui/native/src/blocks/records/calendar.tsx
+    search: "{ ...layerParams(l.event.start, range, l.choose, picks[l.id]), sort"
+    replace: "{ ...layerParams(l.event.start, range, l.choose && { field: l.choose.field }, picks[l.id]), sort"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off calendar-layers
+    fails_with: "G-PCB-7 native: a zone pick keeps the national holiday"

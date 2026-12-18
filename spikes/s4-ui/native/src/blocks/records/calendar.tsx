@@ -10,6 +10,7 @@ import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, H, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { daysOf, entryText, MAIN, onDay, place, shifted, validDay, viewsOf, type Layer, type Placed } from './calendar-logic.ts';
 import { reasonText } from './logic.ts';
+import { layerParams } from '../../../../web/src/calendar-views.ts';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -32,10 +33,10 @@ export function NativeRecordsCalendar({ node, ctx }: NodeProps) {
   const metas = layers.map((l) => useMeta(ctx, l.id === MAIN ? p.query : l.query));
   const records = (ctx.api as any)?.kind === 'records';
   const reads = layers.map((l, i) => {
-    const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};
+    // The range and the zone pick as the web block reads them (`or_empty` keeps the items of no zone, G-PCB-7).
     const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));
     const props = !metas[i] && records ? {} : l.id === MAIN ? p : { query: l.query, args: l.args };
-    return useRecords(props, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
+    return useRecords(props, ctx, { ...layerParams(l.event.start, range, l.choose, picks[l.id]), sort: l.event.start, limit: '200' });
   });
   return (
     <CalendarView

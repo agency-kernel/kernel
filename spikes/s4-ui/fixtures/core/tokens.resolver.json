@@ -42,6 +42,7 @@
   "constraints": {
     "min_target_px": { "pointer": 24, "touch": 44 },
     "min_contrast": { "text": 4.5, "large_text": 3.0, "ui": 3.0 },
-    "min_font_px": { "pointer": 14, "touch": 16 }
+    "min_font_px": { "pointer": 14, "touch": 16 },
+    "input": { "compact": "touch", "medium": "touch", "expanded": "pointer", "large": "pointer", "xlarge": "pointer" }
   }
 }

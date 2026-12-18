@@ -37,10 +37,13 @@ export function useT() {
     c: (k: string) => t[`color.${k}`],
     space: (n: number) => px(t[`space.${n}`], n * 4),
     control: Math.max(px(t['control.height.md'], 40), touch),
-    font: px(t['font.size.body'], 16),
+    // a device is touch at every size class: body text never below the touch floor (G-THEME-12)
+    font: Math.max(px(t['font.size.body'], 16), px(t['font.min.touch'], 16)),
     small: px(t['font.size.small'], 14),
     title: px(t['font.size.title'], 22),
     family: t['font.family.body'],
+    /** A display figure's family (G-THEME-8): `tile.value.family`, which defaults to `font.family.accent`. */
+    figure: t['tile.value.family'] ?? t['font.family.body'],
     radius: px(t['radius.card'], 8),
   };
 }
@@ -589,7 +592,7 @@ function Tile({ node, ctx }: NodeProps) {
   const body = (
     <>
       <Icon name={p.icon} />
-      <Txt style={{ fontSize: 28, fontWeight: '700' }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
+      <Txt style={{ fontSize: 28, fontWeight: '700', fontFamily: th.figure }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
       <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
       {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
       {flagged !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}

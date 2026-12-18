@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { evalArgs, formatValue, getPath, interpolate, readWindow, spanDays, startTypeOf, toneCssVar, toneFor, toneOf, wallOf, type Row, type ToneName } from '@s4/runtime';
 import { toHash, useBinding, type NodeProps } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
-import { dayMs, initialView, itemTone, shiftAnchor, viewDays, VIEWS, type ColorBy } from './calendar-views.ts';
+import { dayMs, initialView, itemTone, layerParams, shiftAnchor, viewDays, VIEWS, type ColorBy } from './calendar-views.ts';
 
 /** The block's own items, the first layer. */
 const MAIN = 'main';
@@ -25,8 +25,9 @@ type Layer = {
   /** The layer's colour (a tone of the registry; its swatch in the legend), and per item by a field's value. */
   tone?: string;
   color_by?: ColorBy;
-  /** A filter the reader chooses (e.g. a holiday layer's `zone`): sent as `f.<field>`; empty is every value. */
-  choose?: { field: string; label?: string; options: string[]; value?: string };
+  /** A filter the reader chooses (e.g. a holiday layer's `zone`): sent as `f.<field>`; empty is every value; with
+   *  `or_empty`, a pick keeps the items with no value too. */
+  choose?: { field: string; label?: string; options: string[]; value?: string; or_empty?: boolean };
 };
 /** A calendar date (`YYYY-MM-DD`), not an instant. */
 const isDateOnly = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -63,10 +64,9 @@ export const RecordsCalendar = ({ node, ctx }: NodeProps) => {
   const metas = layers.map((l) => (l.id === MAIN ? meta : useMeta(ctx, l.query)));
   const records = (ctx.api as any).kind === 'records';
   const reads = layers.map((l, i) => {
-    const pick = l.choose && picks[l.id] ? { [`f.${l.choose.field}`]: picks[l.id] } : {};
     const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));
     const props = !metas[i] && records ? {} : l.id === MAIN ? p : { query: l.query, args: l.args };
-    return useBinding(props, ctx, { filter: JSON.stringify({ field: l.event.start, op: 'range', ...range }), sort: l.event.start, limit: '200', ...pick });
+    return useBinding(props, ctx, { ...layerParams(l.event.start, range, l.choose, picks[l.id]), sort: l.event.start, limit: '200' });
   });
   /** An item's tone: by its `color_by` value, else its layer's. */
   const toneOfItem = (l: Layer, r: Row): ToneName =>

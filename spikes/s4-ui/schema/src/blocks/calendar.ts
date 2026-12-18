@@ -26,8 +26,12 @@ export const CalendarLayer = z
     tone: ToneName.optional(),
     /** A tone per item, by a field's value (config, never code). */
     color_by: ColorBy.optional(),
-    /** A filter the reader picks (a holiday layer's zone): sent as `f.<field>`; empty is every value. */
-    choose: z.object({ field: z.string(), label: Label.optional(), options: z.array(z.string()).min(1).max(50), value: z.string().optional() }).strict().optional(),
+    /** A filter the reader picks (a holiday layer's zone): sent as `f.<field>`; empty is every value. With `or_empty`, a
+     *  pick also keeps the items with no value (national holidays beside a zone's, G-PCB-7). */
+    choose: z
+      .object({ field: z.string(), label: Label.optional(), options: z.array(z.string()).min(1).max(50), value: z.string().optional(), or_empty: z.boolean().optional() })
+      .strict()
+      .optional(),
   })
   .strict();
 export const CalendarProps = z

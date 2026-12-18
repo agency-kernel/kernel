@@ -41,7 +41,7 @@ a { color: var(--color-link); }
 .nav-rail { width: 88px; flex: 0 0 88px; padding: 16px 4px; background: var(--color-surface-raised); border-right: 1px solid var(--color-surface-border); box-shadow: var(--nav-sidebar-shadow); }
 .nav-sidebar, .nav-rail { background-image: linear-gradient(var(--sidebar-background-start), var(--sidebar-background-end)); }
 .brand-logo { padding: 0 10px var(--space-4); }
-.brand-logo img { display: block; max-width: 100%; max-height: 40px; }
+.brand-logo img { display: block; max-width: 100%; max-height: 40px; background-image: linear-gradient(var(--sidebar-logo-background-start), var(--sidebar-logo-background-end)); border-radius: var(--sidebar-logo-radius); padding: var(--sidebar-logo-padding); box-sizing: border-box; }
 .nav-rail .brand-logo { padding: 0 0 var(--space-3); display: flex; justify-content: center; }
 .nav-rail .brand-logo img { max-height: 32px; }
 .nav-rail .nav-link { flex-direction: column; gap: 2px; font-size: var(--font-size-caption); text-align: center; padding: var(--nav-item-paddingY) 2px; }
@@ -167,7 +167,8 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .tile { display: block; }
 .tile a { text-decoration: none; color: inherit; display: block; }
 .tile { border-color: var(--tile-border); border-radius: var(--tile-radius); padding: var(--tile-padding); box-shadow: var(--tile-shadow); }
-.tile-value { display: block; font-size: var(--tile-value-size); letter-spacing: var(--tile-value-tracking); font-weight: var(--font-weight-bold); color: var(--tile-value-text); }
+.tile { background-image: linear-gradient(var(--tile-background-start), var(--tile-background-end)); }
+.tile-value { display: block; font-family: var(--tile-value-family); font-size: var(--tile-value-size); letter-spacing: var(--tile-value-tracking); font-weight: var(--font-weight-bold); color: var(--tile-value-text); }
 .tile-label {
   display: block; color: var(--tile-label-text); font-size: var(--tile-label-size); font-weight: var(--tile-label-weight);
   text-transform: var(--font-label-transform); letter-spacing: var(--font-label-tracking);

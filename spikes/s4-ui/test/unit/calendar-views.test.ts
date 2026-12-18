@@ -56,3 +56,16 @@ test('G-PCB-1: the schema takes event.color_by as { field, tone_map } and refuse
   assert.ok(BLOCK_PROPS['calendar@1'].safeParse(props({ field: 'status', tone_map: { planned: 'category.6' } })).success);
   assert.ok(!BLOCK_PROPS['calendar@1'].safeParse(props('status')).success, 'a field name alone has no tones (the renderer ignored it)');
 });
+
+test('G-PCB-7: a layer pick is f.<field>, or with or_empty a `value or empty` group in the filter', async () => {
+  const { layerParams } = await import('../../web/src/calendar-views.ts');
+  const range = { from: '2027-03-13', to: '2027-03-23' };
+  const span = { field: 'starts_on', op: 'range', ...range };
+  assert.deepEqual(layerParams('starts_on', range, undefined, undefined), { filter: JSON.stringify(span) });
+  assert.deepEqual(layerParams('starts_on', range, { field: 'zone' }, 'B'), { filter: JSON.stringify(span), 'f.zone': 'B' }, 'a plain pick');
+  assert.deepEqual(layerParams('starts_on', range, { field: 'zone', or_empty: true }, ''), { filter: JSON.stringify(span) }, 'no pick: every value');
+  const kept = layerParams('starts_on', range, { field: 'zone', or_empty: true }, 'B');
+  assert.equal(kept['f.zone'], undefined, 'never f.zone: it would drop the items with no zone');
+  assert.deepEqual(JSON.parse(kept.filter), { and: [span, { or: [{ field: 'zone', op: 'eq', value: 'B' }, { field: 'zone', op: 'is_empty' }] }] });
+  assert.ok(BLOCK_PROPS['calendar@1'].safeParse({ query: 'q.s', views: ['week'], event: { title: 't', start: 's', end: 'e' }, layers: [{ id: 'h', query: 'q.h', event: { title: 'n', start: 's' }, choose: { field: 'zone', options: ['B'], or_empty: true } }] }).success);
+});

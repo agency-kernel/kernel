@@ -75,7 +75,11 @@ async function setUp(page: Page, edit: (cal: any) => void = () => {}) {
     }
     // equality filters (f.<field>), as the server applies them
     const eq = [...u.searchParams].filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]);
-    const items = (ROWS[entity] ?? []).filter((r) => eq.every(([k, v]) => String(r[k]) === v));
+    // `or` groups of eq / is_empty terms inside the filter, as the kernel applies them (G-PCB-7); the range is not
+    // applied here (every row is in the test's week)
+    const groups: any[] = f?.and ? f.and.filter((g: any) => g.or) : [];
+    const term = (r: any, t: any) => (t.op === 'eq' ? String(r[t.field]) === String(t.value) : t.op === 'is_empty' ? r[t.field] == null : true);
+    const items = (ROWS[entity] ?? []).filter((r) => eq.every(([k, v]) => String(r[k]) === v) && groups.every((g) => g.or.some((t: any) => term(r, t))));
     if (kind === 'records' && !id) return json(route, 200, { items, total: items.length, can: {} });
     return json(route, 200, { items: [], total: 0, can: {} });
   });
@@ -144,6 +148,28 @@ test('B9 native (G69): each layer read with bounds its start field takes, a date
   expect(errors).toEqual([]);
 });
 
+test('G-PCB-7 native: a zone pick with or_empty keeps the holidays of no zone, read as the web block reads them', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  ROWS.period.push({ id: 'h4', name: 'National day', starts_on: '2027-03-17', ends_on: '2027-03-17', zone: null });
+  try {
+    const { asked } = await setUp(page, (cal) => {
+      cal.props.layers = cal.props.layers.map((l: any) => (l.id === 'holidays' ? { ...l, choose: { ...l.choose, or_empty: true } } : l));
+    });
+    await page.goto(`${NATIVE}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-15`);
+    // zone B (the layer's first pick): B's holidays and the national one, never C's
+    await expect(page.getByText('National day').first(), 'G-PCB-7 native: a zone pick keeps the national holiday').toBeVisible();
+    await expect(page.getByText('Teacher day').first()).toBeVisible();
+    await expect(page.getByText('Zone C break')).toHaveCount(0);
+    // the pick goes in the filter, never as f.zone (which would drop the national holidays)
+    expect(asked.filter((a) => a.startsWith('period ')).length, 'the holidays are read').toBeGreaterThan(0);
+    expect(asked.filter((a) => a.includes('zone='))).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    ROWS.period.pop();
+  }
+});
+
 test('G-PCB-1: the day view shows one day, and the block\'s own items take their tone from event.color_by', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -170,5 +196,37 @@ test('G-PCB-1: the day view shows one day, and the block\'s own items take their
     expect(errors).toEqual([]);
   } finally {
     ROWS.occurrence.pop();
+  }
+});
+
+test('G-PCB-7: a zone pick with or_empty keeps the holidays of no zone (national ones) beside that zone\'s', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  ROWS.period.push({ id: 'h4', name: 'National day', starts_on: '2027-03-17', ends_on: '2027-03-17', zone: null });
+  try {
+    const { asked } = await setUp(page, (cal) => {
+      cal.props.layers = cal.props.layers.map((l: any) => (l.id === 'holidays' ? { ...l, choose: { ...l.choose, or_empty: true } } : l));
+    });
+    await page.goto(`${WEB}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.calendar?day=2027-03-15`);
+    const cal = page.locator('[data-node="calendar"]');
+    await cal.getByRole('button', { name: 'Week' }).click();
+    // zone B first: B's holidays and the national one, never C's
+    await expect(cal.locator('[data-day="2027-03-17"] [data-layer="holidays"][data-row="h4"]'), 'G-PCB-7 web: a zone pick keeps the national holiday').toHaveText('National day');
+    await expect(cal.locator('[data-layer="holidays"][data-row="h1"]').first()).toBeVisible();
+    await expect(cal.locator('[data-row="h3"]')).toHaveCount(0);
+    // C: C's and the national one
+    await cal.getByRole('group', { name: 'Shown' }).getByLabel('Holiday zone').selectOption('C');
+    await expect(cal.locator('[data-day="2027-03-16"] [data-layer="holidays"][data-row="h3"]')).toHaveText('Zone C break');
+    await expect(cal.locator('[data-layer="holidays"][data-row="h4"]')).toHaveCount(1);
+    await expect(cal.locator('[data-row="h1"]')).toHaveCount(0);
+    // the pick goes in the filter, never as f.zone (which would drop the national holidays)
+    expect(asked.filter((a) => a.includes('zone='))).toEqual([]);
+    // All: every zone
+    await cal.getByRole('group', { name: 'Shown' }).getByLabel('Holiday zone').selectOption('');
+    await expect(cal.locator('[data-layer="holidays"][data-row="h1"]').first()).toBeVisible();
+    await expect(cal.locator('[data-layer="holidays"][data-row="h3"]')).toHaveCount(1);
+    expect(errors).toEqual([]);
+  } finally {
+    ROWS.period.pop();
   }
 });

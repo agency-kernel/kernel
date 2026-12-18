@@ -1,10 +1,10 @@
 // Both native themes from the design-token file: one native token set per (scheme, density), then the NativeWind
 // stylesheet and the Paper themes from those sets. Node only (it reads the compiler); the app reads what
 // `generate.ts` writes from it.
-import { resolveTokens } from '@s4/compiler';
+import { resolveTokens, sizeSchemes } from '@s4/compiler';
 import { nativeWindCss, nativeWindVariables } from './nativewind.ts';
 import { paperTheme } from './paper.ts';
-import { nativeTokens, type NativeTokens } from './tokens.ts';
+import { nativeTokens, TokenError, type NativeTokens } from './tokens.ts';
 import type { MD3Theme } from 'react-native-paper';
 
 export type NativeThemes = {
@@ -26,6 +26,8 @@ const SCHEME_MEDIA: Record<string, string> = { dark: '@media (prefers-color-sche
  */
 export function buildNativeThemes(core: any, resolver: any, opts: { overlay?: any; pack?: any; strict?: boolean } = {}): NativeThemes {
   const strict = opts.strict ?? true;
+  const small = [...touchFloorProblems(resolver, opts.pack), ...touchFloorProblems(resolver, opts.overlay)];
+  if (small.length) throw new TokenError(small);
   const componentGroups: string[] = [...(resolver.tiers?.component ?? [])];
   const sets: Record<string, NativeTokens> = {};
   for (const scheme of Object.keys(resolver.modifiers.scheme))
@@ -42,6 +44,26 @@ export function buildNativeThemes(core: any, resolver: any, opts: { overlay?: an
   );
   const paper = Object.fromEntries(Object.keys(resolver.modifiers.scheme).map((s) => [s, paperTheme(sets[`${s}-comfortable`])]));
   return { sets, componentGroups, css, paper };
+}
+
+/**
+ * A device is touch at every size class (G-THEME-12): a body size under the touch floor anywhere in a theme (its set,
+ * a scheme, a size class or a size class's scheme) is refused for native, even where the web allows the pointer floor.
+ */
+export function touchFloorProblems(resolver: any, theme: any): string[] {
+  const min = resolver.constraints.min_font_px.touch;
+  const out: string[] = [];
+  const check = (vals: any, where: string) => {
+    const v = vals?.['font.size.body'];
+    if (v !== undefined && parseFloat(String(v)) < min) out.push(`font.size.body: ${v} ${where} is under the touch floor ${min}px (ui.theme.font_too_small, input touch)`);
+  };
+  check(theme?.set, 'in the set');
+  for (const [scheme, vals] of Object.entries<any>(theme?.schemes ?? {})) check(vals, `in scheme ${scheme}`);
+  for (const [size, vals] of Object.entries<any>(theme?.sizes ?? {})) {
+    check(vals, `in size ${size}`);
+    for (const [scheme, sv] of Object.entries<any>(sizeSchemes(vals))) check(sv, `in size ${size}, scheme ${scheme}`);
+  }
+  return out;
 }
 
 /** The generated files, path (relative to native/src/theme) → content. */

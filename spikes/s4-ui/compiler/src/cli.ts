@@ -13,7 +13,7 @@ import { performance } from 'node:perf_hooks';
 import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
-import { brandFor, copyBrandFiles } from './brand.ts';
+import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
 import { copyPackMedia } from './media.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
@@ -129,7 +129,11 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
     const media = dir ? copyPackMedia(files.pack.id, dir, OUT, mediaTaken) : { copied: [], refused: [] };
     if (media.refused.length) stop(`${name}: pack ${files.pack.id} media refused: ${media.refused.join('; ')}`);
   }
-  write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(files.theme?.assets, s, `brand/${name}/`)])));
+  const fontsCss = `theme/${name}/${BRAND_FONTS_CSS}`;
+  write(join(OUT, 'theme', name, 'brand.json'), Object.fromEntries(Object.keys(core.resolver.modifiers.scheme).map((s) => [s, brandFor(files.theme?.assets, s, `brand/${name}/`, fontsCss)])));
+  // the fonts' stylesheet: its URLs are relative to the file, two folders under the app
+  const fonts = brandFor(files.theme?.assets, 'light', `../../brand/${name}/`).fonts;
+  if (fonts.length) writeFileSync(join(OUT, fontsCss), `${fontFaceCss(fonts)}\n`);
   // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
   write(
     join(OUT, 'data', `${name}.json`),
