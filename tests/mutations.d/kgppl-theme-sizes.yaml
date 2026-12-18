@@ -6,8 +6,8 @@ mutations:
   - id: kgppl-size-values-apply
     rule: kgppl-sz-1
     file: spikes/s4-ui/compiler/src/tokens.ts
-    search: "  if (size) layer(overlay?.sizes?.[size]);"
-    replace: "  if (false) layer(overlay?.sizes?.[size]);"
+    search: "  if (size) sized(overlay?.sizes?.[size]);"
+    replace: "  if (false) sized(overlay?.sizes?.[size]);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/theme-sizes.test.ts
     fails_with: "(✖|not ok [0-9]+ -) a size value applies at that size only, after the scheme values"
