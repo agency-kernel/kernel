@@ -1,0 +1,45 @@
+# Mutation checks of a records form's list values for a multi-select field (G-PCA-1; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-form-list-values.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # formValues drops lists: the field starts empty again.
+  - id: ui-form-list-values-read
+    rule: uifix-flv-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "  return { ...bound, ...Object.fromEntries(entries.filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, [...(v as string[])]])) };"
+    replace: "  return { ...bound };"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-list-values -g "web"'
+    fails_with: "G-PCA-1 web: LIST VALUE STARTS THE FIELD"
+
+  # A list is taken on any field.
+  - id: ui-form-list-values-multiple-only
+    rule: uifix-flv-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              if (fm && !(fm.type === 'json' && fm.options.length > 0)) out.push({ code: 'ui.form.value_list_not_multiple', params: { node: where, field: k } });"
+    replace: "              if (false) void 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-list-values.test.ts
+    fails_with: "G-PCA-1: LIST ONLY ON A MULTI-SELECT"
+
+  # An item no option names is taken.
+  - id: ui-form-list-values-options
+    rule: uifix-flv-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "              else if (fm) for (const o of v) if (!fm.options.includes(o)) out.push({ code: 'ui.form.value_not_option', params: { node: where, field: k, value: String(o) } });"
+    replace: "              else void 0;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-list-values.test.ts
+    fails_with: "G-PCA-1: LIST ITEMS ARE OPTIONS"
+
+  # A map whose values are a union with a reference option (form `values`) drops a refused binding instead of being
+  # denied: the form would go out without the value the principal may not read.
+  - id: ui-form-list-values-walk-union
+    rule: uifix-flv-2
+    file: spikes/s4-ui/schema/src/walk.ts
+    search: "      const refEntries = !!vt.meta.ref || (vt.t?._zod?.def?.type === 'union' && vt.t._zod.def.options.some((o: any) => !!unwrap(o).meta.ref));"
+    replace: "      const refEntries = !!vt.meta.ref;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/form-list-values.test.ts
+    fails_with: "G-PCA-1: REFUSED BINDING DENIES THE VALUES"

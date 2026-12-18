@@ -4,6 +4,8 @@ import { CommandRef, QueryRef, RouteRef } from '../refs.ts';
 import { Binding } from './binding.ts';
 
 const CalView = z.enum(['agenda', 'day', 'week', 'month', 'resources']);
+/** A tone per item, by a field's value (config, never code): an item whose value has no tone keeps its source's. */
+const ColorBy = z.object({ field: z.string(), tone_map: map(ToneName) }).strict();
 /** The most layers a calendar draws besides its own items. */
 export const CALENDAR_MAX_LAYERS = 8;
 /** A calendar layer (B9, G55): a further source of items (holidays, personal notes) read by its own query, drawn in a
@@ -23,7 +25,7 @@ export const CalendarLayer = z
     default_on: z.boolean().optional(),
     tone: ToneName.optional(),
     /** A tone per item, by a field's value (config, never code). */
-    color_by: z.object({ field: z.string(), tone_map: map(ToneName) }).strict().optional(),
+    color_by: ColorBy.optional(),
     /** A filter the reader picks (a holiday layer's zone): sent as `f.<field>`; empty is every value. */
     choose: z.object({ field: z.string(), label: Label.optional(), options: z.array(z.string()).min(1).max(50), value: z.string().optional() }).strict().optional(),
   })
@@ -33,7 +35,8 @@ export const CalendarProps = z
     ...Binding,
     title: Label.optional(),
     views: PerClass(z.array(CalView).min(1)),
-    event: z.object({ title: z.string(), start: z.string(), end: z.string(), color_by: z.string().optional(), resource: z.string().optional() }).strict(),
+    /** `color_by` tones the block's own items as a layer's are (G-PCB-1). */
+    event: z.object({ title: z.string(), start: z.string(), end: z.string(), color_by: ColorBy.optional(), resource: z.string().optional() }).strict(),
     resources: z.object({ query: QueryRef, group_by: z.string().optional() }).strict().optional(),
     drag: z.object({ command: CommandRef }).strict().optional(),
     create: z.object({ command: CommandRef, label: Label.optional() }).strict().optional(),

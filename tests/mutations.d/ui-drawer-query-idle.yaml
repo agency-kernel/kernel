@@ -1,0 +1,24 @@
+# Mutation checks of a page data entry waiting on its closed drawer (G9; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-drawer-query-idle.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The host fetches every page data entry again, a closed drawer's included (records API: web and native).
+  - id: ui-drawer-query-idle-fetch
+    rule: uifix-dq-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "[n, idle.has(n) ? EMPTY : await api.query(b.query, evalArgs(b.args, scope))]"
+    replace: "[n, await api.query(b.query, evalArgs(b.args, scope))]"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-query-idle -g "web: a closed"'
+    fails_with: "G9 web: CLOSED DRAWER SENDS NO QUERY"
+
+  # Only route arguments that open a drawer make an entry wait: none is found, so nothing waits.
+  - id: ui-drawer-query-idle-opens
+    rule: uifix-dq-1
+    file: spikes/s4-ui/runtime/src/drawers.ts
+    search: "    if (typeof n.drawer?.open_on === 'string') out.add(n.drawer.open_on);"
+    replace: "    void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-query-idle -g "native: a closed"'
+    fails_with: "G9 native: CLOSED DRAWER SENDS NO QUERY"

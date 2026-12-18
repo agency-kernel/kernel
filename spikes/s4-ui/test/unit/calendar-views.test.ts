@@ -40,3 +40,19 @@ test('the schema already takes the day view; `view` is a line for lane UIFIX', (
   const props = { query: 'q.x', views: ['month', 'week', 'day', 'agenda'], event: { title: 't', start: 's', end: 'e' } };
   assert.ok(BLOCK_PROPS['calendar@1'].safeParse(props).success);
 });
+
+test('G-PCB-1: an item takes the tone its color_by value maps to, else its source\'s own', async () => {
+  const { itemTone } = await import('../../web/src/calendar-views.ts');
+  const { toneFor } = await import('@s4/runtime');
+  const by = { field: 'status', tone_map: { planned: 'category.6', cancelled: 'danger' } };
+  assert.equal(itemTone(by, 'planned', 'neutral', toneFor), 'category.6');
+  assert.equal(itemTone(by, 'cancelled', 'category.2', toneFor), 'danger');
+  assert.equal(itemTone(by, 'done', 'category.2', toneFor), 'category.2', 'a value the map leaves out keeps the source tone');
+  assert.equal(itemTone(undefined, 'planned', 'category.2', toneFor), 'category.2', 'no map: the source tone');
+});
+
+test('G-PCB-1: the schema takes event.color_by as { field, tone_map } and refuses a bare field name', () => {
+  const props = (color_by: unknown) => ({ query: 'q.sessions.calendar', views: ['day'], event: { title: 'title', start: 'starts_at', end: 'ends_at', color_by } });
+  assert.ok(BLOCK_PROPS['calendar@1'].safeParse(props({ field: 'status', tone_map: { planned: 'category.6' } })).success);
+  assert.ok(!BLOCK_PROPS['calendar@1'].safeParse(props('status')).success, 'a field name alone has no tones (the renderer ignored it)');
+});

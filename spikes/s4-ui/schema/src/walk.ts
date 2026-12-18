@@ -100,7 +100,9 @@ export function walkValue(schema: z.ZodTypeAny, value: unknown, hooks: WalkHooks
       const out: Record<string, unknown> = {};
       // a denied reference held directly by the map denies the map, as it denies an object holding it (a form's
       // `values`: no value the principal may not read); a denied object entry goes alone
-      const refEntries = !!unwrap(d.valueType).meta.ref;
+      // (a union with a reference option counts: G-PCA-1's `values` take a binding or a list of options)
+      const vt = unwrap(d.valueType);
+      const refEntries = !!vt.meta.ref || (vt.t?._zod?.def?.type === 'union' && vt.t._zod.def.options.some((o: any) => !!unwrap(o).meta.ref));
       for (const [k, x] of Object.entries(value as Record<string, unknown>)) {
         const y = walkValue(d.valueType, x, hooks, `${path}.${k}`);
         if (y !== DENY) out[k] = y;

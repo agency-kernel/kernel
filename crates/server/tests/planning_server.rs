@@ -3399,6 +3399,38 @@ async fn occurrence_details_organisers_and_delivery_mode() {
         .cloned()
         .unwrap_or_else(|| panic!("{events}"));
     assert_eq!(row["head_count"], json!(2), "{row}");
+    // G-PCB-6, G45: a list filters on a meeting's type, and on a session's event type and activity (a tab preset or a
+    // reference picker in the filter bar).
+    let listed = |q: String| {
+        let w = &w;
+        async move {
+            let j = w
+                .ok("GET", &format!("/v1/records/occurrence?{q}"), None)
+                .await;
+            j["items"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{q}: {j}"))
+                .iter()
+                .map(|o| o["id"].clone())
+                .collect::<Vec<J>>()
+        }
+    };
+    assert_eq!(
+        listed("f.meeting_type=information".into()).await,
+        vec![info["id"].clone()],
+        "the information meeting only"
+    );
+    let collective = listed("f.meeting_type=collective".into()).await;
+    assert!(
+        collective.contains(&themed["id"]) && !collective.contains(&info["id"]),
+        "the collective meetings, not the information one: {collective:?}"
+    );
+    for q in [
+        format!("f.event_type_id={etype}"),
+        format!("f.activity_id={activity}"),
+    ] {
+        assert_eq!(listed(q.clone()).await, vec![fe["id"].clone()], "{q}");
+    }
     let parts = w
         .ok(
             "GET",

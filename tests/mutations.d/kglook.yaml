@@ -1,0 +1,39 @@
+# Lane KG-LOOK (18 Dec): media, i18n, icons, theme, native. Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  # G-PCB-9: only media types are copied under assets/: never a script, style or page next to the app's bundles.
+  - id: kglook-media-types-only
+    rule: kglook-1
+    file: spikes/s4-ui/compiler/src/media.ts
+    search: "&& MEDIA_EXTENSIONS.includes(ext);"
+    replace: ";"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pack-media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) media path: an asset path a row may address, of a media type"
+  # G-PCB-9: a media file whose real path leaves the pack's media folder (a symlink out) is refused.
+  - id: kglook-media-stays-inside
+    rule: kglook-1
+    file: spikes/s4-ui/compiler/src/media.ts
+    search: "if (!real.startsWith(root + sep) || !statSync(real).isFile()) {"
+    replace: "if (!real || !statSync(real).isFile()) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pack-media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) refusals: a non-media or badly named file, a link out of the media folder"
+  # G-PCB-9: an asset path a second pack ships is refused, never overwritten.
+  - id: kglook-media-no-overwrite
+    rule: kglook-1
+    file: spikes/s4-ui/compiler/src/media.ts
+    search: "if (other !== undefined && other !== pack) {"
+    replace: "if (false) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pack-media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) two packs: the second one shipping the same asset path is refused"
+  # G-PCB-9: the build stops on a refused media file instead of shipping the app without it.
+  - id: kglook-media-build-stops
+    rule: kglook-1
+    file: spikes/s4-ui/compiler/src/cli.ts
+    search: "if (media.refused.length) stop("
+    replace: "if (false) stop("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pack-media.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the product build of a tenant copies its pack media, and stops on a refused file"

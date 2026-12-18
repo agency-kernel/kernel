@@ -26,3 +26,11 @@ export function shiftAnchor(view: string, anchor: string, n: number): string {
   else a.setUTCMonth(a.getUTCMonth() + n, 1);
   return isoDay(a.getTime());
 }
+/** A source's per-item colour: `color_by` maps a field's value to a registry tone. */
+export type ColorBy = { field: string; tone_map: Record<string, string> };
+/** An item's tone: its `color_by` value's tone when the map names one, else its source's own tone (`fallback`), so a
+ *  value the map leaves out (or a source without a map) keeps the legend colour. */
+export function itemTone(colorBy: ColorBy | undefined, value: unknown, fallback: string, toneFor: (m: Record<string, string>, v: unknown) => string): string {
+  const by = colorBy ? toneFor(colorBy.tone_map, value) : 'neutral';
+  return by !== 'neutral' ? by : fallback;
+}

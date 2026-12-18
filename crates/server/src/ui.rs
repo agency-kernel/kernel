@@ -253,6 +253,15 @@ fn content_type(name: &str) -> &'static str {
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
+        // a pack's media files under assets/ (G-PCB-9: the app build copies `<pack>/media/`, media types only)
+        Some("gif") => "image/gif",
+        Some("avif") => "image/avif",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("ogg") => "audio/ogg",
+        Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
+        Some("vtt") => "text/vtt; charset=utf-8",
         Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
@@ -523,5 +532,27 @@ mod tests {
             Snapshot::load_within(&app, 1, 1 << 20).is_err(),
             "more files than the cap"
         );
+    }
+
+    /// The media types the app build copies from a pack's `media/` (spikes/s4-ui compiler/src/media.ts
+    /// MEDIA_EXTENSIONS) each go out with their own type: under nosniff, an octet-stream video never plays.
+    #[test]
+    fn pack_media_types_are_served_as_media() {
+        for (name, ty) in [
+            ("assets/a.png", "image/png"),
+            ("assets/a.jpg", "image/jpeg"),
+            ("assets/a.jpeg", "image/jpeg"),
+            ("assets/a.webp", "image/webp"),
+            ("assets/a.gif", "image/gif"),
+            ("assets/a.avif", "image/avif"),
+            ("assets/v/tour.mp4", "video/mp4"),
+            ("assets/v/tour.webm", "video/webm"),
+            ("assets/s.ogg", "audio/ogg"),
+            ("assets/s.mp3", "audio/mpeg"),
+            ("assets/s.m4a", "audio/mp4"),
+            ("assets/v/tour.vtt", "text/vtt; charset=utf-8"),
+        ] {
+            assert_eq!(content_type(name), ty, "{name}");
+        }
     }
 }
