@@ -104,6 +104,7 @@ fn operators_follow_the_field_kind_and_the_contract() {
     assert!(ops("notes").is_empty(), "neither filterable nor searchable");
     assert!(ops("tenant_id").is_empty(), "the tenant is never a filter");
     assert!(ops("nope").is_empty());
+    assert_eq!(ops("id"), ["in"], "a set of ids, on every entity (G-PCA-7)");
 }
 
 #[test]

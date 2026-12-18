@@ -89,8 +89,8 @@ mutations:
   - id: ref-list-view-hidden
     rule: S64
     file: crates/kernel/src/filter.rs
-    search: '                || t.ref_lists.contains_key(x.field.as_str()) =>'
-    replace: '                || false =>'
+    search: '        return Some(rl.target.clone());'
+    replace: '        return None;'
     run: cargo test -p server --all-features --test ref_lists an_item_the_writer_or_reader_cannot_see_answers_like_an_unknown_one
     fails_with: "a shared view gave its reader the id of a person they cannot see"
     needs: [db]

@@ -1,5 +1,8 @@
 {
   "org_unit": {
+    "id": [
+      "in"
+    ],
     "parent_id": [
       "eq",
       "in",
@@ -21,6 +24,9 @@
     ]
   },
   "membership": {
+    "id": [
+      "in"
+    ],
     "actor_id": [
       "eq",
       "in",
@@ -37,7 +43,20 @@
       "not_in"
     ]
   },
+  "delegation": {
+    "id": [
+      "in"
+    ]
+  },
+  "invitation": {
+    "id": [
+      "in"
+    ]
+  },
   "period": {
+    "id": [
+      "in"
+    ],
     "org_unit_id": [
       "eq",
       "in",
@@ -89,6 +108,9 @@
     ]
   },
   "series": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -119,6 +141,9 @@
     ]
   },
   "occurrence": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -164,7 +189,15 @@
       "not_in"
     ]
   },
+  "occurrence_room": {
+    "id": [
+      "in"
+    ]
+  },
   "participation": {
+    "id": [
+      "in"
+    ],
     "occurrence_id": [
       "eq",
       "in",
@@ -194,6 +227,9 @@
     ]
   },
   "report": {
+    "id": [
+      "in"
+    ],
     "occurrence_id": [
       "eq",
       "in",
@@ -227,6 +263,9 @@
     ]
   },
   "learner": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -275,6 +314,9 @@
     ]
   },
   "individual": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -399,6 +441,9 @@
     ]
   },
   "cohort": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -409,6 +454,9 @@
     ]
   },
   "service_type": {
+    "id": [
+      "in"
+    ],
     "name": [
       "contains"
     ],
@@ -430,6 +478,9 @@
     ]
   },
   "classroom": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -450,6 +501,9 @@
     ]
   },
   "engagement": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -515,6 +569,9 @@
     ]
   },
   "availability": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -571,6 +628,9 @@
     ]
   },
   "capacity": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -592,6 +652,9 @@
     ]
   },
   "proposal": {
+    "id": [
+      "in"
+    ],
     "site_id": [
       "eq",
       "in",
@@ -631,6 +694,9 @@
     ]
   },
   "report_section": {
+    "id": [
+      "in"
+    ],
     "report_id": [
       "eq",
       "in",
@@ -705,6 +771,9 @@
     ]
   },
   "report_score": {
+    "id": [
+      "in"
+    ],
     "section_id": [
       "eq",
       "in",
@@ -727,6 +796,9 @@
     ]
   },
   "session_feedback": {
+    "id": [
+      "in"
+    ],
     "occurrence_id": [
       "eq",
       "in",
@@ -765,6 +837,9 @@
     ]
   },
   "ref_item": {
+    "id": [
+      "in"
+    ],
     "kind": [
       "eq",
       "in",
@@ -819,6 +894,9 @@
     ]
   },
   "programme": {
+    "id": [
+      "in"
+    ],
     "label": [
       "contains"
     ],
@@ -858,6 +936,9 @@
     ]
   },
   "vsc_report": {
+    "id": [
+      "in"
+    ],
     "person_id": [
       "eq",
       "in",
@@ -905,6 +986,9 @@
     ]
   },
   "assessment": {
+    "id": [
+      "in"
+    ],
     "assessment_type": [
       "eq",
       "in",
@@ -941,6 +1025,9 @@
     ]
   },
   "media_item": {
+    "id": [
+      "in"
+    ],
     "kind": [
       "eq",
       "in",
@@ -968,6 +1055,9 @@
     ]
   },
   "site_profile": {
+    "id": [
+      "in"
+    ],
     "org_unit_id": [
       "eq",
       "in",
@@ -1073,6 +1163,9 @@
     ]
   },
   "site_contact": {
+    "id": [
+      "in"
+    ],
     "org_unit_id": [
       "eq",
       "in",
@@ -1092,6 +1185,9 @@
     ]
   },
   "partner": {
+    "id": [
+      "in"
+    ],
     "kind": [
       "eq",
       "in",
