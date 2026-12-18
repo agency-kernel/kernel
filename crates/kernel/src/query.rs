@@ -380,6 +380,8 @@ pub(crate) struct Lookup<'a> {
     pub table: &'a Table,
     pub by: &'static str,
     pub on: Option<&'static str>,
+    /// The target's field shown instead of its display (G130); an instant as RFC 3339 text in UTC.
+    pub field: Option<&'static str>,
     pub view: Residual,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
@@ -409,7 +411,19 @@ pub(crate) fn lookup_expr(
         None => outer.id_column,
         Some(f) => outer.column(f).ok_or_else(|| cfg(f))?.name,
     };
-    let display = display_sql(c.table, "_lk", b)?;
+    let display = match c.field {
+        None => display_sql(c.table, "_lk", b)?,
+        Some(f) => {
+            let col = c.table.column(f).ok_or_else(|| cfg(f))?;
+            match col.ty {
+                crate::catalog::SqlType::Timestamptz => format!(
+                    "to_char(_lk.{n} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+                    n = col.name
+                ),
+                _ => format!("_lk.{}::text", col.name),
+            }
+        }
+    };
     Ok(format!(
         "(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access} \
          ORDER BY _lk.{id} LIMIT 1)",

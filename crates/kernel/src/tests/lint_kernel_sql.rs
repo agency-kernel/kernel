@@ -189,6 +189,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     table: rel,
                     by: c.by,
                     on: c.on,
+                    field: c.field,
                     view: r,
                     list: c.list,
                 }];

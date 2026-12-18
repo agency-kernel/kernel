@@ -1,0 +1,32 @@
+# Mutation checks of a lookup's shown field (G130: a participation's session start; format and rules:
+# tests/mutations.d/README.md). Lesson rows: docs/lessons.d/kgocc-participation-labels.md.
+format: mutations/1
+mutations:
+  # A lookup never shows an internal field of its target: a reader masked from it would read it through the lookup.
+  - id: lookup-field-not-internal
+    rule: kgocc-participation-labels-1
+    file: crates/manifest/src/validate.rs
+    search: "&& (internal(x, fl) || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))"
+    replace: "&& !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json)"
+    run: cargo test -p manifest --lib a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup showing an internal field"
+
+  # ... nor a json field (its text form is no label).
+  - id: lookup-field-not-json
+    rule: kgocc-participation-labels-1
+    file: crates/manifest/src/validate.rs
+    search: "&& (internal(x, fl) || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))"
+    replace: "&& (internal(x, fl) || x.field(fl).is_none())"
+    run: cargo test -p manifest --lib a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a lookup showing a json field"
+
+  # The shown field is read in place of the display: without it a participation's start would read the session's
+  # title.
+  - id: lookup-field-shown
+    rule: kgocc-participation-labels-1
+    file: crates/kernel/src/query.rs
+    search: "    let display = match c.field {"
+    replace: "    let display = match None::<&str> {"
+    run: cargo test -p server --all-features --test planning_server participations_name_their_party_and_session
+    fails_with: "by the session's start, with names"
+    needs: [db]

@@ -1738,6 +1738,15 @@ fn lookups(
                 k.entity, k.by
             )));
         }
+        // `field`: shown in place of the display, so a plain field of the target that no reader has masked.
+        if let Some(fl) = &k.field
+            && (internal(x, fl) || !x.field(fl).is_some_and(|fd| fd.ty != FieldType::Json))
+        {
+            return Err(bad(&format!(
+                "field {}.{fl} is not a plain field (or it is internal)",
+                k.entity
+            )));
+        }
         // `on`: a uuid field of this record, never internal.
         if let Some(on) = &k.on
             && (internal(b, on) || !b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid))

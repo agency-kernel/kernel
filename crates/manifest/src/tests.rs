@@ -4530,6 +4530,30 @@ fn a_lookup_matches_and_shows_no_internal_field() {
             "a lookup on an internal field: {e}"
         ),
     }
+    // G130: `field` shows a field of the target in place of its display: a plain one, never json, never internal
+    // (a reader masked from it would read it through the lookup).
+    const PARTICIPATION: &str = "packs/tutoring/blueprints/participation.yaml";
+    refused_as(
+        "a lookup showing a json field",
+        PARTICIPATION,
+        "field: starts_at,",
+        "field: data,",
+        "lookup occurrence_starts_at: field occurrence.data is not a plain field (or it is internal)",
+    );
+    refused_as(
+        "a lookup showing an unknown field",
+        PARTICIPATION,
+        "field: starts_at,",
+        "field: no_such_field,",
+        "lookup occurrence_starts_at: field occurrence.no_such_field is not a plain field",
+    );
+    refused_as(
+        "a lookup showing an internal field",
+        MEMBERSHIP,
+        "entity: individual, by: actor_id,",
+        "entity: individual, by: actor_id, field: email,",
+        "lookup person_label: field individual.email is not a plain field (or it is internal)",
+    );
 }
 
 /// G-PCA-6: list labels name the items of a ref list (G79) of the record, never internal (the names would show what it

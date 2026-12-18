@@ -517,6 +517,7 @@ impl Kernel {
                 table: target,
                 by: k.by,
                 on: k.on,
+                field: k.field,
                 view,
                 list: k.list,
             });
