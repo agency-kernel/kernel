@@ -9,7 +9,7 @@ import { parse } from 'yaml';
 import { BLOCK_PROPS } from '@s4/schema';
 import { compileScreen } from '@s4/compiler';
 import { bundleFor, core } from './helpers.ts';
-import { chartOf, donutArcs, linePoints, maxValue, pct, seriesReads, slicesOf, type ChartProp } from '../../web/src/blocks/chart/logic.ts';
+import { chartOf, donutArcs, linePoints, maxValue, pct, seriesColor, seriesReads, slicesOf, subtitleText, visibleChart, type ChartProp } from '../../web/src/blocks/chart/logic.ts';
 
 const SPIKE = join(import.meta.dirname, '..', '..');
 const id = (a: Record<string, string> | undefined) => ({ ...(a ?? {}) });
@@ -136,4 +136,59 @@ test('a role without one series query loses that series only; without any, the c
   assert.equal(chartOn(mixed, 'q.learners.list', 'q.learners.kpis'), undefined, 'denied the chart query, the chart is pruned');
   const own = [{ label: 'Listed', query: 'q.learners.list' }, { label: 'Cohorts', query: 'q.cohorts.list' }];
   assert.equal(chartOn(own, 'q.learners.list', 'q.cohorts.list'), undefined, 'with every series denied the chart is pruned, never drawn empty');
+});
+
+test('G-PCA2-4: subtitle, empty and error texts, opacity and toggles are typed and bounded', () => {
+  const ok = { query: 'q.x', by: 'group_id', counts: [{ label: 'A', opacity: 0.7 }] };
+  const parse = (p: unknown) => BLOCK_PROPS['chart@1'].safeParse(p).success;
+  assert.ok(parse({ ...ok, subtitle: { one: '{count} site', other: '{count} sites' }, empty: { title: 'None', hint: 'Change the period' }, error: 'Failed', toggles: true }));
+  assert.ok(parse({ ...ok, subtitle: '{count} sites' }));
+  assert.equal(parse({ ...ok, counts: [{ label: 'A', opacity: 1.5 }] }), false, 'opacity at most 1');
+  assert.equal(parse({ ...ok, counts: [{ label: 'A', opacity: 0 }] }), false, 'opacity at least 0.1');
+  assert.equal(parse({ ...ok, empty: { hint: 'x' } }), false, 'an empty text has a title');
+  assert.equal(parse({ ...ok, subtitle: { one: 'x' } }), false, 'a plural subtitle has both forms');
+});
+
+test('G-PCA2-4: a series at an opacity is its tone mixed with transparency; at 1 the plain tone', () => {
+  const p: ChartProp = { query: 'q.a', by: 'site_id', counts: [{ label: 'Open', tone: 'danger', opacity: 0.7 }, { label: 'Done', tone: 'success', opacity: 1 }] };
+  const [a, b] = seriesReads(p, id);
+  assert.equal(a.opacity, 0.7);
+  assert.equal(b.opacity, undefined);
+  const c = chartOf([a, b], [{ s1: 2 }, { s1: 1 }]);
+  assert.equal(c.counts[0].color, 'color-mix(in srgb, var(--color-status-danger) 70%, transparent)');
+  assert.equal(c.counts[1].color, seriesColor(b));
+  assert.equal(seriesColor(b), 'var(--color-status-success)');
+});
+
+test('G-PCA2-4: subtitle text by count, plural forms and {count}', () => {
+  const s = { one: '{count} site · by total', other: '{count} sites · by total' };
+  assert.equal(subtitleText(s, 1, 'en'), '1 site · by total');
+  assert.equal(subtitleText(s, 12, 'en'), '12 sites · by total');
+  assert.equal(subtitleText({ one: '{count} site', other: '{count} sites' }, 0, 'fr'), '0 site', 'French: 0 is singular');
+  assert.equal(subtitleText('{count} sites', 1200, 'en'), '1,200 sites');
+  assert.equal(subtitleText(undefined, 3, 'en'), null);
+});
+
+test('G-PCA2-4: a series switched off leaves the drawing and the totals; the same categories stay', () => {
+  const p: ChartProp = { query: 'q.a', by: 'site_id', counts: [{ label: 'A' }, { label: 'B' }] };
+  const reads = seriesReads(p, id);
+  const counts: Record<string, number>[] = [{ x: 1, y: 3, z: 1 }, { x: 6, w: 9 }];
+  const full = chartOf(reads, counts, { top: 3 });
+  assert.deepEqual(full.categories.map((c) => c.key), ['w', 'x', 'y']);
+  const only = full.categories.map((c) => c.key);
+  const off = visibleChart(reads, counts, [true, false], { top: 3, only });
+  assert.deepEqual(off.categories.map((c) => [c.key, c.total]), [['y', 3], ['x', 1]], 'B off: w has nothing left, z was never shown');
+  assert.deepEqual(off.counts.map((s) => s.label), ['A']);
+  assert.deepEqual(visibleChart(reads, counts, [], { top: 3, only }), full, 'all on: the chart itself');
+});
+
+test('G-PCA2-8: a chart loads as one query of the page budget, however many series and names it reads', () => {
+  const qs = ['q.learners.list', 'q.cohorts.list', 'q.learners.kpis'];
+  const chart = (id: string) => ({ type: 'block', id, block: 'chart@1', props: { query: 'q.learners.kpis', by: 'group_id', categories: { query: 'q.cohorts.list' }, counts: [{ label: 'A' }, { label: 'B', query: 'q.learners.kpis' }, { label: 'C', query: 'q.learners.kpis' }] } });
+  const pageWith = (charts: number, data = qs) => (f: any) => {
+    f.pages['page.budget'] = { format: 'ui/1', id: 'page.budget', route: '/budget', title: 'x', data: Object.fromEntries(data.map((q, i) => [`d${i}`, { query: q }])), layout: { type: 'stack', id: 'root', children: Array.from({ length: charts }, (_, i) => chart(`c${i}`)) } };
+  };
+  const limit = (m: (f: any) => void) => bundleFor('oakridge-tutoring', m).errors.filter((e) => e.code === 'ui.limit.queries' && e.params.page === 'page.budget');
+  assert.deepEqual(limit(pageWith(3)), [], 'G-PCA2-8: 3 page queries and 3 charts of 5 reads each fit the 6');
+  assert.deepEqual(limit(pageWith(4)).map((e) => e.params.count), ['7'], 'one chart more: 7, over the budget');
 });

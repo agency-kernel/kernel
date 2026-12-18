@@ -48,6 +48,11 @@ routes:
       - { name: organisers, type: list, items: ref }
       - { name: engagement_id, type: ref, field: engagement_id }
       - { name: delivery_mode, type: choice, options: [in_person, remote], field: delivery_mode }
+      - { name: programme_id, type: ref, field: programme_id }
+      - { name: level_ids, type: list, items: ref, field: level_ids }
+      - { name: subject_ids, type: list, items: ref, field: subject_ids }
+      - { name: specialty_ids, type: list, items: ref, field: specialty_ids }
+      - { name: class_name, type: text, field: class_name }
   - { method: GET, path: "/v1/occurrences/{id}", action: view, entity: occurrence, kind: detail }
   # G11: the room link of one session, for a participant inside its join window only (anything else: not found)
   - { method: GET, path: "/v1/occurrences/{id}/join", action: view, entity: occurrence, kind: detail }
@@ -116,6 +121,11 @@ routes:
         items: [{ name: party_id, type: ref, required: true }, { name: role, type: text, required: true }]
       - { name: engagement_id, type: ref, field: engagement_id }
       - { name: delivery_mode, type: choice, options: [in_person, remote], field: delivery_mode }
+      - { name: programme_id, type: ref, field: programme_id }
+      - { name: level_ids, type: list, items: ref, field: level_ids }
+      - { name: subject_ids, type: list, items: ref, field: subject_ids }
+      - { name: specialty_ids, type: list, items: ref, field: specialty_ids }
+      - { name: class_name, type: text, field: class_name }
   - { method: GET, path: "/v1/series/{id}", action: view, entity: series, kind: detail }
   - method: POST
     path: "/v1/series/{id}/extend"

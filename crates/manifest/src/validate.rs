@@ -1310,7 +1310,7 @@ fn blueprint(
                 fd.rules.multiple && (!fd.rules.options.is_empty() || fd.ref_to.is_some())
             });
             // A count filters too (`eq`, `range`): the kernel renders the list's own count under the reader's view.
-            let count = b.read_model.counts.iter().any(|c| &c.name == x);
+            let count = b.is_count_like(x);
             // List labels (G-PCA-6) are only read: a JSON list of names, nothing to order by.
             let names = b.read_model.list_labels.iter().any(|c| &c.name == x);
             let ok = match column_type(b, x) {
@@ -1419,7 +1419,7 @@ pub fn column_type(b: &Blueprint, name: &str) -> Option<FieldType> {
     if let Some(l) = r.labels.iter().find(|l| l.name == name) {
         return Some(l.column_type());
     }
-    if r.counts.iter().any(|c| c.name == name) {
+    if b.is_count_like(name) {
         return Some(FieldType::Int);
     }
     if r.lookups.iter().any(|c| c.name == name) {
@@ -1533,6 +1533,34 @@ fn read_model(
             }
         }
     }
+    // Ratios (G-PCA2-1): of two plain counts of this blueprint (not sums: a percentage of minutes over rows means
+    // nothing), read under the reader's view like them.
+    for c in &r.ratios {
+        label(f, &c.label)?;
+        let plain = |n: &str| r.counts.iter().any(|x| x.name == n && x.sum.is_none());
+        if !plain(&c.of) || !plain(&c.over) {
+            return Err(err(
+                f,
+                format!(
+                    "ratio {}: of and over must be counts of {} (not sums)",
+                    c.name, b.entity
+                ),
+            ));
+        }
+    }
+    // Ages (G-PCA2-1): from a date field of this record, never internal (the age would tell what it holds).
+    for c in &r.ages {
+        label(f, &c.label)?;
+        if !b.field(&c.of).is_some_and(|fd| fd.ty == FieldType::Date) || internal(b, &c.of) {
+            return Err(err(
+                f,
+                format!(
+                    "age {}: {} is not a visible date field of {}",
+                    c.name, c.of, b.entity
+                ),
+            ));
+        }
+    }
     for c in &r.computed {
         label(f, &c.label)?;
         crate::expr::compile(&c.expr, &|n| base_type(b, n))
@@ -1643,6 +1671,26 @@ fn read_model(
                     format!(
                         "count {}: through {}: {} must be a uuid and {} a list of uuids on an entity with access, neither internal ({}.{} a uuid)",
                         c.name, th.entity, th.by, th.list, c.entity, c.by
+                    ),
+                ));
+            }
+        }
+        // `sum` (G-PCA2-1): two timestamp fields of the counted entity, neither internal (the sum would tell what
+        // they hold), on a direct count (a count through a list counts distinct people, nothing to sum).
+        if let Some(sum) = &c.sum {
+            let ok = c.through.is_none()
+                && target.is_some_and(|x| {
+                    sum.minutes_between.iter().all(|n| {
+                        x.field(n).is_some_and(|fd| fd.ty == FieldType::Timestamp)
+                            && !internal(x, n)
+                    })
+                });
+            if !ok {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: sum: minutes_between must name two visible timestamp fields of {}, on a count without through",
+                        c.name, c.entity
                     ),
                 ));
             }

@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0034_engagement_weekly_hours.sql
+-- Newest migration when written: 0035_session_teaching_context.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -311,6 +311,11 @@ CREATE TABLE IF NOT EXISTS series (
   classroom_id uuid,
   engagement_id uuid,
   delivery_mode text NOT NULL DEFAULT 'in_person' CHECK (delivery_mode IN ('in_person', 'remote')),
+  programme_id uuid,
+  level_ids jsonb,
+  subject_ids jsonb,
+  specialty_ids jsonb,
+  class_name text,
   version int8 NOT NULL DEFAULT 1,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT series_status_values CHECK (status IN ('active', 'ended')),
@@ -351,6 +356,11 @@ CREATE TABLE IF NOT EXISTS occurrences (
   budget_other int8 CHECK (budget_other BETWEEN 0 AND 100000000),
   staff_fte int8 CHECK (staff_fte BETWEEN 0 AND 100000),
   staff_unit_cost int8 CHECK (staff_unit_cost BETWEEN 0 AND 10000000),
+  programme_id uuid,
+  level_ids jsonb,
+  subject_ids jsonb,
+  specialty_ids jsonb,
+  class_name text,
   theme_label text,
   event_type_label text,
   activity_label text,

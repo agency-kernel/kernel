@@ -6,7 +6,8 @@ export const DEFAULT_TOP = 10;
 export const MAX_TOP = 50;
 export const MAX_SERIES = 8;
 
-export type SeriesProp = { label: string; query?: string; args?: Record<string, string>; by?: string; tone?: string };
+export type SeriesProp = { label: string; query?: string; args?: Record<string, string>; by?: string; tone?: string; opacity?: number };
+export type Plural = string | { one: string; other: string };
 export type ChartProp = {
   query: string;
   args?: Record<string, string>;
@@ -18,11 +19,15 @@ export type ChartProp = {
   categories?: { query: string; value?: string; label?: string };
   category_axis?: boolean;
   totals?: boolean;
+  subtitle?: Plural;
+  empty?: { title: string; hint?: string };
+  error?: string;
+  toggles?: boolean;
 };
 
 /** One series as read: its query, the args sent (the chart's, the series', the field to group by, the controls'
  *  filter), the field its counts come back under, its label and tone. */
-export type SeriesRead = { query: string; args: Record<string, string>; by: string; label: string; tone: ToneName };
+export type SeriesRead = { query: string; args: Record<string, string>; by: string; label: string; tone: ToneName; opacity?: number };
 
 /** The reads of a chart's series (at most MAX_SERIES). `evalArgs` turns arg expressions into values; `filter` is the
  *  wire filter a control set for this chart (ANDed with any fixed one, never replacing it). */
@@ -34,12 +39,15 @@ export function seriesReads(p: ChartProp, evalArgs: (a: Record<string, string> |
     const args: Record<string, string> = { ...fixed, by };
     if (f) args.filter = f;
     else delete args.filter;
-    return { query: s.query ?? p.query, args, by, label: s.label, tone: toneOf(s.tone ?? `category.${(i % 8) + 1}`) };
+    const read: SeriesRead = { query: s.query ?? p.query, args, by, label: s.label, tone: toneOf(s.tone ?? `category.${(i % 8) + 1}`) };
+    const o = typeof s.opacity === 'number' && Number.isFinite(s.opacity) ? Math.min(1, Math.max(0.1, s.opacity)) : undefined;
+    if (o !== undefined && o < 1) read.opacity = o;
+    return read;
   });
 }
 
 export type Category = { key: string; label: string; values: number[]; total: number };
-export type Chart = { categories: Category[]; max: number; counts: { label: string; tone: ToneName; color: string; total: number }[] };
+export type Chart = { categories: Category[]; max: number; counts: { label: string; tone: ToneName; color: string; opacity?: number; total: number }[] };
 
 /** Categories from the grouped counts of each series (`counts[i]`: value -> count of series i): every value any
  *  series has, its per-series counts (0 where a series has none) and total; the `top` largest totals, ties by name
@@ -60,8 +68,28 @@ export function chartOf(reads: SeriesRead[], counts: Record<string, number>[], o
   all.sort((a, b) => b.total - a.total || coll.compare(a.label, b.label) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const top = Math.min(Math.max(1, Math.floor(opts.top ?? DEFAULT_TOP)), MAX_TOP);
   const categories = all.filter((c) => c.total > 0).slice(0, top);
-  const counted = reads.map((r, i) => ({ label: r.label, tone: r.tone, color: toneCssVar(r.tone), total: categories.reduce((a, c) => a + c.values[i], 0) }));
+  const counted = reads.map((r, i) => ({ label: r.label, tone: r.tone, color: seriesColor(r), ...(r.opacity !== undefined ? { opacity: r.opacity } : {}), total: categories.reduce((a, c) => a + c.values[i], 0) }));
   return { categories, max: categories.reduce((m, c) => Math.max(m, c.total), 0), counts: counted };
+}
+
+/** A series' colour: its tone's token, mixed with transparency at its opacity (a lighter shade over the card). */
+export function seriesColor(r: { tone: ToneName; opacity?: number }): string {
+  const c = toneCssVar(r.tone);
+  return r.opacity === undefined ? c : `color-mix(in srgb, ${c} ${Math.round(r.opacity * 100)}%, transparent)`;
+}
+
+/** The chart with only the series `on` (G-PCA2-4 toggles): the same categories (`only`), re-ordered and cut by the
+ *  totals of the series left, a series off neither drawn nor counted. All on: the chart itself. */
+export function visibleChart(reads: SeriesRead[], counts: Record<string, number>[], on: boolean[], opts: { top?: number; names?: Record<string, string>; locale?: string; only?: string[] }): Chart {
+  const keep = reads.map((_, i) => on[i] !== false);
+  return chartOf(reads.filter((_, i) => keep[i]), counts.filter((_, i) => keep[i]), opts);
+}
+
+/** A subtitle's text for `count` categories: `{ one, other }` by the count, `{count}` filled in. */
+export function subtitleText(s: Plural | undefined, count: number, locale: string): string | null {
+  if (s === undefined) return null;
+  const t = typeof s === 'string' ? s : new Intl.PluralRules(locale || 'en').select(count) === 'one' ? s.one : s.other;
+  return t.replaceAll('{count}', new Intl.NumberFormat(locale || 'en').format(count));
 }
 
 /** The largest single count of any series (side-by-side bars and lines scale to it, stacked bars to the total). */

@@ -110,7 +110,9 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
       out[b.entity] = {
         served: b.generic_api === true,
         fields: Object.fromEntries((b.fields ?? []).map((x: any) => [x.name, { options: x.rules?.options ?? [], type: String(x.type), nullable: x.nullable === true, ref: x.ref ?? null, scale: x.type === 'decimal' ? decimalScale(x.rules) : null, ...(x.ref && x.type === 'json' && x.rules?.multiple ? { list: true } : {}) }])),
-        read: ['labels', 'computed', 'counts', 'lookups'].flatMap((k) => (b.read_model?.[k] ?? []).map((x: any) => x.name)),
+        read: ['labels', 'computed', 'counts', 'lookups'].flatMap((k) => (b.read_model?.[k] ?? []).map((x: any) => x.name))
+          // List labels (G-PCA-6), and ratios and ages read as counts (G-PCA2-1).
+          .concat(['list_labels', 'ratios', 'ages'].flatMap((k) => (b.read_model?.[k] ?? []).map((x: any) => x.name))),
         display: [...String(b.display ?? '').matchAll(/\{([a-z0-9_]+)\}/g)].map((m) => m[1]),
         create: b.create?.fields ?? null,
         update: b.update?.fields ?? null,

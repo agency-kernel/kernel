@@ -297,7 +297,9 @@ fn decode_row(
     let mut r = db::decode(t, row)?;
     let base = t.columns.len();
     for (i, c) in counts.iter().enumerate() {
-        r.insert(c.name.to_string(), Value::Int(row.get::<_, i64>(base + i)));
+        // A ratio or an age may read null (no denominator, no date).
+        let v = row.get::<_, Option<i64>>(base + i);
+        r.insert(c.name.to_string(), v.map_or(Value::Null, Value::Int));
     }
     let base = base + counts.len();
     for (i, c) in lookups.iter().enumerate() {
@@ -424,8 +426,38 @@ impl Kernel {
         ctx: &RequestCtx,
         t: &'a Table,
     ) -> Result<Vec<query::Count<'a>>, KernelError> {
-        let mut counts = vec![];
+        let mut counts: Vec<query::Count<'a>> = vec![];
+        // The tenant's today, for ages only (read once).
+        let today = match t
+            .counts
+            .iter()
+            .any(|c| matches!(c.measure, crate::catalog::Measure::MonthsSince { .. }))
+        {
+            true => {
+                let cal = self.calendar(&s.tx, ctx.tenant).await?;
+                Some(cal.now.with_timezone(&cal.zone).date_naive())
+            }
+            false => None,
+        };
         for c in &t.counts {
+            use crate::catalog::Measure as M;
+            let measure = match &c.measure {
+                M::Rows => query::Measure::Rows,
+                M::SumMinutes { from, to } => query::Measure::SumMinutes { from, to },
+                // Ratios come after the counts they read (catalog order).
+                M::Ratio { of, over } => {
+                    let find = |n: &str| {
+                        counts.iter().find(|x| x.name == n).cloned().ok_or_else(|| {
+                            KernelError::Config(format!("ratio {}: no count {n}", c.name))
+                        })
+                    };
+                    query::Measure::Ratio(Box::new(find(of)?), Box::new(find(over)?))
+                }
+                M::MonthsSince { of } => query::Measure::MonthsSince {
+                    of,
+                    today: today.ok_or_else(|| KernelError::Config("no today".into()))?,
+                },
+            };
             let rel = self.exposed(c.table)?;
             let view = if self.module_on(&s.tx, ctx.tenant, rel).await? {
                 self.residual(s, ctx, rel, "view")?
@@ -458,6 +490,7 @@ impl Kernel {
                 where_in: &c.where_in,
                 view,
                 through,
+                measure,
             });
         }
         Ok(counts)

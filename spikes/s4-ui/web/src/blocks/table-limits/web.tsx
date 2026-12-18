@@ -35,6 +35,8 @@ export function RowActionsMenu({ label, items }: { label: string; items: ReactNo
           aria-label={label}
           className="row-more-menu"
           onKeyDown={(e) => {
+            // keys inside an action's own dialog or input are that action's (a confirmation's Tab, Escape)
+            if ((e.target as HTMLElement).closest('dialog, .row-input')) return;
             if (e.key === 'Escape' || e.key === 'Tab') return close();
             const els = focusables();
             const j = menuMove(els.indexOf(document.activeElement as HTMLElement), e.key, els.length);
@@ -42,7 +44,11 @@ export function RowActionsMenu({ label, items }: { label: string; items: ReactNo
             e.preventDefault();
             els[j].focus();
           }}
-          onClick={(e) => (e.target as HTMLElement).closest('button:not([aria-haspopup]), a[href]') && setOpen(false)}
+          onClick={(e) => {
+            if (!(e.target as HTMLElement).closest('button:not([aria-haspopup]), a[href]')) return;
+            // an action that asks first (a confirmation, an input) keeps the menu, and so itself, open until it is answered
+            requestAnimationFrame(() => menu.current?.querySelector('dialog, .row-input') || setOpen(false));
+          }}
         >
           {items.map((it, i) => (
             <div role="none" key={i}>

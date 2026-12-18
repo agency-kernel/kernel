@@ -352,6 +352,29 @@ pub struct CountCol {
     pub where_in: Vec<(&'static str, Vec<Option<String>>)>,
     /// Counted through a list (G24): `by` holds an item of `list` on the rows of `table` whose `by` holds `on`.
     pub through: Option<ThroughCol>,
+    /// What the column reads (G-PCA2-1): the rows' number, a sum over them, a ratio of two counts, an age.
+    pub measure: Measure,
+}
+
+/// The value of a read-model count column. A ratio or an age has no related table of its own: its `table` is the
+/// listed table itself and its `by` the id, never read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Measure {
+    Rows,
+    /// Whole minutes from `from` to `to` (timestamps of the counted table), summed over the counted rows.
+    SumMinutes {
+        from: &'static str,
+        to: &'static str,
+    },
+    /// `of` over `over` (two counts of the same table) as a whole percentage, null when `over` is 0.
+    Ratio {
+        of: &'static str,
+        over: &'static str,
+    },
+    /// Whole months from the listed row's date column `of` to the tenant's today, null when it holds none.
+    MonthsSince {
+        of: &'static str,
+    },
 }
 
 /// The hop of a count through a uuid list (G24).
@@ -1307,8 +1330,40 @@ impl Catalog {
                                     list: intern(&th.list),
                                 }),
                             },
+                            measure: match &c.sum {
+                                None => Measure::Rows,
+                                Some(sum) => Measure::SumMinutes {
+                                    from: intern(&sum.minutes_between[0]),
+                                    to: intern(&sum.minutes_between[1]),
+                                },
+                            },
                         })
                     })
+                    .chain(b.read_model.ratios.iter().filter_map(|c| {
+                        Some(CountCol {
+                            name: intern(&c.name),
+                            table: table_of(&b.entity)?,
+                            by: "id",
+                            on: None,
+                            where_in: vec![],
+                            through: None,
+                            measure: Measure::Ratio {
+                                of: intern(&c.of),
+                                over: intern(&c.over),
+                            },
+                        })
+                    }))
+                    .chain(b.read_model.ages.iter().filter_map(|c| {
+                        Some(CountCol {
+                            name: intern(&c.name),
+                            table: table_of(&b.entity)?,
+                            by: "id",
+                            on: None,
+                            where_in: vec![],
+                            through: None,
+                            measure: Measure::MonthsSince { of: intern(&c.of) },
+                        })
+                    }))
                     .collect(),
                 lookups: b
                     .read_model

@@ -19,6 +19,8 @@ import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
+import { RowActionsMenu } from './blocks/table-limits/web.tsx';
+import { splitActions } from './blocks/table-limits/overflow.ts';
 
 const api = (ctx: RenderCtx) => ctx.api as RecordsApi;
 
@@ -258,14 +260,18 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
     a.click();
     (globalThis as any).__lastExport = await blob.text();
   };
-  const actions = (row: Row) =>
-    acts.length > 0 && (
+  // the row's actions it shows (`show_if`), the first `row_actions_inline` inline and the rest in its overflow menu (G77)
+  const actions = (row: Row) => {
+    if (!acts.length) return false;
+    const { inline, more } = splitActions(acts.map((a, i) => ({ a, i })).filter(({ a }) => shownFor(a as { show_if?: string }, ctx, row)), p.row_actions_inline);
+    const el = ({ a, i }: { a: DocAction; i: number }) => <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />;
+    return (
       <div className="row-actions">
-        {acts.map((a, i) => (
-          <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />
-        ))}
+        {inline.map(el)}
+        <RowActionsMenu label={ctx.s('table.more_actions', 'More actions')} items={more.map(el)} />
       </div>
     );
+  };
   return (
     <div data-columns={cols.map(fieldOf).join(',')} className={`block table-block records${p.density === 'compact' ? ' dense' : ''}`} data-node={node.id} aria-busy={loading || undefined}>
       {p.title && <h2>{p.title}</h2>}

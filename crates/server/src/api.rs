@@ -289,6 +289,12 @@ pub struct CreateOccurrence {
     /// Party ids, each an organiser (G51); required for a field event and a collective meeting.
     #[serde(default)]
     organisers: Vec<Uuid>,
+    /// Its teaching context (G-PCB-4): programme, levels, subjects, specialties and class, typed by the kernel.
+    programme_id: Option<J>,
+    level_ids: Option<J>,
+    subject_ids: Option<J>,
+    specialty_ids: Option<J>,
+    class_name: Option<J>,
     /// The pair it serves: the delivery mode is the pair's (G60).
     engagement_id: Option<Uuid>,
     /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
@@ -359,6 +365,11 @@ async fn create_occurrence(
                             ("budget_other", b.budget_other),
                             ("staff_fte", b.staff_fte),
                             ("staff_unit_cost", b.staff_unit_cost),
+                            ("programme_id", b.programme_id),
+                            ("level_ids", b.level_ids),
+                            ("subject_ids", b.subject_ids),
+                            ("specialty_ids", b.specialty_ids),
+                            ("class_name", b.class_name),
                         ],
                     )?,
                     organisers: b.organisers,
@@ -582,6 +593,12 @@ pub struct CreateSeries {
     until_on: Option<NaiveDate>,
     #[serde(default)]
     roster: Vec<RosterBody>,
+    /// The teaching context every occurrence takes (G-PCB-4): programme, levels, subjects, specialties and class, typed by the kernel.
+    programme_id: Option<J>,
+    level_ids: Option<J>,
+    subject_ids: Option<J>,
+    specialty_ids: Option<J>,
+    class_name: Option<J>,
     /// The pair it serves: every occurrence's delivery mode is the pair's (G60).
     engagement_id: Option<Uuid>,
     /// `in_person` or `remote` without a pair (default in person); with one, it must be the pair's.
@@ -682,6 +699,16 @@ async fn create_series(
                         .collect(),
                     engagement_id: b.engagement_id,
                     delivery_mode: b.delivery_mode,
+                    context: details(
+                        &s,
+                        vec![
+                            ("programme_id", b.programme_id),
+                            ("level_ids", b.level_ids),
+                            ("subject_ids", b.subject_ids),
+                            ("specialty_ids", b.specialty_ids),
+                            ("class_name", b.class_name),
+                        ],
+                    )?,
                 },
             },
         )

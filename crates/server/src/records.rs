@@ -633,6 +633,9 @@ async fn meta(
             .chain(b.read_model.computed.iter().map(|c| json!({ "name": c.name, "kind": "computed",
                 "type": manifest::column_type(b, &c.name).map(|t| format!("{t:?}").to_lowercase()), "label": label(&c.label) })))
             .chain(b.read_model.counts.iter().map(|c| json!({ "name": c.name, "kind": "count", "type": "int", "entity": counted(&c.entity), "label": label(&c.label) })))
+            // A ratio (whole percent of two counts) and an age (whole months since a date) read as counts (G-PCA2-1).
+            .chain(b.read_model.ratios.iter().map(|c| json!({ "name": c.name, "kind": "ratio", "type": "int", "of": c.of, "over": c.over, "label": label(&c.label) })))
+            .chain(b.read_model.ages.iter().map(|c| json!({ "name": c.name, "kind": "age", "type": "int", "of": c.of, "unit": "months", "label": label(&c.label) })))
             .collect::<Vec<_>>(),
         // Refusal texts come from the pack, so the screen shows the same words the API means (finding B24).
         "messages": s.manifest.labels.keys().filter(|k| k.starts_with("reason.")).map(|k| (k, label(k))).collect::<BTreeMap<_, _>>(),
