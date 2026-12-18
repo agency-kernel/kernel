@@ -16,7 +16,7 @@ export type Layer = {
   default_on?: boolean;
   tone?: string;
   color_by?: { field: string; tone_map: Record<string, string> };
-  choose?: { field: string; label?: string; options: string[]; value?: string };
+  choose?: { field: string; label?: string; options: string[]; value?: string; or_empty?: boolean };
 };
 export type Placed = { r: Row; l: Layer; tone: ToneName; key: string; day: string; time: string; continued: boolean; allDay: boolean };
 

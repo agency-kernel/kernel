@@ -34,3 +34,15 @@ export function itemTone(colorBy: ColorBy | undefined, value: unknown, fallback:
   const by = colorBy ? toneFor(colorBy.tone_map, value) : 'neutral';
   return by !== 'neutral' ? by : fallback;
 }
+/** A layer's reader choice (`choose`): the field, and whether a pick also keeps items with no value. */
+export type Choose = { field: string; or_empty?: boolean };
+/** The read parameters of one layer: its start range as the `filter` (the list contract's typed filter), and the
+ *  reader's pick. A pick is `f.<field>=<value>`; with `or_empty` it joins the filter as `value or empty` instead, so
+ *  a zone's holidays come with those of no zone (G-PCB-7). No pick: every value. */
+export function layerParams(start: string, range: { from: string; to: string }, choose: Choose | undefined, pick: string | undefined): Record<string, string> {
+  const span = { field: start, op: 'range', ...range };
+  if (!choose || !pick) return { filter: JSON.stringify(span) };
+  if (!choose.or_empty) return { filter: JSON.stringify(span), [`f.${choose.field}`]: pick };
+  const either = { or: [{ field: choose.field, op: 'eq', value: pick }, { field: choose.field, op: 'is_empty' }] };
+  return { filter: JSON.stringify({ and: [span, either] }) };
+}
