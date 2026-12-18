@@ -278,3 +278,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-18 16:56 | `approved/kgocc/occurrence-meeting-type-filter/a75a81edb28a` | 1 | landed | in a batch of 5; main is now 6565589b0de0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50337772675 |
 | 2026-12-18 16:56 | `approved/kgocc/calendar-day-view/2ccb3821b392` | 1 | landed | in a batch of 5; main is now 6565589b0de0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50337772675 |
 | 2026-12-18 16:56 | `approved/uifix/form-list-values/4c93aca4e091` | 1 | landed | in a batch of 5; main is now 6565589b0de0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50337772675 |
+| 2026-12-18 17:14 | `approved/kgread/membership-detail-lookups/b57e2467a5a6` | 1 | landed | main is now 2016704cd2a4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50342554735 |
