@@ -358,6 +358,9 @@ table.next: Next
 table.pages: Pages
 table.prev: Previous
 table.range: '{from}–{to} of {total}'
+table.showing: 'Showing {from}–{to} of {total}'
+table.go_to: Go to page
+table.page: Page {n}
 table.search: Search
 table.view: View
 table.view_table: table

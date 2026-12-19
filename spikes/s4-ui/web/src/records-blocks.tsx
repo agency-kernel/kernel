@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { breaksAnywhere, cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
@@ -318,9 +319,9 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           </a>
         )}
       </div>
-      <p className="meta" role="status" data-total={total}>
+      {p.pager !== 'numbered' && <p className="meta" role="status" data-total={total}>
         {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
-      </p>
+      </p>}
       {/* the page's own empty label (`empty.label`, localised by the compiler) when it has one, else the generic text */}
       {res.rows.length === 0 && !loading && <p data-empty>{p.empty?.label ?? ctx.s('table.empty')}</p>}
       {!cards && res.rows.length > 0 && (
@@ -384,7 +385,8 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           })}
         </ul>
       )}
-      {total > size && (
+      {p.pager === 'numbered' && total > 0 && <NumberedPager ctx={ctx} page={page} size={size} shown={res.rows.length} total={total} setPage={setPage} />}
+      {p.pager !== 'numbered' && total > size && (
         <nav className="pager" aria-label={ctx.s('table.pages', 'Pages')}>
           <button type="button" className="btn" disabled={page === 0} onClick={() => setPage(page - 1)}>
             {ctx.s('table.prev', 'Previous')}

@@ -55,6 +55,9 @@ export const TableProps = z
     search: z.object({ label: Label.optional() }).strict().optional(),
     filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
     page_size: z.number().int().min(5).max(100).optional(),
+    /** The pager (G-PCC-PW5): `simple` (default) shows Previous and Next; `numbered` a footer with "Showing x–y of n",
+     *  Previous, the page numbers (first, last, around the current one), Next and a "Go to" page entry. */
+    pager: z.enum(['simple', 'numbered']).optional(),
     export: z.object({ label: Label.optional(), fields: z.array(z.string()).optional() }).strict().optional(),
     view_toggle: z.boolean().optional(),
     default_view: z.enum(['table', 'cards']).optional(),
