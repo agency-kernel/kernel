@@ -360,6 +360,8 @@ table.prev: Previous
 table.range: '{from}–{to} of {total}'
 table.showing: 'Showing {from}–{to} of {total}'
 table.go_to: Go to page
+table.filters: Filters
+table.filters_active: 'Filters, {n} set'
 table.page: Page {n}
 table.search: Search
 table.view: View

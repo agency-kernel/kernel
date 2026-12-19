@@ -58,6 +58,10 @@ export const TableProps = z
     /** The pager (G-PCC-PW5): `simple` (default) shows Previous and Next; `numbered` a footer with "Showing x–y of n",
      *  Previous, the page numbers (first, last, around the current one), Next and a "Go to" page entry. */
     pager: z.enum(['simple', 'numbered']).optional(),
+    /** The toolbar (G-PCC-PW5): `full` (default) shows every filter, the view switch and export as labelled controls;
+     *  `compact` folds the filters behind a Filters icon button that shows how many are set, and draws export and the
+     *  view switch as named icon buttons. */
+    toolbar: z.enum(['full', 'compact']).optional(),
     export: z.object({ label: Label.optional(), fields: z.array(z.string()).optional() }).strict().optional(),
     view_toggle: z.boolean().optional(),
     default_view: z.enum(['table', 'cards']).optional(),
