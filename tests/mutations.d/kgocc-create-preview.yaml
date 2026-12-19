@@ -1,0 +1,15 @@
+# Mutation checks of the create preview's checks (G-PCB-5; format and rules: tests/mutations.d/README.md). Lesson
+# rows: docs/lessons.d/kgocc-create-preview.md.
+format: mutations/1
+mutations:
+  # A person's windows are read under the caller's own view: read as a system principal, a window at a site the
+  # caller does not see would tell them it exists.
+  - id: preview-windows-caller-view
+    rule: kgocc-create-preview-1
+    file: crates/mod-occurrences/src/checks.rs
+    search: "let rows = self.records.list(ctx, AVAILABILITIES, q).await?;"
+    replace: "let rows = self.records.list(&RequestCtx::system(ctx.tenant, kernel_api::Cause::Timer), AVAILABILITIES, q).await?;"
+    run: cargo test -p server --all-features --test planning_server the_create_preview_reports_each_persons_availability
+    fails_with: "availability read under the caller's own view"
+    needs: [db]
+
