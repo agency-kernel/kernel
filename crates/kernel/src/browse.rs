@@ -534,9 +534,9 @@ impl Kernel {
                 true => self.residual(s, ctx, target, "view")?,
                 false => Residual::Never,
             };
-            // G41: a lookup shows the target's display: wherever the target reads as a summary, if the display
-            // holds summary fields only.
-            let view = if module_on && crate::masks::summary_shows(target, None) {
+            // G41: a lookup shows the target's display, or its named `field` (G130): wherever the target reads as a
+            // summary, only if what it shows is in the summary.
+            let view = if module_on && crate::masks::summary_shows(target, k.field) {
                 self.summary_rows(s, ctx, target, view)?
             } else {
                 view

@@ -39,6 +39,35 @@ struct W {
 }
 
 async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The tutoring pack with the assessment's `person_label` lookup showing the pupil's `field` instead of their name.
+fn person_label_showing(field: &str) -> &'static manifest::Manifest {
+    let mut files: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    let f = files
+        .iter_mut()
+        .find(|(p, _)| p == "packs/tutoring/blueprints/assessment.yaml")
+        .unwrap();
+    let lookup = "entity: individual, by: actor_id, on: person_id,";
+    assert!(f.1.contains(lookup));
+    f.1 =
+        f.1.replacen(lookup, &format!("{lookup} field: {field},"), 1);
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .expect("pack with a person_label field");
+    Box::leak(Box::new(m))
+}
+
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -86,9 +115,8 @@ async fn world() -> Option<W> {
     .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let s = Arc::new(AppState {
-        kernel: Arc::new(db.kernel(clock.clone())),
+        kernel: Arc::new(db.kernel_on(clock.clone(), man)),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -668,4 +696,59 @@ async fn assessment_lists_name_the_pupil_and_site_under_the_readers_view() {
         named.contains(&"coord_a") && named.contains(&"manager"),
         "staff in scope read the pupil's name: {named:?}"
     );
+}
+
+/// G41 with G130: a lookup that shows a field of a pupil a guardian reads as a summary shows it only if the summary
+/// holds it; staff who read the whole pupil read it either way.
+#[tokio::test]
+async fn a_lookup_field_outside_the_summary_reads_null_for_a_guardian() {
+    for (field, shown) in [
+        ("first_name", json!("Grace")),
+        ("entered_on", json!("2026-09-01")),
+    ] {
+        let Some(w) = world_on(person_label_showing(field)).await else {
+            return;
+        };
+        let ind_id = Uuid::new_v4();
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, entered_on) \
+             VALUES ('{}', '{ind_id}', '{}', 'Grace', 'Hopper', 'learner', '{}', '2026-09-01')",
+            w.tenant.0, w.site_a, w.id["child"]
+        ))
+        .await;
+        let row = w.opened("child", "start").await;
+        let (st, _) = w
+            .call(
+                "GET",
+                &format!("/v1/records/individual/{ind_id}"),
+                "parent",
+                None,
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "the guardian reads the pupil (as a summary)"
+        );
+        for who in ["coord_a", "parent"] {
+            let (st, l) = w.call("GET", PATH, who, None).await;
+            assert_eq!(st, StatusCode::OK, "{who}: {l}");
+            let r = l["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == row["id"])
+                .cloned()
+                .unwrap_or_else(|| panic!("{who} lists the assessment: {l}"));
+            let expect = if who == "parent" && field == "entered_on" {
+                J::Null
+            } else {
+                shown.clone()
+            };
+            assert_eq!(
+                r["person_label"], expect,
+                "a lookup shows a field outside the summary only to readers of the whole pupil ({who}, {field}): {r}"
+            );
+        }
+    }
 }
