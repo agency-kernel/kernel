@@ -1,0 +1,12 @@
+# Lane KG-READ (18 Dec), G-PCA-3: an empty reference filter reads nothing, never every row the reader sees.
+format: mutations/1
+mutations:
+  # Without the kernel's early return, an empty reference filter lists every row the reader sees.
+  - id: kgread-empty-filter-kernel
+    rule: G-PCA-3
+    file: crates/kernel/src/browse.rs
+    search: "            if b.reads_nothing {\n                return Ok(Page::default());\n            }\n"
+    replace: "            // (mutated: the empty reference filter no longer reads nothing)\n"
+    run: cargo test -p server --all-features --test memberships_edge an_empty_reference_filter_reads_nothing
+    fails_with: "an empty reference filter reads nothing"
+    needs: [db]
