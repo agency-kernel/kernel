@@ -1,0 +1,44 @@
+# Mutation checks of the live records detail's header (G-PCA-13; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-detail-header.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web records detail stops drawing its subtitle line.
+  - id: ui-detail-header-web-subtitle
+    rule: uifix-dh-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      {subtitle && <p className=\"meta\">{subtitle}</p>}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "G-PCA-13 web"'
+    fails_with: "G-PCA-13 web: SUBTITLE DRAWN"
+
+  # The web records detail stops drawing its badges.
+  - id: ui-detail-header-web-badges
+    rule: uifix-dh-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      {badges.length > 0 && <div className=\"badges\">{badges}</div>}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "G-PCA-13 web"'
+    fails_with: "G-PCA-13 web: BADGE DRAWN"
+
+  # The native records detail stops drawing its subtitle line.
+  - id: ui-detail-header-native-subtitle
+    rule: uifix-dh-1
+    file: spikes/s4-ui/native/src/blocks/records/detail.tsx
+    search: "        {subtitle ? <Txt style={{ color: th.c('text.muted') }}>{subtitle}</Txt> : null}"
+    replace: "        {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "G-PCA-13 native"'
+    fails_with: "G-PCA-13 native: SUBTITLE DRAWN"
+
+  # The subtitle keeps empty fields, giving "Ada ·  · ...".
+  - id: ui-detail-header-skip-empty
+    rule: uifix-dh-1
+    file: spikes/s4-ui/runtime/src/detail-header.ts
+    search: "    if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) continue;"
+    replace: "    if (false) continue;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/detail-header.test.ts
+    fails_with: "G-PCA-13 EMPTY FIELDS LEFT OUT"

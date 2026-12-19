@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { cardBadgeFormat, cardFieldFormat, celBool, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
@@ -433,9 +433,16 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   if (!row) return loading ? <div className="block detail" data-node={node.id}><BlockState kind="loading" ctx={ctx} /></div> : null;
   const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} col={f} format={typeof f === 'string' ? undefined : f.format} {...columnFormat(f)} zone={zoneOf(p, row)} />;
   const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'link_from' ? <LinkFrom key={i} a={a} ctx={ctx} row={row} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
+  // G-PCA-13: the header under the title, as the mock detail draws it: subtitle fields joined, then the badges as pills
+  const subtitle = detailSubtitle(p.subtitle, row, meta, (f, x, fmt) => display(meta, f, x, fmt, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))));
+  const badges = (p.badges ?? []).filter((b: any) => getPath(row, b.field) != null).map((b: any) => (
+    <Formatted key={b.field} v={getPath(row, b.field)} format="pill" ctx={ctx} tones={b.tone_map} text={display(meta, b.field, getPath(row, b.field), undefined, ctx.locale, formatOptions(ctx, b.tone_map, zoneOf(p, row)))} />
+  ));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>
       {p.title && <h2>{v(p.title)}</h2>}
+      {subtitle && <p className="meta">{subtitle}</p>}
+      {badges.length > 0 && <div className="badges">{badges}</div>}
       {(p.sections ?? []).map((s: any) => (
         <DetailSection key={s.label} label={s.label} collapsed={s.collapsed}>
           <div className="fields">

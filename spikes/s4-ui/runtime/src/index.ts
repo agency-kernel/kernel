@@ -16,3 +16,4 @@ export * from "./shell-text.ts";
 export * from "./page-header.ts";
 export * from "./drawers.ts";
 export * from "./rank.ts";
+export * from "./detail-header.ts";

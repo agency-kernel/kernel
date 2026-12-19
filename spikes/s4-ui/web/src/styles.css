@@ -129,6 +129,7 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
   .collapsible .cards { display: flex; }
 }
 .detail-header .row-actions { margin-top: 8px; }
+.detail > .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-2); }
 .field { display: flex; flex-direction: column; }
 .field .k { font-size: var(--font-size-small); color: var(--color-text-muted); }
