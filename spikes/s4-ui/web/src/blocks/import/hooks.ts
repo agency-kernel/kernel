@@ -1,7 +1,7 @@
 // `import@1` state shared by the web and native renderers: the entity meta, the template, the parsed file mapped to
 // items, the bulk create job and its per-row results. Rows are numbered as in the file (the header is row 1).
 import { useEffect, useState } from 'react';
-import { evalArgs, interpolate, type BulkJob, type EntityMeta, type RecordsApi } from '@s4/runtime';
+import { formValues, interpolate, type BulkJob, type EntityMeta, type RecordsApi } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { IMPORT_MAX_ROWS } from '@s4/schema';
 import { runJob } from '../bulk-bar/client.ts';
@@ -29,7 +29,8 @@ export function useImport(node: any, ctx: RenderCtx) {
       on = false;
     };
   }, [entity]);
-  const fixed = (): Record<string, string> => evalArgs(p.values, ctx.scope);
+  // bindings read in the page's scope; a list of options for a multi-select field is sent as it is (G-PCA-14)
+  const fixed = (): Record<string, string | string[]> => formValues(p.values, ctx.scope);
   // The template's columns: the entity's fields named by the block, less those the block fixes for every row.
   const fields: string[] = (p.fields ?? []).filter((f: string) => meta?.fields.some((x) => x.name === f) && !(f in fixed()));
   const label = (f: string) => meta?.fields.find((x) => x.name === f)?.label ?? f;
@@ -84,5 +85,6 @@ const IMPORT_TEXT: Record<string, string> = {
   'import.empty': 'The file is empty.',
   'import.unknown_column': 'Column "{column}" is not one of the template\'s; it is left out.',
   'import.too_many_rows': 'The file has {count} rows; at most {max} can be imported at once.',
+  'import.value_not_option': 'Row {row}: "{value}" is not one of the choices of {field}; the row is left out.',
   'import.refused': 'Refused',
 };

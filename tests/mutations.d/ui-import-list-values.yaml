@@ -1,0 +1,33 @@
+# Mutation checks of import@1's list values for a multi-select field (G-PCA-14; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-import-list-values.md.
+format: mutations/1
+mutations:
+  # The schema takes bindings only again: a list of options is refused.
+  - id: ui-import-list-values-schema
+    rule: uifix-ilv-1
+    file: spikes/s4-ui/schema/src/blocks/import.ts
+    search: "      values: t.Map(z.union([z.string(), z.array(z.string().max(100)).max(50)])).optional(),"
+    replace: "      values: t.Args.optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-list-values.test.ts
+    fails_with: "G-PCA-14: LIST VALUE IN THE SCHEMA"
+
+  # The validator lets a list through on a field that is no multi-select.
+  - id: ui-import-list-values-only-multiple
+    rule: uifix-ilv-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "            else if (!(fm.type === 'json' && fm.options.length > 0)) out.push({ code: 'ui.import.value_list_not_multiple', params: { node: where, field: k } });"
+    replace: "            else if (false) out.push({ code: 'ui.import.value_list_not_multiple', params: { node: where, field: k } });"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-list-values.test.ts
+    fails_with: "G-PCA-14: LIST ONLY ON A MULTI-SELECT"
+
+  # A multi-select cell is sent as one string again (the server refuses it, or the row gets no choice).
+  - id: ui-import-list-values-cell
+    rule: uifix-ilv-1
+    file: spikes/s4-ui/web/src/blocks/import/csv.ts
+    search: "      if (m?.type === 'json' && m.options?.length) {"
+    replace: "      if (false) {"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-list-values.test.ts
+    fails_with: "G-PCA-14: CELL SENT AS A LIST"

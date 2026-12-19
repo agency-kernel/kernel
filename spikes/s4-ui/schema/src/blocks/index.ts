@@ -1,6 +1,6 @@
 // Block props by `name@version`, and plugin block declarations.
 import { z } from 'zod';
-import { Args, Label, NodeId } from '../common.ts';
+import { Args, Label, map, NodeId } from '../common.ts';
 import { BindingRef, CallRef, CommandRef, PluginRef, QueryRef, REF_KINDS, RouteRef, SourceRef } from '../refs.ts';
 import { Action } from '../actions.ts';
 import { TableProps } from './table.ts';
@@ -62,7 +62,7 @@ export * from './media.ts';
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
 export const BulkBarProps = bulkBarProps({ Label, NodeId, CommandRef });
 /** Rows in from a CSV file through one bulk create job (block B5): blocks/import.ts. */
-export const ImportProps = importProps({ Label, CommandRef, Args, QueryRef });
+export const ImportProps = importProps({ Label, CommandRef, Args, QueryRef, Map: map });
 /** Weekly time windows of a list as a days x times grid (block B4): blocks/weekly-grid.ts. */
 export const WeeklyGridProps = weeklyGridProps({ Label, QueryRef, CommandRef, Args });
 /** What to create, as a list of options each leading to one ref (block B6): blocks/chooser.ts. */
