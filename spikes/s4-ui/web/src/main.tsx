@@ -199,7 +199,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
       {pattern !== 'bottom-tabs' && nav}
       <div className="body">
         <header className="top">
-          <h1>{doc.title}</h1>
+          {/* G-PCC-PW6: a long title gives way (ellipsis) so the bar stays one row; the pointer shows it whole */}
+          <h1 title={doc.title}>{doc.title}</h1>
           {doc.nav.mode_switch && <ModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
           {doc.nav.scheme_switch && (
             <button
