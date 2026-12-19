@@ -31,3 +31,23 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/import-list-values.test.ts
     fails_with: "G-PCA-14: CELL SENT AS A LIST"
+
+  # #142 NIT 1: a cell splits on every comma again, so a label holding one is never named whole.
+  - id: ui-import-list-values-comma-label
+    rule: uifix-ilv-2
+    file: spikes/s4-ui/web/src/blocks/import/csv.ts
+    search: "const parts = raw.split(/[;|]/).flatMap((p) => (find(p.trim()) ? [p] : p.split(',')));"
+    replace: "const parts = raw.split(/[;,|]/);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-list-values.test.ts
+    fails_with: "#142: A LABEL WITH A COMMA IS NAMED WHOLE"
+
+  # #142 NIT 2: a cell of separators alone sends an empty list.
+  - id: ui-import-list-values-separators-only
+    rule: uifix-ilv-2
+    file: spikes/s4-ui/web/src/blocks/import/csv.ts
+    search: "        if (picked.length) out[f] = picked;"
+    replace: "        out[f] = picked;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/import-list-values.test.ts
+    fails_with: "#142: SEPARATORS ALONE LEAVE THE FIELD OUT"

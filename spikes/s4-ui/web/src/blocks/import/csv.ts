@@ -141,12 +141,16 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
         return;
       }
       const m = meta.fields.find((x) => x.name === f);
-      // a multi-select cell (a json list of options, G-PCA-14) names several choices, split on ";", "," or "|"; each
-      // one an option's label or value, else its row is not sent
+      // a multi-select cell (a json list of options, G-PCA-14) names several choices, split on ";" or "|", and on ","
+      // only where the piece names no option whole (a label may hold a comma); each one an option's label or value,
+      // else its row is not sent. A cell of separators alone names nothing and leaves the field out, as an empty cell.
       if (m?.type === 'json' && m.options?.length) {
+        const options = m.options;
+        const find = (part: string) => options.find((x) => norm(x.label) === norm(part) || norm(x.value) === norm(part));
+        const parts = raw.split(/[;|]/).flatMap((p) => (find(p.trim()) ? [p] : p.split(',')));
         const picked: string[] = [];
-        for (const part of raw.split(/[;,|]/).map((x) => x.trim()).filter(Boolean)) {
-          const o = m.options.find((x) => norm(x.label) === norm(part) || norm(x.value) === norm(part));
+        for (const part of parts.map((x) => x.trim()).filter(Boolean)) {
+          const o = find(part);
           if (!o) {
             named = false;
             problems.push({ row: i + 2, code: 'import.value_not_option', params: { row: String(i + 2), field: f, value: part } });
@@ -154,7 +158,8 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
           }
           if (!picked.includes(String(o.value))) picked.push(String(o.value));
         }
-        return void (out[f] = picked);
+        if (picked.length) out[f] = picked;
+        return;
       }
       const opt = m?.options?.find((o) => norm(o.label) === norm(raw) || norm(o.value) === norm(raw));
       out[f] = opt ? opt.value : m?.type === 'int' && /^-?\d+$/.test(raw) ? Number(raw) : m?.type === 'bool' && /^(true|false)$/i.test(raw) ? raw.toLowerCase() === 'true' : raw;
