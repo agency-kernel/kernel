@@ -27,6 +27,10 @@ export const Search = z.object({ sources: z.array(SearchSource).max(SEARCH_MAX_S
  * page that lists them. `query` and `route` are references, so the walk drops the bell for a role set that may not read
  * the query or open the route. */
 export const Bell = z.object({ query: QueryRef, route: RouteRef, args: Args.optional(), label: Label.optional() }).strict();
+/** A count drawn on a navigation item's icon, like the bell's (G-PCL-2): `total`, the rows a list query reads (its
+ * `total`); `unread`, the unread messages of an inbox query. `query` is a reference, so the walk drops the badge, not
+ * the item, for a role set that may not read it. */
+export const NavBadge = z.object({ query: QueryRef, count: z.enum(['total', 'unread']).optional() }).strict();
 export const Navigation = z
   .object({
     format: z.literal('ui/1'),
@@ -48,6 +52,8 @@ export const Navigation = z
             group: z.string().optional(),
             // `footer`: drawn at the foot of the sidebar or rail (help, settings); on bottom tabs it goes under "more"
             place: z.enum(['main', 'footer']).optional(),
+            // G-PCL-2: a count on the item's icon (open tasks, unread messages); none at 0
+            badge: NavBadge.optional(),
           })
           .strict(),
       )
@@ -56,6 +62,8 @@ export const Navigation = z
       // per role set and pattern by the validator (7 tabs, 12 in a sidebar, 12 in a group) (G133)
       .max(100),
     groups: z.array(z.object({ id: z.string(), label: Label, collapsed: z.boolean().optional() }).strict()).optional(),
+    // G-PCL-2: the bottom tabs. `labels: false` draws icons only; each label stays the tab's accessible name
+    tabs: z.object({ labels: z.boolean().optional() }).strict().optional(),
     quick_actions: z.array(CommandAction).max(3).optional(),
     // the shell's search (Mod+K); absent: no search
     search: Search.optional(),

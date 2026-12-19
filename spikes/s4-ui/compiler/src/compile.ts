@@ -668,7 +668,7 @@ export class Compiler {
     const items: DocNavItem[] = [];
     for (const it of nav.items ?? []) {
       if (!this.staticIf(it.show_if, `nav ${it.id}`)) continue;
-      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}) });
+      items.push({ id: it.id, label: it.label, icon: it.icon, ...(it.route ? { route: it.route } : {}), ...(it.args ? { args: it.args } : {}), ...(it.href ? { href: it.href } : {}), ...(it.group ? { group: it.group } : {}), ...(it.place === 'footer' ? { place: 'footer' as const } : {}), ...(it.badge ? { badge: { query: it.badge.query, count: it.badge.count ?? 'total' } } : {}) });
     }
     let shown = items;
     let more: DocNavItem[] = [];
@@ -684,6 +684,8 @@ export class Compiler {
     }
     return {
       pattern,
+      // G-PCL-2: icon-only bottom tabs (the labels stay their accessible names); other patterns keep their labels
+      ...(pattern === 'bottom-tabs' && nav.tabs?.labels === false ? { tab_labels: false as const } : {}),
       items: shown,
       more,
       // a group none of whose items this principal sees is not sent

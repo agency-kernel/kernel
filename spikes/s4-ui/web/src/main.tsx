@@ -10,6 +10,7 @@ import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
 import { Bell } from './shell/bell.tsx';
+import { badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
 import { useBrand } from './shell/brand-host.tsx';
 import { logoFor } from './shell/brand.ts';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
@@ -21,25 +22,33 @@ import './styles.css';
 const sel = { ...readSelection(location.search), token: takeToken(window) };
 const location_ = hashLocation('page.home');
 
-function NavLink({ it, current }: { it: DocNavItem; current: string }) {
+const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
+
+function NavLink({ it, current, iconOnly = false, api, strings, tick }: { it: DocNavItem; current: string; iconOnly?: boolean; api?: BadgeApi; strings?: Record<string, string>; tick?: unknown }) {
+  // G-PCL-2: the item's count on its icon, like the bell's; the name says it ("Tasks, 3")
+  const badge = useNavBadge(api ?? NO_API, it.badge, tick);
   // G-UX-6: the item's registry icon, in the theme's icon set and the link's text colour (unknown: nothing)
   const icon = (
     <span aria-hidden="true" className="ico" data-nav-icon={it.icon}>
       <Icon name={it.icon} />
+      {badge && <span className="nav-badge">{badge}</span>}
     </span>
   );
+  // G-PCL-2: icon-only tabs keep the label as the link's accessible name; a count joins the name either way
+  const name = iconOnly || badge ? badgeName(it.label, badge, strings?.['shell.nav.badge']) : undefined;
+  const text = iconOnly ? null : <span>{it.label}</span>;
   if (it.href)
     return (
-      <a className="nav-link" href={it.href} target="_blank" rel="noopener noreferrer">
+      <a className="nav-link" href={it.href} target="_blank" rel="noopener noreferrer" aria-label={name}>
         {icon}
-        <span>{it.label}</span>
+        {text}
       </a>
     );
   const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
   return (
-    <a className="nav-link" href={toHash(it.route!, args)} aria-current={current === it.route ? 'page' : undefined}>
+    <a className="nav-link" href={toHash(it.route!, args)} aria-current={current === it.route ? 'page' : undefined} aria-label={name}>
       {icon}
-      <span>{it.label}</span>
+      {text}
     </a>
   );
 }
@@ -121,8 +130,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
   const ungrouped = doc.nav.items.filter((i) => i.place !== 'footer' && (!i.group || pattern === 'bottom-tabs'));
   const logo = logoFor(brand, pattern);
+  // G-PCL-2: icon-only bottom tabs, when the navigation says so (the compiler sends it for bottom tabs only)
+  const iconOnly = doc.nav.tab_labels === false;
   const nav = (
-    <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}`}>
+    <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}${iconOnly ? ' nav-icons-only' : ''}`}>
       {logo && (
         <div className="brand-logo">
           <img src={logo} alt="" />
@@ -131,16 +142,16 @@ function App({ manifest }: { manifest: ClientManifest }) {
       <ul>
         {ungrouped.map((it) => (
           <li key={it.id}>
-            <NavLink it={it} current={current} />
+            <NavLink it={it} current={current} iconOnly={iconOnly} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
           </li>
         ))}
         {doc.nav.more.length > 0 && (
           <li>
-            <button type="button" className="nav-link" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
+            <button type="button" className="nav-link" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)} aria-label={iconOnly ? doc.strings['runtime.more'] : undefined}>
               <span aria-hidden="true" className="ico" data-nav-icon="more-horizontal">
                 <Icon name="more-horizontal" />
               </span>
-              <span>{doc.strings['runtime.more']}</span>
+              {!iconOnly && <span>{doc.strings['runtime.more']}</span>}
             </button>
           </li>
         )}
@@ -165,7 +176,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
                   .filter((i) => i.group === g.id && i.place !== 'footer')
                   .map((it) => (
                     <li key={it.id}>
-                      <NavLink it={it} current={current} />
+                      <NavLink it={it} current={current} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
                     </li>
                   ))}
               </ul>
@@ -175,7 +186,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         <ul className="nav-footer">
           {footer.map((it) => (
             <li key={it.id}>
-              <NavLink it={it} current={current} />
+              <NavLink it={it} current={current} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
             </li>
           ))}
         </ul>
@@ -184,7 +195,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         <ul className="more">
           {doc.nav.more.map((it) => (
             <li key={it.id}>
-              <NavLink it={it} current={current} />
+              <NavLink it={it} current={current} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
             </li>
           ))}
         </ul>

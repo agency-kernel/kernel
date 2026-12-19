@@ -2063,6 +2063,27 @@
          "main",
          "footer"
         ]
+       },
+       "badge": {
+        "type": "object",
+        "properties": {
+         "query": {
+          "type": "string",
+          "pattern": "^q\\.[a-z0-9_.]+$",
+          "ref": "query"
+         },
+         "count": {
+          "type": "string",
+          "enum": [
+           "total",
+           "unread"
+          ]
+         }
+        },
+        "required": [
+         "query"
+        ],
+        "additionalProperties": false
        }
       },
       "required": [
@@ -2111,6 +2132,15 @@
       ],
       "additionalProperties": false
      }
+    },
+    "tabs": {
+     "type": "object",
+     "properties": {
+      "labels": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false
     },
     "quick_actions": {
      "maxItems": 3,

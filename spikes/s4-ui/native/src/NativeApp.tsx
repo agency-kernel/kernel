@@ -12,18 +12,22 @@ import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
+import { badgeName, useNavBadge, type BadgeApi } from '../../web/src/shell/nav-badge.ts';
+
+const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
 
 type LocationAdapter = { get(): Loc; set(l: Loc): void; subscribe(fn: () => void): () => void };
 type Host = ReturnType<typeof useScreenHost>;
 
 /** A navigation item's link: its route (or external href), whether it is the page on screen, its style and content.
  *  The hash app renders a hash anchor; the router app (src/shell) its router's link. */
-export type NavLinkProps = { it: DocNavItem; to: Loc | null; selected: boolean; style: object; children: ReactNode };
+export type NavLinkProps = { it: DocNavItem; to: Loc | null; selected: boolean; style: object; children: ReactNode; name?: string };
 
-function HashNavLink({ it, to, selected, style, children, nav }: NavLinkProps & { nav: (l: Loc) => void }) {
+function HashNavLink({ it, to, selected, style, children, nav, name }: NavLinkProps & { nav: (l: Loc) => void }) {
   return (
     <Text
       role="link"
+      aria-label={name}
       {...webLink(it.href ?? toHash(to!.page, to!.args), !!it.href)}
       aria-current={selected ? 'page' : undefined}
       onPress={() => {
@@ -38,7 +42,10 @@ function HashNavLink({ it, to, selected, style, children, nav }: NavLinkProps & 
   );
 }
 
-function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; current: string; pattern: string; theme: Record<string, string>; Link: (p: NavLinkProps) => ReactNode }) {
+function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, strings, tick }: { it: DocNavItem; current: string; pattern: string; theme: Record<string, string>; Link: (p: NavLinkProps) => ReactNode; iconOnly?: boolean; api?: BadgeApi; strings?: Record<string, string>; tick?: unknown }) {
+  // G-PCL-2: the item's count on its icon, like the web's; icon-only tabs keep the label as the link's name
+  const badge = useNavBadge(api ?? NO_API, it.badge, tick);
+  const name = iconOnly || badge ? badgeName(it.label, badge, strings?.['shell.nav.badge']) : undefined;
   const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
   const selected = !it.href && current === it.route;
   const vertical = pattern !== 'sidebar';
@@ -48,8 +55,10 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
       it={it}
       to={it.href ? null : { page: it.route!, args }}
       selected={selected}
+      name={name}
       style={{
-        minHeight: 44,
+        minHeight: iconOnly ? 48 : 44,
+        justifyContent: 'center',
         ...shape.box,
         textAlign: vertical ? 'center' : 'left',
         fontSize: vertical ? 12 : 16,
@@ -66,8 +75,13 @@ function NavLink({ it, current, pattern, theme, Link }: { it: DocNavItem; curren
       {/* G-UX-6: the item's registry icon, in the link's text colour (unknown: nothing) */}
       <View aria-hidden testID={`nav-icon-${it.icon}`}>
         <Icon name={it.icon} size={20} color={selected ? theme['color.brand.onPrimary'] : theme['color.text.default']} />
+        {badge ? (
+          <Text testID={`nav-badge-${it.id}`} style={{ position: 'absolute', top: -6, left: 12, minWidth: 18, paddingHorizontal: 5, borderRadius: 9, overflow: 'hidden', backgroundColor: theme['color.status.danger'], color: theme['color.text.inverse'], fontSize: 11, fontWeight: '700', lineHeight: 18, textAlign: 'center' }}>
+            {badge}
+          </Text>
+        ) : null}
       </View>
-      <Text numberOfLines={1} style={shape.label}>{it.label}</Text>
+      {iconOnly ? null : <Text numberOfLines={1} style={shape.label}>{it.label}</Text>}
     </Link>
   );
 }
@@ -122,6 +136,9 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
     );
   const { doc, theme, ctx } = st;
   const pattern = doc.nav.pattern;
+  // G-PCL-2: icon-only bottom tabs (sent for bottom tabs only) and the API and strings each item's badge reads
+  const iconOnly = doc.nav.tab_labels === false;
+  const badgeProps = { api: ctx.api as any, strings: doc.strings, tick: `${ctx.tick}:${doc.page}` };
   const current = doc.route === 'page.home' ? doc.page : doc.route;
   const side = pattern === 'rail' ? LAYOUT.nav.rail : pattern === 'sidebar' ? LAYOUT.nav.sidebar : 0;
   const footer = pattern === 'bottom-tabs' ? [] : doc.nav.items.filter((i) => i.place === 'footer');
@@ -139,16 +156,16 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
       <View role="list" style={pattern === 'bottom-tabs' ? { flexDirection: 'row' } : undefined}>
         {ungrouped.map((it) => (
           <View role="listitem" key={it.id} style={pattern === 'bottom-tabs' ? { flex: 1, minWidth: 0 } : undefined}>
-            <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
+            <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} iconOnly={iconOnly} {...badgeProps} />
           </View>
         ))}
         {doc.nav.more.length > 0 && (
           <View role="listitem" style={{ flex: 1 }}>
-            <Pressable role="button" aria-expanded={moreOpen} onPress={() => setMoreOpen(!moreOpen)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <Pressable role="button" aria-expanded={moreOpen} aria-label={iconOnly ? doc.strings['runtime.more'] : undefined} onPress={() => setMoreOpen(!moreOpen)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
               <View aria-hidden testID="nav-icon-more-horizontal">
                 <Icon name="more-horizontal" size={20} color={theme['color.text.default']} />
               </View>
-              <Text style={{ fontSize: 12 }}>{doc.strings['runtime.more']}</Text>
+              {iconOnly ? null : <Text style={{ fontSize: 12 }}>{doc.strings['runtime.more']}</Text>}
             </Pressable>
           </View>
         )}
@@ -175,7 +192,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
                   .filter((i) => i.group === g.id && i.place !== 'footer')
                   .map((it) => (
                     <View role="listitem" key={it.id}>
-                      <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
+                      <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} {...badgeProps} />
                     </View>
                   ))}
               </View>
@@ -185,7 +202,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
         <View role="list" style={{ marginTop: 'auto', paddingTop: 16, borderTopWidth: 1, borderColor: theme['color.surface.border'] }}>
           {footer.map((it) => (
             <View role="listitem" key={it.id}>
-              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
+              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} {...badgeProps} />
             </View>
           ))}
         </View>
@@ -194,7 +211,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
         <View role="list">
           {doc.nav.more.map((it) => (
             <View role="listitem" key={it.id}>
-              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} />
+              <NavLink it={it} current={current} pattern={pattern} theme={theme} Link={Link} {...badgeProps} />
             </View>
           ))}
         </View>
