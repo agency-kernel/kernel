@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { breaksAnywhere, cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { activeFilters, breaksAnywhere, cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
@@ -214,6 +214,10 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const [picked, setView] = useState<'table' | 'cards' | null>(null);
   const view = picked ?? (p.collapse === 'cards' && ctx.doc.key.size_class === 'compact' ? 'cards' : (p.default_view ?? 'table'));
   const size = p.page_size ?? 25;
+  // G-PCC-PW5: a compact toolbar folds the filters behind one button that shows how many are set
+  const compact = p.toolbar === 'compact';
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const setCount = activeFilters(filters);
   const extra = useMemo(() => {
     const e: Record<string, string> = { offset: String(page * size), limit: String(size) };
     if (dq) e.q = dq;
@@ -289,6 +293,9 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
       </div>
     );
   };
+  const filterControls = (p.filters ?? []).map((f: any) => (
+    <Filter key={f.field} f={f} meta={meta} ctx={ctx} value={filters[f.field] ?? ''} set={(v) => setFilters({ ...filters, [f.field]: v })} />
+  ));
   return (
     <div data-columns={cols.map(fieldOf).join(',')} className={`block table-block records${p.density === 'compact' ? ' dense' : ''}`} data-node={node.id} aria-busy={loading || undefined}>
       {p.title && <h2>{p.title}</h2>}
@@ -296,21 +303,36 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
         {p.search && (
           <input type="search" aria-label={p.search.label ?? ctx.s('table.search', 'Search')} placeholder={p.search.label ?? ctx.s('table.search', 'Search')} value={q} onChange={(e) => setQ(e.target.value)} />
         )}
-        {(p.filters ?? []).map((f: any) => (
-          <Filter key={f.field} f={f} meta={meta} ctx={ctx} value={filters[f.field] ?? ''} set={(v) => setFilters({ ...filters, [f.field]: v })} />
-        ))}
+        {!compact && filterControls}
+        {compact && (p.filters ?? []).length > 0 && (
+          <button
+            type="button"
+            className="btn icon-btn filters-toggle"
+            aria-expanded={filtersOpen}
+            aria-controls={`${node.id}-filters`}
+            aria-label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}
+            onClick={() => setFiltersOpen(!filtersOpen)}
+          >
+            <Icon name="filter" />
+            {setCount > 0 && (
+              <span className="count" aria-hidden="true">
+                {setCount}
+              </span>
+            )}
+          </button>
+        )}
         {p.view_toggle && (
           <div role="group" aria-label={ctx.s('table.view', 'View')}>
             {(['table', 'cards'] as const).map((v) => (
-              <button key={v} type="button" className="btn" aria-pressed={view === v} onClick={() => setView(v)}>
-                {ctx.s(`table.view_${v}`, v)}
+              <button key={v} type="button" className={compact ? 'btn icon-btn' : 'btn'} aria-pressed={view === v} aria-label={compact ? ctx.s(`table.view_${v}`, v) : undefined} onClick={() => setView(v)}>
+                {compact ? <Icon name={v === 'table' ? 'menu' : 'layers'} /> : ctx.s(`table.view_${v}`, v)}
               </button>
             ))}
           </div>
         )}
         {p.export && (
-          <button type="button" className="btn" onClick={doExport} disabled={total === 0}>
-            {p.export.label ?? ctx.s('table.export', 'Export CSV')}
+          <button type="button" className={compact ? 'btn icon-btn' : 'btn'} aria-label={compact ? (p.export.label ?? ctx.s('table.export', 'Export CSV')) : undefined} onClick={doExport} disabled={total === 0}>
+            {compact ? <Icon name="download" /> : (p.export.label ?? ctx.s('table.export', 'Export CSV'))}
           </button>
         )}
         {p.create && (p.create.call || res.can[p.create.command] !== false) && (
@@ -319,6 +341,11 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           </a>
         )}
       </div>
+      {compact && filtersOpen && (
+        <div id={`${node.id}-filters`} className="filter-fold" role="group" aria-label={ctx.s('table.filters', 'Filters')}>
+          {filterControls}
+        </div>
+      )}
       {p.pager !== 'numbered' && <p className="meta" role="status" data-total={total}>
         {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
       </p>}

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { activeFilters, cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -187,6 +187,10 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       </View>
     );
   const create = p.create && (p.create.call || res.can[p.create.command] !== false) ? p.create : null;
+  // G-PCC-PW5: a compact toolbar folds the filters behind one button that names how many are set
+  const compact = p.toolbar === 'compact';
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const setCount = activeFilters(controls.filters);
   return (
     <Card>
       <View testID={`node-${node.id}`} aria-busy={loading || undefined} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ gap: th.space(2) }}>
@@ -203,9 +207,18 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
                 style={{ minHeight: th.control, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), fontSize: th.font, color: th.c('text.default') }}
               />
             ) : null}
-            {(p.filters ?? []).map((f: any) => (
-              <ListFilter key={f.field} f={f} meta={meta} ctx={ctx} value={controls.filters[f.field] ?? ''} set={(v) => controls.setFilter(f.field, v)} />
-            ))}
+            {compact && (p.filters ?? []).length > 0 ? (
+              <Btn
+                label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}
+                pressed={filtersOpen}
+                onPress={() => setFiltersOpen(!filtersOpen)}
+              />
+            ) : null}
+            {!compact || filtersOpen
+              ? (p.filters ?? []).map((f: any) => (
+                  <ListFilter key={f.field} f={f} meta={meta} ctx={ctx} value={controls.filters[f.field] ?? ''} set={(v) => controls.setFilter(f.field, v)} />
+                ))
+              : null}
             {p.view_toggle ? (
               <View role="group" aria-label={ctx.s('table.view', 'View')} style={{ flexDirection: 'row', gap: th.space(1) }}>
                 {(['table', 'cards'] as const).map((v) => (
