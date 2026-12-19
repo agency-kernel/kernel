@@ -302,3 +302,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-18 22:44 | `approved/kgocc/participation-labels/8e3581382f36` | 1 | landed | in a batch of 4; main is now a900147dc345; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50396286938 |
 | 2026-12-18 22:47 | `approved/kgread/person-school-fields/fe2997c1178f` | 1 | conflict | kgread/person-school-fields does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50402035580 |
 | 2026-12-18 23:30 | `approved/kgview/import-refs/03959de60af7` | 1 | landed | main is now 82956f38a99a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50407773948 |
+| 2026-12-19 00:40 | `approved/uifix/tile-error-meta/8e2ae39bef15` | 1 | landed | main is now a36e5a7e14d4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50417023002 |
