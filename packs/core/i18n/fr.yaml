@@ -340,6 +340,7 @@ reason.report_period.too_many: "Trop de personnes sur ce site pour ouvrir leurs 
 reason.report_section.report_signed: "Le compte rendu est signé : ses parties et évaluations ne peuvent plus changer"
 reason.session_feedback.occurrence_mismatch: "L'avis ne correspond pas à sa séance : même site, tuteur et élève"
 reason.session_feedback.session_not_done: "Un avis se donne sur une séance qui a eu lieu"
+reason.event_summary.occurrence_mismatch: "La synthèse ne correspond pas à son événement : une sortie, même site et même tuteur"
 reason.bulk.item_count: "Une action groupée prend au moins un élément et au plus {max}"
 config.bulk.max_items: "Éléments qu'une action groupée peut porter"
 config.bulk.chunk_items: "Éléments qu'une exécution d'une tâche groupée prend"

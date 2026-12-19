@@ -1,0 +1,45 @@
+# Mutation checks of event summaries (packs/tutoring/blueprints/event_summary.yaml, G46; format and rules:
+# tests/mutations.d/README.md). Each entry removes one wall of the summary and shows that
+# crates/server/tests/planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer
+# catches it. Lesson rows: docs/lessons.d/kgocc-event-summary.md.
+format: mutations/1
+mutations:
+  # A tutor reads and writes the summaries of the events they deliver only.
+  - id: event-summary-tutor-own
+    rule: kgocc-event-summary-1
+    file: packs/tutoring/access/policies.d/event_summary.cedar
+    search: "when { resource.tenant == principal.tenant && resource.provider == principal };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning_server a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer
+    fails_with: "event summary read out of scope by another tutor"
+    needs: [db]
+
+  # A coordinator reads and writes the summaries of the sites under the org units they manage only.
+  - id: event-summary-coordinator-scope
+    rule: kgocc-event-summary-1
+    file: packs/tutoring/access/policies.d/event_summary.cedar
+    search: "when { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test planning_server a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer
+    fails_with: "event summary read out of scope by another site's coordinator"
+    needs: [db]
+
+  # A later rewrite keeps the first writer (RULE-SYN-001).
+  - id: event-summary-first-writer
+    rule: kgocc-event-summary-2
+    file: packs/tutoring/blueprints/event_summary.yaml
+    search: "    set:\n      text: inputs.text\nrelations:"
+    replace: "    set:\n      text: inputs.text\n      filled_by: actor\nrelations:"
+    run: cargo test -p server --all-features --test planning_server a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer
+    fails_with: "event summary keeps its first writer"
+    needs: [db]
+
+  # Only an event that started has a summary (RULE-SYN-002).
+  - id: event-summary-only-started
+    rule: kgocc-event-summary-2
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "- { states: [in_progress], effect: summary.open }"
+    replace: "- { states: [in_progress, missed], effect: summary.open }"
+    run: cargo test -p server --all-features --test planning_server a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer
+    fails_with: "event summary of an event that never started"
+    needs: [db]

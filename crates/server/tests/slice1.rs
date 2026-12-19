@@ -618,7 +618,15 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 50] = [
+    const UNPROBED: [(&str, &str); 52] = [
+        (
+            "/v1/commands/event_summaries/{id}/fill_in",
+            "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",
+        ),
+        (
+            "/v1/commands/event_summaries/{id}/rewrite",
+            "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",
+        ),
         (
             "/v1/commands/invitations/{id}/invite",
             "no invitation in this world (staff only, no party attribute): covered by kernel tests::identity (a tutor sees no invitation)",
