@@ -310,3 +310,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-19 03:12 | `approved/kgview/lookup-filter/7e712355609b` | 1 | landed | main is now b9a3398a43ce; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50434143512 |
 | 2026-12-19 04:01 | `approved/kgocc/create-preview-checks/b6c6f786a218` | 1 | landed | main is now 81fd5cd2df4f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50439932259 |
 | 2026-12-19 04:38 | `approved/kgview/bundle-3/4b04c47d1a2b` | 1 | landed | main is now f95fb1b817f5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50442379458 |
+| 2026-12-19 06:11 | `approved/kgocc/event-summary/5ac94cadd7e7` | 1 | landed | main is now 77cc94ad3281; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50450954469 |
