@@ -17,8 +17,8 @@ mutations:
   - id: ui-card-dates-web
     rule: uifix-cd-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "card.meta.map((m: string) => display(meta, m, getPath(row, m), cardFieldFormat(m, p.columns, meta),"
-    replace: "card.meta.map((m: string) => display(meta, m, getPath(row, m), undefined,"
+    search: "card.meta.map((m: string) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta),"
+    replace: "card.meta.map((m: string) => display(meta, m, columnValue(row, columnFor(m, p.columns)), undefined,"
     dir: spikes/s4-ui
     run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cards
     fails_with: "G48 web: the card meta shows the birth date"
@@ -27,8 +27,28 @@ mutations:
   - id: ui-card-dates-native
     rule: uifix-cd-1
     file: spikes/s4-ui/native/src/blocks/records/table.tsx
-    search: "card.meta.map((m) => display(meta, m, row[m], cardFieldFormat(m, p.columns, meta),"
-    replace: "card.meta.map((m) => display(meta, m, row[m], undefined,"
+    search: "card.meta.map((m) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta),"
+    replace: "card.meta.map((m) => display(meta, m, columnValue(row, columnFor(m, p.columns)), undefined,"
     dir: spikes/s4-ui
     run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cards
     fails_with: "G48 native: the card meta shows the birth date"
+
+  # G-UX-5 on the phone (records door): the card badge text in its column's format, not the pill text.
+  - id: ui-card-badge-native-records
+    rule: uifix-cd-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "row[card.badge], cardBadgeFormat(card.badge, p.columns, meta), ctx.locale"
+    replace: "row[card.badge], 'pill', ctx.locale"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cards
+    fails_with: "G-UX-5 native: the badge in the column's numeric date format"
+
+  # The same on the mock door (the a11y parity page): web and native draw one badge text.
+  - id: ui-card-badge-native-mock
+    rule: uifix-cd-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: " format={cardBadgeFormat(card.badge, cols, null)} />}"
+    replace: " />}"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off parity
+    fails_with: "a11y parity nw-carer-visit @360"

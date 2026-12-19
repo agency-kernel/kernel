@@ -1,7 +1,7 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
-import { activePreset, celBool, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
+import { activePreset, cardBadgeFormat, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -214,7 +214,7 @@ const Repeat = ({ node, ctx }: NodeProps) => (
 
 // ---------------- blocks
 function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; inLink?: boolean }) {
-  const v = getPath(row, fieldOf(col));
+  const v = columnValue(row, col);
   const fmt = typeof col === 'string' ? undefined : col.format;
   const main = <Formatted v={v} format={fmt} ctx={ctx} {...columnFormat(col)} inLink={inLink} />;
   if (typeof col === 'string' || (!col.icon && !col.secondary)) return main;
@@ -293,15 +293,15 @@ const MockTable = ({ node, ctx }: NodeProps) => {
         <ul className="cards">
           {res.rows.map((row) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
-            const title = formatValue(getPath(row, card.title), fmtOf(card.title), ctx.locale, formatOptions(ctx));
+            const title = formatValue(columnValue(row, columnFor(card.title, cols)), fmtOf(card.title), ctx.locale, formatOptions(ctx));
             const href = rowLink(row);
             const tones = cardTones(card, p.columns);
             const accent = cardAccent(card.badge ? getPath(row, card.badge) : undefined, tones, ctx);
             return (
               <li key={row.id ?? JSON.stringify(row)} className="card" data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
-                {card.meta && <p className="meta">{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale, formatOptions(ctx))).join(' · ')}</p>}
-                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} />}
+                {card.meta && <p className="meta">{card.meta.map((m: string) => formatValue(columnValue(row, columnFor(m, cols)), fmtOf(m), ctx.locale, formatOptions(ctx))).join(' · ')}</p>}
+                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} text={formatValue(getPath(row, card.badge), cardBadgeFormat(card.badge, cols, null), ctx.locale, formatOptions(ctx, tones))} />}
                 {acts.length > 0 && (
                   <div className="row-actions">
                     {acts.map((a, i) => (

@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { cardFieldFormat, celBool, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { cardBadgeFormat, cardFieldFormat, celBool, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
@@ -51,8 +51,8 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   return formatValue(v, format, locale, o);
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
-function Cell({ ctx, meta, row, field, format, tones, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; format?: string; tones?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
-  const v = getPath(row, field);
+function Cell({ ctx, meta, row, field, col, format, tones, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
+  const v = col === undefined ? getPath(row, field) : columnValue(row, col);
   return <Formatted v={v} format={format} ctx={ctx} tones={tones} steps={steps} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone, steps))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
@@ -236,7 +236,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
   const cell = (row: Row, c: any, inLink = false) => {
-    const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
+    const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} col={c} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
     if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;
     const sec = c.secondary ? display(meta, c.secondary, getPath(row, c.secondary), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))) : undefined;
     return (
@@ -350,14 +350,14 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           {res.rows.map((row) => {
             const card = p.card ?? { title: fieldOf(cols[0]), meta: cols.slice(1).map(fieldOf) };
             const href = rowLink(row);
-            const title = display(meta, card.title, getPath(row, card.title), cardFieldFormat(card.title, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
+            const title = display(meta, card.title, columnValue(row, columnFor(card.title, p.columns)), cardFieldFormat(card.title, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
             const tones = cardTones(card, p.columns);
             const accent = cardAccent(card.badge ? getPath(row, card.badge) : undefined, tones, ctx);
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)} data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
-                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, getPath(row, m), cardFieldFormat(m, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)))).join(' · ')}</p>}
-                {card.badge && <Cell ctx={ctx} meta={meta} row={row} field={card.badge} format="pill" tones={tones} />}
+                {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)))).join(' · ')}</p>}
+                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} text={display(meta, card.badge, getPath(row, card.badge), cardBadgeFormat(card.badge, p.columns, meta), ctx.locale, formatOptions(ctx, tones, zoneOf(p, row)))} />}
                 {actions(row)}
               </li>
             );
@@ -411,7 +411,7 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
   // G37, G-UX-1: a refused or failed read says so (with a retry); one under way says it is loading
   if (res.error) return <div className="block detail" data-node={node.id}><ErrorState ctx={ctx} error={res.error} meta={meta} /></div>;
   if (!row) return loading ? <div className="block detail" data-node={node.id}><BlockState kind="loading" ctx={ctx} /></div> : null;
-  const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} format={typeof f === 'string' ? undefined : f.format} {...columnFormat(f)} zone={zoneOf(p, row)} />;
+  const v = (f: any) => <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(f)} col={f} format={typeof f === 'string' ? undefined : f.format} {...columnFormat(f)} zone={zoneOf(p, row)} />;
   const acts = node.actions.filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) => (a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'link_from' ? <LinkFrom key={i} a={a} ctx={ctx} row={row} /> : <a key={i} className="btn" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>{a.label}</a>));
   return (
     <div className="block detail" data-node={node.id} data-record={String(row.id)}>

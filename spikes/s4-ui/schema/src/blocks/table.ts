@@ -20,6 +20,8 @@ const Column = z
     tone_map: map(ToneName).optional(),
     /** A `steps` column's steps in order (G25): each step's key in the value, its label, an icon. */
     steps: z.array(z.object({ key: z.string().max(64), label: Label, icon: IconName.optional() }).strict()).min(1).max(12).optional(),
+    /** A `range` column (G-PCB-3): its field is the low end, `to` the row's field of the high end, `unit` shown after. */
+    range: z.object({ to: z.string(), unit: Label.optional() }).strict().optional(),
   })
   .strict();
 export const TableProps = z

@@ -3,7 +3,7 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { activePreset, celBool, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
 import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
@@ -322,15 +322,17 @@ export function fmtOpts(ctx: RenderCtx, tones?: unknown, steps?: unknown): Forma
   return { ...(typeof cur === 'string' ? { currency: cur } : {}), ...(tones && typeof tones === 'object' && !Array.isArray(tones) ? { tones: tones as Record<string, string> } : {}), ...(Array.isArray(steps) ? { steps } : {}) };
 }
 /** A pill: its text in its tone's colour (the theme value of the tone's token); plain text when unknown. */
-export function Pill({ v, ctx, tones }: { v: unknown; ctx: RenderCtx; tones?: unknown }) {
+export function Pill({ v, ctx, tones, format = 'pill' }: { v: unknown; ctx: RenderCtx; tones?: unknown; format?: string }) {
   const th = useT();
   const o = fmtOpts(ctx, tones);
-  return <Txt style={{ fontSize: th.small, color: toneValue(pillTone(v, o), th.t) }}>{formatValue(v, 'pill', ctx.locale, o)}</Txt>;
+  // the tone is the pill's; the text may take another format (a card badge in its column's format, G-UX-5)
+  return <Txt style={{ fontSize: th.small, color: toneValue(pillTone(v, o), th.t) }}>{formatValue(v, format, ctx.locale, o)}</Txt>;
 }
 
 // ---------------- blocks
 function cellText(row: Row, col: any, ctx: RenderCtx) {
-  const v = getPath(row, fieldOf(col));
+  // a range column reads its two fields (G-PCB-3), any other its one
+  const v = columnValue(row, col);
   const fmt = typeof col === 'string' ? undefined : col.format;
   return formatValue(v, fmt, ctx.locale, typeof col === 'string' ? fmtOpts(ctx) : fmtOpts(ctx, col.tone_map ?? col.tones, col.steps));
 }
@@ -376,7 +378,7 @@ function Table({ node, ctx }: NodeProps) {
           <View role="listitem" key={row.id ?? JSON.stringify(row)} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: 4 }}>
             {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
             {card.meta && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m: string) => formatValue(getPath(row, m), fmtOf(m), ctx.locale, fmtOpts(ctx))).join(' · ')}</Txt>}
-            {card.badge && <Pill v={getPath(row, card.badge)} ctx={ctx} tones={card.tones} />}
+            {card.badge && <Pill v={getPath(row, card.badge)} ctx={ctx} tones={card.tones} format={cardBadgeFormat(card.badge, cols, null)} />}
             {acts.length > 0 && <RowActions>{acts.map((a, i) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>}
           </View>
         );
@@ -431,7 +433,7 @@ function Detail({ node, ctx }: NodeProps) {
   const th = useT();
   const row = bindingResult(p, ctx).rows[0];
   if (!row) return null;
-  const v = (f: any) => formatValue(getPath(row, fieldOf(f)), typeof f === 'string' ? undefined : f.format, ctx.locale, fmtOpts(ctx));
+  const v = (f: any) => formatValue(columnValue(row, f), typeof f === 'string' ? undefined : f.format, ctx.locale, fmtOpts(ctx));
   const actions = node.actions.length > 0 && <RowActions>{node.actions.map((a: DocAction, i: number) => <ActionBtn key={i} a={a} ctx={ctx} row={row} />)}</RowActions>;
   if (p.variant === 'header')
     return (

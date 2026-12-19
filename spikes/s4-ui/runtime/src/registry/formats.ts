@@ -26,7 +26,7 @@ export type StepConfig = { key: string; label: string; icon?: string };
 export type Step = StepConfig & { met: boolean };
 
 /** How a renderer draws a formatted value beyond its text. */
-export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps';
+export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps' | 'chips';
 
 export type FormatEntry = {
   render: FormatRender;
@@ -67,15 +67,31 @@ const dated = (opts: Intl.DateTimeFormatOptions) => (v: unknown, locale: string,
   const timeZone = knownZone(o.zone);
   return new Intl.DateTimeFormat(locale, { ...opts, timeZone }).format(d);
 };
+/** A day in digits, the locale's order (G-PCA-12). */
+const NUMERIC_DAY: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
-/** The text of a value with no format: lists joined, booleans as marks, objects never as `[object Object]`. */
+/** The text of a value with no format: lists joined, booleans as marks, a labelled item (`{id, label}`) as its label,
+ *  other objects never as `[object Object]`. */
 function plain(v: unknown): string {
   if (Array.isArray(v)) return v.map(plain).join(', ');
   if (typeof v === 'boolean') return v ? '✓' : '✗';
-  if (v && typeof v === 'object') return '';
+  if (v && typeof v === 'object') return Object.hasOwn(v, 'label') ? itemLabel(v) : '';
   return String(v);
+}
+
+/** An item of a list of references (`{id, label}`, G-PCA-6 `list_labels`): its label; a dash for one the reader may
+ *  not see (a null label) or one with no text. A bare string is its own label. */
+function itemLabel(v: unknown): string {
+  if (typeof v === 'string') return str(v) ?? EMPTY;
+  const o = obj(v);
+  return str(o?.label) ?? EMPTY;
+}
+
+/** The labels of a list of references (G-PCA-8), in the list's order; null when the value is not a list. */
+export function labelsOf(v: unknown): string[] | null {
+  return Array.isArray(v) ? v.map(itemLabel) : null;
 }
 
 function personName(v: unknown): string {
@@ -143,6 +159,18 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
         : dated({ weekday: 'short', day: 'numeric', month: 'short' })(v, l, o),
     example: '2026-12-01',
   },
+  /** A date in digits, in the locale's order (G-PCA-12): `18/12/2026` in fr, `12/18/2026` in en; no weekday, the
+   *  year always shown. A calendar date (`YYYY-MM-DD`) is that date in any zone; an instant, its day in the zone. */
+  'date-numeric': {
+    render: 'text',
+    text: (v, l, o) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(String(v))
+        ? new Intl.DateTimeFormat(l, { ...NUMERIC_DAY, timeZone: 'UTC' }).format(new Date(String(v)))
+        : dated(NUMERIC_DAY)(v, l, o),
+    example: '2026-12-01',
+  },
+  /** An instant in digits with its wall time (G-PCA-12): `01/12/2026 10:30` in fr, in the record's zone. */
+  'datetime-numeric': { render: 'text', text: dated({ ...NUMERIC_DAY, hour: '2-digit', minute: '2-digit' }), example: '2026-12-01T09:30:00Z' },
   // An instant as people say it: the time alone today, the date and time otherwise (reader's zone).
   when: {
     render: 'text',
@@ -176,6 +204,31 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
   phone: { render: 'tel', text: (v) => plain(v), example: '+1 555 0100' },
   /** A position in a ranking (block B2): `#1`, `#2`…; a value that is not a whole number of at least 1 shows as plain text. */
   rank: { render: 'text', text: (v) => { const n = num(v); return n !== null && Number.isInteger(n) && n >= 1 ? `#${n}` : plain(v); }, example: 1 },
+  /** A range over two numbers (G-PCB-3), `{ from, to, unit }` or `[from, to]`: `11–16 years`; one end alone `≥ 11` or
+   *  `≤ 16`; both empty is a dash. A column builds it from its field and `range.to` (see `columnValue`). */
+  range: {
+    render: 'text',
+    text: (v, l) => {
+      const o = obj(v);
+      const [a, b, unit] = Array.isArray(v) ? [v[0], v[1], undefined] : o ? [o.from, o.to, str(o.unit)] : [undefined, undefined, undefined];
+      if (!Array.isArray(v) && !o) return plain(v);
+      const f = new Intl.NumberFormat(l, { maximumFractionDigits: 2 });
+      const [x, y] = [num(a), num(b)];
+      const body = x !== null && y !== null ? (x === y ? f.format(x) : `${f.format(x)}–${f.format(y)}`) : x !== null ? `≥ ${f.format(x)}` : y !== null ? `≤ ${f.format(y)}` : null;
+      return body === null ? EMPTY : unit ? `${body} ${unit}` : body;
+    },
+    example: { from: 11, to: 16, unit: 'years' },
+  },
+  /** A list of references (`[{id, label}]`, G-PCA-8): each item's label in order, a dash for one the reader may not see
+   *  (`Maths, —, Physics`). Web draws one chip per item; native draws this text. An empty list is a dash. */
+  labels: {
+    render: 'chips',
+    text: (v) => {
+      const l = labelsOf(v);
+      return l === null ? plain(v) : l.length ? l.join(', ') : EMPTY;
+    },
+    example: [{ id: 'a1', label: 'Maths' }, { id: 'b2', label: null }, { id: 'c3', label: 'Physics' }],
+  },
   /** Minutes after local midnight (G62) as a 24-hour `HH:MM` (1050 reads 17:30, 1440 the end of the day 24:00); a
    *  value that is not a whole minute of the day shows as plain text. */
   minutes: { render: 'text', text: (v) => minutesText(v) ?? plain(v), example: 1050 },

@@ -2,7 +2,7 @@
 // formats and values, the tenant's declared currency, and tones that are names mapped to colour tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
+import { columnFor, columnValue, FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, labelsOf, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
 
 test('every format name has one entry with a catalogue example that formats to text', () => {
   assert.deepEqual(Object.keys(FORMATS).sort(), [...FORMAT_NAMES].sort());
@@ -21,7 +21,7 @@ test('empty values, unknown formats and unreadable values show plain text, never
   assert.equal(formatValue('x', 'nope', 'en'), 'x');
   assert.equal(formatValue(['a', 'b'], undefined, 'en'), 'a, b');
   for (const n of ['number', 'integer', 'count', 'percent', 'progress', 'hours', 'currency', 'ratio']) assert.equal(formatValue('abc', n, 'en'), 'abc', n);
-  for (const n of ['date', 'datetime', 'datetime-short', 'time', 'when']) assert.equal(formatValue('not a date', n, 'en'), 'not a date', n);
+  for (const n of ['date', 'datetime', 'datetime-short', 'time', 'when', 'date-numeric', 'datetime-numeric']) assert.equal(formatValue('not a date', n, 'en'), 'not a date', n);
   assert.equal(formatValue({ a: 1 }, 'text', 'en'), '', 'an object never reads [object Object]');
   assert.equal(formatValue(5, 'integer', 'not a locale!'), '5', 'a locale Intl refuses falls back to plain text');
 });
@@ -79,4 +79,48 @@ test('an email or phone link carries the address alone: no extra recipients, no 
   assert.equal(formatHref('phone', '+1 555?x'), null);
   assert.equal(formatHref('text', 'sam@example.test'), null, 'only email and phone formats link');
   assert.equal(formatHref('email', 42), null);
+});
+
+test('labels (G-PCA-8): a list of references reads its items\' labels, a dash for one the reader may not see', () => {
+  const v = [{ id: 'a1', label: 'Maths' }, { id: 'b2', label: null }, { id: 'c3', label: 'Physics' }];
+  assert.equal(formatValue(v, 'labels', 'en'), 'Maths, —, Physics');
+  assert.equal(formatValue([], 'labels', 'en'), '—', 'an empty list is a dash');
+  assert.equal(formatValue(['Maths', ''], 'labels', 'en'), 'Maths, —', 'bare strings are their own labels');
+  assert.equal(formatValue('x', 'labels', 'en'), 'x', 'a value that is not a list is plain text');
+  assert.equal(formatOf('labels')?.render, 'chips');
+  assert.deepEqual(labelsOf(v), ['Maths', '—', 'Physics']);
+  assert.equal(labelsOf('x'), null);
+  // the plain fallback reads an item's label too, so a column without a format never prints only commas
+  assert.equal(formatValue(v, undefined, 'en'), 'Maths, —, Physics');
+  assert.equal(formatValue({ id: 'a1', label: 'Maths' }, 'text', 'en'), 'Maths');
+});
+
+test('date-numeric and datetime-numeric (G-PCA-12): digits in the locale\'s order, with the year, no weekday', () => {
+  assert.equal(formatValue('2026-12-01', 'date-numeric', 'fr-FR'), '01/12/2026');
+  assert.equal(formatValue('2026-12-01', 'date-numeric', 'en-US'), '12/01/2026');
+  assert.equal(formatValue('2026-12-01', 'date-numeric', 'fr-FR', { zone: 'Pacific/Kiritimati' }), '01/12/2026', 'a calendar date is that date in any zone');
+  assert.equal(formatValue('2026-12-01T23:30:00Z', 'date-numeric', 'fr-FR', { zone: 'Europe/Paris' }), '02/12/2026', 'an instant: its day in the record\'s zone');
+  assert.equal(formatValue('2026-12-01T09:30:00Z', 'datetime-numeric', 'fr-FR', { zone: 'Europe/Paris' }), '01/12/2026 10:30');
+});
+
+test('range (G-PCB-3): two numbers as one value with a unit; one end alone; both empty is a dash', () => {
+  assert.equal(formatValue({ from: 11, to: 16, unit: 'ans' }, 'range', 'fr'), '11–16 ans');
+  assert.equal(formatValue([3, 5], 'range', 'en'), '3–5');
+  assert.equal(formatValue({ from: 11, to: null, unit: 'years' }, 'range', 'en'), '≥ 11 years');
+  assert.equal(formatValue({ from: '', to: 16 }, 'range', 'en'), '≤ 16');
+  assert.equal(formatValue({ from: 7, to: 7, unit: 'years' }, 'range', 'en'), '7 years', 'equal ends are one number');
+  assert.equal(formatValue({ from: null, to: null, unit: 'years' }, 'range', 'en'), '—');
+  assert.equal(formatValue('11', 'range', 'en'), '11', 'a value that is not a pair is plain text');
+  assert.equal(formatValue({ from: 1000, to: 2500.5 }, 'range', 'fr'), '1\u202f000–2\u202f500,5', 'locale digits');
+});
+
+test('columnValue (G-PCB-3): a range column reads its two fields; other columns their field', () => {
+  const row = { min_age: 11, max_age: 16, name: 'B1', none_a: null, none_b: '' };
+  const col = { field: 'min_age', format: 'range', range: { to: 'max_age', unit: 'years' } };
+  assert.deepEqual(columnValue(row, col), { from: 11, to: 16, unit: 'years' });
+  assert.equal(columnValue(row, { field: 'none_a', format: 'range', range: { to: 'none_b' } }), null, 'both ends empty: no value');
+  assert.equal(columnValue(row, { field: 'min_age', range: { to: 'max_age' } }), 11, 'no range format: the field alone');
+  assert.equal(columnValue(row, 'name'), 'B1');
+  assert.equal(columnFor('min_age', ['name', col]), col);
+  assert.equal(columnFor('other', ['name', col]), 'other');
 });

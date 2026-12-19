@@ -90,3 +90,23 @@ for (const [kind, base] of [['web', WEB], ['native', NATIVE]] as const)
     expect(text, `G48 ${kind}: no raw ISO date on a card (${text})`).not.toMatch(ISO);
     expect(text, `G48 ${kind}: the timestamp is drawn too (${text})`).toMatch(/2027/);
   });
+
+// G-UX-5: a card's badge takes the format of the column showing the same field (here a numeric date), as the table
+// cell does, and stays a pill; a badge field no column formats keeps the pill's text.
+test('G-UX-5 web: a card badge takes its column\'s format', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await setUp(page, { collapse: 'cards', columns: ['last_name', { field: 'birth_date', format: 'date-numeric' }, 'status'], card: { title: 'first_name', badge: 'birth_date' } });
+  await open(page);
+  const badge = page.locator('[data-node="list"] li.card').first().locator('.pill');
+  await expect(badge, 'G-UX-5: the badge in the column\'s numeric date format').toHaveText('04/09/2011');
+});
+
+// The native records door draws the same badge text (G-UX-5 on the phone, review round 4).
+test('G-UX-5 native: a card badge takes its column\'s format', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await setUp(page, { collapse: 'cards', columns: ['last_name', { field: 'birth_date', format: 'date-numeric' }, 'status'], card: { title: 'first_name', badge: 'birth_date' } });
+  await page.goto(`${NATIVE}/?tenant=${TENANT}&roles=manager&client=web-1&locale=en#/page.learners`);
+  await expect(page.getByText('Ana').first()).toBeVisible();
+  await expect(page.getByText('04/09/2011').first(), 'G-UX-5 native: the badge in the column\'s numeric date format').toBeVisible();
+  await expect(page.getByText('2011-04-09')).toHaveCount(0);
+});

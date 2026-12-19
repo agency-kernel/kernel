@@ -23,8 +23,9 @@ export const TONE_NAMES = [
 /** Format names: how a cell or value is shown (one entry each in formats.ts). `badge` is the older name of `pill`. */
 export const FORMAT_NAMES = [
   'text', 'number', 'integer', 'count', 'ratio', 'percent', 'progress', 'hours', 'currency',
-  'date', 'datetime', 'datetime-short', 'time', 'when',
+  'date', 'datetime', 'datetime-short', 'time', 'when', 'date-numeric', 'datetime-numeric',
   'pill', 'badge', 'check', 'person', 'contact', 'email', 'phone', 'rank', 'minutes', 'steps', 'money_cents', 'hundredths',
+  'labels', 'range',
 ] as const satisfies readonly string[];
 
 export type IconName = (typeof ICON_NAMES)[number];
