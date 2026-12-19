@@ -40,7 +40,7 @@ export function NumberedPager({ ctx, page, size, shown, total, setPage }: { ctx:
           </button>
           <label className="go-to">
             {ctx.s('table.go_to', 'Go to page')}
-            <input type="number" inputMode="numeric" min={1} max={pages} value={entry} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} onBlur={() => entry && go()} />
+            <input type="number" inputMode="numeric" min={1} max={pages} value={entry} onChange={(e) => setEntry(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
           </label>
         </nav>
       )}

@@ -6,7 +6,7 @@ mutations:
   - id: ui-date-range-web-timeline
     rule: uifix-drf-1
     file: spikes/s4-ui/web/src/formats.tsx
-    search: "      const done = elapsedOf(v);"
+    search: "      const done = elapsedOf(v, new Date(), o.zone);"
     replace: "      const done = null as number | null;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off date-range-format -g "G-PCC-PW4 web"'
@@ -16,7 +16,7 @@ mutations:
   - id: ui-date-range-end-day-whole
     rule: uifix-drf-1
     file: spikes/s4-ui/runtime/src/registry/formats.ts
-    search: "  const end = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(e!.to)) ? b.getTime() + 86_400_000 : b.getTime();"
+    search: "  const end = calendar ? b.getTime() + 86_400_000 : b.getTime();"
     replace: "  const end = b.getTime();"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/formats.test.ts
@@ -31,3 +31,23 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/formats.test.ts
     fails_with: "PW4: THE COLUMN READS BOTH FIELDS"
+
+  # A span of calendar dates is measured from UTC midnight, whatever the record's zone (#165 NIT 1).
+  - id: ui-date-range-zone-wall-clock
+    rule: uifix-drf-1
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "  const at = calendar ? wallClock(now, zone) : now.getTime();"
+    replace: "  const at = now.getTime();"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "PW4: NOT STARTED BEFORE MIDNIGHT IN ITS ZONE"
+
+  # The bar fills to today but draws no marker on it (#165 NIT 2).
+  - id: ui-date-range-today-marker
+    rule: uifix-drf-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "            {done > 0 && done < 1 && <span className=\"timeline-today\" style={{ left: `${done * 100}%` }} />}"
+    replace: "            {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off date-range-format -g "G-PCC-PW4 web"'
+    fails_with: "G-PCC-PW4 web: TODAY MARKED"

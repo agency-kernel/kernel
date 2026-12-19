@@ -63,6 +63,12 @@ test('G-PCC-PW5 web: the numbered pager shows the range, the pages with gaps, an
   await goTo.press('Enter');
   await expect(footer.getByRole('status'), 'G-PCC-PW5 web: GO TO MOVES').toHaveText('Showing 31–35 of 60');
   await expect(pages.locator('.page, .gap')).toHaveText(['1', '…', '6', '7', '8', '…', '12']);
+  await expect(goTo, 'G-PCC-PW5 web: GO TO HELD TO THE PAGES').toHaveAttribute('max', '12');
+  // A number typed and left without Enter does not move the list (as on native): Next goes on from page 7
+  await goTo.fill('3');
+  await goTo.blur();
+  await pages.getByRole('button', { name: 'Next' }).click();
+  await expect(footer.getByRole('status'), 'G-PCC-PW5 web: LEAVING THE BOX STAYS').toHaveText('Showing 36–40 of 60');
   await goTo.fill('99');
   await goTo.press('Enter');
   await expect(footer.getByRole('status'), 'G-PCC-PW5 web: PAST THE LAST GOES TO THE LAST').toHaveText('Showing 56–60 of 60');

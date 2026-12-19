@@ -2,7 +2,7 @@
 // formats and values, the tenant's declared currency, and tones that are names mapped to colour tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnFor, columnValue, elapsedOf, FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, labelsOf, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
+import { breaksAnywhere, columnFor, columnValue, elapsedOf, FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, labelsOf, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
 
 test('every format name has one entry with a catalogue example that formats to text', () => {
   assert.deepEqual(Object.keys(FORMATS).sort(), [...FORMAT_NAMES].sort());
@@ -137,10 +137,29 @@ test('G-PCC-PW4 date_range: two dates as one span, one end alone, none a dash', 
 
 test('G-PCC-PW4 elapsedOf: today\'s place in a span, 0 before, 1 after, null without both ends', () => {
   const span = { from: '2026-09-01', to: '2026-09-10' };
-  assert.equal(elapsedOf(span, new Date('2026-08-01T00:00:00Z')), 0, 'PW4: BEFORE THE START');
-  assert.equal(elapsedOf(span, new Date('2026-09-06T00:00:00Z')), 0.5, 'PW4: HALFWAY, THE END DAY COUNTED WHOLE');
-  assert.equal(elapsedOf(span, new Date('2026-09-10T12:00:00Z')), 0.95, 'PW4: ON THE LAST DAY, NOT YET DONE');
-  assert.equal(elapsedOf(span, new Date('2026-12-01T00:00:00Z')), 1, 'PW4: AFTER THE END');
+  assert.equal(elapsedOf(span, new Date('2026-08-01T00:00:00Z'), 'UTC'), 0, 'PW4: BEFORE THE START');
+  assert.equal(elapsedOf(span, new Date('2026-09-06T00:00:00Z'), 'UTC'), 0.5, 'PW4: HALFWAY, THE END DAY COUNTED WHOLE');
+  assert.equal(elapsedOf(span, new Date('2026-09-10T12:00:00Z'), 'UTC'), 0.95, 'PW4: ON THE LAST DAY, NOT YET DONE');
+  assert.equal(elapsedOf(span, new Date('2026-12-01T00:00:00Z'), 'UTC'), 1, 'PW4: AFTER THE END');
   assert.equal(elapsedOf({ from: '2026-09-01', to: null }), null);
   assert.equal(elapsedOf({ from: '2026-09-10', to: '2026-09-01' }), null, 'an end before the start');
+});
+
+test('G-PCC-PW4 elapsedOf reads a calendar span by the wall clock of its zone (#165 NIT 1)', () => {
+  const span = { from: '2026-09-01', to: '2026-09-10' };
+  // 03:00 UTC on the first day is still the evening before in Los Angeles and already morning in Paris
+  const at = new Date('2026-09-01T03:00:00Z');
+  assert.equal(elapsedOf(span, at, 'America/Los_Angeles'), 0, 'PW4: NOT STARTED BEFORE MIDNIGHT IN ITS ZONE');
+  assert.ok(elapsedOf(span, at, 'Europe/Paris')! > 0, 'PW4: STARTED AFTER MIDNIGHT IN ITS ZONE');
+  assert.equal(elapsedOf(span, new Date('2026-09-06T00:00:00Z'), 'UTC'), 0.5);
+  assert.equal(elapsedOf({ from: '2026-09-01T00:00:00Z', to: '2026-09-11T00:00:00Z' }, new Date('2026-09-06T00:00:00Z'), 'America/Los_Angeles'), 0.5, 'instants are not shifted');
+});
+
+test('G-PCC-PW7 breaksAnywhere: a run of 25 characters with no space, and only that (#163 NIT 2)', () => {
+  assert.equal(breaksAnywhere('a'.repeat(24)), false, 'PW7: 24 CHARACTERS STAY WHOLE');
+  assert.equal(breaksAnywhere('a'.repeat(25)), true, 'PW7: 25 CHARACTERS MAY BREAK');
+  assert.equal(breaksAnywhere(`${'a'.repeat(15)} ${'b'.repeat(15)}`), false, 'PW7: A SPACE SPLITS THE RUN');
+  assert.equal(breaksAnywhere(`https://video.example.test/watch/${'x'.repeat(10)}`), true, 'a URL');
+  assert.equal(breaksAnywhere(123456789012345678901234567890), false, 'not a string');
+  assert.equal(breaksAnywhere(null), false);
 });

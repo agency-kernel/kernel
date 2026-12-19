@@ -61,14 +61,28 @@ const spanDay = (v: unknown, l: string, o: FormatOptions): string | null => {
   return new Intl.DateTimeFormat(l, { day: 'numeric', month: 'short', year: 'numeric', timeZone: cal ? 'UTC' : knownZone(o.zone) }).format(d);
 };
 /** How far `now` has gone through a date span (G-PCC-PW4): 0 before it starts, 1 once it has ended, the fraction
- *  between; null without both ends or with an end before the start. A calendar end date counts as its whole day. */
-export function elapsedOf(v: unknown, now: Date = new Date()): number | null {
+ *  between; null without both ends or with an end before the start. A calendar end date counts as its whole day. A
+ *  span of calendar dates names days, not instants: `now` is read as the wall clock in `zone` (the record's, else the
+ *  reader's), so the span starts at that zone's midnight (#165). */
+export function elapsedOf(v: unknown, now: Date = new Date(), zone?: string): number | null {
   const e = endsOf(v);
   const [a, b] = [date(e?.from), date(e?.to)];
   if (!a || !b) return null;
-  const end = /^\d{4}-\d{2}-\d{2}$/.test(String(e!.to)) ? b.getTime() + 86_400_000 : b.getTime();
+  const calendar = /^\d{4}-\d{2}-\d{2}$/.test(String(e!.to));
+  const end = calendar ? b.getTime() + 86_400_000 : b.getTime();
   if (end <= a.getTime()) return null;
-  return Math.min(1, Math.max(0, (now.getTime() - a.getTime()) / (end - a.getTime())));
+  const at = calendar ? wallClock(now, zone) : now.getTime();
+  return Math.min(1, Math.max(0, (at - a.getTime()) / (end - a.getTime())));
+}
+/** An instant's wall-clock time in a zone, written as if it were UTC: comparable with a calendar date read at UTC
+ *  midnight. Without a zone Intl knows, the reader's own zone. */
+function wallClock(now: Date, zone: string | undefined): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', { timeZone: knownZone(zone), hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(now)
+      .map((x) => [x.type, x.value]),
+  );
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
 }
 /** A number format, or the plain text when the value is not a number. */
 const numeric = (f: (n: number, locale: string, o: FormatOptions) => string) => (v: unknown, locale: string, o: FormatOptions) => {
