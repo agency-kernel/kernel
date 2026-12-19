@@ -317,3 +317,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-19 13:37 | `approved/uifix/detail-header/5611e16637b5` | 1 | landed | in a batch of 3; main is now e7cec8f27798; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50490755263 |
 | 2026-12-19 13:37 | `approved/uifix/topbar-one-row/006c022ab8d9` | 1 | landed | in a batch of 3; main is now e7cec8f27798; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50490755263 |
 | 2026-12-19 13:39 | `approved/kgread/archive-guards/b6c846e3046a` | 1 | conflict | kgread/archive-guards does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50493210348 |
+| 2026-12-19 14:03 | `approved/uifix/import-list-values/3196cd98c2fb` | 1 | landed | main is now 28ef4f289740; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50493210348 |
