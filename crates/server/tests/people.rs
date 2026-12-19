@@ -2825,6 +2825,103 @@ async fn a_guardian_acting_for_their_child_never_self_edits() {
     );
 }
 
+/// G41 (walkthrough): a guardian reads the site of each child, and their own, by name (`site_label` is in the summary):
+/// they see the units where they hold a parent membership, view only, and no other unit, which answers like an id
+/// nobody holds. A child at another site of the agency shows the site as null, not the unit's name.
+#[tokio::test]
+async fn a_guardian_reads_their_family_s_site_by_name() {
+    let Some(w) = world().await else { return };
+    let (kid, far_kid, parent) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(w.tenant, ActorId(kid), w.site_a, "learner", &[])
+        .await;
+    w.db.bootstrap_member(w.tenant, ActorId(far_kid), w.site_b, "learner", &[])
+        .await;
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid, far_kid])
+        .await;
+    let coord_b = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(coord_b),
+        w.site_b,
+        "coordinator",
+        &[w.site_b],
+    )
+    .await;
+    let coord_b = w.s.auth.issue(w.tenant, ActorId(coord_b), 3600).unwrap();
+    let mut ids = vec![];
+    for (first, site, kind, who, by) in [
+        ("Lea", w.site_a, "learner", kid, &w.coord_a),
+        ("Sam", w.site_b, "learner", far_kid, &coord_b),
+        ("Gus", w.site_a, "guardian", parent, &w.coord_a),
+    ] {
+        let id = w.person(site, first, "Home", kind).await;
+        let (st, j) = patch_as(&w, by, &id, json!({ "actor_id": who })).await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "the site's coordinator links {first}: {j}"
+        );
+        ids.push(id);
+    }
+    let tok = w.s.auth.issue(w.tenant, ActorId(parent), 3600).unwrap();
+    let site = |id: &str| {
+        let (w, tok, id) = (&w, tok.clone(), id.to_string());
+        async move {
+            let (st, j) = w.get(&tok, &id).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["site_label"].clone()
+        }
+    };
+    assert_eq!(
+        (site(&ids[0]).await, site(&ids[2]).await),
+        (json!("North site"), json!("North site")),
+        "the child's site and their own read by name"
+    );
+    assert_eq!(
+        site(&ids[1]).await,
+        J::Null,
+        "a child at a site where the guardian holds no membership: the site reads null"
+    );
+    let (st, j) = w
+        .call("GET", "/v1/records/org_unit?limit=50", &tok, None)
+        .await;
+    let names: Vec<_> = j["items"]
+        .as_array()
+        .map(|a| a.iter().map(|r| r["name"].clone()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        (st, names),
+        (StatusCode::OK, vec![json!("North site")]),
+        "a guardian sees their own site only: {j}"
+    );
+    let unit = |id: Uuid| {
+        let (w, tok) = (&w, tok.clone());
+        async move {
+            let (st, j) = w
+                .call("GET", &format!("/v1/records/org_unit/{id}"), &tok, None)
+                .await;
+            (st, j["code"].clone())
+        }
+    };
+    assert_eq!(
+        unit(w.site_b).await,
+        unit(Uuid::new_v4()).await,
+        "another unit answers like an id nobody holds"
+    );
+    let (st, j) = w
+        .call(
+            "PATCH",
+            &format!("/v1/records/org_unit/{}", w.site_a),
+            &tok,
+            Some(json!({ "name": "Renamed", "version": 1 })),
+        )
+        .await;
+    assert!(
+        st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+        "a guardian renames no unit: {st} {j}"
+    );
+}
+
 /// G41: a guardian reads each child they have legal authority for as a summary (`access.summary` on individual: name,
 /// kind, site, school level, status), listed and read by id; every other field, count and age of the child reads null
 /// for them, while their own record reads in full. Another family's child answers like an id nobody holds, and a list
