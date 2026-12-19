@@ -1,0 +1,38 @@
+# Lane KG-READ (18 Dec), G108: a list narrowed to the reader's own roles and mode.
+format: mutations/1
+mutations:
+  # Without the audience terms, `audience=me` lists every item.
+  - id: kgread-audience-narrows
+    rule: G108
+    file: crates/kernel/src/browse.rs
+    search: "let extra = filter::check_all(t, &[aud], &self.limits.filter)?;"
+    replace: "let extra = filter::check_all(t, &[aud], &self.limits.filter)?.filter(|_| false);"
+    run: cargo test -p server --all-features --test media_items audience_me_lists_the_items_meant_for_the_reader
+    fails_with: "a tutor's audience: the tutors' items and everyone's"
+    needs: [db]
+  # Without the mode term, the asked mode narrows nothing.
+  - id: kgread-audience-mode
+    rule: G108
+    file: crates/kernel/src/browse.rs
+    search: "if let (Some(f), Some(m)) = (&a.mode, mode) {"
+    replace: "if let (Some(f), Some(m)) = (&a.mode, mode.filter(|_| false)) {"
+    run: cargo test -p server --all-features --test media_items audience_me_lists_the_items_meant_for_the_reader
+    fails_with: "a tutor's remote audience"
+    needs: [db]
+  # Without the summary check, an audience on a summary-read blueprint filters summary rows by a hidden field.
+  - id: kgread-audience-summary
+    rule: G108
+    file: crates/manifest/src/validate.rs
+    search: ".find(|n| !s.contains(n))"
+    replace: ".find(|_| false)"
+    run: cargo test -p manifest --all-features a_list_audience_names_filterable_closed_lists
+    fails_with: "no refusal: list.audience: volunteer_roles is not in access.summary"
+  # Without the refusal, a mode asked of an audience without one is dropped.
+  - id: kgread-audience-mode-undeclared
+    rule: G108
+    file: crates/kernel/src/browse.rs
+    search: "            && a.mode.is_none()\n"
+    replace: "            && a.mode.is_none()\n            && false\n"
+    run: cargo test -p server --all-features --test media_items a_mode_without_an_audience_mode_is_refused
+    fails_with: "a mode asked of an audience without one is refused"
+    needs: [db]
