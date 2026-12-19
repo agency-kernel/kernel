@@ -15,6 +15,7 @@ pub mod periods;
 pub mod recurrence;
 pub mod reports;
 pub mod series;
+pub mod summaries;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

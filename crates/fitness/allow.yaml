@@ -73,6 +73,7 @@ allow:
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: availabilities, reason: "module binding: the availability table the create preview reads (G-PCB-5, debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/checks.rs, what: active, reason: "the availability windows in force (its state `active`); the Records port carries no lifecycle to read it from (debt H4, as periods.rs)" }
   - { rule: H1, file: crates/mod-occurrences/src/reports.rs, what: reports, max: 2, reason: "module binding: report table, and the parse error of a report body (debt H4)" }
+  - { rule: H1, file: crates/mod-occurrences/src/summaries.rs, what: event_summaries, reason: "module binding: the event summary table its effect opens (G46, debt H4)" }
   - { rule: H1, file: crates/manifest/src/cel.rs, what: participations, reason: "the CEL variable derived rules and timers read, typed at load: the contract of the derivation runner in mod-occurrences (debt H4, same name as there)" }
   - { rule: H1, file: crates/mod-occurrences/src/derived.rs, what: participations, reason: "module binding: participation table, also the CEL variable name the derived rules use (debt H4)" }
   - { rule: H1, file: crates/mod-occurrences/src/derived.rs, what: occurrence, max: 4, reason: "module binding: its timer kinds (occurrence.derive, occurrence.timer.) and the error when the pack has no occurrence blueprint (debt H4)" }

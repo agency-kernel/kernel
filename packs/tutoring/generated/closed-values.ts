@@ -23,6 +23,7 @@ export type ClosedValues = {
   'media_items.status': 'active' | 'archived';
   'site_profiles.status': 'active' | 'suspended' | 'closed';
   'partners.status': 'active' | 'archived';
+  'event_summaries.status': 'to_fill' | 'filled';
 };
 
 export type ClosedOption<K extends keyof ClosedValues> = { value: ClosedValues[K]; label: string };
@@ -130,5 +131,9 @@ export const closedOptions: { [K in keyof ClosedValues]: ReadonlyArray<ClosedOpt
   'partners.status': [
     { value: 'active', label: 'state.partner.active' },
     { value: 'archived', label: 'state.partner.archived' },
+  ],
+  'event_summaries.status': [
+    { value: 'to_fill', label: 'state.event_summary.to_fill' },
+    { value: 'filled', label: 'state.event_summary.filled' },
   ],
 };

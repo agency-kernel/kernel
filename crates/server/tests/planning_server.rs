@@ -4402,6 +4402,256 @@ impl W {
     }
 }
 
+/// G46 (RULE-SYN-001..003): a field event's summary opens, empty, when the event starts, and an event that never
+/// started has none. Its provider and staff in scope write it through its commands only: `fill_in` keeps the first
+/// writer and time, `rewrite` changes the text and keeps them, a blank text is refused. Another tutor, the family
+/// and a coordinator of another site read it like an unknown id, and so does another agency's manager.
+#[tokio::test]
+async fn a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer() {
+    let Some(w) = world().await else { return };
+    let tok = |a: Uuid| w.s.auth.issue(w.tenant, ActorId(a), 3600).unwrap();
+    let (ta, child) = w.people(w.site_a).await;
+    let (other_ta, _) = w.people(w.site_a).await;
+    let (org, _) = w.people(w.site_a).await;
+    let coord_b = Uuid::new_v4();
+    w.db.bootstrap_member(
+        w.tenant,
+        ActorId(coord_b),
+        w.site_b,
+        "coordinator",
+        &[w.site_b],
+    )
+    .await;
+    let event = |start: &str, end: &str| {
+        let mut b = W::occ_body(w.site_a, (ta, child), None, start, end);
+        b["kind"] = json!("field_event");
+        b["organisers"] = json!([org]);
+        b
+    };
+    let ev = w
+        .occ_ok(event("2027-03-02T09:00:00Z", "2027-03-02T12:00:00Z"))
+        .await;
+    let skipped = w
+        .occ_ok(event("2027-03-03T09:00:00Z", "2027-03-03T12:00:00Z"))
+        .await;
+    let clock = |t: &'static str| {
+        let w = &w;
+        async move {
+            w.ok("POST", "/test/clock", Some(json!({ "set": t }))).await;
+            w.ok("POST", "/test/timers/run", None).await;
+        }
+    };
+    let summaries = |occ: &J, who: Uuid| {
+        let (w, t) = (&w, tok(who));
+        let path = format!(
+            "/v1/records/event_summary?f.occurrence_id={}",
+            occ["id"].as_str().unwrap()
+        );
+        async move {
+            let (st, j) = w.req("GET", &path, &t, None).await;
+            assert_eq!(st, StatusCode::OK, "{path}: {j}");
+            j["items"].as_array().unwrap().clone()
+        }
+    };
+    let command = |id: &J, name: &str, who: Uuid, text: &str| {
+        let (w, t) = (&w, tok(who));
+        let path = format!("/v1/records/event_summary/{}/{name}", id.as_str().unwrap());
+        let body = json!({ "inputs": { "text": text } });
+        async move { w.req("POST", &path, &t, Some(body)).await }
+    };
+    let read = |id: &J, who: Uuid| {
+        let (w, t) = (&w, tok(who));
+        let path = format!("/v1/records/event_summary/{}", id.as_str().unwrap());
+        async move { w.req("GET", &path, &t, None).await }
+    };
+    // Before the event starts: no summary.
+    assert!(summaries(&ev, w.admin_id).await.is_empty(), "not started");
+    // It starts: one empty summary with the event's title, opened once however often the status is derived.
+    clock("2027-03-02T09:05:00Z").await;
+    w.ok("POST", "/test/timers/run", None).await;
+    let got = summaries(&ev, w.admin_id).await;
+    assert_eq!(got.len(), 1, "one summary once the event starts: {got:?}");
+    let s = got[0].clone();
+    assert_eq!(
+        (
+            &s["status"],
+            &s["text"],
+            &s["filled_by"],
+            &s["occurrence_title"]
+        ),
+        (&json!("to_fill"), &J::Null, &J::Null, &ev["title"]),
+        "{s}"
+    );
+    // The second event goes straight from planned to missed: it never started, so it has no summary.
+    clock("2027-03-03T13:00:00Z").await;
+    assert_eq!(
+        w.ok(
+            "GET",
+            &format!("/v1/records/occurrence/{}", skipped["id"].as_str().unwrap()),
+            None
+        )
+        .await["status"],
+        json!("missed")
+    );
+    assert!(
+        summaries(&skipped, w.admin_id).await.is_empty(),
+        "event summary of an event that never started"
+    );
+    // Nobody creates or writes one by hand: no create, no generic update of the text.
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/records/event_summary",
+            &w.admin.clone(),
+            Some(json!({ "occurrence_id": skipped["id"], "site_id": w.site_a, "provider_id": ta })),
+        )
+        .await;
+    assert!(!st.is_success(), "created by hand: {st} {j}");
+    assert!(
+        summaries(&skipped, w.admin_id).await.is_empty(),
+        "still none"
+    );
+    let path = format!("/v1/records/event_summary/{}", s["id"].as_str().unwrap());
+    let (st, j) = w
+        .req(
+            "PATCH",
+            &path,
+            &tok(ta),
+            Some(json!({ "text": "by hand", "version": s["version"] })),
+        )
+        .await;
+    assert!(!st.is_success(), "a generic write of the text: {st} {j}");
+    // Another tutor, the family and another site's coordinator read it like an unknown id, and cannot fill it.
+    let unknown = read(&json!(Uuid::now_v7().to_string()), w.admin_id).await;
+    assert_eq!(unknown.0, StatusCode::NOT_FOUND, "{unknown:?}");
+    for (who, name) in [
+        (other_ta, "another tutor"),
+        (child, "the family"),
+        (coord_b, "another site's coordinator"),
+    ] {
+        assert_eq!(
+            read(&s["id"], who).await,
+            unknown,
+            "event summary read out of scope by {name}"
+        );
+        assert!(
+            summaries(&ev, who).await.is_empty(),
+            "event summary listed out of scope by {name}"
+        );
+        let (st, j) = command(&s["id"], "fill_in", who, "Not mine").await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "event summary filled out of scope by {name}: {j}"
+        );
+    }
+    // Another agency: a manager there (the same role that reads it here, the control) reads, lists and fills our
+    // summary like an unknown id; only the tenant tells them apart.
+    let our_manager = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(our_manager), w.site_a, "manager", &[])
+        .await;
+    let (st, j) = read(&s["id"], our_manager).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "control: a manager of our agency reads it: {j}"
+    );
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let other_site = Uuid::new_v4();
+    w.db.add_org(other, &[(other_site, None)]).await;
+    let stranger = Uuid::new_v4();
+    w.db.bootstrap_member(other, ActorId(stranger), other_site, "manager", &[])
+        .await;
+    let stok = w.s.auth.issue(other, ActorId(stranger), 3600).unwrap();
+    let one = format!("/v1/records/event_summary/{}", s["id"].as_str().unwrap());
+    let (st, j) = w.req("GET", &one, &stok, None).await;
+    assert_eq!(
+        (st, &j),
+        (unknown.0, &unknown.1),
+        "event summary read by another agency's manager"
+    );
+    let (st, j) = w
+        .req("GET", "/v1/records/event_summary?limit=200", &stok, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        j["items"],
+        json!([]),
+        "event summary listed by another agency's manager"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("{one}/fill_in"),
+            &stok,
+            Some(json!({ "inputs": { "text": "Not ours" } })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "event summary filled by another agency's manager: {j}"
+    );
+    // A blank text is refused: a summary is filled exactly when its text is not blank.
+    let (st, j) = command(&s["id"], "fill_in", ta, "   ").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("command.input_required")
+        ),
+        "a blank summary: {j}"
+    );
+    // The event's provider fills it: first writer and time kept.
+    let (st, j) = command(&s["id"], "fill_in", ta, "The visit went well").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, first) = read(&s["id"], ta).await;
+    assert_eq!(
+        (&first["status"], &first["text"], &first["filled_by"]),
+        (
+            &json!("filled"),
+            &json!("The visit went well"),
+            &json!(ta.to_string())
+        ),
+        "{first}"
+    );
+    assert!(first["filled_at"].is_string(), "{first}");
+    // Filled once: a second fill is refused. A coordinator of the site rewrites the text later; the first writer
+    // and time stay.
+    let (st, _) = command(&s["id"], "fill_in", w.coord_a_id, "Again").await;
+    assert!(!st.is_success(), "filled twice");
+    clock("2027-03-04T10:00:00Z").await;
+    let (st, j) = command(
+        &s["id"],
+        "rewrite",
+        w.coord_a_id,
+        "The visit went very well",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, after) = read(&s["id"], w.coord_a_id).await;
+    assert_eq!(
+        (&after["text"], &after["filled_by"], &after["filled_at"]),
+        (
+            &json!("The visit went very well"),
+            &first["filled_by"],
+            &first["filled_at"]
+        ),
+        "event summary keeps its first writer: {after}"
+    );
+    let (st, j) = command(&s["id"], "rewrite", ta, " ").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("command.input_required")
+        ),
+        "blanked later: {j}"
+    );
+    w.done().await;
+}
+
 /// Review of kernel#56 (SHOULD): a command whose `from` lists no state can never run, so a command cascade to it
 /// touches nothing. With a pack (in memory, this test only) whose joint move also cascades to such a command on the
 /// children, the joint move still succeeds and moves its children as before.

@@ -1306,5 +1306,43 @@
       "in",
       "not_in"
     ]
+  },
+  "event_summary": {
+    "id": [
+      "in"
+    ],
+    "occurrence_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "site_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "provider_id": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "status": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "text": [
+      "contains"
+    ],
+    "filled_at": [
+      "range",
+      "relative",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "created_at": [
+      "range",
+      "relative"
+    ]
   }
 }

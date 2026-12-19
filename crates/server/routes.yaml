@@ -227,6 +227,8 @@ routes:
       engagement.end_pair: { inputs: { end_kind: completed } }
       engagement.pause: {}
       engagement.resume: {}
+      event_summary.fill_in: { inputs: { text: probe } }
+      event_summary.rewrite: { inputs: { text: probe } }
       invitation.invite: { inputs: { valid_hours: 24 } }
       invitation.withdraw: {}
       learner.archive: {}

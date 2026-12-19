@@ -180,6 +180,12 @@ entity Partner {
   status: String,
   tenant: Tenant,
 };
+entity EventSummary {
+  provider: User,
+  site: OrgUnit,
+  status: String,
+  tenant: Tenant,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
@@ -198,6 +204,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update" app
     Cohort,
     Delegation,
     Engagement,
+    EventSummary,
     Inbox,
     Individual,
     Invitation,

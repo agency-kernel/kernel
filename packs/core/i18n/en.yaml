@@ -340,6 +340,7 @@ reason.report_period.too_many: "Too many people at this site to open their repor
 reason.report_section.report_signed: "The report is signed: its sections and scores can no longer change"
 reason.session_feedback.occurrence_mismatch: "The feedback does not match its session: same site, tutor and pupil"
 reason.session_feedback.session_not_done: "Feedback is given on a session that took place"
+reason.event_summary.occurrence_mismatch: "The summary does not match its event: a field event, same site and tutor"
 reason.bulk.item_count: "A bulk command takes at least one item and at most {max}"
 config.bulk.max_items: "Items one bulk command may carry"
 config.bulk.chunk_items: "Items one run of a bulk job takes"

@@ -27,6 +27,8 @@ const PARTICIPATIONS_READ_MAX: ConfigKey = ConfigKey("occurrence.participations_
 const RELATED_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
 /// Effect id (blueprint `on_enter`): create the draft report.
 pub const REPORT_DRAFT: &str = "report.draft";
+/// Effect id (blueprint `on_enter`): open the event's empty summary (G46).
+pub const SUMMARY_OPEN: &str = "summary.open";
 
 /// A field value as a template parameter (times RFC 3339, uuids and dates as strings).
 fn json_of(v: &Value) -> serde_json::Value {
@@ -348,6 +350,9 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             match e.effect.as_str() {
                 REPORT_DRAFT => {
                     crate::reports::draft(&self.records, ctx, &r).await?;
+                }
+                SUMMARY_OPEN => {
+                    crate::summaries::open(&self.records, ctx, &r).await?;
                 }
                 other => return Err(PortError::Internal(format!("unknown effect {other}"))),
             }

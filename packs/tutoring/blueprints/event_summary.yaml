@@ -1,0 +1,85 @@
+# A field event's summary (G46, RULE-SYN-001..003): one free text per field event. The occurrences module opens it,
+# empty, when the event starts (the field event variant's `on_enter: in_progress`, effect `summary.open`); an event
+# that goes straight to done never started and has none. Staff and the event's provider write it through its two
+# commands only (no `update` list): `fill_in` writes the first text and keeps who wrote it and when, `rewrite` changes
+# the text later and keeps that first writer and time. A blank text is refused (`command.input_required`), so a
+# summary is `filled` exactly when its text is not blank. Nobody creates one by hand (no `create` list, and no
+# create policy but the derived-status timer's).
+format: blueprint/1
+entity: event_summary
+table: event_summaries
+label: entity.event_summary
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  - { name: occurrence_id, type: uuid, label: field.event_summary.occurrence, ref: occurrence }
+  - { name: site_id, type: uuid, label: field.common.site }
+  # The event's provider when it started: the tutor who may write the summary with staff.
+  - { name: provider_id, type: uuid, label: field.occurrence.provider }
+  - { name: status, type: text, label: field.common.status }
+  - { name: text, type: text, nullable: true, label: field.event_summary.text, rules: { max_len: 4000 } }
+  # The first writer and time, set by `fill_in` and never changed after (RULE-SYN-001).
+  - { name: filled_by, type: uuid, nullable: true, label: field.event_summary.filled_by }
+  - { name: filled_at, type: timestamp, nullable: true, label: field.event_summary.filled_at }
+  - { name: created_at, type: timestamp, default: now, label: field.event_summary.created_at }
+indexes:
+  - { name: event_summaries_once, columns: [tenant_id, occurrence_id], unique: true }
+  - { name: event_summaries_site, columns: [tenant_id, site_id, created_at] }
+  - { name: event_summaries_provider, columns: [tenant_id, provider_id, created_at] }
+lifecycle:
+  field: status
+  initial: to_fill
+  states:
+    - { id: to_fill, label: state.event_summary.to_fill }
+    - { id: filled, label: state.event_summary.filled }
+  transitions: []
+commands:
+  fill_in:
+    label: command.event_summary.fill_in
+    from: [to_fill]
+    to: filled
+    by: [user]
+    inputs:
+      - { name: text, type: text, required: true, max: 4000, label: input.event_summary.text }
+    set:
+      text: inputs.text
+      filled_by: actor
+      filled_at: now
+  # A later change of the text: the first writer and time stay.
+  rewrite:
+    label: command.event_summary.rewrite
+    from: [filled]
+    to: filled
+    by: [user]
+    inputs:
+      - { name: text, type: text, required: true, max: 4000, label: input.event_summary.text }
+    set:
+      text: inputs.text
+relations:
+  occurrence: { entity: occurrence, on: occurrence_id, read: kernel }
+rules:
+  # The copies are the event's, checked when they are set (at create; they are not updatable).
+  - require: "related.occurrence.site_id == record.site_id && related.occurrence.provider_id == record.provider_id && related.occurrence.kind == 'field_event'"
+    refused: event_summary.occurrence_mismatch
+    on_set: [occurrence_id, site_id, provider_id]
+# The text changes through the commands only, so `fill_in` keeps who wrote it first.
+update:
+  fields: []
+list:
+  search: [text]
+  filter: [occurrence_id, site_id, provider_id, status, filled_at, created_at]
+  sort: [created_at, filled_at, occurrence_starts_at]
+  default_sort: created_at
+read_model:
+  labels:
+    # The event's title and start, kept in step when it is renamed or moved: the summaries list names its event,
+    # newest first (RULE-SYN-003).
+    - { name: occurrence_title, of: occurrence_id, label: field.event_summary.occurrence_title }
+    - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.event_summary.occurrence_starts_at }
+access:
+  entity_type: EventSummary
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    site: { field: site_id, ref: OrgUnit, closure: org_closure }
+    provider: { field: provider_id, ref: User }
+    status: { field: status, kind: string }

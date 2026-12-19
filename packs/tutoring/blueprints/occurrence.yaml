@@ -232,6 +232,9 @@ variants:
             when: "now >= closes_at"
           - state: in_progress
             when: "now >= starts_at"
+        # Its summary opens, empty, when the event starts (G46); one that goes straight to done has none.
+        on_enter:
+          - { states: [in_progress], effect: summary.open }
 # Derived instants (step 9): a field plus or minus a declared config offset, read by derived rules like a field.
 instants:
   - { name: opens_at, field: starts_at, before: true, offset_key: occurrence.join_window_minutes }
