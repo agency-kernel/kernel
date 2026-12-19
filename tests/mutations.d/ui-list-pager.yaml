@@ -1,0 +1,43 @@
+# Mutation checks of the numbered list pager (G-PCC-PW5; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-list-pager.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web records table draws no numbered footer.
+  - id: ui-list-pager-web
+    rule: uifix-lp-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      {p.pager === 'numbered' && total > 0 && <NumberedPager ctx={ctx} page={page} size={size} shown={res.rows.length} total={total} setPage={setPage} />}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-pager -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: RANGE SHOWN"
+
+  # The native records table draws no numbered footer.
+  - id: ui-list-pager-native
+    rule: uifix-lp-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "        {p.pager === 'numbered' && !error && total > 0 ? <NumberedPager ctx={ctx} page={controls.page} size={size} shown={res.rows.length} total={total} setPage={controls.setPage} /> : null}"
+    replace: "        {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-pager -g "G-PCC-PW5 native"'
+    fails_with: "G-PCC-PW5 native: RANGE SHOWN"
+
+  # Pages left out show no gap: the numbers jump without a sign.
+  - id: ui-list-pager-gap
+    rule: uifix-lp-1
+    file: spikes/s4-ui/runtime/src/pager.ts
+    search: "    else if (n - prev > 2) out.push('gap');"
+    replace: "    else if (false) out.push('gap');"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pager.test.ts
+    fails_with: "PW5: GAPS AROUND THE CURRENT PAGE"
+
+  # "Go to" a number past the last page goes nowhere useful.
+  - id: ui-list-pager-go-to-held
+    rule: uifix-lp-1
+    file: spikes/s4-ui/runtime/src/pager.ts
+    search: "  return Math.min(pages, Math.max(1, n)) - 1;"
+    replace: "  return n - 1;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pager.test.ts
+    fails_with: "PW5: PAST THE LAST GOES TO THE LAST"

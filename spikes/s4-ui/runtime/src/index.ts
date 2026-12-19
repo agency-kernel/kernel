@@ -17,3 +17,4 @@ export * from "./page-header.ts";
 export * from "./drawers.ts";
 export * from "./rank.ts";
 export * from "./detail-header.ts";
+export * from "./pager.ts";

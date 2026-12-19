@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -220,13 +220,14 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
             ) : null}
           </View>
         ) : null}
-        {!error && res.rows.length > 0 ? (
+        {!error && res.rows.length > 0 && p.pager !== 'numbered' ? (
           <Txt role={undefined} style={{ color: th.c('text.muted'), fontSize: th.small }}>
             {rangeText(ctx.s('table.range', '{from}–{to} of {total}'), controls.page, size, res.rows.length, total)}
           </Txt>
         ) : null}
         {body}
-        {total > size ? (
+        {p.pager === 'numbered' && !error && total > 0 ? <NumberedPager ctx={ctx} page={controls.page} size={size} shown={res.rows.length} total={total} setPage={controls.setPage} /> : null}
+        {p.pager !== 'numbered' && total > size ? (
           <View role="navigation" aria-label={ctx.s('table.pages', 'Pages')} style={{ flexDirection: 'row', gap: th.space(2) }}>
             <Btn label={ctx.s('table.prev', 'Previous')} disabled={controls.page === 0} onPress={() => controls.setPage(controls.page - 1)} />
             <Btn label={ctx.s('table.next', 'Next')} disabled={(controls.page + 1) * size >= total} onPress={() => controls.setPage(controls.page + 1)} />
@@ -234,6 +235,41 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
         ) : null}
       </View>
     </Card>
+  );
+}
+
+/** The numbered pager (G-PCC-PW5), as on the web: "Showing x–y of n", Previous, the page numbers with gaps (the
+ *  current one pressed), Next and a "Go to" page entry. */
+function NumberedPager({ ctx, page, size, shown, total, setPage }: { ctx: RenderCtx; page: number; size: number; shown: number; total: number; setPage: (p: number) => void }) {
+  const th = useT();
+  const pages = pageCount(total, size);
+  const [entry, setEntry] = useState('');
+  const go = () => {
+    const to = goToPage(entry, pages);
+    if (to !== null) setPage(to);
+    setEntry('');
+  };
+  const range = { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + shown)), total: String(total) };
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: th.space(2) }}>
+      <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{interpolate(ctx.s('table.showing', 'Showing {from}–{to} of {total}'), range)}</Txt>
+      {pages > 1 ? (
+        <View role="navigation" aria-label={ctx.s('table.pages', 'Pages')} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: th.space(1) }}>
+          <Btn label={ctx.s('table.prev', 'Previous')} disabled={page === 0} onPress={() => setPage(page - 1)} />
+          {pageItems(page, pages).map((it, i) => (it === 'gap' ? <Txt key={`gap-${i}`}>…</Txt> : <Btn key={it} label={String(it + 1)} pressed={it === page} onPress={() => setPage(it)} />))}
+          <Btn label={ctx.s('table.next', 'Next')} disabled={page + 1 >= pages} onPress={() => setPage(page + 1)} />
+          <TextInput
+            aria-label={ctx.s('table.go_to', 'Go to page')}
+            placeholder={ctx.s('table.go_to', 'Go to page')}
+            inputMode="numeric"
+            value={entry}
+            onChangeText={setEntry}
+            onSubmitEditing={go}
+            style={{ minWidth: 96, borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, paddingHorizontal: th.space(2), paddingVertical: th.space(1), color: th.c('text.default') }}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
