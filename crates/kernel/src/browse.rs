@@ -42,6 +42,9 @@ pub struct Browse {
     /// Read nothing and offer no create (G-PCA-3): a filter on a reference bound to an empty value (a route value
     /// not set yet) must not widen to every row the caller sees.
     pub reads_nothing: bool,
+    /// Only the rows meant for the reader (G108, blueprint `list.audience`): `Some(mode)`, the mode asked or none.
+    /// `list.no_audience` for an entity without one.
+    pub audience: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -185,10 +188,36 @@ impl Kernel {
             }
         }
         q.offset = Some(b.offset);
+        if b.audience.is_some() && l.audience.is_none() {
+            return Err(KernelError::Invalid(
+                Reason::new("list.no_audience").with("entity", entity),
+            ));
+        }
+        // A mode asked of an audience without one is refused: it would otherwise be dropped without a word. (A mode
+        // outside the options is refused by the filter's own check, filter.not_an_option.)
+        if let (Some(Some(_)), Some(a)) = (&b.audience, &l.audience)
+            && a.mode.is_none()
+        {
+            return Err(KernelError::Invalid(
+                Reason::new("field.wrong_type").with("field", "audience_mode"),
+            ));
+        }
         // Checked before any read: a refused filter costs no transaction.
         let plan = filter::check_all(t, &parts, &self.limits.filter)?;
         let s = self.open(ctx, false).await?;
         let r = async {
+            // The reader's audience (G108): their own roles, read in this session, and the mode asked.
+            let plan = match (&b.audience, &l.audience) {
+                (Some(mode), Some(a)) => {
+                    let aud = audience_filter(t, a, &s.principal.roles, mode.as_deref());
+                    let extra = filter::check_all(t, &[aud], &self.limits.filter)?;
+                    match (plan, extra) {
+                        (Some(p), Some(x)) => Some(filter::Plan::All(vec![p, x])),
+                        (p, x) => p.or(x),
+                    }
+                }
+                _ => plan,
+            };
             self.module_gate(&s.tx, ctx.tenant, t).await?;
             let view = self.residual(&s, ctx, t, "view")?;
             // G41: with rows the reader may read as a summary only, the list takes them too, and filters, sorts,
@@ -401,6 +430,43 @@ impl Kernel {
         .await;
         Ok(self.finish(s, r).await?)
     }
+}
+
+/// The audience terms (G108): `roles` empty or holding one of `roles` (only the declared options among them: a role
+/// the list does not name matches nothing more), and with `mode`, `mode` empty or that mode.
+fn audience_filter(
+    t: &Table,
+    a: &manifest::AudienceDecl,
+    roles: &[String],
+    mode: Option<&str>,
+) -> Filter {
+    let term = |field: &str, op: TermOp| {
+        Filter::Term(Term {
+            field: field.to_string(),
+            op,
+        })
+    };
+    let mut all = vec![];
+    if let Some(f) = &a.roles {
+        let mut any = vec![term(f, TermOp::IsEmpty)];
+        let declared = t.rules.get(f.as_str()).map(|r| &r.options);
+        let held: Vec<serde_json::Value> = roles
+            .iter()
+            .filter(|r| declared.is_some_and(|o| o.contains(r)))
+            .map(|r| serde_json::json!(r))
+            .collect();
+        if !held.is_empty() {
+            any.push(term(f, TermOp::ContainsAny(held)));
+        }
+        all.push(Filter::Any(any));
+    }
+    if let (Some(f), Some(m)) = (&a.mode, mode) {
+        all.push(Filter::Any(vec![
+            term(f, TermOp::IsEmpty),
+            term(f, TermOp::Eq(serde_json::json!(m))),
+        ]));
+    }
+    Filter::All(all)
 }
 
 /// The tenant's calendar for relative filter spans.

@@ -48,6 +48,9 @@ list:
   filter: [kind, status, mode, roles]
   sort: [sort_order, name, kind]
   default_sort: sort_order
+  # A page lists the items meant for its reader with `audience=me` (G108): `roles` empty or holding one of theirs,
+  # and with `audience_mode`, `mode` empty or that mode.
+  audience: { roles: roles, mode: mode }
 access:
   entity_type: MediaItem
   attrs:

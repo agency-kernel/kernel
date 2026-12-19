@@ -1330,6 +1330,43 @@ fn blueprint(
         }
     }
     let l = &b.list;
+    // G108: the audience fields are filterable closed lists, roles a multi-select, mode a single value.
+    if let Some(a) = &l.audience {
+        let closed = |n: &Option<String>, multi: bool| {
+            n.as_ref().is_none_or(|n| {
+                l.filter.contains(n)
+                    && b.field(n).is_some_and(|fd| {
+                        !fd.rules.options.is_empty() && fd.rules.multiple == multi
+                    })
+            })
+        };
+        if (a.roles.is_none() && a.mode.is_none())
+            || !closed(&a.roles, true)
+            || !closed(&a.mode, false)
+        {
+            return Err(err(
+                f,
+                "list.audience: roles must be a filterable multi-select and mode a filterable single choice (at least one)".to_string(),
+            ));
+        }
+        // Its terms filter every row a reader lists, summary rows too (G41): a field outside the summary would let a
+        // summary-only reader narrow them by a hidden value.
+        let summary = b
+            .access
+            .as_ref()
+            .map(|x| &x.summary)
+            .filter(|s| !s.is_empty());
+        if let Some(s) = summary
+            && let Some(n) = a.roles.iter().chain(&a.mode).find(|n| !s.contains(n))
+        {
+            return Err(err(
+                f,
+                format!(
+                    "list.audience: {n} is not in access.summary, which a summary-only reader filters on"
+                ),
+            ));
+        }
+    }
     for (what, xs) in [
         ("search", &l.search),
         ("filter", &l.filter),

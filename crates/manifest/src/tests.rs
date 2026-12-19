@@ -5556,3 +5556,52 @@ fn a_summary_reads_summary_columns_only() {
     )
     .expect("a computed column over summary fields");
 }
+
+/// G108: a list audience names filterable closed lists only: roles a multi-select, mode a single value, one at least.
+#[test]
+fn a_list_audience_names_filterable_closed_lists() {
+    const MEDIA: &str = "packs/tutoring/blueprints/media_item.yaml";
+    const DECL: &str = "  audience: { roles: roles, mode: mode }";
+    let why = "list.audience: roles must be a filterable multi-select";
+    for bad in [
+        "  audience: { roles: mode, mode: mode }",
+        "  audience: { roles: roles, mode: roles }",
+        "  audience: { roles: name }",
+        "  audience: {}",
+    ] {
+        refused(MEDIA, DECL, bad, why);
+    }
+    // A field the list does not filter on.
+    refused(
+        MEDIA,
+        "filter: [kind, status, mode, roles]",
+        "filter: [kind, status, roles]",
+        why,
+    );
+    tutoring_with(MEDIA, DECL, "  audience: { roles: roles }").expect("roles alone");
+    tutoring_with(MEDIA, DECL, "  audience: { mode: mode }").expect("mode alone");
+    // On a blueprint read as a summary (G41), its fields are summary fields: a guardian would narrow their children
+    // by a hidden value otherwise.
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const LIST: &str = "  filter: [kind, site_id,";
+    let hidden =
+        "  audience: { roles: volunteer_roles, mode: support_kind }\n  filter: [kind, site_id,";
+    refused(
+        PERSON,
+        LIST,
+        hidden,
+        "list.audience: volunteer_roles is not in access.summary",
+    );
+    refused(
+        PERSON,
+        LIST,
+        "  audience: { mode: support_kind }\n  filter: [kind, site_id,",
+        "list.audience: support_kind is not in access.summary",
+    );
+    tutoring_with(
+        PERSON,
+        LIST,
+        "  audience: { mode: kind }\n  filter: [kind, site_id,",
+    )
+    .expect("an audience on a summary field");
+}

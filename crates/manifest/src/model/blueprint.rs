@@ -137,6 +137,21 @@ pub struct ListDecl {
     #[serde(default)]
     pub sort: Vec<String>,
     pub default_sort: Option<String>,
+    /// Who a row is meant for (G108), read by a list asked for the reader's own (`audience=me`): rows whose `roles`
+    /// (a multi-select of role names) is empty or holds one of the reader's roles, and, with a mode asked, whose
+    /// `mode` (a closed list) is empty or that mode. Presentation, not access: every row stays readable as before.
+    #[serde(default)]
+    pub audience: Option<AudienceDecl>,
+}
+
+/// The fields a list narrows by for the reader (G108). Both filterable, at least one set.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudienceDecl {
+    #[serde(default)]
+    pub roles: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -97,7 +97,16 @@ const COUNT_DISTINCT: &str = "distinct";
 /// `/export.csv?fields=a,b`: the columns of the export.
 const EXPORT_FIELDS: &str = "fields";
 /// The query parameters every list route reads (besides `f.<field>`).
-const BROWSE_PARAMS: [&str; 6] = ["q", "filter", "sort", "offset", "limit", SELF];
+const BROWSE_PARAMS: [&str; 8] = [
+    "q",
+    "filter",
+    "sort",
+    "offset",
+    "limit",
+    SELF,
+    "audience",
+    "audience_mode",
+];
 /// `self=true`: only the caller's own records (G86 "my profile": those whose person attribute is the caller).
 const SELF: &str = "self";
 
@@ -118,6 +127,23 @@ fn self_of(p: &BTreeMap<String, String>) -> Result<bool, Problem> {
 /// Any other parameter, except the route's own `extra` ones, is refused (`field.unknown`), and a `limit` or `offset`
 /// that is not a number is `field.wrong_type`: a mistyped filter (`report_id=` for `f.report_id=`) would otherwise
 /// be dropped and answer with every row the caller sees (GK5).
+/// `audience=me` (G108): only the rows meant for the caller (blueprint `list.audience`), with `audience_mode=<mode>`
+/// narrowing to that mode too. Any other `audience` value, or a mode without it, is `field.wrong_type`.
+fn audience_of(p: &BTreeMap<String, String>) -> Result<Option<Option<String>>, Problem> {
+    let bad = |k: &str| {
+        Problem(PortError::Invalid(
+            Reason::new("field.wrong_type").with("field", k),
+        ))
+    };
+    let mode = p.get("audience_mode").filter(|m| !m.is_empty()).cloned();
+    match p.get("audience").map(String::as_str) {
+        None | Some("") if mode.is_some() => Err(bad("audience_mode")),
+        None | Some("") => Ok(None),
+        Some("me") => Ok(Some(mode)),
+        Some(_) => Err(bad("audience")),
+    }
+}
+
 fn browse_of(
     s: &Shared,
     b: &Blueprint,
@@ -135,6 +161,7 @@ fn browse_of(
     let mut out = Browse {
         search: p.get("q").cloned(),
         self_only: self_of(p)?,
+        audience: audience_of(p)?,
         ..Browse::default()
     };
     for (k, v) in p {

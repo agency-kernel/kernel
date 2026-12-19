@@ -31,6 +31,34 @@ struct W {
 }
 
 async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The tutoring pack with media_item's audience on roles only.
+fn roles_only() -> &'static manifest::Manifest {
+    let mut files: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| (p.to_string(), t.to_string()))
+        .collect();
+    let f = files
+        .iter_mut()
+        .find(|(p, _)| p == "packs/tutoring/blueprints/media_item.yaml")
+        .unwrap();
+    let decl = "audience: { roles: roles, mode: mode }";
+    assert!(f.1.contains(decl));
+    f.1 = f.1.replacen(decl, "audience: { roles: roles }", 1);
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .expect("pack with an audience on roles only");
+    Box::leak(Box::new(m))
+}
+
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -65,13 +93,15 @@ async fn world() -> Option<W> {
     .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let s = Arc::new(AppState {
         // The address test writes about ninety times as one manager: the edge's rate keys at their declared maximum.
-        kernel: Arc::new(server::edge::widest_rates(man).into_iter().fold(
-            db.kernel(clock.clone()).with_manifest(man),
-            |k, (key, v)| k.with_platform_setting(key, v).unwrap(),
-        )),
+        kernel: Arc::new(
+            server::edge::widest_rates(man)
+                .into_iter()
+                .fold(db.kernel_on(clock.clone(), man), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
         channels: Arc::new(CaptureChannels::new()),
         clock,
         manifest: man,
@@ -522,4 +552,140 @@ async fn pages_list_the_items_of_their_role() {
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// G108: `audience=me` lists the items meant for the reader, from the reader's own roles (never a role the client
+/// names): `roles` empty or holding one of theirs, and with `audience_mode`, `mode` empty or that mode. Presentation
+/// only: every item stays readable. An entity without `list.audience` refuses it, and so does a wrong value.
+#[tokio::test]
+async fn audience_me_lists_the_items_meant_for_the_reader() {
+    let Some(w) = world().await else { return };
+    for (name, roles, mode) in [
+        ("Tutors remote", json!(["tutor"]), json!("remote")),
+        ("Tutors on site", json!(["tutor"]), json!("in_person")),
+        ("Parents", json!(["parent"]), J::Null),
+        ("Everyone", J::Null, J::Null),
+        ("Everyone remote", J::Null, json!("remote")),
+    ] {
+        w.create("manager", "media_item", json!({ "kind": "video", "name": name, "url": "https://example.org/v.mp4", "roles": roles, "mode": mode }))
+            .await;
+    }
+    let names = |who: &'static str, q: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    &format!("/v1/records/media_item?limit=100&sort=name{q}"),
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who} {q}: {j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x["name"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        names("tutor", "&audience=me").await,
+        [
+            "Everyone",
+            "Everyone remote",
+            "Tutors on site",
+            "Tutors remote"
+        ],
+        "a tutor's audience: the tutors' items and everyone's"
+    );
+    assert_eq!(
+        names("tutor", "&audience=me&audience_mode=remote").await,
+        ["Everyone", "Everyone remote", "Tutors remote"],
+        "a tutor's remote audience"
+    );
+    assert_eq!(
+        names("parent", "&audience=me").await,
+        ["Everyone", "Everyone remote", "Parents"],
+        "a parent's audience"
+    );
+    // A role the items never name (the manager's): only everyone's.
+    assert_eq!(
+        names("manager", "&audience=me&audience_mode=in_person").await,
+        ["Everyone"],
+        "the manager's in-person audience"
+    );
+    // A client cannot claim another role: a role filter it adds narrows further, never widens.
+    let f = urlencode(
+        &json!({ "field": "roles", "op": "contains_any", "values": ["tutor"] }).to_string(),
+    );
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/media_item?audience=me&filter={f}"),
+            "parent",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["items"]),
+        (StatusCode::OK, &json!([])),
+        "a parent reads the tutors' items as their audience: {j}"
+    );
+    // Without it, every item, as before.
+    assert_eq!(names("parent", "").await.len(), 5, "reads stay open");
+    for (q, code) in [
+        (
+            "/v1/records/media_item?audience=everyone",
+            "field.wrong_type",
+        ),
+        (
+            "/v1/records/media_item?audience_mode=remote",
+            "field.wrong_type",
+        ),
+        ("/v1/records/ref_item?audience=me", "list.no_audience"),
+        // A mode outside the options would answer only the items with no mode.
+        (
+            "/v1/records/media_item?audience=me&audience_mode=remot",
+            "filter.not_an_option",
+        ),
+    ] {
+        let (st, j) = w.call("GET", q, "tutor", None).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{q}: {j}"
+        );
+    }
+}
+
+/// G108: `audience_mode` on a list whose audience declares no mode is refused, as a mode without `audience` is; it
+/// would otherwise be dropped without a word.
+#[tokio::test]
+async fn a_mode_without_an_audience_mode_is_refused() {
+    let Some(w) = world_on(roles_only()).await else {
+        return;
+    };
+    let (st, j) = w
+        .call("GET", "/v1/records/media_item?audience=me", "tutor", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "roles alone still narrow: {j}");
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/media_item?audience=me&audience_mode=remote",
+            "tutor",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str(), j["params"]["field"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.wrong_type"),
+            Some("audience_mode")
+        ),
+        "a mode asked of an audience without one is refused: {j}"
+    );
 }
