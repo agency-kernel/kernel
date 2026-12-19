@@ -19,6 +19,7 @@ form.submit: Enregistrer
 form.filters: Appliquer les filtres
 table.empty: Rien pour l'instant
 table.actions: Actions
+table.rank: Rang
 calendar.view: Vue
 calendar.agenda: Agenda
 calendar.day: Jour

@@ -178,6 +178,9 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 /* tile.icon.placement `top-end`: the icon sits in the tile's top end corner (top right, top left right to left), out of the text's flow */
 .tile[data-icon-placement='top-end'] svg.icon { position: absolute; top: var(--tile-padding); inset-inline-end: var(--tile-padding); }
 .tile-caption { display: block; color: var(--color-text-muted); font-size: var(--font-size-small); }
+/* G47: a row's position in a ranked list; the first places (data-podium) drawn as a pill for the theme to tone */
+.rank { font-variant-numeric: tabular-nums; font-weight: 600; margin-inline-end: 6px; }
+.rank[data-podium] { display: inline-block; padding: 0 6px; border-radius: var(--pill-radius); background: var(--pill-background); border: 1px solid var(--pill-border); }
 /* a tile's hint (G20): a tooltip right under the tile (no gap: the pointer can move onto it) while the tile is hovered
    or holds focus, until Escape; hidden, not removed, otherwise (it stays the tile's accessible description) */
 .tile { position: relative; }

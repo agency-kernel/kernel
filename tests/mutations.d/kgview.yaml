@@ -22,6 +22,44 @@ mutations:
     fails_with: "G-PCA2-7: a distinct field the list does not filter on is refused"
     needs: [db]
 
+  # G7: a count tile reads the filter a filter bar or panel sets on it; without it the tile keeps the all-time count.
+  - id: kgview-tile-filter-web
+    rule: kgview-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "const { res, loading } = useBinding(p, ctx, filter ? { filter } : undefined);"
+    replace: "const { res, loading } = useBinding(p, ctx);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tile-period
+    fails_with: "G7: the tile counts over the picked period"
+
+  - id: kgview-tile-filter-native
+    rule: kgview-2
+    file: spikes/s4-ui/native/src/blocks/records/tile.tsx
+    search: "useRecords(node.props, ctx, filter ? { filter } : undefined)"
+    replace: "useRecords(node.props, ctx)"
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tile-period
+    fails_with: "G7 native: the tile counts over the picked period"
+
+  # G47: rows with an equal ranked value share a rank; without the tie rule every row is its own place.
+  - id: kgview-rank-ties
+    rule: kgview-2
+    file: spikes/s4-ui/runtime/src/rank.ts
+    search: "out.push(same ? out[i - 1] : offset + i + 1);"
+    replace: "out.push(offset + i + 1);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-rank.test.ts
+    fails_with: "G47: ties share a rank"
+
+  - id: kgview-rank-native
+    rule: kgview-2
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "const rankOf = p.rank ? ranks("
+    replace: "const rankOf = false && p.rank ? ranks("
+    dir: spikes/s4-ui
+    run: npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-rank
+    fails_with: "G47 native: the first row is ranked 1"
+
   # G-PCA-4: a name two readable records share is ambiguous; keeping only the first record of a key would silently
   # send the row to it.
   - id: kgview-import-ref-ambiguous

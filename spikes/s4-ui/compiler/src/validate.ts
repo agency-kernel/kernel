@@ -261,7 +261,11 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       for (const t of props.targets ?? []) {
         const tn = blocksById.get(t);
         const q = tn && typeof tn.props?.query === 'string' ? queries[tn.props.query] : undefined;
-        if (!tn || !String(tn.block).startsWith('table@') || !q || (q.kind ?? 'list') !== 'list') {
+        // a records list, or for a filter bar or panel a count tile with its own query (G7: tiles over the period the
+        // reader picks)
+        const list = String(tn?.block).startsWith('table@') && (q?.kind ?? 'list') === 'list';
+        const tile = blockRef.startsWith('filter-') && String(tn?.block).startsWith('tile@') && q?.kind === 'count';
+        if (!tn || !q || !(list || tile)) {
           out.push({ code: 'ui.filter.unknown_target', params: { node: where, target: String(t) } });
           continue;
         }
