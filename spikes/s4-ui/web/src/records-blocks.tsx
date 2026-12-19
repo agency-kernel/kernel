@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { breaksAnywhere, cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
@@ -353,7 +353,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
                 <tr key={String(row.id)} data-row={String(row.id)}>
                   {rankOf && <td>{rankCell(row)}</td>}
                   {cols.map((c, i) => (
-                    <td key={fieldOf(c)}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
+                    <td key={fieldOf(c)} className={breaksAnywhere(columnValue(row, c)) ? 'cell-break' : undefined}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
                   ))}
                   {acts.length > 0 && <td>{actions(row)}</td>}
                 </tr>

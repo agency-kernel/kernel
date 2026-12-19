@@ -1,7 +1,7 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
-import { activePreset, cardBadgeFormat, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
+import { activePreset, breaksAnywhere, cardBadgeFormat, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -268,7 +268,7 @@ const MockTable = ({ node, ctx }: NodeProps) => {
               {res.rows.map((row) => (
                 <tr key={row.id ?? JSON.stringify(row)}>
                   {cols.map((c, i) => (
-                    <td key={fieldOf(c)}>
+                    <td key={fieldOf(c)} className={breaksAnywhere(columnValue(row, c)) ? 'cell-break' : undefined}>
                       {i === 0 && rowLink(row) ? (
                         <a href={rowLink(row)!}>
                           <Cell row={row} col={c} ctx={ctx} inLink />

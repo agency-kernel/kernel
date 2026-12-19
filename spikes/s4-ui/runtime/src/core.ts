@@ -111,6 +111,12 @@ export function columnValue(row: unknown, col: unknown): unknown {
   return { from, to, ...(typeof c.range.unit === 'string' ? { unit: c.range.unit } : {}) };
 }
 
+/** Whether a cell's value holds a run of at least 25 characters with no space (a URL, a long code; G-PCC-PW7): only
+ *  such a cell may break inside a word, so it cannot widen its table past the frame, while short words stay whole. */
+export function breaksAnywhere(v: unknown): boolean {
+  return typeof v === 'string' && /\S{25,}/.test(v);
+}
+
 /** The column of a list that shows `field` (a list card's title, meta or badge field), else the field itself. */
 export function columnFor(field: string, columns: readonly unknown[] | undefined): unknown {
   return (columns ?? []).find((c) => (typeof c === 'string' ? c : (c as { field?: unknown } | null)?.field) === field) ?? field;
