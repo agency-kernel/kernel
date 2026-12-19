@@ -4453,6 +4453,140 @@ async fn a_cascade_to_a_command_that_never_runs_touches_nothing() {
     w.done().await;
 }
 
+/// G-PCB-5: the preview of `occurrences.create` reports, before saving, each person's declared availability for the
+/// slot (available, unavailable, unknown); a clash with another session still refuses the preview as it refuses the
+/// save. Windows are read under the caller's own view and in the caller's agency: one the caller may not read counts
+/// as not declared.
+#[tokio::test]
+async fn the_create_preview_reports_each_persons_availability() {
+    let Some(w) = world().await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    // Tuesday 2 March 2027, 16:00 to 17:00 UTC.
+    let body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        None,
+        "2027-03-02T16:00:00Z",
+        "2027-03-02T17:00:00Z",
+    );
+    let window = |site: Uuid,
+                  party: Uuid,
+                  kind: &str,
+                  weekday: Option<&str>,
+                  from: i64,
+                  to: i64| {
+        let w = &w;
+        let weekday = weekday.map_or("NULL".to_string(), |d| format!("'{d}'"));
+        let kind = kind.to_string();
+        async move {
+            w.db.exec(&format!(
+                "INSERT INTO availabilities (tenant_id, id, site_id, party_id, kind, weekday, start_minute, end_minute,
+                   valid_from, valid_until, time_zone, status)
+                 VALUES ('{}', '{}', '{site}', '{party}', '{kind}', {weekday}, {from}, {to}, '2027-01-01',
+                   '2027-06-30', 'UTC', 'active')",
+                w.tenant.0,
+                Uuid::now_v7()
+            ))
+            .await;
+        }
+    };
+    let preview = |tok: String, b: J| {
+        let w = &w;
+        async move {
+            w.req("POST", "/v1/occurrences?dry_run=true", &tok, Some(b))
+                .await
+        }
+    };
+    let checks = |tok: String| {
+        let b = body.clone();
+        async move {
+            let (st, j) = preview(tok, b).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            assert_eq!(j["dry_run"], json!(true), "{j}");
+            j["checks"].clone()
+        }
+    };
+    let state = |c: &J, who: &str| c[who]["state"].clone();
+    // Nothing declared: unknown for both.
+    let c = checks(w.admin.clone()).await;
+    assert_eq!(
+        (state(&c, "provider_id"), state(&c, "beneficiary_id")),
+        (json!("unknown"), json!("unknown")),
+        "nothing declared: {c}"
+    );
+    // The tutor's Tuesday window covers the slot; the pupil's covers only part of it.
+    window(w.site_a, ta, "available", Some("tue"), 15 * 60, 18 * 60).await;
+    window(
+        w.site_a,
+        child,
+        "available",
+        Some("tue"),
+        16 * 60 + 30,
+        18 * 60,
+    )
+    .await;
+    let c = checks(w.admin.clone()).await;
+    assert_eq!(
+        (state(&c, "provider_id"), state(&c, "beneficiary_id")),
+        (json!("available"), json!("unavailable")),
+        "declared windows: {c}"
+    );
+    // Another agency's exception for the same actor (actor ids are shared across agencies) covering the slot: ours
+    // still reads the tutor available; the same exception in our agency (below) reads unavailable, the control.
+    let other = TenantId(Uuid::new_v4());
+    w.db.add_tenant(other, true).await;
+    let other_site = Uuid::new_v4();
+    w.db.add_org(other, &[(other_site, None)]).await;
+    w.db.exec(&format!(
+        "INSERT INTO availabilities (tenant_id, id, site_id, party_id, kind, weekday, start_minute, end_minute,
+           valid_from, valid_until, time_zone, status)
+         VALUES ('{}', '{}', '{other_site}', '{ta}', 'unavailable', NULL, 0, 0, '2027-01-01', '2027-06-30', 'UTC',
+           'active')",
+        other.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    let c = checks(w.admin.clone()).await;
+    assert_eq!(
+        state(&c, "provider_id"),
+        json!("available"),
+        "availability read in our agency only: {c}"
+    );
+    // An exception of the tutor's at a site the site-A coordinator does not see: the admin (who sees both sites)
+    // reads the tutor unavailable, the coordinator still reads the window they see only.
+    window(w.site_b, ta, "unavailable", None, 0, 0).await;
+    let c = checks(w.admin.clone()).await;
+    assert_eq!(
+        state(&c, "provider_id"),
+        json!("unavailable"),
+        "an exception: {c}"
+    );
+    let c = checks(w.coord_a.clone()).await;
+    assert_eq!(
+        state(&c, "provider_id"),
+        json!("available"),
+        "availability read under the caller's own view: {c}"
+    );
+    // Nothing was saved by the previews; a session in the same slot then makes the tutor busy: the preview is
+    // refused as the save is.
+    let mut other = W::occ_body(
+        w.site_a,
+        (ta, w.people(w.site_a).await.1),
+        None,
+        "2027-03-02T16:30:00Z",
+        "2027-03-02T17:30:00Z",
+    );
+    other["title"] = json!("Physics");
+    w.occ_ok(other).await;
+    let (st, j) = preview(w.admin.clone(), body.clone()).await;
+    assert_eq!(
+        (st, &j["code"]),
+        (StatusCode::CONFLICT, &json!("occurrence.conflict")),
+        "a busy tutor blocks: {j}"
+    );
+    w.done().await;
+}
+
 /// G57: a coordinator adds a participant to a planned session (`POST /v1/occurrences/{id}/participants`): the row is
 /// listed with the session's participants and has its history. Refused: a role that is not a participation role, a
 /// party the writer does not see (an unknown id, a member of another site, another agency's person alike), a session

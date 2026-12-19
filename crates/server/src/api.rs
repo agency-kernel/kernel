@@ -380,9 +380,11 @@ async fn create_occurrence(
         )
         .await?;
     if run == Run::Preview {
+        // G-PCB-5: what the planner is warned of before saving (a clash refused the preview above already).
+        let checks = occurrences(&s).preview_checks(&c, &o).await?;
         return Ok((
             StatusCode::OK,
-            Json(json!({ "dry_run": true, "record": occ_json(&o) })),
+            Json(json!({ "dry_run": true, "record": occ_json(&o), "checks": checks })),
         ));
     }
     Ok((StatusCode::CREATED, Json(occ_json(&o))))
