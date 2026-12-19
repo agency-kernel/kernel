@@ -842,6 +842,12 @@
           "items"
          ],
          "additionalProperties": false
+        },
+        "variant": {
+         "type": "string",
+         "enum": [
+          "scroll"
+         ]
         }
        },
        "required": [

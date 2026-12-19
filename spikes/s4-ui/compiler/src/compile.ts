@@ -488,6 +488,8 @@ export class Compiler {
         });
       }
       case 'tabs': {
+        // the node's own variant (G-PCC-PW8), unless a size class's override names one
+        const tabsVariant = o.variant ?? n.variant;
         const tabs = (n.tabs ?? [])
           .filter((t: any) => this.staticIf(t.show_if, `tab ${t.id}`) || (this.prune(t.id, 'show_if'), false))
           .map((t: any) => ({ id: t.id, label: this.t(t.label), children: kids(t.children) }))
@@ -502,13 +504,13 @@ export class Compiler {
             return withSpan({
               type: 'tabs',
               id: n.id,
-              ...(o.variant ? { variant: o.variant } : {}),
+              ...(tabsVariant ? { variant: tabsVariant } : {}),
               tabs,
               presets: { target: n.presets.target, items: n.presets.items.map((p: any) => ({ id: p.id, label: this.t(p.label), ...(p.where ? { where: p.where } : {}) })) },
             });
         }
         if (tabs.length === 1) return withSpan({ type: 'stack', id: n.id, gap: 4, children: tabs[0].children });
-        return withSpan({ type: 'tabs', id: n.id, ...(o.variant ? { variant: o.variant } : {}), tabs });
+        return withSpan({ type: 'tabs', id: n.id, ...(tabsVariant ? { variant: tabsVariant } : {}), tabs });
       }
       case 'repeat': {
         const src = this.page?.data?.[n.source];

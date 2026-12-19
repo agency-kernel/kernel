@@ -302,7 +302,7 @@ layout:
           presentation: menu
     - type: tabs
       id: main_tabs
-      at: { compact: { variant: scroll } }
+      at: { compact: { variant: scroll } }    # one size class; `variant: scroll` on the node is every size
       tabs:
         - id: tab_sessions
           label: { t: tab.sessions }
