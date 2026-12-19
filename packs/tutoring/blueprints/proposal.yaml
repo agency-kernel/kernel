@@ -68,10 +68,15 @@ update:
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.proposal.site_label }
+  # G-PCB-5: the proposed tutor's name (their directory record, under the reader's own view), so a slot's proposals,
+  # best score first, are a picker of tutors when a session is planned.
+  lookups:
+    - { name: provider_label, entity: individual, by: actor_id, on: provider_id, label: field.proposal.provider_label }
 list:
   search: [title]
-  filter: [site_id, status, provider_id, beneficiary_id, service_type_id, delivery_mode, score]
-  sort: [score, expires_at, title, site_label]
+  # The slot (G-PCB-5): proposals for one weekday and time, from a start date.
+  filter: [site_id, status, provider_id, beneficiary_id, service_type_id, delivery_mode, score, weekday, start_minute, end_minute, starts_on]
+  sort: [score, expires_at, title, site_label, provider_label]
   default_sort: score
 access:
   entity_type: Proposal
