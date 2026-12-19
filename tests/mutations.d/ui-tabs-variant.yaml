@@ -1,0 +1,33 @@
+# Mutation checks of a tabs node's own variant (G-PCC-PW8; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-tabs-variant.md.
+format: mutations/1
+mutations:
+  # The page schema refuses `variant` on a tabs node again.
+  - id: ui-tabs-variant-schema
+    rule: uifix-tv-1
+    file: spikes/s4-ui/schema/src/page.ts
+    search: "        variant: z.enum(['scroll']).optional(),"
+    replace: "        variant: z.undefined(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tabs-variant.test.ts
+    fails_with: "PW8: THE TABS NODE TAKES A VARIANT"
+
+  # The schema takes any string: a variant no renderer knows passes validation.
+  - id: ui-tabs-variant-known-only
+    rule: uifix-tv-1
+    file: spikes/s4-ui/schema/src/page.ts
+    search: "        variant: z.enum(['scroll']).optional(),"
+    replace: "        variant: z.string().max(32).optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tabs-variant.test.ts
+    fails_with: "PW8: AN UNKNOWN VARIANT IS REFUSED"
+
+  # The compiler reads only the size-class override: the node's variant is dropped.
+  - id: ui-tabs-variant-compiled
+    rule: uifix-tv-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "        const tabsVariant = o.variant ?? n.variant;"
+    replace: "        const tabsVariant = o.variant;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/tabs-variant.test.ts
+    fails_with: "PW8: SCROLL AT COMPACT"

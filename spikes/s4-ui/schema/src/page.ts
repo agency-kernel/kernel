@@ -76,6 +76,9 @@ export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
         ...NodeCommon,
         tabs: z.array(z.object({ id: NodeId, label: Label, show_if: Cel.optional(), children: z.array(Node) }).strict()).min(1).max(12),
         presets: TabPresets.optional(),
+        /** `scroll`: the tab strip scrolls sideways instead of wrapping, at every size (G-PCC-PW8). An `at` override's
+         *  variant for a size class wins over it. */
+        variant: z.enum(['scroll']).optional(),
       })
       .strict(),
     z
