@@ -332,3 +332,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-19 19:12 | `approved/kgread/settings-as-caller/5739cd53ba45` | 1 | conflict | kgread/settings-as-caller does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50527165998 |
 | 2026-12-19 19:29 | `approved/uifix/bundle-5/b2eb9d49cbe3` | 1 | landed | main is now 4f4496bce28a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50527165998 |
 | 2026-12-19 20:04 | `approved/uifix/list-toolbar/17a3ff193f2e` | 1 | landed | main is now 9fab33078c0f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50531384554 |
+| 2026-12-19 21:25 | `approved/kgread/settings-as-caller/05462e28f90c` | 1 | landed | main is now 398bf02228c7; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50539490653 |
