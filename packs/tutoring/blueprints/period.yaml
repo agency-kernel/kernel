@@ -53,6 +53,12 @@ lifecycle:
     - { from: closing, to: closed, by: [user, flow] }
   read_only: [archived]
 commands:
+  # G-PCC-PW3: a manager (or a coordinator in their scope: `edit`) moves a year along by hand: opens it, starts its
+  # closing, then closes it. The timer the transitions allow is not built; until it is, these are how a period
+  # leaves "planned".
+  open: { label: command.period.open, from: [planned], to: open, by: [user] }
+  close: { label: command.period.close, from: [open], to: closing, by: [user] }
+  conclude: { label: command.period.conclude, from: [closing], to: closed, by: [user] }
   archive: { label: command.period.archive, from: [planned, open, closing, closed], to: archived, by: [user] }
 relations:
   # The series generated in the period (read with the caller's rights: whoever keeps a period sees its series).

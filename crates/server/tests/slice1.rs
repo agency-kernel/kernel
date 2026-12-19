@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 52] = [
+    const UNPROBED: [(&str, &str); 55] = [
         (
             "/v1/commands/event_summaries/{id}/fill_in",
             "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",
@@ -718,6 +718,18 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/assessments/{id}/end_moment",
             "assessments are not in this world: covered by assessments.rs only_staff_in_scope_write (the pupil, a guardian, a tutor, another site and another agency cannot end a moment)",
+        ),
+        (
+            "/v1/commands/periods/{id}/close",
+            "periods carry no party attribute (every member reads them), so no period is foreign to a probe: covered by crates/server/tests/periods.rs a_period_moves_from_planned_to_closed_by_its_commands (403 on this route family for a tutor and coord_b outside the unit; coord_a and the manager move the year)",
+        ),
+        (
+            "/v1/commands/periods/{id}/conclude",
+            "periods carry no party attribute (every member reads them), so no period is foreign to a probe: covered by crates/server/tests/periods.rs a_period_moves_from_planned_to_closed_by_its_commands (403 on this route family for a tutor and coord_b outside the unit; coord_a and the manager move the year)",
+        ),
+        (
+            "/v1/commands/periods/{id}/open",
+            "periods carry no party attribute (every member reads them), so no period is foreign to a probe: covered by crates/server/tests/periods.rs a_period_moves_from_planned_to_closed_by_its_commands (403 on this route family for a tutor and coord_b outside the unit; coord_a and the manager move the year)",
         ),
         (
             "/v1/commands/periods/{id}/archive",
