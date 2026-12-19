@@ -1,0 +1,22 @@
+# Lane KG-READ (19 Dec), rev1 #61 on G41: a lookup's `field` (G130) into a summary-read target shows only a summary
+# field; and the bundle-1 filter bar's read-model columns (G87).
+format: mutations/1
+mutations:
+  # Checking the target's display in place of the lookup's own field shows a field outside the summary.
+  - id: kgread-summary-lookup-field
+    rule: G41
+    file: crates/kernel/src/browse.rs
+    search: "crate::masks::summary_shows(target, k.field)"
+    replace: "crate::masks::summary_shows(target, None)"
+    run: cargo test -p server --all-features --test assessments a_lookup_field_outside_the_summary_reads_null_for_a_guardian
+    fails_with: "a lookup shows a field outside the summary only to readers of the whole pupil"
+    needs: [db]
+  # Without the read-model branch, a filter bar on a computed or counted column is refused.
+  - id: kgread-filter-read-model-column
+    rule: G87
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "fc || c.read.includes(name) ? (c.operators[name] ?? [])"
+    replace: "fc ? (c.operators[name] ?? [])"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filters.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a filter bar takes a read-model column with the operators the kernel lists for it"
