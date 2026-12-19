@@ -1030,7 +1030,9 @@ async fn school_details_keep_their_bounds_and_filter() {
         "homework_scheme": false,
         "boarding": true,
         "involvement_level": 5,
-        "relationship_quality": "average"
+        "relationship_quality": "average",
+        "social_index": "103.5",
+        "priority_neighbourhood": true
     });
     for (k, v) in details.as_object().unwrap() {
         body[k] = v.clone();
@@ -1055,6 +1057,8 @@ async fn school_details_keep_their_bounds_and_filter() {
         "prospection_status",
         "renewal_next_year",
         "boarding",
+        "social_index",
+        "priority_neighbourhood",
     ] {
         assert_eq!(j[k], J::Null, "{k} unset: {j}");
     }
@@ -1116,6 +1120,26 @@ async fn school_details_keep_their_bounds_and_filter() {
             "BOARDING: a text accepted as yes or no",
         ),
         (
+            json!({ "social_index": "300.1" }),
+            "field.too_large",
+            "SOCIAL INDEX: over 300 accepted",
+        ),
+        (
+            json!({ "social_index": -1 }),
+            "field.too_small",
+            "SOCIAL INDEX: a negative index accepted",
+        ),
+        (
+            json!({ "social_index": "99.95" }),
+            "field.decimal_scale",
+            "SOCIAL INDEX: two decimal places accepted",
+        ),
+        (
+            json!({ "priority_neighbourhood": "yes" }),
+            "field.wrong_type",
+            "PRIORITY NEIGHBOURHOOD: a text accepted as yes or no",
+        ),
+        (
             json!({ "next_prospect_meeting": "soon" }),
             "field.wrong_type",
             "MEETING: a text accepted as a date",
@@ -1156,7 +1180,8 @@ async fn school_details_keep_their_bounds_and_filter() {
             "site_profile",
             &north,
             json!({ "school_type": "primary", "prospection_status": "partner", "renewal_next_year": true,
-                    "involvement_level": 4, "relationship_quality": "good" }),
+                    "involvement_level": 4, "relationship_quality": "good", "social_index": "88",
+                    "priority_neighbourhood": false }),
         )
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
@@ -1166,6 +1191,8 @@ async fn school_details_keep_their_bounds_and_filter() {
         "f.renewal_next_year=true",
         "f.involvement_level=4",
         "f.relationship_quality=good",
+        "f.social_index=88",
+        "f.priority_neighbourhood=false",
     ] {
         let (st, j) = w
             .call(

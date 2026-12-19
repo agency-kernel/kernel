@@ -93,3 +93,17 @@ test('a filter bar drifts red when the blueprint stops filtering a field it offe
   const errs2 = validateBundle(buildBundle(retyped, structuredClone(bundleFor(t).bundle.files)).bundle);
   assert.ok(errs2.some((e) => e.code === 'ui.filter.bad_operator' && e.params.field === 'level' && e.params.op === 'in'), JSON.stringify(errs2));
 });
+
+test('a filter bar takes a read-model column with the operators the kernel lists for it (G87)', () => {
+  const t = 'oakridge-tutoring';
+  // `level` served as a read-model column (a computed or a count) rather than a stored field: same operators.
+  const computed = structuredClone(core);
+  delete computed.records.learner.fields.level;
+  computed.records.learner.read.push('level');
+  const ok = validateBundle(buildBundle(computed, structuredClone(bundleFor(t).bundle.files)).bundle);
+  assert.ok(!ok.some((e) => e.code.startsWith('ui.filter.') && e.params.field === 'level'), JSON.stringify(ok));
+  // Without operators (the kernel does not filter it) it is still refused.
+  delete computed.records.learner.operators.level;
+  const bad = validateBundle(buildBundle(computed, structuredClone(bundleFor(t).bundle.files)).bundle);
+  assert.ok(bad.some((e) => e.code === 'ui.filter.not_filterable' && e.params.field === 'level'), JSON.stringify(bad));
+});

@@ -1246,6 +1246,17 @@
       "is_empty",
       "is_not_empty"
     ],
+    "social_index": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "priority_neighbourhood": [
+      "eq",
+      "is_empty",
+      "is_not_empty"
+    ],
     "status": [
       "eq",
       "in",

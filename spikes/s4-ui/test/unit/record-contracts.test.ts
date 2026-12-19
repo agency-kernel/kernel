@@ -32,3 +32,9 @@ test('membership lookups (G73) are readable: person_label and org_unit_label', (
   const read = loadRecordContracts().membership.read;
   assert.ok(read.includes('person_label') && read.includes('org_unit_label'), 'G107: membership lookups person_label and org_unit_label are readable in queries');
 });
+
+test('the kernel last-change time is readable on every served entity (G-PCB-2)', () => {
+  const contracts = loadRecordContracts();
+  assert.ok(contracts.ref_item.read.includes('updated_at'), 'G-PCB-2: ref_item.updated_at is readable in queries');
+  assert.ok('created_at' in contracts.ref_item.fields, 'G-PCB-2: ref_item.created_at is a field');
+});

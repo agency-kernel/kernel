@@ -278,7 +278,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       for (const fl of props.fields ?? []) {
         const name = fieldOf(fl);
         const fc = c.fields[name];
-        const ops: string[] = fc ? (c.operators[name] ?? []) : [];
+        // A stored field or a read-model column (computed, count: G87) filters with the operators the kernel lists.
+        const ops: string[] = fc || c.read.includes(name) ? (c.operators[name] ?? []) : [];
         if (!ops.length) {
           out.push({ code: 'ui.filter.not_filterable', params: { node: where, field: name } });
           continue;
@@ -321,7 +322,7 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       const terms = (w: any): any[] => (!w ? [] : Array.isArray(w.and) ? w.and.flatMap(terms) : Array.isArray(w.or) ? w.or.flatMap(terms) : [w]);
       for (const p of n.presets.items ?? [])
         for (const t of terms(p.where)) {
-          const ops: string[] = c.fields[t.field] ? (c.operators[t.field] ?? []) : [];
+          const ops: string[] = c.fields[t.field] || c.read.includes(t.field) ? (c.operators[t.field] ?? []) : [];
           if (!ops.length) out.push({ code: 'ui.filter.not_filterable', params: { node: `${where}.${p.id}`, field: String(t.field) } });
           else if (!ops.includes(t.op)) out.push({ code: 'ui.filter.bad_operator', params: { node: `${where}.${p.id}`, field: String(t.field), op: String(t.op) } });
         }

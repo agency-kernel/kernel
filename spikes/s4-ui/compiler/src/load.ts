@@ -123,6 +123,8 @@ export function loadRecordContracts(dir = PACKS): Record<string, RecordContract>
         list: { search: b.list?.search ?? [], filter: b.list?.filter ?? [], sort: b.list?.sort ?? [] },
         operators: ops[b.entity] ?? {},
       };
+      // The kernel's own last-change time, on every record it serves (G-PCB-2: a detail's system section).
+      out[b.entity].read.push('updated_at');
     }
   }
   return out;
