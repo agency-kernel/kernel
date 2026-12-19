@@ -1085,3 +1085,58 @@ async fn the_membership_export_names_each_role() {
         "the export writes a role code, not its name: {csv}"
     );
 }
+
+/// G-PCA-3: a reference filter bound to an empty value (a table whose route value is not set yet) reads nothing and
+/// offers no create: no rows, a 0 total, a count of 0 and an empty export, never every row the reader sees. An empty
+/// filter on a text field is still left out, as before.
+#[tokio::test]
+async fn an_empty_reference_filter_reads_nothing() {
+    let Some(w) = world().await else { return };
+    let (st, all) = w
+        .call("GET", "/v1/records/membership?limit=100", "manager", None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{all}");
+    let seen = all["total"].as_i64().unwrap();
+    assert!(seen > 1 && all["can"]["create"] == json!(true), "{all}");
+    for q in ["f.actor_id=", "f.org_unit_id=", "f.actor_id=&f.role=tutor"] {
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/membership?{q}"),
+                "manager",
+                None,
+            )
+            .await;
+        assert_eq!(
+            (st, &j["items"], &j["total"], &j["can"]["create"]),
+            (StatusCode::OK, &json!([]), &json!(0), &json!(false)),
+            "an empty reference filter reads nothing ({q}): {j}"
+        );
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/membership/count?{q}"),
+                "manager",
+                None,
+            )
+            .await;
+        assert_eq!(
+            (st, &j["total"]),
+            (StatusCode::OK, &json!(0)),
+            "an empty reference filter counts nothing ({q}): {j}"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "GET",
+            "/v1/records/membership?f.role=&limit=100",
+            "manager",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (st, &j["total"]),
+        (StatusCode::OK, &json!(seen)),
+        "an empty text filter is left out: {j}"
+    );
+}

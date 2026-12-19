@@ -39,6 +39,9 @@ pub struct Browse {
     /// Only the caller's own rows (G86 "my profile"): those whose person attribute (`access.self_view` or
     /// `self_update` `by`) is the caller, inside their view; `list.no_self` for an entity without one.
     pub self_only: bool,
+    /// Read nothing and offer no create (G-PCA-3): a filter on a reference bound to an empty value (a route value
+    /// not set yet) must not widen to every row the caller sees.
+    pub reads_nothing: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -218,6 +221,10 @@ impl Kernel {
                     can_create,
                     ..Page::default()
                 });
+            }
+            // An empty reference filter (G-PCA-3): no rows, no totals, no create, whatever the caller may see.
+            if b.reads_nothing {
+                return Ok(Page::default());
             }
             let compiled = match plan {
                 Some(p) => Some(self.compile_filter(&s, ctx, t, p).await?),

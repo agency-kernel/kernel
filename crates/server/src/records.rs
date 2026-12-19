@@ -138,6 +138,18 @@ fn browse_of(
         ..Browse::default()
     };
     for (k, v) in p {
+        // A reference filter bound to an empty value (`f.party_id=`, a route value not set yet) reads nothing
+        // (G-PCA-3): dropping it would answer with every row the caller sees. Other empty filters are left out.
+        if let Some(f) = k.strip_prefix("f.")
+            && v.is_empty()
+            && s.kernel
+                .table_of(&b.table)?
+                .column(f)
+                .is_some_and(|c| c.ty == kernel::catalog::SqlType::Uuid)
+        {
+            out.reads_nothing = true;
+            continue;
+        }
         if let Some(f) = k.strip_prefix("f.")
             && !v.is_empty()
         {
