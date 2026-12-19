@@ -2370,14 +2370,25 @@ fn a_platform_entity_reaching_a_module_entity_is_refused_at_load() {
             ref_field.1,
             "org_unit.head_id refers to module roster",
         ),
-        // A relation read by guards and locks.
+        // A single relation read by guards and locks.
         (
             ORG,
             AT,
-            "display: \"{name}\"\nrelations:\n  sessions: { entity: occurrence, on: id, to: site_id, many: true }\n",
-            "org_unit.sessions refers to module scheduling",
+            "display: \"{name}\"\nrelations:\n  session: { entity: occurrence, on: id }\n",
+            "org_unit.session refers to module scheduling",
         ),
     ];
+    // A relation to many into a module's entity loads: the kernel reads an empty list for a tenant with that module
+    // off (G78, `Kernel::relation_on`; `people.rs::archiving_holds_open_pairs_and_follows_the_guardian`).
+    tutoring_edited(
+        &[(
+            ORG,
+            "display: \"{name}\"\n",
+            "display: \"{name}\"\nrelations:\n  sessions: { entity: occurrence, on: id, to: site_id, many: true }\n",
+        )],
+        &[],
+    )
+    .expect("a platform entity's relation to many into a module's entity, gated at read time");
     // A count of records of a module's entity loads: the kernel counts nothing for a tenant with that module off
     // (D2, read-time gate in `browse`; `people.rs::a_person_counts_their_pairs_sessions_and_attendance`).
     // (org_unit already counts sessions, a module's entity: this adds a second count, of the roster's learners.)

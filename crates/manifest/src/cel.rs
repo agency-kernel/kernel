@@ -126,9 +126,13 @@ pub fn lock_env(m: &Manifest, b: &Blueprint) -> Env {
     base_env(m, b)
 }
 
-/// Variables of a record rule: the record as written, its relations, the clock and the principals.
+/// Variables of a record rule: the record as written, its relations, the clock and the principals, and `before`:
+/// the record before this write (G78: a transition, such as a reactivation, is `before.status` to `record.status`),
+/// the record as written on a create.
 pub fn rule_env(m: &Manifest, b: &Blueprint) -> Env {
-    base_env(m, b)
+    let mut e = base_env(m, b);
+    e.insert("before".into(), record_ty("before", b));
+    e
 }
 
 /// Name of the variable listing a record's participations in derived rules and timers.

@@ -436,6 +436,31 @@ pub struct RelationDecl {
     /// ... or to a field of this record (`also: { org_unit_id: site_id }`; a null there finds no record).
     #[serde(default)]
     pub also: BTreeMap<String, String>,
+    /// A hop through a list (G78), read like the relation itself, under the caller's view: the records of `entity`
+    /// whose `to` is a key the hop gives. See [`RelationThrough`].
+    #[serde(default)]
+    pub through: Option<RelationThrough>,
+}
+
+/// The hop of a relation through a list (G78: a guardian's children are the `children` of the guardian's parent
+/// memberships). The hop's rows are those of `entity` matching `where`, and:
+/// - forward (default): whose `by` equals this record's `on`; the keys are the items of their `list`;
+/// - `reverse`: whose `list` holds this record's `on`; the keys are their `by`.
+///
+/// A hop row the caller cannot see refuses the write, as a hidden related record does.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationThrough {
+    pub entity: String,
+    /// A uuid field of `entity`.
+    pub by: String,
+    /// A uuid-list field of `entity` (`schema: uuid_list`).
+    pub list: String,
+    #[serde(default)]
+    pub reverse: bool,
+    /// Text fields of `entity` equal to a literal (`where: { role: parent }`).
+    #[serde(default, rename = "where")]
+    pub where_eq: BTreeMap<String, String>,
 }
 
 /// Whose rights read a relation (`RelationDecl::read`).

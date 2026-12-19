@@ -115,6 +115,11 @@ impl Kernel {
         let target = self.internal(rel.table)?;
         let max = if rel.many { self.limits.related } else { 1 };
         let mut rows = vec![];
+        // A relation into a module's entity reads nothing for a tenant with that module off (G78, checked at load:
+        // a platform entity's relation into a module is many), as a count counts nothing: its records are not there.
+        if !self.relation_on(s, ctx, rel).await? {
+            return Ok(cel_interpreter::Value::List(Arc::new(rows)));
+        }
         // `read: visible` (record rules asking whether a visible row exists, checked at load): only the rows the
         // caller sees are read, locked and counted; a hidden row neither refuses the write nor counts, so the answer
         // never depends on it (same answer for hidden and unknown).
@@ -149,7 +154,7 @@ impl Kernel {
                 rows.pop().unwrap_or(cel_interpreter::Value::Null)
             });
         }
-        if let Some(q) = rel.lookup(cur) {
+        for q in self.relation_lookups(s, ctx, rel, cur, false).await? {
             let q = q.order(target.id_column, Dir::Asc).limit(max + 1);
             // A write locks the rows its checks read; a read-only session (row flags) reads them as they are.
             let built =
@@ -160,7 +165,8 @@ impl Kernel {
                 built
             };
             let all = s.tx.query(&built).await?;
-            if all.len() > max as usize {
+            // Every lookup of a relation through a list adds up (G78): one maximum for them all.
+            if rows.len() + all.len() > max as usize {
                 return Err(KernelError::Refused(
                     refused("command.related_too_many")
                         .with("relation", name.as_str())
@@ -207,6 +213,109 @@ impl Kernel {
         Ok(v)
     }
 
+    /// Are the modules of `rel`'s target and hop on for the caller's tenant ([`Kernel::module_on`])?
+    pub(crate) async fn relation_on(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        rel: &crate::catalog::Relation,
+    ) -> Result<bool, KernelError> {
+        if !self
+            .module_on(&s.tx, ctx.tenant, self.internal(rel.table)?)
+            .await?
+        {
+            return Ok(false);
+        }
+        match &rel.through {
+            Some(th) => {
+                self.module_on(&s.tx, ctx.tenant, self.internal(th.table)?)
+                    .await
+            }
+            None => Ok(true),
+        }
+    }
+
+    /// The lookups of relation `rel` from `cur`: its one lookup ([`crate::catalog::Relation::lookup`]), or, for a
+    /// relation through a list (G78), one for each key the hop gives (`to` equal to the key, and the relation's
+    /// `where`). The hop's rows are read under the caller's view; one the caller cannot see refuses
+    /// (`Forbidden`, as a hidden related record does), or with `visible_only` gives no key. More hop rows than the
+    /// related-read maximum refuse (`command.related_too_many`).
+    pub(crate) async fn relation_lookups(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        rel: &crate::catalog::Relation,
+        cur: &Record,
+        visible_only: bool,
+    ) -> Result<Vec<kernel_api::ListQuery>, KernelError> {
+        let Some(th) = &rel.through else {
+            return Ok(rel.lookup(cur).into_iter().collect());
+        };
+        let Some(Value::Uuid(on)) = cur.get(rel.on) else {
+            return Ok(vec![]);
+        };
+        let via = self.internal(th.table)?;
+        let max = self.limits.related;
+        let view = match &via.access {
+            Some(_) => self.residual(s, ctx, via, "view")?,
+            None => Residual::Never,
+        };
+        let read = |access: &Residual| query::select_hop(via, ctx.tenant, th, *on, access, max + 1);
+        let seen = match view {
+            Residual::Never => vec![],
+            ref v => s.tx.query(&read(v)?).await?,
+        };
+        if !visible_only {
+            let all = s.tx.query(&read(&Residual::Always)?).await?;
+            if all.len() > max as usize {
+                return Err(KernelError::Refused(
+                    refused("command.related_too_many")
+                        .with("relation", th.table)
+                        .with("max", max),
+                ));
+            }
+            if all.len() != seen.len() {
+                return Err(KernelError::Forbidden);
+            }
+        }
+        let mut keys: Vec<uuid::Uuid> = vec![];
+        for row in seen.iter().take(max as usize) {
+            let r = db::decode(via, row)?;
+            let found: Vec<uuid::Uuid> = if th.reverse {
+                match r.get(th.by) {
+                    Some(Value::Uuid(u)) => vec![*u],
+                    _ => vec![],
+                }
+            } else {
+                match r.get(th.list) {
+                    Some(Value::Json(serde_json::Value::Array(items))) => items
+                        .iter()
+                        .filter_map(|i| i.as_str().and_then(|x| x.parse().ok()))
+                        .collect(),
+                    _ => vec![],
+                }
+            };
+            for k in found {
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
+        Ok(keys
+            .into_iter()
+            .map(|k| {
+                rel.where_eq.iter().fold(
+                    kernel_api::ListQuery::default().filter(
+                        rel.to,
+                        kernel_api::Op::Eq,
+                        Value::Uuid(k),
+                    ),
+                    |q, (tc, lit)| q.filter(tc, kernel_api::Op::Eq, Value::Text(lit.clone())),
+                )
+            })
+            .collect())
+    }
+
     /// One relation of `cur` as the caller sees it, for row flags: only related records under the caller's own
     /// view (never the kernel's rights, never a lock), so nothing the caller cannot see changes the answer.
     /// `Unknown`: a single link whose key the caller sees but whose record they do not; `TooMany`: more visible
@@ -226,7 +335,12 @@ impl Kernel {
         let target = self.internal(rel.table)?;
         let max = if rel.many { self.limits.related } else { 1 };
         let mut rows = vec![];
-        if let Some(q) = rel.lookup(cur) {
+        if !self.relation_on(s, ctx, rel).await? {
+            return Ok(Seen::Value(cel_interpreter::Value::List(Arc::new(rows))));
+        }
+        let lookups = self.relation_lookups(s, ctx, rel, cur, true).await?;
+        let found = !lookups.is_empty();
+        for q in lookups {
             let view = match &target.access {
                 Some(_) => self.residual(s, ctx, target, "view")?,
                 None => Residual::Never,
@@ -247,12 +361,12 @@ impl Kernel {
                     rows.push(command::record_cel(target, &db::decode(target, row)?));
                 }
             }
-            if rows.len() > max as usize {
-                return Ok(Seen::TooMany);
-            }
-            if !rel.many && rows.is_empty() {
-                return Ok(Seen::Unknown);
-            }
+        }
+        if rows.len() > max as usize {
+            return Ok(Seen::TooMany);
+        }
+        if found && !rel.many && rows.is_empty() {
+            return Ok(Seen::Unknown);
         }
         Ok(Seen::Value(if rel.many {
             cel_interpreter::Value::List(Arc::new(rows))

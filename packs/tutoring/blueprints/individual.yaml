@@ -8,7 +8,8 @@
 # Served read and write by the generic records edge: lists are filtered by the caller's Cedar residual on `site`, an
 # individual outside the caller's view is "not found" like an unknown id, and the site label is masked for a reader
 # who cannot see the site. `kind` is a display tag that only narrows a list; it is not access and not a role (roles
-# stay in memberships). Archiving and reactivating are a plain `status` change on purpose: no guard, no lifecycle.
+# stay in memberships). Archiving and reactivating are a plain `status` change on purpose, no lifecycle; its guards
+# are record rules on `status` (G78: open pairs, a child's open pair for a guardian, a pupil's guardian).
 # Named `individual` because the kernel already uses "person" for the generic idea (fitness H1); labels say Person.
 format: blueprint/1
 entity: individual
@@ -97,6 +98,18 @@ relations:
   # The staff person who follows this one (a reference: the writer sees it).
   manager: { entity: individual, on: managed_by }
   site_memberships_seen: { entity: membership, on: actor_id, to: actor_id, many: true, also: { org_unit_id: site_id }, read: visible }
+  # Open pairs (G78): engagements this person gives or receives, active or paused. One the writer cannot see refuses
+  # the archive, as an open one does.
+  pairs_given_active: { entity: engagement, on: actor_id, to: provider_id, many: true, where: { status: active } }
+  pairs_given_paused: { entity: engagement, on: actor_id, to: provider_id, many: true, where: { status: paused } }
+  pairs_taken_active: { entity: engagement, on: actor_id, to: beneficiary_id, many: true, where: { status: active } }
+  pairs_taken_paused: { entity: engagement, on: actor_id, to: beneficiary_id, many: true, where: { status: paused } }
+  # A guardian's children's open pairs (G78): engagements received by the people listed in `children` on the
+  # guardian's parent memberships.
+  children_pairs_active: { entity: engagement, on: actor_id, to: beneficiary_id, many: true, where: { status: active }, through: { entity: membership, by: actor_id, list: children, where: { role: parent } } }
+  children_pairs_paused: { entity: engagement, on: actor_id, to: beneficiary_id, many: true, where: { status: paused }, through: { entity: membership, by: actor_id, list: children, where: { role: parent } } }
+  # A learner's guardians (G78): the people whose parent memberships list the learner.
+  guardian_people: { entity: individual, on: actor_id, to: actor_id, many: true, through: { entity: membership, by: actor_id, list: children, reverse: true, where: { role: parent } } }
 # A linked person's kind is fixed (G6): their self view follows the membership that goes with the kind, so staff
 # unlink, change the kind, then link again (checked against the new kind).
 locks:
@@ -113,6 +126,11 @@ rules:
   - { require: "record.managed_by == null || (record.managed_by != record.id && related.manager.kind == 'staff')", refused: individual.manager_not_staff, on_set: [managed_by] }
   # One leaves after one enters.
   - { require: "record.exited_on == null || record.entered_on == null || record.exited_on >= record.entered_on", refused: individual.exit_before_entry }
+  # Archive guards (G78). No one is archived with an open pair, nor a guardian whose child has one.
+  - { require: "record.status != 'archived' || (related.pairs_given_active.size() == 0 && related.pairs_given_paused.size() == 0 && related.pairs_taken_active.size() == 0 && related.pairs_taken_paused.size() == 0)", refused: individual.archive_open_pair, on_set: [status] }
+  - { require: "record.status != 'archived' || (related.children_pairs_active.size() == 0 && related.children_pairs_paused.size() == 0)", refused: individual.archive_open_pair, on_set: [status] }
+  # A learner comes back from the archive only with a guardian who is not archived.
+  - { require: "record.kind != 'learner' || before.status != 'archived' || record.status == 'archived' || related.guardian_people.exists(g, g.status != 'archived')", refused: individual.reactivate_without_guardian, on_set: [status] }
 read_model:
   labels:
     - { name: site_label, of: site_id, label: field.individual.site_label }

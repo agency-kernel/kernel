@@ -1226,6 +1226,39 @@ fn format_ok(format: &str, s: &str) -> bool {
     res.get(format).is_some_and(|r| r.is_match(s))
 }
 
+/// The rows of a relation's hop through a list (G78, `Kernel::relation_lookups`), under `access`: forward, those
+/// whose `by` is `on`; `reverse`, those whose `list` holds `on`; each matching the hop's `where`. In id order, at
+/// most `limit`.
+pub(crate) fn select_hop(
+    t: &Table,
+    tenant: TenantId,
+    th: &crate::catalog::RelThrough,
+    on: Uuid,
+    access: &Residual,
+    limit: u32,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let cols = projection(t, &[], &mut b)?;
+    let mut extra = vec![if th.reverse {
+        let ph = b.bind(Param::Json(serde_json::json!([on.to_string()])));
+        format!("{} @> {ph}", th.list)
+    } else {
+        let ph = b.bind(Param::Uuid(on));
+        format!("{} = {ph}", th.by)
+    }];
+    for (c, lit) in &th.where_eq {
+        let ph = b.bind(Param::Text(lit.clone()));
+        extra.push(format!("{c} = {ph}"));
+    }
+    let w = where_clause(t, &mut b, extra, access)?;
+    let lim = b.bind(Param::Int8(i64::from(limit)));
+    let sql = format!(
+        "SELECT {cols} FROM {} {w} ORDER BY {} LIMIT {lim}",
+        t.name, t.id_column
+    );
+    Ok(b.finish(sql))
+}
+
 pub(crate) fn select_by_id(
     t: &Table,
     tenant: TenantId,

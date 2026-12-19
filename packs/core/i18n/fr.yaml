@@ -132,6 +132,8 @@ reason.individual.engagement_months_not_offered: "Un engagement dure 3, 6 ou 12 
 reason.individual.exit_before_entry: "La date de sortie ne peut pas être avant la date d'entrée"
 reason.individual.manager_not_staff: "Une personne est suivie par un membre de l'équipe autre qu'elle-même"
 reason.individual.actor_not_member: "L'utilisateur lié à une personne doit avoir un rattachement à son site"
+reason.individual.archive_open_pair: "Une personne qui a un binôme actif ou en pause, ou dont un enfant en a un, ne peut pas être archivée"
+reason.individual.reactivate_without_guardian: "Un élève ne sort des archives qu'avec un responsable légal qui n'est pas archivé"
 reason.individual.kind_locked_while_linked: "Déliez l'utilisateur avant de changer le type de personne"
 reason.learner.person_not_eligible: "La personne liée à un élève doit avoir le rôle d'élève"
 reason.engagement.same_referent: "Cette personne est déjà le référent du binôme"
