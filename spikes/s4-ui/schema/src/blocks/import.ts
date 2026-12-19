@@ -7,15 +7,16 @@ import { z } from 'zod';
 /** Most rows one import sends (the demo's honest minimum is 50). */
 export const IMPORT_MAX_ROWS = 50;
 
-export function importProps(t: { Label: z.ZodTypeAny; CommandRef: z.ZodTypeAny; Args: z.ZodTypeAny; QueryRef: z.ZodTypeAny }) {
+export function importProps(t: { Label: z.ZodTypeAny; CommandRef: z.ZodTypeAny; Args: z.ZodTypeAny; QueryRef: z.ZodTypeAny; Map: (v: z.ZodTypeAny) => z.ZodTypeAny }) {
   return z
     .object({
       /** The create command (`<entity>.create`): pruned with it, so a reader who may not create gets no import. */
       command: t.CommandRef,
       /** The template's columns: fields of the entity's create, in order (the export's headers are their labels). */
       fields: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).min(1).max(30),
-      /** Fixed values sent with every row (bindings, e.g. the page's site). */
-      values: t.Args.optional(),
+      /** Fixed values sent with every row (bindings, e.g. the page's site). A multi-select field (a list of options)
+       *  may take a list of its options instead (G-PCA-14, as records forms since G-PCA-1: `modes: [in_person]`). */
+      values: t.Map(z.union([z.string(), z.array(z.string().max(100)).max(50)])).optional(),
       /** Reference fields a cell names by the referenced record's label or code instead of its id (G-PCA-4: a pupils
        * file naming each pupil's school): the cell is looked up among the rows of `query` (a list of the referenced
        * entity, read under the reader's own view, so a file can name only records the reader may read), matched on

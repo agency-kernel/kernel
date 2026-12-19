@@ -106,7 +106,7 @@ export function refIndex(rows: Record<string, unknown>[], spec: { value?: string
  *  cell is left out. A file over `max` rows is refused whole (nothing sent). The `fixed` values (e.g. the page's site
  *  and the kind of person) go with every row and win: a column naming one of them is not read (reported as unknown),
  *  so a file can never move its rows elsewhere. */
-export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string>, max: number, refs: Record<string, RefLookup> = {}): Mapped {
+export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, fixedIn: Record<string, string | string[]>, max: number, refs: Record<string, RefLookup> = {}): Mapped {
   const problems: Problem[] = [];
   const fixed = Object.fromEntries(Object.entries(fixedIn).filter(([, v]) => v !== ''));
   const fields = fieldsIn.filter((f) => !(f in fixed));
@@ -141,6 +141,21 @@ export function mapRows(rows: string[][], fieldsIn: string[], meta: EntityMeta, 
         return;
       }
       const m = meta.fields.find((x) => x.name === f);
+      // a multi-select cell (a json list of options, G-PCA-14) names several choices, split on ";", "," or "|"; each
+      // one an option's label or value, else its row is not sent
+      if (m?.type === 'json' && m.options?.length) {
+        const picked: string[] = [];
+        for (const part of raw.split(/[;,|]/).map((x) => x.trim()).filter(Boolean)) {
+          const o = m.options.find((x) => norm(x.label) === norm(part) || norm(x.value) === norm(part));
+          if (!o) {
+            named = false;
+            problems.push({ row: i + 2, code: 'import.value_not_option', params: { row: String(i + 2), field: f, value: part } });
+            return;
+          }
+          if (!picked.includes(String(o.value))) picked.push(String(o.value));
+        }
+        return void (out[f] = picked);
+      }
       const opt = m?.options?.find((o) => norm(o.label) === norm(raw) || norm(o.value) === norm(raw));
       out[f] = opt ? opt.value : m?.type === 'int' && /^-?\d+$/.test(raw) ? Number(raw) : m?.type === 'bool' && /^(true|false)$/i.test(raw) ? raw.toLowerCase() === 'true' : raw;
     });

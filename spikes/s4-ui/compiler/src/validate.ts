@@ -407,6 +407,18 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // the row an order block marks (`highlight`) is read from the page the same way: a parameter, the page's
         // record or a literal
         if (blockRef === 'order@1' && props.highlight !== undefined) out.push(...pageBinding(where, 'highlight', props.highlight));
+        // G-PCA-14: an import's fixed list of options goes only to a multi-select field of its entity, each item one
+        // of its options (as a records form's, G-PCA-1)
+        if (blockRef === 'import@1' && records && typeof props.command === 'string') {
+          const rc = core.records?.[props.command.split('.')[0]];
+          for (const [k, v] of Object.entries<any>(props.values ?? {})) {
+            if (!Array.isArray(v) || !rc) continue;
+            const fm = rc.fields[k];
+            if (!fm) out.push({ code: 'ui.ref.unknown_field', params: { node: where, field: k } });
+            else if (!(fm.type === 'json' && fm.options.length > 0)) out.push({ code: 'ui.import.value_list_not_multiple', params: { node: where, field: k } });
+            else for (const o of v) if (!fm.options.includes(o)) out.push({ code: 'ui.import.value_not_option', params: { node: where, field: k, value: String(o) } });
+          }
+        }
         let fields: string[] | null = null;
         if (props.query && props.query in queries) fields = queries[props.query].fields;
         if (props.source && page.data?.[props.source]) fields = queries[page.data[props.source].query]?.fields ?? null;
