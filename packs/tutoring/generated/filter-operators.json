@@ -1372,5 +1372,10 @@
       "range",
       "relative"
     ]
+  },
+  "notification_setting": {
+    "id": [
+      "in"
+    ]
   }
 }
