@@ -196,6 +196,11 @@ async fn managers_keep_the_reference_lists() {
             j["parent_label"], "Maths",
             "{who}: the parent's label is copied: {j}"
         );
+        // G-PCB-2: the system section reads when it was created and last changed, both set by the database.
+        assert!(
+            j["created_at"].is_string() && j["updated_at"].is_string(),
+            "{who}: a reference item's detail reads its created_at and updated_at: {j}"
+        );
         let (st, j) = w
             .call(
                 "GET",

@@ -31,6 +31,9 @@ fields:
   - { name: main, type: bool, default: false, label: field.ref_item.main }
   - { name: sort_order, type: int, default: 0, label: field.ref_item.sort_order, rules: { min: 0, max: 100000 } }
   - { name: status, type: text, label: field.common.status }
+  # Set at insert by the database and never written by a caller (G-PCB-2: a detail's system section shows it with the
+  # kernel's own `updated_at`, the last change, which every record carries).
+  - { name: created_at, type: timestamp, default: now, label: field.ref_item.created_at }
 indexes:
   - { name: ref_items_kind_code, columns: [tenant_id, kind, code], unique: true }
   - { name: ref_items_kind_order, columns: [tenant_id, kind, sort_order] }
@@ -74,7 +77,7 @@ read_model:
 list:
   search: [label, code]
   filter: [kind, status, main, cycle, parent_id, link_id, min_age, max_age]
-  sort: [sort_order, label, code, kind, link_label]
+  sort: [sort_order, label, code, kind, link_label, created_at]
   default_sort: sort_order
 access:
   entity_type: RefItem
