@@ -22,3 +22,13 @@ mutations:
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cell-wrap -g "1024 px"'
     fails_with: "G-PCC-PW7 web: ALEXANDRINA ON ONE LINE"
+
+  # The threshold drops: short words may break inside again (#163 NIT 2).
+  - id: ui-table-cell-wrap-threshold
+    rule: uifix-tcw-1
+    file: spikes/s4-ui/runtime/src/core.ts
+    search: "  return typeof v === 'string' && /\\S{25,}/.test(v);"
+    replace: "  return typeof v === 'string' && /\\S{24,}/.test(v);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "PW7: 24 CHARACTERS STAY WHOLE"

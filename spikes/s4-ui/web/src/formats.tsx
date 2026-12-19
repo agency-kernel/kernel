@@ -47,7 +47,7 @@ export function Formatted({ v, format, ctx, tones, steps, zone, text, inLink }: 
     // a date span (G-PCC-PW4): its start, a bar with today's place on it, its end; the registry's text is the accessible
     // name. The bar shows only with both ends; one end alone is the text.
     case 'timeline': {
-      const done = elapsedOf(v);
+      const done = elapsedOf(v, new Date(), o.zone);
       if (done === null) return shown;
       const [from, to] = shown.split(' – ');
       return (

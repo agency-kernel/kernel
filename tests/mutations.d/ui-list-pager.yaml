@@ -41,3 +41,23 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/pager.test.ts
     fails_with: "PW5: PAST THE LAST GOES TO THE LAST"
+
+  # Leaving the Go to page box moves the list, unlike native, where only Enter does (#166 NIT 1).
+  - id: ui-list-pager-go-to-enter-only
+    rule: uifix-lp-1
+    file: spikes/s4-ui/web/src/pager.tsx
+    search: " onKeyDown={(e) => e.key === 'Enter' && go()} />"
+    replace: " onKeyDown={(e) => e.key === 'Enter' && go()} onBlur={() => entry && go()} />"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-pager -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: LEAVING THE BOX STAYS"
+
+  # The Go to page box takes any number: the browser no longer holds it to the last page (#166 NIT 3).
+  - id: ui-list-pager-go-to-max
+    rule: uifix-lp-1
+    file: spikes/s4-ui/web/src/pager.tsx
+    search: " min={1} max={pages} value={entry}"
+    replace: " min={1} value={entry}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-pager -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: GO TO HELD TO THE PAGES"

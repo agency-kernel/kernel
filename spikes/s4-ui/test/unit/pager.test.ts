@@ -10,6 +10,7 @@ test('G-PCC-PW5 pageItems: first, last, the current page and its neighbours, gap
   assert.deepEqual(pageItems(0, 10), [0, 1, 'gap', 9]);
   assert.deepEqual(pageItems(9, 10), [0, 'gap', 8, 9]);
   assert.deepEqual(pageItems(3, 10), [0, 1, 2, 3, 4, 'gap', 9], 'PW5: ONE PAGE LEFT OUT IS SHOWN, NOT A GAP');
+  assert.deepEqual(pageItems(6, 10), [0, 'gap', 5, 6, 7, 8, 9], 'PW5: ONE PAGE LEFT OUT ON THE RIGHT IS SHOWN, NOT A GAP');
   assert.deepEqual(pageItems(0, 0), []);
 });
 
