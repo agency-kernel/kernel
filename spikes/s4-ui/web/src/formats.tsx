@@ -3,7 +3,7 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { formatHref, formatOf, formatValue, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
+import { formatHref, formatOf, formatValue, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
@@ -53,6 +53,20 @@ export function Formatted({ v, format, ctx, tones, steps, zone, text, inLink }: 
           {s.map((x) => (
             <span key={x.key} className="step" data-met={x.met ? 'true' : 'false'} title={x.label} style={{ color: toneCssVar(x.met ? 'success' : 'neutral'), opacity: x.met ? 1 : 0.45 }}>
               <Icon name={x.icon ?? 'check'} />
+            </span>
+          ))}
+        </span>
+      );
+    }
+    // one neutral chip per item of a list of references (G-PCA-8), wrapping; the registry's text is the accessible name
+    case 'chips': {
+      const l = labelsOf(v);
+      if (!l || !l.length) return shown;
+      return (
+        <span className="chips" role="list" aria-label={shown} style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+          {l.map((x, i) => (
+            <span key={i} role="listitem" className="badge pill" data-tone="neutral" style={{ color: toneCssVar('neutral') }}>
+              {x}
             </span>
           ))}
         </span>

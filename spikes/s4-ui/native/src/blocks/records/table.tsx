@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { cardFieldFormat, evalArgs, fieldOf, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -79,7 +79,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
     const f = fieldOf(c);
     const fmt = typeof c === 'string' ? undefined : c.format;
     const tones = typeof c === 'string' ? undefined : c.tones;
-    const v = row[f];
+    const v = columnValue(row, c);
     const main = <Formatted v={v} format={fmt} ctx={ctx} tones={tones} zone={zoneOf(p, row)} inLink={inLink} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
     if (typeof c === 'string' || !c.secondary) return main;
     return (
@@ -110,12 +110,12 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       <View role="list" style={{ gap: th.space(2) }}>
         {res.rows.map((row) => {
           const l = link(row);
-          const title = display(meta, card.title, row[card.title], cardFieldFormat(card.title, p.columns, meta), ctx.locale, opts(row));
+          const title = display(meta, card.title, columnValue(row, columnFor(card.title, p.columns)), cardFieldFormat(card.title, p.columns, meta), ctx.locale, opts(row));
           return (
             <View role="listitem" key={String(row.id)} testID={`row-${row.id}`} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
               {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
-              {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, row[m], cardFieldFormat(m, p.columns, meta), ctx.locale, opts(row))).join(' · ')}</Txt> : null}
-              {card.badge ? <Formatted v={row[card.badge]} format="pill" ctx={ctx} tones={card.tones} text={display(meta, card.badge, row[card.badge], 'pill', ctx.locale, opts(row, card.tones))} /> : null}
+              {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta), ctx.locale, opts(row))).join(' · ')}</Txt> : null}
+              {card.badge ? <Formatted v={row[card.badge]} format="pill" ctx={ctx} tones={card.tones} text={display(meta, card.badge, row[card.badge], cardBadgeFormat(card.badge, p.columns, meta), ctx.locale, opts(row, card.tones))} /> : null}
               {actions(row)}
             </View>
           );
@@ -157,7 +157,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
                 const l = i === 0 ? link(row) : null;
                 return (
                   <View role="cell" key={fieldOf(c)} style={pad}>
-                    {l ? <Link ctx={ctx} to={l}>{display(meta, fieldOf(c), row[fieldOf(c)], typeof c === 'string' ? undefined : c.format, ctx.locale, opts(row))}</Link> : cell(row, c)}
+                    {l ? <Link ctx={ctx} to={l}>{display(meta, fieldOf(c), columnValue(row, c), typeof c === 'string' ? undefined : c.format, ctx.locale, opts(row))}</Link> : cell(row, c)}
                   </View>
                 );
               })}

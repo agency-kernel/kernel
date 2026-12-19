@@ -6,6 +6,7 @@ import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
+import { formatOf } from './registry/formats.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox'; fields: string[]; args?: Record<string, string> };
@@ -348,4 +349,12 @@ export function cardFieldFormat(field: string, columns: readonly unknown[] | und
   if (col && typeof col === 'object' && typeof (col as { format?: unknown }).format === 'string') return (col as { format: string }).format;
   const type = meta?.fields.find((f) => f.name === field)?.type;
   return type === 'date' ? 'date' : type === 'timestamp' ? 'datetime' : undefined;
+}
+
+/** The format of a list card's badge text (G-UX-5): the format of the column showing that field (a date, a list of
+ *  labels...), as the table cell draws it; the badge stays a pill around that text. No such format, or one that is
+ *  itself a pill: the pill's own text. */
+export function cardBadgeFormat(field: string, columns: readonly unknown[] | undefined, meta: EntityMeta | null | undefined): string {
+  const f = cardFieldFormat(field, columns, meta);
+  return f && formatOf(f) && formatOf(f)!.render !== 'pill' ? f : 'pill';
 }

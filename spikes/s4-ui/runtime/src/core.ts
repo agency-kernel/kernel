@@ -98,6 +98,24 @@ export function fieldOf(c: string | { field: string }): string {
   return typeof c === 'string' ? c : c.field;
 }
 
+/** The value a table column shows for a row: its field's value; a `range` column (G-PCB-3) the pair of its field and
+ *  `range.to` with its unit (`{ from, to, unit }`), null when both ends are empty. */
+export function columnValue(row: unknown, col: unknown): unknown {
+  if (typeof col === 'string') return getPath(row, col);
+  const c = col as { field: string; format?: string; range?: { to?: string; unit?: unknown } };
+  const from = getPath(row, c.field);
+  if (c.format !== 'range' || typeof c.range?.to !== 'string') return from;
+  const to = getPath(row, c.range.to);
+  const empty = (x: unknown) => x === null || x === undefined || x === '';
+  if (empty(from) && empty(to)) return null;
+  return { from, to, ...(typeof c.range.unit === 'string' ? { unit: c.range.unit } : {}) };
+}
+
+/** The column of a list that shows `field` (a list card's title, meta or badge field), else the field itself. */
+export function columnFor(field: string, columns: readonly unknown[] | undefined): unknown {
+  return (columns ?? []).find((c) => (typeof c === 'string' ? c : (c as { field?: unknown } | null)?.field) === field) ?? field;
+}
+
 /** Field label from the document strings (`field.<name>`), falling back to the last path segment. */
 export function fieldLabel(strings: Record<string, string>, field: string, explicit?: string): string {
   if (explicit) return explicit;
