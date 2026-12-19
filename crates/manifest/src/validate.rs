@@ -1084,6 +1084,35 @@ fn blueprint(
         }
     }
 
+    if b.update.as_ref().is_some_and(|u| !u.as_caller.is_empty()) {
+        return Err(err(
+            f,
+            "update.as_caller: the caller is set at create only".to_string(),
+        ));
+    }
+    for (c, n) in b
+        .create
+        .iter()
+        .flat_map(|c| c.as_caller.iter().map(move |n| (c, n)))
+    {
+        // Written at create (so filled or checked there), never changed after.
+        let fixed = c.fields.as_ref().is_none_or(|v| v.contains(n))
+            && b.update
+                .as_ref()
+                .is_none_or(|u| u.fields.as_ref().is_some_and(|v| !v.contains(n)));
+        if !fixed
+            || !b
+                .field(n)
+                .is_some_and(|fd| fd.ty == FieldType::Uuid && fd.ref_to.is_none())
+        {
+            return Err(err(
+                f,
+                format!(
+                    "create.as_caller {n}: a uuid field of the blueprint, not a reference, in create.fields and not in update.fields"
+                ),
+            ));
+        }
+    }
     if b.update.as_ref().is_some_and(|u| !u.copy.is_empty()) {
         return Err(err(
             f,

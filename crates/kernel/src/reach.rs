@@ -273,7 +273,8 @@ impl Kernel {
     /// principal's type), the kind policies compare to the principal (provider, author, beneficiary, substitute...),
     /// so a new person field is covered without a list here. One count per table and person attribute: rows naming
     /// a person whose scope unit is missing or under none of the `scope` units (closure self links included). A table
-    /// that names people without any scope attribute counts every such row (fail closed).
+    /// that names people without any scope attribute counts every such row (fail closed), except a person attribute
+    /// that is the row's own creator (`create.as_caller`), left out there.
     pub(crate) async fn records_inside(
         &self,
         tx: &TenantTx,
@@ -302,11 +303,16 @@ impl Kernel {
                     .collect::<Vec<_>>()
                     .join(" OR ")
             };
+            // On a table without a scope attribute, a person attribute that is the record's own creator
+            // (`create.as_caller`, G35: a member's own settings) names only that member's own row: it reaches
+            // nothing of theirs, so it never puts them out of a writer's reach (with no unit, it would fail every
+            // writer closed for good). A scoped table keeps the check.
             for p in a
                 .attrs
                 .values()
                 .filter(|x| x.ent_type == Some(PERSON_TYPE))
                 .map(|x| x.column)
+                .filter(|c| !scopes.is_empty() || !t.create_as_caller.contains(c))
             {
                 let rows = tx
                     .query(&Built {
