@@ -5605,3 +5605,33 @@ fn a_list_audience_names_filterable_closed_lists() {
     )
     .expect("an audience on a summary field");
 }
+
+/// G35: `create.as_caller` names plain uuid fields of the blueprint, at create only.
+#[test]
+fn as_caller_names_plain_uuid_fields_at_create() {
+    const NS: &str = "packs/tutoring/blueprints/notification_setting.yaml";
+    for (to, why) in [
+        (
+            "  as_caller: [session_reminders]",
+            "create.as_caller session_reminders",
+        ),
+        ("  as_caller: [nowhere]", "create.as_caller nowhere"),
+    ] {
+        refused(NS, "  as_caller: [actor_id]", to, why);
+    }
+    refused(
+        NS,
+        "  fields: [session_reminders, session_reminder_hours, report_reminders]\n",
+        "  fields: [session_reminders, session_reminder_hours, report_reminders]\n  as_caller: [actor_id]\n",
+        "update.as_caller",
+    );
+    // Written at create, never changed after.
+    let create = "  fields: [actor_id, session_reminders, session_reminder_hours, report_reminders]\n  as_caller";
+    let gone =
+        "  fields: [session_reminders, session_reminder_hours, report_reminders]\n  as_caller";
+    refused(NS, create, gone, "create.as_caller actor_id");
+    let update = "  fields: [session_reminders, session_reminder_hours, report_reminders]\naccess";
+    let changed =
+        "  fields: [actor_id, session_reminders, session_reminder_hours, report_reminders]\naccess";
+    refused(NS, update, changed, "create.as_caller actor_id");
+}

@@ -186,6 +186,10 @@ entity EventSummary {
   status: String,
   tenant: Tenant,
 };
+entity NotificationSetting {
+  actor: User,
+  tenant: Tenant,
+};
 entity Settings {
   tenant: Tenant,
   editors: Set<Role>,
@@ -211,6 +215,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Learner,
     MediaItem,
     Membership,
+    NotificationSetting,
     Occurrence,
     OccurrenceRoom,
     OrgUnitRecord,

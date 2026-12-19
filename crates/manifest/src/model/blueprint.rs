@@ -674,6 +674,11 @@ pub struct UpdateDecl {
     /// against the parent. Each copied field has the parent field's type (checked at load).
     #[serde(default)]
     pub copy: BTreeMap<String, String>,
+    /// Create only (G35): uuid fields that hold the caller. The kernel fills one the create leaves out with the
+    /// caller's user id, and refuses any other value (403, as a create the access rules refuse) before the insert,
+    /// so a unique index on the field never answers for another person's row (no 409 on a hidden record).
+    #[serde(default)]
+    pub as_caller: Vec<String>,
 }
 
 impl UpdateDecl {

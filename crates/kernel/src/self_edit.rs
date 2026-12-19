@@ -10,12 +10,32 @@
 //!   `self_update`'s `by`) is the caller, inside their view. Another person's record reads as not found.
 //!   Acting for someone (`X-Acting-For`), the caller is still the actor (ADR 004: their policies, their person):
 //!   `self` lists the actor's own rows, never the subject's; a self edit is refused outright.
-use kernel_api::{Cause, Reason, Record, RequestCtx};
+use kernel_api::{Cause, Reason, Record, RequestCtx, Value};
 use uuid::Uuid;
 
 use crate::access::Residual;
 use crate::catalog::Table;
 use crate::{Kernel, KernelError, Session, query};
+
+/// A create's caller fields (`create.as_caller`, G35): one left out (or null) is the caller's user id, any other value
+/// is refused as a create the access rules refuse (403), before any read or write: a unique index on the field
+/// then only ever answers for the caller's own row.
+pub(crate) fn as_caller(
+    t: &Table,
+    ctx: &RequestCtx,
+    fields: &mut Record,
+) -> Result<(), KernelError> {
+    for f in &t.create_as_caller {
+        match fields.get(*f) {
+            None | Some(Value::Null) => {
+                fields.insert(f.to_string(), Value::Uuid(ctx.actor.0));
+            }
+            Some(Value::Uuid(u)) if *u == ctx.actor.0 => {}
+            Some(_) => return Err(KernelError::Forbidden),
+        }
+    }
+    Ok(())
+}
 
 /// The person attribute of `t`: `self_view`'s `by`, else `self_update`'s.
 pub(crate) fn person_attr(t: &Table) -> Option<&'static str> {
