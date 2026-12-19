@@ -326,3 +326,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-19 16:44 | `approved/uifix/bundle-3/9ad8ea268d4a` | 1 | landed | main is now 19b433e17279; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50510854239 |
 | 2026-12-19 17:22 | `approved/uifix/bundle-4/99b1e801bb91` | 1 | landed | main is now c312eaf7f461; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50513905820 |
 | 2026-12-19 18:09 | `approved/uifix/list-pager/d5427a021889` | 1 | landed | main is now 22d635c9b0eb; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50518962818 |
+| 2026-12-19 18:10 | `approved/uifix/list-toolbar/42e5eae28696` | 1 | conflict | uifix/list-toolbar does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50520389177 |
