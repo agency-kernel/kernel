@@ -36,7 +36,8 @@ const PEOPLE: [&str; 11] = [
     "other",
     "other_coord",
 ];
-/// Members who see no unit (no org reach): every site record is "not found" for them.
+/// Members with no org reach: every site profile and contact is "not found" for them, and every unit but a parent's
+/// own (G41: a parent sees the unit of their parent membership, view only).
 const UNREACHED: [&str; 3] = ["tutor", "parent", "child"];
 /// Members who are not managers: no unit, profile or contact write.
 const NOT_MANAGERS: [&str; 5] = ["coord", "remote", "tutor", "parent", "child"];
@@ -462,7 +463,13 @@ async fn nobody_moves_a_unit_and_managers_rename_inside_their_scope() {
                 json!({ "name": "Mine now" }),
             )
             .await;
-        assert_eq!(st, StatusCode::NOT_FOUND, "{who} renames north: {j}");
+        // A parent sees the unit of their own parent membership (G41: their family's site by name), view only.
+        let want = if *who == "parent" {
+            StatusCode::FORBIDDEN
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(st, want, "{who} renames north: {j}");
     }
     let (_, j) = w.get("manager", "org_unit", &w.south.to_string()).await;
     assert_eq!(j["name"], "South site", "{j}");

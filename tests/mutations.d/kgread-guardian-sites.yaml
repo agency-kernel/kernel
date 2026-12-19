@@ -1,0 +1,22 @@
+# Lane KG-READ (19 Dec), G41 re-opened from the walkthrough: a guardian reads their family's site by name, and sees
+# no other unit of the agency.
+format: mutations/1
+mutations:
+  # Without the grant, the child's site reads null for the guardian.
+  - id: kgread-guardian-site-grant
+    rule: G41
+    file: packs/tutoring/access/policies.d/org_unit.cedar
+    search: 'when { resource.tenant == principal.tenant && Role::"parent".units.contains(resource.unit) };'
+    replace: 'when { false };'
+    run: cargo test -p server --all-features --test people a_guardian_reads_their_family_s_site_by_name
+    fails_with: "the child's site and their own read by name"
+    needs: [db]
+  # The grant on every unit of the agency: a guardian would read the whole org tree.
+  - id: kgread-guardian-site-own-only
+    rule: G41
+    file: packs/tutoring/access/policies.d/org_unit.cedar
+    search: 'when { resource.tenant == principal.tenant && Role::"parent".units.contains(resource.unit) };'
+    replace: 'when { resource.tenant == principal.tenant };'
+    run: cargo test -p server --all-features --test people a_guardian_reads_their_family_s_site_by_name
+    fails_with: "a child at a site where the guardian holds no membership: the site reads null"
+    needs: [db]

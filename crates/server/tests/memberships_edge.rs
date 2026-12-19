@@ -840,11 +840,10 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
                 .collect::<Vec<_>>()
         }
     };
-    // Readers who may view no individual and no unit (a tutor, a parent, a learner) list their own membership: both
+    // Readers who may view no individual and no unit (a tutor, a learner) list their own membership: both
     // labels null, each with its own message. First, so losing the residual (not only its rendering) fails here.
     for (who, what) in [
         ("tutor", "a tutor reads a name or unit through a lookup"),
-        ("parent", "a parent reads a name or unit through a lookup"),
         ("child", "a learner reads a name or unit through a lookup"),
     ] {
         let rows = labels(who, "").await;
@@ -854,6 +853,12 @@ async fn admin_lists_name_each_membership_s_person_and_unit_under_the_reader_s_v
             "{what}: {rows:?}"
         );
     }
+    // A parent sees the unit of their own parent membership (G41: their family's site by name), still no person.
+    let rows = labels("parent", "").await;
+    assert!(
+        rows.len() == 1 && rows[0].1.0 == J::Null && rows[0].1.1.is_string(),
+        "a parent reads their own unit's name, no person: {rows:?}"
+    );
     // Another agency lists its own membership only: no person of ours, its own unit's name.
     let other = labels("other", "").await;
     assert!(
