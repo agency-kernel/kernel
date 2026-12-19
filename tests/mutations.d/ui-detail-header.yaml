@@ -33,6 +33,16 @@ mutations:
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "G-PCA-13 native"'
     fails_with: "G-PCA-13 native: SUBTITLE DRAWN"
 
+  # The native records detail stops drawing its badges (review #140 NIT 1).
+  - id: ui-detail-header-native-badges
+    rule: uifix-dh-1
+    file: spikes/s4-ui/native/src/blocks/records/detail.tsx
+    search: "        {badges.length > 0 ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>{badges}</View> : null}"
+    replace: "        {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off detail-header -g "G-PCA-13 native"'
+    fails_with: "G-PCA-13 native: BADGE DRAWN"
+
   # The subtitle keeps empty fields, giving "Ada ·  · ...".
   - id: ui-detail-header-skip-empty
     rule: uifix-dh-1

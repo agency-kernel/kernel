@@ -48,3 +48,16 @@ test('G-PCA-14 a fixed list goes with every row and wins over the file', () => {
   const m = mapRows([['First name'], ['Ada']], ['first_name', 'modes'], META, { modes: ['in_person'] }, 50);
   assert.deepEqual(m.items[0].fields, { first_name: 'Ada', modes: ['in_person'] }, 'G-PCA-14: FIXED LIST SENT');
 });
+
+test('#142 a label holding a comma is named whole; a cell of separators alone leaves the field out', () => {
+  const meta = { ...META, fields: [META.fields[0], { ...META.fields[1], options: [...META.fields[1].options, { value: 'remote_evenings', label: 'Remote, evenings' }] }] };
+  const m = mapRows(
+    [['First name', 'Modes'], ['Ada', 'Remote, evenings; In person'], ['Bea', 'in_person, remote'], ['Cy', ';;'], ['Di', 'Remote, by post']],
+    ['first_name', 'modes'], meta, {}, 50,
+  );
+  const by = (n: string) => m.items.find((x) => x.fields.first_name === n)?.fields;
+  assert.deepEqual(by('Ada'), { first_name: 'Ada', modes: ['remote_evenings', 'in_person'] }, '#142: A LABEL WITH A COMMA IS NAMED WHOLE');
+  assert.deepEqual(by('Bea'), { first_name: 'Bea', modes: ['in_person', 'remote'] }, '#142: A COMMA STILL SPLITS PLAIN CHOICES');
+  assert.deepEqual(by('Cy'), { first_name: 'Cy' }, '#142: SEPARATORS ALONE LEAVE THE FIELD OUT');
+  assert.deepEqual(m.problems.map((p) => `${p.code}:${p.params.value}`), ['import.value_not_option:by post'], '#142: A COMMA SPLITS WHERE NO OPTION IS NAMED WHOLE');
+});
