@@ -88,15 +88,15 @@ export function PageBody() {
 }
 
 /** A navigation item as a router link: a real path (`href` on the web), pushed on press. */
-function RouterNavLink({ it, to, selected, style, children }: NavLinkProps) {
+function RouterNavLink({ it, to, selected, style, children, name }: NavLinkProps) {
   if (!to)
     return (
-      <Text role="link" style={style} onPress={() => Linking.openURL(it.href!)} {...webLink(it.href!, true)}>
+      <Text role="link" aria-label={name} style={style} onPress={() => Linking.openURL(it.href!)} {...webLink(it.href!, true)}>
         {children}
       </Text>
     );
   return (
-    <Link href={pathFor(to) as any} role="link" aria-current={selected ? 'page' : undefined} style={style}>
+    <Link href={pathFor(to) as any} role="link" aria-label={name} aria-current={selected ? 'page' : undefined} style={style}>
       {children}
     </Link>
   );

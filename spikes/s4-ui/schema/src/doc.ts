@@ -27,7 +27,8 @@ export type DocBell = { query: string; route: string; args?: Record<string, stri
 export type DocModeSwitch = { label: string; options: { label: string; route: string; args?: Record<string, string>; icon?: string }[] };
 /** A search source as the document carries it: label resolved, reached by this principal (else not sent). */
 export type DocSearchSource = { id: string; label: string; query: string; label_field: string; route: string; arg: string };
-export type DocNavItem = { id: string; label: string; icon: string; route?: string; args?: Record<string, string>; href?: string; group?: string; place?: 'footer' };
+export type DocNavBadge = { query: string; count: 'total' | 'unread' };
+export type DocNavItem = { id: string; label: string; icon: string; route?: string; args?: Record<string, string>; href?: string; group?: string; place?: 'footer'; badge?: DocNavBadge };
 export type ScreenDoc = {
   format: 'screen/1';
   kind: 'screen';
@@ -38,7 +39,7 @@ export type ScreenDoc = {
   key: { bundle: string; roles: string[]; size_class: SizeClass; client: string; caps: string; locale: string };
   /** `sizes`: the size classes with a theme file of their own (`<scheme>-<density>-<size>`); the client reads that file at those sizes. */
   theme: { scheme: string; density: string; ref: string; sizes?: SizeClass[] };
-  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; bell?: DocBell; sign_out?: { end_session?: string } };
+  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; tab_labels?: false; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; bell?: DocBell; sign_out?: { end_session?: string } };
   data: Record<string, { query: string; args?: Record<string, string> }>;
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];

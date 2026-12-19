@@ -194,6 +194,14 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   // the inbox bell: its query and route must exist, and the query is the inbox read model (kind `inbox`)
   // G105: the end-session URL is a link like any other: https on one of the tenant's link_hosts
   if (typeof nav.sign_out?.end_session === 'string') link('nav.sign_out', nav.sign_out.end_session);
+  // G-PCL-2: a nav badge counts an inbox query's unread messages or another query's rows
+  for (const it of nav.items ?? []) {
+    const b = it.badge;
+    if (!b || typeof b.query !== 'string' || !(b.query in queries)) continue;
+    const inbox = queries[b.query].kind === 'inbox';
+    if ((b.count ?? 'total') === 'unread' ? !inbox : inbox)
+      out.push({ code: 'ui.query.wrong_kind', params: { node: `nav.${it.id}.badge`, query: b.query, kind: (b.count ?? 'total') === 'unread' ? 'inbox' : 'list' } });
+  }
   if (nav.bell) {
     schemaChecks('nav.bell', Bell, nav.bell);
     if (typeof nav.bell.query === 'string' && nav.bell.query in queries && queries[nav.bell.query].kind !== 'inbox')

@@ -1,0 +1,113 @@
+# Mutation checks of icon-only bottom tabs and nav badges (G-PCL-2; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-nav-icon-tabs.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The compiler drops a nav item's badge.
+  - id: ui-nav-badge-compiled
+    rule: uifix-nit-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "...(it.badge ? { badge: { query: it.badge.query, count: it.badge.count ?? 'total' } } : {})"
+    replace: "...({})"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/nav-badge.test.ts
+    fails_with: "PCL-2: THE BADGE REACHES THE DOC"
+
+  # The compiler never sends icon-only tabs.
+  - id: ui-nav-tab-labels-compiled
+    rule: uifix-nit-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "pattern === 'bottom-tabs' && nav.tabs?.labels === false ?"
+    replace: "false ?"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/nav-badge.test.ts
+    fails_with: "PCL-2: BOTTOM TABS DRAW ICONS ONLY"
+
+  # An unread badge may count any query.
+  - id: ui-nav-badge-unread-inbox
+    rule: uifix-nit-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "    if ((b.count ?? 'total') === 'unread' ? !inbox : inbox)\n"
+    replace: "    if (false)\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/nav-badge.test.ts
+    fails_with: "PCL-2: UNREAD NEEDS AN INBOX"
+
+  # A total badge shows nothing.
+  - id: ui-nav-badge-total
+    rule: uifix-nit-1
+    file: spikes/s4-ui/web/src/shell/nav-badge.ts
+    search: "typeof r.total === 'number' ? countLabel(r.total) : ''"
+    replace: "false ? '' : ''"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/nav-badge.test.ts
+    fails_with: "PCL-2: THE TOTAL ON THE ICON"
+
+  # Web icon-only tabs still draw their labels.
+  - id: ui-nav-icon-only-web
+    rule: uifix-nit-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const text = iconOnly ? null : <span>{it.label}</span>;"
+    replace: "  const text = <span>{it.label}</span>;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 web"'
+    fails_with: "G-PCL-2 web: NO LABEL DRAWN"
+
+  # Web icon-only tabs lose their accessible names.
+  - id: ui-nav-icon-only-web-name
+    rule: uifix-nit-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const name = iconOnly || badge ? badgeName(it.label, badge, strings?.['shell.nav.badge']) : undefined;"
+    replace: "  const name = undefined;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 web"'
+    fails_with: "G-PCL-2 web: THE LABEL NAMES THE TAB"
+
+  # Web draws no count on the icon.
+  - id: ui-nav-badge-web
+    rule: uifix-nit-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "      {badge && <span className=\"nav-badge\">{badge}</span>}"
+    replace: "      {null}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 web"'
+    fails_with: "G-PCL-2 web: THE COUNT ON THE ICON"
+
+  # The bottom tabs' ellipsis rule clips the count on the icon.
+  - id: ui-nav-badge-web-unclipped
+    rule: uifix-nit-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".nav-bottom-tabs .nav-link span.ico, .nav-bottom-tabs .nav-link span.nav-badge { overflow: visible; max-width: none; }"
+    replace: ".nav-bottom-tabs .nav-link .ico, .nav-bottom-tabs .nav-link .nav-badge { overflow: visible; max-width: none; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 web"'
+    fails_with: "G-PCL-2 web: THE COUNT IS NOT CLIPPED"
+
+  # Native icon-only tabs still draw their labels.
+  - id: ui-nav-icon-only-native
+    rule: uifix-nit-1
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "      {iconOnly ? null : <Text numberOfLines={1} style={shape.label}>{it.label}</Text>}"
+    replace: "      <Text numberOfLines={1} style={shape.label}>{it.label}</Text>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 native"'
+    fails_with: "G-PCL-2 native: NO LABEL DRAWN"
+
+  # Native icon-only tabs lose their accessible names.
+  - id: ui-nav-icon-only-native-name
+    rule: uifix-nit-1
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "      name={name}\n"
+    replace: "\n"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 native"'
+    fails_with: "G-PCL-2 native: THE LABEL NAMES THE TAB"
+
+  # Native draws no count on the icon.
+  - id: ui-nav-badge-native
+    rule: uifix-nit-1
+    file: spikes/s4-ui/native/src/NativeApp.tsx
+    search: "        {badge ? (\n          <Text testID={`nav-badge-${it.id}`}"
+    replace: "        {false ? (\n          <Text testID={`nav-badge-${it.id}`}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 native"'
+    fails_with: "G-PCL-2 native: THE COUNT ON THE ICON"
