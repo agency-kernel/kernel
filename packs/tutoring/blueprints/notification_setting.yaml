@@ -1,8 +1,7 @@
 # A member's own notification settings (G35): whether they get the session and report reminders, and how long before
 # a session the reminder comes. One record per member (`actor_id`, the user it belongs to), created by the member
-# and read and changed by them only. Until its access block lands, no policy grants a create or a member's read, so
-# no row exists (the system timer's blanket read is forbidden here with that block). A member without one gets the
-# defaults below.
+# and read and changed by them only: nobody else reads or writes it, staff included (the Cedar block in
+# access/policies.d/notification_setting.cedar). A member without one gets the defaults below.
 format: blueprint/1
 entity: notification_setting
 table: notification_settings
@@ -10,7 +9,7 @@ label: entity.notification_setting
 generic_api: true
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  # The member these settings belong to.
+  # The member these settings belong to: the caller, at create (`create.as_caller`).
   - { name: actor_id, type: uuid, label: field.notification_setting.actor }
   - { name: session_reminders, type: bool, default: true, label: field.notification_setting.session_reminders }
   # How many hours before a session its reminder comes, 1 to 72.
@@ -19,8 +18,11 @@ fields:
 indexes:
   # One record per member.
   - { name: notification_settings_actor, columns: [tenant_id, actor_id], unique: true }
+# The member is the caller: filled in when left out, any other user refused before the insert (so the unique index
+# never answers for another member's record).
 create:
   fields: [actor_id, session_reminders, session_reminder_hours, report_reminders]
+  as_caller: [actor_id]
 # The member is fixed once created.
 update:
   fields: [session_reminders, session_reminder_hours, report_reminders]
