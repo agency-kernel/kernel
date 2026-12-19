@@ -1,0 +1,42 @@
+# Lane KG-READ (18 Dec), G35: a member's notification settings are their own only.
+format: mutations/1
+mutations:
+  # Without the caller check, a create for someone else reaches the unique index: 409 for a member with a record.
+  - id: kgread-settings-as-caller
+    rule: G35
+    file: crates/kernel/src/self_edit.rs
+    search: "            Some(_) => return Err(KernelError::Forbidden),"
+    replace: "            Some(_) => {}"
+    run: cargo test -p server --all-features --test notification_settings a_create_names_the_caller_only
+    fails_with: "creates settings for another user"
+    needs: [db]
+
+  # Without leaving the creator's own attribute out, a member who saved settings is out of every writer's reach.
+  - id: kgread-settings-reach
+    rule: G35
+    file: crates/kernel/src/reach.rs
+    search: "                .filter(|c| !scopes.is_empty() || !t.create_as_caller.contains(c))\n"
+    replace: "                .filter(|_| true)\n"
+    run: cargo test -p server --all-features --test notification_settings own_settings_leave_the_member_in_reach
+    fails_with: "REACH: the tutor's own settings put them out of the coordinator's reach"
+    needs: [db]
+
+  # Without the member condition, every member of the agency reads, lists and changes everyone's settings.
+  - id: kgread-settings-own-only
+    rule: G35
+    file: packs/tutoring/access/policies.d/notification_setting.cedar
+    search: "when { resource.tenant == principal.tenant && resource.actor == principal };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p server --all-features --test notification_settings a_member_keeps_their_own_notification_settings_only
+    fails_with: "lists another member's settings"
+    needs: [db]
+
+  # The system timer reads members' settings again (past system-timer-read).
+  - id: kgread-settings-no-timer-reads
+    rule: G35
+    file: packs/tutoring/access/policies.d/notification_setting.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is NotificationSetting);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is NotificationSetting) when { false };"
+    run: cargo test -p server --all-features --test notification_settings the_timer_reads_no_notification_settings
+    fails_with: "TIMER: the timer reads a member's notification settings"
+    needs: [db]
