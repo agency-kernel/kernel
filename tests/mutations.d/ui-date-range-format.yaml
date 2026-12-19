@@ -1,0 +1,33 @@
+# Mutation checks of the `date_range` format (G-PCC-PW4; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-date-range-format.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web draws a date span as its text only: no bar, no today.
+  - id: ui-date-range-web-timeline
+    rule: uifix-drf-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "      const done = elapsedOf(v);"
+    replace: "      const done = null as number | null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off date-range-format -g "G-PCC-PW4 web"'
+    fails_with: "G-PCC-PW4 web: SPAN NAMED"
+
+  # The last day of a span stops counting: today's place is measured to the start of the end date.
+  - id: ui-date-range-end-day-whole
+    rule: uifix-drf-1
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "  const end = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(e!.to)) ? b.getTime() + 86_400_000 : b.getTime();"
+    replace: "  const end = b.getTime();"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "PW4: HALFWAY, THE END DAY COUNTED WHOLE"
+
+  # A date_range column reads its start field only.
+  - id: ui-date-range-column-both-fields
+    rule: uifix-drf-1
+    file: spikes/s4-ui/runtime/src/core.ts
+    search: "  if ((c.format !== 'range' && c.format !== 'date_range') || typeof c.range?.to !== 'string') return from;"
+    replace: "  if (c.format !== 'range' || typeof c.range?.to !== 'string') return from;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/formats.test.ts
+    fails_with: "PW4: THE COLUMN READS BOTH FIELDS"

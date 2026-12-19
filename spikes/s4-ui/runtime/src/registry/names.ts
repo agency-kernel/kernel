@@ -25,7 +25,7 @@ export const FORMAT_NAMES = [
   'text', 'number', 'integer', 'count', 'ratio', 'percent', 'progress', 'hours', 'currency',
   'date', 'datetime', 'datetime-short', 'time', 'when', 'date-numeric', 'datetime-numeric',
   'pill', 'badge', 'check', 'person', 'contact', 'email', 'phone', 'rank', 'minutes', 'steps', 'money_cents', 'hundredths',
-  'labels', 'range',
+  'labels', 'range', 'date_range',
 ] as const satisfies readonly string[];
 
 export type IconName = (typeof ICON_NAMES)[number];

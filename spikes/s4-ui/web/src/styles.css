@@ -127,6 +127,12 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
   font-size: var(--table-header-size); font-weight: var(--table-header-weight); color: var(--table-header-text);
   border-bottom: var(--table-header-ruleWidth) solid var(--table-header-rule); text-transform: var(--font-label-transform); letter-spacing: var(--font-label-tracking);
 }
+/* a date span (G-PCC-PW4): start, a bar filled up to today with a marker at today, end; the ends never wrap */
+.timeline { display: inline-flex; align-items: center; gap: var(--space-2); }
+.timeline-end { white-space: nowrap; }
+.timeline-bar { position: relative; flex: 1 1 auto; min-width: 64px; height: 6px; border-radius: 3px; background: var(--color-surface-border); }
+.timeline-done { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--color-brand-primary); opacity: 0.45; }
+.timeline-today { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; background: var(--color-brand-primary); }
 .cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 /* a card reads the card tokens; a toned card's accent stripe (card.accent.width, 0 by default) is drawn inline as an inset shadow */
 .card { background: var(--color-surface-base); border: 1px solid var(--card-border); border-radius: var(--card-radius); padding: var(--card-padding); box-shadow: var(--card-shadow); }

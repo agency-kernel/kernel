@@ -3,7 +3,7 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { formatHref, formatOf, formatValue, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
+import { elapsedOf, formatHref, formatOf, formatValue, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
@@ -41,6 +41,23 @@ export function Formatted({ v, format, ctx, tones, steps, zone, text, inLink }: 
       return (
         <span className="progress">
           <progress max={1} value={Math.min(1, Math.max(0, n))} aria-hidden="true" /> {shown}
+        </span>
+      );
+    }
+    // a date span (G-PCC-PW4): its start, a bar with today's place on it, its end; the registry's text is the accessible
+    // name. The bar shows only with both ends; one end alone is the text.
+    case 'timeline': {
+      const done = elapsedOf(v);
+      if (done === null) return shown;
+      const [from, to] = shown.split(' – ');
+      return (
+        <span className="timeline" role="img" aria-label={shown}>
+          <span className="timeline-end">{from}</span>
+          <span className="timeline-bar" data-elapsed={done.toFixed(3)}>
+            <span className="timeline-done" style={{ width: `${done * 100}%` }} />
+            {done > 0 && done < 1 && <span className="timeline-today" style={{ left: `${done * 100}%` }} />}
+          </span>
+          <span className="timeline-end">{to}</span>
         </span>
       );
     }

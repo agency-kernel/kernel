@@ -26,7 +26,7 @@ export type StepConfig = { key: string; label: string; icon?: string };
 export type Step = StepConfig & { met: boolean };
 
 /** How a renderer draws a formatted value beyond its text. */
-export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps' | 'chips';
+export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps' | 'chips' | 'timeline';
 
 export type FormatEntry = {
   render: FormatRender;
@@ -45,6 +45,31 @@ const date = (v: unknown): Date | null => {
   const d = new Date(v as string);
   return Number.isNaN(d.getTime()) ? null : d;
 };
+/** The two ends of a span (`{ from, to }` or `[from, to]`), else null. */
+const endsOf = (v: unknown): { from: unknown; to: unknown } | null => {
+  if (Array.isArray(v)) return { from: v[0], to: v[1] };
+  const o = obj(v);
+  return o ? { from: o.from, to: o.to } : null;
+};
+/** One end of a date span with its year: a calendar date (`YYYY-MM-DD`) that day in any zone, an instant its day in the
+ *  zone; empty or not a date, null. */
+const spanDay = (v: unknown, l: string, o: FormatOptions): string | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const cal = /^\d{4}-\d{2}-\d{2}$/.test(String(v));
+  const d = date(v);
+  if (!d) return null;
+  return new Intl.DateTimeFormat(l, { day: 'numeric', month: 'short', year: 'numeric', timeZone: cal ? 'UTC' : knownZone(o.zone) }).format(d);
+};
+/** How far `now` has gone through a date span (G-PCC-PW4): 0 before it starts, 1 once it has ended, the fraction
+ *  between; null without both ends or with an end before the start. A calendar end date counts as its whole day. */
+export function elapsedOf(v: unknown, now: Date = new Date()): number | null {
+  const e = endsOf(v);
+  const [a, b] = [date(e?.from), date(e?.to)];
+  if (!a || !b) return null;
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(String(e!.to)) ? b.getTime() + 86_400_000 : b.getTime();
+  if (end <= a.getTime()) return null;
+  return Math.min(1, Math.max(0, (now.getTime() - a.getTime()) / (end - a.getTime())));
+}
 /** A number format, or the plain text when the value is not a number. */
 const numeric = (f: (n: number, locale: string, o: FormatOptions) => string) => (v: unknown, locale: string, o: FormatOptions) => {
   const n = num(v);
@@ -218,6 +243,19 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
       return body === null ? EMPTY : unit ? `${body} ${unit}` : body;
     },
     example: { from: 11, to: 16, unit: 'years' },
+  },
+  /** A span of two dates (G-PCC-PW4), `{ from, to }` or `[from, to]`: `1 Sep 2026 – 5 Jul 2027`; one end alone
+   *  `1 Sep 2026 –` or `– 5 Jul 2027`; both empty is a dash. A column builds it from its field and `range.to` (see
+   *  `columnValue`). Web draws the start, a bar with today's place on it (`elapsedOf`), then the end; native this text. */
+  date_range: {
+    render: 'timeline',
+    text: (v, l, o) => {
+      const e = endsOf(v);
+      if (!e) return plain(v);
+      const [a, b] = [spanDay(e.from, l, o), spanDay(e.to, l, o)];
+      return a && b ? `${a} – ${b}` : a ? `${a} –` : b ? `– ${b}` : EMPTY;
+    },
+    example: { from: '2026-09-01', to: '2027-07-05' },
   },
   /** A list of references (`[{id, label}]`, G-PCA-8): each item's label in order, a dash for one the reader may not see
    *  (`Maths, —, Physics`). Web draws one chip per item; native draws this text. An empty list is a dash. */

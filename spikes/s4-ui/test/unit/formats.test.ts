@@ -2,7 +2,7 @@
 // formats and values, the tenant's declared currency, and tones that are names mapped to colour tokens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnFor, columnValue, FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, labelsOf, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
+import { columnFor, columnValue, elapsedOf, FORMAT_NAMES, FORMATS, formatHref, formatOf, formatValue, labelsOf, pillTone, TONE_NAMES, TONE_TOKENS, toneCssVar, toneFor, toneOf, toneValue } from '@s4/runtime';
 
 test('every format name has one entry with a catalogue example that formats to text', () => {
   assert.deepEqual(Object.keys(FORMATS).sort(), [...FORMAT_NAMES].sort());
@@ -123,4 +123,24 @@ test('columnValue (G-PCB-3): a range column reads its two fields; other columns 
   assert.equal(columnValue(row, 'name'), 'B1');
   assert.equal(columnFor('min_age', ['name', col]), col);
   assert.equal(columnFor('other', ['name', col]), 'other');
+});
+
+test('G-PCC-PW4 date_range: two dates as one span, one end alone, none a dash', () => {
+  assert.equal(formatValue({ from: '2026-09-01', to: '2027-07-05' }, 'date_range', 'en'), 'Sep 1, 2026 – Jul 5, 2027', 'PW4: BOTH ENDS');
+  assert.equal(formatValue(['2026-09-01', '2027-07-05'], 'date_range', 'fr'), '1 sept. 2026 – 5 juil. 2027', 'PW4: LOCALE');
+  assert.equal(formatValue({ from: '2026-09-01', to: null }, 'date_range', 'en'), 'Sep 1, 2026 –');
+  assert.equal(formatValue({ from: '', to: '2027-07-05' }, 'date_range', 'en'), '– Jul 5, 2027');
+  assert.equal(formatValue({ from: null, to: null }, 'date_range', 'en'), '—');
+  assert.equal(formatValue('2026-09-01', 'date_range', 'en'), '2026-09-01', 'a value that is not a pair is plain text');
+  assert.deepEqual(columnValue({ starts_on: '2026-09-01', ends_on: '2027-07-05' }, { field: 'starts_on', format: 'date_range', range: { to: 'ends_on' } }), { from: '2026-09-01', to: '2027-07-05' }, 'PW4: THE COLUMN READS BOTH FIELDS');
+});
+
+test('G-PCC-PW4 elapsedOf: today\'s place in a span, 0 before, 1 after, null without both ends', () => {
+  const span = { from: '2026-09-01', to: '2026-09-10' };
+  assert.equal(elapsedOf(span, new Date('2026-08-01T00:00:00Z')), 0, 'PW4: BEFORE THE START');
+  assert.equal(elapsedOf(span, new Date('2026-09-06T00:00:00Z')), 0.5, 'PW4: HALFWAY, THE END DAY COUNTED WHOLE');
+  assert.equal(elapsedOf(span, new Date('2026-09-10T12:00:00Z')), 0.95, 'PW4: ON THE LAST DAY, NOT YET DONE');
+  assert.equal(elapsedOf(span, new Date('2026-12-01T00:00:00Z')), 1, 'PW4: AFTER THE END');
+  assert.equal(elapsedOf({ from: '2026-09-01', to: null }), null);
+  assert.equal(elapsedOf({ from: '2026-09-10', to: '2026-09-01' }), null, 'an end before the start');
 });
