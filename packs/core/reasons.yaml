@@ -136,6 +136,8 @@ reasons:
   - { code: engagement.referent_not_eligible, status: 422 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: individual.actor_not_member, status: 422 }
+  - { code: individual.archive_open_pair, status: 409 }
+  - { code: individual.reactivate_without_guardian, status: 409 }
   - { code: individual.name_too_short, status: 422 }
   - { code: individual.birth_date_out_of_range, status: 422 }
   - { code: individual.engagement_months_not_offered, status: 422 }

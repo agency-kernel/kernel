@@ -1053,6 +1053,49 @@ fn blueprint(
                 ));
             }
         }
+        // `through` (G78): a hop through a list on an entity with access, its `by` a uuid and its `list` a list of
+        // uuids, neither internal, `where` on its text fields; read with the caller's rights only, many, no `also`,
+        // never a cascade's relation (a cascade finds its records by `on` alone).
+        if let Some(th) = &r.through {
+            let via = m.blueprint(&th.entity);
+            let hidden = |x: &Blueprint, fl: &str| {
+                x.access
+                    .as_ref()
+                    .is_some_and(|a| a.internal.iter().any(|i| i == fl))
+            };
+            let ok = via.is_some_and(|x| {
+                x.access.is_some()
+                    && x.field(&th.by).is_some_and(|fd| fd.ty == FieldType::Uuid)
+                    && x.field(&th.list).is_some_and(|fd| {
+                        fd.ty == FieldType::Json
+                            && fd.schema.as_deref().and_then(|s| m.schemas.get(s)).is_some_and(
+                                |s| matches!(s, crate::model::JsonSchema::List { items } if items == "uuid"),
+                            )
+                    })
+                    && !hidden(x, &th.by)
+                    && !hidden(x, &th.list)
+                    && th.where_eq.iter().all(|(tf, lit)| {
+                        !hidden(x, tf)
+                            && x.field(tf).is_some_and(|fd| {
+                                fd.ty == FieldType::Text
+                                    && (fd.rules.options.is_empty()
+                                        || fd.rules.options.iter().any(|o| o == lit))
+                            })
+                    })
+            }) && r.many
+                && r.read == RelationRead::Caller
+                && r.also.is_empty()
+                && !b.cascades.iter().any(|c| &c.relation == name);
+            if !ok {
+                return Err(err(
+                    f,
+                    format!(
+                        "relation {name}: through {}: {} must be a uuid and {} a list of uuids on an entity with access, neither internal, where on its text fields; the relation many, read by the caller, without also, no cascade's",
+                        th.entity, th.by, th.list
+                    ),
+                ));
+            }
+        }
         // Cascades find their records by `on` alone (a rederive keys its jobs by it): no narrowed relation there.
         if (!r.where_eq.is_empty() || !r.also.is_empty())
             && b.cascades.iter().any(|c| &c.relation == name)
@@ -1225,6 +1268,18 @@ fn blueprint(
         }
         crate::cel::check_bool(&r.require, &crate::cel::rule_env(m, b))
             .map_err(|e| err(f, format!("{what}: {e}")))?;
+        // An invariant (no `on_set`) is checked again when a related record changes, found by the relation's `to`;
+        // a relation through a list (G78) has no such key: only a rule checked on its own writes reads one.
+        if r.on_set.is_empty()
+            && let Some((rel, _)) = crate::cel::selected_paths(&r.require, "related")
+                .into_iter()
+                .find(|(rel, _)| b.relations.get(rel).is_some_and(|x| x.through.is_some()))
+        {
+            return Err(err(
+                f,
+                format!("{what}: reads relation {rel} through a list, so it needs on_set"),
+            ));
+        }
         match m.reason(&r.refused) {
             Some(d) if d.status == 409 || d.status == 422 => {}
             Some(d) => {
@@ -1916,10 +1971,18 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
         .fields
         .iter()
         .filter_map(|fd| fd.ref_to.as_deref().map(|t| (fd.name.as_str(), t, false)));
-    let relations = b
-        .relations
-        .iter()
-        .map(|(n, r)| (n.as_str(), r.entity.as_str(), false));
+    // A relation to many, not a cascade's, is gated at read time like a count (G78): the kernel reads no record
+    // through it for a tenant with the target's module off (`Kernel::related_one`), so a rule sees an empty list.
+    let relations = b.relations.iter().map(|(n, r)| {
+        let gated = r.many && !b.cascades.iter().any(|c| &c.relation == n);
+        (n.as_str(), r.entity.as_str(), gated)
+    });
+    // A relation through a list reaches the list's entity too, gated alike (a relation through is many).
+    let relations = relations.chain(b.relations.iter().filter_map(|(n, r)| {
+        r.through
+            .as_ref()
+            .map(|th| (n.as_str(), th.entity.as_str(), true))
+    }));
     let counts = b
         .read_model
         .counts
@@ -1944,8 +2007,9 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
 /// A declaration that reaches a module's entity is gated by that module: it belongs to an entity the same module
 /// provides, or to one of a module that needs it (resolution then keeps the target's module on whenever the
 /// declaring one is). A platform entity is always on, so it may reach no module's entity by a reference or a
-/// relation: for a tenant with that module off, the kernel would check or copy records that are not there for it.
-/// Its counts may: the kernel gates each count at read time and counts nothing when the target's module is off.
+/// single relation: for a tenant with that module off, the kernel would check or copy records that are not there
+/// for it. Its counts, lookups and relations to many may: the kernel gates each at read time and reads nothing when
+/// the target's module is off.
 fn module_reach(m: &Manifest) -> Result<(), ManifestError> {
     for b in &m.blueprints {
         let own = m.module_of_entity(&b.entity);
@@ -2286,11 +2350,12 @@ fn related_internal(m: &Manifest, b: &Blueprint, src: &str) -> Option<String> {
         })
 }
 
-/// The first internal field `src` reads as `record.<field>`, or of a related record.
+/// The first internal field `src` reads as `record.<field>` (or `before.<field>`), or of a related record.
 fn record_internal(m: &Manifest, b: &Blueprint, src: &str) -> Option<String> {
     let internal = internal_of(b);
     crate::cel::selected(src, "record")
         .into_iter()
+        .chain(crate::cel::selected(src, "before"))
         .find(|n| internal.contains(n))
         .or_else(|| related_internal(m, b, src))
 }

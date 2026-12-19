@@ -13,12 +13,14 @@ use crate::access::Residual;
 use crate::catalog::Table;
 use crate::{Kernel, KernelError, Session, query};
 
-/// The internal fields of `t` that the expressions read: as `record.<field>`, or as the key of a relation they
+/// The internal fields of `t` that the expressions read: as `record.<field>` (or `before.<field>`), or as the key of a relation they
 /// read (`related.<rel>` follows the field: which record it finds tells what the field holds).
 fn record_reads<'a>(t: &Table, srcs: impl Iterator<Item = &'a str>) -> BTreeSet<&'static str> {
     let mut read: BTreeSet<String> = BTreeSet::new();
     for src in srcs {
         read.extend(manifest::cel::selected(src, "record"));
+        // `before` (G78, record rules): the same record before the write.
+        read.extend(manifest::cel::selected(src, "before"));
         for rel in manifest::cel::selected(src, "related") {
             if let Some(r) = t.relations.get(&rel) {
                 read.insert(r.on.to_string());
@@ -397,7 +399,7 @@ impl Kernel {
                 true
             } else {
                 let mut ids = vec![];
-                if let Some(q) = rel.lookup(row) {
+                for q in self.relation_lookups(s, ctx, rel, row, true).await? {
                     let q = q.limit(self.limits.related + 1);
                     for r in
                         s.tx.query(&query::select_list(

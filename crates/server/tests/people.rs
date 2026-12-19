@@ -41,6 +41,36 @@ struct W {
 }
 
 async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The tutoring pack with one more line in its config (`command.related_max: 1`), for a test of its own.
+fn pack_with_config(config: &str) -> &'static manifest::Manifest {
+    let anchor = "occurrence.late_alert_minutes: 5";
+    let owned: Vec<(String, String)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| {
+            let t = if *p == "packs/tutoring/config.yaml" {
+                assert!(t.contains(anchor), "config lost {anchor}");
+                t.replacen(anchor, &format!("{anchor}\n  {config}"), 1)
+            } else {
+                t.to_string()
+            };
+            (p.to_string(), t)
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: owned
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect(),
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    Box::leak(Box::new(m))
+}
+
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let tenant = TenantId(Uuid::new_v4());
     db.add_tenant(tenant, true).await;
@@ -73,7 +103,6 @@ async fn world() -> Option<W> {
         .await;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     // These tests are about the directory, not the edge: its rate keys at their declared maximum.
     let kernel = Arc::new(server::edge::widest_rates(man).into_iter().fold(
         db.kernel(clock.clone()).with_manifest(man),
@@ -2138,6 +2167,13 @@ async fn a_person_reads_their_own_profile_only() {
         )
         .await;
     assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
+    // A pupil comes back from the archive only with a guardian who is not archived (G78): Mia has one.
+    let gil = Uuid::new_v4();
+    w.db.add_guardian(w.tenant, ActorId(gil), w.site_a, &[me])
+        .await;
+    let gil_ind = w.person(w.site_a, "Gil", "Self", "guardian").await;
+    let (st, j) = patch_as(&w, &w.coord_a, &gil_ind, json!({ "actor_id": gil })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
     // An archived or suspended person has no self view: the same answer as an unknown id.
     for status in ["archived", "suspended", "active"] {
         let (_, cur) = w.get(&w.coord_a, &mine).await;
@@ -3029,6 +3065,280 @@ async fn a_guardian_reads_each_child_as_a_summary() {
     assert!(
         st == StatusCode::OK && csv.contains("Ada") && !csv.contains("Lea"),
         "another agency's guardian exports our child: {st} {csv}"
+    );
+}
+
+/// G78 archive guards: nobody is archived with an active or paused pair, a guardian neither while a child (of their
+/// parent memberships) has one; a pupil comes back from the archive only with a guardian who is not archived. A
+/// guardian membership the writer cannot see refuses the guardian's archive instead of skipping that child.
+#[tokio::test]
+async fn archiving_holds_open_pairs_and_follows_the_guardian() {
+    let Some(w) = world().await else { return };
+    let (tutor, kid, kid2, lone, parent) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    w.db.bootstrap_member(w.tenant, ActorId(tutor), w.site_a, "tutor", &[])
+        .await;
+    for k in [kid, kid2, lone] {
+        w.db.bootstrap_member(w.tenant, ActorId(k), w.site_a, "learner", &[])
+            .await;
+    }
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid, kid2])
+        .await;
+    let mut ids = vec![];
+    for (first, kind, who) in [
+        ("Tom", "tutor", tutor),
+        ("Kim", "learner", kid),
+        ("Kit", "learner", kid2),
+        ("Lou", "learner", lone),
+        ("Gus", "guardian", parent),
+    ] {
+        let id = w.person(w.site_a, first, "Home", kind).await;
+        let (st, j) = patch_as(&w, &w.coord_a, &id, json!({ "actor_id": who })).await;
+        assert_eq!(st, StatusCode::OK, "link {first}: {j}");
+        ids.push(id);
+    }
+    let [t_ind, k_ind, k2_ind, lone_ind, g_ind] = <[String; 5]>::try_from(ids).unwrap();
+    let t = w.tenant.0;
+    let pair = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+         VALUES ('{t}', '{pair}', '{}', 'Pair', '{}', '{tutor}', '{kid}', '2026-09-01', 'paused');",
+        w.site_a,
+        Uuid::new_v4()
+    ))
+    .await;
+    let status = |id: &str| {
+        let (w, id) = (&w, id.to_string());
+        async move { w.get(&w.manager, &id).await.1["status"].clone() }
+    };
+    let set = |id: &str, to: &str| {
+        let (w, id, to) = (&w, id.to_string(), to.to_string());
+        async move { patch_as(w, &w.manager, &id, json!({ "status": to })).await }
+    };
+
+    let (st, j) = set(&t_ind, "archived").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("individual.archive_open_pair")),
+        "a tutor with a paused pair is not archived: {j}"
+    );
+    let (st, j) = set(&g_ind, "archived").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("individual.archive_open_pair")),
+        "a guardian whose child has an open pair is not archived: {j}"
+    );
+    assert_eq!(
+        (status(&g_ind).await, status(&k2_ind).await),
+        (json!("active"), json!("active")),
+        "a refused archive writes nothing"
+    );
+
+    w.db.exec(&format!(
+        "UPDATE engagements SET status = 'ended' WHERE tenant_id = '{t}' AND id = '{pair}';"
+    ))
+    .await;
+    let (st, j) = set(&g_ind, "archived").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "with the pair ended, the guardian is archived: {j}"
+    );
+    assert_eq!(
+        (status(&k_ind).await, status(&t_ind).await),
+        (json!("active"), json!("active")),
+        "a guardian's archive writes no one else"
+    );
+    let (st, j) = set(&k_ind, "archived").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a pupil with no open pair is archived: {j}"
+    );
+    let (st, j) = set(&k_ind, "active").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("individual.reactivate_without_guardian")
+        ),
+        "a pupil comes back only with a guardian who is not archived: {j}"
+    );
+    let (st, j) = set(&g_ind, "active").await;
+    assert_eq!(st, StatusCode::OK, "the guardian comes back: {j}");
+    let (st, j) = set(&k_ind, "active").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a pupil comes back with their guardian back: {j}"
+    );
+    let (st, j) = set(&lone_ind, "archived").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = set(&lone_ind, "active").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("individual.reactivate_without_guardian")
+        ),
+        "a pupil with no guardian at all stays archived: {j}"
+    );
+
+    // A second parent membership of the guardian, at site B, lists another child: the site-A coordinator cannot
+    // see it, so their archive of the guardian is refused, never applied to the children they see only.
+    let far_kid = Uuid::new_v4();
+    w.db.exec(&format!(
+        "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role, scope, children) \
+         VALUES ('{t}', '{}', '{parent}', '{}', 'parent', '[]', '[\"{far_kid}\"]');",
+        Uuid::new_v4(),
+        w.site_b
+    ))
+    .await;
+    let (st, j) = patch_as(&w, &w.coord_a, &g_ind, json!({ "status": "archived" })).await;
+    assert!(
+        st == StatusCode::FORBIDDEN || st == StatusCode::NOT_FOUND,
+        "a guardian with a membership the writer cannot see is not archived by them: {st} {j}"
+    );
+    assert_eq!(
+        (status(&g_ind).await, status(&k_ind).await),
+        (json!("active"), json!("active")),
+        "nothing written"
+    );
+
+    // Another agency in the same database (user ids are shared across agencies). (a) Our guardian's user also has a
+    // parent membership there, listing a child with an active pair there: it does not hold our guardian's archive.
+    // The control, in our agency, is the same set-up and refuses.
+    let far = TenantId(Uuid::new_v4());
+    w.db.add_tenant(far, true).await;
+    let far_site = Uuid::new_v4();
+    w.db.add_org(far, &[(far_site, None)]).await;
+    let (far_kid, far_pair, far_tutor) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_guardian(far, ActorId(parent), far_site, &[far_kid])
+        .await;
+    let pair_sql = |tenant: Uuid, id: Uuid, site: Uuid, by: Uuid, to: Uuid| {
+        format!(
+            "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, starts_on, status) \
+             VALUES ('{tenant}', '{id}', '{site}', 'Pair', '{}', '{by}', '{to}', '2026-09-01', 'active');",
+            Uuid::new_v4()
+        )
+    };
+    w.db.exec(&pair_sql(far.0, far_pair, far_site, far_tutor, far_kid))
+        .await;
+    let own_pair = Uuid::new_v4();
+    w.db.exec(&pair_sql(t, own_pair, w.site_a, tutor, kid2))
+        .await;
+    let (st, j) = set(&g_ind, "archived").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("individual.archive_open_pair")),
+        "control: a child of ours with an active pair holds the guardian's archive: {j}"
+    );
+    w.db.exec(&format!(
+        "UPDATE engagements SET status = 'ended' WHERE tenant_id = '{t}' AND id = '{own_pair}';"
+    ))
+    .await;
+    let (st, j) = set(&g_ind, "archived").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "another agency's child's pair holds our guardian's archive: {j}"
+    );
+    let (st, j) = set(&g_ind, "active").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    // (b) Another agency's parent membership listing our learner's user id, with an active guardian record there, is
+    // no guardian of ours: the pupil stays archived. The control: the same in our agency lets them come back.
+    let far_parent = Uuid::new_v4();
+    w.db.add_guardian(far, ActorId(far_parent), far_site, &[lone])
+        .await;
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id) \
+         VALUES ('{}', '{}', '{far_site}', 'Fay', 'Far', 'guardian', '{far_parent}');",
+        far.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    let (st, j) = set(&lone_ind, "active").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (
+            StatusCode::CONFLICT,
+            Some("individual.reactivate_without_guardian")
+        ),
+        "another agency's guardian brings our pupil back: {j}"
+    );
+    let near_parent = Uuid::new_v4();
+    w.db.add_guardian(w.tenant, ActorId(near_parent), w.site_a, &[lone])
+        .await;
+    let near_ind = w.person(w.site_a, "Nan", "Home", "guardian").await;
+    let (st, j) = patch_as(
+        &w,
+        &w.coord_a,
+        &near_ind,
+        json!({ "actor_id": near_parent }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = set(&lone_ind, "active").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "control: a guardian of ours brings the pupil back: {j}"
+    );
+
+    // With the scheduling module off for the tenant, its pairs are not there: an open one holds no archive.
+    w.db.exec(&format!(
+        "UPDATE engagements SET status = 'active' WHERE tenant_id = '{t}' AND id = '{pair}';"
+    ))
+    .await;
+    w.s.kernel
+        .set_tenant_setting(&w.admin, "modules.enabled", json!([]))
+        .await
+        .unwrap();
+    let (st, j) = set(&t_ind, "archived").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "with the scheduling module off, a pair is not there to hold the archive: {j}"
+    );
+}
+
+/// G78: a hop past the related maximum refuses (`command.related_too_many`) rather than judging part of the rows: with
+/// the maximum at 1, a guardian with two parent memberships is not archived.
+#[tokio::test]
+async fn a_hop_past_the_related_maximum_refuses() {
+    let Some(w) = world_on(pack_with_config("command.related_max: 1")).await else {
+        return;
+    };
+    let (parent, kid, kid2) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid])
+        .await;
+    let g = w.person(w.site_a, "Gus", "Home", "guardian").await;
+    let (st, j) = patch_as(&w, &w.coord_a, &g, json!({ "actor_id": parent })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let set = |to: &str| {
+        let (w, g, to) = (&w, g.clone(), to.to_string());
+        async move { patch_as(w, &w.manager, &g, json!({ "status": to })).await }
+    };
+    let (st, j) = set("archived").await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "one parent membership is within the maximum: {j}"
+    );
+    let (st, j) = set("active").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid2])
+        .await;
+    let (st, j) = set("archived").await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::CONFLICT, Some("command.related_too_many")),
+        "a hop past the related maximum refuses: {j}"
     );
 }
 

@@ -132,6 +132,8 @@ reason.individual.engagement_months_not_offered: "An engagement runs 3, 6 or 12 
 reason.individual.exit_before_entry: "The exit date cannot be before the entry date"
 reason.individual.manager_not_staff: "A person is followed by a member of staff other than themself"
 reason.individual.actor_not_member: "The user linked to a person must hold a membership at their site"
+reason.individual.archive_open_pair: "A person with an active or paused pair, or whose child has one, cannot be archived"
+reason.individual.reactivate_without_guardian: "A pupil comes back from the archive only with a guardian who is not archived"
 reason.individual.kind_locked_while_linked: "Unlink the user before changing the kind of person"
 reason.learner.person_not_eligible: "The person linked to a learner must hold the learner role"
 reason.engagement.same_referent: "This person is already the pair's referent"

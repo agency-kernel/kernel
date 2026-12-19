@@ -408,13 +408,31 @@ pub struct Relation {
     pub where_eq: Vec<(&'static str, String)>,
     /// Narrowing conditions (`also`): a target column equal to a column of the reading record.
     pub also: Vec<(&'static str, &'static str)>,
+    /// A hop through a list (`through`, G78): the keys `to` takes come from rows of another table, see
+    /// `Kernel::relation_lookups`.
+    pub through: Option<RelThrough>,
+}
+
+/// See [`Relation::through`] (`manifest::RelationThrough`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelThrough {
+    pub table: &'static str,
+    pub by: &'static str,
+    pub list: &'static str,
+    pub reverse: bool,
+    pub where_eq: Vec<(&'static str, String)>,
 }
 
 impl Relation {
     /// The one lookup of the records this relation reaches from `rec`: `to` equal to `rec.on`, and every narrowing
     /// condition. Every read of a relation (guards and rules, row flags, field masks, cascades) starts here, so they
-    /// all read the same rows. `None` when `on` or a narrowing field of `rec` is null: no record is related.
+    /// all read the same rows. `None` when `on` or a narrowing field of `rec` is null: no record is related. A
+    /// relation with a hop (`through`) has no one lookup: `Kernel::relation_lookups` reads the hop first (`None`
+    /// here, so a reader that skips the hop finds nothing).
     pub(crate) fn lookup(&self, rec: &Record) -> Option<ListQuery> {
+        if self.through.is_some() {
+            return None;
+        }
         let present = |c: &str| rec.get(c).filter(|v| **v != Value::Null).cloned();
         let mut q = ListQuery::default().filter(self.to, Op::Eq, present(self.on)?);
         for (tc, lit) in &self.where_eq {
@@ -1185,6 +1203,20 @@ impl Catalog {
                                     .map(|(k, v)| (intern(k), v.clone()))
                                     .collect(),
                                 also: r.also.iter().map(|(k, v)| (intern(k), intern(v))).collect(),
+                                through: match &r.through {
+                                    None => None,
+                                    Some(th) => Some(RelThrough {
+                                        table: intern(&m.blueprint(&th.entity)?.table),
+                                        by: intern(&th.by),
+                                        list: intern(&th.list),
+                                        reverse: th.reverse,
+                                        where_eq: th
+                                            .where_eq
+                                            .iter()
+                                            .map(|(k, v)| (intern(k), v.clone()))
+                                            .collect(),
+                                    }),
+                                },
                             },
                         ))
                     })

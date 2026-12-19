@@ -302,9 +302,11 @@ impl Kernel {
             .collect();
         let mut failed: Vec<&RecordRule> = vec![];
         if !own.is_empty() {
+            // `before` (G78): the record before this write, the record itself on a create.
             let env = self
                 .env(s, ctx, t, rec, own.iter().map(|r| r.require.as_str()))
-                .await?;
+                .await?
+                .with("before", command::record_cel(t, before.unwrap_or(rec)));
             failed.extend(own.iter().filter(|r| !env.holds(&r.require)));
         }
         failed.extend(self.dependent_failures(s, ctx, t, before, rec).await?);

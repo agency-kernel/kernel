@@ -1,0 +1,66 @@
+# Lane KG-READ (18 Dec), G78: archive guards on a person, a guardian and a pupil.
+format: mutations/1
+mutations:
+  # Without the open-pair rule, a tutor with a paused pair is archived.
+  - id: kgread-archive-open-pair
+    rule: G78
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.status != 'archived' || (related.pairs_given_active.size() == 0"
+    replace: "require: \"true || (related.pairs_given_active.size() == 0"
+    run: cargo test -p server --all-features --test people archiving_holds_open_pairs_and_follows_the_guardian
+    fails_with: "a tutor with a paused pair is not archived"
+    needs: [db]
+  # Without the forward hop, a guardian's children are never found: their pairs do not stop the archive.
+  - id: kgread-through-forward
+    rule: G78
+    file: crates/kernel/src/lifecycle.rs
+    search: "                    Some(Value::Json(serde_json::Value::Array(items))) => items"
+    replace: "                    Some(Value::Json(serde_json::Value::Array(items))) if false => items"
+    run: cargo test -p server --all-features --test people archiving_holds_open_pairs_and_follows_the_guardian
+    fails_with: "a guardian whose child has an open pair is not archived"
+    needs: [db]
+  # Without the reverse hop's key, every pupil reads as without a guardian.
+  - id: kgread-through-reverse
+    rule: G78
+    file: crates/kernel/src/lifecycle.rs
+    search: "                    Some(Value::Uuid(u)) => vec![*u],"
+    replace: "                    Some(Value::Uuid(_)) => vec![],"
+    run: cargo test -p server --all-features --test people archiving_holds_open_pairs_and_follows_the_guardian
+    fails_with: "a pupil comes back with their guardian back"
+    needs: [db]
+  # Without the reactivation rule, a pupil comes back while their guardian is archived.
+  - id: kgread-reactivate-guardian
+    rule: G78
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "require: \"record.kind != 'learner' || before.status != 'archived'"
+    replace: "require: \"true || before.status != 'archived'"
+    run: cargo test -p server --all-features --test people archiving_holds_open_pairs_and_follows_the_guardian
+    fails_with: "a pupil comes back only with a guardian who is not archived"
+    needs: [db]
+  # Without the hidden-hop refusal, a writer's archive skips the children of a membership they cannot see.
+  - id: kgread-through-hidden-hop
+    rule: G78
+    file: crates/kernel/src/lifecycle.rs
+    search: "            if all.len() != seen.len() {\n                return Err(KernelError::Forbidden);"
+    replace: "            if false {\n                return Err(KernelError::Forbidden);"
+    run: cargo test -p server --all-features --test people archiving_holds_open_pairs_and_follows_the_guardian
+    fails_with: "a guardian with a membership the writer cannot see is not archived by them"
+    needs: [db]
+  # Without the module gate, a pair of an off module still holds the archive.
+  - id: kgread-relation-module-gate
+    rule: G78
+    file: crates/kernel/src/lifecycle.rs
+    search: "            .module_on(&s.tx, ctx.tenant, self.internal(rel.table)?)\n            .await?\n        {"
+    replace: "            .module_on(&s.tx, ctx.tenant, self.internal(rel.table)?)\n            .await?\n            && false\n        {"
+    run: cargo test -p server --all-features --test people archiving_holds_open_pairs_and_follows_the_guardian
+    fails_with: "with the scheduling module off, a pair is not there to hold the archive"
+    needs: [db]
+  # Without the hop's maximum, a guardian with more parent memberships than the related maximum is judged on them all.
+  - id: kgread-through-max
+    rule: G78
+    file: crates/kernel/src/lifecycle.rs
+    search: "            let all = s.tx.query(&read(&Residual::Always)?).await?;\n            if all.len() > max as usize {"
+    replace: "            let all = s.tx.query(&read(&Residual::Always)?).await?;\n            if false {"
+    run: cargo test -p server --all-features --test people a_hop_past_the_related_maximum_refuses
+    fails_with: "a hop past the related maximum refuses"
+    needs: [db]
