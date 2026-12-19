@@ -309,7 +309,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
             type="button"
             className="btn icon-btn filters-toggle"
             aria-expanded={filtersOpen}
-            aria-controls={`${node.id}-filters`}
+            aria-controls={filtersOpen ? `${node.id}-filters` : undefined}
             aria-label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}
             onClick={() => setFiltersOpen(!filtersOpen)}
           >

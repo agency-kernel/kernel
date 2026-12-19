@@ -210,7 +210,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
             {compact && (p.filters ?? []).length > 0 ? (
               <Btn
                 label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}
-                pressed={filtersOpen}
+                expanded={filtersOpen}
                 onPress={() => setFiltersOpen(!filtersOpen)}
               />
             ) : null}

@@ -90,9 +90,10 @@ export function Link({ to, children, ctx }: { to: { route: string; args: Record<
   );
 }
 
-export function Btn({ label, onPress, disabled, primary, danger, pressed, role, tone }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string }) {
+export function Btn({ label, onPress, disabled, primary, danger, pressed, expanded, role, tone }: { label: string; onPress?: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; pressed?: boolean; expanded?: boolean; role?: 'button' | 'radio' | 'tab'; tone?: string }) {
   const th = useT();
-  const on = primary || pressed;
+  // a button that opens a fold says expanded, not pressed (as the web's aria-expanded): drawn on while open
+  const on = primary || pressed || expanded;
   const shape = buttonShape(th.t, on ? 'primary' : 'default');
   // an action's tone (native draws no icons yet, so an icon action stays a text button): its colour on the border and label
   const toned = tone && !on ? toneValue(toneOf(tone), th.t) : undefined;
@@ -101,7 +102,8 @@ export function Btn({ label, onPress, disabled, primary, danger, pressed, role, 
       role={role ?? 'button'}
       disabled={disabled}
       aria-disabled={disabled || undefined}
-      aria-pressed={role === undefined || role === 'button' ? pressed : undefined}
+      aria-pressed={(role === undefined || role === 'button') && expanded === undefined ? pressed : undefined}
+      aria-expanded={expanded}
       aria-checked={role === 'radio' ? !!pressed : undefined}
       aria-selected={role === 'tab' ? !!pressed : undefined}
       onPress={() => !disabled && onPress?.()}

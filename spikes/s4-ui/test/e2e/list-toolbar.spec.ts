@@ -51,8 +51,11 @@ test('G-PCC-PW5 web: a compact toolbar folds the filters behind a button with th
   const toggle = bar.getByRole('button', { name: 'Filters', exact: true });
   await expect(toggle, 'G-PCC-PW5 web: FILTERS FOLDED').toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('[data-node="list"] select'), 'G-PCC-PW5 web: NO FILTER DRAWN WHILE FOLDED').toHaveCount(0);
+  // the fold is drawn only when open, so the button names it only then (#175 NIT 1)
+  await expect(toggle, 'G-PCC-PW5 web: NO CONTROLS WHILE FOLDED').not.toHaveAttribute('aria-controls');
   await toggle.click();
   const fold = page.getByRole('group', { name: 'Filters' });
+  await expect(toggle, 'G-PCC-PW5 web: THE BUTTON CONTROLS THE FOLD').toHaveAttribute('aria-controls', (await fold.getAttribute('id'))!);
   await expect(fold.locator('select'), 'G-PCC-PW5 web: THE FOLD HOLDS THE FILTERS').toHaveCount(2);
   await fold.locator('select').first().selectOption({ index: 1 });
   const named = bar.getByRole('button', { name: 'Filters, 1 set' });
@@ -70,10 +73,12 @@ test('G-PCC-PW5 native: a compact toolbar folds the filters behind a button with
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, NATIVE);
   const toggle = page.getByRole('button', { name: 'Filters', exact: true });
-  await expect(toggle, 'G-PCC-PW5 native: FILTERS FOLDED').toBeVisible();
+  await expect(toggle, 'G-PCC-PW5 native: FILTERS FOLDED').toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle, 'a fold button is not a pressed toggle').not.toHaveAttribute('aria-pressed');
   await expect(page.getByRole('radio', { name: 'All' }), 'G-PCC-PW5 native: NO FILTER DRAWN WHILE FOLDED').toHaveCount(0);
   await toggle.click();
   await expect(page.getByRole('radio', { name: 'All' }), 'G-PCC-PW5 native: THE FOLD HOLDS THE FILTERS').toHaveCount(2);
   await page.getByRole('radiogroup').first().getByRole('radio').nth(1).click();
   await expect(page.getByRole('button', { name: 'Filters, 1 set' }), 'G-PCC-PW5 native: THE BUTTON NAMES HOW MANY ARE SET').toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filters, 1 set' }), 'G-PCC-PW5 native: OPEN FOLD EXPANDED').toHaveAttribute('aria-expanded', 'true');
 });
