@@ -756,6 +756,23 @@
       "in",
       "not_in"
     ],
+    "weekday": [
+      "eq",
+      "in",
+      "not_in"
+    ],
+    "start_minute": [
+      "eq",
+      "range"
+    ],
+    "end_minute": [
+      "eq",
+      "range"
+    ],
+    "starts_on": [
+      "range",
+      "relative"
+    ],
     "score": [
       "eq",
       "range"

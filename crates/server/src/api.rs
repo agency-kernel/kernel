@@ -335,6 +335,8 @@ async fn create_occurrence(
     if b.organisers.iter().any(|o| !known.contains(o)) {
         return Err(bad("occurrence.organiser_not_a_member", "organisers"));
     }
+    // G-PCB-5: the room's check counts its places when it has a cap, else its one beneficiary.
+    let expected = b.max_participants.as_ref().and_then(J::as_i64);
     let o = occurrences(&s)
         .with_run(run)
         .create(
@@ -381,7 +383,7 @@ async fn create_occurrence(
         .await?;
     if run == Run::Preview {
         // G-PCB-5: what the planner is warned of before saving (a clash refused the preview above already).
-        let checks = occurrences(&s).preview_checks(&c, &o).await?;
+        let checks = occurrences(&s).preview_checks(&c, &o, expected).await?;
         return Ok((
             StatusCode::OK,
             Json(json!({ "dry_run": true, "record": occ_json(&o), "checks": checks })),

@@ -4837,6 +4837,96 @@ async fn the_create_preview_reports_each_persons_availability() {
     w.done().await;
 }
 
+/// G-PCB-5: the create preview also checks the room's capacity against the people expected (its places when it has
+/// a cap, else its one beneficiary), and a slot's proposals, best first, name their tutor under the reader's view, so
+/// they serve as a picker of tutors.
+#[tokio::test]
+async fn the_create_preview_checks_the_room_and_proposals_name_their_tutor() {
+    let Some(w) = world().await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    let room = w.room(w.site_a, "Room 1").await;
+    // Tuesday 2 March 2027, 16:00 to 17:00 UTC.
+    let mut body = W::occ_body(
+        w.site_a,
+        (ta, child),
+        Some(room),
+        "2027-03-02T16:00:00Z",
+        "2027-03-02T17:00:00Z",
+    );
+    let room_check = |b: J| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .req("POST", "/v1/occurrences?dry_run=true", &w.admin, Some(b))
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["checks"]["classroom_id"].clone()
+        }
+    };
+    // The room holds 1: one beneficiary fits, a session with 3 places does not; no room, no check.
+    assert_eq!(
+        room_check(body.clone()).await,
+        json!({ "seats": 1, "expected": 1, "fits": true }),
+        "one beneficiary in a room for one"
+    );
+    body["max_participants"] = json!(3);
+    assert_eq!(
+        room_check(body.clone()).await,
+        json!({ "seats": 1, "expected": 3, "fits": false }),
+        "room capacity checked before saving"
+    );
+    body["classroom_id"] = J::Null;
+    assert_eq!(room_check(body).await, J::Null, "no room, no room check");
+    // The slot's proposals as a picker of tutors: best score first, each naming its tutor.
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+         VALUES ('{}', '{}', '{}', 'Ann', 'Doe', 'tutor', '{ta}')",
+        w.tenant.0,
+        Uuid::now_v7(),
+        w.site_a
+    ))
+    .await;
+    let service = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO service_types (tenant_id, id, name, status) VALUES ('{}', '{service}', 'Tutoring', 'active')",
+        w.tenant.0
+    ))
+    .await;
+    for (score, weekday) in [(5, "tue"), (9, "wed")] {
+        w.db.exec(&format!(
+            "INSERT INTO proposals (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+               beneficiary_id, weekday, start_minute, end_minute, starts_on, score, reasons, expires_at, status)
+             VALUES ('{}', '{}', '{}', 'Maths', '{service}', 'in_person', '{ta}', '{child}', '{weekday}', 960, 1020,
+               '2027-03-02', {score}, '[]', '2027-04-01T00:00:00Z', 'proposed')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.site_a
+        ))
+        .await;
+    }
+    let j = w
+        .ok(
+            "GET",
+            &format!(
+                "/v1/records/proposal?f.beneficiary_id={child}&f.status=proposed&f.weekday=tue&f.start_minute=960&sort=-score"
+            ),
+            None,
+        )
+        .await;
+    let picked: Vec<(J, J)> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["provider_id"].clone(), p["provider_label"].clone()))
+        .collect();
+    assert_eq!(
+        picked,
+        vec![(json!(ta.to_string()), json!("Ann Doe"))],
+        "the slot's proposals name their tutor: {j}"
+    );
+    w.done().await;
+}
+
 /// G57: a coordinator adds a participant to a planned session (`POST /v1/occurrences/{id}/participants`): the row is
 /// listed with the session's participants and has its history. Refused: a role that is not a participation role, a
 /// party the writer does not see (an unknown id, a member of another site, another agency's person alike), a session

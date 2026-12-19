@@ -1,20 +1,21 @@
-//! What a planner sees before saving a session (G-PCB-5): each person's declared availability for the slot, reported
-//! by the preview of `occurrences.create` (`?dry_run=true`). A clash with another session
+//! What a planner sees before saving a session (G-PCB-5): each person's declared availability for the slot and the
+//! room's capacity, reported by the preview of `occurrences.create` (`?dry_run=true`). A clash with another session
 //! is not reported here: it refuses the preview as it refuses the save (`occurrence.conflict`, the kernel's
 //! conflict rule), so a busy person blocks; what is reported only warns.
 //!
-//! Each read is the caller's own (their view of the availability rows): a window the caller may not read counts as
-//! not declared, so the answer never tells more than the caller's lists show.
+//! Each read is the caller's own (their view of the availability rows and of the room): a window the caller may not
+//! read counts as not declared, so the answer never tells more than the caller's lists show.
 use chrono::{Datelike, NaiveDate, Timelike, Weekday};
 use kernel_api::{
-    ConfigKey, ListQuery, Op, PortResult, Record, Records, RequestCtx, Settings, Uuid, Value,
-    VideoRooms, read, settings,
+    ConfigKey, ListQuery, Op, PortResult, Record, RecordId, Records, RequestCtx, Settings, Uuid,
+    Value, VideoRooms, read, settings,
 };
 use serde_json::{Value as J, json};
 
 use crate::{Occurrence, Occurrences, recurrence};
 
 const AVAILABILITIES: &str = "availabilities";
+const CLASSROOMS: &str = "classrooms";
 const TENANT_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
 /// The read cap of one person's windows: the cap of each relation a derived rule reads (H11).
 const WINDOWS_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
@@ -163,8 +164,14 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
     }
 
     /// The preview's checks of an occurrence about to be created: the provider's and the beneficiary's
-    /// availability. Warnings only: nothing here refuses the save.
-    pub async fn preview_checks(&self, ctx: &RequestCtx, o: &Occurrence) -> PortResult<J> {
+    /// availability, and the room's capacity against the people expected (`expected`: its places when it has a
+    /// cap, else its one beneficiary). Warnings only: nothing here refuses the save.
+    pub async fn preview_checks(
+        &self,
+        ctx: &RequestCtx,
+        o: &Occurrence,
+        expected: Option<i64>,
+    ) -> PortResult<J> {
         let zone = settings::text_at(&self.settings, ctx, TENANT_ZONE, o.site_id).await?;
         let mut people = serde_json::Map::new();
         for (field, party) in [
@@ -177,6 +184,16 @@ impl<R: Records, V: VideoRooms, S: Settings> Occurrences<R, V, S> {
             };
             people.insert(field.into(), json!({ "state": state.as_str() }));
         }
+        let room = match o.classroom_id {
+            None => J::Null,
+            Some(id) => {
+                let r = self.records.get(ctx, CLASSROOMS, RecordId(id)).await?;
+                let seats = read::int(&r, "capacity")?;
+                let needed = expected.unwrap_or(1);
+                json!({ "seats": seats, "expected": needed, "fits": needed <= seats })
+            }
+        };
+        people.insert("classroom_id".into(), room);
         Ok(J::Object(people))
     }
 }
