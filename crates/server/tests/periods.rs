@@ -1103,3 +1103,99 @@ async fn a_later_lock_leaves_the_row_editable() {
         .await;
     assert_eq!(st, StatusCode::OK, "the end widens: {j}");
 }
+
+async fn period_status(w: &W, id: &str) -> String {
+    let (_, j) = w
+        .call("GET", &format!("/v1/records/period/{id}"), "manager", None)
+        .await;
+    j["status"].as_str().unwrap_or_default().to_string()
+}
+
+/// G-PCC-PW3: a period leaves "planned" by hand. A manager opens a school year, starts its closing and closes it,
+/// each step from its one state only; a coordinator does the same within their own site, never another's; a reader
+/// may not.
+#[tokio::test]
+async fn a_period_moves_from_planned_to_closed_by_its_commands() {
+    let Some(w) = world().await else { return };
+    let year = w
+        .create(
+            "manager",
+            w.year(w.net, "2027-2028", "2027-09-01", "2028-07-05"),
+        )
+        .await;
+    assert_eq!(
+        period_status(&w, &year).await,
+        "planned",
+        "PW3: A NEW YEAR IS PLANNED"
+    );
+    // a step from another state is refused, and changes nothing
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/periods/{year}/close"),
+            "manager",
+            Some(json!({})),
+        )
+        .await;
+    assert!(
+        st.is_client_error(),
+        "PW3: CLOSE BEFORE OPEN REFUSED: {st} {j}"
+    );
+    assert_eq!(period_status(&w, &year).await, "planned");
+    for (cmd, to) in [
+        ("open", "open"),
+        ("close", "closing"),
+        ("conclude", "closed"),
+    ] {
+        let (st, j) = w
+            .call(
+                "POST",
+                &format!("/v1/commands/periods/{year}/{cmd}"),
+                "manager",
+                Some(json!({})),
+            )
+            .await;
+        assert!(st.is_success(), "PW3: MANAGER RUNS {cmd}: {st} {j}");
+        assert_eq!(
+            period_status(&w, &year).await,
+            to,
+            "PW3: {cmd} MOVES THE YEAR TO {to}"
+        );
+    }
+    // a coordinator opens a period of their own site, not of another site; a reader opens none
+    let term = w
+        .create(
+            "manager",
+            w.year(w.site_a, "Site A term", "2027-09-01", "2027-12-20"),
+        )
+        .await;
+    for who in ["coord_b", "tutor"] {
+        let (st, j) = w
+            .call(
+                "POST",
+                &format!("/v1/commands/periods/{term}/open"),
+                who,
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "PW3: {who} MAY NOT OPEN SITE A's PERIOD: {j}"
+        );
+    }
+    assert_eq!(period_status(&w, &term).await, "planned");
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/commands/periods/{term}/open"),
+            "coord_a",
+            Some(json!({})),
+        )
+        .await;
+    assert!(
+        st.is_success(),
+        "PW3: coord_a OPENS ITS SITE's PERIOD: {st} {j}"
+    );
+    assert_eq!(period_status(&w, &term).await, "open");
+}

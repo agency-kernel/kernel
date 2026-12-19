@@ -1,0 +1,23 @@
+# Mutation checks of area `period-open-close` (format and rules: tests/mutations.d/README.md): lane UIFIX, G-PCC-PW3,
+# a period moved from planned to closed by hand, one state at a time.
+format: mutations/1
+mutations:
+  # "Start closing" offered on a planned year: a year closes before it ever opened.
+  - id: period-close-from-open-only
+    rule: uifix-poc-1
+    file: packs/tutoring/blueprints/period.yaml
+    search: "close: { label: command.period.close, from: [open], to: closing"
+    replace: "close: { label: command.period.close, from: [planned, open], to: closing"
+    run: cargo test -p server --all-features --test periods a_period_moves_from_planned_to_closed_by_its_commands
+    fails_with: "PW3: CLOSE BEFORE OPEN REFUSED"
+    needs: [db]
+
+  # "Close" lands on the wrong state: the year never reaches closed.
+  - id: period-conclude-to-closed
+    rule: uifix-poc-1
+    file: packs/tutoring/blueprints/period.yaml
+    search: "conclude: { label: command.period.conclude, from: [closing], to: closed"
+    replace: "conclude: { label: command.period.conclude, from: [closing], to: archived"
+    run: cargo test -p server --all-features --test periods a_period_moves_from_planned_to_closed_by_its_commands
+    fails_with: "PW3: conclude MOVES THE YEAR TO closed"
+    needs: [db]
