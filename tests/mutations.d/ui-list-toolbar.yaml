@@ -52,3 +52,33 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/pager.test.ts
     fails_with: "PW5: AN EMPTY FILTER IS NOT SET"
+
+  # The Filters button names its fold while the fold is closed, and so not drawn (#175 NIT 1).
+  - id: ui-list-toolbar-web-controls-open-only
+    rule: uifix-lt-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "            aria-controls={filtersOpen ? `${node.id}-filters` : undefined}"
+    replace: "            aria-controls={`${node.id}-filters`}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: NO CONTROLS WHILE FOLDED"
+
+  # The native Filters button no longer says how many filters are set (#175 NIT 2).
+  - id: ui-list-toolbar-native-count
+    rule: uifix-lt-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "                label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}"
+    replace: "                label={ctx.s('table.filters', 'Filters')}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 native"'
+    fails_with: "G-PCC-PW5 native: THE BUTTON NAMES HOW MANY ARE SET"
+
+  # The native Filters button is a pressed toggle again: a screen reader hears no "expanded" (#180 NIT).
+  - id: ui-list-toolbar-native-expanded
+    rule: uifix-lt-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "                expanded={filtersOpen}"
+    replace: "                pressed={filtersOpen}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 native"'
+    fails_with: "G-PCC-PW5 native: FILTERS FOLDED"
