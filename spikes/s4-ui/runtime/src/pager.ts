@@ -1,5 +1,6 @@
-// A numbered pager (G-PCC-PW5): which page buttons a list shows, and the page a "Go to" entry names. Pages are 0-based
-// here; the reader sees them 1-based. Shared by the web and native records tables.
+// A list's footer and toolbar helpers (G-PCC-PW5): which page buttons a list shows, the page a "Go to" entry names,
+// and how many filters are set. Pages are 0-based here; the reader sees them 1-based. Shared by the web and native
+// records tables.
 
 /** A page number, or a gap where pages are left out. */
 export type PageItem = number | 'gap';
@@ -33,4 +34,9 @@ export function goToPage(text: string, pages: number): number | null {
 /** How many pages a list of `total` rows takes at `size` a page (at least one). */
 export function pageCount(total: number, size: number): number {
   return Math.max(1, Math.ceil(total / Math.max(1, size)));
+}
+
+/** How many of a list's filters are set (G-PCC-PW5): the count a folded filter button shows. An empty value is unset. */
+export function activeFilters(values: Record<string, string | undefined>): number {
+  return Object.values(values).filter((v) => typeof v === 'string' && v !== '').length;
 }

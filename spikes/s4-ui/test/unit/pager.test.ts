@@ -1,7 +1,7 @@
 // G-PCC-PW5: the numbered pager's page buttons and its "Go to" entry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { goToPage, pageCount, pageItems } from '@s4/runtime';
+import { activeFilters, goToPage, pageCount, pageItems } from '@s4/runtime';
 
 test('G-PCC-PW5 pageItems: first, last, the current page and its neighbours, gaps between', () => {
   assert.deepEqual(pageItems(0, 1), [0]);
@@ -23,4 +23,10 @@ test('G-PCC-PW5 goToPage: the reader\'s number, held to the pages', () => {
   assert.equal(goToPage('abc', 10), null);
   assert.equal(pageCount(0, 25), 1);
   assert.equal(pageCount(51, 25), 3);
+});
+
+test('G-PCC-PW5 activeFilters: how many filters are set, an empty one not', () => {
+  assert.equal(activeFilters({}), 0);
+  assert.equal(activeFilters({ level: 'middle', mode: '', status: undefined }), 1, 'PW5: AN EMPTY FILTER IS NOT SET');
+  assert.equal(activeFilters({ level: 'middle', mode: 'remote' }), 2);
 });

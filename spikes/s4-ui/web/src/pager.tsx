@@ -21,7 +21,7 @@ export function NumberedPager({ ctx, page, size, shown, total, setPage }: { ctx:
       </p>
       {pages > 1 && (
         <nav aria-label={ctx.s('table.pages', 'Pages')}>
-          <button type="button" className="btn icon" aria-label={ctx.s('table.prev', 'Previous')} disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <button type="button" className="btn icon-btn" aria-label={ctx.s('table.prev', 'Previous')} disabled={page === 0} onClick={() => setPage(page - 1)}>
             <Icon name="chevron-left" />
           </button>
           {pageItems(page, pages).map((it, i) =>
@@ -35,7 +35,7 @@ export function NumberedPager({ ctx, page, size, shown, total, setPage }: { ctx:
               </button>
             ),
           )}
-          <button type="button" className="btn icon" aria-label={ctx.s('table.next', 'Next')} disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
+          <button type="button" className="btn icon-btn" aria-label={ctx.s('table.next', 'Next')} disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>
             <Icon name="chevron-right" />
           </button>
           <label className="go-to">

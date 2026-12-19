@@ -1,0 +1,54 @@
+# Mutation checks of the compact list toolbar (G-PCC-PW5 part 2; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-list-toolbar.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The web compact toolbar draws every filter in the toolbar: nothing is folded.
+  - id: ui-list-toolbar-web-fold
+    rule: uifix-lt-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "        {!compact && filterControls}"
+    replace: "        {filterControls}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: NO FILTER DRAWN WHILE FOLDED"
+
+  # The web Filters button stops naming how many filters are set.
+  - id: ui-list-toolbar-web-count
+    rule: uifix-lt-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "            aria-label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}"
+    replace: "            aria-label={ctx.s('table.filters', 'Filters')}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: THE BUTTON NAMES HOW MANY ARE SET"
+
+  # The web compact toolbar draws export as a labelled button again.
+  - id: ui-list-toolbar-web-export-icon
+    rule: uifix-lt-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "            {compact ? <Icon name=\"download\" /> :"
+    replace: "            {false ? <Icon name=\"download\" /> :"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 web"'
+    fails_with: "G-PCC-PW5 web: EXPORT IS AN ICON"
+
+  # The native compact toolbar draws every filter: nothing is folded.
+  - id: ui-list-toolbar-native-fold
+    rule: uifix-lt-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "            {!compact || filtersOpen"
+    replace: "            {true"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-toolbar -g "G-PCC-PW5 native"'
+    fails_with: "G-PCC-PW5 native: NO FILTER DRAWN WHILE FOLDED"
+
+  # An empty filter counts as set.
+  - id: ui-list-toolbar-count-set-only
+    rule: uifix-lt-1
+    file: spikes/s4-ui/runtime/src/pager.ts
+    search: "  return Object.values(values).filter((v) => typeof v === 'string' && v !== '').length;"
+    replace: "  return Object.values(values).filter((v) => typeof v === 'string').length;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/pager.test.ts
+    fails_with: "PW5: AN EMPTY FILTER IS NOT SET"
