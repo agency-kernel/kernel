@@ -2,13 +2,15 @@
 // caption and a tone accent (the tile's tone; the web records tile uses no threshold either), and the route it opens.
 // Same props as the web block (schema/src/blocks/tile.ts). Native draws no icon yet (native/src/registry.tsx `Icon`).
 import { View } from 'react-native';
-import { evalArgs, formatValue, toneValue, type EntityMeta, type Row } from '@s4/runtime';
+import { evalArgs, formatValue, tableFilter, toneValue, type EntityMeta, type Row } from '@s4/runtime';
 import { bindingQuery, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { BlockState, ErrorState, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { formatOptions, tileTone } from './logic.ts';
 
 export function NativeRecordsTile({ node, ctx }: NodeProps) {
-  return <TileView node={node} ctx={ctx} meta={useMeta(ctx, bindingQuery(node.props, ctx))} data={useRecords(node.props, ctx)} />;
+  // a filter bar or panel over this tile (G7: a count over the period the reader picks) narrows its count, as on the web
+  const filter = tableFilter(ctx.state, node.id);
+  return <TileView node={node} ctx={ctx} meta={useMeta(ctx, bindingQuery(node.props, ctx))} data={useRecords(node.props, ctx, filter ? { filter } : undefined)} />;
 }
 
 export function TileView({ node, ctx, data, meta }: { node: any; ctx: RenderCtx; data: Records; meta?: EntityMeta | null }) {

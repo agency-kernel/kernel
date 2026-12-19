@@ -23,7 +23,8 @@ const FilterBarField = z.union([
     })
     .strict(),
 ]);
-/** A filter bar over one or more tables of the page (`targets`): its state is their `filter` argument. A bar is sent
+/** A filter bar over one or more tables of the page (`targets`), or count tiles with their own query (G7: counts over
+ * the period the reader picks): its state is their `filter` argument. A bar is sent
  * only with at least one of its targets (a principal who may not read the list gets no bar either). */
 export const FilterBarProps = z
   .object({

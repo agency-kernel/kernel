@@ -40,6 +40,10 @@ export const TableProps = z
     /** Row actions shown inline (0–8, default 3); the rest go into the row's overflow menu (block B2). */
     row_actions_inline: z.number().int().min(0).max(TABLE_MAX_ROW_ACTIONS).optional(),
     collapse: z.literal('cards').optional(),
+    /** A leading column with each row's position in the list (G47: a ranked list): offset plus index plus one, rows
+     * with an equal `by` value (default: the list's sort field) sharing a rank; the first `podium` places (0–5, default
+     * 3) are marked for the theme to draw. */
+    rank: z.object({ label: Label.optional(), by: z.string().optional(), podium: z.number().int().min(0).max(5).optional() }).strict().optional(),
     card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
     empty: z.object({ label: Label, action: CommandAction.optional() }).strict().optional(),
     drag_source: z.object({ drop_on: NodeId, command: CommandRef, args: Args.optional() }).strict().optional(),

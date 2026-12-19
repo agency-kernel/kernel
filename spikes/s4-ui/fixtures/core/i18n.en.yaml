@@ -20,6 +20,7 @@ form.submit: Save
 form.filters: Apply filters
 table.empty: Nothing here yet
 table.actions: Actions
+table.rank: Rank
 calendar.view: View
 calendar.agenda: Agenda
 calendar.day: Day

@@ -19,6 +19,7 @@ import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
+import { podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
@@ -223,6 +224,20 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   useEffect(() => setPage(0), [dq, sort, filter, JSON.stringify(filters)]);
   const { res, loading } = useBinding(p, ctx, extra);
   const total = res.total ?? res.rows.length;
+  // G47: each row's position, from the list's offset, ties on the ranked field sharing one
+  const rankOf = useMemo(() => {
+    if (!p.rank) return null;
+    const rs = ranks(res.rows as Record<string, unknown>[], rankField(p.rank, sort || undefined), page * size);
+    return new Map(res.rows.map((r, i) => [String(r.id), rs[i]]));
+  }, [res.rows, p.rank, sort, page, size]);
+  const rankCell = (row: Row) => {
+    const n = rankOf?.get(String(row.id));
+    return n === undefined ? null : (
+      <span className="rank" data-rank={n} data-podium={podiumOf(n, p.rank?.podium)}>
+        {formatValue(n, 'rank', ctx.locale)}
+      </span>
+    );
+  };
   // A view's columns pick (and order) among the configured ones; unknown names are ignored.
   const cols: any[] = useMemo(() => {
     let wanted: string[] | null = null;
@@ -313,6 +328,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           <table className="tbl">
             <thead>
               <tr>
+                {rankOf && <th scope="col">{p.rank.label ?? ctx.s('table.rank', 'Rank')}</th>}
                 {cols.map((c) => {
                   const f = fieldOf(c);
                   const sortable = typeof c === 'object' && c.sort;
@@ -335,6 +351,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
             <tbody>
               {res.rows.map((row) => (
                 <tr key={String(row.id)} data-row={String(row.id)}>
+                  {rankOf && <td>{rankCell(row)}</td>}
                   {cols.map((c, i) => (
                     <td key={fieldOf(c)}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
                   ))}
@@ -355,7 +372,10 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
             const accent = cardAccent(card.badge ? getPath(row, card.badge) : undefined, tones, ctx);
             return (
               <li key={String(row.id)} className="card" data-row={String(row.id)} data-tone={accent.tone} style={accent.style}>
-                <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
+                <p className="card-title">
+                  {rankCell(row)}
+                  {href ? <a href={href}>{title}</a> : title}
+                </p>
                 {card.meta && <p className="meta">{card.meta.map((m: string) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta), ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)))).join(' · ')}</p>}
                 {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} text={display(meta, card.badge, getPath(row, card.badge), cardBadgeFormat(card.badge, p.columns, meta), ctx.locale, formatOptions(ctx, tones, zoneOf(p, row)))} />}
                 {actions(row)}
@@ -783,7 +803,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
 export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const hint = useTileHint(p.hint);
-  const { res, loading } = useBinding(p, ctx);
+  // a filter bar or panel over this tile (G7: a count over the period the reader picks) narrows its count
+  const filter = tableFilter(ctx.state, node.id);
+  const { res, loading } = useBinding(p, ctx, filter ? { filter } : undefined);
   // the pack's own text for a refused read, as a detail or a form shows it
   const meta = useMeta(ctx, bindingQuery(p, ctx));
   const row = res.rows[0];

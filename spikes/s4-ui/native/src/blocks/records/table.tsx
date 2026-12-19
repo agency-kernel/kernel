@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -99,6 +99,10 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
     ) : null;
   const cards = drawsCards(controls.view, width, LAYOUT.cardsBelow);
   const pad = { paddingVertical: th.space(2), paddingHorizontal: th.space(2), flex: 1, minWidth: 0 };
+  // G47: each row's position in a ranked list, from the list's offset, ties on the ranked field sharing one (as on the web)
+  const rankOf = p.rank ? ranks(res.rows as Record<string, unknown>[], rankField(p.rank, controls.sort || undefined), controls.page * (p.page_size ?? 25)) : null;
+  const rankText = (i: number) => (rankOf ? formatValue(rankOf[i], 'rank', ctx.locale) : '');
+  const rankMark = (i: number) => (rankOf ? <Txt style={{ fontWeight: podiumOf(rankOf[i], p.rank.podium) ? '700' : '600' }}>{rankText(i)}</Txt> : null);
   let body: ReactNode;
   if (error) body = <ErrorState ctx={ctx} error={error} meta={meta} />;
   else if (loading && res.rows.length === 0) body = <BlockState kind="loading" ctx={ctx} />;
@@ -108,11 +112,12 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
     const card = cardOf(p, cols);
     body = (
       <View role="list" style={{ gap: th.space(2) }}>
-        {res.rows.map((row) => {
+        {res.rows.map((row, ri) => {
           const l = link(row);
           const title = display(meta, card.title, columnValue(row, columnFor(card.title, p.columns)), cardFieldFormat(card.title, p.columns, meta), ctx.locale, opts(row));
           return (
             <View role="listitem" key={String(row.id)} testID={`row-${row.id}`} style={{ backgroundColor: th.c('surface.base'), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, padding: th.space(3), gap: th.space(1) }}>
+              {rankMark(ri)}
               {l ? <Link ctx={ctx} to={l}>{title}</Link> : <Txt style={{ fontWeight: '600' }}>{title}</Txt>}
               {card.meta && card.meta.length > 0 ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{card.meta.map((m) => display(meta, m, columnValue(row, columnFor(m, p.columns)), cardFieldFormat(m, p.columns, meta), ctx.locale, opts(row))).join(' · ')}</Txt> : null}
               {card.badge ? <Formatted v={row[card.badge]} format="pill" ctx={ctx} tones={card.tones} text={display(meta, card.badge, row[card.badge], cardBadgeFormat(card.badge, p.columns, meta), ctx.locale, opts(row, card.tones))} /> : null}
@@ -127,6 +132,11 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       <View role="table" aria-label={p.title ?? node.id}>
         <View role="rowgroup">
           <View role="row" style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+            {rankOf && (
+              <View role="columnheader" style={pad}>
+                <Txt style={{ fontWeight: '700' }}>{p.rank.label ?? ctx.s('table.rank', 'Rank')}</Txt>
+              </View>
+            )}
             {cols.map((c) => {
               const f = fieldOf(c);
               const sortable = typeof c === 'object' && c.sort;
@@ -151,8 +161,13 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
           </View>
         </View>
         <View role="rowgroup">
-          {res.rows.map((row) => (
+          {res.rows.map((row, ri) => (
             <View role="row" key={String(row.id)} testID={`row-${row.id}`} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: th.c('surface.border') }}>
+              {rankOf && (
+                <View role="cell" style={pad}>
+                  {rankMark(ri)}
+                </View>
+              )}
               {cols.map((c, i) => {
                 const l = i === 0 ? link(row) : null;
                 return (
