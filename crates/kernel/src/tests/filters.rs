@@ -68,6 +68,7 @@ fn sql_of(j: J, access: &Residual, target_view: &Residual) -> query::Built {
         plan,
         outer: t,
         counts: vec![],
+        lookups: vec![],
         targets,
         calendar: Some(calendar("Europe/Paris", Utc::now())),
         internal_view: Residual::Always,
@@ -378,6 +379,7 @@ fn reference_terms_are_bounded_by_the_target_view() {
         plan,
         outer: &learners(),
         counts: vec![],
+        lookups: vec![],
         targets: BTreeMap::new(),
         calendar: None,
         internal_view: Residual::Always,
@@ -449,6 +451,7 @@ fn compiled_filters_pass_the_sql_lint_under_real_residuals() {
                 plan,
                 outer: learners,
                 counts: vec![],
+                lookups: vec![],
                 targets: BTreeMap::from([
                     ("cohorts".to_string(), (cohorts, cv.clone())),
                     (

@@ -292,24 +292,32 @@ pub(crate) enum Operand {
     /// A read-model count (D2, G28): rendered as the same correlated count under the reader's view the list shows,
     /// so a filter on it sees nothing the reader does not.
     Count { name: &'static str },
+    /// A read-model lookup (G73, G-PCC-PW1: a site's city on its unit): text, rendered as the same correlated read
+    /// under the reader's view of the looked-up table the list shows, so a row whose target the reader cannot see
+    /// reads null and matches no value.
+    Lookup { name: &'static str },
 }
 
 impl Operand {
     fn sql(&self) -> &'static str {
         match self {
-            Operand::Column { name, .. } | Operand::Count { name } => name,
+            Operand::Column { name, .. } | Operand::Count { name } | Operand::Lookup { name } => {
+                name
+            }
         }
     }
     fn ty(&self) -> SqlType {
         match self {
             Operand::Column { ty, .. } => *ty,
             Operand::Count { .. } => SqlType::Int8,
+            Operand::Lookup { .. } => SqlType::Text,
         }
     }
     fn nullable(&self) -> bool {
         match self {
             Operand::Column { nullable, .. } => *nullable,
             Operand::Count { .. } => false,
+            Operand::Lookup { .. } => true,
         }
     }
 }
@@ -319,6 +327,10 @@ impl Operand {
 pub(crate) fn operand(t: &Table, field: &str) -> Option<Operand> {
     if let Some(c) = t.counts.iter().find(|c| c.name == field) {
         return Some(Operand::Count { name: c.name });
+    }
+    // A list-labels column (G-PCA-6) is a JSON list of names: read only.
+    if let Some(k) = t.lookups.iter().find(|k| k.name == field && !k.list) {
+        return Some(Operand::Lookup { name: k.name });
     }
     let c = t
         .column(field)
@@ -412,6 +424,7 @@ pub fn operator_table(cat: &crate::Catalog, m: &manifest::Manifest) -> J {
             .iter()
             .map(|c| c.name)
             .chain(t.counts.iter().map(|c| c.name))
+            .chain(t.lookups.iter().map(|c| c.name))
             .map(|n| (n.to_string(), operators(t, n)))
             .filter(|(_, ops)| !ops.is_empty())
             .map(|(f, ops)| (f, json!(ops)))
@@ -463,6 +476,14 @@ impl Plan {
         match self {
             Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_counts),
             Plan::Leaf(l) => matches!(l.operand, Operand::Count { .. }),
+        }
+    }
+
+    /// Whether a term filters on a read-model lookup (its rendering needs the reader's lookups).
+    pub(crate) fn reads_lookups(&self) -> bool {
+        match self {
+            Plan::All(xs) | Plan::Any(xs) => xs.iter().any(Plan::reads_lookups),
+            Plan::Leaf(l) => matches!(l.operand, Operand::Lookup { .. }),
         }
     }
 
@@ -916,6 +937,8 @@ pub(crate) struct Compiled<'a> {
     /// The filtered table and its counts under the reader's view (terms on a count render the list's count).
     pub outer: &'a Table,
     pub counts: Vec<crate::query::Count<'a>>,
+    /// The filtered table's lookups under the reader's view (terms on a lookup render the list's lookup).
+    pub lookups: Vec<crate::query::Lookup<'a>>,
     pub targets: BTreeMap<String, (&'a Table, Residual)>,
     pub calendar: Option<Calendar>,
     /// The caller's `view_internal` on the filtered table, for terms on internal fields.
@@ -1015,6 +1038,14 @@ impl Compiled<'_> {
                     .find(|c| c.name == name)
                     .ok_or_else(|| KernelError::Config(format!("count {name} not read")))?;
                 crate::query::count_expr(c, self.outer, b)?
+            }
+            Operand::Lookup { name } => {
+                let c = self
+                    .lookups
+                    .iter()
+                    .find(|c| c.name == name)
+                    .ok_or_else(|| KernelError::Config(format!("lookup {name} not read")))?;
+                crate::query::lookup_expr(c, self.outer, b)?
             }
         };
         let col = col.as_str();

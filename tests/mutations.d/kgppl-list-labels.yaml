@@ -45,7 +45,7 @@ mutations:
   - id: list-labels-target-shown
     rule: kgppl-ll-1
     file: crates/manifest/src/validate.rs
-    search: "            shown(m, target, &bad)?;\n"
+    search: "            shown(m, target, &bad, true)?;\n"
     replace: "            let _ = (target, &bad);\n"
     run: cargo test -p manifest --lib tests::list_labels_name_a_visible_ref_list
     fails_with: "list labels showing a timestamp: loaded"

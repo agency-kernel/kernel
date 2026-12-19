@@ -36,6 +36,8 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | multi-select (a json list of declared `options`, `multiple: true`) | `contains_any` (`values`: the row's list holds at least one, each a declared option) |
 | list of references (a json field with `ref: <entity>` and `rules: { multiple: true }`, optionally `ref_where: { <text field>: <value> }`) | `contains_any` (`values`: ids; only items the reader can see match) |
 | any nullable field | `is_empty`, `is_not_empty` |
+| read-model count | `eq`, `range` (the list's own count under the reader's view) |
+| read-model lookup (`read_model.lookups`, text) | `eq`, `in`, `not_in`, `is_empty`, `is_not_empty` (G-PCC-PW1: a unit by its site profile's city) |
 
 - `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.
 - `relative`: `span` is `today`, `this_week`, `this_month`, `last_days` or `next_days` (the last two with `n` ≥ 1).
@@ -51,6 +53,10 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 **References never reveal hidden records.** A value of a reference term only matches target records the caller can
 see (the target's view residual, as for `ref:` writes); an id the caller cannot see behaves exactly like an id that
 does not exist: same status, same rows, same total.
+
+**Lookups never reveal hidden records either.** A term on a lookup renders the list's own lookup, read under the
+caller's view of the looked-up entity: a row whose target the caller cannot see reads null there, so it matches no
+value (and does match `is_empty`, as the caller reads it), in the rows and the total alike.
 
 The kernel compiles the filter to SQL inside the caller's view residual: column names come from the catalog, every
 value is a bound parameter, and the output goes through the SQL lint (S1).
