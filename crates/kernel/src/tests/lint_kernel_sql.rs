@@ -529,6 +529,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     plan: crate::filter::check(bt, &f, &crate::Limits::declared().filter).unwrap(),
                     outer: bt,
                     counts: vec![],
+                    lookups: vec![],
                     targets: Default::default(),
                     calendar: None,
                     internal_view: view.clone(),

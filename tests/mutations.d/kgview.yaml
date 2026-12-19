@@ -42,3 +42,34 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/import-refs.test.ts
     fails_with: "G-PCA-4: every group is read, past one page"
+
+  # G-PCC-PW1: a filter on a lookup renders the list's own lookup under the reader's view of its target; read without
+  # that view, a filter on a profile the reader cannot see would tell its value (the unit matches while its city reads
+  # null).
+  - id: kgview-lookup-filter-masked
+    rule: S66
+    file: crates/kernel/src/browse.rs
+    search: "        let lookups = if plan.reads_lookups() {\n            self.read_lookups(s, ctx, t).await?\n"
+    replace: "        let lookups = if plan.reads_lookups() {\n            self.read_lookups(s, ctx, t).await?.into_iter().map(|k| query::Lookup { view: Residual::Always, ..k }).collect()\n"
+    run: cargo test -p server --all-features --test lookup_filter a_profile_the_reader_cannot_see_matches_no_filter
+    fails_with: "G-PCC-PW1: a filter on a hidden profile's city matches no unit"
+    needs: [db]
+
+  # G-PCC-PW1: a lookup is a filter operand; without it the list refuses `f.site_city` (list.not_filterable).
+  - id: kgview-lookup-filter-operand
+    rule: S66
+    file: crates/kernel/src/filter.rs
+    search: "    if let Some(k) = t.lookups.iter().find(|k| k.name == field && !k.list) {"
+    replace: "    if let Some(k) = t.lookups.iter().find(|k| k.name == field && k.list) {"
+    run: cargo test -p server --all-features --test lookup_filter units_sort_and_filter_by_their_sites_city
+    fails_with: "G-PCC-PW1: a unit list filters on its site's city"
+    needs: [db]
+
+  # G-PCC-PW1: only a lookup naming its `field` may skip the target's display; one showing the display still needs it.
+  - id: kgview-lookup-display-required
+    rule: S66
+    file: crates/manifest/src/validate.rs
+    search: "    if !display {\n        return Ok(x);\n    }\n"
+    replace: "    if true {\n        return Ok(x);\n    }\n"
+    run: cargo test -p manifest --lib tests::a_lookup_filters_and_a_field_lookup_needs_no_display
+    fails_with: "no refusal: lookup site_city: site_profile declares no display"

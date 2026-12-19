@@ -1304,7 +1304,8 @@ fn blueprint(
             // (`contains_any`), and
             // search is over text. Read-model labels sort only (a label is masked per reader, S66); a count sorts and
             // filters (rendered as the list's own count under the reader's view); a computed column filters and
-            // searches like a field of its type. A lookup sorts only, like a label (masked per reader).
+            // searches like a field of its type. A lookup sorts and filters (G-PCC-PW1): the kernel renders the list's
+            // own lookup under the reader's view of its target, so a hidden target reads null and matches nothing.
             let base = b.field(x).is_some() || b.read_model.computed.iter().any(|c| &c.name == x);
             let multi = b.field(x).is_some_and(|fd| {
                 fd.rules.multiple && (!fd.rules.options.is_empty() || fd.ref_to.is_some())
@@ -1313,9 +1314,12 @@ fn blueprint(
             let count = b.is_count_like(x);
             // List labels (G-PCA-6) are only read: a JSON list of names, nothing to order by.
             let names = b.read_model.list_labels.iter().any(|c| &c.name == x);
+            let lookup = b.read_model.lookups.iter().any(|c| &c.name == x);
             let ok = match column_type(b, x) {
                 Some(t) if what == "search" => base && t == FieldType::Text,
-                Some(t) if what == "filter" => (base && (t != FieldType::Json || multi)) || count,
+                Some(t) if what == "filter" => {
+                    (base && (t != FieldType::Json || multi)) || count || lookup
+                }
                 Some(_) => !names,
                 None => false,
             };
@@ -1730,7 +1734,8 @@ fn lookups(
         let f = b.entity.as_str();
         label(f, &k.label)?;
         let bad = |why: &str| err(f, format!("lookup {}: {why}", k.name));
-        let x = shown(m, &k.entity, &bad)?;
+        // A lookup naming its `field` shows that field, never the target's display (G-PCC-PW1: a profile's city).
+        let x = shown(m, &k.entity, &bad, k.field.is_none())?;
         // `by`: a uuid of the target, never internal (which row matches would tell what it holds).
         if !x.field(&k.by).is_some_and(|fd| fd.ty == FieldType::Uuid) || internal(x, &k.by) {
             return Err(bad(&format!(
@@ -1761,11 +1766,12 @@ fn lookups(
 }
 
 /// The target of a lookup or list labels (`entity`), read at read time under the reader's view: it exists, has an
-/// access map, and a display rendered in SQL as plain text.
+/// access map, and (`display`: when its display is what is shown) a display rendered in SQL as plain text.
 fn shown<'m>(
     m: &'m Manifest,
     entity: &str,
     bad: &dyn Fn(&str) -> ManifestError,
+    display: bool,
 ) -> Result<&'m Blueprint, ManifestError> {
     let Some(x) = m.blueprints.iter().find(|x| x.entity == entity) else {
         return Err(bad(&format!("{entity} is not an entity")));
@@ -1773,6 +1779,9 @@ fn shown<'m>(
     // Read under the reader's view of the target: it needs an access map, and a display to show.
     if x.access.is_none() {
         return Err(bad(&format!("{} has no access map", entity)));
+    }
+    if !display {
+        return Ok(x);
     }
     let Some(d) = &x.display else {
         return Err(bad(&format!("{} declares no display", entity)));
@@ -1818,7 +1827,7 @@ fn list_labels(
                     k.of
                 )));
             };
-            shown(m, target, &bad)?;
+            shown(m, target, &bad, true)?;
         }
     }
     Ok(())

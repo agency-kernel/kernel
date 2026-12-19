@@ -21,6 +21,20 @@
     "sessions_done": [
       "eq",
       "range"
+    ],
+    "site_city": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_zone": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "membership": {

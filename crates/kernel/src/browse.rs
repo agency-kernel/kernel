@@ -560,10 +560,17 @@ impl Kernel {
         } else {
             vec![]
         };
+        // Terms on a lookup (G-PCC-PW1) render the list's own lookup, under the reader's view of its target.
+        let lookups = if plan.reads_lookups() {
+            self.read_lookups(s, ctx, t).await?
+        } else {
+            vec![]
+        };
         Ok(crate::filter::Compiled {
             plan,
             outer: t,
             counts,
+            lookups,
             targets,
             calendar,
             internal_view,

@@ -5492,3 +5492,30 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         "age months_since_entry: first_name is not a visible date field of individual",
     );
 }
+
+/// G-PCC-PW1: a lookup filters as it sorts (the kernel renders the list's own lookup under the reader's view of its
+/// target); a lookup naming its `field` shows that field, so its target needs no display, while one showing the display
+/// still does; list labels (a JSON list of names) never filter.
+#[test]
+fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
+    const UNIT: &str = "packs/tutoring/blueprints/org_unit.yaml";
+    const OCC: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    tutoring_with(
+        "packs/tutoring/blueprints/membership.yaml",
+        "filter: [actor_id, org_unit_id, role]",
+        "filter: [actor_id, org_unit_id, role, person_label]",
+    )
+    .expect("G-PCC-PW1: a lookup in list.filter");
+    refused(
+        UNIT,
+        "{ name: site_city, entity: site_profile, by: org_unit_id, field: city,",
+        "{ name: site_city, entity: site_profile, by: org_unit_id,",
+        "lookup site_city: site_profile declares no display",
+    );
+    refused(
+        OCC,
+        "filter: [status, starts_at,",
+        "filter: [level_labels, status, starts_at,",
+        "list.filter: level_labels",
+    );
+}
