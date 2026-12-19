@@ -3,7 +3,7 @@
 // with the reason when one is not offered; routes as links). Loading and error states as every records block; a record
 // that is gone or not readable shows the reason. Same props as the web block (schema/src/blocks/detail.ts).
 import { View } from 'react-native';
-import { evalArgs, fieldOf, type EntityMeta, type Row } from '@s4/runtime';
+import { detailSubtitle, evalArgs, fieldOf, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Section, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { display, formatOptions, labelOf, zoneOf } from './logic.ts';
@@ -28,10 +28,17 @@ export function DetailView({ node, ctx, meta, data }: { node: any; ctx: RenderCt
   const acts = (node.actions ?? []).filter((a: any) => shownFor(a, ctx, row)).map((a: any, i: number) =>
     a.kind === 'command' ? <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} /> : a.kind === 'route' ? <Link key={i} ctx={ctx} to={{ route: a.route, args: evalArgs(a.args, { ...ctx.scope, row }) }}>{a.label}</Link> : null,
   );
+  // G-PCA-13: the header under the title, as on the web: subtitle fields joined, then the badges as pills
+  const subtitle = detailSubtitle(p.subtitle, row, meta, (f, x, fmt) => display(meta, f, x, fmt, ctx.locale, formatOptions(ctx.doc, undefined, zoneOf(p, row))));
+  const badges = (p.badges ?? []).filter((b: any) => row[b.field] != null).map((b: any) => (
+    <Formatted key={b.field} v={row[b.field]} format="pill" ctx={ctx} tones={b.tone_map} text={display(meta, b.field, row[b.field], undefined, ctx.locale, formatOptions(ctx.doc, b.tone_map, zoneOf(p, row)))} />
+  ));
   return (
     <Card style={{ gap: th.space(2) }}>
       <View testID={`node-${node.id}`} style={{ gap: th.space(2) }}>
         {p.title ? <H level={2}>{display(meta, fieldOf(p.title), row[fieldOf(p.title)], undefined, ctx.locale, formatOptions(ctx.doc))}</H> : null}
+        {subtitle ? <Txt style={{ color: th.c('text.muted') }}>{subtitle}</Txt> : null}
+        {badges.length > 0 ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>{badges}</View> : null}
         {(p.sections ?? []).map((s: any) => (
           <Section key={s.label} label={s.label} collapsed={s.collapsed}>
             <View style={{ gap: th.space(2) }}>

@@ -65,6 +65,9 @@ pub(crate) struct LabelMask<'a> {
     pub view: Residual,
     /// An internal field of the row: `view` is rendered on the row itself, not through a target.
     pub internal: bool,
+    /// The rows that show the column at all (G41: a field outside `access.summary` shows only where the reader may
+    /// `view` the row, not where they may only `view_summary` it), rendered on the row itself; `None`: every row.
+    pub row: Option<Residual>,
 }
 
 /// `CASE WHEN EXISTS (target row of `of` under the reader's view) THEN label END`. A label without a mask reads
@@ -73,6 +76,45 @@ pub(crate) struct LabelMask<'a> {
 /// row itself (in a `RETURNING` too: on the row as written); without a mask it is a kernel read (the write path's
 /// current row, rules, guards) and reads as stored. Every caller-facing read takes [`Kernel::label_masks`].
 fn label_expr(
+    t: &Table,
+    col: &str,
+    masks: &[LabelMask],
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    let inner = mask_expr(t, col, masks, b)?;
+    let row = masks
+        .iter()
+        .find(|m| m.column == col)
+        .and_then(|m| m.row.as_ref());
+    row_only(t, inner, row, b)
+}
+
+/// `expr` where the row is one of `row` (G41: a field outside the summary, for a reader who may read some rows as a
+/// summary only), null elsewhere; `expr` itself with no row mask.
+fn row_only(
+    t: &Table,
+    expr: String,
+    row: Option<&Residual>,
+    b: &mut Binder,
+) -> Result<String, KernelError> {
+    Ok(match row {
+        None | Some(Residual::Always) => expr,
+        Some(Residual::Never) => format!("(CASE WHEN false THEN {expr} END)"),
+        Some(Residual::Conditional(r)) => {
+            t.access.as_ref().ok_or(KernelError::Forbidden)?;
+            format!("(CASE WHEN ({}) THEN {expr} END)", render(r, b)?)
+        }
+    })
+}
+
+/// The rows a summary-only reader reads in full (G41), from the masks `label_masks` built: a count or lookup outside
+/// the table's summary shows on those rows only. `None`: no summary-only reader, every row.
+fn full_rows<'a>(masks: &'a [LabelMask]) -> Option<&'a Residual> {
+    masks.iter().find_map(|m| m.row.as_ref())
+}
+
+/// [`label_expr`] before its row mask.
+fn mask_expr(
     t: &Table,
     col: &str,
     masks: &[LabelMask],
@@ -127,9 +169,14 @@ fn is_label(t: &Table, col: &str) -> bool {
     t.labels.iter().any(|l| l.column == col)
 }
 
-/// A column read through a mask: a reference label, or an internal field.
+/// A column read through a mask: a reference label, an internal field, or a field outside the table's summary (G41).
 fn is_masked(t: &Table, col: &str) -> bool {
-    is_label(t, col) || t.internal.contains(&col)
+    is_label(t, col)
+        || t.internal.contains(&col)
+        || (!t.summary.is_empty()
+            && !t.summary.contains(&col)
+            && col != t.id_column
+            && col != t.tenant_column)
 }
 
 /// The output columns, in catalog order, with every reference label and internal field masked for the reader.
@@ -638,13 +685,26 @@ pub(crate) fn select_list_with(
 ) -> Result<Built, KernelError> {
     let mut b = Binder::new(tenant);
     let mut cols = projection(t, masks, &mut b)?;
+    // G41: outside the summary, a count or lookup shows on the rows the reader reads in full only.
+    let full = full_rows(masks);
+    let row = |name: &str| full.filter(|_| !t.summary.contains(&name));
     for c in counts {
-        cols.push_str(&format!(", {} AS {}", count_expr(c, t, &mut b)?, c.name));
+        let e = count_expr(c, t, &mut b)?;
+        cols.push_str(&format!(
+            ", {} AS {}",
+            row_only(t, e, row(c.name), &mut b)?,
+            c.name
+        ));
     }
     // Lookups after the counts (in `lookups` order); sorting on one sorts its output column, read under the
     // reader's view, so the order leaks nothing.
     for c in lookups {
-        cols.push_str(&format!(", {} AS {}", lookup_expr(c, t, &mut b)?, c.name));
+        let e = lookup_expr(c, t, &mut b)?;
+        cols.push_str(&format!(
+            ", {} AS {}",
+            row_only(t, e, row(c.name), &mut b)?,
+            c.name
+        ));
     }
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
@@ -1503,6 +1563,7 @@ mod distinct_tests {
             target: t,
             view,
             internal: true,
+            row: None,
         };
         let q = ListQuery::default();
         let tenant = TenantId(Uuid::nil());

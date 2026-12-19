@@ -863,6 +863,42 @@ fn blueprint(
         }
     }
 
+    // `summary` (G41): stored fields, labels or computed columns of the blueprint, never internal fields (those stay
+    // with `view_internal`; a computed column reading one is refused at load already).
+    if let Some(a) = &b.access {
+        for x in &a.summary {
+            let known = b.field(x).is_some()
+                || b.read_model.labels.iter().any(|l| &l.name == x)
+                || b.read_model.computed.iter().any(|c| &c.name == x);
+            if !known || a.internal.contains(x) {
+                return Err(err(
+                    f,
+                    format!(
+                        "summary: {x} is not a field, label or computed column of the blueprint, or is internal"
+                    ),
+                ));
+            }
+            // A computed column is stored by the database, not masked per reader: in the summary, it reads summary
+            // columns only (an age of a birth date would tell the date).
+            if let Some(c) = b.read_model.computed.iter().find(|c| &c.name == x) {
+                let open = |n: &str| {
+                    if a.summary.iter().any(|y| y == n) {
+                        base_type(b, n)
+                    } else {
+                        None
+                    }
+                };
+                let outside = crate::expr::compile(&c.expr, &open).is_err();
+                if outside {
+                    return Err(err(
+                        f,
+                        format!("summary: computed {x} reads a column outside the summary"),
+                    ));
+                }
+            }
+        }
+    }
+
     // `pairs` (G3): two person attributes (type User) and live states of the blueprint's lifecycle.
     if let Some(a) = &b.access
         && let Some(pr) = &a.pairs

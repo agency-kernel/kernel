@@ -514,6 +514,125 @@ impl Kernel {
     }
 }
 
+/// What a reader reads of `t` (G41 `access.summary`): `full`, the rows whose every field they read (`view`);
+/// `summary_only`, whether some rows may be theirs to read as a summary only. Then the rows they list and read are
+/// [`Kernel::summary_rows`], every field outside the summary is masked to `full`, and a filter, sort, search or group
+/// on one is refused (see [`summary_terms`]).
+pub(crate) struct ReadView {
+    pub full: Residual,
+    pub summary_only: bool,
+}
+
+/// The fields of a filter tree (the first segment of each term's field).
+fn filter_fields<'a>(f: &'a crate::filter::Filter, out: &mut Vec<&'a str>) {
+    match f {
+        crate::filter::Filter::All(xs) | crate::filter::Filter::Any(xs) => {
+            xs.iter().for_each(|x| filter_fields(x, out))
+        }
+        crate::filter::Filter::Term(t) => out.push(t.field.split('.').next().unwrap_or("")),
+    }
+}
+
+/// Whether a label of `t` (its display, or the copied `field`) shows summary fields only (G41): every placeholder of
+/// the display, or the field, is in `access.summary`.
+pub(crate) fn summary_shows(t: &Table, field: Option<&str>) -> bool {
+    if t.summary.is_empty() {
+        return false;
+    }
+    match field {
+        Some(f) => t.summary.contains(&f),
+        None => t.display.as_deref().is_some_and(|d| {
+            d.split('{')
+                .skip(1)
+                .filter_map(|p| p.split('}').next())
+                .all(|f| t.summary.contains(&f))
+        }),
+    }
+}
+
+/// For a reader who may read some rows of `t` as a summary only: every field a list filters, sorts, searches or
+/// groups on is a summary field, else `list.summary_only` (422, before any read: the answer depends on the reader's
+/// grants only, never on what the rows hold).
+pub(crate) fn summary_terms<'a>(
+    t: &Table,
+    filters: &'a [crate::filter::Filter],
+    others: impl Iterator<Item = &'a str>,
+) -> Result<(), KernelError> {
+    let mut fields = vec![];
+    filters.iter().for_each(|f| filter_fields(f, &mut fields));
+    for f in fields.into_iter().chain(others) {
+        if f != t.id_column && !t.summary.contains(&f) {
+            return Err(KernelError::Invalid(
+                Reason::new("list.summary_only").with("field", f),
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl Kernel {
+    /// See [`ReadView`].
+    pub(crate) fn read_view(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+    ) -> Result<ReadView, KernelError> {
+        let full = self.residual(s, ctx, t, "view")?;
+        let summary = if t.summary.is_empty() || full == Residual::Always {
+            Residual::Never
+        } else {
+            self.residual(s, ctx, t, "view_summary")?
+        };
+        Ok(ReadView {
+            summary_only: summary != Residual::Never,
+            full,
+        })
+    }
+
+    /// Not found unless the reader reads record `id` of `t` in full (`view`), not as a summary only (G41): for what
+    /// a summary does not hold, a record's history first. Call after the record's own read.
+    pub(crate) async fn read_in_full(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        id: Uuid,
+    ) -> Result<(), KernelError> {
+        let rv = self.read_view(s, ctx, t)?;
+        if !rv.summary_only || rv.full == Residual::Always {
+            return Ok(());
+        }
+        if rv.full == Residual::Never
+            || s.tx
+                .query(&query::select_by_id(t, ctx.tenant, id, &rv.full)?)
+                .await?
+                .is_empty()
+        {
+            return Err(KernelError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// `view` widened to the rows the reader may read as a summary (G41): `view` OR `view_summary`, where `t`
+    /// declares a summary; `view` otherwise.
+    pub(crate) fn summary_rows(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        view: Residual,
+    ) -> Result<Residual, KernelError> {
+        if t.summary.is_empty() || view == Residual::Always {
+            return Ok(view);
+        }
+        Ok(crate::access::either(
+            view,
+            self.residual(s, ctx, t, "view_summary")?,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

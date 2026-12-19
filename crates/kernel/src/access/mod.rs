@@ -43,13 +43,15 @@ use crate::catalog::{AccessMap, Catalog};
 /// `self_update`: may change the record's `access.self_update` fields as its own person (G6 self edit); granted by
 /// the self policies only, bound to `by` = the caller acting as themself by the kernel, and only for an update that
 /// sets nothing else.
-pub const ACTIONS: [&str; 6] = [
+/// `view_summary`: may read a record's `access.summary` fields only (G41), where `view` is not granted.
+pub const ACTIONS: [&str; 7] = [
     "view",
     "edit",
     "create",
     "view_internal",
     "view_self",
     "self_update",
+    "view_summary",
 ];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).
@@ -512,6 +514,17 @@ pub(crate) fn self_or_internal(
         Residual::Never => Residual::Conditional(own),
         Residual::Conditional(i) => Residual::Conditional(Cond::Or(Box::new(i), Box::new(own))),
     })
+}
+
+/// `a` OR `b`: the rows either residual allows (G41: `view` widened by `view_summary`).
+pub(crate) fn either(a: Residual, b: Residual) -> Residual {
+    match (a, b) {
+        (Residual::Always, _) | (_, Residual::Always) => Residual::Always,
+        (Residual::Never, x) | (x, Residual::Never) => x,
+        (Residual::Conditional(x), Residual::Conditional(y)) => {
+            Residual::Conditional(Cond::Or(Box::new(x), Box::new(y)))
+        }
+    }
 }
 
 /// `view` narrowed to the rows whose person attribute `by` (a `User` attribute) is `actor` (G86 "mine").

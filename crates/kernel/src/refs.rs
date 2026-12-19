@@ -87,12 +87,20 @@ impl Kernel {
             let target = self.exposed(l.target).map_err(|_| {
                 KernelError::Config(format!("label {}: {} is not exposed", l.column, l.target))
             })?;
+            let view = self.residual(s, ctx, target, "view")?;
+            // G41: a label showing summary fields only reads wherever the target reads as a summary.
+            let view = if crate::masks::summary_shows(target, l.field) {
+                self.summary_rows(s, ctx, target, view)?
+            } else {
+                view
+            };
             out.push(query::LabelMask {
                 column: l.column,
                 of: l.of,
                 target,
-                view: self.residual(s, ctx, target, "view")?,
+                view,
                 internal: false,
+                row: None,
             });
         }
         // Internal fields: their own row under the reader's `view_internal` (one answer for all of them), and for the
@@ -120,7 +128,30 @@ impl Kernel {
                         _ => view.clone(),
                     },
                     internal: true,
+                    row: None,
                 });
+            }
+        }
+        // A reader who may read some rows as a summary only (G41): every field outside the summary shows only where
+        // they may `view` the row, labels and internal fields included.
+        let rv = self.read_view(s, ctx, t)?;
+        if rv.summary_only {
+            for c in &t.columns {
+                if c.name == t.id_column || c.name == t.tenant_column || t.summary.contains(&c.name)
+                {
+                    continue;
+                }
+                match out.iter_mut().find(|m| m.column == c.name) {
+                    Some(m) => m.row = Some(rv.full.clone()),
+                    None => out.push(query::LabelMask {
+                        column: c.name,
+                        of: t.id_column,
+                        target: t,
+                        view: Residual::Always,
+                        internal: true,
+                        row: Some(rv.full.clone()),
+                    }),
+                }
             }
         }
         Ok(out)
