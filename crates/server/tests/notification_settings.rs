@@ -13,7 +13,9 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Uuid, Value};
+use kernel_api::{
+    ActorId, Cause, Clock, ListQuery, Record, RecordId, Records, RequestCtx, TenantId, Uuid, Value,
+};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -130,6 +132,144 @@ impl W {
         );
         j["id"].as_str().expect("id").to_string()
     }
+
+    /// A PATCH with the version `reader` reads first.
+    async fn patch(&self, who: &str, reader: &str, id: &str, mut body: J) -> (StatusCode, J) {
+        let path = format!("/v1/records/notification_setting/{id}");
+        let (_, cur) = self.call("GET", &path, reader, None).await;
+        body["version"] = cur["version"].clone();
+        self.call("PATCH", &path, who, Some(body)).await
+    }
+
+    fn code(j: &J) -> Option<&str> {
+        j["code"].as_str()
+    }
+}
+
+/// Each member keeps their own settings, and only theirs.
+#[tokio::test]
+async fn a_member_keeps_their_own_notification_settings_only() {
+    let Some(w) = world().await else { return };
+    let mut mine = BTreeMap::new();
+    for who in ["manager", "coord", "tutor", "parent", "child"] {
+        let id = w
+            .create(
+                who,
+                "notification_setting",
+                json!({ "actor_id": w.id[who].to_string() }),
+            )
+            .await;
+        let (st, j) = w
+            .call(
+                "GET",
+                &format!("/v1/records/notification_setting/{id}"),
+                who,
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who} reads their own: {j}");
+        assert_eq!(
+            (
+                &j["session_reminders"],
+                &j["session_reminder_hours"],
+                &j["report_reminders"]
+            ),
+            (&json!(true), &json!(24), &json!(true)),
+            "{who}: the defaults: {j}"
+        );
+        mine.insert(who, id);
+    }
+    let (st, j) = w
+        .patch(
+            "tutor",
+            "tutor",
+            &mine["tutor"],
+            json!({ "session_reminders": false, "session_reminder_hours": 2 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "the tutor changes their own: {j}");
+    assert_eq!(j["session_reminder_hours"], json!(2), "{j}");
+    // Each list holds the reader's own record only, staff's too.
+    for (who, id) in &mine {
+        let (st, j) = w
+            .call(
+                "GET",
+                "/v1/records/notification_setting?limit=100",
+                who,
+                None,
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{who}: {j}");
+        let ids: Vec<&str> = j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [id.as_str()],
+            "OWN ONLY: {who} lists another member's settings: {j}"
+        );
+    }
+    // Another member's record answers like an unknown id, for a read and a write, staff included.
+    for (who, theirs) in [
+        ("manager", "tutor"),
+        ("coord", "tutor"),
+        ("parent", "child"),
+        ("tutor", "manager"),
+        ("other", "tutor"),
+    ] {
+        let path = format!("/v1/records/notification_setting/{}", mine[theirs]);
+        let (st, j) = w.call("GET", &path, who, None).await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "OWN ONLY: {who} reads {theirs}'s settings: {j}"
+        );
+        let (st, j) = w
+            .patch(
+                who,
+                theirs,
+                &mine[theirs],
+                json!({ "report_reminders": false }),
+            )
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "OWN ONLY: {who} changes {theirs}'s settings: {j}"
+        );
+    }
+    let (_, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/notification_setting/{}", mine["tutor"]),
+            "tutor",
+            None,
+        )
+        .await;
+    assert_eq!(
+        j["report_reminders"],
+        json!(true),
+        "unchanged by the refused writes: {j}"
+    );
+    // The hours keep their bounds.
+    for (hours, code) in [(0, "field.too_small"), (73, "field.too_large")] {
+        let (st, j) = w
+            .patch(
+                "tutor",
+                "tutor",
+                &mine["tutor"],
+                json!({ "session_reminder_hours": hours }),
+            )
+            .await;
+        assert_eq!(
+            (st, W::code(&j)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some(code)),
+            "{hours} hours: {j}"
+        );
+    }
 }
 
 /// A create names its caller only (`create.as_caller`): left out, the member is the caller; another user is refused
@@ -220,5 +360,31 @@ async fn own_settings_leave_the_member_in_reach() {
         code(w.s.kernel.create(&coord, "delegations", delegate()).await),
         "ok",
         "REACH: the tutor's own settings put them out of the coordinator's reach"
+    );
+}
+
+/// The system timer reads every record of the agency (`system-timer-read`) but none of these: a blanket reader stays
+/// out of a member's own settings.
+#[tokio::test]
+async fn the_timer_reads_no_notification_settings() {
+    let Some(w) = world().await else { return };
+    let id = w.create("tutor", "notification_setting", json!({})).await;
+    let timer = RequestCtx::system(w.tenant, Cause::Timer);
+    let rid = RecordId(Uuid::parse_str(&id).unwrap());
+    assert!(
+        w.s.kernel
+            .get(&timer, "notification_settings", rid)
+            .await
+            .is_err(),
+        "TIMER: the timer reads a member's notification settings"
+    );
+    let all =
+        w.s.kernel
+            .list(&timer, "notification_settings", ListQuery::default())
+            .await
+            .unwrap_or_default();
+    assert!(
+        all.is_empty(),
+        "TIMER: the timer lists notification settings: {all:?}"
     );
 }
