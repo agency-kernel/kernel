@@ -42,8 +42,8 @@ mutations:
   - id: module-wall-get
     rule: C73
     file: crates/kernel/src/records.rs
-    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Err(KernelError::NotFound);"
-    replace: "        let r = self.residual(s, ctx, t, \"view\")?;\n        if r == Residual::Never {\n            return Err(KernelError::NotFound);"
+    search: "        self.module_gate(&s.tx, ctx.tenant, t).await?;\n        let r = self.residual(s, ctx, t, \"view\")?;\n        // G41: the rows the reader may read as a summary only, too (their other fields masked, `label_masks`).\n        let r = self.summary_rows(s, ctx, t, r)?;\n        if r == Residual::Never {\n            return Err(KernelError::NotFound);"
+    replace: "        let r = self.residual(s, ctx, t, \"view\")?;\n        // G41: the rows the reader may read as a summary only, too (their other fields masked, `label_masks`).\n        let r = self.summary_rows(s, ctx, t, r)?;\n        if r == Residual::Never {\n            return Err(KernelError::NotFound);"
     run: cargo test -p kernel --all-features --lib tests::module_wall
     fails_with: "with the module off"
     needs: [db]

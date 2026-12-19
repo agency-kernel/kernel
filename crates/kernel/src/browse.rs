@@ -188,6 +188,20 @@ impl Kernel {
         let r = async {
             self.module_gate(&s.tx, ctx.tenant, t).await?;
             let view = self.residual(&s, ctx, t, "view")?;
+            // G41: with rows the reader may read as a summary only, the list takes them too, and filters, sorts,
+            // searches and groups on summary fields only.
+            if self.read_view(&s, ctx, t)?.summary_only {
+                crate::masks::summary_terms(
+                    t,
+                    &parts,
+                    q.search
+                        .iter()
+                        .flat_map(|(fs, _)| fs.iter().map(String::as_str))
+                        .chain(q.order_by.iter().map(|(f, _)| f.as_str()))
+                        .chain(b.group_by.iter().map(String::as_str)),
+                )?;
+            }
+            let view = self.summary_rows(&s, ctx, t, view)?;
             let view = if b.self_only {
                 crate::self_edit::mine(t, ctx, view)?
             } else {
@@ -350,6 +364,7 @@ impl Kernel {
             };
             // The row read again under the same view, in the same transaction: only its read-model columns are kept.
             let within = self.residual(&s, ctx, t, "view")?;
+            let within = self.summary_rows(&s, ctx, t, within)?;
             let rows =
                 s.tx.query(&query::select_list_with(
                     t,
@@ -511,6 +526,13 @@ impl Kernel {
             let view = match module_on {
                 true => self.residual(s, ctx, target, "view")?,
                 false => Residual::Never,
+            };
+            // G41: a lookup shows the target's display: wherever the target reads as a summary, if the display
+            // holds summary fields only.
+            let view = if module_on && crate::masks::summary_shows(target, None) {
+                self.summary_rows(s, ctx, target, view)?
+            } else {
+                view
             };
             out.push(query::Lookup {
                 name: k.name,

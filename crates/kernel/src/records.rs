@@ -212,6 +212,8 @@ impl Kernel {
         let t = self.exposed(entity)?;
         self.module_gate(&s.tx, ctx.tenant, t).await?;
         let r = self.residual(s, ctx, t, "view")?;
+        // G41: the rows the reader may read as a summary only, too (their other fields masked, `label_masks`).
+        let r = self.summary_rows(s, ctx, t, r)?;
         if r == Residual::Never {
             return Err(KernelError::NotFound);
         }

@@ -2789,6 +2789,249 @@ async fn a_guardian_acting_for_their_child_never_self_edits() {
     );
 }
 
+/// G41: a guardian reads each child they have legal authority for as a summary (`access.summary` on individual: name,
+/// kind, site, school level, status), listed and read by id; every other field, count and age of the child reads null
+/// for them, while their own record reads in full. Another family's child answers like an id nobody holds, and a list
+/// filter or sort on a field outside the summary is refused before any read (`list.summary_only`).
+#[tokio::test]
+async fn a_guardian_reads_each_child_as_a_summary() {
+    let Some(w) = world().await else { return };
+    let (kid, other_kid, parent) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for k in [kid, other_kid] {
+        w.db.bootstrap_member(w.tenant, ActorId(k), w.site_a, "learner", &[])
+            .await;
+    }
+    w.db.add_guardian(w.tenant, ActorId(parent), w.site_a, &[kid])
+        .await;
+    let mut ids = vec![];
+    for (first, kind, who) in [
+        ("Lea", "learner", kid),
+        ("Max", "learner", other_kid),
+        ("Gus", "guardian", parent),
+    ] {
+        let id = w.person(w.site_a, first, "Home", kind).await;
+        let (st, j) = patch_as(&w, &w.coord_a, &id, json!({ "actor_id": who })).await;
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "the site's coordinator links {first}: {j}"
+        );
+        ids.push(id);
+    }
+    let (child, other, own) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
+    for (id, on) in [(&child, "2026-01-06"), (&own, "2026-01-05")] {
+        let (st, j) = patch_as(&w, &w.manager, id, json!({ "entered_on": on })).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    let tok = w.s.auth.issue(w.tenant, ActorId(parent), 3600).unwrap();
+
+    let (st, j) = w.get(&tok, &child).await;
+    assert_eq!(st, StatusCode::OK, "a guardian reads their child: {j}");
+    assert_eq!(
+        (
+            j["first_name"].as_str(),
+            j["status"].is_null(),
+            j["kind"].as_str()
+        ),
+        (Some("Lea"), false, Some("learner")),
+        "the summary fields read as stored: {j}"
+    );
+    assert_eq!(
+        j["entered_on"],
+        J::Null,
+        "a child's stored field outside the summary reads null for the guardian: {j}"
+    );
+    assert_eq!(
+        (&j["months_since_entry"], &j["sessions_attended"]),
+        (&J::Null, &J::Null),
+        "a child's count or age outside the summary reads null for the guardian: {j}"
+    );
+    let (st, j) = w.get(&tok, &own).await;
+    assert_eq!(
+        (st, j["entered_on"].as_str()),
+        (StatusCode::OK, Some("2026-01-05")),
+        "the guardian's own record still reads in full: {j}"
+    );
+    let (_, j) = w.get(&w.coord_a, &child).await;
+    assert_eq!(
+        j["entered_on"].as_str(),
+        Some("2026-01-06"),
+        "staff read the child in full: {j}"
+    );
+
+    // Another family's child and an id nobody holds: one answer.
+    let (st_other, j_other) = w.get(&tok, &other).await;
+    let (st_none, j_none) = w.get(&tok, &Uuid::new_v4().to_string()).await;
+    assert_eq!(
+        (st_other, j_other["code"].as_str()),
+        (st_none, j_none["code"].as_str()),
+        "another family's child is out of sight: {j_other} / {j_none}"
+    );
+    assert_eq!(st_other, StatusCode::NOT_FOUND);
+    // A child's history tells their other fields: the guardian reads none, like another family's child's.
+    let history = |id: &str| {
+        let (w, tok, path) = (&w, tok.clone(), format!("/v1/history/individual/{id}"));
+        async move { w.call("GET", &path, &tok, None).await }
+    };
+    let ((st_h, j_h), (st_ho, j_ho)) = (history(&child).await, history(&other).await);
+    assert_eq!(
+        (st_h, j_h["code"].as_str()),
+        (st_ho, j_ho["code"].as_str()),
+        "a child read as a summary has no history for the guardian: {j_h}"
+    );
+    let (st, j) = history(&own).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "the guardian reads their own history: {j}"
+    );
+
+    // The list: the child (summary) and their own record (full), never another family's child.
+    let (st, ids, j) = w.ids(&tok, "?limit=100&sort=last_name").await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(
+        ids.contains(&child) && ids.contains(&own) && !ids.contains(&other),
+        "the guardian lists their child and themself only: {j}"
+    );
+    let row = |id: &str| {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!(id))
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        (
+            row(&child)["entered_on"].clone(),
+            row(&own)["entered_on"].clone()
+        ),
+        (J::Null, json!("2026-01-05")),
+        "listed, the child's other fields read null, their own do not: {j}"
+    );
+    // The export holds the same: the child's name, never their other fields.
+    let (st, _, csv) = w
+        .raw(
+            "GET",
+            "/v1/records/individual/export.csv?fields=first_name,entered_on",
+            &tok,
+            None,
+        )
+        .await;
+    assert!(
+        st == StatusCode::OK
+            && csv.contains("Lea")
+            && csv.contains("2026-01-05")
+            && !csv.contains("2026-01-06"),
+        "a guardian's export holds the child's summary only: {st} {csv}"
+    );
+    // A filter or sort outside the summary would sort or narrow the children by a hidden value: refused.
+    for q in [
+        "?sort=entered_on",
+        "?f.support_kind=individual",
+        "?sort=-months_since_entry",
+    ] {
+        let (st, _, j) = w.ids(&tok, q).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("list.summary_only")),
+            "a guardian filters and sorts on summary fields only ({q}): {j}"
+        );
+    }
+    let (st, ids, j) = w.ids(&tok, "?f.status=active&sort=first_name").await;
+    assert!(st == StatusCode::OK && ids.len() <= 2, "{j}");
+
+    // Learners only: a record of another kind held by the same child's user id (they also tutor) is not theirs to
+    // read, the same answer as an id nobody holds.
+    w.db.bootstrap_member(w.tenant, ActorId(kid), w.site_a, "tutor", &[])
+        .await;
+    let as_tutor = w.person(w.site_a, "Lea", "Work", "tutor").await;
+    let (st, j) = patch_as(&w, &w.coord_a, &as_tutor, json!({ "actor_id": kid })).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.get(&tok, &as_tutor).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (st_none, j_none["code"].as_str()),
+        "a guardian reads only their child's learner record, not another kind: {j}"
+    );
+
+    // Another agency, in the same database: a guardian there whose membership names our child's user id, and their
+    // own child as a control. They read their own child, and never ours: not by id, list, export or history.
+    let far = TenantId(Uuid::new_v4());
+    w.db.add_tenant(far, true).await;
+    let (far_net, far_site) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(far, &[(far_net, None), (far_site, Some(far_net))])
+        .await;
+    let (far_coord, far_parent, far_kid) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    w.db.bootstrap_member(far, ActorId(far_coord), far_net, "manager", &[])
+        .await;
+    w.db.bootstrap_member(far, ActorId(far_kid), far_site, "learner", &[])
+        .await;
+    w.db.add_guardian(far, ActorId(far_parent), far_site, &[far_kid, kid])
+        .await;
+    let ctok = w.s.auth.issue(far, ActorId(far_coord), 3600).unwrap();
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/individual",
+            &ctok,
+            Some(json!({ "site_id": far_site, "first_name": "Ada", "last_name": "Far", "kind": "learner" })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let far_child = j["id"].as_str().unwrap().to_string();
+    // Set up as the owner: the link itself is tested in a_person_reads_their_own_profile_only.
+    w.db.exec(&format!(
+        "UPDATE individuals SET actor_id = '{far_kid}' WHERE tenant_id = '{}' AND id = '{far_child}';",
+        far.0
+    ))
+    .await;
+    let ftok = w.s.auth.issue(far, ActorId(far_parent), 3600).unwrap();
+    let (st, j) = w.get(&ftok, &far_child).await;
+    assert_eq!(
+        (st, j["first_name"].as_str()),
+        (StatusCode::OK, Some("Ada")),
+        "the other agency's guardian reads their own child: {j}"
+    );
+    let (st, j) = w.get(&ftok, &child).await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (st_none, j_none["code"].as_str()),
+        "another agency's guardian reads our child: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/history/individual/{child}"),
+            &ftok,
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "another agency's guardian reads our child's history: {j}"
+    );
+    let (st, ids, j) = w.ids(&ftok, "?limit=100").await;
+    assert!(
+        st == StatusCode::OK && ids.contains(&far_child) && !ids.contains(&child),
+        "another agency's guardian lists our child: {j}"
+    );
+    let (st, _, csv) = w
+        .raw(
+            "GET",
+            "/v1/records/individual/export.csv?fields=first_name",
+            &ftok,
+            None,
+        )
+        .await;
+    assert!(
+        st == StatusCode::OK && csv.contains("Ada") && !csv.contains("Lea"),
+        "another agency's guardian exports our child: {st} {csv}"
+    );
+}
+
 async fn patch_as(w: &W, tok: &str, id: &str, body: J) -> (StatusCode, J) {
     let (_, cur) = w.get(&w.manager, id).await;
     let mut b = body;

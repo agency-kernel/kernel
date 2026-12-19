@@ -194,7 +194,7 @@ entity Inbox {
   tenant: Tenant,
   owner: User,
 };
-action "view", "edit", "create", "view_internal", "view_self", "self_update" appliesTo {
+action "view", "edit", "create", "view_internal", "view_self", "self_update", "view_summary" appliesTo {
   principal: [User],
   resource: [
     Assessment,

@@ -1,0 +1,65 @@
+# Lane KG-READ (18 Dec), G41: a guardian reads each child as a summary (individual `access.summary`).
+format: mutations/1
+mutations:
+  # Without the row masks, a child's stored fields outside the summary read as stored for the guardian.
+  - id: kgread-summary-masks
+    rule: G41
+    file: crates/kernel/src/refs.rs
+    search: "if rv.summary_only {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
+    fails_with: "a child's stored field outside the summary reads null for the guardian"
+    needs: [db]
+  # Without the row mask on counts and ages, a child's age and counts read for the guardian.
+  - id: kgread-summary-counts
+    rule: G41
+    file: crates/kernel/src/query.rs
+    search: "let row = |name: &str| full.filter(|_| !t.summary.contains(&name));"
+    replace: "let row = |_: &str| full.filter(|_| false);"
+    run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
+    fails_with: "a child's count or age outside the summary reads null for the guardian"
+    needs: [db]
+  # Without the refusal, a guardian sorts and filters the children on fields they cannot read.
+  - id: kgread-summary-terms
+    rule: G41
+    file: crates/kernel/src/browse.rs
+    search: "if self.read_view(&s, ctx, t)?.summary_only {"
+    replace: "if false && self.read_view(&s, ctx, t)?.summary_only {"
+    run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
+    fails_with: "a guardian filters and sorts on summary fields only"
+    needs: [db]
+  # Without the children check, a guardian reads every learner of the tenant as a summary.
+  - id: kgread-summary-children-only
+    rule: G41
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: "Role::\"parent\".children.contains(resource.actor) && "
+    replace: "true && "
+    run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
+    fails_with: "another family's child is out of sight"
+    needs: [db]
+  # Without the full-view check, a guardian reads a child's history, which tells the child's other fields.
+  - id: kgread-summary-no-history
+    rule: G41
+    file: crates/kernel/src/history.rs
+    search: "self.read_in_full(&s, ctx, t, id.0).await?;"
+    replace: "// no full-view check"
+    run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
+    fails_with: "a child read as a summary has no history for the guardian"
+    needs: [db]
+  # Without the learner clause, a guardian reads the child's record of another kind (a tutor record of the same user).
+  - id: kgread-summary-learners-only
+    rule: G41
+    file: packs/tutoring/access/policies.d/individual.cedar
+    search: " && resource.kind == \"learner\" };"
+    replace: " };"
+    run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
+    fails_with: "a guardian reads only their child's learner record, not another kind"
+    needs: [db]
+  # Without the computed-column check, a summary computed column may read a field outside the summary.
+  - id: kgread-summary-computed-reads
+    rule: G41
+    file: crates/manifest/src/validate.rs
+    search: "let outside = crate::expr::compile(&c.expr, &open).is_err();"
+    replace: "let outside = false;"
+    run: cargo test -p manifest --lib a_summary_reads_summary_columns_only
+    fails_with: "no refusal: summary: computed display_name reads a column outside the summary"

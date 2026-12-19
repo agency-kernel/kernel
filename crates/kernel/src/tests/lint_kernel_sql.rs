@@ -363,6 +363,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                             )
                             .unwrap(),
                         internal: false,
+                        row: None,
                     }
                 })
                 .collect();
@@ -454,6 +455,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                     target: bt,
                     view: view.clone(),
                     internal: true,
+                    row: None,
                 })
                 .collect();
             // A text internal field callers may filter on, for the filter, search, grouping and sort statements;

@@ -174,3 +174,6 @@ access:
   # row, may `self_update` it (the self-edit policies) and are its `actor`, acting as themself. Anything else, and
   # anyone else's record, stays with staff.
   self_update: { by: actor, fields: [first_name, last_name, phone] }
+  # A guardian reads each child as a summary (G41, access/policies.d/individual.cedar): the name, kind, site, school
+  # level and status; every other field reads null for them, and their lists filter, sort and search on these only.
+  summary: [first_name, last_name, display_name, kind, site_id, site_label, level_id, status]

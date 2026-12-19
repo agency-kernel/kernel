@@ -68,6 +68,8 @@ impl Kernel {
             // The record's own read: module wall, view residual, 404 when hidden (mutation `history-scope`).
             self.s_get(&s, ctx, entity, id).await?;
             let t = self.exposed(entity)?;
+            // A record read as a summary only (G41) has no history for the reader: its entries tell other fields.
+            self.read_in_full(&s, ctx, t, id.0).await?;
             let tt = self.internal("trail")?;
             let max = limit.clamp(1, self.limits.list.max);
             // A reader who may not see the record's internal fields (ADR 004 field masks) sees no command inputs

@@ -527,6 +527,13 @@ pub struct AccessDecl {
     /// several blueprints declared for one role add up.
     #[serde(default)]
     pub pairs: Option<PairsDecl>,
+    /// Fields a reader who may only `view_summary` a record reads (G41: a guardian reads each child's name, level and
+    /// status): where they may `view_summary` the row but not `view` it, the row is listed and read with every other
+    /// stored field null, and a list filter, sort or search on any other field is refused for them
+    /// (`list.summary_only`), whatever the rows hold. Fields, labels or computed columns of the blueprint, never internal
+    /// fields.
+    #[serde(default)]
+    pub summary: Vec<String>,
 }
 
 /// See [`AccessDecl::pairs`].

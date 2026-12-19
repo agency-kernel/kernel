@@ -5524,3 +5524,35 @@ fn a_lookup_filters_and_a_field_lookup_needs_no_display() {
         "list.filter: level_labels",
     );
 }
+
+/// G41: `access.summary` names fields, labels or computed columns, never internal ones; a computed column in it reads
+/// summary columns only (it is stored, not masked per reader).
+#[test]
+fn a_summary_reads_summary_columns_only() {
+    const IND: &str = "packs/tutoring/blueprints/individual.yaml";
+    const DECL: &str = "  summary: [first_name, last_name, display_name, kind, site_id, site_label, level_id, status]";
+    refused(
+        IND,
+        DECL,
+        "  summary: [first_name, display_name, kind, site_id, site_label, level_id, status]",
+        "summary: computed display_name reads a column outside the summary",
+    );
+    refused(
+        IND,
+        DECL,
+        "  summary: [first_name, last_name, display_name, notes]",
+        "summary: notes is not a field, label or computed column of the blueprint, or is internal",
+    );
+    refused(
+        IND,
+        DECL,
+        "  summary: [first_name, nowhere]",
+        "summary: nowhere is not a field, label or computed column of the blueprint, or is internal",
+    );
+    tutoring_with(
+        IND,
+        DECL,
+        "  summary: [first_name, last_name, display_name]",
+    )
+    .expect("a computed column over summary fields");
+}
