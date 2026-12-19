@@ -1,0 +1,24 @@
+# Mutation checks of table cells wrapping a long unbroken value (G-PCC-PW7; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-table-cell-wrap.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A cell with a long unbroken value stops wrapping it: the table widens past its frame.
+  - id: ui-table-cell-wrap-anywhere
+    rule: uifix-tcw-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".tbl td.cell-break { overflow-wrap: anywhere; min-width: 12ch; }"
+    replace: ".tbl td.cell-break { min-width: 12ch; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cell-wrap'
+    fails_with: "G-PCC-PW7 web: ACTIONS INSIDE THE FRAME"
+
+  # Every cell may break inside a word again (review #161 MUST 1): short words split at 1024 px.
+  - id: ui-table-cell-wrap-scoped
+    rule: uifix-tcw-1
+    file: spikes/s4-ui/web/src/styles.css
+    search: ".tbl td.cell-break { overflow-wrap: anywhere; min-width: 12ch; }"
+    replace: ".tbl td { overflow-wrap: anywhere; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-cell-wrap -g "1024 px"'
+    fails_with: "G-PCC-PW7 web: ALEXANDRINA ON ONE LINE"
