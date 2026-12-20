@@ -1437,7 +1437,7 @@ fn create_allow_list_follows_the_update_rule() {
 fn ref_target_needs_an_access_map() {
     refused(
         "packs/tutoring/blueprints/org_unit.yaml",
-        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n",
+        "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.\n  summary: [name]\n",
         "",
         "ref org_unit must be a uuid field (or a json list with multiple) to a known entity with access",
     );
@@ -4852,7 +4852,7 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
         "no access map",
         &[(
             OU,
-            "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n",
+            "access:\n  entity_type: OrgUnitRecord\n  attrs:\n    tenant: { field: tenant_id, ref: Tenant }\n    unit: { field: id, ref: OrgUnit, closure: org_closure }\n    # The unit a new unit is created under (create policies read it: the parent is fixed once created).\n    parent: { field: parent_id, ref: OrgUnit, closure: org_closure }\n  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.\n  summary: [name]\n",
             "",
         )],
         "ref org_unit must be a uuid field (or a json list with multiple) to a known entity with access",
@@ -5348,6 +5348,20 @@ fn a_label_copying_a_field_is_checked() {
             "{ name: occurrence_title, of: occurrence_id,",
             "{ name: occurrence_title, of: occurrence_id, type: timestamp,",
             "label occurrence_title: a display label is text",
+        ),
+        // G-PCB-17: a label read as the kernel shows the target's display only, and only a display within the
+        // target's `access.summary` (its least reader's).
+        (
+            SECTION,
+            copy,
+            "{ name: occurrence_starts_at, of: occurrence_id, read: kernel, field: starts_at, type: timestamp,",
+            "label occurrence_starts_at: read: kernel shows the target's display only, never a field",
+        ),
+        (
+            SECTION,
+            "{ name: occurrence_title, of: occurrence_id,",
+            "{ name: occurrence_title, of: occurrence_id, read: kernel,",
+            "label occurrence_title: read: kernel needs every field of occurrence's display in its access.summary",
         ),
     ];
     for (path, from, to, needle) in cases {

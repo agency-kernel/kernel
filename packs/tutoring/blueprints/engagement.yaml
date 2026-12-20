@@ -105,7 +105,9 @@ update:
   fields: [title, commitment_ends_on, notes, weekly_hours]
 read_model:
   labels:
-    - { name: site_label, of: site_id, label: field.engagement.site_label }
+    # The school reads for whoever reads the pair (`read: kernel`, G-PCB-17): a tutor names the school of the pairs they
+    # deliver without reading the school's own record (its name is in the unit's summary).
+    - { name: site_label, of: site_id, read: kernel, label: field.engagement.site_label }
     - { name: service_type_label, of: service_type_id, label: field.engagement.service_type_label }
   # Its sessions done and still planned, and its reports (D14), each under the reader's own view of them.
   counts:

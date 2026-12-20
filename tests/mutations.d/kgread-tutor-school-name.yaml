@@ -1,0 +1,29 @@
+# Lane KG-READ (20 Dec), G-PCB-17: a reference label read as the kernel (`read: kernel`) names a pair's school for
+# whoever reads the pair, the target's display only, and only a display within the target's summary.
+format: mutations/1
+mutations:
+  # Read under the reader's view again: the tutor reads no school name.
+  - id: kgread-label-read-kernel
+    rule: G-PCB-17
+    file: crates/kernel/src/refs.rs
+    search: "let view = if l.kernel {"
+    replace: "let view = if l.kernel && false {"
+    run: cargo test -p server --all-features --test planning_server a_tutor_reads_the_school_name_of_the_pairs_they_deliver
+    fails_with: "G-PCB-17: THE TUTOR READS THE SCHOOL OF THEIR PAIR"
+    needs: [db]
+  # A kernel-read label on a target whose display is outside its summary would show what a summary reader cannot.
+  - id: kgread-label-read-kernel-summary
+    rule: G-PCB-17
+    file: crates/manifest/src/validate.rs
+    search: "if let Some(out) = t.display_fields().into_iter().find(|d| !in_summary(d)) {"
+    replace: "if let Some(out) = t.display_fields().into_iter().find(|d| !in_summary(d) && false) {"
+    run: cargo test -p manifest a_label_copying_a_field_is_checked
+    fails_with: "no refusal: label occurrence_title: read: kernel needs every field"
+  # A kernel-read label copying a field of its own choosing, not the display.
+  - id: kgread-label-read-kernel-display-only
+    rule: G-PCB-17
+    file: crates/manifest/src/validate.rs
+    search: "            if l.field.is_some() {"
+    replace: "            if l.field.is_some() && false {"
+    run: cargo test -p manifest a_label_copying_a_field_is_checked
+    fails_with: "does not mention label occurrence_starts_at: read: kernel shows the target's display only"

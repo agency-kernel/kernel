@@ -40,6 +40,12 @@ pub struct LabelDecl {
     /// The column's type with `field`: the target field's own type (checked at load). Without `field`: text.
     #[serde(default, rename = "type")]
     pub ty: Option<FieldType>,
+    /// Whose view of the target the label shows under (G-PCB-17): the reader's own (default), or the kernel's
+    /// (`kernel`): then whoever reads this record reads the target's display (a tutor reads the school of the pairs
+    /// they deliver). Only the display, never a `field`, and only where every field of the display is in the target's
+    /// `access.summary` (checked at load), as a lookup's `read: kernel` (G-PCB-15).
+    #[serde(default)]
+    pub read: LookupRead,
     pub label: String,
 }
 
