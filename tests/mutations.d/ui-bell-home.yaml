@@ -1,0 +1,23 @@
+# Mutation checks of a reference to `page.home` (G-PCM2-BELL; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-bell-home.md.
+format: mutations/1
+mutations:
+  # `page.home` is no route unless the tenant declares it: the bell cannot follow each principal's home.
+  - id: ui-bell-home-route
+    rule: uifix-bh-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  const routes = new Set<string>([HOME_ROUTE, ...declared]);"
+    replace: "  const routes = new Set<string>([...declared]);"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bell-home.test.ts
+    fails_with: "PCM2-BELL: PAGE.HOME IS A ROUTE"
+
+  # The home may name `page.home` itself, a route that resolves to the home.
+  - id: ui-bell-home-declared
+    rule: uifix-bh-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "  if (!declared.has(f.screens.home)) out.push("
+    replace: "  if (!routes.has(f.screens.home)) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/bell-home.test.ts
+    fails_with: "PCM2-BELL: A HOME POINTING AT ITSELF IS REFUSED"

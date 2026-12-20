@@ -1,6 +1,6 @@
 // First, before any schema is defined: the app's page allows no eval (crates/server/src/ui.rs).
 import './no-eval.ts';
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { hashLocation, readSelection, signOut, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
@@ -9,6 +9,7 @@ import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
+import { UserMenu, type MenuItem } from './shell/user-menu.tsx';
 import { Bell } from './shell/bell.tsx';
 import { badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
 import { useBrand } from './shell/brand-host.tsx';
@@ -84,6 +85,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
   // the brand's logo, favicon and web fonts for the scheme shown (none when the tenant ships no assets)
   const brand = useBrand(sel.tenant, st.status === 'ready' ? st.theme['mode.scheme'] : undefined);
   const [moreOpen, setMoreOpen] = useState(false);
+  // G-PCM2-MENU: the user menu's search item opens the search dialog through this
+  const searchOpener = useRef<(() => void) | null>(null);
   const [groupChoices, setGroupChoices] = useState<GroupChoices>({});
   // a new page opens the group that holds it (the reader's earlier choice for that group is forgotten)
   const shown = st.status === 'ready' && 'nav' in st.doc ? st.doc : null;
@@ -132,6 +135,19 @@ function App({ manifest }: { manifest: ClientManifest }) {
   const logo = logoFor(brand, pattern);
   // G-PCL-2: icon-only bottom tabs, when the navigation says so (the compiler sends it for bottom tabs only)
   const iconOnly = doc.nav.tab_labels === false;
+  // G-PCM2-MENU: at the compact size the header's own controls fold into one user menu (a phone's title keeps its row)
+  const flip = () => {
+    const next = flipScheme(theme['mode.scheme']);
+    keep(SCHEME_KEY, next);
+    setScheme(next);
+  };
+  const signOutNow = () => signOut(window, doc.nav.sign_out?.end_session);
+  const menu: MenuItem[] = [
+    ...(doc.nav.search ? [{ id: 'search', label: doc.strings['shell.search.open'] ?? 'shell.search.open', icon: 'search', run: () => searchOpener.current?.() }] : []),
+    ...(doc.nav.scheme_switch ? [{ id: 'scheme', label: doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark', icon: 'moon', checked: isDark(theme['mode.scheme']), run: flip }] : []),
+    ...(doc.nav.sign_out ? [{ id: 'sign-out', label: doc.strings['shell.sign_out'] ?? 'shell.sign_out', icon: 'log-out', run: signOutNow }] : []),
+  ];
+  const fold = doc.key.size_class === 'compact' && menu.length > 0;
   const nav = (
     <nav aria-label={doc.strings['runtime.main_nav'] ?? 'Main'} className={`nav nav-${pattern}${iconOnly ? ' nav-icons-only' : ''}`}>
       {logo && (
@@ -213,29 +229,26 @@ function App({ manifest }: { manifest: ClientManifest }) {
           {/* G-PCC-PW6: a long title gives way (ellipsis) so the bar stays one row; the pointer shows it whole */}
           <h1 title={doc.title}>{doc.title}</h1>
           {doc.nav.mode_switch && <ModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
-          {doc.nav.scheme_switch && (
+          {doc.nav.scheme_switch && !fold && (
             <button
               type="button"
               role="switch"
               className="btn scheme-switch"
               aria-checked={isDark(theme['mode.scheme'])}
-              onClick={() => {
-                const next = flipScheme(theme['mode.scheme']);
-                keep(SCHEME_KEY, next);
-                setScheme(next);
-              }}
+              onClick={flip}
             >
               {doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark'}
             </button>
           )}
-          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} />}
+          {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} trigger={!fold} opener={searchOpener} />}
           {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />}
           {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page) */}
-          {doc.nav.sign_out && (
-            <button type="button" className="btn sign-out" onClick={() => signOut(window, doc.nav.sign_out!.end_session)}>
+          {doc.nav.sign_out && !fold && (
+            <button type="button" className="btn sign-out" onClick={signOutNow}>
               {doc.strings['shell.sign_out'] ?? 'shell.sign_out'}
             </button>
           )}
+          {fold && <UserMenu label={doc.strings['shell.user_menu'] ?? 'shell.user_menu'} items={menu} />}
           {pattern !== 'bottom-tabs' && qa.length > 0 && (
             <div className="row-actions">
               {qa.map((a, i) => (

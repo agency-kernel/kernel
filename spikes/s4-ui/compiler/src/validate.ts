@@ -1,7 +1,7 @@
 // Validation at save and publish (docs/ui-config.md §4.2). Every finding is a reason code with typed
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
-import { ONE_LOAD_BLOCKS } from '@s4/schema';
+import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
 import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
@@ -43,7 +43,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
 
   const queries = f.tenant.queries ?? {};
   const commands = new Set<string>(f.tenant.commands ?? []);
-  const routes = new Set<string>([...Object.keys(b.pages), ...Object.keys(f.screens.routes ?? {})]);
+  // G-PCM2-BELL: `page.home` is always a route: the address every renderer opens, the principal's landing page
+  // (`screens.home` or its variants), so a reference to it (the bell's, a link home) follows each principal's home
+  const declared = new Set<string>([...Object.keys(b.pages), ...Object.keys(f.screens.routes ?? {})]);
+  const routes = new Set<string>([HOME_ROUTE, ...declared]);
   // Compared by `hostKey`: `help.example.test.` and `help.example.test` are one host, on either side.
   const hosts = new Set<string>((f.tenant.link_hosts ?? []).map((h: string) => hostKey(h)));
   const plugins = new Set<string>(f.tenant.plugins ?? []);
@@ -218,7 +221,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
       if (!b.pages[v.page]) out.push({ code: 'ui.ref.unknown_route', params: { node: `screens.${route}`, route: v.page } });
     }
   }
-  if (!routes.has(f.screens.home)) out.push({ code: 'ui.ref.unknown_route', params: { node: 'screens.home', route: f.screens.home } });
+  // the home itself must be declared: `page.home` as the home is only a page or a route the tenant declares
+  if (!declared.has(f.screens.home)) out.push({ code: 'ui.ref.unknown_route', params: { node: 'screens.home', route: f.screens.home } });
 
   // pages
   for (const [pid, page] of Object.entries<any>(b.pages)) {

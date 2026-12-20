@@ -1,7 +1,7 @@
 // Shared React host: loads the screen document for the current size class, runs page queries through the
 // API, dispatches actions, and renders nodes through a platform registry. Web and native only differ in
 // their registries (and shell).
-import { createElement, Fragment, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { createElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import type { DocAction, DocNode, PrimitiveType, ScopeRoot, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { createMockApi, type MockApi, type QueryResult, type TenantData } from './api.ts';
 import { createRecordsApi, type RecordsApi } from './records.ts';
@@ -177,6 +177,13 @@ export function useScreenHost(opts: {
   const [tenantData, setTenantData] = useState<TenantData | null>(null);
   const [theme, setTheme] = useState<Record<string, string> | null>(null);
   const [doc, setDoc] = useState<ScreenDoc | UpdateRequiredDoc | null>(null);
+  // G-PCM2-DRAWER: the page the document on screen was fetched for. Until the next page's document arrives, the page
+  // on screen keeps its own route (`shown`): a route action to another page with the same param name (`id`) must not
+  // make the page being left read the next page's args (its drawer re-read the record with the other id: a 404).
+  const [docPage, setDocPage] = useState<string | null>(null);
+  const held = useRef<Loc>(loc);
+  if (docPage === null || docPage === loc.page) held.current = loc;
+  const shown = held.current;
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   // one per command result: the same text twice is still two results (the shell's toast stack keys on this)
@@ -193,9 +200,10 @@ export function useScreenHost(opts: {
   const docUrl = `${base}/docs/${sel.tenant}/${sel.client}/${sel.locale}/${rolesKey(sel.roles)}/${loc.page}/${sizeClass}.json`;
   useEffect(() => {
     let live = true;
+    const asked = loc.page;
     fetch(docUrl)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status} ${docUrl}`))))
-      .then((d) => live && (setDoc(d), setToast(null)), (e) => live && setError(String(e)));
+      .then((d) => live && (setDoc(d), setDocPage(asked), setToast(null)), (e) => live && setError(String(e)));
     return () => {
       live = false;
     };
@@ -223,21 +231,21 @@ export function useScreenHost(opts: {
 
   const ctx = useMemo<RenderCtx | null>(() => {
     if (!api || !doc || doc.kind !== 'screen' || !theme) return null;
-    const scope: Record<string, unknown> = { params: loc.args, principal: api.principal, client: { id: sel.client } };
-    const dataKey = JSON.stringify([doc.key, doc.page, loc.args, tick]);
+    const scope: Record<string, unknown> = { params: shown.args, principal: api.principal, client: { id: sel.client } };
+    const dataKey = JSON.stringify([doc.key, doc.page, shown.args, tick]);
     let data: Record<string, QueryResult> = {};
     const pageLoading = api.kind === 'records' && pageData?.key !== dataKey && Object.keys(doc.data).length > 0;
     if (api.kind === 'records') {
       data = pageData?.key === dataKey ? pageData.data : {};
     } else {
-      const idle = idleEntries(doc.root, doc.data, loc.args);
+      const idle = idleEntries(doc.root, doc.data, shown.args);
       for (const [name, b] of Object.entries(doc.data)) {
         data[name] = idle.has(name) ? EMPTY : (api as MockApi).query(b.query, evalArgs(b.args, scope));
       }
     }
     for (const name of Object.keys(doc.data)) scope[name] = data[name]?.rows[0] ?? {};
     const s = (key: string, fallback?: string) => doc.strings[key] ?? fallback ?? key;
-    const state = pageState.page === loc.page ? pageState.vals : {};
+    const state = pageState.page === shown.page ? pageState.vals : {};
     const ctx: RenderCtx = {
       doc,
       api,
@@ -245,10 +253,10 @@ export function useScreenHost(opts: {
       state,
       setState: (key, value) =>
         setPageState((cur) => {
-          const vals = { ...(cur.page === loc.page ? cur.vals : {}) };
+          const vals = { ...(cur.page === shown.page ? cur.vals : {}) };
           if (value === null || value === '') delete vals[key];
           else vals[key] = value;
-          return { page: loc.page, vals };
+          return { page: shown.page, vals };
         }),
       refresh: () => setTick((t) => t + 1),
       data,
@@ -282,23 +290,23 @@ export function useScreenHost(opts: {
       },
     };
     return ctx;
-  }, [api, doc, theme, loc, sizeClass, registry, tick, pageData, pageState]);
+  }, [api, doc, theme, shown, sizeClass, registry, tick, pageData, pageState]);
 
   // Page data through the records API: fetched, then the context is rebuilt.
   useEffect(() => {
     if (!api || api.kind !== 'records' || !doc || doc.kind !== 'screen') return;
-    const scope: Record<string, unknown> = { params: loc.args, principal: api.principal, client: { id: sel.client } };
-    const key = JSON.stringify([doc.key, doc.page, loc.args, tick]);
+    const scope: Record<string, unknown> = { params: shown.args, principal: api.principal, client: { id: sel.client } };
+    const key = JSON.stringify([doc.key, doc.page, shown.args, tick]);
     let on = true;
     // G9: an entry that waits on a closed drawer is not fetched (`idleEntries`).
-    const idle = idleEntries(doc.root, doc.data, loc.args);
+    const idle = idleEntries(doc.root, doc.data, shown.args);
     Promise.all(Object.entries(doc.data).map(async ([n, b]) => [n, idle.has(n) ? EMPTY : await api.query(b.query, evalArgs(b.args, scope))] as const)).then(
       (es) => on && setPageData({ key, data: Object.fromEntries(es) }),
     );
     return () => {
       on = false;
     };
-  }, [api, doc, loc, tick]);
+  }, [api, doc, shown, tick]);
 
   if (error) return { status: 'error', message: error, retry: () => (setError(null), setAttempt((a) => a + 1)), toast, toastId, loc };
   if (doc && doc.kind === 'update_required') return { status: 'update', doc, toast, toastId, loc };

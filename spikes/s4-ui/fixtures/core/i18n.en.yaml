@@ -292,6 +292,7 @@ inbox.message: A message
 shell.toast.close: Close
 shell.scheme.dark: Dark mode
 shell.sign_out: Sign out
+shell.user_menu: Account
 shell.bell: Inbox
 shell.bell.unread: "{label}, {n} unread"
 shell.nav.badge: "{label}, {n}"

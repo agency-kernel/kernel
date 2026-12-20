@@ -12,7 +12,8 @@ type Strings = Record<string, string | undefined>;
 type QueryApi = { query(id: string, args: Record<string, string>): unknown };
 type Rows = Record<string, unknown>[];
 
-export function Search({ items, sources, api, strings }: { items: DocNavItem[]; sources: DocSearchSource[]; api: QueryApi; strings: Strings }) {
+/** `trigger: false` draws no button of its own (G-PCM2-MENU: the user menu opens it through `opener`); Mod+K still works. */
+export function Search({ items, sources, api, strings, trigger = true, opener: external }: { items: DocNavItem[]; sources: DocSearchSource[]; api: QueryApi; strings: Strings; trigger?: boolean; opener?: { current: (() => void) | null } }) {
   const s = (k: string) => strings[k] ?? k;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -30,6 +31,7 @@ export function Search({ items, sources, api, strings }: { items: DocNavItem[]; 
     setActive(-1);
     setOpen(true);
   };
+  if (external) external.current = show;
   const close = () => {
     setOpen(false);
     const back = opener.current?.isConnected ? opener.current : button.current;
@@ -111,9 +113,11 @@ export function Search({ items, sources, api, strings }: { items: DocNavItem[]; 
   const optId = (h: Hit) => `${id}-${h.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   return (
     <>
-      <button ref={button} type="button" className="btn search-open" aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} onClick={show}>
-        <span aria-hidden="true">⌕</span> {s('shell.search.open')} <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
-      </button>
+      {trigger && (
+        <button ref={button} type="button" className="btn search-open" aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} onClick={show}>
+          <span aria-hidden="true">⌕</span> {s('shell.search.open')} <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+        </button>
+      )}
       {open && (
         <div className="search-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div ref={dialog} className="search-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} onKeyDown={onKey}>
