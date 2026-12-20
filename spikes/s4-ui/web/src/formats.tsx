@@ -3,7 +3,7 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { elapsedOf, formatHref, formatOf, formatValue, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
+import { elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
@@ -21,7 +21,7 @@ export function formatOptions(ctx: RenderCtx, tones?: unknown, zone?: string, st
  * A value drawn in its format. `text` replaces the registry's text (an option's label) but not the rendering.
  * `inLink`: the value sits inside a link already (a row's first cell), so it adds no link of its own.
  */
-export function Formatted({ v, format, ctx, tones, steps, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; steps?: readonly StepConfig[]; zone?: string; text?: string; inLink?: boolean }): ReactNode {
+export function Formatted({ v, format, ctx, tones, icons, steps, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; text?: string; inLink?: boolean }): ReactNode {
   const o = formatOptions(ctx, tones, zone, steps);
   const shown = text ?? formatValue(v, format, ctx.locale, o);
   const f = formatOf(format);
@@ -29,6 +29,15 @@ export function Formatted({ v, format, ctx, tones, steps, zone, text, inLink }: 
   switch (f.render) {
     case 'pill': {
       const tone = pillTone(v, o);
+      // G-PCL-6: a value the column's icon map names is an outlined pill, its icon before its text, all in its tone
+      const icon = iconFor(icons, v);
+      if (icon)
+        return (
+          <span className="badge pill outlined" data-tone={tone} data-icon={icon} style={{ color: toneCssVar(tone), borderColor: toneCssVar(tone) }}>
+            <Icon name={icon} />
+            {shown}
+          </span>
+        );
       return (
         <span className="badge pill" data-tone={tone} style={{ color: toneCssVar(tone) }}>
           {shown}
@@ -126,11 +135,12 @@ export function tileAccent(tone: string): { borderLeft?: string } {
   return tone === 'neutral' ? {} : { borderLeft: `4px solid ${toneCssVar(toneOf(tone))}` };
 }
 
-/** The format options a table column carries (G25): its pill's value -> tone map and its steps. */
-export function columnFormat(col: unknown): { tones?: unknown; steps?: readonly StepConfig[] } {
+/** The format options a table column carries (G25): its pill's value -> tone map and its steps; its value -> icon
+ *  map (G-PCL-6). */
+export function columnFormat(col: unknown): { tones?: unknown; icons?: unknown; steps?: readonly StepConfig[] } {
   if (!col || typeof col !== 'object') return {};
-  const c = col as { tone_map?: unknown; tones?: unknown; steps?: readonly StepConfig[] };
-  return { tones: c.tone_map ?? c.tones, steps: c.steps };
+  const c = col as { tone_map?: unknown; tones?: unknown; icon_map?: unknown; steps?: readonly StepConfig[] };
+  return { tones: c.tone_map ?? c.tones, ...(c.icon_map ? { icons: c.icon_map } : {}), steps: c.steps };
 }
 
 /** A list card's badge tone map: the `tone_map` of the column that shows the badge field (G25), so the badge pill and

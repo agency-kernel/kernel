@@ -18,6 +18,9 @@ const Column = z
     icon: IconName.optional(),
     /** A `pill` column's value -> tone map (G25): config, never code; a value the map lacks is neutral. */
     tone_map: map(ToneName).optional(),
+    /** G-PCL-6: a `pill` column's value -> registry icon map: a value it names draws an outlined pill with that icon
+     *  before its text (in the value's tone); a value the map lacks keeps the plain pill. */
+    icon_map: map(IconName).optional(),
     /** A `steps` column's steps in order (G25): each step's key in the value, its label, an icon. */
     steps: z.array(z.object({ key: z.string().max(64), label: Label, icon: IconName.optional() }).strict()).min(1).max(12).optional(),
     /** A `range` or `date_range` column (G-PCB-3, G-PCC-PW4): its field is the low end (the start), `to` the row's field
@@ -46,7 +49,8 @@ export const TableProps = z
      * 3) are marked for the theme to draw. */
     rank: z.object({ label: Label.optional(), by: z.string().optional(), podium: z.number().int().min(0).max(5).optional() }).strict().optional(),
     card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
-    empty: z.object({ label: Label, action: CommandAction.optional() }).strict().optional(),
+    /** The list's own empty state: its line (`label`), and above it (G-PCL-4) a registry icon and a title. */
+    empty: z.object({ label: Label, icon: IconName.optional(), title: Label.optional(), action: CommandAction.optional() }).strict().optional(),
     drag_source: z.object({ drop_on: NodeId, command: CommandRef, args: Args.optional() }).strict().optional(),
     density: Density.optional(),
     variant: z.enum(['default', 'checklist']).optional(),

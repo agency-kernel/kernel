@@ -9,7 +9,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
 import { activeFilters, cardBadgeFormat, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
-import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
+import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
 
 function useDebounced<T>(v: T, ms: number): T {
@@ -78,9 +78,11 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   const cell = (row: Row, c: any, inLink = false): ReactNode => {
     const f = fieldOf(c);
     const fmt = typeof c === 'string' ? undefined : c.format;
-    const tones = typeof c === 'string' ? undefined : c.tones;
+    // a pill's value -> tone map (`tone_map`, G25) and value -> icon map (`icon_map`, G-PCL-6), as on the web
+    const tones = typeof c === 'string' ? undefined : (c.tone_map ?? c.tones);
+    const icons = typeof c === 'string' ? undefined : c.icon_map;
     const v = columnValue(row, c);
-    const main = <Formatted v={v} format={fmt} ctx={ctx} tones={tones} zone={zoneOf(p, row)} inLink={inLink} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
+    const main = <Formatted v={v} format={fmt} ctx={ctx} tones={tones} icons={icons} zone={zoneOf(p, row)} inLink={inLink} text={display(meta, f, v, fmt, ctx.locale, opts(row, tones))} />;
     if (typeof c === 'string' || !c.secondary) return main;
     return (
       <View style={{ gap: 2 }}>
@@ -89,14 +91,17 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
       </View>
     );
   };
-  const actions = (row: Row) =>
-    acts.length > 0 ? (
+  // the row's actions it shows: `show_if`, and a refused one that hides (G-PCL-3) left out, as on the web
+  const actions = (row: Row) => {
+    const shown = acts.map((a, i) => ({ a, i })).filter(({ a }) => shownFor(a as { show_if?: string; command?: string; when_unavailable?: string }, ctx, row));
+    return shown.length > 0 ? (
       <RowActions>
-        {acts.map((a, i) => (
+        {shown.map(({ a, i }) => (
           <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />
         ))}
       </RowActions>
     ) : null;
+  };
   const cards = drawsCards(controls.view, width, LAYOUT.cardsBelow);
   const pad = { paddingVertical: th.space(2), paddingHorizontal: th.space(2), flex: 1, minWidth: 0 };
   // G47: each row's position in a ranked list, from the list's offset, ties on the ranked field sharing one (as on the web)
@@ -106,7 +111,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
   let body: ReactNode;
   if (error) body = <ErrorState ctx={ctx} error={error} meta={meta} />;
   else if (loading && res.rows.length === 0) body = <BlockState kind="loading" ctx={ctx} />;
-  else if (res.rows.length === 0) body = <BlockState kind="empty" ctx={ctx} text={p.empty?.label} />;
+  else if (res.rows.length === 0) body = <BlockState kind="empty" ctx={ctx} text={p.empty?.label} icon={p.empty?.icon} title={p.empty?.title} />;
   else if (width === null) body = null;
   else if (cards) {
     const card = cardOf(p, cols);

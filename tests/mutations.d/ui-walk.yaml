@@ -207,8 +207,8 @@ mutations:
   - id: ui-walk-free-key-fitness
     rule: uif0a-13
     file: spikes/s4-ui/schema/src/refs.ts
-    search: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'params', 'values', 'fields_meta', 'filter_from'] as const;"
-    replace: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'values', 'fields_meta', 'filter_from'] as const;"
+    search: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'icon_map', 'params', 'values', 'fields_meta', 'filter_from'] as const;"
+    replace: "export const REF_FREE_KEYS = ['args', 'labels', 'tone_map', 'icon_map', 'values', 'fields_meta', 'filter_from'] as const;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/refs.test.ts
     fails_with: "a free-key map under a key the document readers do not skip"

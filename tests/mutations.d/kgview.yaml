@@ -111,3 +111,61 @@ mutations:
     replace: "    if true {\n        return Ok(x);\n    }\n"
     run: cargo test -p manifest --lib tests::a_lookup_filters_and_a_field_lookup_needs_no_display
     fails_with: "no refusal: lookup site_city: site_profile declares no display"
+
+  # G-PCL-3: a row action with `when_unavailable: hide` leaves a row whose flag refuses it; without the check it stays,
+  # disabled, on each door.
+  - id: kgview-pcl-hide-web
+    rule: kgview-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "celBool(a.show_if, { ...ctx.scope, row })) && actionOffered(a, row);"
+    replace: "celBool(a.show_if, { ...ctx.scope, row }));"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-pcl
+    fails_with: "G-PCL-3 WEB HIDES THE REFUSED ACTION"
+
+  - id: kgview-pcl-hide-native
+    rule: kgview-2
+    file: spikes/s4-ui/native/src/blocks/kit.tsx
+    search: "celBool(a.show_if, { ...ctx.scope, row })) && actionOffered(a, row);"
+    replace: "celBool(a.show_if, { ...ctx.scope, row }));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-pcl.test.ts
+    fails_with: "G-PCL-3 NATIVE HIDES THE REFUSED ACTION"
+
+  # G-PCL-4: an empty list draws the page's own icon and title above its line; without them only the line shows.
+  - id: kgview-pcl-empty-web
+    rule: kgview-2
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "(p.empty?.icon || p.empty?.title ? ("
+    replace: "(false ? ("
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-pcl
+    fails_with: "G-PCL-4 WEB EMPTY TITLE"
+
+  - id: kgview-pcl-empty-native
+    rule: kgview-2
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "text={p.empty?.label} icon={p.empty?.icon} title={p.empty?.title} />"
+    replace: "text={p.empty?.label} />"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-pcl.test.ts
+    fails_with: "G-PCL-4 NATIVE EMPTY ICON"
+
+  # G-PCL-6: a pill value the column's icon map names is an outlined pill with its icon; without the map it is plain.
+  - id: kgview-pcl-icon-pill-web
+    rule: kgview-2
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "const icon = iconFor(icons, v);"
+    replace: "const icon = iconFor(undefined, v);"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-pcl
+    fails_with: "G-PCL-6 WEB OUTLINED PILL"
+
+  - id: kgview-pcl-icon-pill-native
+    rule: kgview-2
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "const icons = typeof c === 'string' ? undefined : c.icon_map;"
+    replace: "const icons = undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-pcl.test.ts
+    fails_with: "G-PCL-6 NATIVE OUTLINED PILL"

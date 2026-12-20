@@ -16,6 +16,10 @@ export const CommandAction = z
     icon: IconName.optional(),
     tone: ToneName.optional(),
     show_if: Cel.optional(),
+    /** G-PCL-3: what a record's command action does while the record's flag says no: `disable` (the default) keeps it,
+     *  disabled with the reason beside it; `hide` leaves it out: a table row's or card's actions (its overflow menu
+     *  included) and a detail block's actions alike. The server still decides. */
+    when_unavailable: z.enum(['hide', 'disable']).optional(),
     /** One value asked before running (a select over a query's rows), sent as `field`. */
     input: essential(z.object({ field: z.string(), query: QueryRef, value: z.string(), label: z.string(), prompt: Label.optional() }).strict().optional()),
     /** The command's inputs are asked in a form on a route (a dialog drawer): the button opens it, gated on the
