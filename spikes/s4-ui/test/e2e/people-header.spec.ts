@@ -102,7 +102,7 @@ test('G21: the manager sees Invite and New learner side by side in the page head
   await setUp(page, 'manager');
   await page.goto(at('manager'));
   const header = page.locator('[data-node="hdr"]');
-  await expect(header.getByRole('heading', { level: 2, name: 'Learners' })).toBeVisible();
+  await expect(header.getByRole('heading', { level: 1, name: 'Learners' })).toBeVisible();
   const invite = header.getByRole('button', { name: 'Invite' });
   const create = header.getByRole('button', { name: 'New learner' });
   await expect(invite).toBeVisible();
@@ -146,7 +146,7 @@ test('G21: a reader without the commands sees the header with no action', async 
   await setUp(page, 'coordinator');
   await page.goto(at('coordinator'));
   const header = page.locator('[data-node="hdr"]');
-  await expect(header.getByRole('heading', { level: 2, name: 'Learners' })).toBeVisible();
+  await expect(header.getByRole('heading', { level: 1, name: 'Learners' })).toBeVisible();
   await expect(header.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Invite' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New learner' })).toHaveCount(0);

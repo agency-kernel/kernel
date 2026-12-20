@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
 import { hashLocation, readSelection, signOut, takeToken, toHash, useScreenHost } from '@s4/runtime/host';
-import { shellText } from '@s4/runtime';
+import { openingHeader, shellText } from '@s4/runtime';
 import { webRegistry } from './registry.tsx';
 import { Icon, IconSetProvider } from './icons.tsx';
 import { Toasts } from './shell/toasts.tsx';
@@ -227,7 +227,8 @@ function App({ manifest }: { manifest: ClientManifest }) {
       <div className="body">
         <header className="top">
           {/* G-PCC-PW6: a long title gives way (ellipsis) so the bar stays one row; the pointer shows it whole */}
-          <h1 title={doc.title}>{doc.title}</h1>
+          {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once (that header is the h1) */}
+          {openingHeader(doc.root) ? <span className="top-fill" /> : <h1 title={doc.title}>{doc.title}</h1>}
           {doc.nav.mode_switch && <ModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
           {doc.nav.scheme_switch && !fold && (
             <button

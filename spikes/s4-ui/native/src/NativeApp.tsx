@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import type { ClientManifest, DocNavItem } from '@s4/schema';
-import { LAYOUT, shellText } from '@s4/runtime';
+import { LAYOUT, openingHeader, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
@@ -225,9 +225,12 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
         {pattern !== 'bottom-tabs' && navView}
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: LAYOUT.pad, paddingBottom: pattern === 'bottom-tabs' ? 88 : LAYOUT.pad }}>
           <View role="banner" style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: theme['font.family.body'] }}>
-              {doc.title}
-            </Text>
+            {/* G-PCC-PW9: a page that opens with its own page-header@1 shows the title there, once */}
+            {openingHeader(doc.root) ? <View style={{ flex: 1 }} /> : (
+              <Text role="heading" aria-level={1} style={{ fontSize: parseFloat(theme['font.size.title']), ...headingType(theme, 'title', parseFloat(theme['font.size.title'])), color: theme['color.text.default'], fontFamily: theme['font.family.body'] }}>
+                {doc.title}
+              </Text>
+            )}
             {doc.nav.mode_switch && <NativeModeSwitch node={{ id: 'shell-mode-switch', props: doc.nav.mode_switch }} ctx={ctx} />}
             {doc.nav.sign_out && onSignOut && (
               <Pressable role="button" testID="sign-out" onPress={() => onSignOut(doc.nav.sign_out!.end_session)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}>
