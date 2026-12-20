@@ -51,3 +51,5 @@ access:
     unit: { field: id, ref: OrgUnit, closure: org_closure }
     # The unit a new unit is created under (create policies read it: the parent is fixed once created).
     parent: { field: parent_id, ref: OrgUnit, closure: org_closure }
+  # What a label read as the kernel shows (G-PCB-17): the unit's name, which is its display.
+  summary: [name]

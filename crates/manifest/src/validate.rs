@@ -1652,6 +1652,32 @@ fn read_model(
             .field(&l.of)
             .and_then(|fd| fd.single_ref())
             .and_then(|t| m.blueprints.iter().find(|x| x.entity == t));
+        // `read: kernel` (G-PCB-17): the display only, and only a display the target shows to its least reader (every
+        // placeholder in `access.summary`), as for a lookup (G-PCB-15).
+        if l.read == crate::model::LookupRead::Kernel {
+            if l.field.is_some() {
+                return Err(err(
+                    f,
+                    format!(
+                        "label {}: read: kernel shows the target's display only, never a field",
+                        l.name
+                    ),
+                ));
+            }
+            if let Some(t) = target {
+                let summary = t.access.as_ref().map(|a| &a.summary);
+                let in_summary = |p: &str| summary.is_some_and(|s| s.iter().any(|f| f == p));
+                if let Some(out) = t.display_fields().into_iter().find(|d| !in_summary(d)) {
+                    return Err(err(
+                        f,
+                        format!(
+                            "label {}: read: kernel needs every field of {}'s display in its access.summary ({out} is not)",
+                            l.name, t.entity
+                        ),
+                    ));
+                }
+            }
+        }
         match (target, &l.field) {
             // A copied field (G61): one the target's readers see whole (never internal: the label is masked by the
             // target's view, not its `view_internal`), of the declared type.

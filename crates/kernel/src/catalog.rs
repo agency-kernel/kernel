@@ -322,6 +322,8 @@ pub struct LabelCol {
     pub of: &'static str,
     pub target: &'static str,
     pub field: Option<&'static str>,
+    /// Shown under the kernel's view of `target` (G-PCB-17: `read: kernel`), not the reader's: its display only.
+    pub kernel: bool,
 }
 
 /// `table.column` copies the display (or `field`) of the record its `of` field points at (the table holding this
@@ -1375,6 +1377,7 @@ impl Catalog {
                             of: intern(&of.name),
                             target: table_of(of.single_ref()?)?,
                             field: l.field.as_deref().map(intern),
+                            kernel: l.read == manifest::LookupRead::Kernel,
                         })
                     })
                     .collect(),

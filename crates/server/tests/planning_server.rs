@@ -3973,6 +3973,59 @@ async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
     w.done().await;
 }
 
+/// G-PCB-17: a pair names its school for whoever reads the pair (`read: kernel` on `site_label`): its tutor reads the
+/// school's name, the unit's display (in its summary), never the unit's record. The label stays the stored copy the
+/// kernel writes: a tutor reads the same name as an admin, not a null.
+#[tokio::test]
+async fn a_tutor_reads_the_school_name_of_the_pairs_they_deliver() {
+    let Some(w) = world().await else { return };
+    let (ta, child) = w.people(w.site_a).await;
+    let pair = Uuid::now_v7();
+    // As the kernel writes a pair: the label is the copy of the unit's display (its name).
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, site_label, title, service_type_id, delivery_mode,
+           provider_id, beneficiary_id, starts_on, status)
+         VALUES ('{t}', '{pair}', '{s}', (SELECT name FROM org_units WHERE tenant_id = '{t}' AND id = '{s}'), 'Pair',
+           '{}', 'in_person', '{ta}', '{child}', '2027-01-01', 'active')",
+        Uuid::now_v7(),
+        t = w.tenant.0,
+        s = w.site_a,
+    ))
+    .await;
+    let school = |tok: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.req("GET", "/v1/records/engagement", &tok, None).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["id"] == json!(pair))
+                .map(|e| e["site_label"].clone())
+                .unwrap_or_else(|| panic!("the pair is listed: {j}"))
+        }
+    };
+    let name = school(w.admin.clone()).await;
+    assert!(name.as_str().is_some_and(|n| !n.is_empty()), "{name}");
+    let ttok = w.s.auth.issue(w.tenant, ActorId(ta), 3600).unwrap();
+    assert_eq!(
+        school(ttok.clone()).await,
+        name,
+        "G-PCB-17: THE TUTOR READS THE SCHOOL OF THEIR PAIR"
+    );
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/org_unit/{}", w.site_a),
+            &ttok,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "never the unit's record: {j}");
+    w.done().await;
+}
+
 /// G130: a participation list names who takes part (their directory record, through their user id) and the session
 /// (its title and start). The session reads under the reader's own view; the name reads for whoever reads the
 /// participation (G-PCB-15, `read: kernel`: a session's provider names its pupils), the person's display only. The

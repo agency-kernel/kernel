@@ -87,9 +87,15 @@ impl Kernel {
             let target = self.exposed(l.target).map_err(|_| {
                 KernelError::Config(format!("label {}: {} is not exposed", l.column, l.target))
             })?;
-            let view = self.residual(s, ctx, target, "view")?;
+            // G-PCB-17: a `read: kernel` label shows the target's display to whoever reads this row (the display is the
+            // target's summary, checked at load; the copy is this tenant's own, written by the kernel).
+            let view = if l.kernel {
+                Residual::Always
+            } else {
+                self.residual(s, ctx, target, "view")?
+            };
             // G41: a label showing summary fields only reads wherever the target reads as a summary.
-            let view = if crate::masks::summary_shows(target, l.field) {
+            let view = if !l.kernel && crate::masks::summary_shows(target, l.field) {
                 self.summary_rows(s, ctx, target, view)?
             } else {
                 view
