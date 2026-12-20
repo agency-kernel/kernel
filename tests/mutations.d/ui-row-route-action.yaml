@@ -1,0 +1,43 @@
+# Mutation checks of a table's route row actions (G-PCB-16; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-row-route-action.md.
+format: mutations/1
+mutations:
+  # The table refuses a route among its row actions again.
+  - id: ui-row-route-action-schema
+    rule: uifix-rra-1
+    file: spikes/s4-ui/schema/src/blocks/table.ts
+    search: "    row_actions: z.array(z.union([CommandAction, CallAction, RouteAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),"
+    replace: "    row_actions: z.array(z.union([CommandAction, CallAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/row-route-action.test.ts
+    fails_with: "G-PCB-16: A ROW ACTION MAY BE A ROUTE"
+
+  # The compiler drops a route action's icon and tone.
+  - id: ui-row-route-action-look
+    rule: uifix-rra-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "...(a.label ? { label: this.t(a.label) } : {}), ...look(a), ...client_if };"
+    replace: "...(a.label ? { label: this.t(a.label) } : {}), ...client_if };"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/row-route-action.test.ts
+    fails_with: "G-PCB-16: THE ROUTE ACTION KEEPS ITS ICON AND TONE"
+
+  # An icon link without a label passes: it would have no accessible name.
+  - id: ui-row-route-action-label
+    rule: uifix-rra-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "          if (a.route && a.icon && !a.label) out.push("
+    replace: "          if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/row-route-action.test.ts
+    fails_with: "G-PCB-16: AN ICON LINK WITHOUT A LABEL IS REFUSED"
+
+  # The web row draws a route action as a plain text link, without its icon.
+  - id: ui-row-route-action-web
+    rule: uifix-rra-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      <a className={look.className} style={look.style} aria-label={look['aria-label']} title={look.title} {...look.data} data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>\n        {look.body}"
+    replace: "      <a className=\"btn\" data-call={a.call} href={toHash(a.route, scopeArgs(a.args, ctx, row))}>\n        {a.label}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off row-route-action'
+    fails_with: "G-PCB-16 web: THE LINK DRAWS ITS ICON"

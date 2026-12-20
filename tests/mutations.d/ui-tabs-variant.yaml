@@ -31,3 +31,23 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/tabs-variant.test.ts
     fails_with: "PW8: SCROLL AT COMPACT"
+
+  # The web strip of a page's tabs never scrolls: the node's variant reaches the document but is not drawn (#185 NIT 1).
+  - id: ui-tabs-variant-web-drawn
+    rule: uifix-tv-1
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "      <div role=\"tablist\" className={scroll ? 'tablist scroll' : 'tablist'}>"
+    replace: "      <div role=\"tablist\" className=\"tablist\">"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tabs-variant'
+    fails_with: "G-PCC-PW8 web compact: THE NODE'S VARIANT SCROLLS THE STRIP"
+
+  # The same on native.
+  - id: ui-tabs-variant-native-drawn
+    rule: uifix-tv-1
+    file: spikes/s4-ui/native/src/registry.tsx
+    search: "overflow: scroll ? 'scroll' : 'visible'"
+    replace: "overflow: 'visible'"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off tabs-variant'
+    fails_with: "G-PCC-PW8 native compact: THE NODE'S VARIANT SCROLLS THE STRIP"

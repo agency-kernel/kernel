@@ -571,6 +571,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
           if (!a) continue;
           links(where, a);
           cel(where, a.show_if);
+          // G-PCB-16: an icon-only link is named by its label (a command or a call has a default one; a route none)
+          if (a.route && a.icon && !a.label) out.push({ code: 'ui.action.icon_needs_label', params: { node: where, route: a.route } });
         }
         // responsive: two-dimensional blocks need a compact variant (WCAG 1.4.10 exception must be declared)
         if (core.blocks[blockRef]?.two_dimensional) {

@@ -37,7 +37,8 @@ export const TableProps = z
     title: Label.optional(),
     columns: z.array(z.union([z.string(), Column])).min(1).max(TABLE_MAX_COLUMNS),
     row_action: z.union([RouteAction, CommandAction]).optional(),
-    row_actions: z.array(z.union([CommandAction, CallAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),
+    /** Commands and calls on the row, and links (G-PCB-16: a route action, such as opening the row's drawer). */
+    row_actions: z.array(z.union([CommandAction, CallAction, RouteAction])).max(TABLE_MAX_ROW_ACTIONS).optional(),
     /** Row actions shown inline (0–8, default 3); the rest go into the row's overflow menu (block B2). */
     row_actions_inline: z.number().int().min(0).max(TABLE_MAX_ROW_ACTIONS).optional(),
     collapse: z.literal('cards').optional(),
