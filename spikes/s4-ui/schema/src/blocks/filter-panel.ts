@@ -38,6 +38,9 @@ const FilterPanelField = z
     presets: z.array(Preset).min(1).max(8).optional(),
     /** `text` only (G-PCA-17): `contains` (default) or `eq`, the one operator the typed text is sent with. */
     op: z.enum(FILTER_PANEL_TEXT_OPS).optional(),
+    /** `chips` only: the values offered, in this order, out of the field's own (its lifecycle states or closed list);
+     *  absent: all of them. A page for a narrower audience lists only the states it may show (a family's sessions). */
+    options: z.array(z.string().max(64)).min(1).max(FILTER_PANEL_MAX_FIELDS).optional(),
   })
   .strict();
 /** Typed filter widgets over target tables. */
