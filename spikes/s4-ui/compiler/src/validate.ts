@@ -299,7 +299,10 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         if (typeof fl !== 'object') continue;
         // labels were checked by the walk; the operators each field emits: a bar's chosen ones, or the one a panel
         // widget's kind maps to
-        for (const op of fl.ops ?? (fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? [FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP]] : [])) {
+        // G-PCA-17: a panel's `op` belongs to its text widget only
+        if (fl.op !== undefined && fl.kind !== 'text') out.push({ code: 'ui.filter.op_without_text', params: { node: where, field: name, kind: String(fl.kind) } });
+        const panelOp = fl.kind === 'text' ? (fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP] : undefined;
+        for (const op of fl.ops ?? (panelOp ? [panelOp] : [])) {
           if (ops.includes(op)) continue;
           out.push({ code: op === 'contains' ? 'ui.filter.not_searchable' : 'ui.filter.bad_operator', params: { node: where, field: name, op: String(op) } });
         }

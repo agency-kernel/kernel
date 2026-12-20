@@ -6,15 +6,19 @@ import { Label, NodeId } from '../common.ts';
 import { QueryRef } from '../refs.ts';
 
 /** Widget kinds and the one operator each emits. */
-export const FILTER_PANEL_KINDS = ['chips', 'date_range', 'presets', 'ref', 'yes_no'] as const;
+export const FILTER_PANEL_KINDS = ['chips', 'date_range', 'presets', 'ref', 'yes_no', 'text'] as const;
 export type FilterPanelKind = (typeof FILTER_PANEL_KINDS)[number];
-export const FILTER_PANEL_OP: Record<FilterPanelKind, 'in' | 'range' | 'relative' | 'eq'> = {
+export const FILTER_PANEL_OP: Record<FilterPanelKind, 'in' | 'range' | 'relative' | 'eq' | 'contains'> = {
   chips: 'in',
   date_range: 'range',
   presets: 'relative',
   ref: 'eq',
   yes_no: 'eq',
+  // G-PCA-17: free text, as the filter bar's text term; `op: eq` makes it an exact match
+  text: 'contains',
 };
+/** The operators a `text` widget may emit (`op`; default `contains`). */
+export const FILTER_PANEL_TEXT_OPS = ['contains', 'eq'] as const;
 /** Most fields one panel offers: the records API's default `records.filter_max_terms`. */
 export const FILTER_PANEL_MAX_FIELDS = 20;
 
@@ -32,6 +36,8 @@ const FilterPanelField = z
     option_label: z.string().optional(),
     /** `presets` only: the buttons offered, in order (default: today, this week, this month). */
     presets: z.array(Preset).min(1).max(8).optional(),
+    /** `text` only (G-PCA-17): `contains` (default) or `eq`, the one operator the typed text is sent with. */
+    op: z.enum(FILTER_PANEL_TEXT_OPS).optional(),
   })
   .strict();
 /** Typed filter widgets over target tables. */

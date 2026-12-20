@@ -5,7 +5,7 @@ import { FILTER_PANEL_KINDS, FILTER_PANEL_OP, type FilterPanelKind } from '@s4/s
 import type { EntityMeta, FieldMeta, FilterNode, Term } from '@s4/runtime';
 
 export type Preset = string | { span: string; n: number };
-export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[] };
+export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string };
 /** The panel's own props the renderers read besides `fields` (`more_after`: fields from this index on fold behind
  * "More filters"; absent: every field shows, as before). */
 export type PanelProps = { fields?: PanelField[]; more_after?: number };
@@ -26,6 +26,8 @@ export type PanelState = Record<string, PanelValue>;
 export const DEFAULT_PRESETS: Preset[] = ['today', 'this_week', 'this_month'];
 export const presetKey = (p: Preset): string => (typeof p === 'string' ? p : `${p.span}:${p.n}`);
 const isKind = (k: string): k is FilterPanelKind => (FILTER_PANEL_KINDS as readonly string[]).includes(k);
+/** A text widget's operator: `eq` when configured, else `contains` (G-PCA-17). */
+export const textOp = (op: string | undefined): 'contains' | 'eq' => (op === 'eq' ? 'eq' : 'contains');
 
 /** The shape a widget reads from a field: `ref` for a reference, else the field's type. Terms are built from it, so
  * the renderers pass it as the field's type. */
@@ -43,12 +45,15 @@ const FITS: Record<FilterPanelKind, (t: string) => boolean> = {
   ref: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp',
   // a boolean, or "has a related record" over a reference (yes: is set, no: is empty)
   yes_no: (t) => t === 'bool' || t === 'ref',
+  // G-PCA-17: typed text over a plain field (the server serves `contains` on searchable text only)
+  text: (t) => t !== 'bool' && t !== 'date' && t !== 'timestamp' && t !== 'ref',
 };
 
 /** The operators a kind emits over a field shape: the kind's one operator, except yes/no over a reference
  * (`is_not_empty` for yes, `is_empty` for no). */
-export function opsOf(kind: FilterPanelKind, t: string): string[] {
+export function opsOf(kind: FilterPanelKind, t: string, op?: string): string[] {
   if (kind === 'yes_no' && t === 'ref') return ['is_not_empty', 'is_empty'];
+  if (kind === 'text') return [textOp(op)];
   return [FILTER_PANEL_OP[kind]];
 }
 
@@ -60,7 +65,7 @@ export function shown(f: PanelField, meta: EntityMeta | null): FieldMeta | null 
   const t = wireType(fm);
   if (!fm || !FITS[f.kind](t)) return null;
   const ops = meta.list?.operators?.[f.field];
-  return ops && opsOf(f.kind, t).every((op) => ops.includes(op)) ? fm : null;
+  return ops && opsOf(f.kind, t, f.op).every((op) => ops.includes(op)) ? fm : null;
 }
 
 /** Up to 20 fields: those before `more_after` always show, the rest fold behind "More filters". Indexes into the
@@ -124,6 +129,10 @@ export function termOf(f: PanelField, v: PanelValue | undefined, type: string): 
       if (!from && !to) return null;
       return { field: f.field, op: 'range', ...(from ? { from } : {}), ...(to ? { to } : {}) };
     }
+    case 'text': {
+      const s = v.value?.trim();
+      return s ? { field: f.field, op: textOp(f.op), value: conv(s) } : null;
+    }
     case 'presets': {
       if (!v.preset) return null;
       const [span, n] = v.preset.split(':');
@@ -146,6 +155,7 @@ const READS: Record<FilterPanelKind, string[]> = {
   presets: ['relative'],
   ref: ['eq'],
   yes_no: ['eq', 'is_not_empty', 'is_empty'],
+  text: ['contains', 'eq'],
 };
 
 /** A wire filter back into the panel's state when every term is one widget's (its field and operator, once each);
@@ -157,7 +167,7 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
   const out: PanelState = {};
   const seen = new Set<PanelField>();
   for (const t of terms) {
-    const f = t && typeof t === 'object' ? fields.find((x) => x.field === t.field && isKind(x.kind) && READS[x.kind].includes(t.op)) : undefined;
+    const f = t && typeof t === 'object' ? fields.find((x) => x.field === t.field && isKind(x.kind) && READS[x.kind].includes(t.op) && (x.kind !== 'text' || t.op === textOp(x.op))) : undefined;
     if (!f || seen.has(f)) return null;
     seen.add(f);
     // a presence answer sits beside the field's other widget (a picker); anything else is the field's one value
@@ -169,6 +179,10 @@ export function stateOf(fields: PanelField[], filter: unknown): PanelState | nul
         out[f.field] = { ...out[f.field], values: t.values.map(String) };
         break;
       case 'ref':
+        out[f.field] = { ...out[f.field], value: String(t.value) };
+        break;
+      case 'text':
+        if (t.value === undefined || t.value === null || t.value === '') return null;
         out[f.field] = { ...out[f.field], value: String(t.value) };
         break;
       case 'yes_no':

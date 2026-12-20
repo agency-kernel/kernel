@@ -1,5 +1,6 @@
 // `filter-panel@1` on native: the same widgets as the web renderer from the same logic, as toggle buttons (chips,
-// presets, yes/no, a reference's options) and two day inputs (`YYYY-MM-DD`) for a range. Applied on change.
+// presets, yes/no, a reference's options), two day inputs (`YYYY-MM-DD`) for a range and a text input (G-PCA-17).
+// Applied on change; typed text when it is submitted or left.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { interpolate, stateKey, type Row } from '@s4/runtime';
@@ -43,6 +44,18 @@ function Group({ name, field, kind, children }: { name: string; field: string; k
       <Text style={{ color: th.c('text.muted'), fontSize: th.small, fontFamily: th.family }}>{name}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: th.space(1) }}>{children}</View>
     </View>
+  );
+}
+
+/** G-PCA-17: typed text, sent on submit or when the input is left; a value cleared from outside shows at once. */
+function TextWidget({ name, field, value, set, style, ctx }: { name: string; field: string; value: string; set: (v: PanelValue) => void; style: any; ctx: RenderCtx }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const apply = () => draft.trim() !== value.trim() && set({ value: draft.trim() });
+  return (
+    <Group name={name} field={field} kind="text">
+      <TextInput aria-label={name} placeholder={ctx.s('filter.panel.text', 'Contains…')} value={draft} onChangeText={setDraft} onSubmitEditing={apply} onBlur={apply} style={style} />
+    </Group>
   );
 }
 
@@ -107,6 +120,8 @@ function Widget({ f, v, set, ctx, meta }: { f: PanelField; v: PanelValue; set: (
         </Group>
       );
     }
+    case 'text':
+      return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} style={input} ctx={ctx} />;
     default:
       return null;
   }

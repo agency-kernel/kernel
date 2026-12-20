@@ -1,0 +1,43 @@
+# Mutation checks of filter-panel@1's text widget (G-PCA-17; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-filter-panel-text.md.
+format: mutations/1
+mutations:
+  # The widget ignores its configured `op` and always sends `contains`.
+  - id: ui-filter-panel-text-op
+    rule: uifix-fpt-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "return s ? { field: f.field, op: textOp(f.op), value: conv(s) } : null;"
+    replace: "return s ? { field: f.field, op: 'contains', value: conv(s) } : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "G-PCA-17: A TEXT WIDGET WITH OP EQ SENDS EQ"
+
+  # A saved filter with another operator is shown in the text widget as if it were its own.
+  - id: ui-filter-panel-text-read-back
+    rule: uifix-fpt-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: " && (x.kind !== 'text' || t.op === textOp(x.op))) : undefined;"
+    replace: ") : undefined;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "G-PCA-17: AN EQ IS NOT READ BACK INTO A CONTAINS WIDGET"
+
+  # An `op` on a chips (or any non-text) widget passes the build, where it means nothing.
+  - id: ui-filter-panel-text-op-only-text
+    rule: uifix-fpt-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (fl.op !== undefined && fl.kind !== 'text') out.push("
+    replace: "if (false) out.push("
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "G-PCA-17: AN OP ON A NON-TEXT WIDGET IS REFUSED"
+
+  # The web input sends a list request on every key instead of on Enter or blur.
+  - id: ui-filter-panel-text-per-key
+    rule: uifix-fpt-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "onChange={(e) => setDraft(e.target.value)} onBlur={apply}"
+    replace: "onChange={(e) => (setDraft(e.target.value), set({ value: e.target.value.trim() }))} onBlur={apply}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-panel -g "G-PCA-17 A TEXT"'
+    fails_with: "G-PCA-17 web: NO LIST REQUEST PER KEY"

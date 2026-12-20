@@ -1,7 +1,8 @@
 // `filter-panel@1` on the web: one widget per field (chips, a date range, preset spans, a reference picker, yes/no;
-// yes/no over a reference is "has one"), fields past `more_after` folded behind "More filters",
-// applied as soon as it changes, to the page state its target tables read. A widget whose kind does not fit the field
-// or whose operator the server does not serve for it renders nothing; so does an unknown kind.
+// yes/no over a reference is "has one"; free text, G-PCA-17), fields past `more_after` folded behind "More filters",
+// applied as soon as it changes (typed text on Enter or when the input is left), to the page state its target tables
+// read. A widget whose kind does not fit the field or whose operator the server does not serve for it renders nothing;
+// so does an unknown kind.
 import { useEffect, useState } from 'react';
 import { interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
@@ -27,6 +28,20 @@ function Toggle({ on, label, onClick }: { on: boolean; label: string; onClick: (
 /** Chips and the reference picker list options from a query (its rows) or from the field's own closed list. */
 function useOptions(f: PanelField, ctx: RenderCtx) {
   return useBinding({}, ctx, {}, f.query).res.rows as Row[];
+}
+
+/** G-PCA-17: typed text, sent when the reader presses Enter or leaves the input (not on every key: one list request
+ *  per search); a value cleared from outside (Clear, a saved view) shows at once. */
+function TextWidget({ name, field, value, set, id, ctx }: { name: string; field: string; value: string; set: (v: PanelValue) => void; id: string; ctx: RenderCtx }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const apply = () => draft.trim() !== value.trim() && set({ value: draft.trim() });
+  return (
+    <div className="fp-field" data-field={field} data-kind="text">
+      <label htmlFor={id}>{name}</label>
+      <input id={id} type="search" value={draft} placeholder={ctx.s('filter.panel.text', 'Contains…')} onChange={(e) => setDraft(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), apply())} />
+    </div>
+  );
 }
 
 function Widget({ f, v, set, ctx, id, meta }: WidgetProps & { meta: any }) {
@@ -111,6 +126,8 @@ function Widget({ f, v, set, ctx, id, meta }: WidgetProps & { meta: any }) {
         </fieldset>
       );
     }
+    case 'text':
+      return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} id={id} ctx={ctx} />;
     default:
       return null;
   }
