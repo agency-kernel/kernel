@@ -51,7 +51,8 @@ async function setUp(page: Page, base: string, answer: (route: Route) => Promise
   return { selfReads };
 }
 
-const heading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name, exact: true });
+// the header opens the page, so it is the page's level-1 heading (G-PCC-PW9)
+const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
 
 for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const) {
   test(`G40 ${name}: the page header greets the person by first name, the fallback first`, async ({ page }) => {

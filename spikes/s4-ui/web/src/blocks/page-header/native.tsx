@@ -1,8 +1,9 @@
-// `page-header@1` on native: the title as a level-2 heading (the shell shows the page title at level 1), the subtitle muted, the actions below. Native icons
+// `page-header@1` on native: the title as the page's level-1 heading when the page opens with it (G-PCC-PW9: the shell
+// then leaves out its own title), else level 2 under the shell's; the subtitle muted, the actions below. Native icons
 // draw nothing yet (native/src/registry.tsx `Icon`).
 import { View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { headerTitle } from '@s4/runtime';
+import { headerTitle, openingHeader } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useRecords } from '../../../../native/src/blocks/kit.tsx';
 import { ActionBtn, Icon, Txt, useT } from '../../../../native/src/registry.tsx';
@@ -12,11 +13,12 @@ export function NativePageHeader({ node, ctx }: NodeProps) {
   const th = useT();
   // G40: the title's placeholders read the bound row (none bound: the title as written)
   const row = useRecords(p.title_from ?? {}, ctx).res.rows[0];
+  const level = openingHeader(ctx.doc.root) === node.id ? 1 : 2;
   return (
     <View testID={`node-${node.id}`} style={{ gap: th.space(2) }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2) }}>
         <Icon name={p.icon} />
-        <Txt role="heading" level={2} style={{ fontSize: th.title, fontWeight: '700' }}>
+        <Txt role="heading" level={level} style={{ fontSize: th.title, fontWeight: '700' }}>
           {headerTitle(p, row)}
         </Txt>
       </View>

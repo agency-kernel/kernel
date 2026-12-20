@@ -20,6 +20,7 @@ body { background: var(--color-surface-base); }
 /* G-PCC-PW6: from a medium window up the bar is one row: the title takes the room left and cuts with an ellipsis
    (the page header below shows it whole); the controls keep their size. A phone still wraps. */
 .app:not([data-size='compact']) .top { flex-wrap: nowrap; }
+.app:not([data-size='compact']) .top > .top-fill { flex: 1 1 auto; }
 .app:not([data-size='compact']) .top > h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app:not([data-size='compact']) .top > :not(h1) { flex: 0 0 auto; }
 h1, h2, h3 { font-family: var(--font-family-heading); line-height: var(--font-lineHeight-heading); color: var(--color-text-heading); }
@@ -284,7 +285,7 @@ fieldset.ff { border: 0; padding: 0; margin: 0; min-width: 0; }
 .cal-agenda-list { list-style: none; margin: 0; padding: 0; }
 .cal-agenda-list .cal-day ul { list-style: none; margin: 0 0 8px; padding: 0; }
 .page-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
-.page-header h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--font-size-title); }
+.page-header :is(h1, h2) { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--font-size-title); }
 .page-header .meta { margin: var(--space-1) 0 0; }
 .cell-frame { display: inline-flex; flex-direction: column; }
 .cell-main { display: inline-flex; align-items: center; gap: var(--space-1); }
