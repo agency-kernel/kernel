@@ -3,6 +3,7 @@
 //   on the cards; one without it stays, disabled with its reason (the default).
 // - G-PCL-4: an empty list draws the page's own icon and title above its line.
 // - G-PCL-6: a pill column's `icon_map` draws a value it names as an outlined pill with that icon, in the value's tone.
+// - G-PCA-20: a card's badge takes the icon map of the column showing its field, as the table cell does.
 // Documents are compiled here (so the compiler carries the new props) and served with page.route, the records API mocked.
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
@@ -18,7 +19,7 @@ const ROWS = [
   { id: 'b', last_name: 'Roe', first_name: 'Sam', level: 'primary', mode: 'remote', status: 'archived', _can: { archive: false, reactivate: false } },
 ];
 
-async function setUp(page: Page, opts: { rows: typeof ROWS; empty?: unknown }) {
+async function setUp(page: Page, opts: { rows: typeof ROWS; empty?: unknown; card?: unknown }) {
   const files: any = structuredClone(loadTenant(TENANT));
   const visit = (n: any): void => {
     if (Array.isArray(n)) return n.forEach(visit);
@@ -27,6 +28,7 @@ async function setUp(page: Page, opts: { rows: typeof ROWS; empty?: unknown }) {
       n.props.row_actions[0] = { ...n.props.row_actions[0], when_unavailable: 'hide' };
       n.props.columns = n.props.columns.map((c: any) => (c.field === 'status' ? { ...c, format: 'pill', tone_map: { active: 'success' }, icon_map: { active: 'check' } } : c));
       if (opts.empty) n.props.empty = opts.empty;
+      if (opts.card) n.props.card = opts.card;
       return;
     }
     Object.values(n).forEach(visit);
@@ -93,6 +95,18 @@ test('G-PCL-6 web: a pill value the icon map names is an outlined pill with its 
   expect(look.border, 'the border in the value tone').toBe(look.color);
   expect(look.bg, 'no fill').toBe('rgba(0, 0, 0, 0)');
   const plain = page.locator('[data-node="list"] [data-row="b"] .badge.pill');
+  await expect(plain, 'a value the map lacks keeps the plain pill').not.toHaveClass(/outlined/);
+  await expect(plain.locator('svg.icon')).toHaveCount(0);
+});
+
+test('G-PCA-20 web: a card badge takes its column icon map, as the table cell does', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await setUp(page, { rows: ROWS, card: { title: 'last_name', badge: 'status' } });
+  await open(page);
+  const pill = page.locator('[data-node="list"] .card[data-row="a"] .badge.pill');
+  await expect(pill, 'G-PCA-20 WEB CARD BADGE OUTLINED').toHaveClass(/outlined/, { timeout: 10_000 });
+  await expect(pill.locator('svg.icon[data-icon="check"]'), 'G-PCA-20 WEB CARD BADGE ICON').toHaveCount(1);
+  const plain = page.locator('[data-node="list"] .card[data-row="b"] .badge.pill');
   await expect(plain, 'a value the map lacks keeps the plain pill').not.toHaveClass(/outlined/);
   await expect(plain.locator('svg.icon')).toHaveCount(0);
 });

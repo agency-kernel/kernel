@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { TableProps } from '@s4/schema';
-import { actionOffered, iconFor } from '@s4/runtime';
+import { actionOffered, cardBadgeIcons, iconFor } from '@s4/runtime';
 import { html, recordsCtx, textOf } from './native-render.ts';
 
 const { RecordsListView } = await import('../../native/src/blocks/records/table.tsx');
@@ -97,5 +97,15 @@ test('G-PCL-6 native: a pill value the icon map names is an outlined pill with i
   const paid = rowOf(out, 'r2');
   assert.match(paid, /data-testid="pill-icon-check"/, 'G-PCL-6 NATIVE OUTLINED PILL');
   assert.match(paid, /border-top-width:1px/, 'outlined: a border');
+  assert.doesNotMatch(rowOf(out, 'r1'), /pill-icon-/, 'a value the map lacks keeps the plain pill');
+});
+
+test('G-PCA-20: a card badge takes its column icon map, as the table cell does (outlined pill with its icon)', () => {
+  const columns = ['number', { field: 'status', format: 'pill', tone_map: { paid: 'success' }, icon_map: { paid: 'check' } }];
+  assert.equal(cardBadgeIcons('status', columns), (columns[1] as any).icon_map);
+  assert.equal(cardBadgeIcons('number', columns), undefined, 'a column without a map: none');
+  assert.equal(cardBadgeIcons('status', undefined), undefined);
+  const out = list({ columns, card: { title: 'number', badge: 'status' } }, ROWS, 360);
+  assert.match(rowOf(out, 'r2'), /data-testid="pill-icon-check"/, 'G-PCA-20 NATIVE CARD BADGE ICON');
   assert.doesNotMatch(rowOf(out, 'r1'), /pill-icon-/, 'a value the map lacks keeps the plain pill');
 });

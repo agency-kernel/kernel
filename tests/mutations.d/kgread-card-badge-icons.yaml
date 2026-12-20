@@ -1,0 +1,23 @@
+# kgread/bundle-3 (G-PCA-20): a list card's badge takes the icon map of the column showing its field, as the table
+# cell does. Rules: docs/lessons.d/kgread-bundle-3.md. The web door is pinned by test/e2e/table-pcl.spec.ts.
+format: mutations/1
+mutations:
+  # The native card badge drops its column's icon map again: a plain pill on phones.
+  - id: kgread-card-badge-icons-native
+    rule: kgread-bundle-3-1
+    file: spikes/s4-ui/native/src/blocks/records/table.tsx
+    search: "icons={cardBadgeIcons(card.badge, p.columns)}"
+    replace: "icons={undefined}"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/table-pcl.test.ts
+    fails_with: "G-PCA-20 NATIVE CARD BADGE ICON"
+
+  # The web card badge drops its column's icon map again.
+  - id: kgread-card-badge-icons-web
+    rule: kgread-bundle-3-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "icons={cardBadgeIcons(card.badge, p.columns)}"
+    replace: "icons={undefined}"
+    dir: spikes/s4-ui
+    run: npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-pcl
+    fails_with: "G-PCA-20 WEB CARD BADGE OUTLINED"
