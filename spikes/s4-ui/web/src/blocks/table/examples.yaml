@@ -29,6 +29,17 @@ cases:
       id: list
       block: table@2
       props: { query: q.invoices.list, columns: [number, { field: status, format: pill, tone_map: { paid: success, overdue: danger, sent: info } }] }
+  - id: pill-icon-map
+    title: A status pill with a value -> icon map draws that value outlined, its icon first; a hiding row action (G-PCL-3, G-PCL-6)
+    node:
+      type: block
+      id: list
+      block: table@2
+      props:
+        query: q.invoices.list
+        columns: [number, { field: status, format: pill, tone_map: { paid: success }, icon_map: { paid: check } }]
+        row_actions: [{ command: invoice.pay, label: Pay, when_unavailable: hide }]
+        empty: { label: Invoices you send appear here, title: No invoices yet, icon: receipt }
   - id: steps
     title: A row's steps as icons, done or not, in the configured order (G25)
     node:

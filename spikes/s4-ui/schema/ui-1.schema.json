@@ -1470,6 +1470,13 @@
               "minLength": 1,
               "maxLength": 500
              },
+             "when_unavailable": {
+              "type": "string",
+              "enum": [
+               "hide",
+               "disable"
+              ]
+             },
              "input": {
               "essential": true,
               "type": "object",
@@ -2273,6 +2280,13 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 500
+       },
+       "when_unavailable": {
+        "type": "string",
+        "enum": [
+         "hide",
+         "disable"
+        ]
        },
        "input": {
         "essential": true,

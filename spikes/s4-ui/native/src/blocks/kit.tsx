@@ -4,10 +4,10 @@
 // that changes. No DOM here: React Native components only.
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { celBool, evalArgs, formatHref, formatOf, formatValue, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
+import { actionOffered, celBool, evalArgs, formatHref, formatOf, formatValue, iconFor, pillTone, toneValue, withControls, type EntityMeta, type QueryResult, type RecordsApi, type Row } from '@s4/runtime';
 import type { ReasonCode } from '@s4/schema';
 import { bindingArgs, type RenderCtx } from '@s4/runtime/host';
-import { Btn, Link, Txt, useT } from '../registry.tsx';
+import { Btn, Icon, Link, Txt, useT } from '../registry.tsx';
 import { formatOptions, reasonText, unavailableText } from './records/logic.ts';
 
 export { ActionBtn, Btn, Card, H, Link, RowActions, scopeArgs, Txt, useT } from '../registry.tsx';
@@ -80,7 +80,7 @@ export function useMeta(ctx: RenderCtx, query: string | undefined, entity?: stri
  * The three states a data block shows instead of its content: loading (busy, a spinner), empty (the block's or the
  * document's empty text) and error (the refusal's reason as an alert). Each carries a test id for the parity run.
  */
-export function BlockState({ kind, ctx, text }: { kind: 'loading' | 'empty' | 'error'; ctx: RenderCtx; text?: string }) {
+export function BlockState({ kind, ctx, text, icon, title }: { kind: 'loading' | 'empty' | 'error'; ctx: RenderCtx; text?: string; icon?: string; title?: string }) {
   const th = useT();
   if (kind === 'loading')
     return (
@@ -92,7 +92,10 @@ export function BlockState({ kind, ctx, text }: { kind: 'loading' | 'empty' | 'e
     );
   if (kind === 'empty')
     return (
-      <View testID="block-empty" style={{ paddingVertical: th.space(3) }}>
+      // G-PCL-4: a list's own icon and title above its line, when it gives them
+      <View testID="block-empty" style={{ paddingVertical: th.space(3), gap: th.space(1), alignItems: icon || title ? 'center' : undefined }}>
+        {icon ? <View testID={`empty-icon-${icon}`}><Icon name={icon} size={32} /></View> : null}
+        {title ? <View testID="empty-title"><Txt role="heading" style={{ fontWeight: '600' }}>{title}</Txt></View> : null}
         <Txt style={{ color: th.c('text.muted') }}>{text ?? ctx.s('table.empty')}</Txt>
       </View>
     );
@@ -119,13 +122,25 @@ export function ErrorState({ ctx, error, meta }: { ctx: RenderCtx; error: Reason
  * in a link), everything else as its text. `text` replaces the registry's text (an option's label), not the drawing.
  * Anything unknown renders as plain text: the fallback rule.
  */
-export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; zone?: string; text?: string; inLink?: boolean }) {
+export function Formatted({ v, format, ctx, tones, icons, zone, text, inLink }: { v: unknown; format: string | undefined; ctx: RenderCtx; tones?: unknown; icons?: unknown; zone?: string; text?: string; inLink?: boolean }) {
   const th = useT();
   const o = formatOptions(ctx.doc, tones, zone);
   const shown = text ?? formatValue(v, format, ctx.locale, o);
   const f = formatOf(format);
   if (!f || v === null || v === undefined || v === '') return <Txt>{shown}</Txt>;
-  if (f.render === 'pill') return <Txt style={{ fontSize: th.small, fontWeight: '600', color: toneValue(pillTone(v, o), th.t) }}>{shown}</Txt>;
+  if (f.render === 'pill') {
+    const color = toneValue(pillTone(v, o), th.t);
+    // G-PCL-6: a value the column's icon map names is an outlined pill, its icon before its text, all in its tone
+    const icon = iconFor(icons, v);
+    if (icon)
+      return (
+        <View testID={`pill-icon-${icon}`} style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, borderWidth: 1, borderColor: color, borderRadius: th.radius, paddingHorizontal: th.space(2), paddingVertical: 2 }}>
+          <Icon name={icon} size={14} />
+          <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>
+        </View>
+      );
+    return <Txt style={{ fontSize: th.small, fontWeight: '600', color }}>{shown}</Txt>;
+  }
   if ((f.render === 'mailto' || f.render === 'tel') && !inLink) {
     const href = formatHref(format, v);
     if (href) return <Link ctx={ctx} to={{ href }}>{shown}</Link>;
@@ -138,8 +153,9 @@ export function Formatted({ v, format, ctx, tones, zone, text, inLink }: { v: un
  * opens the command's form route; with `input`, it asks one value among a query's rows first; with `confirm`, it asks
  * once more inline (no browser dialog on native). A route action is a link to its form.
  */
-/** Whether an action's presentation rule (`show_if`, over the row and the page scope) holds; the server still decides. */
-export const shownFor = (a: { show_if?: string }, ctx: RenderCtx, row: Row) => !a.show_if || celBool(a.show_if, { ...ctx.scope, row });
+/** Whether an action's presentation rules hold: `show_if` (over the row and the page scope), and a command the row
+ *  refuses is not one that hides then (`when_unavailable: hide`, G-PCL-3); the server still decides. */
+export const shownFor = (a: { show_if?: string; command?: string; when_unavailable?: string }, ctx: RenderCtx, row: Row) => (!a.show_if || celBool(a.show_if, { ...ctx.scope, row })) && actionOffered(a, row);
 
 export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: Row; meta?: EntityMeta | null }) {
   const th = useT();

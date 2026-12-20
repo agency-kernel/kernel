@@ -18,3 +18,4 @@ export * from "./drawers.ts";
 export * from "./rank.ts";
 export * from "./detail-header.ts";
 export * from "./pager.ts";
+export * from "./row-actions.ts";

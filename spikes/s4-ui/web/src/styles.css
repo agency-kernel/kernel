@@ -118,6 +118,14 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
 .btn.icon-btn svg.icon { width: 20px; height: 20px; }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: var(--pill-radius); background: var(--pill-background); font-size: var(--font-size-small); border: 1px solid var(--pill-border); }
+/* G-PCL-6: an outlined pill with its value's icon: no fill, the border in the value's tone (set inline) */
+.badge.pill.outlined { display: inline-flex; align-items: center; gap: 4px; background: transparent; }
+.badge.pill.outlined svg.icon { width: 14px; height: 14px; }
+/* G-PCL-4: a list's own empty state: its icon and title above its line */
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-4) 0; text-align: center; }
+.empty-state .empty-icon { color: var(--color-text-muted); }
+.empty-state .empty-title { margin: 0; font-weight: var(--font-weight-strong); }
+.empty-state [data-empty] { margin: 0; color: var(--color-text-muted); }
 .progress progress { accent-color: var(--progress-fill); background: var(--progress-track); }
 .steps { display: inline-flex; gap: 4px; align-items: center; }
 .steps .step { display: inline-flex; }

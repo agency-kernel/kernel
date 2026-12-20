@@ -4,7 +4,7 @@
 // with a catalogue example. The renderers, SVG paths and tone tokens behind each name live beside this file.
 
 export { ICON_NAMES, TONE_NAMES, FORMAT_NAMES, type IconName, type ToneName, type FormatName, type RegistryKind } from './names.ts';
-export { ICON_SHAPES, iconShape, type IconNode } from './icons.ts';
+export { ICON_SHAPES, iconFor, iconShape, type IconNode } from './icons.ts';
 export { DEFAULT_ICON_SET, ICON_SET_KEY, ICON_SET_NAMES, ICON_SETS, iconSetOf, resolveIcon, type IconSet, type SetNode } from './icon-sets.ts';
 export { TONE_TOKENS, toneOf, toneFor, toneCssVar, toneValue } from './tones.ts';
 export { elapsedOf, FORMATS, formatHref, formatOf, labelsOf, pillTone, stepsOf, type FormatEntry, type FormatOptions, type FormatRender, type Step, type StepConfig } from './formats.ts';

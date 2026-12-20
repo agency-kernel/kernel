@@ -331,6 +331,7 @@ export class Compiler {
         ...(a.on_success ? { on_success: a.on_success } : {}),
         ...(a.form ? { form: a.form } : {}),
         ...(a.input ? { input: a.input } : {}),
+        ...(a.when_unavailable === 'hide' ? { when_unavailable: 'hide' as const } : {}),
         ...client_if,
       };
     if (a.link_from) {

@@ -100,6 +100,15 @@ export const ICON_SHAPES: Readonly<Record<string, readonly IconNode[]>> = {
 };
 
 /** The shape of a registry icon, or null for a name outside the registry (a renderer then draws nothing). */
+/** G-PCL-6: the registry icon a value -> icon map gives a value (`icon_map` of a pill column); none when the map lacks the
+ *  value or names an icon the registry does not have (an unknown name draws nothing, as everywhere). */
+export function iconFor(map: unknown, value: unknown): string | null {
+  if (!map || typeof map !== 'object' || Array.isArray(map) || value === null || value === undefined) return null;
+  const key = String(value);
+  const name = Object.hasOwn(map, key) ? (map as Record<string, unknown>)[key] : undefined;
+  return typeof name === 'string' && iconShape(name) ? name : null;
+}
+
 export function iconShape(name: string): readonly IconNode[] | null {
   return Object.hasOwn(ICON_SHAPES, name) ? ICON_SHAPES[name] : null;
 }

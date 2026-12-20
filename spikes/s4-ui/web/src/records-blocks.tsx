@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { activeFilters, breaksAnywhere, cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
@@ -53,9 +53,9 @@ function display(meta: EntityMeta | null, field: string, v: unknown, format: str
   return formatValue(v, format, locale, o);
 }
 /** A cell or field: the display text (option and state labels included) drawn in its format. */
-function Cell({ ctx, meta, row, field, col, format, tones, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
+function Cell({ ctx, meta, row, field, col, format, tones, icons, steps, zone, inLink }: { ctx: RenderCtx; meta: EntityMeta | null; row: Row; field: string; col?: unknown; format?: string; tones?: unknown; icons?: unknown; steps?: readonly StepConfig[]; zone?: string; inLink?: boolean }) {
   const v = col === undefined ? getPath(row, field) : columnValue(row, col);
-  return <Formatted v={v} format={format} ctx={ctx} tones={tones} steps={steps} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone, steps))} />;
+  return <Formatted v={v} format={format} ctx={ctx} tones={tones} icons={icons} steps={steps} zone={zone} inLink={inLink} text={display(meta, field, v, format, ctx.locale, formatOptions(ctx, tones, zone, steps))} />;
 }
 /** The zone a block's `zone_field` names on a row, if any. */
 const zoneOf = (p: any, row: Row | undefined) => (p.zone_field && row?.[p.zone_field] ? String(row[p.zone_field]) : undefined);
@@ -85,8 +85,9 @@ function unavailable(ctx: RenderCtx, meta: EntityMeta | null | undefined, row: R
 
 /** A command button; with `input`, asks one value (select over a query) before running; with `form`, opens the
  *  form that asks the command's inputs. Disabled with the reason when the row's flag says no. */
-/** Whether an action's `show_if` (if any) holds for this row. */
-export const shownFor = (a: { show_if?: string }, ctx: RenderCtx, row: Row) => !a.show_if || celBool(a.show_if, { ...ctx.scope, row });
+/** Whether a row shows an action: its `show_if` (if any) holds, and a command the row refuses is not one that hides
+ *  then (`when_unavailable: hide`, G-PCL-3). */
+export const shownFor = (a: { show_if?: string; command?: string; when_unavailable?: string }, ctx: RenderCtx, row: Row) => (!a.show_if || celBool(a.show_if, { ...ctx.scope, row })) && actionOffered(a, row);
 
 /** A row action's look: an icon-only button (its label as the accessible name) when it names a known icon, its icon
  *  and border in the action's tone (iconButton.* when none); the text button otherwise. */
@@ -284,7 +285,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   // the row's actions it shows (`show_if`), the first `row_actions_inline` inline and the rest in its overflow menu (G77)
   const actions = (row: Row) => {
     if (!acts.length) return false;
-    const { inline, more } = splitActions(acts.map((a, i) => ({ a, i })).filter(({ a }) => shownFor(a as { show_if?: string }, ctx, row)), p.row_actions_inline);
+    const { inline, more } = splitActions(acts.map((a, i) => ({ a, i })).filter(({ a }) => shownFor(a as { show_if?: string; command?: string; when_unavailable?: string }, ctx, row)), p.row_actions_inline);
     const el = ({ a, i }: { a: DocAction; i: number }) => <RowAction key={i} a={a} ctx={ctx} row={row} meta={meta} />;
     return (
       <div className="row-actions">
@@ -349,8 +350,15 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
       {p.pager !== 'numbered' && <p className="meta" role="status" data-total={total}>
         {interpolate(ctx.s('table.range', '{from}–{to} of {total}'), { from: String(total ? page * size + 1 : 0), to: String(Math.min(total, page * size + res.rows.length)), total: String(total) })}
       </p>}
-      {/* the page's own empty label (`empty.label`, localised by the compiler) when it has one, else the generic text */}
-      {res.rows.length === 0 && !loading && <p data-empty>{p.empty?.label ?? ctx.s('table.empty')}</p>}
+      {/* the page's own empty label (`empty.label`, localised by the compiler) when it has one, else the generic text;
+          above it the page's own icon and title (G-PCL-4), when it gives them */}
+      {res.rows.length === 0 && !loading && (p.empty?.icon || p.empty?.title ? (
+        <div className="empty-state" data-empty-state>
+          {p.empty.icon && <span className="empty-icon" data-empty-icon={p.empty.icon}><Icon name={p.empty.icon} size={32} /></span>}
+          {p.empty.title && <p className="empty-title" data-empty-title>{p.empty.title}</p>}
+          <p data-empty>{p.empty.label}</p>
+        </div>
+      ) : <p data-empty>{p.empty?.label ?? ctx.s('table.empty')}</p>)}
       {!cards && res.rows.length > 0 && (
         <div className="tbl-wrap">
           <table className="tbl">
