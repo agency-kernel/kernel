@@ -88,8 +88,14 @@ update:
   fields: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation, message_to_provider]
 list:
   filter: [occurrence_id, site_id, provider_id, beneficiary_id, status, appreciation, created_at]
-  sort: [created_at, completed_at, rating_overall]
+  sort: [created_at, completed_at, rating_overall, occurrence_starts_at]
   default_sort: created_at
+read_model:
+  labels:
+    # Its session's title and start (G49), kept in step when the session is renamed or moved: a pupil's list of
+    # feedback names the session each one is about, like report sections and event summaries do.
+    - { name: occurrence_title, of: occurrence_id, label: field.session_feedback.occurrence_title }
+    - { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.session_feedback.occurrence_starts_at }
 access:
   entity_type: SessionFeedback
   attrs:
