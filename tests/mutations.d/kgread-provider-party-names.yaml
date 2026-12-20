@@ -1,0 +1,40 @@
+# Lane KG-READ (20 Dec), G-PCB-15: a lookup read as the kernel (`read: kernel`) names a session's participants for
+# whoever reads the participation, the target's display only, and only a display within the target's summary.
+format: mutations/1
+mutations:
+  # Read under the reader's view again: the provider's pupil reads no name.
+  - id: kgread-lookup-read-kernel
+    rule: G-PCB-15
+    file: crates/kernel/src/browse.rs
+    search: "true if k.kernel => Residual::Always,"
+    replace: "true if k.kernel && false => Residual::Always,"
+    run: cargo test -p server --all-features --test planning_server participations_name_their_party_and_session
+    fails_with: "the provider names the pupil of the session they deliver"
+    needs: [db]
+  # A kernel-read lookup on a target whose display is outside its summary would show what a summary reader cannot.
+  - id: kgread-lookup-read-kernel-summary
+    rule: G-PCB-15
+    file: crates/manifest/src/validate.rs
+    search: "find(|p| !in_summary(p))"
+    replace: "find(|p| !in_summary(p) && false)"
+    run: cargo test -p manifest a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a kernel-read lookup on a target with no summary: loaded"
+  # A kernel-read lookup showing a field of its own choosing, not the display.
+  - id: kgread-lookup-read-kernel-display-only
+    rule: G-PCB-15
+    file: crates/manifest/src/validate.rs
+    search: "if k.field.is_some() {"
+    replace: "if k.field.is_some() && false {"
+    run: cargo test -p manifest a_lookup_matches_and_shows_no_internal_field
+    fails_with: "a kernel-read lookup showing a field"
+  # Rev1 #143: read as the kernel, the view residual no longer carries the tenant; the lookup's own tenant clause and
+  # row-level security each keep another agency's record of the same user out. The test plants a relaxed policy on
+  # individuals (in its own database) so that the clause alone is what it checks.
+  - id: kgread-lookup-read-kernel-tenant
+    rule: G-PCB-15
+    file: crates/kernel/src/query.rs
+    search: "\"(SELECT {display} FROM {rel} AS _lk WHERE _lk.{tc} = {t1} AND _lk.{by} = {o}.{on}{access} \\"
+    replace: "\"(SELECT {display} FROM {rel} AS _lk WHERE (_lk.{tc} = _lk.{tc} OR _lk.{tc} = {t1}) AND _lk.{by} = {o}.{on}{access} \\"
+    run: cargo test -p server --all-features --test planning_server participations_name_their_party_and_session
+    fails_with: "without row-level security, the lookup's tenant clause keeps another agency's name out"
+    needs: [db]

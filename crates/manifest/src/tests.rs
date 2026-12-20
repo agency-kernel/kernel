@@ -4572,6 +4572,22 @@ fn a_lookup_matches_and_shows_no_internal_field() {
         "entity: individual, by: actor_id, field: email,",
         "lookup person_label: field individual.email is not a plain field (or it is internal)",
     );
+    // G-PCB-15: a lookup read as the kernel shows the target's display to whoever reads the row: the display only,
+    // and only a display the target shows to its least reader (every field in its `access.summary`).
+    refused_as(
+        "a kernel-read lookup showing a field",
+        PARTICIPATION,
+        "on: party_id, read: kernel,",
+        "on: party_id, read: kernel, field: first_name,",
+        "lookup party_label: read: kernel shows the target's display only, never a field",
+    );
+    refused_as(
+        "a kernel-read lookup on a target with no summary",
+        PARTICIPATION,
+        "entity: occurrence, by: id, on: occurrence_id, label:",
+        "entity: occurrence, by: id, on: occurrence_id, read: kernel, label:",
+        "lookup occurrence_label: read: kernel needs every field of occurrence's display in its access.summary",
+    );
 }
 
 /// G-PCA-6: list labels name the items of a ref list (G79) of the record, never internal (the names would show what it

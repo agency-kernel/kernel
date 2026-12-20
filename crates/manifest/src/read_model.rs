@@ -160,7 +160,22 @@ pub struct LookupDecl {
     /// a plain field, never internal or json; an instant reads as RFC 3339 text in UTC.
     #[serde(default)]
     pub field: Option<String>,
+    /// Whose view of the target the lookup reads under (G-PCB-15): the reader's own (default), or the kernel's
+    /// (`kernel`): then whoever reads this record reads the target's display, even where they may not read the
+    /// target (a session's provider reads the name of each participant). Only the display, never a `field`, and
+    /// only where every field of the display is in the target's `access.summary` (checked at load).
+    #[serde(default)]
+    pub read: LookupRead,
     pub label: String,
+}
+
+/// See [`LookupDecl::read`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LookupRead {
+    #[default]
+    Caller,
+    Kernel,
 }
 
 /// The labels of a list of references (G-PCA-6): `of` is a ref list (G79), and the column reads, on list rows, as a
