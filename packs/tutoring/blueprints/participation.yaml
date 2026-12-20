@@ -46,7 +46,10 @@ update:
 # nothing stored. Sortable, never filtered or searched (the list filters by `occurrence_id` and `party_id`).
 read_model:
   lookups:
-    - { name: party_label, entity: individual, by: actor_id, on: party_id, label: field.participation.party_label }
+    # The name reads for whoever reads the participation (`read: kernel`, G-PCB-15): a session's provider names each
+    # participant of the sessions they deliver without reading their directory record (its display is in the
+    # individual's summary).
+    - { name: party_label, entity: individual, by: actor_id, on: party_id, read: kernel, label: field.participation.party_label }
     - { name: occurrence_label, entity: occurrence, by: id, on: occurrence_id, label: field.participation.occurrence_label }
     - { name: occurrence_starts_at, entity: occurrence, by: id, on: occurrence_id, field: starts_at, label: field.participation.occurrence_starts_at }
 relations:

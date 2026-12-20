@@ -3974,8 +3974,9 @@ async fn a_pair_counts_its_sessions_and_reports_as_its_reader_sees_them() {
 }
 
 /// G130: a participation list names who takes part (their directory record, through their user id) and the session
-/// (its title and start), each read under the reader's own view: a reader who may not see the person's record reads
-/// no name, while the row itself and the session stay. The start sorts the list.
+/// (its title and start). The session reads under the reader's own view; the name reads for whoever reads the
+/// participation (G-PCB-15, `read: kernel`: a session's provider names its pupils), the person's display only. The
+/// start sorts the list.
 #[tokio::test]
 async fn participations_name_their_party_and_session() {
     let Some(w) = world().await else { return };
@@ -4077,8 +4078,83 @@ async fn participations_name_their_party_and_session() {
     let mut names: Vec<J> = one.iter().map(|p| p["party_label"].clone()).collect();
     names.sort_by_key(|n| n.to_string());
     assert_eq!(names, vec![json!("Ann Doe"), json!("Bob Doe")], "{one:?}");
-    // A narrower reader: the site-A coordinator still reads the rows, but no name for a person whose record now
-    // sits at a site they do not see.
+    // G-PCB-15: the session's provider reads the name of their pupil, whose directory record they may not read.
+    let ttok = w.s.auth.issue(w.tenant, ActorId(t), 3600).unwrap();
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/individual?f.actor_id={c}"),
+            &ttok,
+            None,
+        )
+        .await;
+    assert!(
+        st == StatusCode::OK && j["items"].as_array().is_some_and(|a| a.is_empty()),
+        "the tutor reads no directory record of the pupil: {st} {j}"
+    );
+    let theirs = rows(
+        ttok.clone(),
+        format!("f.occurrence_id={}&f.party_id={c}", uuid(&early["id"])),
+    )
+    .await;
+    assert_eq!(
+        theirs
+            .iter()
+            .map(|p| p["party_label"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!("Bob Doe")],
+        "the provider names the pupil of the session they deliver: {theirs:?}"
+    );
+    // The same pupil (their user id) in another agency, under another name, on a record that comes first in id
+    // order: read as the kernel, the name is still this agency's record, never the other's.
+    let far = TenantId(Uuid::new_v4());
+    w.db.add_tenant(far, true).await;
+    let far_site = Uuid::new_v4();
+    w.db.add_org(far, &[(far_site, None)]).await;
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id)
+         VALUES ('{}', '00000000-0000-7000-8000-000000000001', '{far_site}', 'Bob', 'Far', 'learner', '{c}')",
+        far.0
+    ))
+    .await;
+    let theirs = rows(
+        ttok.clone(),
+        format!("f.occurrence_id={}&f.party_id={c}", uuid(&early["id"])),
+    )
+    .await;
+    assert_eq!(
+        theirs
+            .iter()
+            .map(|p| p["party_label"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!("Bob Doe")],
+        "the provider never reads the pupil's name from another agency: {theirs:?}"
+    );
+    // Rev1 #143: the lookup's own tenant clause holds without row-level security too. Planted in this test's own
+    // database, as the owner: the directory's policy lets every agency's row through, so the clause alone keeps the
+    // other agency's record out (a read as the kernel carries no tenant condition from the view).
+    w.db.exec(
+        "DROP POLICY tenant_isolation ON individuals;
+         CREATE POLICY tenant_isolation ON individuals USING (true) WITH CHECK (true);",
+    )
+    .await;
+    let theirs = rows(
+        ttok.clone(),
+        format!("f.occurrence_id={}&f.party_id={c}", uuid(&early["id"])),
+    )
+    .await;
+    assert_eq!(
+        theirs
+            .iter()
+            .map(|p| p["party_label"].clone())
+            .collect::<Vec<_>>(),
+        vec![json!("Bob Doe")],
+        "without row-level security, the lookup's tenant clause keeps another agency's name out: {theirs:?}"
+    );
+    w.db.exec("SELECT kernel_protect('individuals'::regclass)")
+        .await;
+    // A narrower reader: the site-A coordinator reads the rows, and the name of a person whose record now sits at a
+    // site they do not see (the name goes with the participation), never the record itself.
     w.db.exec(&format!(
         "UPDATE individuals SET site_id = '{}' WHERE id = '{ann}'",
         w.site_b
@@ -4092,9 +4168,18 @@ async fn participations_name_their_party_and_session() {
     assert_eq!(narrow.len(), 1, "{narrow:?}");
     assert_eq!(
         (&narrow[0]["party_label"], &narrow[0]["occurrence_label"]),
-        (&J::Null, &json!("Physics")),
-        "no name from a record the reader cannot see: {narrow:?}"
+        (&json!("Ann Doe"), &json!("Physics")),
+        "the name goes with the participation: {narrow:?}"
     );
+    let (st, j) = w
+        .req(
+            "GET",
+            &format!("/v1/records/individual/{ann}"),
+            &w.coord_a,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "never the record itself: {j}");
     let wide = rows(
         w.admin.clone(),
         format!("f.occurrence_id={}&f.party_id={t}", uuid(&late_first["id"])),
