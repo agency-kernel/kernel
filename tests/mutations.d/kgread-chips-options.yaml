@@ -1,0 +1,23 @@
+# kgread/bundle-4: a filter panel's chips field takes `options`, the values it offers out of the field's own, so a
+# family page lists only the session states it may show. Rules: docs/lessons.d/kgread-bundle-4.md.
+format: mutations/1
+mutations:
+  # The chips list every state again, whatever the page names.
+  - id: kgread-chips-options-narrow
+    rule: kgread-bundle-4-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/logic.ts
+    search: "  if (!f.options) return all;"
+    replace: "  return all;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "CHIPS OPTIONS: ONLY THE LISTED STATES, IN THEIR ORDER"
+
+  # `options` on a widget that is not chips passes the compiler (and silently does nothing).
+  - id: kgread-chips-options-compile
+    rule: kgread-bundle-4-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "if (fl.options !== undefined && fl.kind !== 'chips')"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/filter-panel.test.ts
+    fails_with: "OPTIONS ON A NON-CHIPS WIDGET ARE REFUSED"

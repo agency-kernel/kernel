@@ -46,6 +46,16 @@ cases:
           - { field: last_name, kind: text }
           - { field: status, kind: chips }
           - { field: created_at, kind: date_range }
+  - id: chips-options
+    title: 'Chips over some of the states only (`options`, in their order): a page for a narrower audience offers the states it may show'
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        fields:
+          - { field: status, kind: chips, options: [active] }
   - id: text
     title: 'Free text (G-PCA-17): contains by default, `op: eq` for an exact match; sent on Enter or when the input is left'
     node:

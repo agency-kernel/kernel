@@ -5,7 +5,7 @@ import { FILTER_PANEL_KINDS, FILTER_PANEL_OP, type FilterPanelKind } from '@s4/s
 import type { EntityMeta, FieldMeta, FilterNode, Term } from '@s4/runtime';
 
 export type Preset = string | { span: string; n: number };
-export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string };
+export type PanelField = { field: string; kind: string; label?: string; query?: string; value?: string; option_label?: string; presets?: Preset[]; op?: string; options?: string[] };
 /** The panel's own props the renderers read besides `fields` (`more_after`: fields from this index on fold behind
  * "More filters"; absent: every field shows, as before). */
 export type PanelProps = { fields?: PanelField[]; more_after?: number };
@@ -229,9 +229,10 @@ export function targetQuery(root: unknown, id: string): string | undefined {
 }
 
 /** Options of a chips or ref widget: the query's rows when it has one, else the lifecycle states or the field's
- * closed list. */
+ * closed list; a chips field's own `options` keeps only those values, in its order. */
 export function optionsOf(f: PanelField, fm: FieldMeta, meta: EntityMeta, rows: Record<string, unknown>[]): { value: string; label: string }[] {
   if (f.query) return rows.filter((r) => r[f.value ?? 'id'] !== undefined && r[f.value ?? 'id'] !== null).map((r) => ({ value: String(r[f.value ?? 'id']), label: String(r[f.option_label ?? 'name'] ?? r[f.value ?? 'id']) }));
-  if (meta.status_field === fm.name) return meta.states;
-  return fm.options ?? [];
+  const all = meta.status_field === fm.name ? meta.states : (fm.options ?? []);
+  if (!f.options) return all;
+  return f.options.flatMap((v) => all.filter((o) => o.value === v));
 }

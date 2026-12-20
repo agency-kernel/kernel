@@ -301,6 +301,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         // widget's kind maps to
         // G-PCA-17: a panel's `op` belongs to its text widget only
         if (fl.op !== undefined && fl.kind !== 'text') out.push({ code: 'ui.filter.op_without_text', params: { node: where, field: name, kind: String(fl.kind) } });
+        // a panel's `options` narrows its chips only (a family page lists the states it may show)
+        if (fl.options !== undefined && fl.kind !== 'chips') out.push({ code: 'ui.filter.options_without_chips', params: { node: where, field: name, kind: String(fl.kind) } });
         const panelOp = fl.kind === 'text' ? (fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind) ? FILTER_PANEL_OP[fl.kind as keyof typeof FILTER_PANEL_OP] : undefined;
         for (const op of fl.ops ?? (panelOp ? [panelOp] : [])) {
           if (ops.includes(op)) continue;

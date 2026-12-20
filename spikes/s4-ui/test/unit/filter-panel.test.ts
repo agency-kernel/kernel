@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { compileScreen, validateBundle, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, FILTER_PANEL_MAX_FIELDS, type ScreenDoc } from '@s4/schema';
 import type { EntityMeta } from '@s4/runtime';
-import { assign, filterOf, presetsOf, shown, splitMore, stateOf, termOf, wireType, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
+import { assign, filterOf, optionsOf, presetsOf, shown, splitMore, stateOf, termOf, wireType, type PanelField } from '../../web/src/blocks/filter-panel/logic.ts';
 import { bundleFor, core } from './helpers.ts';
 
 const F: PanelField[] = [
@@ -256,4 +256,30 @@ test('a text field is checked at build: its op is contains or eq, only text take
   assert.ok(level.some((e) => e.code === 'ui.filter.not_searchable' && e.params.field === 'level'), JSON.stringify(level));
   const chipsOp = bundleFor(t, add({ field: 'level', kind: 'chips', op: 'eq' })).errors;
   assert.ok(chipsOp.some((e) => e.code === 'ui.filter.op_without_text' && e.params.field === 'level'), `G-PCA-17: AN OP ON A NON-TEXT WIDGET IS REFUSED ${JSON.stringify(chipsOp)}`);
+});
+
+test('chips `options`: only the values listed, in their order, out of the states or the closed list; refused on another kind', () => {
+  const states = [
+    { value: 'planned', label: 'Planned' },
+    { value: 'in_progress', label: 'In progress' },
+    { value: 'done', label: 'Done' },
+    { value: 'archived', label: 'Archived' },
+  ];
+  const meta = { entity: 'occurrence', label: 'Session', fields: [], states, status_field: 'status', commands: {} } as any;
+  const fm = { name: 'status', type: 'text' } as any;
+  assert.deepEqual(optionsOf({ field: 'status', kind: 'chips' }, fm, meta, []), states, 'absent: every state');
+  assert.deepEqual(
+    optionsOf({ field: 'status', kind: 'chips', options: ['done', 'planned', 'unknown'] }, fm, meta, []).map((o) => o.value),
+    ['done', 'planned'],
+    'CHIPS OPTIONS: ONLY THE LISTED STATES, IN THEIR ORDER',
+  );
+  const closed = { name: 'level', type: 'text', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] } as any;
+  assert.deepEqual(optionsOf({ field: 'level', kind: 'chips', options: ['b'] }, closed, meta, []), [{ value: 'b', label: 'B' }], 'a closed list too');
+  assert.ok(BLOCK_PROPS['filter-panel@1'].safeParse({ targets: ['list'], fields: [{ field: 'status', kind: 'chips', options: ['done'] }] }).success);
+  assert.ok(!BLOCK_PROPS['filter-panel@1'].safeParse({ targets: ['list'], fields: [{ field: 'status', kind: 'chips', options: [] }] }).success, 'at least one');
+  const t = 'oakridge-tutoring';
+  const add = (fl: any) => (f: any) => (withPanel(f), f.pages['page.learners'].layout.children[0].props.fields.push(fl));
+  assert.deepEqual(bundleFor(t, add({ field: 'status', kind: 'chips', options: ['active'] })).errors, []);
+  const onText = bundleFor(t, add({ field: 'last_name', kind: 'text', options: ['x'] })).errors;
+  assert.ok(onText.some((e) => e.code === 'ui.filter.options_without_chips' && e.params.field === 'last_name'), `OPTIONS ON A NON-CHIPS WIDGET ARE REFUSED ${JSON.stringify(onText)}`);
 });
