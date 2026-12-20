@@ -97,6 +97,8 @@ export const ICON_SHAPES: Readonly<Record<string, readonly IconNode[]>> = {
   'shield-check': [['path', {'d': 'M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'}], ['path', {'d': 'm9 12 2 2 4-4'}]], // shield-check
   'gauge': [['path', {'d': 'm12 14 4-4'}], ['path', {'d': 'M3.34 19a10 10 0 1 1 17.32 0'}]], // gauge
   'trending-up': [['polyline', {'points': '22 7 13.5 15.5 8.5 10.5 2 17'}], ['polyline', {'points': '16 7 22 7 22 13'}]], // trending-up
+  'mars': [['path', {'d': 'M16 3h5v5'}], ['path', {'d': 'm21 3-6.75 6.75'}], ['circle', {'cx': '10', 'cy': '14', 'r': '6'}]], // mars
+  'venus': [['path', {'d': 'M12 15v7'}], ['path', {'d': 'M9 19h6'}], ['circle', {'cx': '12', 'cy': '9', 'r': '6'}]], // venus
 };
 
 /** The shape of a registry icon, or null for a name outside the registry (a renderer then draws nothing). */

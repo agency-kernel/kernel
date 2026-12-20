@@ -21,7 +21,7 @@ export function WeeklyGrid({ node, ctx }: NodeProps) {
     return (
       <section className="block weekly-grid" data-node={node.id} data-unbound aria-label={title}>
         <h2>{title}</h2>
-        <p role="note">{interpolate(ctx.s('weekly.unbound', 'Set {field} first: the times are kept per {field}.'), { field: g.unbound.join(', ') })}</p>
+        <p role="note">{interpolate(node.props.unbound ?? ctx.s('weekly.unbound', 'Set {field} first: the times are kept per {field}.'), { field: g.unbound.join(', ') })}</p>
       </section>
     );
   if (!g.ok || !g.days.length) return null;
