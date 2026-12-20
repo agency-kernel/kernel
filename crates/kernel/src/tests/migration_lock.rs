@@ -91,7 +91,13 @@ fn migrations_lock_is_current() {
     let (problems, want) = lock_check(&have, versioned());
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     if std::env::var("KERNEL_WRITE_GENERATED").as_deref() == Ok("1") {
-        std::fs::write(&path, &want).unwrap_or_else(|e| panic!("write {LOCK_FILE}: {e}"));
+        // `landed_migrations_are_unchanged_against_the_base` reads this file on another test thread: write only a
+        // change, and through a rename, so it never sees a truncated lock (CI flake on 20 Dec, about 4% of runs).
+        if have != want {
+            let tmp = path.with_extension("lock.tmp");
+            std::fs::write(&tmp, &want).unwrap_or_else(|e| panic!("write {LOCK_FILE}: {e}"));
+            std::fs::rename(&tmp, &path).unwrap_or_else(|e| panic!("write {LOCK_FILE}: {e}"));
+        }
         return;
     }
     assert!(
