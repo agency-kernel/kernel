@@ -197,3 +197,57 @@ test('the panel is validated, sent with a target the reader may read, and a deni
   assert.ok(![...blocks(docOf(ok.bundle, ['manager'], core.clients[1])).values()].some((n) => n.block === 'filter-panel@1'));
   assert.deepEqual(validateBundle(ok.bundle), []);
 });
+
+// G-PCA-17: a `text` widget sends the typed text with `contains` (or `eq` when configured), round-trips, and shows only
+// where the server serves that operator on a plain field.
+test('a text widget sends contains (or its configured eq), round-trips, and shows only where that operator is served', () => {
+  const name: PanelField = { field: 'last_name', kind: 'text' };
+  const code: PanelField = { field: 'code', kind: 'text', op: 'eq' };
+  assert.deepEqual(termOf(name, { value: '  Mart ' }, 'text'), { field: 'last_name', op: 'contains', value: 'Mart' });
+  assert.equal(termOf(name, { value: '   ' }, 'text'), null, 'blank text is no term');
+  assert.equal(termOf(name, {}, 'text'), null);
+  assert.deepEqual(termOf(code, { value: 'AB-12' }, 'text'), { field: 'code', op: 'eq', value: 'AB-12' }, 'G-PCA-17: A TEXT WIDGET WITH OP EQ SENDS EQ');
+  const fields = [F[0], name, code];
+  const state = { level: { values: ['a'] }, last_name: { value: 'Mart' }, code: { value: 'AB-12' } };
+  const f = filterOf(fields, state, () => 'text');
+  assert.deepEqual(stateOf(fields, JSON.parse(JSON.stringify(f))), state);
+  assert.equal(stateOf([name], { field: 'last_name', op: 'eq', value: 'Mart' }), null, 'G-PCA-17: AN EQ IS NOT READ BACK INTO A CONTAINS WIDGET');
+  assert.equal(stateOf([code], { field: 'code', op: 'contains', value: 'AB' }), null, 'a contains is not an eq widget');
+  assert.equal(stateOf([name], { field: 'last_name', op: 'contains', value: '' }), null, 'an empty text term');
+  const meta = {
+    entity: 'e',
+    label: 'E',
+    states: [],
+    commands: {},
+    fields: [
+      { name: 'last_name', type: 'text', label: 'Last name', nullable: true, required: false, rules: {}, options: [] },
+      { name: 'code', type: 'text', label: 'Code', nullable: true, required: false, rules: {}, options: [] },
+      { name: 'born', type: 'date', label: 'Born', nullable: true, required: false, rules: {}, options: [] },
+      { name: 'group_ref', type: 'uuid', ref: 'group', label: 'Group', nullable: true, required: false, rules: {}, options: [] },
+    ],
+    list: { search: [], filter: [], sort: [], operators: { last_name: ['contains'], code: ['contains'], born: ['contains', 'range'], group_ref: ['eq', 'contains'] } },
+  } as unknown as EntityMeta;
+  assert.ok(shown(name, meta));
+  assert.equal(shown(code, meta), null, 'eq is not served on code');
+  assert.ok(shown(code, { ...meta, list: { ...meta.list, operators: { code: ['eq', 'contains'] } } } as any));
+  assert.equal(shown({ field: 'last_name', kind: 'text' }, { ...meta, list: { ...meta.list, operators: { last_name: ['eq'] } } } as any), null, 'contains not served');
+  assert.equal(shown({ field: 'born', kind: 'text' }, meta), null, 'text on a date');
+  assert.equal(shown({ field: 'group_ref', kind: 'text' }, meta), null, 'text on a reference');
+});
+
+test('a text field is checked at build: its op is contains or eq, only text takes one, and the target must serve it', () => {
+  const props = (fl: any) => ({ targets: ['list'], fields: [fl] });
+  const P = BLOCK_PROPS['filter-panel@1'];
+  assert.ok(P.safeParse(props({ field: 'last_name', kind: 'text' })).success);
+  assert.ok(P.safeParse(props({ field: 'last_name', kind: 'text', op: 'eq' })).success);
+  assert.ok(!P.safeParse(props({ field: 'last_name', kind: 'text', op: 'starts_with' })).success, 'an unknown op');
+  const t = 'oakridge-tutoring';
+  const add = (fl: any) => (f: any) => (withPanel(f), f.pages['page.learners'].layout.children[0].props.fields.push(fl));
+  assert.deepEqual(bundleFor(t, add({ field: 'last_name', kind: 'text' })).errors, []);
+  const eq = bundleFor(t, add({ field: 'last_name', kind: 'text', op: 'eq' })).errors;
+  assert.ok(eq.some((e) => e.code === 'ui.filter.bad_operator' && e.params.field === 'last_name' && e.params.op === 'eq'), JSON.stringify(eq));
+  const level = bundleFor(t, add({ field: 'level', kind: 'text' })).errors;
+  assert.ok(level.some((e) => e.code === 'ui.filter.not_searchable' && e.params.field === 'level'), JSON.stringify(level));
+  const chipsOp = bundleFor(t, add({ field: 'level', kind: 'chips', op: 'eq' })).errors;
+  assert.ok(chipsOp.some((e) => e.code === 'ui.filter.op_without_text' && e.params.field === 'level'), `G-PCA-17: AN OP ON A NON-TEXT WIDGET IS REFUSED ${JSON.stringify(chipsOp)}`);
+});

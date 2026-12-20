@@ -118,8 +118,8 @@ mutations:
   - id: ui-walk-panel-kind-operator
     rule: uif0a-11
     file: spikes/s4-ui/compiler/src/validate.ts
-    search: "        for (const op of fl.ops ?? (fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind)"
-    replace: "        for (const op of fl.ops ?? (false && Object.hasOwn(FILTER_PANEL_OP, fl.kind)"
+    search: "(fl.op ?? FILTER_PANEL_OP.text) : fl.kind && Object.hasOwn(FILTER_PANEL_OP, fl.kind)"
+    replace: "(fl.op ?? FILTER_PANEL_OP.text) : false && Object.hasOwn(FILTER_PANEL_OP, fl.kind)"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/panel-ops.test.ts
     fails_with: "is refused at build"

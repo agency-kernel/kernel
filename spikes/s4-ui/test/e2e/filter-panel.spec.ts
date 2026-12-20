@@ -324,3 +324,52 @@ test('native: the 20-field panel: chips from a query and yes/no over a boolean',
   await expect.poll(async () => (await api.last())?.and?.[2]).toEqual({ field: 'tag17', op: 'in', values: ['a'] });
   expect(errors).toEqual([]);
 });
+
+// G-PCA-17: a text widget sends the typed text with `contains` when Enter is pressed or the input is left, not on every
+// key; Clear empties it. Native shows the same input and counts it.
+const withText = (d: any) => {
+  const visit = (n: any) => {
+    if (n?.id === 'panel') n.props.fields.unshift({ field: 'last_name', kind: 'text' });
+    for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+  };
+  visit(d.root);
+};
+
+test('web: G-PCA-17 A TEXT WIDGET SENDS CONTAINS ON ENTER OR BLUR, AND CLEAR EMPTIES IT', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const api = await setUp(page, withText);
+  const errors = await open(page, WEB);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const box = panel.getByRole('searchbox', { name: 'Last name' });
+  await expect(box).toHaveAttribute('placeholder', 'Contains…');
+  await expect(panel.locator('[data-kind="text"]')).toHaveCount(1);
+  await expect.poll(() => api.filters.length).toBeGreaterThan(0);
+  const before = api.filters.length;
+  await box.pressSequentially('Mar');
+  await page.waitForTimeout(300);
+  expect(api.filters.length, 'G-PCA-17 web: NO LIST REQUEST PER KEY').toBe(before);
+  await box.press('Enter');
+  await expect.poll(api.last).toEqual({ field: 'last_name', op: 'contains', value: 'Mar' });
+  await box.fill(' Martin ');
+  await panel.getByRole('button', { name: 'middle' }).click();
+  await expect.poll(api.last).toEqual({ and: [{ field: 'last_name', op: 'contains', value: 'Martin' }, { field: 'level', op: 'in', values: ['middle'] }] });
+  await expect(panel.getByRole('heading', { name: /2 set/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect.poll(api.last).toBe(null);
+  await expect(box).toHaveValue('');
+  expect(errors).toEqual([]);
+});
+
+test('native: G-PCA-17 the text widget shows, applies on submit and counts as set', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setUp(page, withText);
+  const errors = await open(page, NATIVE);
+  const panel = page.getByRole('region', { name: 'Find learners' });
+  const box = panel.getByRole('group', { name: 'Last name' }).getByLabel('Last name');
+  await box.fill('Mar');
+  await box.press('Enter');
+  await expect(panel.getByRole('heading', { name: /1 set/ })).toBeVisible();
+  await panel.getByRole('button', { name: 'Clear' }).click();
+  await expect(box).toHaveValue('');
+  expect(errors).toEqual([]);
+});

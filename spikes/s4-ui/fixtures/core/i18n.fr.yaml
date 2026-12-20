@@ -281,6 +281,7 @@ calendar.continued: "suite"
 # Filter panel (KU B1, kernel #80): French texts of its keys.
 filter.panel.yes: "Oui"
 filter.panel.no: "Non"
+filter.panel.text: Contient…
 filter.panel.count: "{n} actifs"
 filter.panel.custom: "Un filtre que ce panneau ne peut pas afficher est actif."
 filter.panel.last_days: "{n} derniers jours"

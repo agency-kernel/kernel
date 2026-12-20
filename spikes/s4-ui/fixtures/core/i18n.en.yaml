@@ -319,6 +319,7 @@ chooser.title: Create
 filter.panel.more: More filters
 filter.panel.yes: "Yes"
 filter.panel.no: "No"
+filter.panel.text: Contains…
 filter.panel.count: "{n} set"
 filter.panel.custom: A filter this panel cannot show is in use.
 filter.panel.last_days: "Last {n} days"
