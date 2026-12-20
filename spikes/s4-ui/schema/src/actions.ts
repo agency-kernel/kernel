@@ -23,7 +23,9 @@ export const CommandAction = z
     form: essential(z.object({ route: RouteRef, args: Args.optional() }).strict().optional()),
   })
   .strict();
-export const RouteAction = z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), show_if: Cel.optional() }).strict();
+/** A link to a route. `icon` and `tone` (G-PCB-16): as on a command, an icon-only link named by its label (a table row's
+ *  "open" eye), coloured by a tone; only row actions draw them. */
+export const RouteAction = z.object({ route: RouteRef, args: Args.optional(), label: Label.optional(), icon: IconName.optional(), tone: ToneName.optional(), show_if: Cel.optional() }).strict();
 export const LinkAction = z.object({ link: z.string(), label: Label, show_if: Cel.optional() }).strict();
 /**
  * A link the server gives per record (G11: a session's join link): the declared GET module route `call`, its path's

@@ -341,7 +341,7 @@ export class Compiler {
     }
     // the form is a route like any other; the call it posts to stays named on the action (pruning, labels)
     if (a.call) return { kind: 'route', route: a.form.route, ...(a.form.args ? { args: a.form.args } : {}), label: a.label ? this.t(a.label) : (this.strings[`call.${a.call}`] ?? a.call), call: a.call, ...look(a), ...client_if };
-    if (a.route) return { kind: 'route', route: a.route, ...(a.args ? { args: a.args } : {}), ...(a.label ? { label: this.t(a.label) } : {}), ...client_if };
+    if (a.route) return { kind: 'route', route: a.route, ...(a.args ? { args: a.args } : {}), ...(a.label ? { label: this.t(a.label) } : {}), ...look(a), ...client_if };
     if (a.link) return { kind: 'link', href: a.link, label: this.t(a.label) };
     if (a.plugin) return { kind: 'plugin', plugin: a.plugin, ...(a.args ? { args: a.args } : {}), label: this.t(a.label) };
     return null;
