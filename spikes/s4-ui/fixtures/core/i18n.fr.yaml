@@ -298,6 +298,7 @@ inbox.message: Un message
 shell.toast.close: Fermer
 shell.scheme.dark: Mode sombre
 shell.sign_out: Se déconnecter
+shell.user_menu: Compte
 shell.bell: Messages
 shell.bell.unread: "{label}, {n} non lus"
 shell.nav.badge: "{label}, {n}"

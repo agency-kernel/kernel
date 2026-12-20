@@ -1,0 +1,14 @@
+# Mutation checks of a page being left keeping its own route args (G-PCM2-DRAWER; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). Rules: docs/lessons.d/uifix-drawer-leave.md.
+format: mutations/1
+mutations:
+  # The page on screen follows the route at once: its drawer re-reads its record with the next page's id.
+  - id: ui-drawer-leave-held
+    rule: uifix-dl-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  if (docPage === null || docPage === loc.page) held.current = loc;"
+    replace: "  held.current = loc;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off drawer-leave'
+    fails_with: "THE PAGE LEFT NEVER READS THE NEXT ID"
+

@@ -1,0 +1,74 @@
+# Mutation checks of the compact header's user menu (G-PCM2-MENU; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/uifix-user-menu.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The compact header keeps its row of buttons: no user menu.
+  - id: ui-user-menu-fold
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const fold = doc.key.size_class === 'compact' && menu.length > 0;"
+    replace: "  const fold = false;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCM2-MENU: NO SWITCH IN THE COMPACT BAR"
+
+  # The user menu folds the controls at every size.
+  - id: ui-user-menu-compact-only
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "  const fold = doc.key.size_class === 'compact' && menu.length > 0;"
+    replace: "  const fold = menu.length > 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCM2-MENU: THE WIDE BAR KEEPS ITS SWITCH"
+
+  # Arrow keys do not move in the menu.
+  - id: ui-user-menu-arrows
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "    if (e.key === 'ArrowDown') return e.preventDefault(), all[(at + 1) % all.length]?.focus();"
+    replace: "    if (e.key === 'ArrowDown') return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCM2-MENU: ARROWS MOVE IN THE MENU"
+
+  # Escape leaves the menu open.
+  - id: ui-user-menu-escape
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "    if (e.key === 'Escape') return e.preventDefault(), close();"
+    replace: "    if (e.key === 'Escape') return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCM2-MENU: ESCAPE CLOSES"
+
+  # The menu's search item opens nothing.
+  - id: ui-user-menu-search
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/shell/search.tsx
+    search: "  if (external) external.current = show;"
+    replace: "  if (external) external.current = () => {};"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCM2-MENU: SEARCH OPENS FROM THE MENU"
+
+  # The item runs before the menu gives focus back: search records the menu item (then gone) as its opener, and
+  # closing search drops focus on the page (#194 MUST 1).
+  - id: ui-user-menu-search-focus
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/shell/user-menu.tsx
+    search: "                onClick={() => close(true, it.run)}"
+    replace: "                onClick={() => (close(it.id !== 'search'), it.run())}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off user-menu'
+    fails_with: "G-PCM2-MENU: CLOSING SEARCH GIVES FOCUS BACK TO THE MENU BUTTON"
+
+  # The folded bar has no sign out: the compact header loses it (#194 NIT 2).
+  - id: ui-user-menu-sign-out
+    rule: uifix-um-1
+    file: spikes/s4-ui/web/src/main.tsx
+    search: "    ...(doc.nav.sign_out ? [{ id: 'sign-out', label: doc.strings['shell.sign_out'] ?? 'shell.sign_out', icon: 'log-out', run: signOutNow }] : []),"
+    replace: "    ...[],"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out'
+    fails_with: "G105 web compact: THE USER MENU HOLDS SIGN OUT"

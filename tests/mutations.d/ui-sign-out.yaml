@@ -36,7 +36,7 @@ mutations:
   - id: ui-sign-out-web
     rule: uifix-so-1
     file: spikes/s4-ui/web/src/main.tsx
-    search: "          {doc.nav.sign_out && ("
+    search: "          {doc.nav.sign_out && !fold && ("
     replace: "          {false && ("
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off sign-out -g "G105 web"'

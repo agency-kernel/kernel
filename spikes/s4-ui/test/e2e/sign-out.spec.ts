@@ -37,3 +37,19 @@ for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'n
     expect(await page.evaluate(() => sessionStorage.getItem('s4.token')), `G105 ${kind}: TOKEN FORGOTTEN`).toBeNull();
   });
 }
+
+// G-PCM2-MENU: at the compact size sign out is an item of the user menu, and it signs out the same way.
+test('G105 web compact: Sign out from the user menu forgets the token and opens the end-session page', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await setUp(page);
+  noErrors(await open(page, url(WEB, PLANNER, 'web-1'), false));
+  await expect(page.locator('header.top').getByRole('button', { name: 'Sign out', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Account' }).click();
+  const item = page.getByRole('menu', { name: 'Account' }).getByRole('menuitem', { name: 'Sign out' });
+  await expect(item, 'G105 web compact: THE USER MENU HOLDS SIGN OUT').toBeVisible();
+  await item.click();
+  await expect(page.getByText('Signed out at the provider'), 'G105 web compact: THE MENU SIGNS OUT').toBeVisible();
+  expect(page.url()).toBe(END);
+  await page.goto(url(WEB, PLANNER, 'web-1'));
+  expect(await page.evaluate(() => sessionStorage.getItem('s4.token')), 'G105 web compact: TOKEN FORGOTTEN').toBeNull();
+});
