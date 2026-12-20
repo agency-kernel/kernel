@@ -1,7 +1,7 @@
 // Web registry: React DOM components for the 6 primitives and the spike blocks.
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
-import { activePreset, breaksAnywhere, cardBadgeFormat, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
+import { activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
@@ -301,7 +301,7 @@ const MockTable = ({ node, ctx }: NodeProps) => {
               <li key={row.id ?? JSON.stringify(row)} className="card" data-tone={accent.tone} style={accent.style}>
                 <p className="card-title">{href ? <a href={href}>{title}</a> : title}</p>
                 {card.meta && <p className="meta">{card.meta.map((m: string) => formatValue(columnValue(row, columnFor(m, cols)), fmtOf(m), ctx.locale, formatOptions(ctx))).join(' · ')}</p>}
-                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} text={formatValue(getPath(row, card.badge), cardBadgeFormat(card.badge, cols, null), ctx.locale, formatOptions(ctx, tones))} />}
+                {card.badge && <Formatted v={getPath(row, card.badge)} format="pill" ctx={ctx} tones={tones} icons={cardBadgeIcons(card.badge, cols)} text={formatValue(getPath(row, card.badge), cardBadgeFormat(card.badge, cols, null), ctx.locale, formatOptions(ctx, tones))} />}
                 {acts.length > 0 && (
                   <div className="row-actions">
                     {acts.map((a, i) => (

@@ -358,3 +358,10 @@ export function cardBadgeFormat(field: string, columns: readonly unknown[] | und
   const f = cardFieldFormat(field, columns, meta);
   return f && formatOf(f) && formatOf(f)!.render !== 'pill' ? f : 'pill';
 }
+
+/** A list card's badge icons (G-PCA-20): the `icon_map` of the column showing that field, so the card's pill is the
+ *  table cell's outlined pill with its icon (G-PCL-6); none: the plain pill. */
+export function cardBadgeIcons(field: string, columns: readonly unknown[] | undefined): unknown {
+  const col = (columns ?? []).find((c) => !!c && typeof c === 'object' && (c as { field?: unknown }).field === field);
+  return col ? (col as { icon_map?: unknown }).icon_map : undefined;
+}
