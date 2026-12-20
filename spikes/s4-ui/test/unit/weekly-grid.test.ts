@@ -85,3 +85,15 @@ test('the grid is sent with its query; each write only with its command', () => 
   const noQuery = bundleFor(t, (f) => (addWeeklyPage(f), (f.cedar.roles.manager.queries = f.cedar.roles.manager.queries.filter((q: string) => q !== WEEKLY_QUERY)))).bundle;
   assert.equal(grid(doc(noQuery, ['manager'])), undefined);
 });
+
+test('G-PCA-15 the grid takes its own unbound note, a pack string, localised by the compiler', () => {
+  assert.ok(BLOCK_PROPS['weekly-grid@1'].safeParse({ ...GRID.props, unbound: 'This tutor has no account yet.' }).success, 'PCA-15: UNBOUND ACCEPTED');
+  assert.ok(!BLOCK_PROPS['weekly-grid@1'].safeParse({ ...GRID.props, unbound: 3 }).success, 'a note is text');
+  const b = bundleFor('oakridge-tutoring', (f: any) => {
+    addWeeklyPage(f);
+    f.pages[WEEKLY_PAGE_ID].layout.children[0].props.unbound = { t: 'weekly.overlap' }; // any declared string stands for the pack's own
+  });
+  assert.deepEqual(b.errors, []);
+  const g = grid(doc(b.bundle, ['manager']));
+  assert.equal(g.props.unbound, 'This overlaps a time already set.', 'PCA-15: THE NOTE IS SENT LOCALISED');
+});
