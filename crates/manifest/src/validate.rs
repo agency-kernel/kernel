@@ -1909,6 +1909,23 @@ fn lookups(
                 k.entity
             )));
         }
+        // `read: kernel` (G-PCB-15): the display only, and only a display the target shows to its least reader
+        // (every placeholder in `access.summary`), so it never shows what a summary reader would not see.
+        if k.read == crate::model::LookupRead::Kernel {
+            let summary = x.access.as_ref().map(|a| &a.summary);
+            let in_summary = |p: &str| summary.is_some_and(|s| s.iter().any(|f| f == p));
+            if k.field.is_some() {
+                return Err(bad(
+                    "read: kernel shows the target's display only, never a field",
+                ));
+            }
+            if let Some(p) = x.display_fields().into_iter().find(|p| !in_summary(p)) {
+                return Err(bad(&format!(
+                    "read: kernel needs every field of {}'s display in its access.summary ({p} is not)",
+                    k.entity
+                )));
+            }
+        }
         // `on`: a uuid field of this record, never internal.
         if let Some(on) = &k.on
             && (internal(b, on) || !b.field(on).is_some_and(|fd| fd.ty == FieldType::Uuid))

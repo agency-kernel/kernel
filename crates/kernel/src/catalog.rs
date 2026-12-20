@@ -347,6 +347,8 @@ pub struct LookupCol {
     /// List labels (G-PCA-6): `by` is a ref list of this record (`on` unused), and `name` the `{id, label}` of each
     /// of its items, a label the display of that row of `table` among the rows the reader sees.
     pub list: bool,
+    /// Read under the kernel's view of `table` (G-PCB-15: `read: kernel`), not the reader's: its display only.
+    pub kernel: bool,
 }
 
 /// `name` = the number of rows of `table` whose `by` column holds this record's `on` column (its id by default),
@@ -1448,6 +1450,7 @@ impl Catalog {
                             on: c.on.as_deref().map(intern),
                             field: c.field.as_deref().map(intern),
                             list: false,
+                            kernel: c.read == manifest::LookupRead::Kernel,
                         })
                     })
                     .chain(b.read_model.list_labels.iter().filter_map(|c| {
@@ -1458,6 +1461,7 @@ impl Catalog {
                             on: None,
                             field: None,
                             list: true,
+                            kernel: false,
                         })
                     }))
                     .collect(),

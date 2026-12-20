@@ -597,6 +597,9 @@ impl Kernel {
             let target = self.exposed(k.table)?;
             let module_on = self.module_on(&s.tx, ctx.tenant, target).await?;
             let view = match module_on {
+                // G-PCB-15: a `read: kernel` lookup shows the target's display to whoever reads this row (the
+                // display is the target's summary, checked at load).
+                true if k.kernel => Residual::Always,
                 true => self.residual(s, ctx, target, "view")?,
                 false => Residual::Never,
             };
