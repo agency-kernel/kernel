@@ -644,3 +644,77 @@ async fn a_feedback_from_its_session_copies_the_session() {
     );
     assert_eq!(w.rows().await, 1, "a refused copy left a row");
 }
+
+/// G49: a feedback names its session, the session's title and start copied as labels, so the pupil's list shows which
+/// session each one is about (as report sections and event summaries do), and sorts by the session's start.
+#[tokio::test]
+async fn a_feedback_names_its_session() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let (st, j) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    // Complete, so its provider reads it too.
+    let (st, j) = w.complete("child", j["id"].as_str().unwrap()).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let named = |who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    "/v1/records/session_feedback?limit=100&sort=occurrence_starts_at",
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            let r = &j["items"][0];
+            (
+                r["occurrence_title"].clone(),
+                r["occurrence_starts_at"].as_str().map(at),
+            )
+        }
+    };
+    for who in ["child", "tutor", "coord_a"] {
+        assert_eq!(
+            named(who).await,
+            (json!("Maths"), Some(at("2026-03-02T09:00:00Z"))),
+            "{who}: the feedback names its session's title and start"
+        );
+    }
+    // A second, earlier session: sorted by start, each feedback names its own session.
+    let occ2 = w.session("tutor", "child", "2026-02-02T10:00:00Z").await;
+    let (st, j) = w
+        .create("child", w.body(occ2, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let (_, j) = w
+        .call(
+            "GET",
+            "/v1/records/session_feedback?limit=100&sort=occurrence_starts_at",
+            "child",
+            None,
+        )
+        .await;
+    let order: Vec<_> = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["occurrence_id"].clone(),
+                r["occurrence_starts_at"].as_str().map(at),
+            )
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            (json!(occ2), Some(at("2026-02-02T09:00:00Z"))),
+            (json!(occ), Some(at("2026-03-02T09:00:00Z"))),
+        ],
+        "the pupil's feedback sorts by its session's start, each naming its own session"
+    );
+}

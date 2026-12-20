@@ -1,0 +1,13 @@
+# Lane KG-READ (19 Dec), G49: a session feedback names its session (title and start labels, as report sections and
+# event summaries have).
+format: mutations/1
+mutations:
+  # A start label copying another field of the session: the cards would show the wrong time, and sort by it.
+  - id: kgread-feedback-occurrence-start
+    rule: G49
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "- { name: occurrence_starts_at, of: occurrence_id, field: starts_at, type: timestamp, label: field.session_feedback.occurrence_starts_at }"
+    replace: "- { name: occurrence_starts_at, of: occurrence_id, field: ends_at, type: timestamp, label: field.session_feedback.occurrence_starts_at }"
+    run: cargo test -p server --all-features --test session_feedback a_feedback_names_its_session
+    fails_with: "the feedback names its session's title and start"
+    needs: [db]
