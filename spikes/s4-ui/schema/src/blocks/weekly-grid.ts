@@ -14,6 +14,9 @@ export function weeklyGridProps(t: { Label: z.ZodTypeAny; QueryRef: z.ZodTypeAny
       query: t.QueryRef,
       args: t.Args.optional(),
       title: t.Label.optional(),
+      /** G-PCA-15: the note shown while the list's parent is not set yet (a pack string, e.g. "this tutor has no
+       *  account yet"), in place of the generic text naming the field. `{field}` names the missing field. */
+      unbound: t.Label.optional(),
       /** The row's day (a field with a closed list of days), start and end (int minutes after local midnight). */
       fields: z.object({ day: z.string(), start: z.string(), end: z.string() }).strict(),
       /** The days shown, in order (values of the day field); all its options when absent. */

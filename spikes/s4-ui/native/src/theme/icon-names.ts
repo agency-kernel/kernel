@@ -74,6 +74,8 @@ export const LUCIDE = {
   'shield-check': 'shield-check',
   'gauge': 'gauge',
   'trending-up': 'trending-up',
+  'mars': 'mars',
+  'venus': 'venus',
 } as const;
 
 export type IconName = keyof typeof LUCIDE;

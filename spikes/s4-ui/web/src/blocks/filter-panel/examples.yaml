@@ -33,7 +33,19 @@ cases:
         fields:
           - { field: group_id, kind: ref, query: q.cohorts.list, value: id, option_label: name }
           - { field: group_id, kind: yes_no, label: Has a group }
-  # `more_after: n` (fields from index n fold behind "More filters") joins this list once the panel's schema has it.
+  - id: more-after
+    title: 'The first fields open, the rest folded behind "More filters" (`more_after: n`, G-PCA-16)'
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        more_after: 1
+        fields:
+          - { field: last_name, kind: text }
+          - { field: status, kind: chips }
+          - { field: created_at, kind: date_range }
   - id: text
     title: 'Free text (G-PCA-17): contains by default, `op: eq` for an exact match; sent on Enter or when the input is left'
     node:

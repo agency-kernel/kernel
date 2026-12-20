@@ -37,7 +37,7 @@ export function NativeWeeklyGrid({ node, ctx }: NodeProps) {
     return (
       <View role="region" aria-label={title} style={{ gap: th.space(2) }}>
         <Text role="heading" style={{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family, fontWeight: '600' }}>{title}</Text>
-        <Text style={{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{interpolate(ctx.s('weekly.unbound', 'Set {field} first: the times are kept per {field}.'), { field: g.unbound.join(', ') })}</Text>
+        <Text style={{ color: th.c('text.default'), fontSize: th.font, fontFamily: th.family }}>{interpolate(node.props.unbound ?? ctx.s('weekly.unbound', 'Set {field} first: the times are kept per {field}.'), { field: g.unbound.join(', ') })}</Text>
       </View>
     );
   if (!g.ok || !g.days.length) return null;

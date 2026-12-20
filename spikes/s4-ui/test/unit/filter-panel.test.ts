@@ -141,6 +141,12 @@ test('more_after folds the fields from that index behind "More filters"; absent 
   for (const bad of [0, -1, 2.5, '2', null]) assert.deepEqual(splitMore(xs, bad), { main: xs, more: [] }, String(bad));
 });
 
+test('G-PCA-16 the panel schema takes more_after, a whole index from 1 to the field cap', () => {
+  const props = (more_after: unknown) => ({ targets: ['list'], fields: [{ field: 'a', kind: 'text' }, { field: 'b', kind: 'chips' }], more_after });
+  assert.ok(BLOCK_PROPS['filter-panel@1'].safeParse(props(1)).success, 'PCA-16: MORE_AFTER ACCEPTED');
+  for (const bad of [0, 2.5, '1', FILTER_PANEL_MAX_FIELDS + 1]) assert.ok(!BLOCK_PROPS['filter-panel@1'].safeParse(props(bad)).success, `refused: ${String(bad)}`);
+});
+
 test('limits: a panel offers up to 20 fields, and a table up to 20 list filters', () => {
   const field = (i: number) => ({ field: `f${i}`, kind: 'chips' });
   const panel = (n: number) => ({ targets: ['list'], fields: Array.from({ length: n }, (_, i) => field(i)) });

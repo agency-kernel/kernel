@@ -48,5 +48,7 @@ export const FilterPanelProps = z
     fields: z.array(FilterPanelField).min(1).max(FILTER_PANEL_MAX_FIELDS),
     /** Fold the panel behind its title (the count of active filters shows on it). */
     collapsible: z.boolean().optional(),
+    /** G-PCA-16: the fields from this index on fold behind "More filters" (open while one of them holds a value). */
+    more_after: z.number().int().min(1).max(FILTER_PANEL_MAX_FIELDS).optional(),
   })
   .strict();
