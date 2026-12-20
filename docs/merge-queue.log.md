@@ -339,3 +339,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-20 00:31 | `approved/kgread/guardian-site-label/159b57511fdf` | 1 | landed | main is now 8593c1c11d24; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50557597217 |
 | 2026-12-20 00:53 | `approved/uifix/nav-icon-tabs/100762b9ff5b` | 1 | landed | main is now 6aa453a447b0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50558088059 |
 | 2026-12-20 01:14 | `approved/kgread/feedback-occurrence-labels/87e0d9d191a6` | 1 | landed | main is now 2a44fe0946d3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50560440882 |
+| 2026-12-20 01:32 | `approved/kgview/bundle-4/8dd6e50c39c4` | 1 | red | failed: ci; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50562935598 |
