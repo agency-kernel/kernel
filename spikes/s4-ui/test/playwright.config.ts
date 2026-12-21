@@ -12,6 +12,8 @@ export default defineConfig({
     browserName: 'chromium',
     headless: true,
     deviceScaleFactor: 1,
+    // the app's service worker (f-phone-app) answers requests before page.route sees them: blocked here, allowed in install.spec.ts
+    serviceWorkers: 'block',
     launchOptions: process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {},
   },
   webServer: [

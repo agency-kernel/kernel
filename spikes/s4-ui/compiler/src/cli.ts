@@ -14,6 +14,7 @@ import { BLOCK_PROPS, HOME_ROUTE, SIZE_CLASSES } from '@s4/schema';
 import { buildBundle, compileScreen, countBlocks, docSize, walkDoc } from './compile.ts';
 import { DEFAULT_PACK_ROOTS, FIXTURES, listTenants, loadCore, loadTenant, packFile } from './load.ts';
 import { BRAND_FONTS_CSS, brandFor, copyBrandFiles, fontFaceCss } from './brand.ts';
+import { installFiles } from './install.ts';
 import { copyPackMedia } from './media.ts';
 import { compileTheme, sizesOf } from './tokens.ts';
 import { validateBundle } from './validate.ts';
@@ -134,6 +135,10 @@ for (const name of ONLY ? [ONLY] : listTenants(TENANTS)) {
   // the fonts' stylesheet: its URLs are relative to the file, two folders under the app
   const fonts = brandFor(files.theme?.assets, 'light', `../../brand/${name}/`).fonts;
   if (fonts.length) writeFileSync(join(OUT, fontsCss), `${fontFaceCss(fonts)}\n`);
+  // f-phone-app: the tenant's web app manifest and icons, from its name, light theme and brand (compiler/src/install.ts)
+  const light = brandFor(files.theme?.assets, 'light', `brand/${name}/`);
+  for (const [file, body] of Object.entries(installFiles({ tenant: name, name: files.tenant.name, theme: compileTheme(core.tokens, core.resolver, files.theme, 'light', 'comfortable', files.packTheme), brandIcon: light.logo.icon ?? light.logo.mark ?? light.favicon })))
+    writeFileSync(join(OUT, 'theme', name, file), body);
   // The product app reads every row from /v1 and leaves access to the server: no rows, no mock Cedar answers.
   write(
     join(OUT, 'data', `${name}.json`),
