@@ -1882,6 +1882,27 @@ fn read_model(
                 ));
             }
         }
+        // `distinct` (G-PCB-19): a uuid field of the counted entity and uuid fields of this record, none internal (the
+        // count would tell whether two of them hold the same person), on a direct count of rows (not a sum, not
+        // through a list, which counts distinct people already).
+        if let Some(d) = &c.distinct {
+            let uuid = |x: &Blueprint, n: &str| {
+                x.field(n).is_some_and(|fd| fd.ty == FieldType::Uuid) && !internal(x, n)
+            };
+            let ok = c.through.is_none()
+                && c.sum.is_none()
+                && target.is_some_and(|x| uuid(x, &d.of))
+                && d.with.iter().all(|n| uuid(b, n));
+            if !ok {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: distinct: of must be a visible uuid field of {} and with visible uuid fields of {}, on a count without through or sum",
+                        c.name, c.entity, b.entity
+                    ),
+                ));
+            }
+        }
         // ADR 004 field masks: the count matches rows by `by`, which a reader without `view_internal` there may not
         // see: it would tell which record a hidden reference points at.
         if m.blueprints
