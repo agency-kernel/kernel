@@ -366,3 +366,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-21 21:22 | `approved/kmob/phone-app/cd071e1a6969` | 1 | landed | main is now 5d868fee0e1c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50897901586 |
 | 2026-12-21 21:40 | `approved/kmod/matching-status/8574adaed0df` | 1 | landed | main is now 6088de56c94c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50899631112 |
 | 2026-12-21 21:41 | `approved/kmod/matching-slots/a1f321ba26a1` | 1 | conflict | kmod/matching-slots does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50904796214 |
+| 2026-12-21 23:36 | `approved/kmod/remote-without-site/2e707cbcbbeb` | 1 | landed | main is now 7c03a71ba32b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50922323465 |
