@@ -26,8 +26,8 @@ mutations:
   - id: site-count-reader-view
     rule: pc-3
     file: crates/kernel/src/query.rs
-    search: "        Residual::Never => return Ok(\"0::int8\".into()),\n        Residual::Always => String::new(),\n        Residual::Conditional(r) => {"
-    replace: "        Residual::Never => return Ok(\"0::int8\".into()),\n        Residual::Always | Residual::Conditional(_) => String::new(),\n        #[allow(unreachable_patterns)]\n        Residual::Conditional(r) => {"
+    search: "        Residual::Never => return distinct_of(c, outer, None),\n        Residual::Always => String::new(),\n        Residual::Conditional(r) => {"
+    replace: "        Residual::Never => return distinct_of(c, outer, None),\n        Residual::Always | Residual::Conditional(_) => String::new(),\n        #[allow(unreachable_patterns)]\n        Residual::Conditional(r) => {"
     run: cargo test -p server --all-features --test site_counts sites_count_their_done_sessions_under_the_readers_view
     fails_with: "the remote coordinator's counts \\(in-person"
     needs: [db]

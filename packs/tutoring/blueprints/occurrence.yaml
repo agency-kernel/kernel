@@ -75,6 +75,9 @@ read_model:
   counts:
     # Who takes part (its participations): a field event's head count.
     - { name: head_count, entity: participation, by: occurrence_id, label: field.occurrence.head_count }
+    # Who it expects (G-PCB-19): its provider and beneficiary and every party of its participations (organisers are
+    # written at planning, others as they join), each person once. A planned one-to-one session reads 2, not 0.
+    - { name: expected_count, entity: participation, by: occurrence_id, distinct: { of: party_id, with: [provider_id, beneficiary_id] }, label: field.occurrence.expected_count }
   # The names of the teaching context's levels, subjects and specialties (G-PCB-4): `[{id, label}]` in the list's
   # order, each under the reader's own view of reference items, read with the list rows, nothing stored.
   # The teaching context's programme name (G-PCB-4), read under the reader's own view of programmes.

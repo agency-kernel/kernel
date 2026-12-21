@@ -3128,11 +3128,14 @@ fn conflicts_and_payloads_read_no_internal_field() {
         occ.find("cascades:\n").unwrap(),
         occ.find("commands:\n").unwrap(),
     );
-    let patched = format!("{}{}", &occ[..a], &occ[z..]).replacen(
-        attrs,
-        &format!("{attrs}  internal: [provider_id]\n"),
-        1,
-    );
+    // The expected count (G-PCB-19) reads the provider too: left to the beneficiary here.
+    let patched = format!("{}{}", &occ[..a], &occ[z..])
+        .replacen(attrs, &format!("{attrs}  internal: [provider_id]\n"), 1)
+        .replacen(
+            "with: [provider_id, beneficiary_id]",
+            "with: [beneficiary_id]",
+            1,
+        );
     let files: Vec<(&str, &str)> = sources
         .files
         .iter()
@@ -5605,6 +5608,26 @@ fn sums_ratios_and_ages_read_only_what_they_may() {
         "of: entered_on, unit: months",
         "of: first_name, unit: months",
         "age months_since_entry: first_name is not a visible date field of individual",
+    );
+}
+
+/// G-PCB-19: a distinct count reads a visible uuid of the counted rows and visible uuids of the record, on a plain count.
+#[test]
+fn a_distinct_count_reads_visible_uuids_only() {
+    const D: &str = "distinct: { of: party_id, with: [provider_id, beneficiary_id] }";
+    let needle = "count expected_count: distinct: of must be a visible uuid field of participation and with visible uuid fields of occurrence, on a count without through or sum";
+    refused(
+        OCC,
+        D,
+        "distinct: { of: role, with: [provider_id] }",
+        needle,
+    );
+    refused(OCC, D, "distinct: { of: party_id, with: [title] }", needle);
+    refused(
+        OCC,
+        D,
+        "distinct: { of: party_id }, sum: { minutes_between: [joined_at, left_at] }",
+        needle,
     );
 }
 

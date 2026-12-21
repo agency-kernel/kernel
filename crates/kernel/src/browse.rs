@@ -532,6 +532,7 @@ impl Kernel {
             let measure = match &c.measure {
                 M::Rows => query::Measure::Rows,
                 M::SumMinutes { from, to } => query::Measure::SumMinutes { from, to },
+                M::Distinct { of, with } => query::Measure::Distinct { of, with },
                 // Ratios come after the counts they read (catalog order).
                 M::Ratio { of, over } => {
                     let find = |n: &str| {
