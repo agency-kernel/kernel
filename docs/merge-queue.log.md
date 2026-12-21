@@ -357,3 +357,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-21 18:39 | `approved/bok/settings-explain/4387608a3e72` | 1 | landed | in a batch of 2; main is now 7d26d3239d90; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50865992552 |
 | 2026-12-21 18:39 | `approved/bok/registry-ui/2bcbdb4cb8ec` | 1 | landed | in a batch of 2; main is now 7d26d3239d90; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50865992552 |
 | 2026-12-21 18:40 | `approved/boui/console-messages/98fc0ee5ba9f` | 1 | conflict | boui/console-messages does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50865992552 |
+| 2026-12-21 18:41 | `approved/boui/console-theme/89a2fc846707` | 1 | conflict | boui/console-theme does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50865992552 |
