@@ -48,6 +48,7 @@
   "page.tenant.modules": "Modules et automatisations",
   "page.tenant.overview": "Vue d'ensemble",
   "page.tenant.publish": "Modifications et publication",
+  "page.tenant.screens": "Écrans",
   "page.tenant.settings": "Réglages",
   "page.tenant.theme": "Thème et marque",
   "publish.action": "Publier la version {version}",
