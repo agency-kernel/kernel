@@ -1,0 +1,113 @@
+# How the console shows each key of config-registry.yaml (ADR 029 item 7): group, help text key, risk of a change
+# (low, medium, high) and order inside its group. One entry per registry key and only those (checked at load).
+# Help texts: i18n/registry.<lang>.yaml. Presentation only: the kernel carries it through and never decides on it.
+format: config-registry-ui/1
+groups:
+  - { id: organisation, label: registry.group.organisation }
+  - { id: sessions, label: registry.group.sessions }
+  - { id: reports, label: registry.group.reports }
+  - { id: matching, label: registry.group.matching }
+  - { id: messaging, label: registry.group.messaging }
+  - { id: automations, label: registry.group.automations }
+  - { id: access, label: registry.group.access }
+  - { id: lists, label: registry.group.lists }
+  - { id: edge, label: registry.group.edge }
+  - { id: identity, label: registry.group.identity }
+  - { id: workers, label: registry.group.workers }
+keys:
+  tenant.time_zone: { group: organisation, order: 10, risk: high, help: registry.help.tenant.time_zone }
+  tenant.week_starts_on: { group: organisation, order: 20, risk: low, help: registry.help.tenant.week_starts_on }
+  modules.enabled: { group: organisation, order: 30, risk: high, help: registry.help.modules.enabled }
+  calendar.closed_days: { group: organisation, order: 40, risk: medium, help: registry.help.calendar.closed_days }
+  occurrence.late_alert_minutes: { group: sessions, order: 10, risk: low, help: registry.help.occurrence.late_alert_minutes }
+  occurrence.join_window_minutes: { group: sessions, order: 20, risk: low, help: registry.help.occurrence.join_window_minutes }
+  occurrence.overrun_grace_minutes: { group: sessions, order: 30, risk: low, help: registry.help.occurrence.overrun_grace_minutes }
+  series.max_occurrences: { group: sessions, order: 40, risk: medium, help: registry.help.series.max_occurrences }
+  series.monthly_short_month: { group: sessions, order: 50, risk: low, help: registry.help.series.monthly_short_month }
+  series.closed_day_policy: { group: sessions, order: 60, risk: medium, help: registry.help.series.closed_day_policy }
+  series.retro_edit_days: { group: sessions, order: 70, risk: medium, help: registry.help.series.retro_edit_days }
+  series.group_kinds: { group: sessions, order: 80, risk: medium, help: registry.help.series.group_kinds }
+  occurrence.organiser_required_for: { group: sessions, order: 90, risk: medium, help: registry.help.occurrence.organiser_required_for }
+  period.list_max: { group: sessions, order: 100, risk: low, help: registry.help.period.list_max }
+  report.section_roles: { group: reports, order: 10, risk: medium, help: registry.help.report.section_roles }
+  report.scored_roles: { group: reports, order: 20, risk: medium, help: registry.help.report.scored_roles }
+  report.section_due_days: { group: reports, order: 30, risk: low, help: registry.help.report.section_due_days }
+  report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max }
+  report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max }
+  report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max }
+  matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max }
+  matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max }
+  matching.proposal_ttl_hours: { group: matching, order: 30, risk: low, help: registry.help.matching.proposal_ttl_hours }
+  matching.group_size_min: { group: matching, order: 40, risk: low, help: registry.help.matching.group_size_min }
+  matching.group_size_max: { group: matching, order: 50, risk: low, help: registry.help.matching.group_size_max }
+  matching.weight.same_site: { group: matching, order: 60, risk: low, help: registry.help.matching.weight.same_site }
+  matching.weight.room_to_spare: { group: matching, order: 70, risk: low, help: registry.help.matching.weight.room_to_spare }
+  matching.weight.snug_window: { group: matching, order: 80, risk: low, help: registry.help.matching.weight.snug_window }
+  messaging.quiet_hours_start: { group: messaging, order: 10, risk: medium, help: registry.help.messaging.quiet_hours_start }
+  messaging.quiet_hours_end: { group: messaging, order: 20, risk: medium, help: registry.help.messaging.quiet_hours_end }
+  messaging.quiet_hours_channels: { group: messaging, order: 30, risk: medium, help: registry.help.messaging.quiet_hours_channels }
+  messaging.rate_limit_per_hour: { group: messaging, order: 40, risk: medium, help: registry.help.messaging.rate_limit_per_hour }
+  messaging.test_recipients: { group: messaging, order: 50, risk: high, help: registry.help.messaging.test_recipients }
+  messaging.inbox_channels: { group: messaging, order: 60, risk: medium, help: registry.help.messaging.inbox_channels }
+  messaging.inbox_max: { group: messaging, order: 70, risk: low, help: registry.help.messaging.inbox_max }
+  messaging.inbox_scan_max: { group: messaging, order: 80, risk: low, help: registry.help.messaging.inbox_scan_max }
+  messaging.max_attempts: { group: messaging, order: 90, risk: medium, help: registry.help.messaging.max_attempts }
+  messaging.retry_base_seconds: { group: messaging, order: 100, risk: low, help: registry.help.messaging.retry_base_seconds }
+  messaging.retry_max_seconds: { group: messaging, order: 110, risk: low, help: registry.help.messaging.retry_max_seconds }
+  automations.paused: { group: automations, order: 10, risk: high, help: registry.help.automations.paused }
+  automations.shadow: { group: automations, order: 20, risk: medium, help: registry.help.automations.shadow }
+  automations.max_chain_depth: { group: automations, order: 30, risk: high, help: registry.help.automations.max_chain_depth }
+  automations.max_attempts: { group: automations, order: 40, risk: medium, help: registry.help.automations.max_attempts }
+  automations.retry_base_seconds: { group: automations, order: 50, risk: low, help: registry.help.automations.retry_base_seconds }
+  automations.retry_max_seconds: { group: automations, order: 60, risk: low, help: registry.help.automations.retry_max_seconds }
+  automations.fanout_page: { group: automations, order: 70, risk: low, help: registry.help.automations.fanout_page }
+  automations.fanout_max: { group: automations, order: 80, risk: medium, help: registry.help.automations.fanout_max }
+  bulk.max_items: { group: automations, order: 90, risk: medium, help: registry.help.bulk.max_items }
+  bulk.create_max_items: { group: automations, order: 100, risk: medium, help: registry.help.bulk.create_max_items }
+  bulk.chunk_items: { group: automations, order: 110, risk: low, help: registry.help.bulk.chunk_items }
+  command.replay_window_minutes: { group: automations, order: 120, risk: low, help: registry.help.command.replay_window_minutes }
+  command.replay_key_max_length: { group: automations, order: 130, risk: low, help: registry.help.command.replay_key_max_length }
+  command.related_max: { group: automations, order: 140, risk: low, help: registry.help.command.related_max }
+  admin.roles: { group: access, order: 10, risk: high, help: registry.help.admin.roles }
+  access.role_order: { group: access, order: 20, risk: high, help: registry.help.access.role_order }
+  access.children_roles: { group: access, order: 30, risk: high, help: registry.help.access.children_roles }
+  test_api.roles: { group: access, order: 40, risk: high, help: registry.help.test_api.roles }
+  api.page_size_max: { group: lists, order: 10, risk: low, help: registry.help.api.page_size_max }
+  records.export_max_rows: { group: lists, order: 20, risk: medium, help: registry.help.records.export_max_rows }
+  records.membership_children_max: { group: lists, order: 30, risk: low, help: registry.help.records.membership_children_max }
+  record.title_max_length: { group: lists, order: 40, risk: low, help: registry.help.record.title_max_length }
+  records.filter_max_depth: { group: lists, order: 50, risk: low, help: registry.help.records.filter_max_depth }
+  records.filter_max_terms: { group: lists, order: 60, risk: low, help: registry.help.records.filter_max_terms }
+  records.filter_max_values: { group: lists, order: 70, risk: low, help: registry.help.records.filter_max_values }
+  records.filter_max_value_length: { group: lists, order: 80, risk: low, help: registry.help.records.filter_max_value_length }
+  views.name_max_length: { group: lists, order: 90, risk: low, help: registry.help.views.name_max_length }
+  views.read_max: { group: lists, order: 100, risk: low, help: registry.help.views.read_max }
+  occurrence.related_read_max: { group: lists, order: 110, risk: low, help: registry.help.occurrence.related_read_max }
+  series.read_max_occurrences: { group: lists, order: 120, risk: low, help: registry.help.series.read_max_occurrences }
+  occurrence.participations_read_max: { group: lists, order: 130, risk: low, help: registry.help.occurrence.participations_read_max }
+  kernel.list_limit_default: { group: lists, order: 140, risk: low, help: registry.help.kernel.list_limit_default }
+  kernel.list_limit_max: { group: lists, order: 150, risk: medium, help: registry.help.kernel.list_limit_max }
+  kernel.memberships_read_max: { group: lists, order: 160, risk: medium, help: registry.help.kernel.memberships_read_max }
+  edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute }
+  edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst }
+  edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute }
+  edge.write_burst: { group: edge, order: 40, risk: medium, help: registry.help.edge.write_burst }
+  edge.preview_per_minute: { group: edge, order: 50, risk: medium, help: registry.help.edge.preview_per_minute }
+  edge.preview_burst: { group: edge, order: 60, risk: medium, help: registry.help.edge.preview_burst }
+  edge.tenant_read_per_minute: { group: edge, order: 70, risk: high, help: registry.help.edge.tenant_read_per_minute }
+  edge.tenant_write_per_minute: { group: edge, order: 80, risk: high, help: registry.help.edge.tenant_write_per_minute }
+  edge.tenant_preview_per_minute: { group: edge, order: 90, risk: high, help: registry.help.edge.tenant_preview_per_minute }
+  edge.body_max_bytes: { group: edge, order: 100, risk: medium, help: registry.help.edge.body_max_bytes }
+  edge.limits_refresh_seconds: { group: edge, order: 110, risk: low, help: registry.help.edge.limits_refresh_seconds }
+  identity.token_leeway_seconds: { group: identity, order: 10, risk: high, help: registry.help.identity.token_leeway_seconds }
+  identity.jwks_cache_seconds: { group: identity, order: 20, risk: high, help: registry.help.identity.jwks_cache_seconds }
+  identity.jwks_refetch_seconds: { group: identity, order: 30, risk: medium, help: registry.help.identity.jwks_refetch_seconds }
+  identity.jwks_max_bytes: { group: identity, order: 40, risk: medium, help: registry.help.identity.jwks_max_bytes }
+  identity.jwks_fetch_timeout_seconds: { group: identity, order: 50, risk: medium, help: registry.help.identity.jwks_fetch_timeout_seconds }
+  identity.redeem_per_minute_subject: { group: identity, order: 60, risk: high, help: registry.help.identity.redeem_per_minute_subject }
+  identity.redeem_per_minute_address: { group: identity, order: 70, risk: high, help: registry.help.identity.redeem_per_minute_address }
+  identity.redeem_limiter_keys_max: { group: identity, order: 80, risk: medium, help: registry.help.identity.redeem_limiter_keys_max }
+  messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds }
+  messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch }
+  automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch }
+  automations.lease_seconds: { group: workers, order: 40, risk: medium, help: registry.help.automations.lease_seconds }
