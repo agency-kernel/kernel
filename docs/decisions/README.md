@@ -6,10 +6,10 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 |---|---|---|
 | [001](001-rust-modular-monolith.md) | Rust modular monolith for the core | accepted |
 | [002](002-postgres-only.md) | PostgreSQL as the only operational database at first | accepted |
-| [003](003-tenancy-rls-placement.md) | Shared tables with row-level security, one kernel door, fail-closed tenant context; placement per tenant | accepted (revised after S1) |
+| [003](003-tenancy-rls-placement.md) | Shared tables with row-level security, one kernel door, fail-closed tenant context; placement per tenant | accepted (revised after S1; platform transaction 21 Dec, ADR 029) |
 | [004](004-cedar-access.md) | Cedar policy language for permissions; roles as tenant data; list filtering by typed partial evaluation | accepted (confirmed by S2) |
 | [005](005-relationships-in-postgres.md) | Relationship and org-tree facts in Postgres first | accepted |
-| [006](006-zitadel-identity.md) | Zitadel for identity; personal accounts in one platform organisation; API only, never patched | accepted, revised 26 Nov, amended 27 Nov |
+| [006](006-zitadel-identity.md) | Zitadel for identity; personal accounts in one platform organisation; API only, never patched | accepted, revised 26 Nov, amended 27 Nov and 21 Dec (operators, ADR 029) |
 | [007](007-outbox-nats.md) | Transactional outbox to NATS JetStream for events | accepted |
 | [008](008-restate-durable.md) | Restate for durable workflows and automation timers | accepted |
 | [009](009-wasm-plugins.md) | WASM plugins with declared scopes and limits | accepted (confirmed by S5) |
@@ -32,3 +32,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [026](026-edge-limits.md) | Rate and body limits at the edge, per actor and per tenant, by request class | accepted |
 | [027](027-hosting-topology.md) | Hosting: packed containers on a managed PaaS, Cloudflare at the edge, Zitadel Cloud then self-hosted | accepted |
 | [028](028-flow-v2.md) | Flow v2: every change lands through our own queue; two-speed CI; reviewer App; only the queue pushes to main | accepted |
+| [029](029-platform-operator-console.md) | Platform operator and config console: own identity, no RLS bypass, support grants, one audit table, platform values in the database, tenant config versions | proposed |
