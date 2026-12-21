@@ -1,0 +1,257 @@
+//! LiveKit rooms behind the `VideoRooms` port (row f-video-livekit): a self-hosted LiveKit server or LiveKit's hosted
+//! service, both reached the same way (server URL, API key and secret; nothing else differs).
+//!
+//! **Rooms.** `open_room` creates the room through the server API (`RoomService/CreateRoom`, a short admin token
+//! with only `roomCreate`), named `<tenant>_<occurrence>`: the tenant is part of the name, so `close_room` closes only a
+//! room of the caller's tenant and answers `NotFound` for any other, without asking the server. The stored link is
+//! `livekit:<room>`, a reference no browser opens: a person gets in only with a token of their own.
+//!
+//! **Joining.** `participant_token` signs the token one person joins one room with (`roomJoin` on that room only,
+//! publish and subscribe), for an opaque identity (the person's id: no name or email goes to the provider), valid
+//! from now until the join window closes and never longer than `MAX_TOKEN_TTL`. Who may ask for one is decided before
+//! (the join route: a participant, inside the window, the session live); this module only signs.
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use jsonwebtoken::{EncodingKey, Header, encode};
+use kernel_api::{PortError, PortResult, Reason, RequestCtx, Room, RoomRequest, VideoRooms};
+use serde::Serialize;
+use serde_json::json;
+
+/// The stored link of a LiveKit room: `livekit:<room name>`.
+pub const LINK_PREFIX: &str = "livekit:";
+/// A participant token never lives longer than this, whatever the join window.
+pub const MAX_TOKEN_TTL: chrono::TimeDelta = chrono::TimeDelta::hours(4);
+/// An admin token for one server call.
+const ADMIN_TTL_SECS: i64 = 60;
+/// How long the server keeps a room no one joined (seconds).
+const EMPTY_TIMEOUT_SECS: u32 = 600;
+
+/// Where the LiveKit server is and the key pair the platform signs with.
+#[derive(Clone)]
+pub struct LiveKitConfig {
+    /// `https://<host>` (or `http://` to a loopback host for a local run); clients connect to the same host over
+    /// `wss://` (`ws://` locally).
+    pub url: String,
+    pub api_key: String,
+    pub api_secret: String,
+}
+
+impl std::fmt::Debug for LiveKitConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // the secret is never printed
+        f.debug_struct("LiveKitConfig")
+            .field("url", &self.url)
+            .field("api_key", &self.api_key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a person joins with: the server to connect to and their own token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinGrant {
+    pub url: String,
+    pub token: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoGrant<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    room: Option<&'a str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    room_create: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    room_join: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_publish: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_subscribe: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_publish_data: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct Claims<'a> {
+    iss: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sub: Option<&'a str>,
+    nbf: i64,
+    exp: i64,
+    video: VideoGrant<'a>,
+}
+
+pub struct LiveKitRooms {
+    cfg: LiveKitConfig,
+    http: reqwest::Client,
+}
+
+impl LiveKitRooms {
+    /// Refuses a URL that is not https (http only to a loopback host), has a user part, a path or a query, and an
+    /// empty key or secret.
+    pub fn new(cfg: LiveKitConfig) -> Result<Self, String> {
+        let u = reqwest::Url::parse(&cfg.url).map_err(|e| format!("video: LiveKit URL: {e}"))?;
+        let loopback = matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+        if !(u.scheme() == "https" || (u.scheme() == "http" && loopback)) {
+            return Err(
+                "video: the LiveKit URL must be https (http only to a loopback host)".into(),
+            );
+        }
+        if !u.username().is_empty()
+            || u.password().is_some()
+            || u.path() != "/"
+            || u.query().is_some()
+        {
+            return Err("video: the LiveKit URL is a bare origin (no user, path or query)".into());
+        }
+        if cfg.api_key.trim().is_empty() || cfg.api_secret.trim().is_empty() {
+            return Err("video: the LiveKit API key and secret are both required".into());
+        }
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|e| format!("video: HTTP client: {e}"))?;
+        let url = u.as_str().trim_end_matches('/').to_string();
+        Ok(Self {
+            cfg: LiveKitConfig { url, ..cfg },
+            http,
+        })
+    }
+
+    /// The URL a browser connects to: the server's host over `wss` (`ws` for a local http server).
+    pub fn client_url(&self) -> String {
+        match self.cfg.url.strip_prefix("https://") {
+            Some(rest) => format!("wss://{rest}"),
+            None => format!("ws://{}", self.cfg.url.trim_start_matches("http://")),
+        }
+    }
+
+    /// The room name of an occurrence: the tenant first, so a room id names its tenant.
+    pub fn room_name(ctx: &RequestCtx, request: &RoomRequest) -> String {
+        format!(
+            "{}_{}",
+            ctx.tenant.0.simple(),
+            request.occurrence.0.simple()
+        )
+    }
+
+    fn own_room<'a>(ctx: &RequestCtx, room: &'a str) -> Option<&'a str> {
+        let prefix = format!("{}_", ctx.tenant.0.simple());
+        room.strip_prefix(&prefix)
+            .filter(|rest| !rest.is_empty())
+            .map(|_| room)
+    }
+
+    fn sign(&self, claims: &Claims<'_>) -> PortResult<String> {
+        encode(
+            &Header::default(),
+            claims,
+            &EncodingKey::from_secret(self.cfg.api_secret.as_bytes()),
+        )
+        .map_err(|e| PortError::Internal(format!("video: token: {e}")))
+    }
+
+    fn admin_token(&self, now: DateTime<Utc>) -> PortResult<String> {
+        self.sign(&Claims {
+            iss: &self.cfg.api_key,
+            sub: None,
+            nbf: now.timestamp(),
+            exp: now.timestamp() + ADMIN_TTL_SECS,
+            video: VideoGrant {
+                room: None,
+                room_create: true,
+                room_join: false,
+                can_publish: None,
+                can_subscribe: None,
+                can_publish_data: None,
+            },
+        })
+    }
+
+    /// The token `identity` joins the room of `link` (a `livekit:` link of the caller's tenant) with, valid until
+    /// `until` and at most `MAX_TOKEN_TTL` from `now`. A link of another tenant or another provider is `NotFound`; a
+    /// window already closed is `NotFound` too (the join route answered after its own check: the two agree).
+    pub fn participant_token(
+        &self,
+        ctx: &RequestCtx,
+        link: &str,
+        identity: &str,
+        now: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> PortResult<JoinGrant> {
+        let room = link
+            .strip_prefix(LINK_PREFIX)
+            .and_then(|r| Self::own_room(ctx, r))
+            .ok_or(PortError::NotFound)?;
+        let exp = until.min(now + MAX_TOKEN_TTL);
+        if exp <= now || identity.is_empty() {
+            return Err(PortError::NotFound);
+        }
+        let token = self.sign(&Claims {
+            iss: &self.cfg.api_key,
+            sub: Some(identity),
+            nbf: now.timestamp(),
+            exp: exp.timestamp(),
+            video: VideoGrant {
+                room: Some(room),
+                room_create: false,
+                room_join: true,
+                can_publish: Some(true),
+                can_subscribe: Some(true),
+                can_publish_data: Some(true),
+            },
+        })?;
+        Ok(JoinGrant {
+            url: self.client_url(),
+            token,
+        })
+    }
+
+    async fn call(&self, method: &str, body: serde_json::Value) -> PortResult<()> {
+        let token = self.admin_token(Utc::now())?;
+        let res = self
+            .http
+            .post(format!(
+                "{}/twirp/livekit.RoomService/{method}",
+                self.cfg.url
+            ))
+            .bearer_auth(token)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .map_err(|_| PortError::Unavailable(Reason::new("video.provider_unreachable")))?;
+        match res.status().as_u16() {
+            200..=299 => Ok(()),
+            404 => Err(PortError::NotFound),
+            _ => Err(PortError::Unavailable(Reason::new(
+                "video.provider_refused",
+            ))),
+        }
+    }
+}
+
+impl VideoRooms for LiveKitRooms {
+    async fn open_room(&self, ctx: &RequestCtx, request: RoomRequest) -> PortResult<Room> {
+        if request.ends_at <= request.starts_at {
+            return Err(PortError::invalid("video.window"));
+        }
+        let name = Self::room_name(ctx, &request);
+        self.call(
+            "CreateRoom",
+            json!({ "name": name, "empty_timeout": EMPTY_TIMEOUT_SECS }),
+        )
+        .await?;
+        Ok(Room {
+            join_url: format!("{LINK_PREFIX}{name}"),
+            room_id: name,
+        })
+    }
+
+    async fn close_room(&self, ctx: &RequestCtx, room_id: &str) -> PortResult<()> {
+        // A room of another tenant is "not found", never closable: refused here, the server is not asked.
+        let room = Self::own_room(ctx, room_id).ok_or(PortError::NotFound)?;
+        self.call("DeleteRoom", json!({ "room": room })).await
+    }
+}

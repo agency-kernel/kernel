@@ -1,6 +1,6 @@
 [package]
 name = "adapter-video"
-description = "Capability-port adapter for video rooms (stub: no provider is called)."
+description = "Capability-port adapters for video rooms: an in-memory stub, and LiveKit (self-hosted or hosted)."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -8,9 +8,18 @@ license.workspace = true
 
 [dependencies]
 kernel-api.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Room and participant tokens: HS256 with the LiveKit API secret.
+jsonwebtoken.workspace = true
+# The LiveKit server API over HTTPS: rustls with the system's root certificates (as the server's sign-in), no redirects.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
+# A fake LiveKit server API for the tests: records every call, answers as told.
+axum.workspace = true
 
 [lints]
 workspace = true

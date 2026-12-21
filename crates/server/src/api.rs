@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
@@ -116,10 +117,10 @@ fn report_json(r: &Report) -> J {
     })
 }
 
-fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, adapter_video_none::NoVideo, Arc<Kernel>> {
+fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, video::Wired, Arc<Kernel>> {
     Occurrences::new(
         s.kernel.clone(),
-        adapter_video_none::NoVideo,
+        video::Wired,
         s.kernel.clone(),
         s.occurrence_blueprint.clone(),
     )
@@ -129,16 +130,68 @@ fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, adapter_video_none::NoVid
     ))
 }
 
-/// No video provider is wired at the edge in slice 1.
-mod adapter_video_none {
+/// The video provider wired at the edge (row f-video-livekit): LiveKit when `AP_LIVEKIT_URL`, `AP_LIVEKIT_API_KEY`
+/// and `AP_LIVEKIT_API_SECRET` are all set, else none (rooms are not opened, a stored LiveKit link offers no join).
+/// Read once per process; a set but invalid configuration stops the server at its first use rather than run without.
+pub mod video {
+    use adapter_video::livekit::{LiveKitConfig, LiveKitRooms};
     use kernel_api::{PortError, PortResult, Reason, RequestCtx, Room, RoomRequest, VideoRooms};
-    pub struct NoVideo;
-    impl VideoRooms for NoVideo {
-        async fn open_room(&self, _: &RequestCtx, _: RoomRequest) -> PortResult<Room> {
-            Err(PortError::Unavailable(Reason::new("video.not_enabled")))
+
+    pub enum Video {
+        None,
+        LiveKit(LiveKitRooms),
+    }
+
+    static VIDEO: std::sync::OnceLock<Video> = std::sync::OnceLock::new();
+
+    /// Sets the provider from code instead of the environment (a test, an embedding binary). Only before the first
+    /// use: once read, the provider never changes in this process, so a late call is refused.
+    pub fn configure(cfg: LiveKitConfig) -> Result<(), String> {
+        let rooms = LiveKitRooms::new(cfg)?;
+        VIDEO
+            .set(Video::LiveKit(rooms))
+            .map_err(|_| "video: already set".to_string())
+    }
+
+    pub fn configured() -> &'static Video {
+        VIDEO.get_or_init(|| {
+            let var = |v: Result<String, std::env::VarError>| v.ok().filter(|v| !v.is_empty());
+            match (
+                var(std::env::var("AP_LIVEKIT_URL")),
+                var(std::env::var("AP_LIVEKIT_API_KEY")),
+                var(std::env::var("AP_LIVEKIT_API_SECRET")),
+            ) {
+                (None, None, None) => Video::None,
+                (Some(url), Some(api_key), Some(api_secret)) => Video::LiveKit(
+                    LiveKitRooms::new(LiveKitConfig {
+                        url,
+                        api_key,
+                        api_secret,
+                    })
+                    .unwrap_or_else(|e| panic!("AP_LIVEKIT_*: {e}")),
+                ),
+                _ => panic!(
+                    "AP_LIVEKIT_URL, AP_LIVEKIT_API_KEY and AP_LIVEKIT_API_SECRET go together"
+                ),
+            }
+        })
+    }
+
+    /// The port as the occurrence module takes it: the configured provider.
+    pub struct Wired;
+
+    impl VideoRooms for Wired {
+        async fn open_room(&self, ctx: &RequestCtx, req: RoomRequest) -> PortResult<Room> {
+            match configured() {
+                Video::LiveKit(l) => l.open_room(ctx, req).await,
+                Video::None => Err(PortError::Unavailable(Reason::new("video.not_enabled"))),
+            }
         }
-        async fn close_room(&self, _: &RequestCtx, _: &str) -> PortResult<()> {
-            Err(PortError::Unavailable(Reason::new("video.not_enabled")))
+        async fn close_room(&self, ctx: &RequestCtx, room_id: &str) -> PortResult<()> {
+            match configured() {
+                Video::LiveKit(l) => l.close_room(ctx, room_id).await,
+                Video::None => Err(PortError::Unavailable(Reason::new("video.not_enabled"))),
+            }
         }
     }
 }
@@ -233,7 +286,7 @@ async fn join_occurrence(
     h: HeaderMap,
     signed: Option<axum::Extension<crate::auth::SignedIn>>,
     Path(i): Path<String>,
-) -> Res {
+) -> Result<axum::response::Response, Problem> {
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let occurrence = id(&i)?;
     let no_room = match demo_join_page() {
@@ -251,9 +304,28 @@ async fn join_occurrence(
         _ => None,
     };
     let l = s.derivation()?.join_link(&c, occurrence, no_room).await?;
-    Ok(Json(
-        json!({ "join_url": l.join_url, "closes_at": rfc(l.closes_at) }),
-    ))
+    // A LiveKit room's link is a reference, not a page: the participant gets the server and a token of their own,
+    // for that room only, until the window closes (row f-video-livekit). Without the adapter it offers no join.
+    let body = if l.join_url.starts_with(adapter_video::livekit::LINK_PREFIX) {
+        let video::Video::LiveKit(lk) = video::configured() else {
+            return Err(Problem(PortError::NotFound));
+        };
+        let now = s.clock.now(c.tenant);
+        let g =
+            lk.participant_token(&c, &l.join_url, &c.subject.0.to_string(), now, l.closes_at)?;
+        json!({ "room": { "service": "livekit", "url": g.url, "token": g.token }, "closes_at": rfc(l.closes_at) })
+    } else {
+        json!({ "join_url": l.join_url, "closes_at": rfc(l.closes_at) })
+    };
+    // a credential: never kept by a cache
+    Ok((
+        [(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        )],
+        Json(body),
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
