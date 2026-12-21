@@ -1,10 +1,15 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { readSelection, signOut, takeToken } from '@s4/runtime/host';
 import { strings } from './i18n';
 import { Nav, type TenantChoice } from './nav';
 import { NotConnected } from './pages/state';
 import { SettingsPage, type Explain } from './pages/settings';
+import { MessagesPage, type MessagesConfig } from './pages/messages';
+import { PublishPage, type Versions } from './pages/publish';
+import { ModulesPage, type ModulesConfig } from './pages/modules';
+import { ThemePage } from './pages/theme';
+import type { ThemeConfig } from './theme-model';
 import { TenantsPage, type TenantList } from './pages/tenants';
 import { useDraft } from './draft';
 import { PAGES, parseHash, type Where } from './routes';
@@ -88,12 +93,41 @@ function PageBody({ page, endpoint, list, tenant, draft }: {
 }) {
   if (page === 'tenants') return <TenantsPage v={list} t={t} locale={sel.locale} />;
   if (page === 'settings') return <Settings tenant={tenant} draft={draft} />;
+  if (page === 'theme') return <Theme tenant={tenant} draft={draft} />;
+  if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
+  if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
+  if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
 
 function Settings({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
-  const v = useResource<Explain>('settings', token);
+  const v = useResource<Explain>('settings', token, tenant);
   return <SettingsPage v={v} t={t} tenant={tenant} locale={sel.locale} edit={draft} />;
+}
+
+function Theme({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
+  const v = useResource<ThemeConfig>('theme', token, tenant);
+  return <ThemePage v={v} t={t} tenant={tenant} locale={sel.locale} edit={draft} />;
+}
+
+function Modules({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
+  const v = useResource<ModulesConfig>('modules', token, tenant);
+  return <ModulesPage v={v} t={t} edit={draft} />;
+}
+
+function Messages({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
+  const v = useResource<MessagesConfig>('messages', token, tenant);
+  return <MessagesPage v={v} t={t} edit={draft} />;
+}
+
+function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
+  const v = useResource<Versions>('versions', token, tenant);
+  const settings = useResource<Explain>('settings', token, tenant);
+  const theme = useResource<ThemeConfig>('theme', token, tenant);
+  const modules = useResource<ModulesConfig>('modules', token, tenant);
+  const messages = useResource<MessagesConfig>('messages', token, tenant);
+  const sources = useMemo(() => ({ settings, theme, modules, messages }), [settings, theme, modules, messages]);
+  return <PublishPage v={v} sources={sources} t={t} tenant={tenant} locale={sel.locale} edit={draft} />;
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode>{token ? <Console token={token} /> : <SignedOut />}</StrictMode>);

@@ -1,0 +1,20 @@
+{
+  "version": 7,
+  "modules": [
+    { "id": "scheduling", "label": "Scheduling", "description": "Series, sessions, rooms and calendars down the org tree.", "version": "1.0.0", "needs": [], "provides": { "entities": 6, "pages": 2, "automations": 5 } },
+    { "id": "roster", "label": "Roster", "description": "Learners, families, staff and their memberships.", "version": "1.0.0", "needs": [], "provides": { "entities": 5, "pages": 1, "automations": 0 } },
+    { "id": "matching", "label": "Matching", "description": "Proposes tutors and groups from availability and capacity.", "version": "1.0.0", "needs": ["scheduling"], "provides": { "entities": 2, "pages": 1, "automations": 0 } },
+    { "id": "reporting", "label": "Reporting", "description": "Session reports, scores, nudges and the staff digest.", "version": "1.0.0", "needs": ["scheduling"], "provides": { "entities": 4, "pages": 1, "automations": 3 } }
+  ],
+  "enabled": { "pack": ["scheduling", "roster", "matching", "reporting"], "tenant": null },
+  "automations": [
+    { "id": "session_reminder", "label": "Session reminder", "description": "The day before each session", "module": "scheduling" },
+    { "id": "evening_reminder", "label": "Evening reminder", "description": "Tomorrow's sessions, the evening before", "module": "scheduling" },
+    { "id": "session_cancelled", "label": "Session cancelled", "description": "Tells the participants", "module": "scheduling" },
+    { "id": "session_moved", "label": "Session moved", "description": "Tells the participants of the new time", "module": "scheduling" },
+    { "id": "report_nudge", "label": "Report nudge", "description": "Asks the tutor to write the report", "module": "reporting" },
+    { "id": "staff_report_digest", "label": "Staff report digest", "description": "Daily, to staff", "module": "reporting" }
+  ],
+  "paused": { "platform": ["session_reminder"], "tenant": [] },
+  "shadow": { "platform": [], "tenant": ["report_nudge"] }
+}
