@@ -15,3 +15,24 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 (effective bounds), `ceiling` (the platform value capping it, or `null`), `allowed`, `org_unit_overrides`,
 `can_edit`, and the presentation fields `group`, `group_label`, `help`, `risk`, `order`. A `secret` key carries no
 value at any level. `version` is the tenant's config version.
+| `config-theme.json` | `GET /v1/config/theme` | bo-config-drafts (theme in the tenant config) |
+
+`config-theme.json`: `pack` (the pack theme as `packs/<pack>/ui/theme.yaml` holds it: `set`, `schemes`, with its id
+and version) and `overlay` (the tenant's values, same shape). The page resolves both with the core token set through
+the compiler (`compileTheme`), so this file holds no compiled value.
+| `config-modules.json` | `GET /v1/config/modules` | bo-config-drafts |
+
+`config-modules.json`: the pack's modules (label, description, `needs`, what each provides) and automations (with the
+module each belongs to), and the levels of the three keys the page edits: `modules.enabled` (`pack`, `tenant`: `null`
+when the tenant has none), `automations.paused` and `automations.shadow` (`platform`, `tenant`). A flow the platform
+paused is locked: a tenant can pause more flows, never resume one the platform paused (the registry's rule).
+| `config-messages.json` | `GET /v1/config/messages` | bo-config-drafts |
+
+`config-messages.json`: the pack's templates (`packs/<pack>/messaging.yaml`: key, typed `variables`) with, per channel
+and language, the pack wording (its default variant's text) and the tenant's (`null`: none), plus the channels, the
+languages, the number of test recipients (`messaging.test_recipients`) and the quiet hours.
+| `config-versions.json` | `GET /v1/config/versions` | bo-config-drafts |
+
+`config-versions.json`: the tenant's published config versions, newest first (`version`, `by`, `at`, `reason`, how
+many `changes`), and which one is `live`. Publishing (`POST /v1/config/draft/publish` with a reason and an optional
+time) and restoring (a publish of an old version) are not on main yet: the fixtures build keeps them in the page.

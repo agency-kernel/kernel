@@ -12,11 +12,11 @@ export const PAGES: readonly Page[] = [
   { id: 'audit', group: 'platform', label: 'page.platform.audit', endpoint: 'GET /v1/platform/audit' },
   { id: 'overview', group: 'tenant', label: 'page.tenant.overview', endpoint: 'GET /v1/settings/explain' },
   { id: 'settings', group: 'tenant', label: 'page.tenant.settings', resource: 'settings', endpoint: 'GET /v1/settings/explain' },
-  { id: 'theme', group: 'tenant', label: 'page.tenant.theme', endpoint: 'GET /v1/settings/explain' },
-  { id: 'modules', group: 'tenant', label: 'page.tenant.modules', endpoint: 'GET /v1/config/modules' },
+  { id: 'theme', group: 'tenant', label: 'page.tenant.theme', resource: 'theme', endpoint: 'GET /v1/config/theme' },
+  { id: 'modules', group: 'tenant', label: 'page.tenant.modules', resource: 'modules', endpoint: 'GET /v1/config/modules' },
   { id: 'access', group: 'tenant', label: 'page.tenant.access', endpoint: 'GET /v1/config/access' },
-  { id: 'messages', group: 'tenant', label: 'page.tenant.messages', endpoint: 'GET /v1/config/messages' },
-  { id: 'publish', group: 'tenant', label: 'page.tenant.publish', endpoint: 'GET /v1/config/drafts' },
+  { id: 'messages', group: 'tenant', label: 'page.tenant.messages', resource: 'messages', endpoint: 'GET /v1/config/messages' },
+  { id: 'publish', group: 'tenant', label: 'page.tenant.publish', resource: 'versions', endpoint: 'GET /v1/config/versions' },
 ];
 
 /** Where the console is: `#/platform/<page>` or `#/tenant/<tenant id>/<page>`. Anything else: the platform overview. */

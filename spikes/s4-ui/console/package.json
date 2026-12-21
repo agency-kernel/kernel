@@ -6,5 +6,5 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run typecheck && npm run build && npm run build:fixtures && playwright test -c ../test/console/playwright.config.ts"
   },
-  "dependencies": { "@s4/runtime": "*", "react": "19.2.3", "react-dom": "19.2.3" },
+  "dependencies": { "@s4/compiler": "*", "@s4/runtime": "*", "react": "19.2.3", "react-dom": "19.2.3" },
   "devDependencies": { "vite": "8.3.8", "@vitejs/plugin-react": "6.3.0", "@types/react": "~19.2.0", "@types/react-dom": "~19.2.0", "@playwright/test": "1.64.0" } }
