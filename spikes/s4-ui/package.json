@@ -2,7 +2,7 @@
   "name": "s4-ui",
   "private": true,
   "type": "module",
-  "workspaces": ["schema", "runtime", "compiler", "fixtures", "web", "native", "test"],
+  "workspaces": ["schema", "runtime", "compiler", "fixtures", "web", "native", "test", "console"],
   "scripts": {
     "schema:emit": "tsx schema/scripts/emit-json-schema.ts",
     "compile": "tsx compiler/src/cli.ts",
