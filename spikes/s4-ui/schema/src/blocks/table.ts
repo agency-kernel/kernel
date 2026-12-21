@@ -23,8 +23,8 @@ const Column = z
     icon_map: map(IconName).optional(),
     /** A `steps` column's steps in order (G25): each step's key in the value, its label, an icon. */
     steps: z.array(z.object({ key: z.string().max(64), label: Label, icon: IconName.optional() }).strict()).min(1).max(12).optional(),
-    /** A `range` or `date_range` column (G-PCB-3, G-PCC-PW4): its field is the low end (the start), `to` the row's field
-     *  of the high end (the end), `unit` shown after a `range`. */
+    /** A `range`, `date_range` or `datetime_span` column (G-PCB-3, G-PCC-PW4, G-PCB-20): its field is the low end (the
+     *  start), `to` the row's field of the high end (the end), `unit` shown after a `range`. */
     range: z.object({ to: z.string(), unit: Label.optional() }).strict().optional(),
   })
   .strict();

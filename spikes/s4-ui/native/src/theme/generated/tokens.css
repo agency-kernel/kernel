@@ -162,6 +162,11 @@
   --size-tile-icon-padding: 0px;
   --size-tile-icon-radius: 0px;
   --string-tile-icon-placement: start;
+  --color-section-title-text: #101828;
+  --color-section-title-background: transparent;
+  --color-section-title-stripe: transparent;
+  --string-section-title-transform: none;
+  --color-section-title-icon-background: transparent;
   --font-weight-heading-title-weight: 700;
   --size-heading-title-tracking: 0em;
   --font-weight-heading-section-weight: 600;
@@ -257,6 +262,7 @@
     --color-tile-value-text: #f5f5f6;
     --color-tile-label-text: #cecfd2;
     --color-tile-icon-icon: #f5f5f6;
+    --color-section-title-text: #f5f5f6;
     --color-sidebar-background-start: #161b26;
     --color-sidebar-background-end: #161b26;
     --color-card-border: #333741;

@@ -5,8 +5,8 @@ import { activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool,
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
-import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
-import type { Row } from '@s4/runtime';
+import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
 import { ChartBlock } from './blocks/chart/web.tsx';
@@ -179,9 +179,30 @@ const Split = ({ node, ctx }: NodeProps) => {
   );
 };
 
+/** G-PCL-10: a region's label drawn as its section title, with its icon and its query's total. */
+const SectionTitle = ({ node, ctx }: NodeProps) => (
+  <h2 className="section-title" id={`${node.id}-title`}>
+    {node.title.icon ? <Icon name={node.title.icon} /> : null}
+    <span>{node.label}</span>
+    {node.title.count ? <SectionCount query={node.title.count.query} ctx={ctx} /> : null}
+  </h2>
+);
+const SectionCount = ({ query, ctx }: { query: string; ctx: RenderCtx }) => {
+  const n = sectionCount(useBinding({}, ctx, undefined, query).res);
+  return n === undefined ? null : <span className="badge section-count">{formatValue(n, 'integer', ctx.locale)}</span>;
+};
+
 const Region = ({ node, ctx }: NodeProps) => {
   const [open, setOpen] = useState(node.collapsible ? !node.collapsible.collapsed : false);
-  const body = <div className="stack">{node.children.map((c: DocNode) => ctx.render(c))}</div>;
+  const inner = <div className="stack">{node.children.map((c: DocNode) => ctx.render(c))}</div>;
+  const body = node.title ? (
+    <>
+      <SectionTitle node={node} ctx={ctx} />
+      {inner}
+    </>
+  ) : (
+    inner
+  );
   if (node.drawer) return <Drawer node={node} ctx={ctx} body={body} />;
   // G27: a disclosure button; folded children are not drawn, so their blocks query only once opened
   if (node.collapsible)

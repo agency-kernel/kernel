@@ -93,6 +93,10 @@ export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
          *  Folded children are not drawn, so their blocks' own queries run only once the region is opened (G27).
          *  A drawer region ignores it; with `collapse: 'sheet'` too, `collapsible` wins (the sheet is not drawn). */
         collapsible: z.object({ label: Label, collapsed: z.boolean().optional() }).strict().optional(),
+        /** G-PCL-10: the region draws its label as a section title, with a registry icon and the total of a query (a
+         *  count or a list) after it, from the section-title tokens. A reader who may not run the query gets no
+         *  `count` (the walk drops the object holding a denied reference); the title stays. */
+        title: z.object({ icon: IconName.optional(), count: z.object({ query: QueryRef }).strict().optional() }).strict().optional(),
       })
       .strict(),
     z.object({ type: z.literal('repeat'), ...NodeCommon, source: SourceRef, max: z.number().int().min(1).max(50).optional(), template: Node }).strict(),

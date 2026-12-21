@@ -1096,6 +1096,31 @@
           "label"
          ],
          "additionalProperties": false
+        },
+        "title": {
+         "type": "object",
+         "properties": {
+          "icon": {
+           "type": "string",
+           "maxLength": 48,
+           "is": "icon"
+          },
+          "count": {
+           "type": "object",
+           "properties": {
+            "query": {
+             "type": "string",
+             "pattern": "^q\\.[a-z0-9_.]+$",
+             "ref": "query"
+            }
+           },
+           "required": [
+            "query"
+           ],
+           "additionalProperties": false
+          }
+         },
+         "additionalProperties": false
         }
        },
        "required": [
