@@ -188,6 +188,9 @@ routes:
       - { name: matcher, type: choice, required: true, options: [pairing] }
   - { method: POST, path: "/v1/matching/group-drafts", action: view, entity: capacity, kind: create }
   - { method: POST, path: "/v1/matching/group-drafts/confirm", action: create, entity: proposal, kind: create }
+  # The matching status of parties on one side (live outcomes against places), writing nothing; each list is the
+  # caller's own.
+  - { method: POST, path: "/v1/matching/status", action: view, entity: capacity, kind: create }
   # Reporting module (planning step 13, crate mod-reports). Opening a report's sections needs the caller to see the
   # report; the rows are then written by the flow principal from the roster and config (no caller value). The
   # daily site staff report lists the sections the caller may see, per site.

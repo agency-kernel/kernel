@@ -1188,3 +1188,120 @@ async fn a_form_proposes_a_pair_and_a_row_action_accepts_it() {
     assert_eq!(w.pairs_of(wide).await, 1);
     assert_eq!(w.remaining(wide).await, 2);
 }
+
+/// The matching status (`holds:`) reads only the caller's view and agrees with what an accept allows: live pairs
+/// against places (a provider's ledger, one for a beneficiary), what is left never more than the ledger has left. A
+/// same-tenant caller who reads the ledger but not the pair still sees one place gone; one who reads neither sees
+/// nothing; another tenant sees no pair and no place. An ended pair frees the beneficiary.
+#[tokio::test]
+async fn the_matching_status_counts_what_the_caller_sees() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let status = |who: &'static str, side: &'static str, ps: Vec<Uuid>| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/matching/status",
+                    who,
+                    Some(json!({ "matcher": MATCHER, "side": side, "parties": ps })),
+                )
+                .await;
+            (st, j)
+        }
+    };
+    let grade = |j: &J, i: usize| {
+        let x = &j["items"][i];
+        (
+            x["held"].as_i64().unwrap(),
+            x["places"].as_i64().unwrap(),
+            x["left"].as_i64().unwrap(),
+            x["status"].as_str().unwrap().to_string(),
+            x["level"].as_str().unwrap().to_string(),
+        )
+    };
+    let (st, j) = status("coord_a", "provider", vec![snug]).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        grade(&j, 0),
+        (0, 2, 2, "unassigned".into(), "more_left".into())
+    );
+
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, out) = w.agree("coord_a", &p).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let pair = out["outcome"]["id"].as_str().unwrap().to_string();
+
+    let (_, j) = status("coord_a", "provider", vec![snug]).await;
+    assert_eq!(grade(&j, 0), (1, 2, 1, "partial".into(), "one_left".into()));
+    let (_, j) = status(
+        "coord_a",
+        "beneficiary",
+        vec![w.id["child"], w.id["child_2"]],
+    )
+    .await;
+    assert_eq!(
+        grade(&j, 0),
+        (1, 1, 0, "assigned".into(), "none_left".into())
+    );
+    assert_eq!(
+        grade(&j, 1),
+        (0, 1, 1, "unassigned".into(), "one_left".into())
+    );
+
+    // Same tenant, the remote coordinator: reads the ledger but not the in-person pair. What is left follows the
+    // ledger (one place, as an accept would allow), not the pairs it cannot see (rev5 MUST 1).
+    let (_, j) = status("remote", "provider", vec![snug]).await;
+    assert_eq!(grade(&j, 0), (0, 2, 1, "partial".into(), "one_left".into()));
+    // Same tenant, the tutor: reads no ledger row of another provider and no pair: nothing to take.
+    let (st, j) = status("tutor", "provider", vec![snug]).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        grade(&j, 0),
+        (0, 0, 0, "unassigned".into(), "none_left".into())
+    );
+    // Another tenant sees no pair and no place.
+    let (_, j) = status("other", "provider", vec![snug]).await;
+    assert_eq!(
+        grade(&j, 0),
+        (0, 0, 0, "unassigned".into(), "none_left".into())
+    );
+
+    // An ended pair is no hold any more.
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/engagement/{pair}/end_pair"),
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "completed" }, "version": 1 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (_, j) = status("coord_a", "beneficiary", vec![w.id["child"]]).await;
+    assert_eq!(
+        grade(&j, 0),
+        (0, 1, 1, "unassigned".into(), "one_left".into())
+    );
+
+    // Refusals, after the positive cases on the same data.
+    let (st, j) = status("coord_a", "nope", vec![snug]).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("matching.unknown_side")
+        )
+    );
+    let (st, j) = status("coord_a", "provider", vec![]).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("matching.parties_count")
+        )
+    );
+}

@@ -31,6 +31,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/matching/proposals/{id}/accept", post(accept))
         .route("/v1/matching/group-drafts", post(group_draft))
         .route("/v1/matching/group-drafts/confirm", post(confirm_group))
+        .route("/v1/matching/status", post(status))
 }
 
 fn wrong_type(field: &str) -> Problem {
@@ -219,4 +220,33 @@ async fn confirm_group(
         StatusCode::CREATED,
         Json(json!({ "items": out.iter().map(record_json).collect::<Vec<_>>() })),
     ))
+}
+
+/// A status body: the matcher, the side and the parties asked about.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusBody {
+    matcher: String,
+    side: String,
+    parties: Vec<Uuid>,
+}
+
+async fn status(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(b): Json<StatusBody>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let (items, truncated) = s
+        .matching()
+        .status(&c, &b.matcher, &b.side, &b.parties)
+        .await?;
+    Ok(Json(json!({
+        "items": items.iter().map(|x| json!({
+            "party": x.party, "held": x.held, "places": x.places, "left": x.left,
+            "status": x.status, "level": x.level,
+        })).collect::<Vec<_>>(),
+        "truncated": truncated,
+    })))
 }
