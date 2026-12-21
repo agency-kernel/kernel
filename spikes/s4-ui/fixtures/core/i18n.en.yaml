@@ -370,6 +370,28 @@ table.search: Search
 table.view: View
 table.view_table: table
 table.view_cards: cards
+video.camera: "Camera"
+video.check: "Check your camera and microphone before joining."
+video.hang_up: "I have left the call"
+video.heard: "We can hear you."
+video.in_call: "The call is in its own window."
+video.join: "Join the call"
+video.level: "Microphone level"
+video.loading: "Getting the call ready…"
+video.microphone: "Microphone"
+video.over: "The call is over."
+video.rejoin: "Join again"
+video.report_prompt: "How did it go? Write it down while it is fresh."
+video.result.busy: "In use by another app"
+video.result.denied: "Not allowed: allow it in your browser"
+video.result.failed: "Not working"
+video.result.no_device: "None found"
+video.result.ok: "Working"
+video.retest: "Test again"
+video.speak: "Say a few words to test it."
+video.testing: "Testing…"
+video.title: "Video call"
+video.unavailable: "The call is not available to you right now."
 weekly.add: Add
 weekly.clear: Clear selection
 weekly.free: free

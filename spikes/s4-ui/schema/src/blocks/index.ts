@@ -28,6 +28,7 @@ import { ChartProps } from './chart.ts';
 import { orderProps } from './order.ts';
 import { mediaCardProps } from './media-card.ts';
 import { mediaProps } from './media.ts';
+import { VideoCallProps } from './video-call.ts';
 
 export * from './binding.ts';
 export * from './table.ts';
@@ -57,6 +58,7 @@ export * from './order.ts';
 export * from './minutes.ts';
 export * from './scaled.ts';
 export * from './media-card.ts';
+export * from './video-call.ts';
 export * from './media.ts';
 
 /** Commands a table's selected rows take at once, as bulk jobs (block B3): blocks/bulk-bar.ts. */
@@ -105,6 +107,7 @@ export const BLOCK_PROPS: Record<string, z.ZodTypeAny> = {
   'mode-switch@1': ModeSwitchProps,
   'order@1': OrderProps,
   'media-card@1': MediaCardProps,
+  'video-call@1': VideoCallProps,
 };
 
 /** Plugin block declaration (tenant.yaml `plugin_blocks`): every prop with its type; refs by kind name. */

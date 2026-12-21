@@ -45,6 +45,8 @@ const PENDING = new Set([
   'saved-views@1',
   'settings@1',
   'directory@1',
+  // the call page (f-video-call): web first; the native device test needs the app's camera module (K-VID follow-up)
+  'video-call@1',
 ]);
 
 test('every web block has a native block on the same data doors (or is a listed pending family)', () => {

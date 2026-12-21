@@ -43,3 +43,5 @@ mode-switch@1: {}
 order@1:       {}
 # A list's rows as image and video cards; loads only listed https hosts and pack assets (gap G100).
 media-card@1:  {}
+# A session's call page: device test, the room link from the join route on listed hosts, the report prompt after.
+video-call@1:  {}
