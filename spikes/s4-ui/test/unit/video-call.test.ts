@@ -1,0 +1,152 @@
+// video-call@1 (f-video-call): the call page's steps (a finished device test before joining, the report prompt only
+// after hanging up), what a device error means, the microphone level, which room link may be opened; the schema
+// refuses loose hosts; the compiler sends the block only to whom may make the join call, drops a report prompt they
+// may not open, and the build refuses hosts the tenant does not list.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { compileScreen, walkDoc } from '@s4/compiler';
+import { BLOCK_PROPS, type ScreenDoc } from '@s4/schema';
+import { deviceResult, levelOf, roomLink, START, step, type CallEvent } from '../../web/src/blocks/video-call/logic.ts';
+import { addCallPage, CALL_NODE, CALL_PAGE_ID, JOIN_CALL } from '../video-call.ts';
+import { bundleFor, core } from './helpers.ts';
+
+const H = ['video.example.test', '127.0.0.1'];
+const run = (...es: CallEvent[]) => es.reduce(step, START);
+
+test('joining needs a finished test; a failed one only warns; the report prompt comes only after hanging up', () => {
+  assert.equal(run({ kind: 'join' }).phase, 'check', 'joined before the test finished');
+  assert.equal(run({ kind: 'hang_up' }).phase, 'check');
+  const ready = run({ kind: 'tested', camera: 'denied', microphone: 'ok' });
+  assert.deepEqual(ready, {
+    phase: 'ready',
+    camera: 'denied',
+    microphone: 'ok',
+    heard: false,
+    round: 0,
+  });
+  assert.equal(step(ready, { kind: 'hang_up' }).phase, 'ready', 'hung up without a call');
+  const inCall = step(ready, { kind: 'join' });
+  assert.equal(inCall.phase, 'in_call');
+  assert.equal(step(inCall, { kind: 'retest' }).phase, 'in_call', 'a test in a call would take the devices from the room');
+  const after = step(inCall, { kind: 'hang_up' });
+  assert.equal(after.phase, 'after');
+  assert.equal(step(after, { kind: 'rejoin' }).phase, 'in_call');
+  assert.deepEqual(step(ready, { kind: 'retest' }), { ...START, round: 1 }, 'a retest is a new round, from the start');
+  assert.equal(run({ kind: 'heard' }, { kind: 'tested', camera: 'ok', microphone: 'ok' }).heard, true);
+  assert.equal(step(inCall, { kind: 'heard' }), inCall);
+});
+
+test('device errors by their DOMException name', () => {
+  const e = (name: string) => Object.assign(new Error(name), { name });
+  assert.equal(deviceResult(e('NotAllowedError')), 'denied');
+  assert.equal(deviceResult(e('SecurityError')), 'denied');
+  assert.equal(deviceResult(e('NotFoundError')), 'no_device');
+  assert.equal(deviceResult(e('OverconstrainedError')), 'no_device');
+  assert.equal(deviceResult(e('NotReadableError')), 'busy');
+  assert.equal(deviceResult(e('TypeError')), 'failed');
+  assert.equal(deviceResult('boom'), 'failed');
+  assert.equal(deviceResult(null), 'failed');
+});
+
+test('the microphone level: silence is 0, a full swing is 1', () => {
+  assert.equal(levelOf(new Uint8Array(64).fill(128)), 0);
+  assert.equal(levelOf([]), 0);
+  assert.equal(levelOf(Uint8Array.from({ length: 64 }, (_, i) => (i % 2 ? 0 : 255))) > 0.99, true);
+  const quiet = levelOf(Uint8Array.from({ length: 64 }, (_, i) => (i % 2 ? 126 : 130)));
+  assert.ok(quiet > 0 && quiet < 0.04, `${quiet}`);
+});
+
+test('a room link opens only from an answer, on a listed host, https (http to loopback only)', () => {
+  assert.equal(roomLink(true, { join_url: 'https://video.example.test/t/room-1' }, 'join_url', H), 'https://video.example.test/t/room-1');
+  assert.equal(roomLink(true, { join_url: 'http://127.0.0.1:8090/join/room-1' }, 'join_url', H), 'http://127.0.0.1:8090/join/room-1');
+  assert.equal(roomLink(false, { join_url: 'https://video.example.test/r' }, 'join_url', H), null, 'a refusal opens nothing');
+  for (const bad of [
+    'https://evil.example.test/r',
+    'http://video.example.test/r',
+    'https://video.example.test@evil.example.test/r',
+    'javascript:alert(1)',
+    '/relative',
+    42,
+  ])
+    assert.equal(roomLink(true, { join_url: bad }, 'join_url', H), null, String(bad));
+  assert.equal(roomLink(true, { other: 'https://video.example.test/r' }, 'join_url', H), null);
+  assert.equal(roomLink(true, null, 'join_url', H), null);
+});
+
+test('schema: exact hosts (loopback only by name), a join call with its field', () => {
+  const s = BLOCK_PROPS['video-call@1'];
+  assert.ok(s.safeParse(CALL_NODE.props).success);
+  for (const host of [
+    '*.example.test',
+    'Video.example.test',
+    'video.example.test:443',
+    'video.example.test.',
+    'user@video.example.test',
+    '10.0.0.1',
+    'https://video.example.test',
+  ])
+    assert.ok(!s.safeParse({ ...CALL_NODE.props, hosts: [host] }).success, host);
+  assert.ok(!s.safeParse({ ...CALL_NODE.props, hosts: [] }).success, 'no hosts: no link could ever open');
+  assert.ok(!s.safeParse({ ...CALL_NODE.props, join: { call: JOIN_CALL } }).success, 'a join without its field');
+  assert.ok(!s.safeParse({ ...CALL_NODE.props, after_call: { route: 'page.report' } }).success, 'a prompt without its label');
+});
+
+const T = 'oakridge-tutoring';
+const compile = (b: any, roles: string[]) =>
+  compileScreen(b, {
+    roles,
+    size: 'large',
+    client: core.clients[0],
+    locale: 'en',
+    route: CALL_PAGE_ID,
+  }).doc as ScreenDoc;
+const block = (d: ScreenDoc) => {
+  let out: any;
+  walkDoc(d.root, (n) => n.type === 'block' && n.id === 'call' && (out = n));
+  return out;
+};
+
+test('the block goes only to whom may make the join call, with the call declared', () => {
+  const all = bundleFor(T, (f) => addCallPage(f));
+  assert.deepEqual(all.errors, []);
+  for (const role of ['tutor', 'coordinator']) {
+    const d = compile(all.bundle, [role]);
+    const b = block(d);
+    assert.ok(b, role);
+    assert.deepEqual(b.props.join, CALL_NODE.props.join);
+    assert.equal(b.props.after_call.route, 'page.report');
+    assert.deepEqual(d.calls?.[JOIN_CALL], {
+      method: 'GET',
+      path: '/v1/occurrences/{id}/join',
+      input: [],
+      at: {},
+      preview: false,
+    });
+  }
+  const noCall = bundleFor(T, (f) => (addCallPage(f), (f.cedar.roles.tutor.calls = ['occurrences.edit']))).bundle;
+  const d = compile(noCall, ['tutor']);
+  assert.equal(block(d), undefined, 'a role that may not join gets the call page block');
+  assert.equal(d.calls?.[JOIN_CALL], undefined);
+});
+
+test('a report page the role may not open drops the prompt, not the call', () => {
+  const noReport = bundleFor(T, (f) => {
+    addCallPage(f);
+    f.cedar.roles.tutor.queries = f.cedar.roles.tutor.queries.filter((q: string) => !q.startsWith('q.report_s'));
+    f.cedar.roles.tutor.commands = f.cedar.roles.tutor.commands.filter((c: string) => !c.startsWith('report_s'));
+  }).bundle;
+  const b = block(compile(noReport, ['tutor']));
+  assert.ok(b, 'the call page went with the report page');
+  assert.equal(b.props.after_call, undefined);
+});
+
+test('a host the tenant does not list is refused at build', () => {
+  const { errors } = bundleFor(T, (f) => {
+    addCallPage(f);
+    f.pages[CALL_PAGE_ID].layout.children[0].props.hosts = ['video.example.test', 'other.example.test'];
+  });
+  assert.ok(
+    errors.some((e) => e.code === 'ui.link.not_allowed' && e.params.href === 'other.example.test'),
+    JSON.stringify(errors),
+  );
+});

@@ -370,6 +370,28 @@ table.search: Rechercher
 table.view: Affichage
 table.view_table: Tableau
 table.view_cards: Cartes
+video.camera: "Caméra"
+video.check: "Vérifiez votre caméra et votre micro avant de rejoindre."
+video.hang_up: "J'ai quitté l'appel"
+video.heard: "Nous vous entendons."
+video.in_call: "L'appel est ouvert dans sa propre fenêtre."
+video.join: "Rejoindre l'appel"
+video.level: "Niveau du micro"
+video.loading: "Préparation de l'appel…"
+video.microphone: "Micro"
+video.over: "L'appel est terminé."
+video.rejoin: "Rejoindre à nouveau"
+video.report_prompt: "Comment cela s’est-il passé ? Notez-le tant que c’est frais."
+video.result.busy: "Utilisé par une autre application"
+video.result.denied: "Non autorisé : autorisez-le dans votre navigateur"
+video.result.failed: "Ne fonctionne pas"
+video.result.no_device: "Aucun trouvé"
+video.result.ok: "Fonctionne"
+video.retest: "Tester à nouveau"
+video.speak: "Dites quelques mots pour le tester."
+video.testing: "Test en cours…"
+video.title: "Appel vidéo"
+video.unavailable: "L'appel n'est pas ouvert pour vous en ce moment."
 weekly.add: Ajouter
 weekly.clear: Effacer la sélection
 weekly.free: libre
