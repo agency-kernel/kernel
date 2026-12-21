@@ -37,6 +37,13 @@ the first version of this decision. See `spikes/s1-rls/RESULTS.md`.
    lost connection after COMMIT leaves the outcome unknown. Busy (`AP503`) is retried after a short delay, then
    returned to the caller as a retryable error.
 
+**Revised 21 Dec 2026 (ADR 029, platform operator):** the one door has a second mode, the **platform
+transaction**, for platform tables only (operators, tenant metadata, platform values, the operator side of the audit
+table). The kernel opens it like the tenant transaction, but it sets no tenant: `current_tenant()` is NULL, so every
+forced-RLS tenant table answers no rows inside it. Modules still never open a connection, nothing bypasses RLS
+(`BYPASSRLS` and `row_security = off` stay refused), and tenant records are read only through the tenant transaction
+(an operator under a support grant included).
+
 ## Why (S1 evidence)
 
 - RLS-only queries: Postgres estimates the RLS expression from the tenant that planned the statement first on a

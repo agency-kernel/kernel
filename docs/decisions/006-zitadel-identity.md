@@ -48,6 +48,14 @@ agencies. Now:
    agency whose identity provider is private. Onboarding tests the connection through the v2 intent API.
 5. **Login V2 or our own login UI** before production; v1 was used only to keep the spike small.
 
+## Amendment: platform operators (21 Dec 2026, ADR 029)
+
+Platform operators are accounts of a separate identity project, not of the platform organisation that holds personal
+accounts, and never members of a tenant. The operator project has its own application, so its tokens carry their own
+audience (`AP_OIDC_OPERATOR_AUDIENCE`); the tenant token check requires the tenant audience (`AP_OIDC_AUDIENCE`) and so
+refuses an operator token, and the operator check refuses every tenant token. The two audiences must differ.
+Personal accounts, agency-owned organisations and tenant discovery are unchanged.
+
 ## Amendment: API only, never patched, forked or linked (27 Nov 2026)
 
 **Decision.** The identity server (Zitadel, AGPL-3.0-only) is used through its API only. It is never patched, forked,
