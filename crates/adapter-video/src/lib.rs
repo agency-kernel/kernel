@@ -1,8 +1,9 @@
 //! Video-room adapters behind the `VideoRooms` capability port (ADR 010).
 //!
 //! **Stub.** `StubVideoRooms` keeps rooms in memory and returns join links on a reserved domain (`.invalid`), so
-//! modules and tests can use the port without a provider account. A real adapter (for example a self-hosted
-//! LiveKit or Jitsi) implements the same trait and is chosen per tenant by configuration; nothing paid is called.
+//! modules and tests can use the port without a provider account. **LiveKit** (`livekit`): a self-hosted LiveKit
+//! server or LiveKit's hosted service, chosen at the edge by configuration.
+pub mod livekit;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 

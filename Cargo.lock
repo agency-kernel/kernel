@@ -14,7 +14,13 @@ dependencies = [
 name = "adapter-video"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "chrono",
+ "jsonwebtoken",
  "kernel-api",
+ "reqwest",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -2745,6 +2751,7 @@ name = "server"
 version = "0.1.0"
 dependencies = [
  "adapter-channels",
+ "adapter-video",
  "axum",
  "base64 0.22.1",
  "chrono",

@@ -1,0 +1,21 @@
+# Mutation checks of the join route's LiveKit answer (row f-video-livekit; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # kvl-2: the join token names the caller, no one else.
+  - id: kvl-join-token-for-the-caller
+    rule: kvl-2
+    file: crates/server/src/api.rs
+    search: "&c.subject.0.to_string()"
+    replace: "\"guest\""
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "JOIN TOKEN NOT FOR THE CALLER"
+    needs: [db]
+  # kvl-2: the join answer is a credential, never cached.
+  - id: kvl-join-token-no-store
+    rule: kvl-2
+    file: crates/server/src/api.rs
+    search: "HeaderValue::from_static(\"no-store\")"
+    replace: "HeaderValue::from_static(\"private\")"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "JOIN TOKEN CACHEABLE"
+    needs: [db]

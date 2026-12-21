@@ -18,6 +18,7 @@ mod-occurrences.workspace = true
 mod-matching.workspace = true
 mod-reports.workspace = true
 adapter-channels.workspace = true
+adapter-video.workspace = true
 testkit = { workspace = true, optional = true }
 axum.workspace = true
 # `signal`: the worker drains on SIGTERM (ADR 027).
