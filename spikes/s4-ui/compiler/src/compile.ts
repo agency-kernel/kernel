@@ -470,7 +470,9 @@ export class Compiler {
         const drawer = n.drawer && close ? { drawer: { open_on: n.drawer.open_on, close } } : {};
         // a drawer is already folded away until its route opens it: `collapsible` only applies on the page itself
         const fold = n.collapsible && !n.drawer ? { collapsible: { label: this.t(n.collapsible.label), collapsed: !!n.collapsible.collapsed } } : {};
-        return withSpan({ type: 'region', id: n.id, label: this.t(n.label), ...(o.collapse === 'sheet' ? { collapse: 'sheet' } : {}), ...drawer, ...fold, children } as DocNode);
+        // G-PCL-10: a section title (the walk already dropped a count whose query this reader may not run)
+        const title = n.title ? { title: n.title } : {};
+        return withSpan({ type: 'region', id: n.id, label: this.t(n.label), ...(o.collapse === 'sheet' ? { collapse: 'sheet' } : {}), ...drawer, ...fold, ...title, children } as DocNode);
       }
       case 'split': {
         const primary = kids(n.primary);

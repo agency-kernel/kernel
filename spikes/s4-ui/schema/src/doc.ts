@@ -17,7 +17,7 @@ export type DocNode =
   | { type: 'grid'; id: string; gap: number; children: (DocNode & { span: number })[] }
   | { type: 'split'; id: string; ratio: [number, number]; collapse?: 'stack' | 'tabs'; labels: { primary: string; secondary: string }; primary: DocNode[]; secondary: DocNode[] }
   | { type: 'tabs'; id: string; variant?: string; tabs: { id: string; label: string; children: DocNode[] }[]; presets?: { target: string; items: { id: string; label: string; where?: unknown }[] } }
-  | { type: 'region'; id: string; label: string; collapse?: 'sheet'; drawer?: { open_on: string; close: DocAction }; collapsible?: { label: string; collapsed: boolean }; children: DocNode[] }
+  | { type: 'region'; id: string; label: string; collapse?: 'sheet'; drawer?: { open_on: string; close: DocAction }; collapsible?: { label: string; collapsed: boolean }; title?: { icon?: string; count?: { query: string } }; children: DocNode[] }
   | { type: 'repeat'; id: string; source: string; max: number; template: DocNode }
   | { type: 'block'; id: string; block: string; props: Record<string, any>; actions: DocAction[]; variant?: string; density?: string; show_if?: string; fallback_of?: string };
 /** The header's mode switch as the document carries it: labels resolved, only the options this principal may open,

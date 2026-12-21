@@ -163,3 +163,21 @@ test('G-PCC-PW7 breaksAnywhere: a run of 25 characters with no space, and only t
   assert.equal(breaksAnywhere(123456789012345678901234567890), false, 'not a string');
   assert.equal(breaksAnywhere(null), false);
 });
+
+test('G-PCB-20: datetime_span shows the start\'s long date, then both wall times in the record\'s zone', () => {
+  const span = { from: '2026-11-23T16:00:00Z', to: '2026-11-23T17:00:00Z' };
+  const fr = formatValue(span, 'datetime_span', 'fr', { zone: 'Europe/Paris' });
+  assert.equal(fr, 'lundi 23 novembre 2026, 17:00 – 18:00');
+  assert.equal(formatValue(span, 'datetime_span', 'en-GB', { zone: 'Europe/London' }), 'Monday, 23 November 2026, 16:00 – 17:00', 'the zone moves the wall times');
+  assert.equal(formatValue({ from: '2026-11-23T22:00:00Z', to: '2026-11-24T01:00:00Z' }, 'datetime_span', 'fr', { zone: 'Europe/Paris' }), 'lundi 23 novembre 2026, 23:00 – mardi 24 novembre 2026, 02:00', 'an end on another day shows its date');
+  assert.equal(formatValue({ from: '2026-11-23T16:00:00Z', to: null }, 'datetime_span', 'fr', { zone: 'Europe/Paris' }), 'lundi 23 novembre 2026, 17:00', 'no end: the start alone');
+  assert.equal(formatValue({ from: null, to: '2026-11-23T17:00:00Z' }, 'datetime_span', 'fr', { zone: 'Europe/Paris' }), '– lundi 23 novembre 2026, 18:00', 'only an end: a dash, then the end, as date_range');
+  assert.equal(formatValue({ from: null, to: null }, 'datetime_span', 'fr'), '—');
+  assert.equal(formatValue('soon', 'datetime_span', 'fr'), 'soon', 'not a pair: plain text');
+});
+
+test('G-PCB-20: a datetime_span column reads its field and range.to', () => {
+  const col = { field: 'starts_at', format: 'datetime_span', range: { to: 'ends_at' } };
+  assert.deepEqual(columnValue({ starts_at: 'a', ends_at: 'b' }, col), { from: 'a', to: 'b' });
+  assert.equal(columnValue({ starts_at: 'a', ends_at: 'b' }, { field: 'starts_at', format: 'datetime' }), 'a');
+});

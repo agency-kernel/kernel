@@ -3,8 +3,8 @@
 import { Component, createContext, useContext, useState, type ComponentType, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import type { DocAction, DocNode } from '@s4/schema';
-import { activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
-import { bindingResult, toHash, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
+import { sectionCount, activePreset, cardBadgeFormat, celBool, columnValue, fieldLabel, fieldOf, formatOf, formatValue, getPath, interpolate, LAYOUT, minutesInput, minutesOf, minutesText, pillTone, presetState, toneOf, toneValue, type FormatOptions, type Row } from '@s4/runtime';
+import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
 import { NativeFilterPanel } from '../../web/src/blocks/filter-panel/native.tsx';
 import { NativePageHeader } from '../../web/src/blocks/page-header/native.tsx';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
@@ -286,9 +286,44 @@ function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: ReactNod
   );
 }
 
+/** G-PCL-10: a region's label drawn as its section title (the section-title tokens), its icon and its query's total. */
+export function SectionTitle({ node, ctx }: NodeProps) {
+  const th = useT();
+  const k = (name: string) => th.t[`section.title.${name}`];
+  const tr = k('transform');
+  // as the web's: the theme's small radius and strong weight; the stripe on the start side (right in right-to-left)
+  const radius = px(th.t['radius.sm'], 4);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: th.space(2), paddingVertical: th.space(1), paddingHorizontal: th.space(2), backgroundColor: k('background'), borderStartWidth: 4, borderStartColor: k('stripe') ?? 'transparent', borderRadius: radius }}>
+      {node.title.icon ? (
+        <View style={{ padding: th.space(1), borderRadius: radius, backgroundColor: k('icon.background') }}>
+          <Icon name={node.title.icon} />
+        </View>
+      ) : null}
+      <Txt role="heading" level={2} style={{ fontWeight: (th.t['font.weight.strong'] ?? '600') as any, color: k('text') ?? th.c('text.heading'), textTransform: ['uppercase', 'capitalize', 'lowercase'].includes(tr) ? tr : 'none' }}>
+        {node.label}
+      </Txt>
+      {node.title.count ? <SectionCount query={node.title.count.query} ctx={ctx} /> : null}
+    </View>
+  );
+}
+function SectionCount({ query, ctx }: { query: string; ctx: RenderCtx }) {
+  const th = useT();
+  const n = sectionCount(useBinding({}, ctx, undefined, query).res);
+  return n === undefined ? null : <Txt style={{ color: th.c('text.muted') }}>{formatValue(n, 'integer', ctx.locale)}</Txt>;
+}
+
 function Region({ node, ctx }: NodeProps) {
   const [open, setOpen] = useState(node.collapsible ? !node.collapsible.collapsed : false);
-  const body = <View style={{ gap: LAYOUT.gap }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
+  const inner = <View style={{ gap: LAYOUT.gap }}>{node.children.map((c: DocNode) => ctx.render(c))}</View>;
+  const body = node.title ? (
+    <View style={{ gap: LAYOUT.gap }}>
+      <SectionTitle node={node} ctx={ctx} />
+      {inner}
+    </View>
+  ) : (
+    inner
+  );
   if (node.drawer) return <Drawer node={node} ctx={ctx} body={body} />;
   // G27, as on web: a disclosure button; folded children are not drawn, so their blocks query only once opened
   if (node.collapsible)

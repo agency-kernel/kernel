@@ -98,13 +98,17 @@ export function fieldOf(c: string | { field: string }): string {
   return typeof c === 'string' ? c : c.field;
 }
 
-/** The value a table column shows for a row: its field's value; a `range` or `date_range` column (G-PCB-3, G-PCC-PW4)
- *  the pair of its field and `range.to` with its unit (`{ from, to, unit }`), null when both ends are empty. */
+/** The value a table column shows for a row: its field's value; a `range`, `date_range` or `datetime_span` column
+ *  (G-PCB-3, G-PCC-PW4, G-PCB-20) the pair of its field and `range.to` with its unit (`{ from, to, unit }`), null when
+ *  both ends are empty. */
+/** Formats a column draws over two fields: its own and `range.to`. */
+const PAIR_FORMATS = new Set(['range', 'date_range', 'datetime_span']);
+
 export function columnValue(row: unknown, col: unknown): unknown {
   if (typeof col === 'string') return getPath(row, col);
   const c = col as { field: string; format?: string; range?: { to?: string; unit?: unknown } };
   const from = getPath(row, c.field);
-  if ((c.format !== 'range' && c.format !== 'date_range') || typeof c.range?.to !== 'string') return from;
+  if (!PAIR_FORMATS.has(c.format ?? '') || typeof c.range?.to !== 'string') return from;
   const to = getPath(row, c.range.to);
   const empty = (x: unknown) => x === null || x === undefined || x === '';
   if (empty(from) && empty(to)) return null;

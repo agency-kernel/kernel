@@ -43,6 +43,14 @@ export type EntityMeta = {
   list?: { search: string[]; filter: string[]; sort: string[]; default_sort?: string | null; operators?: Record<string, string[]>; spans?: string[] };
 };
 
+/** A section title's count (G-PCL-10): a query's total, or a count query's `count`; nothing while unknown. */
+export function sectionCount(res: { rows: readonly Record<string, unknown>[]; total?: number; error?: unknown } | null | undefined): number | undefined {
+  if (!res || res.error) return undefined;
+  if (typeof res.total === 'number') return res.total;
+  const c = res.rows[0]?.count;
+  return typeof c === 'number' ? c : undefined;
+}
+
 /** Fills a display template from a row (missing values are empty; spaces collapsed), like the kernel does. */
 export function displayOf(template: string | null | undefined, row: Record<string, unknown>): string {
   if (!template) return String(row.id ?? '');

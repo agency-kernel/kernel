@@ -26,8 +26,8 @@ mutations:
   - id: ui-date-range-column-both-fields
     rule: uifix-drf-1
     file: spikes/s4-ui/runtime/src/core.ts
-    search: "  if ((c.format !== 'range' && c.format !== 'date_range') || typeof c.range?.to !== 'string') return from;"
-    replace: "  if (c.format !== 'range' || typeof c.range?.to !== 'string') return from;"
+    search: "const PAIR_FORMATS = new Set(['range', 'date_range', 'datetime_span']);"
+    replace: "const PAIR_FORMATS = new Set(['range', 'datetime_span']);"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/formats.test.ts
     fails_with: "PW4: THE COLUMN READS BOTH FIELDS"

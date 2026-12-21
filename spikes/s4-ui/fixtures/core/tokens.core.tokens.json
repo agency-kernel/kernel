@@ -363,6 +363,18 @@
       "placement":  { "$type": "string", "$value": "{icons.placement}" }
     }
   },
+  "section": {
+    "$description": "A region's section title (G-PCL-10): its text, fill, start stripe and case, and its icon's tile; by default a plain heading. A size class sets them for a phone bar.",
+    "title": {
+      "text":       { "$type": "color", "$value": "{color.text.heading}", "$extensions": { "org.s4.contrast": ["color.surface.base", "section.title.background"]  } },
+      "background": { "$type": "color", "$value": "{color.surface.clear}" },
+      "stripe":     { "$type": "color", "$value": "{color.surface.clear}" },
+      "transform":  { "$type": "string", "$value": "{font.label.transform}" },
+      "icon": {
+        "background": { "$type": "color", "$value": "{color.surface.clear}" }
+      }
+    }
+  },
   "heading": {
     "title": {
       "weight":   { "$type": "fontWeight", "$value": "{font.weight.bold}" },

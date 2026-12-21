@@ -108,6 +108,8 @@ const dated = (opts: Intl.DateTimeFormatOptions) => (v: unknown, locale: string,
 };
 /** A day in digits, the locale's order (G-PCA-12). */
 const NUMERIC_DAY: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
+/** A day in words, with its weekday and year (G-PCB-20). */
+const LONG_DAY: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' };
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
@@ -270,6 +272,25 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
       return a && b ? `${a} – ${b}` : a ? `${a} –` : b ? `– ${b}` : EMPTY;
     },
     example: { from: '2026-09-01', to: '2027-07-05' },
+  },
+  /** A session's start with its time range (G-PCB-20), `{ from, to }` of two instants: the long date of the start, then
+   *  both wall times in the record's zone (`Monday 23 November 2026, 17:00 – 18:00`); an end on another day shows its
+   *  date too; no end, the start alone; only an end, a dash then the end's date and time (as `date_range`); both
+   *  empty, a dash. A column builds it from its field and `range.to`. */
+  datetime_span: {
+    render: 'text',
+    text: (v, l, o) => {
+      const e = endsOf(v);
+      if (!e) return plain(v);
+      const [a, b] = [date(e.from), date(e.to)];
+      const timeZone = knownZone(o.zone);
+      const day = (x: Date) => new Intl.DateTimeFormat(l, { ...LONG_DAY, timeZone }).format(x);
+      const time = (x: Date) => new Intl.DateTimeFormat(l, { hour: '2-digit', minute: '2-digit', timeZone }).format(x);
+      if (!a) return b ? `– ${day(b)}, ${time(b)}` : EMPTY;
+      if (!b) return `${day(a)}, ${time(a)}`;
+      return day(a) === day(b) ? `${day(a)}, ${time(a)} – ${time(b)}` : `${day(a)}, ${time(a)} – ${day(b)}, ${time(b)}`;
+    },
+    example: { from: '2026-11-23T16:00:00Z', to: '2026-11-23T17:00:00Z' },
   },
   /** A list of references (`[{id, label}]`, G-PCA-8): each item's label in order, a dash for one the reader may not see
    *  (`Maths, —, Physics`). Web draws one chip per item; native draws this text. An empty list is a dash. */
