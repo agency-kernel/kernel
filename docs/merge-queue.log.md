@@ -363,3 +363,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-21 19:27 | `approved/bos/screens-design/8f53eed5876c` | 1 | landed | main is now dc12e8e29e89; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50878962465 |
 | 2026-12-21 19:56 | `approved/boui/console-publish/36d58e95cc60` | 1 | landed | main is now 75eaa4b2550a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50881869331 |
 | 2026-12-21 19:57 | `approved/boui/console-screens-nav/c8f1096d989d` | 1 | conflict | boui/console-screens-nav does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50882099030 |
+| 2026-12-21 21:22 | `approved/kmob/phone-app/cd071e1a6969` | 1 | landed | main is now 5d868fee0e1c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50897901586 |
