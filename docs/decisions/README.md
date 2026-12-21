@@ -33,3 +33,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [027](027-hosting-topology.md) | Hosting: packed containers on a managed PaaS, Cloudflare at the edge, Zitadel Cloud then self-hosted | accepted |
 | [028](028-flow-v2.md) | Flow v2: every change lands through our own queue; two-speed CI; reviewer App; only the queue pushes to main | accepted |
 | [029](029-platform-operator-console.md) | Platform operator and config console: own identity, no RLS bypass, support grants, one audit table, platform values in the database, tenant config versions | proposed |
+| [030](030-tenant-screen-overlays.md) | Tenant screen overlays: label overrides per language, hide and partial order by id, applied server-side after Cedar field pruning, draft and publish | proposed |
