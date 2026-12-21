@@ -352,3 +352,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-20 22:47 | `approved/kgread/bundle-3/9a6af11c1464` | 1 | landed | main is now 66d45407ec74; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50687265824 |
 | 2026-12-20 23:10 | `approved/kgread/bundle-4/3b5b4f6b3204` | 1 | landed | main is now 5f22dd386aa2; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50689410202 |
 | 2026-12-21 00:44 | `approved/kgread/tutor-school-name-2/793fcc0177a3` | 1 | landed | main is now e3dfd618e557; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50700218254 |
+| 2026-12-21 17:24 | `approved/bok/adr-029/9f37ff2d2d97` | 1 | landed | main is now ebad5516b431; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50855140488 |
