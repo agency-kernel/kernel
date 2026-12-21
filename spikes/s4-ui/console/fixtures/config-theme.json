@@ -1,0 +1,76 @@
+{
+ "version": 7,
+ "pack": {
+  "id": "tutoring",
+  "version": "1.4.0",
+  "set": {
+   "ref.color.neutral.0": "#fffaf3",
+   "ref.color.neutral.50": "#fdf2e4",
+   "ref.color.neutral.100": "#f7efe6",
+   "ref.color.neutral.200": "#ead9c4",
+   "ref.color.neutral.300": "#cdbdad",
+   "ref.color.neutral.600": "#6a5647",
+   "ref.color.neutral.700": "#43382f",
+   "ref.color.neutral.800": "#28211b",
+   "ref.color.neutral.900": "#2b211b",
+   "ref.color.neutral.950": "#1d1814",
+   "ref.color.primary.50": "#fbe6da",
+   "ref.color.primary.200": "#f6a888",
+   "ref.color.primary.400": "#f2906d",
+   "ref.color.primary.600": "#b4441f",
+   "ref.color.primary.700": "#a33d1a",
+   "ref.color.primary.800": "#8c3416",
+   "ref.color.primary.900": "#3a2a20",
+   "ref.color.primary.950": "#2a1208",
+   "ref.color.secondary.300": "#7cc4ac",
+   "ref.color.secondary.700": "#2d6a5a",
+   "ref.color.secondary.950": "#0f2a22",
+   "ref.color.tertiary.300": "#e8c06a",
+   "ref.color.tertiary.700": "#7a5a12",
+   "ref.color.accent.300": "#f0c060",
+   "ref.color.accent.600": "#d99a1e",
+   "ref.color.red.300": "#ff8a80",
+   "ref.color.red.700": "#b3261e",
+   "ref.color.amber.300": "#f0b35a",
+   "ref.color.amber.700": "#8a4b00",
+   "ref.color.green.300": "#8ccf8f",
+   "ref.color.green.700": "#2e6b30",
+   "ref.color.blue.300": "#8fbcea",
+   "ref.color.blue.700": "#2f5d8a",
+   "ref.color.scrim.light": "rgb(43 33 27 / 0.45)",
+   "color.link": "{ref.color.primary.700}",
+   "font.family.body": [
+    "ui-rounded",
+    "Nunito",
+    "system-ui",
+    "sans-serif"
+   ],
+   "font.size.title": "24px",
+   "font.size.display": "32px",
+   "radius.sm": "6px",
+   "radius.md": "10px",
+   "radius.lg": "16px",
+   "shadow.raised": "0 1px 3px rgb(43 33 27 / 0.08)",
+   "shadow.overlay": "0 10px 30px rgb(43 33 27 / 0.20)"
+  },
+  "schemes": {
+   "dark": {
+    "color.brand.primary": "{ref.color.primary.400}",
+    "color.brand.onPrimary": "{ref.color.primary.950}",
+    "color.brand.primaryHover": "{ref.color.primary.200}",
+    "color.brand.primaryActive": "{ref.color.primary.50}",
+    "color.brand.secondary": "{ref.color.secondary.300}",
+    "color.brand.onSecondary": "{ref.color.secondary.950}",
+    "color.link": "{ref.color.primary.200}",
+    "shadow.raised": "0 1px 3px rgb(0 0 0 / 0.4)",
+    "shadow.overlay": "0 10px 30px rgb(0 0 0 / 0.5)"
+   }
+  }
+ },
+ "overlay": {
+  "set": {
+   "ref.color.primary.600": "#9c3a1a"
+  },
+  "schemes": {}
+ }
+}

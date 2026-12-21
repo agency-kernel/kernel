@@ -1,0 +1,59 @@
+import { useEffect, useState } from 'react';
+
+declare const __CONSOLE_FIXTURES__: boolean;
+/** True only in the `fixtures` build (dev, tests): see vite.config.ts. */
+export const FIXTURES: boolean = __CONSOLE_FIXTURES__;
+
+/**
+ * Every endpoint the console reads. `live` is true once the endpoint has landed on kernel main: until then the
+ * product build shows the page as not connected (it never falls back to the fixture), and the fixtures build reads
+ * `fixtures/<fixture>.json`, which has the endpoint's planned shape.
+ */
+export const RESOURCES = {
+  tenants: { path: '/v1/platform/tenants', live: false, fixture: 'platform-tenants' },
+  settings: { path: '/v1/settings/explain', live: false, fixture: 'settings-explain' },
+  theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
+} as const;
+export type Resource = keyof typeof RESOURCES;
+
+export type Loaded<D> =
+  | { state: 'not-connected'; endpoint: string }
+  | { state: 'loading' }
+  | { state: 'error'; message: string }
+  | { state: 'ok'; data: D };
+
+// The fixture files, compiled in only when FIXTURES is true (the constant drops this branch from the product build).
+const fixtureFiles: Record<string, () => Promise<unknown>> = FIXTURES
+  ? import.meta.glob('../fixtures/*.json', { import: 'default' })
+  : {};
+
+export async function load(name: Resource, token: string | undefined): Promise<Loaded<unknown>> {
+  const r = RESOURCES[name];
+  if (FIXTURES) {
+    const file = fixtureFiles[`../fixtures/${r.fixture}.json`];
+    return file ? { state: 'ok', data: await file() } : { state: 'error', message: `no fixture ${r.fixture}` };
+  }
+  // `live` is widened: a resource turns true when its endpoint lands
+  if (!(r.live as boolean)) return { state: 'not-connected', endpoint: `GET ${r.path}` };
+  try {
+    const res = await fetch(r.path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) return { state: 'error', message: `${res.status}` };
+    return { state: 'ok', data: await res.json() };
+  } catch (e) {
+    return { state: 'error', message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** One resource for a page; reloads when the resource or the token changes. */
+export function useResource<D>(name: Resource, token: string | undefined): Loaded<D> {
+  const [v, setV] = useState<Loaded<D>>({ state: 'loading' });
+  useEffect(() => {
+    let live = true;
+    setV({ state: 'loading' });
+    load(name, token).then((x) => live && setV(x as Loaded<D>));
+    return () => {
+      live = false;
+    };
+  }, [name, token]);
+  return v;
+}
