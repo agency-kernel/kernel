@@ -124,6 +124,9 @@
       "transform": { "$type": "string", "$value": "none" },
       "tracking":  { "$type": "dimension", "$value": "{font.tracking.normal}" }
     },
+    "overline": {
+      "transform": { "$type": "string", "$value": "uppercase", "$description": "The case of a small heading over a group of items (a menu group label, G-PCL-8): uppercase, none, capitalize or lowercase; checked by validateTheme." }
+    },
     "lineHeight": {
       "body":    { "$type": "number", "$value": 1.45},
       "heading": { "$type": "number", "$value": 1.2}
@@ -145,6 +148,10 @@
     "tab": {
       "x": { "$type": "dimension", "$value": { "value": 16, "unit": "px" } }
     }
+  },
+  "figure": {
+    "$description": "A figure shown with its label (a stat tile): where the label sits, `after` the value (as before) or `before` it (G-PCL-9); checked by validateTheme.",
+    "label": { "placement": { "$type": "string", "$value": "after" } }
   },
   "icons": {
     "$description": "The icon set a theme draws with (`icons.set`): one of the registry's set names (ICON_SET_NAMES), checked by validateTheme; the default draws as before.",
@@ -261,7 +268,14 @@
       "border":     { "$type": "color", "$value": "{color.surface.clear}" },
       "text":       { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["nav.group.background"]  } },
       "radius":     { "$type": "dimension", "$value": "{radius.card}" },
-      "padding":    { "$type": "dimension", "$value": "{space.0}" }
+      "padding":    { "$type": "dimension", "$value": "{space.0}" },
+      "transform":  { "$type": "string", "$value": "{font.overline.transform}", "$description": "A menu group label's case (G-PCL-8); checked by validateTheme." },
+      "expanded": {
+        "$description": "The open (expanded) group's label (G-PCL-8); each defaults to the group's resting value.",
+        "background": { "$type": "color", "$value": "{nav.group.background}" },
+        "border":     { "$type": "color", "$value": "{nav.group.border}" },
+        "text":       { "$type": "color", "$value": "{nav.group.text}", "$extensions": { "org.s4.contrast": ["nav.group.expanded.background"]  } }
+      }
     },
     "item": {
       "paddingX": { "$type": "dimension", "$value": "{inset.item.x}" },
@@ -353,7 +367,8 @@
     "label": {
       "text":   { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["color.surface.raised", "tile.background.start", "tile.background.end"]  } },
       "size":   { "$type": "dimension", "$value": "{font.size.body}" },
-      "weight": { "$type": "fontWeight", "$value": "{font.weight.regular}" }
+      "weight": { "$type": "fontWeight", "$value": "{font.weight.regular}" },
+      "placement": { "$type": "string", "$value": "{figure.label.placement}", "$description": "Where a tile's label sits (G-PCL-9); checked by validateTheme." }
     },
     "icon": {
       "background": { "$type": "color", "$value": "{color.surface.clear}" },
@@ -396,7 +411,8 @@
     "accent":  { "width": { "$type": "dimension", "$value": "{space.0}" } }
   },
   "panel": {
-    "background": { "$type": "color", "$value": "{color.surface.raised}" }
+    "background": { "$type": "color", "$value": "{color.surface.raised}" },
+    "border":     { "$type": "color", "$value": "{color.surface.border}", "$description": "A filter panel's outline (G-PCL-11); defaults to every block's." }
   },
   "field": {
     "height":     { "$type": "dimension", "$value": "{control.height.md}" },

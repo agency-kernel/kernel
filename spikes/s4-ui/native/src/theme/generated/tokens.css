@@ -85,6 +85,7 @@
   --tracking-wide: 0.06em;
   --label-transform: none;
   --label-tracking: 0em;
+  --overline-transform: uppercase;
   --leading-body: 1.45;
   --leading-heading: 1.2;
   --control-height-md: 40px;
@@ -92,6 +93,7 @@
   --inset-item-x: 10px;
   --inset-item-y: 6px;
   --inset-tab-x: 16px;
+  --figure-label-placement: after;
   --icons-set: default;
   --icons-placement: start;
   --color-nav-group-background: transparent;
@@ -99,6 +101,10 @@
   --color-nav-group-text: #475467;
   --size-nav-group-radius: 8px;
   --size-nav-group-padding: 0px;
+  --string-nav-group-transform: uppercase;
+  --color-nav-group-expanded-background: transparent;
+  --color-nav-group-expanded-border: transparent;
+  --color-nav-group-expanded-text: #475467;
   --size-nav-item-padding-x: 10px;
   --size-nav-item-padding-y: 6px;
   --size-nav-item-radius: 8px;
@@ -157,6 +163,7 @@
   --color-tile-label-text: #475467;
   --size-tile-label-size: 16px;
   --font-weight-tile-label-weight: 400;
+  --string-tile-label-placement: after;
   --color-tile-icon-background: transparent;
   --color-tile-icon-icon: #101828;
   --size-tile-icon-padding: 0px;
@@ -179,6 +186,7 @@
   --color-card-title-text: #101828;
   --size-card-accent-width: 0px;
   --color-panel-background: #f5f6f8;
+  --color-panel-border: #d0d5dd;
   --size-field-height: 40px;
   --size-field-radius: 4px;
   --size-field-padding-x: 8px;
@@ -238,6 +246,7 @@
     --shadow-raised: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
     --shadow-overlay: 0px 8px 24px 0px rgba(0, 0, 0, 0.5);
     --color-nav-group-text: #cecfd2;
+    --color-nav-group-expanded-text: #cecfd2;
     --color-tab-strip-border: #333741;
     --color-tab-text: #cecfd2;
     --color-tab-active-text: #f5f5f6;
@@ -262,6 +271,7 @@
     --color-card-border: #333741;
     --color-card-title-text: #f5f5f6;
     --color-panel-background: #161b26;
+    --color-panel-border: #333741;
     --color-field-border: #333741;
     --color-field-background: #0c111d;
     --color-field-invalid-border: #fda29b;

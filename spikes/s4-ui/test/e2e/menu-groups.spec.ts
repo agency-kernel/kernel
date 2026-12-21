@@ -44,3 +44,28 @@ test('(menu groups) web: the current page opens its group; closing it holds unti
   await expect(group(page, 'Finance')).toHaveAttribute('aria-expanded', 'true');
   await expect(link(page, 'Analytics')).toHaveAttribute('aria-current', 'page');
 });
+
+// G-PCL-8 in the browser: the group label's case, its expanded look and its icon, read as computed styles (a CSS
+// refactor that drops a token keeps no source-text check green).
+test('(menu groups) web: G-PCL-8 nav.group.transform and nav.group.expanded.* reach the group button', async ({ page }) => {
+  const { compileTheme, loadTenant } = await import('@s4/compiler');
+  const { core } = await import('../unit/helpers');
+  const files: any = loadTenant('brightpath');
+  const theme = { ...files.theme, set: { ...(files.theme?.set ?? {}), 'nav.group.transform': 'none', 'nav.group.expanded.background': '#ee6600', 'nav.group.expanded.text': '#ffffff' } };
+  await page.route('**/theme/brightpath/*.json', (route) => {
+    const m = /^(light|dark|high-contrast)-(compact|comfortable|spacious)$/.exec(new URL(route.request().url()).pathname.split('/').pop()!.replace('.json', ''));
+    return m
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(compileTheme(core.tokens, core.resolver, theme, m[1], m[2], files.packTheme)) })
+      : route.fallback();
+  });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  noErrors(await open(page, url(WEB, BOTH, 'web-1'), false));
+  const look = (name: string) => group(page, name).evaluate((el) => { const s = getComputedStyle(el); return { tr: s.textTransform, bg: s.backgroundColor, fg: s.color }; });
+  const open1 = await look('Setup');
+  expect(open1).toEqual({ tr: 'none', bg: 'rgb(238, 102, 0)', fg: 'rgb(255, 255, 255)' });
+  const closed = await look('Finance');
+  expect(closed.tr).toBe('none');
+  expect(closed.bg, 'a closed group keeps the resting fill').not.toBe('rgb(238, 102, 0)');
+  await group(page, 'Finance').click();
+  expect((await look('Finance')).bg, 'opened, it takes the expanded fill').toBe('rgb(238, 102, 0)');
+});

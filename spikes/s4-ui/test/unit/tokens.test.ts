@@ -23,7 +23,11 @@ test('every token has one tier; reference tokens are literal values, system colo
     const a = alias(d.$value);
     if (tier(n) === 'reference' && a) bad.push(`${n}: a reference token aliases ${a}`);
     if (tier(n) === 'system' && d.$type === 'color' && !(a && tier(a) === 'reference')) bad.push(`${n}: a system colour must alias the reference palette`);
-    if (tier(n) === 'component' && !(a && tier(a) === 'system')) bad.push(`${n}: a component token must alias a system token`);
+    // a part's state (an expanded menu group, G-PCL-8) may alias the same part's resting token, itself aliasing a
+    // system token: the state then follows what a pack or tenant sets for the part, unless set itself
+    const part = (x: string) => x.split('.').slice(0, 2).join('.');
+    const restingOk = (x: string) => tier(x) === 'component' && part(x) === part(n) && x !== n && (alias(defs[x]?.$value) ?? '') !== '' && tier(alias(defs[x].$value)!) === 'system';
+    if (tier(n) === 'component' && !(a && (tier(a) === 'system' || restingOk(a)))) bad.push(`${n}: a component token must alias a system token (or its own part's resting token)`);
     if (a && !(a in defs)) bad.push(`${n}: aliases unknown ${a}`);
   }
   assert.deepEqual(bad, []);
@@ -230,4 +234,11 @@ test('form inputs read the field tokens in the web renderer', () => {
   for (const decl of ['background: var(--field-background)', 'padding: var(--field-paddingY) var(--field-paddingX)', 'min-height: var(--field-height)', 'border: 1px solid var(--field-border)', 'border-radius: var(--field-radius)'])
     assert.ok(rule.split(';').map((d) => d.trim()).includes(decl), `form input rule has ${decl}`);
   assert.match(css, /\.app textarea \{ padding: max\(var\(--field-paddingY\), var\(--space-2\)\) var\(--field-paddingX\); \}/, 'text area padding reads the field tokens');
+});
+
+test('G-PCL-8: a part state token follows the part\'s resting value a pack sets, unless set itself', () => {
+  const t = compileTheme(core.tokens, core.resolver, { set: {} }, 'light', 'comfortable', { set: { 'nav.group.background': '#fff1e8', 'nav.group.text': '#b84800' }, schemes: {}, sizes: {} });
+  assert.deepEqual([t['nav.group.expanded.background'], t['nav.group.expanded.text']], [t['nav.group.background'], t['nav.group.text']]);
+  const own = compileTheme(core.tokens, core.resolver, { set: { 'nav.group.expanded.background': '#e65a1a' } }, 'light', 'comfortable', { set: { 'nav.group.background': '#fff1e8' }, schemes: {}, sizes: {} });
+  assert.notEqual(own['nav.group.expanded.background'], own['nav.group.background']);
 });

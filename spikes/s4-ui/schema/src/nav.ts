@@ -61,7 +61,8 @@ export const Navigation = z
       // the file may hold up to 100 items for all role sets together; what one principal sees after pruning is limited
       // per role set and pattern by the validator (7 tabs, 12 in a sidebar, 12 in a group) (G133)
       .max(100),
-    groups: z.array(z.object({ id: z.string(), label: Label, collapsed: z.boolean().optional() }).strict()).optional(),
+    // G-PCL-8: a group may carry an icon, drawn before its label as an item's
+    groups: z.array(z.object({ id: z.string(), label: Label, icon: IconName.optional(), collapsed: z.boolean().optional() }).strict()).optional(),
     // G-PCL-2: the bottom tabs. `labels: false` draws icons only; each label stays the tab's accessible name
     tabs: z.object({ labels: z.boolean().optional() }).strict().optional(),
     quick_actions: z.array(CommandAction).max(3).optional(),

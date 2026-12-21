@@ -2149,6 +2149,11 @@
         ],
         "is": "label"
        },
+       "icon": {
+        "type": "string",
+        "maxLength": 48,
+        "is": "icon"
+       },
        "collapsed": {
         "type": "boolean"
        }

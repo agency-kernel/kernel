@@ -583,7 +583,7 @@ function Form({ node, ctx }: NodeProps) {
   );
 }
 
-function Tile({ node, ctx }: NodeProps) {
+export function Tile({ node, ctx }: NodeProps) {
   const p = node.props;
   const th = useT();
   const row = (ctx.scope.item as Row) ?? bindingResult(p, ctx).rows[0];
@@ -593,11 +593,15 @@ function Tile({ node, ctx }: NodeProps) {
   const flagged = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
   // Tiles (Phase 1): a threshold that holds wins over the tile's own tone; the accent is the tone token's colour.
   const tone = flagged !== 'neutral' ? flagged : p.tone === undefined ? 'neutral' : toneOf(p.tone);
+  // G-PCL-9: the label above the value when the theme says so
+  const labelFirst = th.t['tile.label.placement'] === 'before';
+  const labelEl = <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>;
   const body = (
     <>
       <Icon name={p.icon} />
+      {labelFirst ? labelEl : null}
       <Txt style={{ fontSize: 28, fontWeight: '700', fontFamily: th.figure }}>{formatValue(value, p.format, ctx.locale, fmtOpts(ctx))}</Txt>
-      <Txt style={{ color: th.c('text.muted') }}>{label}</Txt>
+      {labelFirst ? null : labelEl}
       {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
       {flagged !== 'neutral' && <Txt style={{ fontSize: th.small }}>{ctx.s('runtime.attention')}</Txt>}
     </>

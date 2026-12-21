@@ -20,9 +20,12 @@ export function TileView({ node, ctx, data, meta }: { node: any; ctx: RenderCtx;
   const value = row ? row[p.value] : undefined;
   const tone = tileTone('neutral', p.tone);
   const text = row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx.doc)) : '…';
+  const figure = <Txt style={{ fontSize: th.title * 1.3, fontWeight: '700', fontFamily: th.figure }}>{text}</Txt>;
+  // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
+  const labelFirst = th.t['tile.label.placement'] === 'before';
   const body = (
     <View style={{ gap: th.space(1) }}>
-      <Txt style={{ fontSize: th.title * 1.3, fontWeight: '700', fontFamily: th.figure }}>{text}</Txt>
+      {labelFirst ? null : figure}
       {p.route ? (
         <Link ctx={ctx} to={{ route: p.route.route, args: evalArgs(p.route.args, ctx.scope) }}>
           {p.label}
@@ -30,6 +33,7 @@ export function TileView({ node, ctx, data, meta }: { node: any; ctx: RenderCtx;
       ) : (
         <Txt>{p.label}</Txt>
       )}
+      {labelFirst ? figure : null}
       {p.caption ? <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.caption}</Txt> : null}
     </View>
   );

@@ -855,9 +855,13 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
   const row = res.rows[0];
   const value = row ? getPath(row, p.value) : undefined;
   const tone = tileTone('neutral', p.tone);
+  // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
+  const labelFirst = ctx.theme['tile.label.placement'] === 'before';
+  const labelEl = <span className="tile-label">{p.label}</span>;
   const body = (
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
+      {labelFirst ? labelEl : null}
       {res.error ? (
         <ErrorState ctx={ctx} error={res.error} meta={meta} />
       ) : loading && !row ? (
@@ -865,12 +869,12 @@ export const RecordsTile = ({ node, ctx }: NodeProps) => {
       ) : (
         <span className="tile-value">{row ? formatValue(value, p.format ?? 'integer', ctx.locale, formatOptions(ctx)) : '…'}</span>
       )}
-      <span className="tile-label">{p.label}</span>
+      {labelFirst ? null : labelEl}
       {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
     </>
   );
   return (
-    <section aria-label={p.label} className="block tile" data-icon-placement={ctx.theme['tile.icon.placement']} data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined} {...hintSection(hint, !!p.route)}>
+    <section aria-label={p.label} className="block tile" data-icon-placement={ctx.theme['tile.icon.placement']} data-label-placement={ctx.theme['tile.label.placement']} data-node={node.id} data-tone={tone} style={tileAccent(tone)} data-value={row ? String(value) : undefined} {...hintSection(hint, !!p.route)}>
       {p.route ? (
         <a href={toHash(p.route.route, scopeArgs(p.route.args, ctx))} {...hintLink(hint)}>
           {body}
