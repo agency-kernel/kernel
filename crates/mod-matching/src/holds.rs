@@ -2,12 +2,14 @@
 //! outcomes against its places. Reads only, every one the caller's own list: the kernel adds the tenant, the
 //! caller's view residual and the compiled constraints to the SQL, so a hold the caller may not see is not counted.
 //! On a ledger side what is left is never more than the ledger's `remaining`, so the status agrees with what an
-//! accept allows even when the caller cannot see every pair.
+//! accept allows even when the caller cannot see every pair. The slot check lists the agreed proposals of a party
+//! whose slot overlaps the one asked, kept while their outcome is live.
 use kernel_api::{
     Dir, ListFilter, ListQuery, PortError, PortResult, Reason, Record, RequestCtx, Settings, Uuid,
     Value, read,
 };
 use manifest::{HoldsDecl, MatcherDecl, Places, SideDecl};
+use serde_json::Value as J;
 
 use crate::{CANDIDATES_MAX, ID, Matching, render_all, table};
 use kernel_api::Records;
@@ -26,6 +28,13 @@ pub struct Status {
     pub status: &'static str,
     /// `none_left`, `one_left` or `more_left`.
     pub level: &'static str,
+}
+
+/// One slot already taken: the agreed proposal whose slot overlaps the one asked, and its live outcome.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    pub proposal: Record,
+    pub outcome: Record,
 }
 
 fn unknown_side(side: &str) -> PortError {
@@ -177,6 +186,70 @@ impl<R: Records, S: Settings> Matching<R, S> {
                 status,
                 level,
             });
+        }
+        Ok((out, truncated))
+    }
+
+    /// The slots `party` already holds on `side` that overlap the slot in `body` (the matcher's `holds.slot`
+    /// request): its proposals the slot constraints select, kept when their linked outcome is live.
+    pub async fn slot_check(
+        &self,
+        ctx: &RequestCtx,
+        matcher: &str,
+        side: &str,
+        party: Uuid,
+        body: &J,
+    ) -> PortResult<(Vec<Taken>, bool)> {
+        let m = self.matcher(matcher)?;
+        let h = holds_of(m)?;
+        let s = side_of(h, side)?;
+        let slot = h
+            .slot
+            .as_ref()
+            .ok_or_else(|| PortError::refused("matching.no_holds"))?;
+        let req = crate::request::check(&m.slot_request(), body)?;
+        let cap = self.cap(ctx).await?;
+        let pt = table(self.man, &m.proposal.entity)?;
+        let mut terms = render_all(m, &slot.constraints, pt, &req)?;
+        terms.push(ListFilter::Eq(s.proposal.clone(), Value::Uuid(party)));
+        let proposals = self
+            .records
+            .list(
+                ctx,
+                &pt.table,
+                ListQuery::default()
+                    .typed(ListFilter::All(terms))
+                    .order(ID, Dir::Asc)
+                    .limit(cap),
+            )
+            .await?;
+        let mut truncated = proposals.len() >= cap as usize;
+        let links: Vec<Value> = proposals
+            .iter()
+            .filter_map(|p| read::uuid(p, &m.proposal.link).ok())
+            .map(Value::Uuid)
+            .collect();
+        if links.is_empty() {
+            return Ok((vec![], truncated));
+        }
+        let (outcomes, full) = self
+            .live(ctx, m, h, vec![ListFilter::In(ID.into(), links)], cap)
+            .await?;
+        truncated = truncated || full;
+        let mut out = vec![];
+        for p in proposals {
+            let Ok(link) = read::uuid(&p, &m.proposal.link) else {
+                continue;
+            };
+            if let Some(o) = outcomes
+                .iter()
+                .find(|o| read::uuid(o, ID).ok() == Some(link))
+            {
+                out.push(Taken {
+                    outcome: o.clone(),
+                    proposal: p,
+                });
+            }
         }
         Ok((out, truncated))
     }

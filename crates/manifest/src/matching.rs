@@ -566,7 +566,7 @@ fn check(man: &Manifest, m: &MatcherDecl) -> Result<(), String> {
     field_typed(p, &m.proposal.link, FieldType::Uuid)?;
     mapping(o, &m.outcome.fields, &outcome_env(man, m))?;
     if let Some(h) = &m.holds {
-        holds(h, c, p, o).map_err(|e| format!("holds: {e}"))?;
+        holds(m, h, c, p, o).map_err(|e| format!("holds: {e}"))?;
     }
     if let Some(g) = &m.group {
         if !m
@@ -616,6 +616,7 @@ fn party_field(b: &Blueprint, f: &str) -> Result<(), String> {
 /// `holds:` of a matcher: live outcomes (literal constraints over the outcome) and sides naming a party on the
 /// outcome and on the proposal with its places.
 fn holds(
+    m: &MatcherDecl,
     h: &crate::model::HoldsDecl,
     ledger: &Blueprint,
     proposal: &Blueprint,
@@ -640,6 +641,19 @@ fn holds(
             crate::model::Places::Ledger(f) => field_typed(ledger, f, FieldType::Int)
                 .map_err(|e| format!("side {}: {e}", s.name))?,
         }
+    }
+    if let Some(slot) = &h.slot {
+        for r in &slot.request {
+            if !m.request.iter().any(|x| x.name == *r) {
+                return Err(format!(
+                    "slot request field {r} is not in the matcher's request"
+                ));
+            }
+        }
+        if slot.constraints.is_empty() {
+            return Err("the slot check has no constraint".into());
+        }
+        constraints(proposal, &slot.constraints, &m.slot_request())?;
     }
     Ok(())
 }

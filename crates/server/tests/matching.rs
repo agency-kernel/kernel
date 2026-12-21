@@ -1412,3 +1412,101 @@ async fn a_remote_pair_without_a_site_is_read_only_by_its_people() {
         "an in-person pair without a site was saved: {j}"
     );
 }
+/// The slot check lists a party's agreed slots overlapping the one asked while their pair is live, in the caller's
+/// view only: a same-tenant caller who cannot see the pair (the remote coordinator, a tutor) and another tenant get
+/// nothing. Touching the end or another weekday is no overlap; an ended pair frees its slot.
+#[tokio::test]
+async fn the_slot_check_lists_live_overlapping_slots_the_caller_sees() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, out) = w.agree("coord_a", &p).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let pair = out["outcome"]["id"].as_str().unwrap().to_string();
+    let slots = |who: &'static str,
+                 side: &'static str,
+                 party: Uuid,
+                 day: &'static str,
+                 from: i64,
+                 to: i64| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/matching/slot-check",
+                    who,
+                    Some(json!({
+                        "matcher": MATCHER, "side": side, "party": party,
+                        "weekday": day, "start_minute": from, "end_minute": to,
+                    })),
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["outcome"]["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(
+        slots("coord_a", "provider", snug, "wed", 930, 1000).await,
+        vec![pair.clone()]
+    );
+    assert_eq!(
+        slots("coord_a", "beneficiary", w.id["child"], "wed", 800, 901).await,
+        vec![pair.clone()]
+    );
+    assert!(
+        slots("coord_a", "provider", snug, "wed", 960, 1020)
+            .await
+            .is_empty()
+    );
+    assert!(
+        slots("coord_a", "provider", snug, "thu", 900, 960)
+            .await
+            .is_empty()
+    );
+    for who in ["remote", "tutor", "other"] {
+        assert!(
+            slots(who, "provider", snug, "wed", 930, 1000)
+                .await
+                .is_empty(),
+            "{who} sees a slot of a pair it cannot read"
+        );
+    }
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/engagement/{pair}/end_pair"),
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "completed" }, "version": 1 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert!(
+        slots("coord_a", "provider", snug, "wed", 930, 1000)
+            .await
+            .is_empty()
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/matching/slot-check",
+            "coord_a",
+            Some(json!({ "matcher": MATCHER, "side": "provider", "party": snug, "weekday": "wed", "start_minute": 900 })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("matching.request_invalid")
+        )
+    );
+}

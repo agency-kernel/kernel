@@ -2627,6 +2627,22 @@ fn matcher_holds_refusals_at_load() {
         (
             (
                 M,
+                "request: [weekday, start_minute, end_minute]",
+                "request: [weekday, start_minute, nope]",
+            ),
+            "slot request field nope",
+        ),
+        (
+            (
+                M,
+                "request: [weekday, start_minute, end_minute]",
+                "request: [weekday, start_minute]",
+            ),
+            "constraint overlaps",
+        ),
+        (
+            (
+                M,
                 "when: \"candidate.status in ['active', 'paused']\"",
                 "when: \"candidate.starts_on <= request.starts_on\"",
             ),

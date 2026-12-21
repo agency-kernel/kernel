@@ -24,6 +24,9 @@ use crate::{Problem, Shared, ctx};
 /// Body keys: the matcher's id and the request.
 const MATCHER: &str = "matcher";
 const REQUEST: &str = "request";
+/// Slot check keys: the side and the party asked about.
+const SIDE: &str = "side";
+const PARTY: &str = "party";
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -32,6 +35,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/matching/group-drafts", post(group_draft))
         .route("/v1/matching/group-drafts/confirm", post(confirm_group))
         .route("/v1/matching/status", post(status))
+        .route("/v1/matching/slot-check", post(slot_check))
 }
 
 fn wrong_type(field: &str) -> Problem {
@@ -246,6 +250,33 @@ async fn status(
         "items": items.iter().map(|x| json!({
             "party": x.party, "held": x.held, "places": x.places, "left": x.left,
             "status": x.status, "level": x.level,
+        })).collect::<Vec<_>>(),
+        "truncated": truncated,
+    })))
+}
+
+/// A slot check's body is flat: `matcher`, `side`, `party` and the matcher's slot request fields.
+async fn slot_check(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(mut b): Json<Map<String, J>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let mut text = |k: &str| match b.remove(k) {
+        Some(J::String(v)) => Ok(v),
+        _ => Err(wrong_type(k)),
+    };
+    let matcher = text(MATCHER)?;
+    let side = text(SIDE)?;
+    let party = Uuid::parse_str(&text(PARTY)?).map_err(|_| wrong_type(PARTY))?;
+    let (items, truncated) = s
+        .matching()
+        .slot_check(&c, &matcher, &side, party, &J::Object(b))
+        .await?;
+    Ok(Json(json!({
+        "items": items.iter().map(|t| json!({
+            "taken": record_json(&t.proposal), "outcome": record_json(&t.outcome),
         })).collect::<Vec<_>>(),
         "truncated": truncated,
     })))
