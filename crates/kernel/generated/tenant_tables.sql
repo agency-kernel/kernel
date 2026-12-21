@@ -582,7 +582,7 @@ SELECT kernel_protect('classrooms');
 CREATE TABLE IF NOT EXISTS engagements (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  site_id uuid NOT NULL,
+  site_id uuid,
   title text NOT NULL,
   service_type_id uuid NOT NULL,
   delivery_mode text NOT NULL DEFAULT 'in_person' CHECK (delivery_mode IN ('in_person', 'remote')),
@@ -655,7 +655,7 @@ SELECT kernel_protect('capacities');
 CREATE TABLE IF NOT EXISTS proposals (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  site_id uuid NOT NULL,
+  site_id uuid,
   title text NOT NULL,
   service_type_id uuid NOT NULL,
   delivery_mode text NOT NULL CHECK (delivery_mode IN ('in_person', 'remote')),

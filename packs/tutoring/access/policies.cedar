@@ -204,7 +204,7 @@ when { resource.tenant == principal.tenant && resource.site in Role::"coordinato
 
 @id("coordinator-engagements")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Engagement)
-when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+when { resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-availability")
 permit (principal in Role::"coordinator", action == Action::"view", resource is Availability)
@@ -303,7 +303,7 @@ when { resource.tenant == principal.tenant };
 
 @id("coordinator-proposals")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Proposal)
-when { resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+when { resource.tenant == principal.tenant && resource has site && resource.site in Role::"coordinator".scope };
 
 @id("coordinator-capacity")
 permit (principal in Role::"coordinator", action in [Action::"view", Action::"edit", Action::"create"], resource is Capacity)

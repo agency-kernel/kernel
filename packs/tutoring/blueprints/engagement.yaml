@@ -9,7 +9,9 @@ generic_api: true
 display: "{title}"
 fields:
   - { name: id, type: uuid, label: field.common.id }
-  - { name: site_id, type: uuid, label: field.common.site, ref: org_unit }
+  # Where it takes place: required in person; a remote one may have none (then only the parties, managers and
+  # remote coordinators read it: no site coordinator reaches it).
+  - { name: site_id, type: uuid, nullable: true, label: field.common.site, ref: org_unit }
   - { name: title, type: text, label: field.common.title, rules: { min_len: 2, max_len: 120 } }
   - { name: service_type_id, type: uuid, label: field.engagement.service_type, ref: service_type }
   - { name: delivery_mode, type: text, default: in_person, label: field.engagement.delivery_mode, rules: { options: [in_person, remote] } }
@@ -96,6 +98,7 @@ relations:
   provider_roles: { entity: membership, on: provider_id, to: actor_id, many: true }
   referent_roles: { entity: membership, on: referent_id, to: actor_id, many: true }
 rules:
+  - { require: "record.delivery_mode == 'remote' || record.site_id != null", refused: engagement.site_required, on_set: [site_id, delivery_mode] }
   - { require: "related.provider_roles.exists(m, m.role == 'tutor')", refused: engagement.provider_not_eligible, on_set: [provider_id] }
   - { require: "record.referent_id == null || related.referent_roles.exists(m, m.role in ['referent', 'coordinator', 'manager'])", refused: engagement.referent_not_eligible, on_set: [referent_id] }
 # The service type and the mode are fixed at creation (they choose the lifecycle variant later, step 9).

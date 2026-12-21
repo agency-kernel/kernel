@@ -1,0 +1,31 @@
+# Mutation checks of lane K-MOD's areas (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A remote pair without a site (packs/tutoring/blueprints/engagement.yaml): a site coordinator reaches no
+  # site-less record; only its parties, managers and remote coordinators read it.
+  - id: remote-pair-site-less-hidden-from-site-coordinators
+    rule: GA3
+    file: packs/tutoring/access/policies.cedar
+    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource has site && resource.site in Role::\"coordinator\".scope };"
+    replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && (!(resource has site) || (resource has site && resource.site in Role::\"coordinator\".scope)) };"
+    run: cargo test -p server --all-features --test matching a_remote_pair_without_a_site_is_read_only_by_its_people
+    fails_with: "coord_a reads the site-less engagement"
+    needs: [db]
+
+  - id: in-person-proposal-needs-a-site
+    rule: GA3
+    file: packs/tutoring/blueprints/proposal.yaml
+    search: "record.site_id != null\", refused: proposal.site_required"
+    replace: "true\", refused: proposal.site_required"
+    run: cargo test -p server --all-features --test matching a_remote_pair_without_a_site_is_read_only_by_its_people
+    fails_with: "an in-person proposal without a site was saved"
+    needs: [db]
+
+  - id: in-person-pair-needs-a-site
+    rule: GA3
+    file: packs/tutoring/blueprints/engagement.yaml
+    search: "record.site_id != null\", refused: engagement.site_required"
+    replace: "true\", refused: engagement.site_required"
+    run: cargo test -p server --all-features --test matching a_remote_pair_without_a_site_is_read_only_by_its_people
+    fails_with: "an in-person pair without a site was saved"
+    needs: [db]

@@ -1305,3 +1305,110 @@ async fn the_matching_status_counts_what_the_caller_sees() {
         )
     );
 }
+
+/// A remote pair needs no site: the request may leave it out, and the proposal and the pair then have none. Only
+/// its parties, managers and remote coordinators read it; a site coordinator reaches no site-less
+/// record, and another tenant nothing. In person, a site stays required on the proposal and on the pair.
+#[tokio::test]
+async fn a_remote_pair_without_a_site_is_read_only_by_its_people() {
+    let Some(w) = world().await else { return };
+    let without_site = |mode: &str| {
+        let mut r = w.request(w.site_a, w.id["child"], mode);
+        r.as_object_mut().unwrap().remove("site_id");
+        r
+    };
+    let provider = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let (st, j) = w.propose("remote", without_site("remote")).await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let p = j["items"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        (
+            j["items"][0]["provider_id"].clone(),
+            j["items"][0]["site_id"].clone()
+        ),
+        (json!(provider.to_string()), J::Null)
+    );
+    let (st, out) = w.agree("remote", &p).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let matched = out["outcome"]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        w.get("remote", "engagement", &matched).await["site_id"],
+        J::Null
+    );
+
+    // A site-less remote pair the tutor delivers, created on the generic edge.
+    let pair = w
+        .create(
+            "manager",
+            "engagement",
+            json!({
+                "title": "Remote maths", "service_type_id": w.st, "delivery_mode": "remote",
+                "provider_id": w.id["tutor"], "beneficiary_id": w.id["child"], "starts_on": "2026-10-07"
+            }),
+        )
+        .await;
+    for who in ["manager", "remote", "tutor", "child"] {
+        assert_eq!(
+            w.get(who, "engagement", &pair).await["site_id"],
+            J::Null,
+            "{who}"
+        );
+    }
+    for (who, id, entity) in [
+        ("coord_a", &pair, "engagement"),
+        ("coord_a", &matched, "engagement"),
+        ("coord_a", &p, "proposal"),
+        ("other", &pair, "engagement"),
+    ] {
+        let (st, j) = w
+            .call("GET", &format!("/v1/records/{entity}/{id}"), who, None)
+            .await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "{who} reads the site-less {entity} {id}: {j}"
+        );
+    }
+    let (_, j) = w
+        .call("GET", "/v1/records/engagement", "coord_a", None)
+        .await;
+    assert!(
+        !parties(&j, "items", "id")
+            .iter()
+            .any(|id| *id == pair || *id == matched),
+        "{j}"
+    );
+
+    // In person, the site is required: on the proposal a request makes and on a pair created directly. A site
+    // coordinator creates nothing without a site (no scope holds it); a manager meets the rule.
+    let (st, j) = w.propose("coord_a", without_site("in_person")).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{j}");
+    let (st, j) = w.propose("manager", without_site("in_person")).await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("proposal.site_required")
+        ),
+        "an in-person proposal without a site was saved: {j}"
+    );
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/records/engagement",
+            "manager",
+            Some(json!({
+                "title": "Maths", "service_type_id": w.st, "delivery_mode": "in_person",
+                "provider_id": w.id["tutor"], "beneficiary_id": w.id["child_2"], "starts_on": "2026-10-07"
+            })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("engagement.site_required")
+        ),
+        "an in-person pair without a site was saved: {j}"
+    );
+}

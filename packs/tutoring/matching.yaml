@@ -10,7 +10,8 @@ matchers:
     label: matcher.pairing
     module: matching
     request:
-      - { name: site_id, type: uuid, required: true, label: field.common.site }
+      # A remote pair needs no site (the proposal's and the pair's rules require one in person).
+      - { name: site_id, type: uuid, label: field.common.site }
       - { name: title, type: text, required: true, min: 2, max: 120, label: field.common.title }
       - { name: service_type_id, type: uuid, required: true, label: field.engagement.service_type }
       - { name: delivery_mode, type: text, required: true, options: [in_person, remote], label: matcher.pairing.request.delivery_mode }
@@ -38,7 +39,7 @@ matchers:
       constraints:
         - { name: open_ledger, when: "candidate.status == 'active'" }
     scoring:
-      - { name: same_site, weight_key: matching.weight.same_site, when: "window.site_id == request.site_id" }
+      - { name: same_site, weight_key: matching.weight.same_site, when: "has(request.site_id) && window.site_id == request.site_id" }
       - { name: room_to_spare, weight_key: matching.weight.room_to_spare, when: "ledger.remaining >= 2" }
       - { name: snug_window, weight_key: matching.weight.snug_window, when: "window.end_minute - window.start_minute <= request.end_minute - request.start_minute + 60" }
     proposal:
@@ -47,7 +48,7 @@ matchers:
       accept: agree
       link: engagement_id
       fields:
-        site_id: request.site_id
+        site_id: "has(request.site_id) ? request.site_id : null"
         title: request.title
         service_type_id: request.service_type_id
         delivery_mode: request.delivery_mode
