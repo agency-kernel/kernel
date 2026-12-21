@@ -40,6 +40,42 @@ pub struct MatcherDecl {
     pub outcome: OutcomeDecl,
     /// Group drafts: absent, the matcher drafts no groups.
     pub group: Option<GroupDecl>,
+    /// What each party already holds (its live outcomes): read by the matching status.
+    /// Absent, the matcher answers neither.
+    pub holds: Option<HoldsDecl>,
+}
+
+/// What parties already hold: the live outcomes of a party on each side, counted against its places (the matching
+/// status). A read through the caller's view: a hold the caller may not see is not counted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldsDecl {
+    /// Constraints over the outcome entity that make an outcome live (an active pair, not an ended one). Literals
+    /// only: no request is at hand.
+    pub live: Vec<ConstraintDecl>,
+    /// The sides a party can be on, each with the outcome's and the proposal's field naming it.
+    pub sides: Vec<SideDecl>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SideDecl {
+    pub name: String,
+    /// The outcome's uuid field naming the party on this side.
+    pub outcome: String,
+    /// The proposal's uuid field naming the party on this side.
+    pub proposal: String,
+    /// How many live outcomes the party can hold: a fixed number, or a field of its capacity ledger row.
+    pub places: Places,
+}
+
+/// A side's places: `places: 1`, or `places: slots` (an int field of the capacity ledger, read under the caller's
+/// view; no visible ledger row is no place).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Places {
+    Fixed(i64),
+    Ledger(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

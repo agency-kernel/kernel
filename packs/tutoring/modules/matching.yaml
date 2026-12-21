@@ -12,6 +12,7 @@ provides:
     - { method: POST, path: "/v1/matching/proposals/{id}/accept" }
     - { method: POST, path: "/v1/matching/group-drafts" }
     - { method: POST, path: "/v1/matching/group-drafts/confirm" }
+    - { method: POST, path: "/v1/matching/status" }
   config_keys:
     - matching.candidates_max
     - matching.proposals_max
@@ -30,6 +31,9 @@ provides:
     - matching.not_a_candidate
     - matching.group_not_allowed
     - matching.group_size
+    - matching.no_holds
+    - matching.parties_count
+    - matching.unknown_side
     - record.module_only
 needs:
   modules:

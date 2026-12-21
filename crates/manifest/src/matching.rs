@@ -565,6 +565,9 @@ fn check(man: &Manifest, m: &MatcherDecl) -> Result<(), String> {
     let o = blueprint(man, &m.outcome.entity)?;
     field_typed(p, &m.proposal.link, FieldType::Uuid)?;
     mapping(o, &m.outcome.fields, &outcome_env(man, m))?;
+    if let Some(h) = &m.holds {
+        holds(h, c, p, o).map_err(|e| format!("holds: {e}"))?;
+    }
     if let Some(g) = &m.group {
         if !m
             .request
@@ -593,6 +596,49 @@ fn check(man: &Manifest, m: &MatcherDecl) -> Result<(), String> {
             if man.reason(&a.refused).is_none() {
                 return Err(format!("group gate reason {} is not declared", a.refused));
             }
+        }
+    }
+    Ok(())
+}
+
+/// A uuid field of `b` that a list may filter on (the module names parties in an `in` term).
+fn party_field(b: &Blueprint, f: &str) -> Result<(), String> {
+    field_typed(b, f, FieldType::Uuid)?;
+    if !b.list.filter.iter().any(|x| x == f) {
+        return Err(format!(
+            "{}.{f} is not in the list.filter contract",
+            b.entity
+        ));
+    }
+    Ok(())
+}
+
+/// `holds:` of a matcher: live outcomes (literal constraints over the outcome) and sides naming a party on the
+/// outcome and on the proposal with its places.
+fn holds(
+    h: &crate::model::HoldsDecl,
+    ledger: &Blueprint,
+    proposal: &Blueprint,
+    outcome: &Blueprint,
+) -> Result<(), String> {
+    constraints(outcome, &h.live, &[])?;
+    if h.sides.is_empty() {
+        return Err("no side is declared".into());
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for s in &h.sides {
+        if !names.insert(s.name.as_str()) {
+            return Err(format!("side {} is declared twice", s.name));
+        }
+        party_field(outcome, &s.outcome).map_err(|e| format!("side {}: {e}", s.name))?;
+        party_field(proposal, &s.proposal).map_err(|e| format!("side {}: {e}", s.name))?;
+        match &s.places {
+            crate::model::Places::Fixed(n) if *n >= 1 => {}
+            crate::model::Places::Fixed(_) => {
+                return Err(format!("side {}: places must be at least 1", s.name));
+            }
+            crate::model::Places::Ledger(f) => field_typed(ledger, f, FieldType::Int)
+                .map_err(|e| format!("side {}: {e}", s.name))?,
         }
     }
     Ok(())

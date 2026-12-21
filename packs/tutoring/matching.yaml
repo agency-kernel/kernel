@@ -74,3 +74,11 @@ matchers:
     group:
       member: beneficiary_id
       allowed: { entity: service_type, id: service_type_id, require: "record.allows_group", refused: matching.group_not_allowed }
+    # What a party already holds (the matching page): a pair is live while active or paused. A provider holds up
+    # to its ledger's places (never more than its ledger has left), a beneficiary one pair.
+    holds:
+      live:
+        - { name: live_pair, when: "candidate.status in ['active', 'paused']" }
+      sides:
+        - { name: provider, outcome: provider_id, proposal: provider_id, places: slots }
+        - { name: beneficiary, outcome: beneficiary_id, proposal: beneficiary_id, places: 1 }

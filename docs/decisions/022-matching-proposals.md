@@ -38,6 +38,11 @@ the Cedar filter), measured in slice work.
   blueprint rule `remaining >= 0` holds on the row as written, so concurrent accepts cannot overbook.
 - Group drafts run the same candidate query with the group's size as the need and write nothing; a confirm checks
   the chosen party again under the caller's view and writes one accepted proposal and one outcome per member.
+- What parties already hold (21 Dec, `holds:` of a matcher): each party's status on one side, writing nothing
+  (`/v1/matching/status`): its live outcomes against its places (a fixed number or a ledger field), `unassigned`,
+  `partial` or `assigned` and how many are left. The lists are the caller's own, so a hidden pair is not counted;
+  on a ledger side what is left is capped by the ledger's `remaining`, so the status agrees with what an accept
+  allows. At most `matching.candidates_max` parties per call.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation), releasing places when a pair ends (step 8 cascade).
 

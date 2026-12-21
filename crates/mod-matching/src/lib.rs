@@ -13,6 +13,7 @@
 //!   with the version it was read at. Two concurrent accepts of the last place: one commits, the other is refused
 //!   and writes nothing.
 pub mod cel;
+pub mod holds;
 pub mod request;
 
 use std::sync::Arc;

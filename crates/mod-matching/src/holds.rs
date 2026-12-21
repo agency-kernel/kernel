@@ -1,0 +1,206 @@
+//! What parties already hold (a matcher's `holds:`): the matching status of each party on one side, its live
+//! outcomes against its places. Reads only, every one the caller's own list: the kernel adds the tenant, the
+//! caller's view residual and the compiled constraints to the SQL, so a hold the caller may not see is not counted.
+//! On a ledger side what is left is never more than the ledger's `remaining`, so the status agrees with what an
+//! accept allows even when the caller cannot see every pair.
+use kernel_api::{
+    Dir, ListFilter, ListQuery, PortError, PortResult, Reason, Record, RequestCtx, Settings, Uuid,
+    Value, read,
+};
+use manifest::{HoldsDecl, MatcherDecl, Places, SideDecl};
+
+use crate::{CANDIDATES_MAX, ID, Matching, render_all, table};
+use kernel_api::Records;
+
+/// A party's matching status on one side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Status {
+    pub party: Uuid,
+    /// Live outcomes the caller sees.
+    pub held: i64,
+    /// What the party can hold (fixed, or its ledger field; no visible ledger row is 0).
+    pub places: i64,
+    /// `places - held`, never below 0, and on a ledger side never more than the ledger's `remaining`.
+    pub left: i64,
+    /// `unassigned` (nothing held, every place left), `assigned` (nothing left), else `partial`.
+    pub status: &'static str,
+    /// `none_left`, `one_left` or `more_left`.
+    pub level: &'static str,
+}
+
+fn unknown_side(side: &str) -> PortError {
+    PortError::Invalid(Reason::new("matching.unknown_side").with("side", side))
+}
+
+fn holds_of(m: &MatcherDecl) -> PortResult<&HoldsDecl> {
+    m.holds
+        .as_ref()
+        .ok_or_else(|| PortError::refused("matching.no_holds"))
+}
+
+fn side_of<'a>(h: &'a HoldsDecl, side: &str) -> PortResult<&'a SideDecl> {
+    h.sides
+        .iter()
+        .find(|s| s.name == side)
+        .ok_or_else(|| unknown_side(side))
+}
+
+/// Status and level from what is held, what can be, and (on a ledger side) what the ledger has left: `left` is
+/// `places - held` capped by `room`, `assigned` when nothing is left, `unassigned` when nothing is held and every
+/// place is left, else `partial`.
+pub fn grade(held: i64, places: i64, room: Option<i64>) -> (i64, &'static str, &'static str) {
+    let mut left = (places - held).max(0);
+    if let Some(r) = room {
+        left = left.min(r.max(0));
+    }
+    let status = if left == 0 && (held > 0 || places > 0) {
+        "assigned"
+    } else if held == 0 && left == places {
+        "unassigned"
+    } else {
+        "partial"
+    };
+    let level = match left {
+        0 => "none_left",
+        1 => "one_left",
+        _ => "more_left",
+    };
+    (left, status, level)
+}
+
+impl<R: Records, S: Settings> Matching<R, S> {
+    /// The live outcomes the caller sees whose `field` names one of `parties` (at most the candidate cap; the bool
+    /// says the cap was reached, so a count may be short).
+    async fn live(
+        &self,
+        ctx: &RequestCtx,
+        m: &MatcherDecl,
+        h: &HoldsDecl,
+        mut terms: Vec<ListFilter>,
+        cap: u32,
+    ) -> PortResult<(Vec<Record>, bool)> {
+        let ot = table(self.man, &m.outcome.entity)?;
+        terms.extend(render_all(m, &h.live, ot, &Default::default())?);
+        let rows = self
+            .records
+            .list(
+                ctx,
+                &ot.table,
+                ListQuery::default()
+                    .typed(ListFilter::All(terms))
+                    .order(ID, Dir::Asc)
+                    .limit(cap),
+            )
+            .await?;
+        let full = rows.len() >= cap as usize;
+        Ok((rows, full))
+    }
+
+    async fn cap(&self, ctx: &RequestCtx) -> PortResult<u32> {
+        let cap = self.limit(ctx, CANDIDATES_MAX).await?;
+        u32::try_from(cap).map_err(|_| crate::internal("candidate cap out of range"))
+    }
+
+    /// The matching status of `parties` on `side` (at most the candidate cap of them, refused beyond it), in the
+    /// order given. `truncated`: a list reached the cap, so a count may be short.
+    pub async fn status(
+        &self,
+        ctx: &RequestCtx,
+        matcher: &str,
+        side: &str,
+        parties: &[Uuid],
+    ) -> PortResult<(Vec<Status>, bool)> {
+        let m = self.matcher(matcher)?;
+        let h = holds_of(m)?;
+        let s = side_of(h, side)?;
+        let cap = self.cap(ctx).await?;
+        if parties.is_empty() || parties.len() > cap as usize {
+            return Err(PortError::Invalid(
+                Reason::new("matching.parties_count")
+                    .with("min", 1)
+                    .with("max", i64::from(cap)),
+            ));
+        }
+        let ids: Vec<Value> = parties.iter().map(|p| Value::Uuid(*p)).collect();
+        let (rows, mut truncated) = self
+            .live(
+                ctx,
+                m,
+                h,
+                vec![ListFilter::In(s.outcome.clone(), ids.clone())],
+                cap,
+            )
+            .await?;
+        let ledgers = match &s.places {
+            Places::Fixed(_) => vec![],
+            Places::Ledger(_) => {
+                let lt = table(self.man, &m.capacity.entity)?;
+                let mut terms = render_all(m, &m.capacity.constraints, lt, &Default::default())?;
+                terms.push(ListFilter::In(m.capacity.party.clone(), ids));
+                let l = self
+                    .records
+                    .list(
+                        ctx,
+                        &lt.table,
+                        ListQuery::default()
+                            .typed(ListFilter::All(terms))
+                            .order(ID, Dir::Asc)
+                            .limit(cap),
+                    )
+                    .await?;
+                truncated = truncated || l.len() >= cap as usize;
+                l
+            }
+        };
+        let mut out = vec![];
+        for p in parties {
+            let held = rows
+                .iter()
+                .filter(|r| read::uuid(r, &s.outcome).ok() == Some(*p))
+                .count() as i64;
+            let ledger = ledgers
+                .iter()
+                .find(|l| read::uuid(l, &m.capacity.party).ok() == Some(*p));
+            let (places, room) = match &s.places {
+                Places::Fixed(n) => (*n, None),
+                Places::Ledger(f) => match ledger {
+                    Some(l) => (read::int(l, f)?, Some(read::int(l, &m.capacity.remaining)?)),
+                    None => (0, Some(0)),
+                },
+            };
+            let (left, status, level) = grade(held, places, room);
+            out.push(Status {
+                party: *p,
+                held,
+                places,
+                left,
+                status,
+                level,
+            });
+        }
+        Ok((out, truncated))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grade;
+
+    #[test]
+    fn grades_follow_places() {
+        assert_eq!(grade(0, 3, None), (3, "unassigned", "more_left"));
+        assert_eq!(grade(1, 3, None), (2, "partial", "more_left"));
+        assert_eq!(grade(2, 3, None), (1, "partial", "one_left"));
+        assert_eq!(grade(3, 3, None), (0, "assigned", "none_left"));
+        // More held than places (places lowered since): assigned, nothing left.
+        assert_eq!(grade(4, 3, None), (0, "assigned", "none_left"));
+        // A one-place side (a beneficiary): one live outcome is assigned.
+        assert_eq!(grade(1, 1, None), (0, "assigned", "none_left"));
+        // A ledger side caps what is left by the ledger, pairs the caller cannot see included (rev5 MUST 1).
+        assert_eq!(grade(0, 2, Some(1)), (1, "partial", "one_left"));
+        assert_eq!(grade(0, 2, Some(0)), (0, "assigned", "none_left"));
+        assert_eq!(grade(0, 2, Some(2)), (2, "unassigned", "more_left"));
+        // No visible ledger: nothing to take.
+        assert_eq!(grade(0, 0, Some(0)), (0, "unassigned", "none_left"));
+    }
+}

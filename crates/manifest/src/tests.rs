@@ -2578,6 +2578,75 @@ fn matcher_refusals_at_load() {
     }
 }
 
+/// A matcher's `holds:` is refused at load when a side names no filterable party field, a place count or a ledger
+/// field is wrong, or the live outcome reads a request.
+#[test]
+fn matcher_holds_refusals_at_load() {
+    const M: &str = "packs/tutoring/matching.yaml";
+    let cases: &[(Edit, &str)] = &[
+        (
+            (
+                M,
+                "outcome: provider_id, proposal: provider_id",
+                "outcome: title, proposal: provider_id",
+            ),
+            "engagement.title is not of type Uuid",
+        ),
+        (
+            (
+                M,
+                "outcome: provider_id, proposal: provider_id",
+                "outcome: provider_id, proposal: score",
+            ),
+            "proposal.score is not of type Uuid",
+        ),
+        (
+            (
+                M,
+                "proposal: beneficiary_id, places: 1",
+                "proposal: beneficiary_id, places: 0",
+            ),
+            "places must be at least 1",
+        ),
+        (
+            (
+                M,
+                "proposal: provider_id, places: slots",
+                "proposal: provider_id, places: note",
+            ),
+            "capacity.note is not of type Int",
+        ),
+        (
+            (
+                M,
+                "proposal: provider_id, places: slots",
+                "proposal: provider_id, places: nope",
+            ),
+            "capacity.nope is not a field",
+        ),
+        (
+            (
+                M,
+                "when: \"candidate.status in ['active', 'paused']\"",
+                "when: \"candidate.starts_on <= request.starts_on\"",
+            ),
+            "constraint live_pair",
+        ),
+        (
+            (
+                M,
+                "- { name: beneficiary, outcome: beneficiary_id",
+                "- { name: provider, outcome: beneficiary_id",
+            ),
+            "side provider is declared twice",
+        ),
+    ];
+    for (edit, want) in cases {
+        let e = tutoring_edited(&[*edit], &[]).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+}
+
 // Lifecycle variants (ADR 018, planning step 9): fields fixed at creation choose one lifecycle per record.
 
 fn occ_lifecycle(kind: &str, mode: &str) -> Lifecycle {
