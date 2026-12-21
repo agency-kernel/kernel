@@ -1,0 +1,82 @@
+//! `GET /v1/settings/explain` (ADR 029 item 7): every key of the settings document with where its value comes from
+//! (each level's value, ceiling, bounds or options, org-unit overrides; `kernel::config_explain`) and how a console
+//! shows it (group, help text, risk, order: `packs/core/config-registry.ui.yaml`). The kernel decides access (the
+//! same Cedar `view` on the tenant's `Settings` as `GET /v1/settings`) and hides secret values; this edge only adds
+//! the presentation and resolves labels in the caller's locale (`?locale=`, English otherwise). No key name appears
+//! here.
+use std::collections::BTreeMap;
+
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::routing::get;
+use axum::{Json, Router};
+use kernel::config_explain::{ExplainDoc, ExplainItem};
+use serde_json::{Value as J, json};
+
+use crate::{Problem, Shared, ctx};
+
+pub fn routes() -> Router<Shared> {
+    Router::new().route("/v1/settings/explain", get(read))
+}
+
+/// An i18n key's text for `locale`, or the key itself (the manifest's label check keeps that from happening).
+fn text(s: &Shared, key: &str, locale: Option<&str>) -> String {
+    s.manifest
+        .label_in(key, locale)
+        .map_or_else(|| key.to_string(), String::from)
+}
+
+fn item_json(s: &Shared, x: &ExplainItem, locale: Option<&str>) -> J {
+    let ui = s.manifest.registry_ui.as_ref();
+    let shown = ui.and_then(|u| u.key(&x.key));
+    let group = shown.and_then(|k| {
+        let u = ui?;
+        let g = u.groups.iter().find(|g| g.id == k.group)?;
+        Some(json!({
+            "id": g.id,
+            "label": text(s, &g.label, locale),
+            "order": u.group_position(&g.id),
+        }))
+    });
+    json!({
+        "key": x.key,
+        "type": x.ty,
+        "label": text(s, &x.label, locale),
+        "secret": x.secret,
+        "value": x.value,
+        "source": x.source.as_str(),
+        "default": x.default,
+        "levels": {
+            "platform": x.platform,
+            "pack": x.pack,
+            "targeted": x.targeted,
+            "tenant": x.tenant,
+        },
+        "ceiling": x.ceiling,
+        "min": x.min,
+        "max": x.max,
+        "options": x.options,
+        "org_unit_overrides": x.org_unit_overrides,
+        "can_edit": x.can_edit,
+        "group": group,
+        "order": shown.map(|k| k.order),
+        "risk": shown.map(|k| k.risk.as_str()),
+        "help": shown.map(|k| text(s, &k.help, locale)),
+    })
+}
+
+fn doc_json(s: &Shared, d: &ExplainDoc, locale: Option<&str>) -> J {
+    let items: Vec<J> = d.items.iter().map(|x| item_json(s, x, locale)).collect();
+    json!({ "items": items, "version": d.version })
+}
+
+async fn read(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let d = s.kernel.settings_explain(&c).await?;
+    Ok(Json(doc_json(&s, &d, p.get("locale").map(String::as_str))))
+}
