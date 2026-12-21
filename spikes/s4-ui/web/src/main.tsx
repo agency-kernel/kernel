@@ -17,10 +17,12 @@ import { logoFor } from './shell/brand.ts';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
 import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
+import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './install.ts';
 import './styles.css';
 
-// the token first: it may come in the fragment, which the hash router would otherwise read as a route
-const sel = { ...readSelection(location.search), token: takeToken(window) };
+// the token first: it may come in the fragment, which the hash router would otherwise read as a route; the selection
+// from the address, or the one kept on the device for a launch from the home screen (f-phone-app, install.ts)
+const sel = { ...readSelection(selectionSearch(location.search, deviceStore)), token: takeToken(window) };
 const location_ = hashLocation('page.home');
 
 const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
@@ -141,7 +143,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
     keep(SCHEME_KEY, next);
     setScheme(next);
   };
-  const signOutNow = () => signOut(window, doc.nav.sign_out?.end_session);
+  const signOutNow = () => {
+    deviceStore.remove(SELECTION_KEY);
+    signOut(window, doc.nav.sign_out?.end_session);
+  };
   const menu: MenuItem[] = [
     ...(doc.nav.search ? [{ id: 'search', label: doc.strings['shell.search.open'] ?? 'shell.search.open', icon: 'search', run: () => searchOpener.current?.() }] : []),
     ...(doc.nav.scheme_switch ? [{ id: 'scheme', label: doc.strings['shell.scheme.dark'] ?? 'shell.scheme.dark', icon: 'moon', checked: isDark(theme['mode.scheme']), run: flip }] : []),
@@ -280,6 +285,7 @@ fetch('clients.json')
   .then((clients: ClientManifest[]) => {
     const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;
     document.documentElement.lang = sel.locale;
+    installApp(sel.tenant);
     createRoot(document.getElementById('root')!).render(
       <StrictMode>
         <App manifest={manifest} />
