@@ -16,6 +16,7 @@ mod cascade;
 pub mod catalog;
 mod command;
 mod config;
+pub mod config_explain;
 mod conflicts;
 mod db;
 mod error;

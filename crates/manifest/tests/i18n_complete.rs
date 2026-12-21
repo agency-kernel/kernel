@@ -1,7 +1,8 @@
 //! G-PCA-11: every language a pack ships is complete. The kernel falls back to English for a key a translation
 //! lacks (a partial file still loads), so a missing French label never fails at run time: the demo showed
 //! "Suspended", "Female", "Active" in a French screen. This repository check closes it: for each pack under
-//! `packs/`, each `i18n/<lang>.yaml` other than `en.yaml` names every key `en.yaml` names, and only those.
+//! `packs/`, each `i18n/<lang>.yaml` other than `en.yaml` names every key `en.yaml` names, and only those. A named
+//! label file (`registry.<lang>.yaml`, the registry's help texts) is held to its own English file the same way.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -25,15 +26,26 @@ fn every_language_a_pack_ships_covers_its_english_keys() {
         .map(|e| e.unwrap().path())
     {
         let dir = pack.join("i18n");
-        let en = dir.join("en.yaml");
-        if !en.is_file() {
+        if !dir.is_dir() {
             continue;
         }
-        let want = keys(&en);
         for file in std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()) {
-            if file == en || file.extension().and_then(|x| x.to_str()) != Some("yaml") {
+            let Some(stem) = file
+                .file_name()
+                .and_then(|x| x.to_str())
+                .and_then(|n| n.strip_suffix(".yaml"))
+            else {
+                continue;
+            };
+            // `fr` is held to `en.yaml`, `registry.fr` to `registry.en.yaml`.
+            let (english, lang) = match stem.rsplit_once('.') {
+                Some((name, lang)) => (dir.join(format!("{name}.en.yaml")), lang),
+                None => (dir.join("en.yaml"), stem),
+            };
+            if lang == "en" || !english.is_file() {
                 continue;
             }
+            let want = keys(&english);
             checked += 1;
             let got = keys(&file);
             let missing: Vec<_> = want.difference(&got).collect();

@@ -298,6 +298,11 @@ generic_api:
 # `crates/server/tests/settings.rs` probes every entry here for a role without the action and from another tenant.
 kernel:
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
+  # bo-settings (lane BO-K, ADR 029): the settings document explained (crates/server/src/settings_explain.rs), each
+  # key's value per level, ceiling, bounds, org-unit overrides and its console presentation; same access as the GET
+  # (before the PATCH: the probes in tests/settings.rs read every GET before the write).
+  - { method: GET, path: "/v1/settings/explain", action: view, resource: Settings, kind: detail }
+  # end bo-settings
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
 # The signed-in person's inbox (back office D19, `crates/server/src/inbox.rs`): their own messages on an inbox channel,
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to

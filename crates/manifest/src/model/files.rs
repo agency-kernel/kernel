@@ -10,6 +10,8 @@ pub struct Manifest {
     /// In `pack.yaml` order (migration order).
     pub blueprints: Vec<Blueprint>,
     pub registry: Vec<KeyDecl>,
+    /// How a console shows each registry key (`config-registry.ui.yaml`, ADR 029); checked against `registry`.
+    pub registry_ui: Option<crate::registry_ui::RegistryUi>,
     /// Pack overlay values (ADR 011), validated against the registry.
     pub pack_config: BTreeMap<String, Json>,
     pub reasons: Vec<ReasonDecl>,

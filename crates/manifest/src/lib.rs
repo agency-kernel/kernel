@@ -16,6 +16,7 @@ pub mod modules;
 mod pack_files;
 pub mod packs;
 mod read_model;
+pub mod registry_ui;
 pub mod targets;
 mod tree;
 pub mod ui;
@@ -59,6 +60,7 @@ fn yaml<T: serde::de::DeserializeOwned>(file: &str, text: &str) -> Result<T, Man
 
 impl Manifest {
     /// Parses and validates a pack from its files. Paths decide what a file is: `packs/core/config-registry.yaml`,
+    /// `packs/core/config-registry.ui.yaml` and its help texts `packs/core/i18n/registry.<lang>.yaml` (ADR 029),
     /// `packs/core/reasons.yaml`, `packs/core/i18n/<lang>.yaml`, `packs/<pack>/pack.yaml`,
     /// `packs/<pack>/blueprints/<entity>.yaml`, `packs/<pack>/config.yaml`, `packs/<pack>/i18n/<lang>.yaml`,
     /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`),
@@ -70,6 +72,7 @@ impl Manifest {
         let mut blueprints = BTreeMap::new();
         let mut registry: Option<RegistryFile> = None;
         let mut reasons: Option<ReasonsFile> = None;
+        let mut registry_ui: Option<registry_ui::RegistryUi> = None;
         let mut overlay: Option<OverlayFile> = None;
         let mut labels: BTreeMap<String, String> = BTreeMap::new();
         let mut translations: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
@@ -86,6 +89,26 @@ impl Manifest {
             match parts.as_slice() {
                 ["packs", "core", "config-registry.yaml"] => registry = Some(yaml(path, text)?),
                 ["packs", "core", "reasons.yaml"] => reasons = Some(yaml(path, text)?),
+                ["packs", "core", "config-registry.ui.yaml"] => {
+                    registry_ui = Some(yaml(path, text)?)
+                }
+                // The registry's console help texts (ADR 029), in their own files beside the core labels.
+                ["packs", "core", "i18n", f] if f.starts_with("registry.") => {
+                    match registry_ui::language_of_help_file(f) {
+                        Some(i18n::ENGLISH) => i18n::add(&mut labels, path, yaml(path, text)?)?,
+                        Some(lang) => i18n::add(
+                            translations.entry(lang.to_string()).or_default(),
+                            path,
+                            yaml(path, text)?,
+                        )?,
+                        None => {
+                            return Err(err(
+                                path,
+                                "unknown file: registry help files are registry.<language>.yaml",
+                            ));
+                        }
+                    }
+                }
                 ["packs", _, "i18n", f] => match i18n::language_of_file(f) {
                     Some(i18n::ENGLISH) => i18n::add(&mut labels, path, yaml(path, text)?)?,
                     Some(lang) => i18n::add(
@@ -197,6 +220,7 @@ impl Manifest {
             pack_label: pack.label,
             blueprints: ordered,
             registry: registry.keys,
+            registry_ui,
             pack_config: overlay.values,
             reasons: reasons.reasons,
             labels,
@@ -218,6 +242,9 @@ impl Manifest {
         m.targets.values = validate::dimension_values(&m)?;
         validate::manifest(&m)?;
         i18n::check(&m)?;
+        if let Some(ui) = &m.registry_ui {
+            registry_ui::check(ui, &m.registry, &m.labels)?;
+        }
         Ok(m)
     }
 

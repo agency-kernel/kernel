@@ -17,6 +17,7 @@ pub mod reports;
 pub mod role;
 pub mod role_check;
 pub mod settings;
+pub mod settings_explain;
 pub mod signin;
 #[cfg(feature = "testkit")]
 pub mod testapi;
@@ -276,6 +277,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(matching::routes())
         .merge(reports::routes())
         .merge(settings::routes())
+        .merge(settings_explain::routes())
         .merge(signin::routes())
         .merge(ui::routes())
         .merge(ui::native_routes());

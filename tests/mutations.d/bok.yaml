@@ -1,0 +1,12 @@
+# Mutation checks of lane BO-K (ADR 029: settings explained; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # GA6: a secret is never returned. Without the hiding, explain answers a secret key's tenant value.
+  - id: bok-explain-hides-secret-values
+    rule: GA6
+    file: crates/kernel/src/config_explain.rs
+    search: "items.push(if d.secret { hide_values(item) } else { item });"
+    replace: "items.push(if d.secret && false { hide_values(item) } else { item });"
+    run: cargo test -p server --all-features --test settings_explain explain_never_answers_a_secret_value
+    fails_with: "SECRET VALUE ANSWERED by explain"
+    needs: [db]
