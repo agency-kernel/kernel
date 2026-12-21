@@ -23,7 +23,7 @@ mutations:
   - id: planning-coordinator-engagements-site
     rule: GA3
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
+    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource has site && resource.site in Role::\"coordinator\".scope };"
     replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant };"
     run: cargo test -p server --all-features --test planning planning_records_follow_the_role_families
     fails_with: "coord_a lists pairs"
@@ -250,8 +250,8 @@ mutations:
   - id: role-scope-coordinator-engagement
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
-    replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
+    search: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource has site && resource.site in Role::\"coordinator\".scope };"
+    replace: "resource is Engagement)\nwhen { resource.tenant == principal.tenant && resource has site && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
     fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 
@@ -266,8 +266,8 @@ mutations:
   - id: role-scope-coordinator-proposal
     rule: rsp-1
     file: packs/tutoring/access/policies.cedar
-    search: "resource is Proposal)\nwhen { resource.tenant == principal.tenant && resource.site in Role::\"coordinator\".scope };"
-    replace: "resource is Proposal)\nwhen { resource.tenant == principal.tenant && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
+    search: "resource is Proposal)\nwhen { resource.tenant == principal.tenant && resource has site && resource.site in Role::\"coordinator\".scope };"
+    replace: "resource is Proposal)\nwhen { resource.tenant == principal.tenant && resource has site && (resource.site in Role::\"coordinator\".scope || (principal in Role::\"tutor\" && resource.site in Role::\"tutor\".scope)) };"
     run: cargo test -p kernel --all-features --lib tests::role_scope::a_role_never_lends_its_scope_to_another_role
     fails_with: "reads Role::.{1,2}tutor.{1,2}\\.scope but its head is not"
 

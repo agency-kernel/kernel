@@ -134,6 +134,7 @@ reasons:
   - { code: occurrence.cancelled, status: 409 }
   - { code: engagement.provider_not_eligible, status: 422 }
   - { code: engagement.referent_not_eligible, status: 422 }
+  - { code: engagement.site_required, status: 422 }
   - { code: learner.person_not_eligible, status: 422 }
   - { code: individual.actor_not_member, status: 422 }
   - { code: individual.archive_open_pair, status: 409 }
@@ -238,6 +239,7 @@ reasons:
   - { code: capacity.exhausted, status: 409 }
   - { code: capacity.invalid, status: 422 }
   - { code: proposal.expired, status: 409 }
+  - { code: proposal.site_required, status: 422 }
   - { code: matching.unknown_matcher, status: 404, params: [matcher] }
   - { code: matching.request_invalid, status: 422, params: [field, detail] }
   - { code: matching.not_a_candidate, status: 409 }

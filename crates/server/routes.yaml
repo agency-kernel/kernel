@@ -168,7 +168,7 @@ routes:
     kind: create
     input:
       - { name: matcher, type: choice, required: true, options: [pairing] }
-      - { name: site_id, type: ref, required: true, field: site_id }
+      - { name: site_id, type: ref, field: site_id }
       - { name: title, type: text, required: true, field: title }
       - { name: service_type_id, type: ref, required: true, field: service_type_id }
       - { name: delivery_mode, type: choice, required: true, options: [in_person, remote], field: delivery_mode }

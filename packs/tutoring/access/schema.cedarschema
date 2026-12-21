@@ -99,7 +99,7 @@ entity Engagement {
   mode: String,
   provider: User,
   referent?: User,
-  site: OrgUnit,
+  site?: OrgUnit,
   status: String,
   tenant: Tenant,
 };
@@ -120,7 +120,7 @@ entity Proposal {
   beneficiary: User,
   mode: String,
   provider: User,
-  site: OrgUnit,
+  site?: OrgUnit,
   status: String,
   tenant: Tenant,
 };

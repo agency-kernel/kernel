@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0042_session_feedback_occurrence_labels.sql
+-- Newest migration when written: 0043_remote_without_site.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -582,7 +582,7 @@ SELECT kernel_protect('classrooms');
 CREATE TABLE IF NOT EXISTS engagements (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  site_id uuid NOT NULL,
+  site_id uuid,
   title text NOT NULL,
   service_type_id uuid NOT NULL,
   delivery_mode text NOT NULL DEFAULT 'in_person' CHECK (delivery_mode IN ('in_person', 'remote')),
@@ -655,7 +655,7 @@ SELECT kernel_protect('capacities');
 CREATE TABLE IF NOT EXISTS proposals (
   tenant_id uuid NOT NULL,
   id uuid NOT NULL,
-  site_id uuid NOT NULL,
+  site_id uuid,
   title text NOT NULL,
   service_type_id uuid NOT NULL,
   delivery_mode text NOT NULL CHECK (delivery_mode IN ('in_person', 'remote')),
