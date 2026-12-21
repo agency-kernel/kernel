@@ -1,0 +1,125 @@
+# 030. Tenant screen overlays: texts, show/hide and order
+
+- **Status:** proposed (paper; the code lands in the branches bo-screen-texts and bo-screen-overlays that follow it)
+- **Date:** 2026-12-21
+
+## Context
+
+A tenant admin must be able to adapt the pack's screens without a pack change: rename a label, a button, a column,
+a menu item or an empty-state text per language (level 1, texts), and hide a field or a column, reorder form fields,
+table columns and menu items, and choose a list's default columns (level 2, show/hide/order). Moving blocks and
+changing a page's layout (level 3) and new pages (pack work) are out of scope.
+
+What exists: a pack declares its screens as pages of nodes with ids (`packs/<pack>/ui/pages/*.yaml`, read by
+`manifest::ui`), routes that pick a page (`ui/screens.yaml`) and pack overlays by target (`ui/overlays.yaml`,
+ADR 011, 012: hide a node, choose a variant, narrow or reorder fields, reorder children; never add). Texts are i18n
+keys of the pack (`packs/<pack>/i18n/<lang>.yaml`), resolved by `Manifest::label_in` for `/v1/meta` and by the UI
+compiler for screen documents. Tenant settings are typed values of declared keys (ADR 024); their draft, publish
+and history are being built (ADR 029 item 6, bo-config-drafts) and have not landed.
+
+The risk is the usual one for UI config: a customisation that shows what the role may not see, a create form whose
+required field was hidden (every create is refused), and a pack upgrade that breaks every tenant who customised it.
+
+## Decision
+
+1. **One overlay document per tenant, two stages.** The tenant's screen customisation is one JSON document
+   (`screen-overlays/1`) stored in a kernel tenant table `ui_overlays` (internal, forced RLS like every tenant
+   table): one row per tenant holding the `draft` document, the `live` document and a `version` (optimistic check,
+   one more on every save and publish). Save replaces the draft with the version it was read at (stale: refused,
+   never merged); publish copies the checked draft to live in one transaction with a reason, written to the trail
+   (entity `ui_overlay`). Only `live` is ever applied to what users see; `draft` is applied only to an admin's
+   preview. Reset to pack is per change: the console removes that entry from the draft and saves it. When
+   bo-config-drafts lands, the document becomes one section of the tenant config draft (same publish, same versions
+   and audit table, ADR 029 items 4 and 6) and the table's rows migrate into it; the document format does not change.
+2. **Format.** Everything is addressed by immutable ids (ADR 011), never by position or label:
+   ```yaml
+   format: screen-overlays/1
+   labels:                       # level 1: i18n key -> text, per language the pack has
+     fr: { field.learner.first_name: "Prénom de l'élève", route.learners: "Élèves" }
+   nodes:                        # level 2: per (page, node id)
+     - { page: page.learners, node: detail, hidden: true }
+     - { page: page.learners, node: list, hide_fields: [group_id], field_order: [last_name, first_name] }
+     - { page: page.learners, node: root, child_order: [list, filters] }
+   menu: { order: [route.sessions, route.learners], hidden: [route.reports] }
+   ```
+   `hide_fields` hides fields of a node (a table's default columns are its fields minus these); `field_order` and
+   `child_order` are partial orders: the ids listed come first in that order, every other one follows in the pack's
+   order, so a field or node a pack upgrade adds is shown, in the pack's place, without the tenant doing anything.
+   `menu` orders and hides routes in the menu; hiding a menu item is presentation, the route stays reachable to
+   whoever may open it. An entry may not name a target (`applies_when`): a tenant entry applies to every target,
+   after the pack's targeted overlays (ADR 011 "not yet": tenant-level targeting).
+3. **Which texts.** A label override names a key the pack declares in its English file (`i18n/en.yaml`), in a
+   language the pack has a file for; other keys are refused (`ui.overlay.unknown_label`). The server answers the
+   override wherever it resolves that key for the tenant: `/v1/meta` (field, option, state and command labels) and the
+   screens payload below, falling back to the pack's text per RFC 4647 like `label_in`. A secret or reason text is not
+   a label: `reason.*` keys stay the pack's (refusal texts are not customised at level 1).
+4. **The UI never widens access.** The screen a principal gets is built in this order, on the server, in one
+   function of `crates/kernel/src/ui_overlays`: the pack page for the route and its targets (`Manifest::screen`, the
+   audience from the principal's roles), then the fields the principal can never read removed (an internal field,
+   ADR 004 masks, where Cedar's `view_internal` residual is `Never`; a page whose entity the principal cannot `view`
+   at all is not answered), then the tenant's live overlay applied by `narrow`, which can only drop nodes and fields
+   and permute what is left: its result's fields are a subset of its input's for every node, in some order, and its
+   nodes a subset of its input's. A field or node the overlay names that is not in its input is ignored, so an
+   overlay naming a field Cedar hides cannot bring it back. The API stays the wall: the data a block reads is masked
+   by the kernel whatever the screen says (ADR 012 decision 2). Test: an overlay that lists an internal field in
+   `field_order` for a role without `view_internal` gets a screen without it, and the mutation that lets `narrow`
+   take the overlay's list instead of filtering its input must fail that test.
+5. **Required fields stay.** A field the entity requires on create (not nullable, no default, not `id`, not the
+   lifecycle field: the same rule as `/v1/meta`'s `required`) cannot be hidden from a `form` node: publish refuses it
+   (`ui.overlay.required_hidden`), and `narrow` keeps such a field in a form even if a stored overlay hides it (a pack
+   upgrade can make a field required after the overlay was published). Hiding a whole form node is allowed: it hides
+   the action, it does not make its records invalid.
+6. **Checks at save and publish.** Save checks the format (unknown members refused, `ui.overlay.format`) and the size;
+   publish runs every check on the draft and refuses the whole publish with every refusal gathered (ADR 024 reasons):
+   - size: the document's JSON is at most 64 KiB, at most 500 node entries and 2,000 label overrides
+     (`ui.overlay.too_large`); kernel constants of `ui_overlays`, like the UI compiler's limits (ADR 012);
+   - each label at most 120 characters and not empty, no control characters (`ui.overlay.label_length`);
+   - each page, node, field and route id exists in the pack (`ui.overlay.unknown_id`), each id once per list;
+   - no required field hidden from a form (decision 5); the page root cannot be hidden.
+7. **Pack upgrades report stale ids, never fail.** An id the live document names that the current pack no longer has
+   (a removed field, node, page, route or label key) is skipped when the overlay is applied, and listed with its path
+   in `stale` by the admin read of the overlay (`GET /v1/screen-overlays`): the console shows it beside "reset". The
+   next publish refuses a draft that still names it (decision 6), so the admin clears it once, on their own time.
+8. **Routes.** Every route is declared in `routes.yaml` (block `# bo-screens`):
+   - admin (kernel resource `Settings`, the same principals as `/v1/settings`: `view` to read, `edit` and a tenant-wide
+     admin to write): `GET /v1/screen-overlays` (draft, live, version, stale, the screens with a draft badge),
+     `GET /v1/screen-overlays/{route}` (the screen's elements: each node and field with its label key, the pack's text
+     and the override per language, hidden and required flags; and a preview of the page with the draft applied, for a
+     chosen role set and platform), `PUT /v1/screen-overlays/draft`, `POST /v1/screen-overlays/publish`;
+   - every reader: `GET /v1/screens/{entity}?route=…&platform=…` (generic edge, `view` on the entity): the page the
+     caller gets, built as in decision 4, with its labels resolved in `?locale=`.
+   The preview for another role set resolves the pack's audience overlays for that role set and the draft; it cannot
+   evaluate Cedar for a principal who is not the caller, so internal fields are shown flagged `internal` instead of
+   removed. It shows structure, never data.
+9. **The renderer.** The server-built screen (decision 8) and `/v1/meta` carry the tenant's overlay, so a renderer
+   that reads them needs no change. The web app's compiled screen documents (spikes/s4-ui) resolve their texts and
+   fields at build time; until they read the screens payload or a strings call at start, they do not show tenant
+   overlays. That adoption is a change in the renderer, owned by its lane, and is routed as a gap, not built here.
+
+## Alternatives considered
+
+- **Overlays as declared config keys** (one `ui.*` key holding the document): the registry's types are scalar and
+  list values with ranges; a document of ids needs its own checks against the pack, and the settings page would show a
+  JSON blob. It folds into the config draft as its own section instead (decision 1).
+- **A copy of the pack's pages per tenant**: every pack upgrade would need a merge (ADR 011).
+- **Applying overlays in the renderer only**: every renderer (web, native, console preview) would reimplement
+  `narrow` and its access rule; the server applies it once and the oracle tests one place.
+- **Full field lists instead of hide and partial order**: a field a pack upgrade adds would be hidden for every
+  tenant who customised that node.
+
+## Consequences
+
+- A kernel tenant table and its migration (`NEXT_ui_overlays.sql`); the tenant schema copy is regenerated.
+- `/v1/meta` labels become per tenant (the override for that tenant's key), still in `?locale=`.
+- Until bo-config-drafts lands, screens have their own draft and publish; afterwards one publish covers settings,
+  theme, messages and screens.
+
+## How it is enforced or revisited
+
+- Tests: a role without `view_internal` gets no internal field whatever the overlay lists (with its mutation entry
+  in `tests/mutations.d/bos.yaml`); a required field hidden from a form is refused at publish and kept by `narrow`;
+  every check of decision 6 has a refusal test; a stale id is reported and skipped, never an error; a stale save is
+  refused; another tenant's overlay is never read or applied (RLS, scope probe); a role without `Settings` edit
+  cannot save or publish (generated route probes).
+- Revisit when level 3 (moving blocks, layout) is planned: it needs the node patches of ADR 012 decision 1 at tenant
+  level and their own limits.
