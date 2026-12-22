@@ -432,6 +432,49 @@ impl SignIn {
         invitation: &str,
     ) -> Result<ActorId, PortError> {
         let invitation = crate::records::bad_id(invitation).map_err(|p| p.0)?.0;
+        let (tenant, token, id) = self.admitted(h).await?;
+        kernel.invitation_exists(tenant, invitation).await?;
+        // The provider gets the token under the scheme's usual spelling, whatever letter case the client sent.
+        let email = self.verified_email(&format!("Bearer {token}"), &id).await?;
+        Ok(kernel
+            .accept_invitation(
+                tenant,
+                invitation,
+                &id.issuer,
+                &id.subject,
+                email.as_deref(),
+            )
+            .await?)
+    }
+
+    /// Files a self sign-up request for the signed-in subject in the tenant the request names (`X-Tenant`); `body`
+    /// holds the requester's own fields (the kernel types them and refuses any other, once admitted). Limited and
+    /// logged like a redeem: the same attempt windows, so a stream of requests and redeems shares one budget per
+    /// subject and per client address, and every refusal is counted.
+    pub async fn sign_up(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+        body: &serde_json::Value,
+    ) -> Result<kernel_api::RecordId, PortError> {
+        async {
+            let (tenant, token, id) = self.admitted(h).await?;
+            let fields = kernel.signup_fields(body)?;
+            let verified = self.verified_email(&format!("Bearer {token}"), &id).await?;
+            Ok(kernel
+                .request_signup(tenant, &id.issuer, &id.subject, verified.as_deref(), fields)
+                .await?)
+        }
+        .await
+        .inspect_err(|e| (self.log)(&refusal_log(e)))
+    }
+
+    /// The cheap checks of a caller who is nobody in the tenant yet, in order: the client address's attempts, the
+    /// tenant, the token, the subject's attempts. Returns the tenant, the verified token and its identity.
+    async fn admitted<'h>(
+        &self,
+        h: &'h HeaderMap,
+    ) -> Result<(kernel_api::TenantId, &'h str, IdpIdentity), PortError> {
         let now = std::time::Instant::now();
         if let Some(name) = &self.address_header {
             let Some(address) = client_address(h, name) else {
@@ -456,18 +499,7 @@ impl SignIn {
                 now,
             )
             .map_err(|wait| redeem_limited("subject", wait))?;
-        kernel.invitation_exists(tenant, invitation).await?;
-        // The provider gets the token under the scheme's usual spelling, whatever letter case the client sent.
-        let email = self.verified_email(&format!("Bearer {token}"), &id).await?;
-        Ok(kernel
-            .accept_invitation(
-                tenant,
-                invitation,
-                &id.issuer,
-                &id.subject,
-                email.as_deref(),
-            )
-            .await?)
+        Ok((tenant, token, id))
     }
 }
 
