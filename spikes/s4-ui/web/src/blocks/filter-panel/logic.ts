@@ -218,14 +218,19 @@ export const activeCount = (fields: PanelField[], state: PanelState, typeOf: (fi
 
 /** The node id of a target table's query (controls name their tables by node id). */
 export function targetQuery(root: unknown, id: string): string | undefined {
-  let q: string | undefined;
+  return targetNode(root, id)?.props.query;
+}
+
+/** The block node a panel targets (a list reading a query), anywhere in the document. */
+export function targetNode(root: unknown, id: string): { id: string; props: Record<string, any> } | undefined {
+  let found: any;
   const visit = (n: any) => {
-    if (!n || typeof n !== 'object' || q) return;
-    if (n.type === 'block' && n.id === id && typeof n.props?.query === 'string') q = n.props.query;
+    if (!n || typeof n !== 'object' || found) return;
+    if (n.type === 'block' && n.id === id && typeof n.props?.query === 'string') found = n;
     for (const v of Object.values(n)) (Array.isArray(v) ? v : [v]).forEach(visit);
   };
   visit(root);
-  return q;
+  return found;
 }
 
 /** Options of a chips or ref widget: the query's rows when it has one, else the lifecycle states or the field's

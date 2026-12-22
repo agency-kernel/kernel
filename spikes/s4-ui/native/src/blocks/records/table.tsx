@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { activeFilters, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { activeFilters, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row, relabelMeta } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -37,7 +37,9 @@ export type ListControls = {
 
 export function NativeRecordsTable({ node, ctx }: NodeProps) {
   const p = node.props;
-  const meta = useMeta(ctx, p.query);
+  // the entity's metadata, worded as this list words its values (G-PCA-21)
+  const entityMeta = useMeta(ctx, p.query);
+  const meta = useMemo(() => relabelMeta(entityMeta, p.option_labels), [entityMeta, p.option_labels]);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
   const [filters, setFilters] = useState<Record<string, string>>({});

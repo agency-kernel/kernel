@@ -56,6 +56,10 @@ export const TableProps = z
     density: Density.optional(),
     variant: z.enum(['default', 'checklist']).optional(),
     labels: map(z.string()).optional(),
+    /** G-PCA-21: this list's own wording of option and state values, by field then value (`{ gender: { female: Girl } }`),
+     *  over the entity's labels: in its cells, cards and filters, and in a filter panel targeting it. A value the map
+     *  lacks keeps the entity's label; the values themselves (what filters send) never change. */
+    option_labels: map(map(Label)).optional(),
     /** Server-side list controls (records API): free-text search, filters, page size, export, list/cards toggle. */
     search: z.object({ label: Label.optional() }).strict().optional(),
     filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
