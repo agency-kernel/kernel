@@ -9,18 +9,25 @@
 //!   open request of the same subject `identity.signup_pending` (a partial unique index, so two at once cannot
 //!   both pass). The requester gives only the create fields the kernel does not own (`field.not_creatable`
 //!   otherwise): the agency, provider subject and verified email are the kernel's, never the caller's.
-//! - Accepting a request (the table's one module-only command, which links the sign-in) is the kernel's accept, in a
-//!   later change; until then a request is filed, listed, read and declined only.
-use kernel_api::{Cause, ConfigKey, Reason, Record, RecordId, RequestCtx, TenantId, Value};
+//! - [`Kernel::accept_signup`] runs the table's one module-only command as the caller (their access rules, the
+//!   lifecycle: an open request only), then checks the chosen person exactly as an invitation's, without a unit
+//!   (`check_invitee`: every membership in one membership's reach of the caller, a tenant-wide admin only by one, nobody
+//!   holding a delegation), then links the requester's account to that person in the same unit of work. Any refusal
+//!   leaves the request open, no link and no account. Accepting gives no more than an invitation the same
+//!   coordinator could send to the request's email.
+use kernel_api::{
+    ActorId, Cause, ConfigKey, Reason, Record, RecordId, RequestCtx, TenantId, Value,
+};
 use uuid::Uuid;
 
-use super::{refusal, uuid_of};
+use super::{refusal, text_of, uuid_of};
+use crate::access::Residual;
 use crate::catalog::Table;
 use crate::db::Param;
 use crate::query::Built;
 use crate::records::invalid_all;
 use crate::session::{CONTENDED_RETRIES, unit};
-use crate::{Kernel, KernelError};
+use crate::{Kernel, KernelError, db, query};
 
 /// The sign-up blueprint's table (core contract) and the columns the kernel sets and reads.
 pub(crate) const SIGNUP_TABLE: &str = "signups";
@@ -145,5 +152,64 @@ impl Kernel {
             Err(KernelError::UnknownTenant) => Err(closed()),
             r => r,
         }
+    }
+
+    /// Accepts a pending sign-up request as `ctx` and links its requester to `actor`; returns that person.
+    ///
+    /// Order (each refusal leaves the request open, no link and no new account): the pack's accept command as the
+    /// caller (a request they cannot see is not found, one they may not change forbidden, one already answered
+    /// `identity.signup_not_pending`); then the person against the caller's reach (`identity.invitee_out_of_scope`);
+    /// then the link (`identity.already_linked`); the account is added last.
+    pub async fn accept_signup(
+        &self,
+        ctx: &RequestCtx,
+        signup: Uuid,
+        actor: Uuid,
+    ) -> Result<ActorId, KernelError> {
+        let t = self.exposed(SIGNUP_TABLE)?;
+        let accept = self.accept_command(t)?;
+        let shared_db = self.shared_db(ctx.tenant).await?;
+        unit!(self, ctx, true, |s| {
+            async {
+                self.s_command(
+                    s,
+                    ctx,
+                    SIGNUP_TABLE,
+                    RecordId(signup),
+                    accept,
+                    Record::from([("actor_id".to_string(), Value::Uuid(actor))]),
+                    Record::new(),
+                )
+                .await?;
+                self.check_invitee(
+                    &s.tx,
+                    ctx.tenant,
+                    ctx.actor.0,
+                    ctx.actor != ctx.subject,
+                    None,
+                    actor,
+                )
+                .await?;
+                // The command's answer is masked for the caller: the requester's subject is read from the row.
+                let rows =
+                    s.tx.query(&query::select_by_id(
+                        t,
+                        ctx.tenant,
+                        signup,
+                        &Residual::Always,
+                    )?)
+                    .await?;
+                let row = db::decode(t, rows.first().ok_or(KernelError::NotFound)?)?;
+                let missing =
+                    |c: &str| KernelError::Config(format!("{SIGNUP_TABLE}: a row without {c}"));
+                let issuer = text_of(&row, "issuer").ok_or_else(|| missing("issuer"))?;
+                let subject = text_of(&row, "subject").ok_or_else(|| missing("subject"))?;
+                let existing = self.account_of(&issuer, &subject).await?;
+                self.link_account(s, ctx.tenant, &issuer, &subject, actor, existing, shared_db)
+                    .await?;
+                Ok(ActorId(actor))
+            }
+            .await
+        })
     }
 }

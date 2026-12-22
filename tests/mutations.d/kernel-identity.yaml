@@ -34,8 +34,8 @@ mutations:
   - id: identity-one-link
     rule: id-2
     file: crates/kernel/src/identity.rs
-    search: "                        return Err(refusal(\"identity.already_linked\"));"
-    replace: "                        return Ok(ActorId(actor));"
+    search: "            return Err(refusal(\"identity.already_linked\"));"
+    replace: "            return Ok(());"
     run: cargo test -p kernel --all-features --lib tests::identity::one_person_per_account_and_one_account_per_person_in_a_tenant
     fails_with: "one person per account"
     needs: [db]
