@@ -165,3 +165,59 @@ for (const join of [
     await expect(r.getByText('The call is not available to you right now.')).toBeVisible();
     await expect(r.getByRole('button', { name: 'Join the call' })).toHaveCount(0);
   });
+
+test('a LiveKit room is joined in the page, at the server the join route named, with the token it gave', async ({ page }) => {
+  // a stand-in for the LiveKit server: records each socket the page opens, then refuses it (no media server here)
+  const http = await import('node:http');
+  const opened: string[] = [];
+  const server = http.createServer((req, res) => (opened.push(`GET ${req.url}`), res.writeHead(404).end()));
+  server.on('upgrade', (req, socket) => (opened.push(`WS ${req.url}`), socket.destroy()));
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const token = 'token-of-the-tutor';
+    const asked = await setUp(page, {
+      status: 200,
+      body: { room: { service: 'livekit', url: `ws://127.0.0.1:${port}`, token }, closes_at: '2026-12-01T15:15:00Z' },
+    });
+    const errors = await open(page);
+    const r = region(page);
+    await expect(r).toHaveAttribute('data-phase', 'ready');
+    const popups: string[] = [];
+    page.context().on('page', (p) => popups.push(p.url()));
+    await r.getByRole('button', { name: 'Join the call' }).click();
+    await expect(r).toHaveAttribute('data-phase', 'in_call');
+    // the room is joined here, not in another window
+    await expect(r.getByRole('button', { name: 'Leave the call' })).toBeVisible();
+    await expect.poll(() => opened.filter((o) => o.startsWith('WS ')).length).toBeGreaterThan(0);
+    for (const o of opened.filter((o) => o.startsWith('WS '))) {
+      const u = new URL(o.slice(3), `ws://127.0.0.1:${port}`);
+      expect(u.pathname, o).toMatch(/^\/rtc/);
+      expect(u.searchParams.get('access_token'), 'CALL JOINED WITHOUT THE TOKEN OF THE JOIN ROUTE').toBe(token);
+    }
+    // the stand-in refuses: the page says so and offers another try
+    await expect(r.locator('[data-call-live]')).toHaveAttribute('data-call-live', 'failed', { timeout: 30_000 });
+    await expect(r.getByText('The call could not be joined.')).toBeVisible();
+    await expect(r.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await r.getByRole('button', { name: 'Leave the call' }).click();
+    await expect(r.getByText('How did it go?')).toBeVisible();
+    expect(popups).toEqual([]);
+    expect(new Set(asked)).toEqual(new Set(['GET /v1/occurrences/o1/join']));
+    expect(errors).toEqual([]);
+  } finally {
+    server.close();
+  }
+});
+
+for (const room of [
+  { service: 'livekit', url: 'wss://elsewhere.example.test', token: 't' },
+  { service: 'livekit', url: 'ws://video.example.test', token: 't' },
+  { service: 'livekit', url: 'wss://video.example.test' },
+])
+  test(`no join button without an allowed LiveKit room: ${JSON.stringify(room)}`, async ({ page }) => {
+    await setUp(page, { status: 200, body: { room } });
+    await open(page);
+    const r = region(page);
+    await expect(r.getByText('The call is not available to you right now.')).toBeVisible();
+    await expect(r.getByRole('button', { name: 'Join the call' })).toHaveCount(0);
+  });

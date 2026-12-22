@@ -145,6 +145,19 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
         api_secret: SECRET.into(),
     })
     .expect("the provider set before any request");
+    let closed = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    assert_eq!(
+        server::ui::page_csp(None),
+        format!("{closed}; connect-src 'self' ws://127.0.0.1:9 http://127.0.0.1:9"),
+        "CALL PAGE CANNOT REACH THE VIDEO SERVICE: the app's pages allow the configured LiveKit server alone"
+    );
+    assert_eq!(
+        server::ui::page_csp(Some("https://id.example.test")),
+        format!(
+            "{closed}; connect-src 'self' https://id.example.test ws://127.0.0.1:9 http://127.0.0.1:9"
+        ),
+        "CALL PAGE CANNOT REACH THE VIDEO SERVICE WITH A SIGN-IN: the sign-in's policy keeps the LiveKit server"
+    );
     let Some((_db, w)) = world().await else {
         return;
     };

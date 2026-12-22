@@ -1,0 +1,8 @@
+# Findings: kvid/f-video-livekit-3
+
+Same columns as [lessons.md](../lessons.md). The LiveKit room joined in the page (row f-video-livekit, part 2).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kvl-5 | Joining in the page needs the app's pages to open a socket to the video server, and `connect-src` is the only place a page's outside connections are limited | One page policy (`ui::page_csp`) for every HTML answer, file and sign-in layer alike: `connect-src 'self'` plus what is configured and nothing else, the identity origin (browser sign-in) and the LiveKit server (its `wss` socket and its own origin); nothing configured, the closed policy. Review rev4 #24: two builders, one per feature, would each drop the other's sources | `ui.rs` `a_configured_video_service_is_the_only_connection_a_page_gains`, `video_livekit.rs`; mutations `kvl-csp-video-server-only`, `kvl-csp-from-the-configured-server`, `kvl-csp-signin-and-video-both-kept`, `kmob-signin-csp-exact` | — | enforced |
+| kvl-6 | The join answer's server and token are data from the network, and a token sent to the wrong server hands the room to it | The call block joins only `room: { service: 'livekit', url, token }` with a bare `wss` origin (`ws` to loopback only) on the block's listed hosts and a non-empty token, and sends the token only there; anything else shows no join button. The client library loads only when a call starts | `test/unit/video-call.test.ts`, `test/e2e/video-call.spec.ts` (the socket's `access_token` is the route's token, no popup); mutations `kvl-live-room-listed-host`, `kvl-live-room-wss-only` | — | enforced |

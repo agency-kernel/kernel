@@ -190,6 +190,14 @@ pub mod video {
         VIDEO.get_or_init(|| read_env().unwrap_or(Video::None))
     }
 
+    /// The sources a page that joins a call must reach, for its Content-Security-Policy: none without LiveKit.
+    pub fn browser_sources() -> Vec<String> {
+        match configured() {
+            Video::None => Vec::new(),
+            Video::LiveKit(rooms) => rooms.browser_sources().to_vec(),
+        }
+    }
+
     /// The port as the occurrence module takes it: the configured provider.
     pub struct Wired;
 

@@ -81,3 +81,28 @@ export function roomLink(ok: boolean, body: unknown, field: string, hosts: reado
   if (!ok || !body || typeof body !== 'object') return null;
   return allowedLink((body as Record<string, unknown>)[field], hosts);
 }
+
+/** A LiveKit room the page joins itself: the server to connect to and the person's own token. */
+export type LiveRoom = { url: string; token: string };
+
+/** The LiveKit room of a join answer (`room: { service: 'livekit', url, token }`, row f-video-livekit), or null: the
+ * server must be `wss` (or `ws` to a loopback host only), carry no user part, path or query, and be on the block's
+ * hosts; the token must be a non-empty string. Anything else joins nothing. */
+export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): LiveRoom | null {
+  if (!ok || !body || typeof body !== 'object') return null;
+  const room = (body as Record<string, unknown>).room;
+  if (!room || typeof room !== 'object') return null;
+  const { service, url, token } = room as Record<string, unknown>;
+  if (service !== 'livekit' || typeof url !== 'string' || typeof token !== 'string' || token === '') return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.username || u.password || u.search || (u.pathname !== '/' && u.pathname !== '')) return null;
+  const scheme = u.protocol === 'wss:' || (u.protocol === 'ws:' && LOOPBACK_HOSTS.has(u.hostname));
+  return scheme && hosts.includes(u.hostname) ? { url: `${u.protocol}//${u.host}`, token } : null;
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);

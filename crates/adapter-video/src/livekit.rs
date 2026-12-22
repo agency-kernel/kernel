@@ -127,6 +127,12 @@ impl LiveKitRooms {
         }
     }
 
+    /// What a page joining a room must be allowed to reach (its `connect-src`): the signalling socket and the
+    /// server's own origin (the client asks it over https for the regions of a cloud server).
+    pub fn browser_sources(&self) -> [String; 2] {
+        [self.client_url(), self.cfg.url.clone()]
+    }
+
     /// The room name of an occurrence: the tenant first, so a room id names its tenant.
     pub fn room_name(ctx: &RequestCtx, request: &RoomRequest) -> String {
         format!(

@@ -373,15 +373,23 @@ table.view: View
 table.view_table: table
 table.view_cards: cards
 video.camera: "Camera"
+video.camera_off: "Turn the camera off"
+video.camera_on: "Turn the camera on"
 video.check: "Check your camera and microphone before joining."
+video.dropped: "The call was cut off."
 video.hang_up: "I have left the call"
 video.heard: "We can hear you."
 video.in_call: "The call is in its own window."
 video.join: "Join the call"
+video.join_failed: "The call could not be joined."
+video.joining: "Joining the call…"
+video.leave: "Leave the call"
 video.level: "Microphone level"
 video.loading: "Getting the call ready…"
 video.microphone: "Microphone"
+video.mute: "Mute"
 video.over: "The call is over."
+video.people: "People in the call"
 video.rejoin: "Join again"
 video.report_prompt: "How did it go? Write it down while it is fresh."
 video.result.busy: "In use by another app"
@@ -393,7 +401,9 @@ video.retest: "Test again"
 video.speak: "Say a few words to test it."
 video.testing: "Testing…"
 video.title: "Video call"
+video.try_again: "Try again"
 video.unavailable: "The call is not available to you right now."
+video.unmute: "Unmute"
 weekly.add: Add
 weekly.clear: Clear selection
 weekly.free: free
