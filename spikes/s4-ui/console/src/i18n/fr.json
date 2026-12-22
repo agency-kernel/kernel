@@ -50,6 +50,7 @@
   "page.tenant.publish": "Modifications et publication",
   "page.tenant.screens": "Écrans",
   "page.tenant.settings": "Réglages",
+  "page.tenant.terminology": "Terminologie",
   "page.tenant.theme": "Thème et marque",
   "publish.action": "Publier la version {version}",
   "publish.at": "Publier à ({zone})",

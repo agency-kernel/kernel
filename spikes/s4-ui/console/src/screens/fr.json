@@ -34,5 +34,17 @@
   "screens.reset_screen": "Rétablir l'écran du pack",
   "screens.stale": "Retiré par une mise à jour du pack : {paths}",
   "screens.text_for": "Texte pour {name}",
-  "screens.visible": "Afficher {name}"
+  "screens.visible": "Afficher {name}",
+  "terms.both": "Indiquez le singulier et le pluriel.",
+  "terms.lead": "Employez les mots de l'agence. Pour chaque mot que le pack permet de renommer, singulier et pluriel, par langue : il remplace le mot du pack, en mot entier, partout où ses surfaces l'affichent. Un texte modifié sur un écran garde votre texte.",
+  "terms.none": "Ce pack ne déclare aucun mot à renommer.",
+  "terms.one": "Singulier",
+  "terms.other": "Pluriel",
+  "terms.preview": "Où il apparaît",
+  "terms.reset": "Revenir au pack",
+  "terms.surface.app": "Application",
+  "terms.surface.back_office": "Back-office",
+  "terms.surface.messages": "Messages",
+  "terms.surface.onboarding": "Inscription",
+  "terms.uses": "Utilisé dans"
 }

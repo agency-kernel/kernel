@@ -69,5 +69,65 @@
     "coordinator",
     "tutor",
     "parent"
+  ],
+  "terms": [
+    {
+      "id": "learner",
+      "words": {
+        "en": {
+          "one": "learner",
+          "other": "learners"
+        },
+        "fr": {
+          "one": "élève",
+          "other": "élèves"
+        }
+      },
+      "samples": [
+        {
+          "key": "entity.learner",
+          "pack": {
+            "en": "Learner",
+            "fr": "Élève"
+          }
+        },
+        {
+          "key": "field.cohort.learner_count",
+          "pack": {
+            "en": "Learners",
+            "fr": "Élèves"
+          }
+        }
+      ]
+    },
+    {
+      "id": "session",
+      "words": {
+        "en": {
+          "one": "session",
+          "other": "sessions"
+        },
+        "fr": {
+          "one": "séance",
+          "other": "séances"
+        }
+      },
+      "samples": [
+        {
+          "key": "command.occurrence.cancel",
+          "pack": {
+            "en": "Cancel the session",
+            "fr": "Annuler la séance"
+          }
+        },
+        {
+          "key": "field.individual.sessions_given",
+          "pack": {
+            "en": "Sessions given",
+            "fr": "Séances données"
+          }
+        }
+      ]
+    }
   ]
 }
