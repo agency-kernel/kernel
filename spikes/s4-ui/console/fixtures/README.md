@@ -7,14 +7,17 @@ compiles them out (`vite.config.ts`). The endpoint each file stands in for is in
 | File | Endpoint | Lands with |
 |---|---|---|
 | `platform-tenants.json` | `GET /v1/platform/tenants` | bo-platform-tenants |
-| `settings-explain.json` | `GET /v1/settings/explain` | bo-settings-explain |
+| `settings-explain.json` | `GET /v1/settings/explain` | on main (`crates/server/src/settings_explain.rs`): `live` |
 | (none: the draft lives in the tab) | `GET`/`PUT /v1/config/draft` | bo-config-drafts |
 
-`settings-explain.json`: one item per tenant-scoped key, in registry order within its group: `value` and `source`
-(the effective value and its level), `levels` (platform, pack, targeted, tenant; `null` where unset), `min`, `max`
-(effective bounds), `ceiling` (the platform value capping it, or `null`), `allowed`, `org_unit_overrides`,
-`can_edit`, and the presentation fields `group`, `group_label`, `help`, `risk`, `order`. A `secret` key carries no
-value at any level. `version` is the tenant's config version.
+`settings-explain.json`: the endpoint's own shape (`crates/server/src/settings_explain.rs`). One item per
+tenant-settable key: `value` and `source` (the effective value and the level it comes from), `default` (the declared
+default), `levels` (each level's OWN value, `null` where that level sets none; `targeted` a list of
+`{ when, value }`, `[]` when none), `min`, `max` (effective bounds), `ceiling` (the platform value capping a ceiling
+key, or `null`), `options` (allowed values, `[]` when open), `org_unit_overrides` (a count), `can_edit`, and the
+presentation from `packs/core/config-registry.ui.yaml`: `group` (`{ id, label, order }`), `order`, `risk`, `help`
+(all `null` for a key the registry does not place). Labels and help follow `?locale=`. A `secret` key carries no
+value at any level. `version` is the tenant's config version. The groups, orders and risks here are the registry's.
 | `config-theme.json` | `GET /v1/config/theme` | bo-config-drafts (theme in the tenant config) |
 
 `config-theme.json`: `pack` (the pack theme as `packs/<pack>/ui/theme.yaml` holds it: `set`, `schemes`, with its id

@@ -5,28 +5,33 @@ import type { Loaded } from '../source';
 import type { Draft } from '../draft';
 import { Resourced } from './state';
 
-type Level = 'platform' | 'pack' | 'targeted' | 'tenant';
-const LEVELS: readonly Level[] = ['platform', 'pack', 'targeted', 'tenant'];
-const LEVEL_KEY: Record<Level, Key> = { platform: 'settings.level.platform', pack: 'settings.level.pack', targeted: 'settings.level.targeted', tenant: 'settings.level.tenant' };
-const RESET_KEY: Record<Level, Key> = { platform: 'settings.reset.platform', pack: 'settings.reset.pack', targeted: 'settings.reset.targeted', tenant: 'settings.reset.pack' };
+/** The chain, top to bottom: the declared default, then each level that sets its own value. */
+type Level = 'default' | 'platform' | 'pack' | 'tenant';
+const LEVEL_KEY: Record<Level, Key> = { default: 'settings.level.default', platform: 'settings.level.platform', pack: 'settings.level.pack', tenant: 'settings.level.tenant' };
+const RESET_KEY: Record<Level, Key> = { default: 'settings.reset.default', platform: 'settings.reset.platform', pack: 'settings.reset.pack', tenant: 'settings.reset.pack' };
 
-/** One key of `GET /v1/settings/explain` (fixtures/README.md). */
+/** A pack value under a condition, e.g. `{ when: { mode: 'remote', audience: ['coordinator'] }, value: 3 }`. */
+type Targeted = { when: Record<string, unknown>; value: unknown };
+/** One key of `GET /v1/settings/explain` (crates/server/src/settings_explain.rs; fixtures/README.md). */
 export type Explained = {
   key: string;
   type: string;
   label: string;
-  help: string;
-  group: string;
-  group_label: string;
-  risk: 'low' | 'medium' | 'high';
-  order: number;
+  /** null for a key the console registry does not place */
+  help: string | null;
+  group: { id: string; label: string; order: number } | null;
+  risk: 'low' | 'medium' | 'high' | null;
+  order: number | null;
   value: unknown;
-  source: Level;
-  levels: Record<Level, unknown>;
+  source: 'platform' | 'pack' | 'tenant';
+  default: unknown;
+  /** each level's OWN value, null when that level sets none */
+  levels: { platform: unknown; pack: unknown; targeted: Targeted[]; tenant: unknown };
   min: number | null;
   max: number | null;
-  ceiling: number | null;
-  allowed: string[] | null;
+  ceiling: unknown;
+  /** the allowed values of a closed text key, [] when open */
+  options: string[];
   org_unit_overrides: number;
   secret: boolean;
   can_edit: boolean;
@@ -35,8 +40,13 @@ export type Explain = { version: number; items: Explained[] };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const isSet = (v: unknown) => v !== null && v !== undefined;
-/** The inherited level: the nearest one above the tenant that has a value. */
-const inherited = (s: Explained): Level => (['targeted', 'pack', 'platform'] as const).find((l) => isSet(s.levels[l])) ?? 'platform';
+/** The level a tenant without its own value inherits from: the nearest above it that sets one, else the default. */
+export const inheritedLevel = (s: Explained): Exclude<Level, 'tenant'> => (isSet(s.levels.pack) ? 'pack' : isSet(s.levels.platform) ? 'platform' : 'default');
+const levelValue = (s: Explained, l: Level): unknown => (l === 'default' ? s.default : s.levels[l]);
+/** What the tenant gets without its own value. */
+export const inheritedValue = (s: Explained): unknown => levelValue(s, inheritedLevel(s));
+const OTHER = { id: 'other', order: Number.MAX_SAFE_INTEGER };
+const byOrder = (a: Explained, b: Explained) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER);
 
 type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
 
@@ -47,12 +57,18 @@ export function SettingsPage({ v, t, tenant, locale, edit }: { v: Loaded<Explain
 function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: string; locale: string; edit: Edit }) {
   const [q, setQ] = useState('');
   const [onlyChanged, setOnlyChanged] = useState(false);
-  const groups = useMemo(() => [...new Map(d.items.map((s) => [s.group, s.group_label])).entries()], [d]);
+  // areas in the registry's order; a key the registry does not place goes last, under "Other"
+  const groupOf = (s: Explained) => s.group?.id ?? OTHER.id;
+  const groups = useMemo(() => {
+    const m = new Map<string, { label: string; order: number }>();
+    for (const s of d.items) m.set(groupOf(s), s.group ?? { label: t('settings.group.other'), order: OTHER.order });
+    return [...m.entries()].sort((a, b) => a[1].order - b[1].order).map(([id, g]) => [id, g.label] as const);
+  }, [d, t]);
   const [group, setGroup] = useState(groups[0]?.[0] ?? '');
   const tenantValue = (s: Explained) => (s.key in edit.draft ? edit.draft[s.key] : s.levels.tenant);
   const match = (s: Explained) =>
-    (!q || `${s.label} ${s.key} ${s.help}`.toLowerCase().includes(q.toLowerCase())) && (!onlyChanged || isSet(tenantValue(s)));
-  const shown = d.items.filter((s) => match(s) && (q || s.group === group)).sort((a, b) => a.order - b.order);
+    (!q || `${s.label} ${s.key} ${s.help ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!onlyChanged || isSet(tenantValue(s)));
+  const shown = d.items.filter((s) => match(s) && (q || groupOf(s) === group)).sort(byOrder);
   const n = Object.keys(edit.draft).length;
   const plural = new Intl.PluralRules(locale).select(n) === 'one' ? 'settings.draft.one' : 'settings.draft.many';
   return (
@@ -83,7 +99,7 @@ function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: st
           {groups.map(([id, label]) => (
             <button key={id} type="button" aria-current={!q && id === group ? 'true' : undefined} onClick={() => setGroup(id)}>
               <span>{label}</span>
-              <span className="count">{d.items.filter((s) => s.group === id && match(s)).length}</span>
+              <span className="count">{d.items.filter((s) => groupOf(s) === id && match(s)).length}</span>
             </button>
           ))}
         </nav>
@@ -98,6 +114,13 @@ function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: st
   );
 }
 
+/** A targeted value's condition as text: `mode remote, audience coordinator`. */
+function when(w: Record<string, unknown>): string {
+  return Object.entries(w)
+    .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join(' or ') : String(v)}`)
+    .join(', ');
+}
+
 function show(t: T, v: unknown): string {
   if (!isSet(v)) return '—';
   if (Array.isArray(v)) return v.length ? v.join(', ') : t('settings.empty_list');
@@ -107,13 +130,16 @@ function show(t: T, v: unknown): string {
 function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Edit; tenantValue: unknown }) {
   const isDraft = s.key in edit.draft;
   const own = isSet(tenantValue);
-  const from = inherited(s);
-  const current = own ? tenantValue : s.levels[from];
+  const from = inheritedLevel(s);
+  // live: the kernel's effective `value` (a stored tenant value is capped to the ceiling there, not in `levels`)
+  const current = isDraft ? (own ? tenantValue : inheritedValue(s)) : s.value;
+  const capped = !isDraft && own && !same(s.levels.tenant, s.value);
   const active: Level = own ? 'tenant' : from;
+  const chain: Level[] = ['default', ...(['platform', 'pack'] as const).filter((l) => isSet(s.levels[l])), 'tenant'];
   const disabled = !edit.connected || !s.can_edit;
   // A new value: kept in the draft unless it is what is live already (then the key leaves the draft).
   const change = (value: unknown) => {
-    if (same(value, s.levels.tenant) || (!isSet(s.levels.tenant) && same(value, s.levels[from]))) edit.set(s.key, undefined);
+    if (same(value, s.levels.tenant) || (!isSet(s.levels.tenant) && same(value, inheritedValue(s)))) edit.set(s.key, undefined);
     else edit.set(s.key, value);
   };
   const reset = () => (isSet(s.levels.tenant) ? edit.set(s.key, null) : edit.set(s.key, undefined));
@@ -125,13 +151,19 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
           {isDraft && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
           {s.risk === 'high' && <span className="tag risk-tag">{t('settings.risk_high')}</span>}
         </h3>
-        <p>{s.help}</p>
+        {s.help && <p>{s.help}</p>}
         <code className="key">{s.key}</code>
         {!s.secret && (
           <ol className="chain" aria-label={t('settings.chain')}>
-            {LEVELS.filter((l) => l !== 'targeted' || isSet(s.levels.targeted)).map((l) => (
+            {chain.map((l) => (
               <li key={l} className={l === active ? 'on' : undefined} aria-current={l === active ? 'true' : undefined}>
-                <b>{t(LEVEL_KEY[l])}</b> {l === 'tenant' && !own ? t('settings.inherits') : show(t, l === 'tenant' ? tenantValue : s.levels[l])}
+                <b>{t(LEVEL_KEY[l])}</b> {l === 'tenant' && !own ? t('settings.inherits') : show(t, l === 'tenant' ? tenantValue : levelValue(s, l))}
+                {l === 'tenant' && capped && <span className="when">{t('settings.capped', { value: show(t, s.value) })}</span>}
+              </li>
+            ))}
+            {s.levels.targeted.map((x, i) => (
+              <li key={`targeted-${i}`} className="targeted">
+                <b>{t('settings.level.targeted')}</b> {show(t, x.value)} <span className="when">{t('settings.when', { when: when(x.when) })}</span>
               </li>
             ))}
           </ol>
@@ -146,7 +178,7 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
         )}
         {s.type === 'int' && isSet(s.min) && isSet(s.max) && (
           <span className="range">
-            {t(s.ceiling !== null && s.ceiling === s.max ? 'settings.range_ceiling' : 'settings.range', { min: s.min!, max: s.max! })}
+            {t(isSet(s.ceiling) && s.ceiling === s.max ? 'settings.range_ceiling' : 'settings.range', { min: s.min!, max: s.max! })}
           </span>
         )}
         {!s.can_edit && <span className="range">{t('settings.cannot_edit')}</span>}
@@ -163,8 +195,8 @@ function SettingCard({ s, t, edit, tenantValue }: { s: Explained; t: T; edit: Ed
 function Control({ s, t, value, disabled, onChange }: { s: Explained; t: T; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
   const [text, setText] = useState<string | null>(null);
   const label = s.label;
-  if (s.allowed || s.type === 'time_zone') {
-    const options = s.allowed ?? Intl.supportedValuesOf('timeZone');
+  if (s.options.length || s.type === 'time_zone') {
+    const options = s.options.length ? s.options : Intl.supportedValuesOf('timeZone');
     const opts = options.includes(String(value)) ? options : [String(value), ...options];
     return (
       <select aria-label={label} value={String(value)} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
