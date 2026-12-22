@@ -424,3 +424,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 17:51 | `approved/kresp/g-uik-1/083e48ec49ab` | 1 | conflict | kresp/g-uik-1 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51125830462 |
 | 2026-12-22 18:19 | `approved/bok/config-drafts-2/3a2b39548dea` | 1 | landed | main is now 517820495bc5; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51125830462 |
 | 2026-12-22 18:29 | `approved/bok/config-publish-2/324850bd1469` | 1 | conflict | bok/config-publish-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51129452665 |
+| 2026-12-22 19:03 | `approved/boui/console-publish-ambiguous-time/c4e61c870b1f` | 1 | landed | main is now cf2e8d34d93d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51135701627 |
