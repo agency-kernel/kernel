@@ -182,6 +182,7 @@ reason.ui.overlay.root_hidden: "La page {page} ne peut pas être masquée en ent
 reason.ui.overlay.too_large: "Trop de modifications d'écran (au plus {max})"
 reason.ui.overlay.unknown_id: "{path} ne désigne rien dans cette application"
 reason.ui.overlay.unknown_label: "{key} ({lang}) n'est pas un texte de cette application"
+reason.ui.overlay.unknown_term: "{term} n'est pas un mot que cette application permet de renommer"
 reason.video.not_enabled: "La vidéo n'est pas activée"
 reason.video.provider_refused: "Le service vidéo a refusé la demande ; réessayez plus tard"
 reason.video.provider_unreachable: "Le service vidéo est injoignable ; réessayez plus tard"

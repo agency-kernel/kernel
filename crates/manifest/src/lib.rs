@@ -229,6 +229,7 @@ impl Manifest {
             schemas,
             messaging: messaging.unwrap_or_default(),
             modules: ordered_modules,
+            terms: pack.terms,
             automations: automations.unwrap_or_default(),
             targets: targets::Vocabulary {
                 sources: validate::dimension_sources(targeting.targets)?,

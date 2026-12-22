@@ -61,6 +61,24 @@ pub(crate) fn add(
 
 /// Every translated key has an English label with the same placeholders.
 pub(crate) fn check(m: &Manifest) -> Result<(), ManifestError> {
+    for (i, t) in m.terms.iter().enumerate() {
+        let id_ok = !t.is_empty() && t.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        if !id_ok || m.terms[..i].contains(t) {
+            return Err(err(
+                "pack.yaml",
+                format!("term {t} is not a new lower-case id"),
+            ));
+        }
+        for form in TERM_FORMS {
+            let key = format!("term.{t}.{form}");
+            if !m.labels.get(&key).is_some_and(|v| !v.trim().is_empty()) {
+                return Err(err(
+                    "i18n/en.yaml",
+                    format!("term {t} has no English label {key}"),
+                ));
+            }
+        }
+    }
     for (lang, table) in &m.translations {
         let file = format!("i18n/{lang}.yaml");
         for (k, v) in table {
@@ -98,6 +116,9 @@ pub fn canonical_tag(locale: &str) -> Option<String> {
         .join("-");
     is_language_tag(&tag).then_some(tag)
 }
+
+/// The forms of a declared term, each an i18n key `term.<id>.<form>` (ADR 030 decision 10).
+pub const TERM_FORMS: [&str; 2] = ["one", "other"];
 
 impl Manifest {
     /// The label of `key` for a reader of `locale`, by RFC 4647 lookup: the canonical tag's text, else the tag with its

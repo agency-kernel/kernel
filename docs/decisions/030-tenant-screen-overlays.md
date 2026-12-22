@@ -1,6 +1,6 @@
 # 030. Tenant screen overlays: texts, show/hide and order
 
-- **Status:** accepted for decisions 1-9 (landed with bo-screen-texts and bo-screen-overlays); decision 10 proposed until bos/screen-terminology lands
+- **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology)
 - **Date:** 2026-12-21
 
 ## Context
@@ -113,11 +113,13 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    `uses` names the surfaces the replacement applies to: `back_office` (`/v1/meta` and the console), `app` (the
    screens payload of decision 8), `onboarding` and `messages`. A label resolves in this order: a per-screen override
    of decision 3 wins and is shown as written; else the pack's text, in which every whole-word occurrence of the
-   term's pack `other` then `one` text (in that language, matched as written or with a leading capital) is replaced
-   by the glossary's, keeping the leading capital. A word boundary is any character that is not a letter or a digit;
+   term's pack `other` then `one` text (in that language, matched as written, with a leading capital or in capitals)
+   is replaced by the glossary's in the same case. A word boundary is any character that is not a letter or a digit;
    replacement is plain text, never markup. `reason.*` texts stay the pack's, as in decision 3. Save and publish
    refuse a term the pack does not declare (`ui.overlay.unknown_term`), a surface not in that list or an empty
-   word (`ui.overlay.format`), a language the pack has no file for, and a word over `screens.label_max_length`.
+   word (`ui.overlay.format`), a language the pack has no file for, and a word over `screens.label_max_length` or with
+   a control character. The glossary is in the overlay document, so decision 3's cache key (tenant and overlay
+   version) already changes when a term does.
    Agreement around the word (articles, gender) is not rewritten: a text that reads wrong after the replacement gets a
    per-screen override. The onboarding pages and message templates are rendered by other lanes; reading the glossary
    there is their change, routed as gaps.

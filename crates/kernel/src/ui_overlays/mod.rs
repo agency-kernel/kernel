@@ -9,11 +9,13 @@
 //! same transaction and writes one trail entry with the reason.
 mod doc;
 mod narrow;
+mod terms;
 
 pub use doc::{FORMAT, Labels, OverlayDoc, OverlayLimits, label_in, override_in};
 pub use narrow::{
     FORM_BLOCK, MenuOverlay, NodeOverlay, menu, narrow, partial_order, required_fields,
 };
+pub use terms::{Surface, TermEntry, Terms, Texts, Words, replace_words};
 
 use kernel_api::targets::{Targets, UNKNOWN_TARGET};
 use kernel_api::{ListQuery, PortResult, Reason, Record, RequestCtx, Value};
@@ -130,10 +132,10 @@ impl Kernel {
         Ok(self.finish(s, r).await?)
     }
 
-    /// The tenant's live label overrides, for any principal of the tenant (what its screens show).
-    pub async fn screen_labels(&self, ctx: &RequestCtx) -> PortResult<Labels> {
+    /// The tenant's live texts (overrides and glossary), for any principal of the tenant (what its screens show).
+    pub async fn screen_labels(&self, ctx: &RequestCtx) -> PortResult<Texts> {
         let s = self.open(ctx, false).await?;
-        let r = async { Ok(self.overlay_row(&s, ctx, false).await?.1.live.labels) }.await;
+        let r = async { Ok(self.overlay_row(&s, ctx, false).await?.1.live.texts()) }.await;
         Ok(self.finish(s, r).await?)
     }
 

@@ -28,6 +28,9 @@ pub struct Manifest {
     /// Module manifests (`modules/<id>.yaml`), in `pack.yaml` order. A tenant's enabled set is the value of a
     /// `module_set` config key; blueprints no module provides are platform contracts, always on.
     pub modules: Vec<Module>,
+    /// Words a tenant may rename in its glossary (`pack.yaml` `terms`, ADR 030 decision 10), each with its pack text
+    /// `term.<id>.one` and `term.<id>.other` per language.
+    pub terms: Vec<String>,
     /// Declared automations and the system principals they run as (`automations.yaml`).
     pub automations: AutomationsFile,
     /// The closed targeting vocabulary's values (`targets.yaml`, ADR 011, H10).
@@ -82,6 +85,8 @@ pub(crate) struct PackFile {
     pub blueprints: Vec<String>,
     #[serde(default)]
     pub modules: Vec<String>,
+    #[serde(default)]
+    pub terms: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

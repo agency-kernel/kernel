@@ -9,8 +9,8 @@ use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use kernel::ui_overlays::{
-    Labels, NodeOverlay, OverlayDoc, SCREENS_ENTITY, ScreenOverlays, menu, narrow, override_in,
-    required_fields,
+    NodeOverlay, OverlayDoc, SCREENS_ENTITY, ScreenOverlays, Surface, Texts, menu, narrow,
+    replace_words, required_fields,
 };
 use kernel_api::targets::{Dimension, Targets};
 use kernel_api::{PortError, Reason};
@@ -65,12 +65,77 @@ fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
         "roles": vocabulary(m, Dimension::Audience),
         "platforms": vocabulary(m, Dimension::Platform),
         "screens": screens,
+        "terms": terms_json(m),
         // The menu as the draft orders it (the live one is `live.menu` applied the same way).
         "menu": menu(m.ui.routes.keys(), &o.draft.menu)
             .into_iter()
             .map(|(route, hidden)| json!({ "route": route, "hidden": hidden }))
             .collect::<Vec<_>>(),
     })
+}
+
+/// How many sample texts the glossary page shows per term.
+const TERM_SAMPLES: usize = 4;
+
+/// The pack's text of `key` in exactly `lang`.
+fn pack_in<'a>(m: &'a Manifest, lang: &str, key: &str) -> Option<&'a str> {
+    if lang == manifest::i18n::ENGLISH {
+        m.labels.get(key)
+    } else {
+        m.translations.get(lang).and_then(|t| t.get(key))
+    }
+    .map(String::as_str)
+}
+
+/// The pack's declared terms (decision 10): each with its words per language and a few pack texts that hold it,
+/// in every language, where the console shows the glossary's word in place.
+fn terms_json(m: &Manifest) -> Vec<J> {
+    let langs = m.languages();
+    let per_lang = |key: &str| -> BTreeMap<&str, &str> {
+        langs
+            .iter()
+            .filter_map(|l| pack_in(m, l, key).map(|v| (*l, v)))
+            .collect()
+    };
+    m.terms
+        .iter()
+        .map(|id| {
+            let words: BTreeMap<&str, J> = langs
+                .iter()
+                .filter_map(|l| {
+                    let one = pack_in(m, l, &format!("term.{id}.one"))?;
+                    let other = pack_in(m, l, &format!("term.{id}.other"))?;
+                    Some((*l, json!({ "one": one, "other": other })))
+                })
+                .collect();
+            let mark = |w: &str| (w.to_string(), "\u{1}".to_string());
+            let pairs: Vec<(String, String)> = ["one", "other"]
+                .iter()
+                .filter_map(|f| m.labels.get(&format!("term.{id}.{f}")))
+                .flat_map(|w| {
+                    let cap: String = w
+                        .chars()
+                        .take(1)
+                        .flat_map(char::to_uppercase)
+                        .chain(w.chars().skip(1))
+                        .collect();
+                    [mark(w), mark(&cap)]
+                })
+                .collect();
+            let samples: Vec<J> = m
+                .labels
+                .iter()
+                .filter(|(k, v)| {
+                    !k.starts_with("reason.")
+                        && !k.starts_with("term.")
+                        && replace_words(v, &pairs) != **v
+                })
+                .take(TERM_SAMPLES)
+                .map(|(k, _)| json!({ "key": k, "pack": per_lang(k) }))
+                .collect();
+            json!({ "id": id, "words": words, "samples": samples })
+        })
+        .collect()
 }
 
 /// The declared values of one targeting dimension (`targets.yaml`).
@@ -89,12 +154,11 @@ fn entries<'a>(nodes: &'a [NodeOverlay], page: &str) -> Vec<&'a NodeOverlay> {
     nodes.iter().filter(|e| e.page == page).collect()
 }
 
-/// The text of `key` in `locale`: the tenant's (`over`) first, else the pack's, else the key.
-fn text(m: &Manifest, over: &Labels, key: &str, locale: Option<&str>) -> String {
-    override_in(m, over, key, locale)
-        .or_else(|| m.label_in(key, locale))
-        .unwrap_or(key)
-        .to_string()
+/// The text of `key` in `locale` on the app surface: the tenant's override, else the pack's with the glossary's
+/// words, else the key.
+fn text(m: &Manifest, over: &Texts, key: &str, locale: Option<&str>) -> String {
+    over.text(m, key, locale, Surface::App)
+        .unwrap_or_else(|| key.to_string())
 }
 
 /// A resolved node with each field's label in `locale`, and `internal` on the fields Cedar masks for readers
@@ -103,7 +167,7 @@ fn node_json(
     m: &Manifest,
     entity: &str,
     n: &ResolvedNode,
-    over: &Labels,
+    over: &Texts,
     locale: Option<&str>,
     flag: bool,
 ) -> J {
@@ -334,7 +398,7 @@ async fn screen(
         "route": route, "page": page.page, "entity": pack_page.entity, "version": o.version, "languages": langs,
         "texts": texts,
         "elements": element_json(m, &page.page, &pack_page.entity, &pack_page.root, &o.draft.nodes),
-        "preview": node_json(m, &preview.entity, &preview.root, &o.draft.labels, locale, true),
+        "preview": node_json(m, &preview.entity, &preview.root, &o.draft.texts(), locale, true),
     })))
 }
 
