@@ -7,6 +7,7 @@ import { NotConnected } from './pages/state';
 import { SettingsPage, type Explain } from './pages/settings';
 import { MessagesPage, type MessagesConfig } from './pages/messages';
 import { PublishPage, type Versions } from './pages/publish';
+import { OverviewPage } from './pages/overview';
 import { ModulesPage, type ModulesConfig } from './pages/modules';
 import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
@@ -84,6 +85,8 @@ function Console({ token }: { token: string }) {
           <ScreensPage token={token} tenant={tenant} locale={sel.locale} />
         ) : where.group === 'tenant' && where.page === 'terminology' ? (
           <TerminologyPage token={token} tenant={tenant} locale={sel.locale} />
+        ) : where.group === 'tenant' && where.page === 'overview' ? (
+          <Overview tenants={list} tenant={tenant} draft={draft} />
         ) : (
           <PageBody page={page.resource} endpoint={page.endpoint} list={list} tenant={tenant} draft={draft} />
         )}
@@ -126,6 +129,15 @@ function Modules({ tenant, draft }: { tenant: string; draft: ReturnType<typeof u
 function Messages({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
   const v = useResource<MessagesConfig>('messages', token, tenant);
   return <MessagesPage v={v} t={t} edit={draft} />;
+}
+
+function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList>; tenant: string; draft: ReturnType<typeof useDraft> }) {
+  const settings = useResource<Explain>('settings', token, tenant, sel.locale);
+  const modules = useResource<ModulesConfig>('modules', token, tenant);
+  const messages = useResource<MessagesConfig>('messages', token, tenant);
+  const versions = useResource<Versions>('versions', token, tenant);
+  const s = useMemo(() => ({ tenants, settings, modules, messages, versions }), [tenants, settings, modules, messages, versions]);
+  return <OverviewPage s={s} t={t} tenant={tenant} locale={sel.locale} edit={draft} />;
 }
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
