@@ -704,6 +704,23 @@ pub struct UpdateDecl {
     /// so a unique index on the field never answers for another person's row (no 409 on a hidden record).
     #[serde(default)]
     pub as_caller: Vec<String>,
+    /// Create only: one-to-one children a client may create with this record in one step, in the same unit of
+    /// work (a school and its site profile). The create body may carry an object under the child's entity name;
+    /// the kernel creates this record, then the child with `by` set to its id, each through the same create
+    /// checks as on its own (access, rules, closed fields), and keeps neither unless both pass. `by` is a uuid
+    /// `ref` of the child to this entity (checked at load); the client never sends it.
+    #[serde(default)]
+    pub with: Vec<CreateWith>,
+}
+
+/// See [`UpdateDecl::with`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWith {
+    /// The child's entity, also the key of its object in the create body.
+    pub entity: String,
+    /// The child's field that holds this record's id.
+    pub by: String,
 }
 
 impl UpdateDecl {

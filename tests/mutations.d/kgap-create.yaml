@@ -1,0 +1,19 @@
+# Mutation checks of the K-GAP lane's one-step create (`create.with`; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The load refuses a link that is no fixed uuid ref to the record.
+  - id: kgap-create-with-link-is-a-ref
+    rule: kgap-bundle-7a-1
+    file: crates/manifest/src/validate.rs
+    search: "        if !fixed || !is_ref {\n"
+    replace: "        if !fixed {\n"
+    run: cargo test -p manifest a_create_with_child_is_a_fixed_ref_of_a_creatable_entity
+    fails_with: "no refusal: create.with site_profile: city must be a uuid ref to org_unit"
+  # The load takes a link a later update could move (the child's `by` among its update fields).
+  - id: kgap-create-with-link-is-fixed
+    rule: kgap-bundle-7a-1
+    file: crates/manifest/src/validate.rs
+    search: "        if !fixed || !is_ref {\n"
+    replace: "        if !is_ref {\n"
+    run: cargo test -p manifest a_create_with_child_is_a_fixed_ref_of_a_creatable_entity
+    fails_with: "no refusal: create.with site_profile: org_unit_id must be a uuid ref"
