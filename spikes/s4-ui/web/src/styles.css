@@ -17,12 +17,14 @@ body { background: var(--color-surface-base); }
 .app[data-pattern='bottom-tabs'] { flex-direction: column; padding-bottom: 72px; }
 .body { flex: 1; min-width: 0; padding: 16px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-/* G-PCC-PW6: from a medium window up the bar is one row: the title takes the room left and cuts with an ellipsis
-   (the page header below shows it whole); the controls keep their size. A phone still wraps. */
-.app:not([data-size='compact']) .top { flex-wrap: nowrap; }
-.app:not([data-size='compact']) .top > .top-fill { flex: 1 1 auto; }
-.app:not([data-size='compact']) .top > h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* G-PCC-PW6: from a medium window up a long title does not wrap the bar: it takes the room left and cuts with an
+   ellipsis (the page header below shows it whole), counting only its minimum width when the row is laid out.
+   G-RESP-1: controls that do not fit beside that minimum wrap to a next row, never past the window's edge; the
+   quick actions give way last, wrapping inside their own group. A phone wraps as before. */
+.app:not([data-size='compact']) .top > .top-fill { flex: 1 1 0; }
+.app:not([data-size='compact']) .top > h1 { flex: 1 1 0; min-width: min(4rem, 100%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app:not([data-size='compact']) .top > :not(h1) { flex: 0 0 auto; }
+.app:not([data-size='compact']) .top > .row-actions { flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
 h1, h2, h3 { font-family: var(--font-family-heading); line-height: var(--font-lineHeight-heading); color: var(--color-text-heading); }
 h1 { font-size: var(--font-size-title); font-weight: var(--heading-title-weight); letter-spacing: var(--heading-title-tracking); margin: 0; }
 h2 { font-size: var(--font-size-heading); font-weight: var(--heading-section-weight); letter-spacing: var(--heading-section-tracking); margin: 0 0 var(--space-2); }
