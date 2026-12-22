@@ -193,6 +193,10 @@ routes:
   - { method: POST, path: "/v1/matching/status", action: view, entity: capacity, kind: create }
   # The slot check: a party's agreed proposals whose slot overlaps the one asked, with their live outcome.
   - { method: POST, path: "/v1/matching/slot-check", action: view, entity: proposal, kind: create }
+  # The candidates a proposal would name (its flat body), ranked, writing nothing; and the parties of one side that
+  # fit a slot (the other side's perspective), split into unmatched and matched. The caller's own lists only.
+  - { method: POST, path: "/v1/matching/candidates", action: view, entity: capacity, kind: create }
+  - { method: POST, path: "/v1/matching/counterparts", action: view, entity: capacity, kind: create }
   # Reporting module (planning step 13, crate mod-reports). Opening a report's sections needs the caller to see the
   # report; the rows are then written by the flow principal from the roster and config (no caller value). The
   # daily site staff report lists the sections the caller may see, per site.

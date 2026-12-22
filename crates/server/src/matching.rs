@@ -36,6 +36,8 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/matching/group-drafts/confirm", post(confirm_group))
         .route("/v1/matching/status", post(status))
         .route("/v1/matching/slot-check", post(slot_check))
+        .route("/v1/matching/candidates", post(candidates))
+        .route("/v1/matching/counterparts", post(counterparts))
 }
 
 fn wrong_type(field: &str) -> Problem {
@@ -247,10 +249,7 @@ async fn status(
         .status(&c, &b.matcher, &b.side, &b.parties)
         .await?;
     Ok(Json(json!({
-        "items": items.iter().map(|x| json!({
-            "party": x.party, "held": x.held, "places": x.places, "left": x.left,
-            "status": x.status, "level": x.level,
-        })).collect::<Vec<_>>(),
+        "items": items.iter().map(status_json).collect::<Vec<_>>(),
         "truncated": truncated,
     })))
 }
@@ -279,5 +278,59 @@ async fn slot_check(
             "taken": record_json(&t.proposal), "outcome": record_json(&t.outcome),
         })).collect::<Vec<_>>(),
         "truncated": truncated,
+    })))
+}
+
+/// The candidates a proposal would name, ranked, writing nothing: the proposal's flat body.
+async fn candidates(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(b): Json<Map<String, J>>,
+) -> Result<Json<J>, Refused> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let (matcher, req, only) = flat_proposal(&s, b)?;
+    let r = s.matching().rank(&c, &matcher, &req, only).await?;
+    Ok(Json(ranked_json(&r)))
+}
+
+fn status_json(x: &mod_matching::holds::Status) -> J {
+    json!({
+        "party": x.party, "held": x.held, "places": x.places, "left": x.left,
+        "status": x.status, "level": x.level,
+    })
+}
+
+/// A counterparts body is flat: `matcher`, `side` and the side's `find.request` fields (the slot).
+async fn counterparts(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(mut b): Json<Map<String, J>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let mut text = |k: &str| match b.remove(k) {
+        Some(J::String(v)) => Ok(v),
+        _ => Err(wrong_type(k)),
+    };
+    let matcher = text(MATCHER)?;
+    let side = text(SIDE)?;
+    let r = s
+        .matching()
+        .counterparts(&c, &matcher, &side, &J::Object(b))
+        .await?;
+    let fits = |xs: &[mod_matching::holds::Fit]| -> Vec<J> {
+        xs.iter()
+            .map(|f| {
+                let mut o = status_json(&f.status);
+                o["window"] = record_json(&f.window);
+                o
+            })
+            .collect()
+    };
+    Ok(Json(json!({
+        "unmatched": fits(&r.unmatched),
+        "matched": fits(&r.matched),
+        "truncated": r.truncated,
     })))
 }

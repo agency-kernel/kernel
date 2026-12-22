@@ -46,6 +46,10 @@ the Cedar filter), measured in slice work.
 - The slot check (`holds.slot`, `/v1/matching/slot-check`): a party's agreed proposals whose slot overlaps the one
   asked (the pair does not carry the slot, its proposal does), kept while their linked outcome is live (a second
   typed list, `id in [...]`), so an ended pair frees its slot. The caller's own lists only.
+- Both perspectives (`/v1/matching/candidates`, `/v1/matching/counterparts`): the candidates a proposal would name,
+  ranked, writing nothing; and the people of one side whose window fits a slot (a side's `find:`: its windows, kept
+  when the party is in the side's pool), each with its status, split into unmatched (a place left) and matched.
+  Pupils for a provider's slot and providers for a pupil's are the same code over two declarations.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation), releasing places when a pair ends (step 8 cascade).
 
