@@ -35,6 +35,12 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 const CSP: &str = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
 
+/// The policy of an HTML answer without a browser sign-in (`page_csp(None)`). Read once: the video service is set
+/// at start-up.
+static PAGE_CSP: LazyLock<HeaderValue> = LazyLock::new(|| {
+    HeaderValue::from_str(&page_csp(None)).unwrap_or_else(|_| HeaderValue::from_static(CSP))
+});
+
 /// The app's files in memory: path under the directory (`/`-separated) to bytes.
 #[derive(Debug, Default)]
 pub struct Snapshot {
@@ -215,13 +221,23 @@ pub fn routes_with<S: Clone + Send + Sync + 'static>(
     }
 }
 
-/// The pages' CSP: only the app's own files, and with a browser sign-in, calls (`connect-src`) to the identity
-/// provider's origin as well, to trade the sign-in code for a token.
+/// The pages' CSP: only the app's own files, plus calls (`connect-src`) to what is configured and nothing else: with
+/// a browser sign-in, the identity provider's origin (to trade the sign-in code for a token); with a video service,
+/// its server (the call block joins its rooms in the page). Every HTML answer carries it.
 pub fn page_csp(connect: Option<&str>) -> String {
-    match connect {
-        Some(origin) => format!("{CSP}; connect-src 'self' {origin}"),
-        None => CSP.to_string(),
+    page_policy(connect, &crate::api::video::browser_sources())
+}
+
+/// `CSP`, plus `connect-src 'self'` with the identity origin and the video sources, each only when given.
+fn page_policy(identity: Option<&str>, video: &[String]) -> String {
+    let sources: Vec<&str> = identity
+        .into_iter()
+        .chain(video.iter().map(String::as_str))
+        .collect();
+    if sources.is_empty() {
+        return CSP.to_string();
     }
+    format!("{CSP}; connect-src 'self' {}", sources.join(" "))
 }
 
 /// The mount's own path goes to the mount with a `/`, so the app's relative URLs resolve under it.
@@ -347,10 +363,7 @@ fn file_response(bytes: Bytes, name: &str) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     if html {
-        h.insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(CSP),
-        );
+        h.insert(header::CONTENT_SECURITY_POLICY, PAGE_CSP.clone());
     }
     // the build names its scripts and styles by content; the page and the documents change with the next build
     let cache = if html || name.ends_with(".json") {
@@ -414,6 +427,31 @@ mod tests {
             .get(h)
             .map(|v| v.to_str().unwrap().to_string())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_configured_video_service_is_the_only_connection_a_page_gains() {
+        let lk = [
+            "wss://lk.example.test".to_string(),
+            "https://lk.example.test".to_string(),
+        ];
+        assert_eq!(
+            page_policy(None, &[]),
+            CSP,
+            "nothing configured: the app's own files only"
+        );
+        assert_eq!(
+            page_policy(None, &lk),
+            format!("{CSP}; connect-src 'self' wss://lk.example.test https://lk.example.test"),
+            "CALL PAGE MAY CONNECT ELSEWHERE: only the configured video service is added"
+        );
+        assert_eq!(
+            page_policy(Some("https://id.example.test"), &lk),
+            format!(
+                "{CSP}; connect-src 'self' https://id.example.test wss://lk.example.test https://lk.example.test"
+            ),
+            "SIGN-IN AND CALL SOURCES NOT BOTH KEPT: the identity origin and the video server, and nothing else"
+        );
     }
 
     #[tokio::test]

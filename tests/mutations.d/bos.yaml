@@ -64,3 +64,47 @@ mutations:
     run: cargo test -p server --all-features --test modules two_tenants_one_build_module_on_and_off
     fails_with: "the kernel refuses the screen of an off module"
     needs: [db]
+  # A glossary word applies only on the surfaces its uses name: without the check the app shows a back-office word.
+  - id: bos-glossary-only-on-its-surfaces
+    rule: ADR-030-10
+    file: crates/kernel/src/ui_overlays/terms.rs
+    search: "            .filter(|(id, e)| m.terms.contains(id) && e.uses.contains(&surface))"
+    replace: "            .filter(|(id, _)| m.terms.contains(id))"
+    run: cargo test -p server --all-features --test screens a_glossary_word_replaces_whole_words
+    fails_with: "the app surface is not in uses"
+    needs: [db]
+  # A per-screen override wins over the glossary and is shown as written.
+  - id: bos-glossary-override-wins
+    rule: ADR-030-10
+    file: crates/kernel/src/ui_overlays/terms.rs
+    search: "        if let Some(v) = override_in(m, &self.labels, key, locale) {"
+    replace: "        if let Some(v) = override_in(m, &self.labels, key, locale).filter(|_| false) {"
+    run: cargo test -p server --all-features --test screens a_glossary_word_replaces_whole_words
+    fails_with: "a per-screen override wins as written"
+    needs: [db]
+  # A tenant cannot add a term: publish refuses one the pack does not declare.
+  - id: bos-glossary-declared-terms-only
+    rule: ADR-030-10
+    file: crates/kernel/src/ui_overlays/terms.rs
+    search: "        if !m.terms.iter().any(|t| t == id) {"
+    replace: "        if false {"
+    run: cargo test -p server --all-features --test screens a_glossary_word_replaces_whole_words
+    fails_with: "a term the pack does not declare is refused"
+    needs: [db]
+  # Replacement stops at word boundaries: without the check "learnership" becomes "studentship".
+  - id: bos-glossary-whole-words-only
+    rule: ADR-030-10
+    file: crates/kernel/src/ui_overlays/terms.rs
+    search: "    !after.chars().next().is_some_and(char::is_alphanumeric)"
+    replace: "    true"
+    run: cargo test -p kernel --lib ui_overlays::terms
+    fails_with: "a glossary word replaces whole words only"
+
+  # A reason text is never rewritten by the glossary: without the check "The session ends..." names the tenant word.
+  - id: bos-glossary-reasons-stay-the-packs
+    rule: ADR-030-10
+    file: crates/kernel/src/ui_overlays/terms.rs
+    search: "        if key.starts_with(NOT_LABELS) {"
+    replace: "        if false {"
+    run: cargo test -p kernel --lib ui_overlays::terms
+    fails_with: "a reason text stays the pack's"

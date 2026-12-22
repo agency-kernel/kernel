@@ -24,7 +24,7 @@ mutations:
   - id: ui-static-csp
     rule: pa-4
     file: crates/server/src/ui.rs
-    search: "            HeaderValue::from_static(CSP),"
-    replace: "            HeaderValue::from_static(\"default-src *\"),"
+    search: "header::CONTENT_SECURITY_POLICY, PAGE_CSP.clone());"
+    replace: "header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(\"default-src *\"));"
     run: cargo test -p server --lib ui::tests::serves_the_app_and_its_files_with_their_headers
     fails_with: "serves_the_app_and_its_files_with_their_headers.*(panicked|FAILED)"

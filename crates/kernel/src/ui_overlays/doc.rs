@@ -8,6 +8,7 @@ use manifest::i18n::{ENGLISH, canonical_tag};
 use serde::{Deserialize, Serialize};
 
 use super::narrow::{FORM_BLOCK, MenuOverlay, NodeOverlay, required_fields};
+use super::terms::{self, Terms, Texts};
 
 /// The document's format tag.
 pub const FORMAT: &str = "screen-overlays/1";
@@ -24,7 +25,7 @@ pub struct OverlayLimits {
     pub nodes: usize,
 }
 /// Keys a tenant never overrides: refusal texts (ADR 030 decision 3).
-const NOT_LABELS: &str = "reason.";
+pub(super) const NOT_LABELS: &str = "reason.";
 
 /// Label overrides: language (a pack language tag) to i18n key to text.
 pub type Labels = BTreeMap<String, BTreeMap<String, String>>;
@@ -42,6 +43,9 @@ pub struct OverlayDoc {
     pub nodes: Vec<NodeOverlay>,
     #[serde(default, skip_serializing_if = "MenuOverlay::is_empty")]
     pub menu: MenuOverlay,
+    /// The glossary (decision 10): the tenant's words for the pack's declared terms.
+    #[serde(default, skip_serializing_if = "Terms::is_empty")]
+    pub terms: Terms,
 }
 
 impl Default for OverlayDoc {
@@ -51,6 +55,7 @@ impl Default for OverlayDoc {
             labels: Labels::new(),
             nodes: vec![],
             menu: MenuOverlay::default(),
+            terms: Terms::new(),
         }
     }
 }
@@ -72,7 +77,8 @@ impl OverlayDoc {
         if d.format != FORMAT {
             return Err(format_refusal("format"));
         }
-        if d.labels.values().map(BTreeMap::len).sum::<usize>() > lim.labels {
+        let words: usize = d.terms.values().map(|e| e.words.len() * 2).sum();
+        if d.labels.values().map(BTreeMap::len).sum::<usize>() + words > lim.labels {
             return Err(Reason::new("ui.overlay.too_large").with("max", lim.labels));
         }
         if d.nodes.len() > lim.nodes {
@@ -110,7 +116,16 @@ impl OverlayDoc {
             }
         }
         out.extend(self.check_nodes(m));
+        out.extend(terms::check(&self.terms, m, lim.label_chars));
         out
+    }
+
+    /// The texts this document gives a reader (its overrides and glossary).
+    pub fn texts(&self) -> Texts {
+        Texts {
+            labels: self.labels.clone(),
+            terms: self.terms.clone(),
+        }
     }
 
     /// The level-2 refusals: unknown ids, an entry repeated, the page root hidden, a required field hidden from a
@@ -201,6 +216,7 @@ impl OverlayDoc {
                         .map(str::to_string)
                 }),
         );
+        out.extend(terms::stale(&self.terms, m));
         out
     }
 }

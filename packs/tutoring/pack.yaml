@@ -4,3 +4,5 @@ label: pack.tutoring
 blueprints: [org_unit, membership, delegation, invitation, signup, period, series, occurrence, occurrence_room, participation, report, learner, individual, cohort, service_type, classroom, engagement, availability, capacity, proposal, report_section, report_score, session_feedback, ref_item, programme, vsc_report, assessment, media_item, site_profile, site_contact, partner, event_summary, notification_setting]
 # Modules this pack ships (modules/<id>.yaml). Which are on is config: `modules.enabled` (pack default, tenant value).
 modules: [scheduling, roster, matching, reporting]
+# Words a tenant may rename in its glossary (ADR 030 decision 10): texts term.<id>.one and term.<id>.other in i18n.
+terms: [learner, session, tutor]

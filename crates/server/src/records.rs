@@ -588,9 +588,14 @@ async fn meta(
             .label_in(k, locale)
             .map_or_else(|| k.to_string(), str::to_string)
     };
-    let label = |k: &str| match kernel::ui_overlays::override_in(s.manifest, &over, k, locale) {
-        Some(v) => v.to_string(),
-        None => pack(k),
+    let label = |k: &str| {
+        over.text(
+            s.manifest,
+            k,
+            locale,
+            kernel::ui_overlays::Surface::BackOffice,
+        )
+        .unwrap_or_else(|| pack(k))
     };
     let fields: Vec<J> = b
         .fields

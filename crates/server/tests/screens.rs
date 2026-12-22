@@ -67,10 +67,37 @@ impl W {
 }
 
 async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The tutoring pack whose sessions page also shows `parent_id` ("Joint session") in its detail: a field label that
+/// holds a declared term on a page the screens payload serves.
+fn with_joint_session() -> &'static manifest::Manifest {
+    let page = "packs/tutoring/ui/pages/sessions.yaml";
+    let (from, to) = (
+        "fields: [title, starts_at, ends_at,",
+        "fields: [title, parent_id, starts_at, ends_at,",
+    );
+    let files: Vec<(&str, &str)> = manifest::tutoring_sources()
+        .files
+        .iter()
+        .map(|(p, t)| {
+            if *p != page {
+                return (*p, *t);
+            }
+            assert!(t.contains(from), "{page} has no {from:?}");
+            let patched: &'static str = Box::leak(t.replacen(from, to, 1).into_boxed_str());
+            (*p, patched)
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources { files }).expect("patched pack");
+    Box::leak(Box::new(m))
+}
+
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
     let db = TestDb::new().await?;
     let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
     let clock: Arc<dyn Clock> = test_clock.clone();
-    let man = manifest::tutoring();
     let s = Arc::new(AppState {
         kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
         channels: Arc::new(CaptureChannels::new()),
@@ -105,10 +132,19 @@ fn codes(d: &J) -> Vec<String> {
 
 /// The label `/v1/meta/learner` answers for a field in `locale`.
 async fn meta_label(w: &W, tok: &str, field: &str, locale: &str) -> J {
+    meta_in(w, tok, "learner", field, locale).await
+}
+
+/// The English label `/v1/meta/{entity}` answers for a field.
+async fn meta_of(w: &W, tok: &str, entity: &str, field: &str) -> J {
+    meta_in(w, tok, entity, field, "en").await
+}
+
+async fn meta_in(w: &W, tok: &str, entity: &str, field: &str, locale: &str) -> J {
     let (st, d) = w
         .call(
             "GET",
-            &format!("/v1/meta/learner?locale={locale}"),
+            &format!("/v1/meta/{entity}?locale={locale}"),
             tok,
             None,
         )
@@ -494,5 +530,127 @@ async fn a_site_coordinator_cannot_save_or_publish_the_tenant_overlay() {
         (st, &d["version"]),
         (200, &json!(0)),
         "nothing written: {d}"
+    );
+}
+
+/// Saves `doc` as the draft at `version` and publishes it; the version after.
+async fn publish_doc(w: &W, admin: &str, version: i64, doc: J) -> i64 {
+    let body = json!({ "version": version, "draft": doc });
+    let (st, d) = w
+        .call("PUT", &format!("{PATH}/draft"), admin, Some(body))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let v = d["version"].as_i64().unwrap();
+    let pubbed = json!({ "version": v, "reason": "glossary" });
+    let (st, d) = w
+        .call("POST", &format!("{PATH}/publish"), admin, Some(pubbed))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    d["version"].as_i64().unwrap()
+}
+
+/// The screens payload of the sessions route, as text.
+async fn sessions_screen(w: &W, tok: &str) -> String {
+    let (st, d) = w
+        .call(
+            "GET",
+            "/v1/screens/occurrence?route=route.sessions",
+            tok,
+            None,
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    d.to_string()
+}
+
+#[tokio::test]
+async fn a_glossary_word_replaces_whole_words_on_its_surfaces_and_an_override_wins() {
+    let Some(w) = world_on(with_joint_session()).await else {
+        return;
+    };
+    let (_, admin, tutor, _) = w.tenant().await;
+    let (_, other_admin, _, _) = w.tenant().await;
+    // The pack's declared terms are listed with their words and a few texts that hold them.
+    let (st, d) = w.call("GET", PATH, &admin, None).await;
+    assert_eq!(st, 200, "{d}");
+    let session = d["terms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "session")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        session["words"]["fr"],
+        json!({ "one": "séance", "other": "séances" }),
+        "{session}"
+    );
+    assert!(
+        !session["samples"].as_array().unwrap().is_empty(),
+        "{session}"
+    );
+    let glossary = |uses: J| {
+        json!({ "format": "screen-overlays/1", "terms": { "session": { "uses": uses,
+            "words": { "en": { "one": "lesson", "other": "lessons" } } } } })
+    };
+    let v = publish_doc(&w, &admin, 0, glossary(json!(["back_office"]))).await;
+    assert_eq!(
+        meta_of(&w, &tutor, "occurrence", "parent_id").await,
+        json!("Joint lesson")
+    );
+    assert_eq!(
+        meta_of(&w, &other_admin, "occurrence", "parent_id").await,
+        json!("Joint session"),
+        "another tenant reads the pack's word"
+    );
+    assert!(
+        !sessions_screen(&w, &tutor).await.contains("lesson"),
+        "the app surface is not in uses"
+    );
+    let v = publish_doc(&w, &admin, v, glossary(json!(["back_office", "app"]))).await;
+    let app = sessions_screen(&w, &tutor).await;
+    assert!(
+        app.contains("\"Joint lesson\""),
+        "the app surface now reads the glossary: {app}"
+    );
+    let mut doc = glossary(json!(["back_office", "app"]));
+    doc["labels"] = json!({ "en": { "field.occurrence.parent": "Linked session" } });
+    publish_doc(&w, &admin, v, doc).await;
+    assert!(
+        sessions_screen(&w, &tutor)
+            .await
+            .contains("\"Linked session\""),
+        "a per-screen override wins as written"
+    );
+    assert_eq!(
+        meta_of(&w, &tutor, "occurrence", "parent_id").await,
+        json!("Linked session"),
+        "a per-screen override wins as written"
+    );
+    // A term the pack does not declare is refused at publish.
+    let (_, d) = w.call("GET", PATH, &admin, None).await;
+    let v = d["version"].as_i64().unwrap();
+    let bad = json!({ "format": "screen-overlays/1", "terms": { "wizard": { "uses": ["app"], "words": { "en": { "one": "w", "other": "ws" } } } } });
+    let (st, _) = w
+        .call(
+            "PUT",
+            &format!("{PATH}/draft"),
+            &admin,
+            Some(json!({ "version": v, "draft": bad })),
+        )
+        .await;
+    assert_eq!(st, 200);
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &admin,
+            Some(json!({ "version": v + 1, "reason": "x" })),
+        )
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (422, vec!["ui.overlay.unknown_term".to_string()]),
+        "a term the pack does not declare is refused: {d}"
     );
 }

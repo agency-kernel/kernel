@@ -26,6 +26,10 @@ const Column = z
     /** A `range`, `date_range` or `datetime_span` column (G-PCB-3, G-PCC-PW4, G-PCB-20): its field is the low end (the
      *  start), `to` the row's field of the high end (the end), `unit` shown after a `range`. */
     range: z.object({ to: z.string(), unit: Label.optional() }).strict().optional(),
+    /** G-RESP-2: how much the column matters when the list is wider than its frame (1 most, 9 least). While the table
+     *  does not fit, the column with the highest number hides first (a tie: the later column); a column without a
+     *  priority never hides. Hidden columns are named in a note above the table; the row's detail still shows them. */
+    priority: z.number().int().min(1).max(9).optional(),
   })
   .strict();
 export const TableProps = z
@@ -45,6 +49,9 @@ export const TableProps = z
     /** Row actions shown inline (0–8, default 3); the rest go into the row's overflow menu (block B2). */
     row_actions_inline: z.number().int().min(0).max(TABLE_MAX_ROW_ACTIONS).optional(),
     collapse: z.literal('cards').optional(),
+    /** G-RESP-2: the widest size class at which a `collapse: cards` list shows cards (default `compact`, a phone;
+     *  `medium` or `expanded` for a tablet too). The reader's own pick on the view toggle still wins. */
+    collapse_at: z.enum(['compact', 'medium', 'expanded']).optional(),
     /** A leading column with each row's position in the list (G47: a ranked list): offset plus index plus one, rows
      * with an equal `by` value (default: the list's sort field) sharing a rank; the first `podium` places (0–5, default
      * 3) are marked for the theme to draw. */

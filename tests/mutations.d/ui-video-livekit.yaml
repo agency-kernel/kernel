@@ -1,0 +1,22 @@
+# Mutation checks of the call block's in-page LiveKit join (row f-video-livekit; spikes/s4-ui video-call logic;
+# format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kvid-f-video-livekit-3.md (kvl-6).
+format: mutations/1
+mutations:
+  # The server must be one of the block's listed hosts.
+  - id: kvl-live-room-listed-host
+    rule: kvl-6
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "return scheme && hosts.includes(u.hostname) ? { url:"
+    replace: "return scheme ? { url:"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "LIVE ROOM ON AN UNLISTED HOST"
+  # ... over wss (ws only to a loopback host).
+  - id: kvl-live-room-wss-only
+    rule: kvl-6
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "(u.protocol === 'ws:' && LOOPBACK_HOSTS.has(u.hostname))"
+    replace: "u.protocol === 'ws:'"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "LIVE ROOM OVER PLAIN WS"

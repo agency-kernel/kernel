@@ -1,0 +1,5 @@
+/* G-RESP-2: the row-actions column stays pinned to the end of the frame when a table still scrolls sideways. Its
+   cells take the row's surface so scrolled cells pass under it; a cell whose menu is open stacks above later rows. */
+.tbl .col-actions { position: sticky; inset-inline-end: 0; z-index: 1; background: var(--color-surface-base); box-shadow: calc(-1 * var(--border-width-thin)) 0 0 var(--table-row-divider); }
+.tbl .col-actions:focus-within, .tbl .col-actions:has([role='menu']) { z-index: 2; }
+.tbl-hidden-cols { margin: 0 0 var(--space-1); }

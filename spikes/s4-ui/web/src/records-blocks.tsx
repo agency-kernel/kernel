@@ -21,7 +21,8 @@ import { ScaledInput } from './inputs/scaled.tsx';
 import { DecimalInput } from './inputs/decimal.tsx';
 import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
-import { podiumOf, rankField, ranks } from './blocks/table/logic.ts';
+import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
+import { useColumnFit } from './blocks/table/fit.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
@@ -216,7 +217,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   // A list declared `collapse: cards` shows cards at the compact size class (a phone; G36), card title from `card`
   // or the first column; the reader's own pick on the view toggle wins. Derived, so a resize needs no remount.
   const [picked, setView] = useState<'table' | 'cards' | null>(null);
-  const view = picked ?? (p.collapse === 'cards' && ctx.doc.key.size_class === 'compact' ? 'cards' : (p.default_view ?? 'table'));
+  const view = picked ?? (cardsAt(p.collapse, p.collapse_at, ctx.doc.key.size_class) ? 'cards' : (p.default_view ?? 'table'));
   const size = p.page_size ?? 25;
   // G-PCC-PW5: a compact toolbar folds the filters behind one button that shows how many are set
   const compact = p.toolbar === 'compact';
@@ -257,6 +258,11 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
     const picked = wanted.map((w) => p.columns.find((c: any) => fieldOf(c) === w)).filter(Boolean);
     return picked.length ? picked : p.columns;
   }, [viewCols, p.columns]);
+  // G-RESP-2: while the table is wider than its frame, its lowest-priority columns give way (named in a note)
+  const order = useMemo(() => hideOrder(cols), [cols]);
+  const [hiddenCount, fitFrame] = useColumnFit(order, `${cols.map(fieldOf).join(',')}|${res.rows.map((r) => String(r.id)).join(',')}|${view}`);
+  const gone = new Set(order.slice(0, hiddenCount));
+  const shown = cols.filter((_, i) => !gone.has(i));
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
   const cell = (row: Row, c: any, inLink = false) => {
@@ -362,13 +368,18 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           <p data-empty>{p.empty.label}</p>
         </div>
       ) : <p data-empty>{p.empty?.label ?? ctx.s('table.empty')}</p>)}
+      {!cards && res.rows.length > 0 && gone.size > 0 && (
+        <p className="meta tbl-hidden-cols" data-hidden-columns={order.slice(0, hiddenCount).map((i) => fieldOf(cols[i])).join(',')}>
+          {interpolate(ctx.s('table.columns_hidden', 'Hidden at this width: {names}'), { names: cols.filter((_, i) => gone.has(i)).map((c) => label(ctx, meta, c)).join(', ') })}
+        </p>
+      )}
       {!cards && res.rows.length > 0 && (
-        <div className="tbl-wrap">
+        <div className="tbl-wrap" ref={fitFrame}>
           <table className="tbl">
             <thead>
               <tr>
                 {rankOf && <th scope="col">{p.rank.label ?? ctx.s('table.rank', 'Rank')}</th>}
-                {cols.map((c) => {
+                {shown.map((c) => {
                   const f = fieldOf(c);
                   const sortable = typeof c === 'object' && c.sort;
                   const dir = sort === f ? 'ascending' : sort === `-${f}` ? 'descending' : 'none';
@@ -384,17 +395,17 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
                     </th>
                   );
                 })}
-                {acts.length > 0 && <th scope="col">{ctx.s('table.actions')}</th>}
+                {acts.length > 0 && <th scope="col" className="col-actions">{ctx.s('table.actions')}</th>}
               </tr>
             </thead>
             <tbody>
               {res.rows.map((row) => (
                 <tr key={String(row.id)} data-row={String(row.id)}>
                   {rankOf && <td>{rankCell(row)}</td>}
-                  {cols.map((c, i) => (
+                  {shown.map((c, i) => (
                     <td key={fieldOf(c)} className={breaksAnywhere(columnValue(row, c)) ? 'cell-break' : undefined}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
                   ))}
-                  {acts.length > 0 && <td>{actions(row)}</td>}
+                  {acts.length > 0 && <td className="col-actions">{actions(row)}</td>}
                 </tr>
               ))}
             </tbody>

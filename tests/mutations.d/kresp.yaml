@@ -1,0 +1,41 @@
+# Mutation checks of the renderer's responsive layout and richer blocks (lane K-RESP, G-RESP-*, G-UIK-*; spikes/s4-ui;
+# format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kresp-*.md. Browser checks run through
+# test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # The table no longer hides a column while it overflows its frame: a twelve-column list scrolls sideways at 1440 px.
+  - id: kresp-table-fit-hides
+    rule: kresp-g-resp-2-1
+    file: spikes/s4-ui/web/src/blocks/table/fit.ts
+    search: "if (table.scrollWidth > frame.clientWidth + 1) setHidden(hidden + 1);"
+    replace: "void table;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-fit'
+    fails_with: "G-RESP-2: THE TABLE FITS ITS FRAME"
+  # A wider frame no longer measures again: columns hidden at 768 px stay hidden at 1440 px.
+  - id: kresp-table-fit-regrows
+    rule: kresp-g-resp-2-1
+    file: spikes/s4-ui/web/src/blocks/table/fit.ts
+    search: "useLayoutEffect(() => setHidden(0), [width, key, order.length]);"
+    replace: "useLayoutEffect(() => setHidden(0), [key, order.length]);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-fit'
+    fails_with: "G-RESP-2: HIDDEN COLUMNS COME BACK"
+  # The row-actions column scrolls away with the rest of a wide list instead of staying pinned at the frame's end.
+  - id: kresp-table-actions-pinned
+    rule: kresp-g-resp-2-1
+    file: spikes/s4-ui/web/src/blocks/table/styles.css
+    search: ".tbl .col-actions { position: sticky;"
+    replace: ".tbl .col-actions { position: static;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-fit'
+    fails_with: "G-RESP-2: ROW ACTIONS PINNED IN VIEW"
+  # collapse_at is ignored: a list declared cards up to medium is a table on a tablet.
+  - id: kresp-table-collapse-at
+    rule: kresp-g-resp-2-1
+    file: spikes/s4-ui/web/src/blocks/table/logic.ts
+    search: "return at >= 0 && at <= Math.max(upTo, 0);"
+    replace: "return at === 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-fit'
+    fails_with: "G-RESP-2: CARDS ON A TABLET"

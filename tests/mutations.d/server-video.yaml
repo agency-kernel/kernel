@@ -27,3 +27,28 @@ mutations:
     replace: "    // A partial or invalid video setup stops start-up instead of failing every call later."
     run: cargo test -p server --all-features --test startup a_partial_or_invalid_video_setup_stops_start_up
     fails_with: "VIDEO SETUP NOT CHECKED AT START-UP"
+  # kvl-5: the app's pages may connect to the configured video server, nothing else.
+  - id: kvl-csp-video-server-only
+    rule: kvl-5
+    file: crates/server/src/ui.rs
+    search: "format!(\"{CSP}; connect-src 'self' {}\", sources.join(\" \"))"
+    replace: "format!(\"{CSP}; connect-src 'self' * {}\", sources.join(\" \"))"
+    run: cargo test -p server --all-features --lib ui::tests::a_configured_video_service_is_the_only_connection_a_page_gains
+    fails_with: "CALL PAGE MAY CONNECT ELSEWHERE"
+  # kvl-5: the page policy is built from the configured server, not the fixed one.
+  - id: kvl-csp-from-the-configured-server
+    rule: kvl-5
+    file: crates/server/src/ui.rs
+    search: "page_policy(connect, &crate::api::video::browser_sources())"
+    replace: "page_policy(connect, &[])"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "CALL PAGE CANNOT REACH THE VIDEO SERVICE"
+    needs: [db]
+  # kvl-5 (review rev4 #24): with a sign-in and a video service both configured, the page keeps both sets.
+  - id: kvl-csp-signin-and-video-both-kept
+    rule: kvl-5
+    file: crates/server/src/ui.rs
+    search: "let sources: Vec<&str> = identity\n        .into_iter()"
+    replace: "let sources: Vec<&str> = identity\n        .filter(|_| video.is_empty())\n        .into_iter()"
+    run: cargo test -p server --all-features --lib ui::tests::a_configured_video_service_is_the_only_connection_a_page_gains
+    fails_with: "SIGN-IN AND CALL SOURCES NOT BOTH KEPT"

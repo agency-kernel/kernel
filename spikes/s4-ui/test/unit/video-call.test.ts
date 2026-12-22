@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen, walkDoc } from '@s4/compiler';
 import { BLOCK_PROPS, type ScreenDoc } from '@s4/schema';
-import { deviceResult, levelOf, roomLink, START, step, type CallEvent } from '../../web/src/blocks/video-call/logic.ts';
+import { deviceResult, levelOf, liveRoom, roomLink, START, step, type CallEvent } from '../../web/src/blocks/video-call/logic.ts';
 import { addCallPage, CALL_NODE, CALL_PAGE_ID, JOIN_CALL } from '../video-call.ts';
 import { bundleFor, core } from './helpers.ts';
 
@@ -71,6 +71,33 @@ test('a room link opens only from an answer, on a listed host, https (http to lo
     assert.equal(roomLink(true, { join_url: bad }, 'join_url', H), null, String(bad));
   assert.equal(roomLink(true, { other: 'https://video.example.test/r' }, 'join_url', H), null);
   assert.equal(roomLink(true, null, 'join_url', H), null);
+});
+
+test('a LiveKit room is joined only from an answer, on a listed host, wss (ws to loopback only), with a token', () => {
+  const LK = ['lk.example.test', '127.0.0.1'];
+  const ans = (room: unknown) => ({ room, closes_at: '2026-12-22T10:00:00Z' });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't' });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't' });
+  assert.equal(liveRoom(false, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), null, 'a refusal joins nothing');
+  const lk = (url: string) => liveRoom(true, ans({ service: 'livekit', url, token: 't' }), LK);
+  assert.equal(lk('wss://other.example.test'), null, 'LIVE ROOM ON AN UNLISTED HOST');
+  assert.equal(lk('ws://lk.example.test'), null, 'LIVE ROOM OVER PLAIN WS');
+  for (const room of [
+    { service: 'livekit', url: 'wss://other.example.test', token: 't' },
+    { service: 'livekit', url: 'ws://lk.example.test', token: 't' },
+    { service: 'livekit', url: 'https://lk.example.test', token: 't' },
+    { service: 'livekit', url: 'wss://u:p@lk.example.test', token: 't' },
+    { service: 'livekit', url: 'wss://lk.example.test/rtc', token: 't' },
+    { service: 'livekit', url: 'wss://lk.example.test/?x=1', token: 't' },
+    { service: 'livekit', url: 'wss://lk.example.test', token: '' },
+    { service: 'livekit', url: 'wss://lk.example.test' },
+    { service: 'other', url: 'wss://lk.example.test', token: 't' },
+    { service: 'livekit', url: 'not a url', token: 't' },
+    'wss://lk.example.test',
+    null,
+  ])
+    assert.equal(liveRoom(true, ans(room), LK), null, JSON.stringify(room));
+  assert.equal(liveRoom(true, { join_url: 'https://lk.example.test/r' }, LK), null, 'a room link is not a LiveKit room');
 });
 
 test('schema: exact hosts (loopback only by name), a join call with its field', () => {

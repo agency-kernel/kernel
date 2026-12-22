@@ -361,6 +361,7 @@ order.title: Ordre
 order.up: Monter
 region.close_drawer: Fermer
 table.all: Tous
+table.columns_hidden: 'Masquées à cette largeur : {names}'
 table.export: Exporter en CSV
 table.more_actions: "Plus d'actions"
 table.next: Suivant
@@ -378,15 +379,23 @@ table.view: Affichage
 table.view_table: Tableau
 table.view_cards: Cartes
 video.camera: "Caméra"
+video.camera_off: "Couper la caméra"
+video.camera_on: "Activer la caméra"
 video.check: "Vérifiez votre caméra et votre micro avant de rejoindre."
+video.dropped: "L'appel a été coupé."
 video.hang_up: "J'ai quitté l'appel"
 video.heard: "Nous vous entendons."
 video.in_call: "L'appel est ouvert dans sa propre fenêtre."
 video.join: "Rejoindre l'appel"
+video.join_failed: "Impossible de rejoindre l'appel."
+video.joining: "Connexion à l'appel…"
+video.leave: "Quitter l'appel"
 video.level: "Niveau du micro"
 video.loading: "Préparation de l'appel…"
 video.microphone: "Micro"
+video.mute: "Couper le micro"
 video.over: "L'appel est terminé."
+video.people: "Participants à l'appel"
 video.rejoin: "Rejoindre à nouveau"
 video.report_prompt: "Comment cela s’est-il passé ? Notez-le tant que c’est frais."
 video.result.busy: "Utilisé par une autre application"
@@ -398,7 +407,9 @@ video.retest: "Tester à nouveau"
 video.speak: "Dites quelques mots pour le tester."
 video.testing: "Test en cours…"
 video.title: "Appel vidéo"
+video.try_again: "Réessayer"
 video.unavailable: "L'appel n'est pas ouvert pour vous en ce moment."
+video.unmute: "Activer le micro"
 weekly.add: Ajouter
 weekly.clear: Effacer la sélection
 weekly.free: libre
