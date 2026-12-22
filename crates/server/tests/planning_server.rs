@@ -4158,6 +4158,82 @@ async fn participations_name_their_party_and_session() {
         vec![json!("Bob Doe")],
         "the provider names the pupil of the session they deliver: {theirs:?}"
     );
+    // G3, G61: a session list names its provider, its pupil and its school, each under the reader's own view: the admin
+    // reads all three; the tutor, who may not read the pupil's directory record, reads no pupil name there.
+    let sessions = |tok: String| {
+        let (w, id) = (&w, early["id"].clone());
+        async move {
+            let (st, j) = w
+                .req("GET", "/v1/records/occurrence?f.kind=tutorial", &tok, None)
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["id"] == id)
+                .cloned()
+                .unwrap_or_else(|| panic!("{j}"))
+        }
+    };
+    let row = sessions(w.admin.clone()).await;
+    assert_eq!(
+        (&row["provider_label"], &row["beneficiary_label"]),
+        (&json!("Ann Doe"), &json!("Bob Doe")),
+        "G3 a session names its provider and pupil: {row}"
+    );
+    let site = row["site_id"].as_str().unwrap_or_default().to_string();
+    assert_eq!(
+        row["site_label"],
+        json!(format!("Unit {}", &site[..8])),
+        "G61 a session names its school: {row}"
+    );
+    let row = sessions(ttok.clone()).await;
+    assert_eq!(
+        row["beneficiary_label"],
+        J::Null,
+        "G3 the names read under the reader's own view: {row}"
+    );
+    // G61 reads under the reader's own view of units (kd3-11): the tutor, with no reach into the org tree, reads no
+    // school name; the site coordinator reads it.
+    assert_eq!(
+        row["site_label"],
+        J::Null,
+        "G61 the school name reads under the reader's own view: {row}"
+    );
+    let row = sessions(w.coord_a.clone()).await;
+    assert_eq!(
+        row["site_label"],
+        json!(format!("Unit {}", &site[..8])),
+        "G61 the site coordinator reads the school name: {row}"
+    );
+    // G3: a pair (engagement) names its provider and its pupil the same way.
+    let pair = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+           beneficiary_id, starts_on, status)
+         VALUES ('{}', '{pair}', '{}', 'Pair', '{}', 'in_person', '{t}', '{c}', '2027-01-01', 'active')",
+        w.tenant.0,
+        w.site_a,
+        Uuid::now_v7()
+    ))
+    .await;
+    let (st, j) = w
+        .req("GET", "/v1/records/engagement", &w.admin.clone(), None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let row = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == json!(pair))
+        .cloned()
+        .unwrap_or_else(|| panic!("{j}"));
+    assert_eq!(
+        (&row["provider_label"], &row["beneficiary_label"]),
+        (&json!("Ann Doe"), &json!("Bob Doe")),
+        "G3 a pair names its provider and pupil: {row}"
+    );
     // The same pupil (their user id) in another agency, under another name, on a record that comes first in id
     // order: read as the kernel, the name is still this agency's record, never the other's.
     let far = TenantId(Uuid::new_v4());

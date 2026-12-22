@@ -32,6 +32,8 @@ occurrences.create:
     - { name: provider_id, type: ref, required: true }
     - { name: beneficiary_id, type: ref, required: true }
     - { name: classroom_id, type: ref }
+    # G-PCB-11: the pair it belongs to (its mode is the pair's), so the pair's counts include it
+    - { name: engagement_id, type: ref }
     - { name: title, type: text, required: true }
     - { name: starts_at, type: datetime, required: true }
     - { name: ends_at, type: datetime, required: true }
@@ -59,6 +61,8 @@ series.create:
     - { name: beneficiary_id, type: ref, required: true }
     - { name: period_id, type: ref, required: true }
     - { name: classroom_id, type: ref }
+    # G-PCB-11: the pair it belongs to (its mode is the pair's), so the pair's counts include it
+    - { name: engagement_id, type: ref }
     - { name: title, type: text, required: true }
     - { name: starts_at, type: datetime, required: true }
     - { name: duration_minutes, type: int, required: true }
