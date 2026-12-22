@@ -12,7 +12,7 @@ import { Resourced } from './state';
 import { draftOverlay, THEME_DRAFT } from './theme';
 
 /** `GET /v1/config/versions` (fixtures/README.md). */
-export type Versions = { live: number; items: { version: number; by: string; at: string; reason: string; changes: number; scheduled?: string }[] };
+export type Versions = { live: number; items: { version: number; by: string; at: string; reason: string; changes: number; scheduled?: string; zone?: string }[] };
 type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void };
 export type Sources = { settings: Loaded<Explain>; theme: Loaded<ThemeConfig>; modules: Loaded<ModulesConfig>; messages: Loaded<MessagesConfig> };
 
@@ -121,7 +121,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   const [reason, setReason] = useState('');
   const [when, setWhen] = useState<'now' | 'later'>('now');
   const [at, setAt] = useState('');
-  const [done, setDone] = useState<{ version: number; previous: number; scheduled?: string } | null>(null);
+  const [done, setDone] = useState<{ version: number; previous: number; scheduled?: string; zone?: string } | null>(null);
   const diff = useMemo(() => rows(edit.draft, s, t, tenant), [edit.draft, s, t, tenant]);
   const results = useMemo(() => checks(edit.draft, s, t), [edit.draft, s, t]);
   // a schedule is the tenant's wall time: the zone it will have once this publishes (the drafted one, the inherited
@@ -130,13 +130,21 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   const shownZone = zone ?? 'UTC';
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: shownZone });
   const when_ = (iso: string) => `${date.format(new Date(iso))} ${shownZone}`;
+  // a scheduled time reads in the zone it was scheduled in (the draft that held a new zone is gone once published),
+  // with its offset: a wall time a clock change repeats reads the same twice without it
+  const at_ = (iso: string, z = shownZone) => {
+    const wall = `${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: z }).format(new Date(iso))} ${z}`;
+    const offset = /[+-]\d\d:\d\d$/.exec(iso)?.[0];
+    return offset ? `${wall} (UTC${offset})` : wall;
+  };
   const scheduled = when === 'later' && at && zone ? withOffset(at, zone) : null;
   const atProblem = when !== 'later' ? null : !zone ? t('publish.zone_unknown') : at && !scheduled ? t('publish.no_such_time', { zone }) : null;
   const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected;
   const next = history.items.length ? Math.max(...history.items.map((h) => h.version)) + 1 : 1;
   const add = (reasonText: string, changes: number, scheduled?: string) => {
-    setHistory((h) => ({ live: scheduled ? h.live : next, items: [{ version: next, by: t('publish.you'), at: new Date().toISOString(), reason: reasonText, changes, scheduled }, ...h.items] }));
-    setDone({ version: next, previous: history.live, scheduled });
+    const z = scheduled ? (zone ?? undefined) : undefined;
+    setHistory((h) => ({ live: scheduled ? h.live : next, items: [{ version: next, by: t('publish.you'), at: new Date().toISOString(), reason: reasonText, changes, scheduled, zone: z }, ...h.items] }));
+    setDone({ version: next, previous: history.live, scheduled, zone: z });
   };
   const publish = () => {
     add(reason.trim(), diff.length, when === 'later' ? scheduled ?? undefined : undefined);
@@ -148,7 +156,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
     <div className="publish">
       {done && (
         <div className="banner" role="status">
-          <span>{done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: when_(done.scheduled) }) : t('publish.live_banner', { version: done.version })}</span>
+          <span>{done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: at_(done.scheduled, done.zone) }) : t('publish.live_banner', { version: done.version })}</span>
           {!done.scheduled && (
             <button type="button" className="link" onClick={() => restore(done.previous)}>
               {t('publish.restore', { version: done.previous })}
@@ -260,7 +268,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               </span>
               <span className="what">{t('publish.summary', { n: h.changes, reason: h.reason })}</span>
               {h.scheduled ? (
-                <span className="chip" data-at={h.scheduled}>{t('publish.scheduled', { at: when_(h.scheduled) })}</span>
+                <span className="chip" data-at={h.scheduled}>{t('publish.scheduled', { at: at_(h.scheduled, h.zone) })}</span>
               ) : h.version === history.live ? (
                 <span className="chip status-live">{t('publish.live')}</span>
               ) : (
@@ -287,7 +295,8 @@ function tenantZone(draft: Draft, explain: Explain | null): string | null {
 
 /** A wall-clock time in `zone` (`2026-12-21T22:00`) as an instant with that zone's offset then
  *  (`2026-12-21T22:00:00+01:00`), so a schedule means the same moment to the server. Null for a wall time the zone
- *  skips (the hour a clock change jumps over): it names no moment. */
+ *  skips (the hour a clock change jumps over): it names no moment. A wall time the zone has twice (the hour a clock
+ *  change repeats) is its first occurrence, in every zone. */
 export function withOffset(local: string, zone: string): string | null {
   const wall = Date.parse(`${local}:00Z`);
   const offsetAt = (instant: number) => {
@@ -298,10 +307,12 @@ export function withOffset(local: string, zone: string): string | null {
     );
     return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - instant;
   };
-  // the offset at the wall time, corrected once for a wall time on the other side of a clock change
-  const offset = offsetAt(wall - offsetAt(wall));
-  // a skipped wall time comes back as another one
-  if (new Date(wall - offset + offsetAt(wall - offset)).toISOString().slice(0, 16) !== local) return null;
+  // the zone's offsets a day either side; an offset fits when the instant it gives reads back as this wall time
+  const DAY = 86_400_000;
+  const fits = [offsetAt(wall - DAY), offsetAt(wall + DAY)].filter((o) => offsetAt(wall - o) === o);
+  // none fits: a skipped wall time; two: a repeated one, whose first occurrence has the larger offset
+  if (!fits.length) return null;
+  const offset = Math.max(...fits);
   const m = Math.round(offset / 60000);
   const hh = String(Math.floor(Math.abs(m) / 60)).padStart(2, '0');
   const mm = String(Math.abs(m) % 60).padStart(2, '0');

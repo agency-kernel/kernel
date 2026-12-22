@@ -65,7 +65,7 @@ test('scheduled publish: needs a time, then shows as scheduled', async ({ page }
   await publish.click();
   // a wall time in the tenant's zone (tenant.time_zone: Europe/Paris), sent with that zone's offset then
   await expect(page.getByLabel('Publish at')).toHaveAccessibleName('Publish at (Europe/Paris)');
-  await expect(page.getByRole('status')).toContainText('Version 8 is scheduled for Dec 21, 2026, 10:00 PM Europe/Paris.');
+  await expect(page.getByRole('status')).toContainText('Version 8 is scheduled for Dec 21, 2026, 10:00 PM Europe/Paris (UTC+01:00).');
   await expect(page.locator('[data-version="8"] [data-at]')).toHaveAttribute('data-at', '2026-12-21T22:00:00+01:00');
   await expect(page.locator('[data-version="7"]')).toContainText('Live');
 });
@@ -199,3 +199,21 @@ test('around a clock change: the offset of that moment, and a skipped time refus
   await publish.click();
   await expect(page.locator('[data-version="8"] [data-at]')).toHaveAttribute('data-at', '2026-03-29T01:30:00+01:00');
 });
+
+for (const [zone, local, first] of [
+  ['Europe/Paris', '2026-10-25T02:30', '2026-10-25T02:30:00+02:00'],
+  ['America/New_York', '2026-11-01T01:30', '2026-11-01T01:30:00-04:00'],
+] as const) {
+  test(`a wall time ${zone} has twice is its first occurrence, and the banner names the offset`, async ({ page }) => {
+    // the autumn clock change repeats this hour: the first pass is still summer time
+    await seed(page, { 'tenant.time_zone': zone });
+    await open(page, FIXTURES, at('publish'), 1280);
+    await page.getByRole('textbox', { name: /^Reason/ }).fill('Autumn');
+    await page.getByRole('radio', { name: 'At a set time' }).check();
+    await page.getByLabel('Publish at').fill(local);
+    await page.getByRole('button', { name: 'Publish version 8' }).click();
+    await expect(page.locator('[data-version="8"] [data-at]')).toHaveAttribute('data-at', first);
+    await expect(page.getByRole('status')).toContainText(`${zone} (UTC${first.slice(19)})`);
+    await expect(page.locator('[data-version="8"] [data-at]')).toContainText(`${zone} (UTC${first.slice(19)})`);
+  });
+}
