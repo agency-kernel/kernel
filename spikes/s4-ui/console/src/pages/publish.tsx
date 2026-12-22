@@ -7,7 +7,7 @@ import { failingSchemes, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
 import { MESSAGE_DRAFT } from './messages';
 import type { ModulesConfig } from './modules';
-import type { Explain } from './settings';
+import { inheritedValue, type Explain } from './settings';
 import { Resourced } from './state';
 import { draftOverlay, THEME_DRAFT } from './theme';
 
@@ -53,12 +53,13 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: hashFor({ group: 'tenant', tenant, page: 'modules' }) };
     }
     const e = explain?.items.find((x) => x.key === key);
-    const inherited = e ? (e.levels.targeted ?? e.levels.pack ?? e.levels.platform) : undefined;
+    const inherited = e ? inheritedValue(e) : undefined;
     return {
       key,
       label: e?.label ?? key,
       detail: key,
-      now: show(e ? (e.levels.tenant ?? inherited) : undefined),
+      // the effective value: a stored tenant value above the ceiling counts as the ceiling
+      now: show(e ? e.value : undefined),
       after: value === null ? t('publish.inherited_value', { value: show(inherited) }) : show(value),
       link: hashFor({ group: 'tenant', tenant, page: 'settings' }),
     };

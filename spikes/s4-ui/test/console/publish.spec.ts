@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
@@ -18,7 +19,7 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
   await expect(page.getByRole('heading', { name: 'Draft · 5 changes' })).toBeVisible();
   const row = (k: string) => page.locator(`tr[data-key="${k}"]`);
   await expect(row('occurrence.join_window_minutes').locator('td.val')).toHaveText(['15', '20']);
-  await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (5)']);
+  await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (4)']);
   await expect(row('theme:ref.color.primary.600').locator('td.val')).toHaveText(['#9c3a1a', '#7a2a10']);
   await expect(row('message:message.occurrence.moved:sms:en').locator('td.val')).toHaveText(['Pack wording', 'New wording']);
   await expect(row('automations.paused').locator('td.val')).toHaveText(['—', 'session_moved']);
@@ -68,6 +69,7 @@ test('scheduled publish: needs a time, then shows as scheduled', async ({ page }
 
 test('the settings draft counter leads here', async ({ page }) => {
   await open(page, FIXTURES, at('settings'), 1280);
+  await page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name: /^Sessions/ }).click();
   await page.locator('article[data-key="occurrence.late_alert_minutes"]').getByRole('spinbutton').fill('9');
   await page.getByTestId('draft-counter').click();
   await expect(page.locator('tr[data-key="occurrence.late_alert_minutes"] td.val')).toHaveText(['5', '9']);
@@ -85,3 +87,14 @@ for (const width of WIDTHS)
     await expect(page.getByRole('table')).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('the "now" column is the effective value: a stored value above a lowered ceiling shows as the ceiling', async ({ page }) => {
+  // the tenant stored 150 before the platform lowered the ceiling to 120: the kernel answers value 120, levels.tenant 150
+  const explain = JSON.parse(readFileSync(new URL('../../console/fixtures/settings-explain.json', import.meta.url), 'utf8'));
+  const series = explain.items.find((x: { key: string }) => x.key === 'series.max_occurrences');
+  Object.assign(series, { value: 120, ceiling: 120, max: 120, levels: { ...series.levels, platform: 120, tenant: 150 } });
+  await page.route('**/assets/settings-explain-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(explain)};` }));
+  await seed(page, { 'series.max_occurrences': 100 });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('tr[data-key="series.max_occurrences"] td.val')).toHaveText(['120', '100']);
+});

@@ -11,7 +11,7 @@ export const FIXTURES: boolean = __CONSOLE_FIXTURES__;
  */
 export const RESOURCES = {
   tenants: { path: '/v1/platform/tenants', live: false, fixture: 'platform-tenants' },
-  settings: { path: '/v1/settings/explain', live: false, fixture: 'settings-explain' },
+  settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
   modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },
   messages: { path: '/v1/config/messages', live: false, fixture: 'config-messages' },
@@ -30,7 +30,7 @@ const fixtureFiles: Record<string, () => Promise<unknown>> = FIXTURES
   ? import.meta.glob('../fixtures/*.json', { import: 'default' })
   : {};
 
-export async function load(name: Resource, token: string | undefined, tenant = ''): Promise<Loaded<unknown>> {
+export async function load(name: Resource, token: string | undefined, tenant = '', locale = ''): Promise<Loaded<unknown>> {
   const r = RESOURCES[name];
   if (FIXTURES) {
     const file = fixtureFiles[`../fixtures/${r.fixture}.json`];
@@ -43,7 +43,8 @@ export async function load(name: Resource, token: string | undefined, tenant = '
     const headers: Record<string, string> = {};
     if (token) headers.authorization = `Bearer ${token}`;
     if (tenant) headers['x-tenant'] = tenant;
-    const res = await fetch(r.path, { headers });
+    // labels and help follow `?locale=` (English otherwise)
+    const res = await fetch(locale && locale !== 'en' ? `${r.path}?locale=${encodeURIComponent(locale)}` : r.path, { headers });
     if (!res.ok) return { state: 'error', message: `${res.status}` };
     return { state: 'ok', data: await res.json() };
   } catch (e) {
@@ -51,17 +52,17 @@ export async function load(name: Resource, token: string | undefined, tenant = '
   }
 }
 
-/** One resource for a page; reloads when the resource, the token or the tenant changes (a tenant's values never show
- *  beside another tenant's draft). */
-export function useResource<D>(name: Resource, token: string | undefined, tenant = ''): Loaded<D> {
+/** One resource for a page; reloads when the resource, the token, the tenant or the language changes (a tenant's
+ *  values never show beside another tenant's draft). */
+export function useResource<D>(name: Resource, token: string | undefined, tenant = '', locale = ''): Loaded<D> {
   const [v, setV] = useState<Loaded<D>>({ state: 'loading' });
   useEffect(() => {
     let live = true;
     setV({ state: 'loading' });
-    load(name, token, tenant).then((x) => live && setV(x as Loaded<D>));
+    load(name, token, tenant, locale).then((x) => live && setV(x as Loaded<D>));
     return () => {
       live = false;
     };
-  }, [name, token, tenant]);
+  }, [name, token, tenant, locale]);
   return v;
 }
