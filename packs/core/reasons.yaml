@@ -246,6 +246,7 @@ reasons:
   - { code: matching.unknown_matcher, status: 404, params: [matcher] }
   - { code: matching.request_invalid, status: 422, params: [field, detail] }
   - { code: matching.not_a_candidate, status: 409 }
+  - { code: matching.already_held, status: 409, params: [side] }
   - { code: matching.group_not_allowed, status: 409 }
   - { code: matching.group_size, status: 422, params: [min, max] }
   - { code: matching.no_holds, status: 409 }

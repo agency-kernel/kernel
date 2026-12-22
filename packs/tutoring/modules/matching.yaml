@@ -32,6 +32,7 @@ provides:
     - matching.unknown_matcher
     - matching.request_invalid
     - matching.not_a_candidate
+    - matching.already_held
     - matching.group_not_allowed
     - matching.group_size
     - matching.no_holds

@@ -18,3 +18,12 @@ mutations:
     run: cargo test -p server --all-features --test matching the_flow_principal_views_pairs_and_no_person_gains_from_it
     fails_with: "the flow principal edited a pair"
     needs: [db]
+
+  - id: already-held-counts-tenant-wide
+    rule: kmod-bundle-1-3
+    file: crates/mod-matching/src/holds.rs
+    search: "let (st, _) = self.status(&flow, &m.id, &s.name, &parties).await?;"
+    replace: "let (st, _) = self.status(ctx, &m.id, &s.name, &parties).await?;"
+    run: cargo test -p server --all-features --test matching a_pupil_matched_out_of_sight_is_not_matched_again
+    fails_with: "a pupil matched out of the caller's sight was matched again"
+    needs: [db]

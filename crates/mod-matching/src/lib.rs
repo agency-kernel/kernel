@@ -413,6 +413,8 @@ impl<R: Records, S: Settings> Matching<R, S> {
         let p = self.records.get(ctx, &pt.table, id).await?;
         let party = read::uuid(&p, &m.proposal.party)?;
         let ledger = self.ledger_of(ctx, m, party).await?;
+        self.check_not_held(ctx, m, std::slice::from_ref(&p))
+            .await?;
         let writes = self.accept_writes(m, &ledger, std::slice::from_ref(&p), &[])?;
         let done = self.records.batch(ctx, writes).await?;
         done.into_iter()
@@ -534,6 +536,7 @@ impl<R: Records, S: Settings> Matching<R, S> {
                 f
             })
             .collect();
+        self.check_not_held(ctx, m, &offers).await?;
         let writes = self.accept_writes(m, &c.ledger, &offers, &created)?;
         let ot = table(self.man, &m.outcome.entity)?;
         let done = self.records.batch(ctx, writes.clone()).await?;
