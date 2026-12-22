@@ -122,3 +122,11 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/signin.test.ts
     fails_with: "a kept route to another host is not restored"
+  # An endpoint holding a control character is refused, not cleaned and published (rev1 #47).
+  - id: kmob-signin-server-control
+    rule: kmob-3
+    file: crates/server/src/web_signin.rs
+    search: "        || v.chars().any(char::is_control)\n"
+    replace: "        || false\n"
+    run: cargo test -p server --all-features --lib web_signin::tests::an_endpoint_must_be_https_without_user_info
+    fails_with: "an endpoint holding a control character is refused"

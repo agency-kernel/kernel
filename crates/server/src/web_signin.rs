@@ -105,13 +105,15 @@ pub fn settings(v: [Option<String>; 6], links: bool) -> Result<WebSignIn, String
 /// no fragment, at most 500 bytes.
 fn endpoint(v: &str, var: &str) -> Result<reqwest::Url, String> {
     let url = reqwest::Url::parse(v).map_err(|_| format!("{var} is not a URL"))?;
+    // the parser drops tab and newline silently: refuse them, so the published text is the one checked
     if v.len() > 500
+        || v.chars().any(char::is_control)
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
     {
         return Err(format!(
-            "{var} must have no user info or fragment, at most 500 bytes"
+            "{var} must have no user info, fragment or control character, at most 500 bytes"
         ));
     }
     let host = url.host_str().unwrap_or("");
@@ -245,6 +247,16 @@ mod tests {
             );
             let e = e.unwrap_or_default();
             assert!(e.starts_with(VARS[i]) && !e.contains(bad), "{bad}: {e}");
+        }
+        // the URL parser drops tab and newline, so the checked URL would differ from the published text
+        for (i, bad) in [
+            (1, "https://id.example.test/oauth/v2/auth\norize"),
+            (4, "https://app.example.test/app/\t"),
+        ] {
+            assert!(
+                settings(with(i, bad), false).is_err(),
+                "an endpoint holding a control character is refused: {bad:?}"
+            );
         }
         let local = |i: usize, v: &str| {
             let mut g = with(i, v);
