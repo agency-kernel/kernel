@@ -1,7 +1,7 @@
 // `bulk-bar@1` on native: the same count, actions (with their confirmation) and outcome, as pressables and text.
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { interpolate } from '@s4/runtime';
+import { countText, interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useBulkBar } from './hooks.ts';
@@ -20,7 +20,7 @@ export function NativeBulkBar({ node, ctx }: NodeProps) {
   const s = b.summary;
   return (
     <View role="region" aria-label={ctx.s('bulk.title', 'Selected rows')} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: th.space(2) }}>
-      {b.ids.length ? <Text role="status" style={{ ...t, fontWeight: '600' }}>{interpolate(ctx.s('bulk.selected', '{n} selected'), { n: String(b.ids.length) })}</Text> : null}
+      {b.ids.length ? <Text role="status" style={{ ...t, fontWeight: '600' }}>{countText(ctx, 'bulk.selected', b.ids.length, '{n} selected')}</Text> : null}
       {b.ids.length && !b.tooMany
         ? asking
           ? [<Text key="q" style={t}>{asking.confirm}</Text>, btn('y', b.labelOf(asking), () => (setAsking(null), b.run(asking))), btn('n', ctx.s('bulk.back', 'Back'), () => setAsking(null))]

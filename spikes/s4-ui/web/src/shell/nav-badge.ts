@@ -25,6 +25,10 @@ export async function badgeText(api: BadgeApi, b: DocNavBadge): Promise<string> 
   }
 }
 
+/** G-PCL-12: where an item's count sits: at the end of the row in a sidebar (a list, where a count on the icon runs into
+ *  the label), on the icon in a rail and in tabs. */
+export const badgeAtEnd = (pattern: string): boolean => pattern === 'sidebar';
+
 /** The item's accessible name: its label, with the count when there is one ("Tasks, 3"). */
 export const badgeName = (label: string, badge: string, text: string | undefined): string => (badge ? interpolate(text ?? '{label}, {n}', { label, n: badge }) : label);
 

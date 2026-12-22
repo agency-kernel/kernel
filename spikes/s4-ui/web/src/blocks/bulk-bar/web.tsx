@@ -2,7 +2,7 @@
 // count, one button per action (an action with `confirm` asks first), progress, then "n done, m refused" with each
 // refusal's reason. A selection larger than one job carries is refused before anything is sent.
 import { useState } from 'react';
-import { interpolate } from '@s4/runtime';
+import { countText, interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { BULK_MAX_ITEMS } from '@s4/schema';
 import { useBulkBar } from './hooks.ts';
@@ -19,7 +19,7 @@ export function BulkBar({ node, ctx }: NodeProps) {
       {b.ids.length > 0 && (
         <>
           <span className="bulk-count" role="status">
-            {interpolate(ctx.s('bulk.selected', '{n} selected'), { n: String(b.ids.length) })}
+            {countText(ctx, 'bulk.selected', b.ids.length, '{n} selected')}
           </span>
           {b.tooMany ? (
             <span role="alert">{interpolate(ctx.s('bulk.too_many', 'At most {max} rows at once.'), { max: String(BULK_MAX_ITEMS) })}</span>

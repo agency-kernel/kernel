@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileScreen } from '@s4/compiler';
-import { badgeName, badgeText } from '../../web/src/shell/nav-badge.ts';
+import { badgeAtEnd, badgeName, badgeText } from '../../web/src/shell/nav-badge.ts';
 import { bundleFor, core } from './helpers.ts';
 
 const TENANT = 'oakridge-tutoring';
@@ -50,4 +50,8 @@ test('G-PCL-2 badge text: a total or the unread messages, nothing at 0 or on a f
   assert.equal(await badgeText(api(0, [{ read: false }, { read: true }, { read: false }]), { query: 'q', count: 'unread' }), '2', 'PCL-2: UNREAD MESSAGES COUNTED');
   assert.equal(badgeName('Reports', '7', '{label}, {n}'), 'Reports, 7');
   assert.equal(badgeName('Reports', '', '{label}, {n}'), 'Reports', 'no count, the label alone');
+});
+
+test('G-PCL-12: a count sits at the end of a sidebar row, on the icon in a rail and in tabs', () => {
+  assert.deepEqual(['sidebar', 'rail', 'bottom-tabs'].map(badgeAtEnd), [true, false, false]);
 });

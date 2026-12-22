@@ -2,7 +2,7 @@
 // message shows it whole and marks it read through the kernel; it can be marked unread again. The block decides
 // nothing: the query is Cedar's, the rows and every mark are the kernel's.
 import { useEffect, useRef, useState } from 'react';
-import { formatValue, interpolate, type Inbox, type InboxMessage } from '@s4/runtime';
+import { formatValue, countText, interpolate, type Inbox, type InboxMessage } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import type { ReasonCode } from '@s4/schema';
 import { countLabel, inboxMax, messageText, shownMessages, unreadCount, withMark } from './logic.ts';
@@ -60,7 +60,7 @@ export function InboxBlock({ node, ctx }: NodeProps) {
         <h2 id={`${id}-title`}>{p.title ?? ctx.s('inbox.title')}</h2>
         {unread > 0 && (
           <span className="inbox-count" data-unread={unread}>
-            {interpolate(ctx.s('inbox.unread_count'), { n: countLabel(unread, more) })}
+            {countText(ctx, 'inbox.unread_count', unread, undefined, { n: countLabel(unread, more) })}
           </span>
         )}
       </div>

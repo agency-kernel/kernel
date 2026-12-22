@@ -3,7 +3,7 @@
 // Applied on change; typed text when it is submitted or left.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { interpolate, stateKey, type Row } from '@s4/runtime';
+import { countText, interpolate, stateKey, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useEntityMeta } from './hooks.ts';
@@ -174,14 +174,14 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
     <View role="region" aria-label={title} style={{ gap: th.space(3), padding: th.space(4), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, backgroundColor: th.c('surface.raised') }}>
       <Text role="heading" aria-level={2} style={{ color: th.c('text.default'), fontSize: th.font * 1.1, fontWeight: '700', fontFamily: th.family }}>
         {title}
-        {n > 0 ? ` · ${interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(n) })}` : ''}
+        {n > 0 ? ` · ${countText(ctx, 'filter.panel.count', n, '{n} set')}` : ''}
       </Text>
       {main.map(widget)}
       {more.length > 0 && (
         <Pressable role="button" aria-expanded={moreOpen} onPress={() => setShowMore(!moreOpen)} style={{ minHeight: th.control, justifyContent: 'center' }}>
           <Text style={{ color: th.c('text.default'), fontSize: th.font, fontWeight: '700', fontFamily: th.family }}>
             {moreLabel}
-            {nMore > 0 ? ` · ${interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(nMore) })}` : ''}
+            {nMore > 0 ? ` · ${countText(ctx, 'filter.panel.count', nMore, '{n} set')}` : ''}
           </Text>
         </Pressable>
       )}

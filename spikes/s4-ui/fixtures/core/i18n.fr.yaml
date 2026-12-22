@@ -283,6 +283,7 @@ filter.panel.yes: "Oui"
 filter.panel.no: "Non"
 filter.panel.text: Contient…
 filter.panel.count: "{n} actifs"
+filter.panel.count.one: "{n} actif"
 filter.panel.custom: "Un filtre que ce panneau ne peut pas afficher est actif."
 filter.panel.last_days: "{n} derniers jours"
 filter.panel.next_days: "{n} prochains jours"
@@ -292,6 +293,7 @@ inbox.title: Messages
 inbox.empty: Aucun message.
 inbox.unread: Non lu
 inbox.unread_count: "{n} non lus"
+inbox.unread_count.one: "{n} non lu"
 inbox.mark_unread: Marquer comme non lu
 inbox.more: Les messages plus anciens ne sont pas affichés ici.
 inbox.message: Un message
@@ -302,6 +304,7 @@ shell.sign_out: Se déconnecter
 shell.user_menu: Compte
 shell.bell: Messages
 shell.bell.unread: "{label}, {n} non lus"
+shell.bell.unread.one: "{label}, {n} non lu"
 shell.nav.badge: "{label}, {n}"
 shell.search.open: Rechercher
 shell.search.title: Rechercher des pages et des fiches
@@ -312,7 +315,8 @@ shell.search.busy: Recherche…
 shell.search.close: Fermer
 # the renderers' own texts (G-UX-4): every key a renderer asks for has a text here
 bulk.back: Retour
-bulk.selected: '{n} sélectionné(s)'
+bulk.selected: '{n} sélectionnés'
+bulk.selected.one: '{n} sélectionné'
 bulk.summary: '{ok} réussi(s), {refused} refusé(s)'
 bulk.title: Lignes sélectionnées
 bulk.too_many: Au plus {max} lignes à la fois.
@@ -329,11 +333,13 @@ import.columns: 'Colonnes : {columns}.'
 import.exit: Quitter
 import.file: Fichier CSV
 import.go: Importer {n} lignes
+import.go.one: Importer {n} ligne
 import.not_run: Pas encore lancé
 import.ok: Ajouté
 import.paste: Texte CSV
 import.progress: '{count} sur {total}'
 import.read: '{n} lignes lues.'
+import.read.one: '{n} ligne lue.'
 import.result: Résultat
 import.row: Ligne
 import.row_result: 'Ligne {row} : {result}'
@@ -365,6 +371,7 @@ table.showing: 'Affichage {from}–{to} sur {total}'
 table.go_to: Aller à la page
 table.filters: Filtres
 table.filters_active: 'Filtres, {n} actifs'
+table.filters_active.one: 'Filtres, {n} actif'
 table.page: Page {n}
 table.search: Rechercher
 table.view: Affichage

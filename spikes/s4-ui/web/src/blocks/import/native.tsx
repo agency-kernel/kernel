@@ -2,7 +2,7 @@
 // was read, import (one bulk create job), then the result of each row.
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { interpolate } from '@s4/runtime';
+import { countText, interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useT } from '../../../../native/src/registry.tsx';
 import { useImport } from './hooks.ts';
@@ -30,13 +30,13 @@ export function NativeImport({ node, ctx }: NodeProps) {
       {btn(ctx.s('import.check', 'Check'), () => imp.load(text), !text.trim())}
       {ph.at === 'ready' ? (
         <View role="status" style={{ gap: th.space(1) }}>
-          <Text style={t}>{interpolate(ctx.s('import.read', '{n} rows read.'), { n: String(ph.mapped.items.length) })}</Text>
+          <Text style={t}>{countText(ctx, 'import.read', ph.mapped.items.length, '{n} rows read.')}</Text>
           {ph.mapped.problems.map((x, i) => (
             <Text key={i} style={{ ...t, color: th.c('status.warning') }}>
               {imp.reason(x.code, x.params)}
             </Text>
           ))}
-          {btn(interpolate(ctx.s('import.go', 'Import {n} rows'), { n: String(ph.mapped.items.length) }), imp.submit, !ph.mapped.items.length)}
+          {btn(countText(ctx, 'import.go', ph.mapped.items.length, 'Import {n} rows'), imp.submit, !ph.mapped.items.length)}
         </View>
       ) : null}
       {ph.at === 'running' ? <Text role="status" style={t}>{interpolate(ctx.s('import.progress', '{count} of {total}'), { count: String(ph.count), total: String(ph.mapped.items.length) })}</Text> : null}
