@@ -368,3 +368,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-21 21:41 | `approved/kmod/matching-slots/a1f321ba26a1` | 1 | conflict | kmod/matching-slots does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50904796214 |
 | 2026-12-21 23:36 | `approved/kmod/remote-without-site/2e707cbcbbeb` | 1 | landed | main is now 7c03a71ba32b; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50922323465 |
 | 2026-12-21 23:57 | `approved/kgap/bundle-2b/254340489644` | 1 | landed | main is now fdde585f7a50; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50923752501 |
+| 2026-12-22 00:48 | `approved/kvid/f-video-livekit/197954602647` | 1 | landed | main is now 531e85e8ac9f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50928710662 |
