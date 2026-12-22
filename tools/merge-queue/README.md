@@ -199,7 +199,7 @@ first parent. Pushes to `main` by people still run CI as before.
 
 When the push does start them (the app or `MQ_PUSH_TOKEN` pushes), `ci.yml` and `s4-checks.yml` run only their
 `queued` job for a commit that looks like the queue's (committer name and email from `config.toml`, subject
-`Merge ... via merge queue`). `queued` does not trust that: it needs two parents and the `merge-queue/tested` status
+`Merge ... via merge queue`). `queued` does not trust that: it needs two parents (N+1 for `Merge a batch of N`) and the `merge-queue/tested` status
 from `github-actions[bot]`, waits up to 2 minutes for it, and fails otherwise, so a copied identity turns main red
 (docs/runner.md "Merge-queue commits are not checked twice"). The watchdog's bypass row uses the same definition.
 Any workflow run in this repository can set the mark (every job token with `statuses: write` creates statuses as

@@ -77,7 +77,15 @@ mutations:
   - id: watchdog-by-queue-subject
     rule: proc-mps-2
     file: tools/watchdog/watchdog.py
-    search: "            and msg.startswith(\"merge \") and \" via merge queue\" in msg)"
-    replace: "            and True)"
+    search: "            and len(commit[\"parents\"]) == want and msg.startswith(\"merge \") and \" via merge queue\" in msg)"
+    replace: "            and len(commit[\"parents\"]) == want and True)"
     run: python3 tools/watchdog/test_watchdog.py
     fails_with: "only the subject differs"
+
+  - id: watchdog-by-queue-batch-parents
+    rule: qbp-1
+    file: tools/watchdog/watchdog.py
+    search: "    want = int(batch.group(1)) + 1 if batch else 2\n"
+    replace: "    want = len(commit[\"parents\"])\n"
+    run: python3 tools/watchdog/test_watchdog.py
+    fails_with: "a batch of 2 with 2 parents is not the queue's"

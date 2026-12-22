@@ -257,10 +257,18 @@ mutations:
   - id: ci-queued-parents
     rule: proc-mps-2
     file: .github/workflows/ci.yml
-    search: "          if parents != 2:\n"
+    search: "          if parents != want or want < 2:\n"
     replace: "          if False:\n"
     run: python3 tools/ci/selftest.py
     fails_with: "FAIL  ci.yml: a forged commit with one parent fails `queued`"
+
+  - id: ci-queued-batch-parents
+    rule: qbp-1
+    file: .github/workflows/ci.yml
+    search: "          want = int(batch.group(1)) + 1 if batch else 2\n"
+    replace: "          want = parents\n"
+    run: python3 tools/ci/selftest.py
+    fails_with: "FAIL  ci.yml: a single merge with 4 parents fails `queued`"
 
   - id: ci-queued-mark
     rule: proc-mps-2

@@ -44,8 +44,8 @@ jobs:
       contents: read
       statuses: read
     steps:
-      # The committer and subject above are a declaration anyone who can push could copy, so the job also checks two
-      # parents (main + branch) and the merge-queue/tested status that the queue's land job sets with its job token
+      # The committer and subject above are a declaration anyone who can push could copy, so the job also checks the
+      # parents (main + branch, or main + one per member for "Merge a batch of N", queue.py build_batch) and the merge-queue/tested status that the queue's land job sets with its job token
       # right after its push (tools/merge-queue/queue.py mark_tested). Without them it fails, so main goes red. Any
       # workflow run here could set that status too: this stops a copied identity, not a deliberate bypass (ADR 028
       # "Known gap"). The status comes a few seconds after the push: wait for it.
@@ -55,7 +55,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import json, os, sys, time, urllib.request
+          import json, os, re, sys, time, urllib.request
           api, repo, sha = os.environ["GITHUB_API_URL"], os.environ["REPO"], os.environ["SHA"]
           wait = float(os.environ.get("QUEUED_WAIT", "120"))
           def get(path):
@@ -63,9 +63,12 @@ jobs:
                   "Authorization": f"Bearer {os.environ['TOKEN']}", "Accept": "application/vnd.github+json"})
               with urllib.request.urlopen(req, timeout=30) as f:
                   return json.load(f)
-          parents = len(get(f"commits/{sha}")["parents"])
-          if parents != 2:
-              sys.exit(f"{sha} looks like a merge-queue commit but has {parents} parent(s), not 2: the queue did not make it")
+          commit = get(f"commits/{sha}")
+          parents = len(commit["parents"])
+          batch = re.match(r"Merge a batch of (\d+) via merge queue:", commit["commit"]["message"])
+          want = int(batch.group(1)) + 1 if batch else 2
+          if parents != want or want < 2:
+              sys.exit(f"{sha} looks like a merge-queue commit but has {parents} parent(s), not {want}: the queue did not make it")
           end = time.monotonic() + wait
           while True:
               marks = [s for s in get(f"commits/{sha}/statuses?per_page=100") if s.get("context") == "merge-queue/tested"
