@@ -404,3 +404,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 10:30 | `approved/kid/signup-2-accept/0978a95efa65` | 1 | conflict | kid/signup-2-accept does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
 | 2026-12-22 10:31 | `approved/kid/signup-3-http/567264c77379` | 1 | conflict | kid/signup-3-http does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51033546056 |
 | 2026-12-22 10:31 | `approved/kmob/browser-signin-3b/3b72b5e0815b` | 1 | conflict | kmob/browser-signin-3b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51033546056 |
+| 2026-12-22 10:32 | `approved/kid/signup-4-terms/58e82498c5cb` | 1 | conflict | kid/signup-4-terms does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51033546056 |
