@@ -26,7 +26,7 @@ export type StepConfig = { key: string; label: string; icon?: string };
 export type Step = StepConfig & { met: boolean };
 
 /** How a renderer draws a formatted value beyond its text. */
-export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps' | 'chips' | 'timeline';
+export type FormatRender = 'text' | 'pill' | 'check' | 'progress' | 'mailto' | 'tel' | 'steps' | 'chips' | 'timeline' | 'counter' | 'avatar';
 
 export type FormatEntry = {
   render: FormatRender;
@@ -316,6 +316,21 @@ export const FORMATS: Readonly<Record<FormatName, FormatEntry>> = {
     },
     example: { email: true, contract: false, photo: false },
   },
+  /** G-UIK-3: a count out of a total (`{ from: done, to: total }`, the column's `range.to` naming the total, or
+   *  `[done, total]`): `2/5`, drawn as a pill, success when complete. See `counterOf`. */
+  counter: {
+    render: 'counter',
+    text: (v, l) => {
+      const c = counterOf(v);
+      if (!c) return plain(v);
+      const f = new Intl.NumberFormat(l, { maximumFractionDigits: 0 });
+      return `${f.format(c.n)}/${f.format(c.of)}`;
+    },
+    example: { from: 2, to: 5 },
+  },
+  /** G-UIK-3: a person's name (or a record's name) after a letter avatar: up to two initials on a category tone that
+   *  the name always gets the same. The text is the name. See `avatarOf`. */
+  avatar: { render: 'avatar', text: (v) => personName(v) || plain(v), example: 'Sam Sample' },
 };
 
 /**
@@ -330,6 +345,30 @@ export function stepsOf(v: unknown, o: FormatOptions = {}): Step[] | null {
   const isMet = (key: string) => (list ? list.includes(key) : Object.hasOwn(map!, key) && !!map![key]);
   const config = o.steps?.length ? o.steps : map ? Object.keys(map).map((key) => ({ key, label: key })) : list!.map((key) => ({ key, label: key }));
   return config.map((s) => ({ ...s, met: isMet(s.key) }));
+}
+
+/** A counter value's count and total (G-UIK-3), else null (either is missing or not a number). */
+export function counterOf(v: unknown): { n: number; of: number } | null {
+  const e = endsOf(v);
+  if (!e) return null;
+  const [n, of] = [num(e.from), num(e.to)];
+  return n === null || of === null ? null : { n, of };
+}
+
+/** A counter's tone (G-UIK-3): success once complete, info while under way, neutral at zero (or out of zero). */
+export function counterTone(c: { n: number; of: number }): 'success' | 'info' | 'neutral' {
+  return c.of > 0 && c.n >= c.of ? 'success' : c.n > 0 ? 'info' : 'neutral';
+}
+
+/** A letter avatar's initials (the first letters of the first two words, upper case) and its tone: one of the eight
+ *  category tones, picked from the text so the same name always gets the same one. Empty text: null. */
+export function avatarOf(text: string, locale?: string): { initials: string; tone: ToneName } | null {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (!words.length || text.trim() === EMPTY) return null;
+  const initials = words.slice(0, 2).map((w) => [...w][0]).join('').toLocaleUpperCase(locale);
+  let h = 0;
+  for (const ch of text.trim()) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  return { initials, tone: `category.${(h % 8) + 1}` as ToneName };
 }
 
 /** The entry of a format name, or null for no format or an unknown one (then the value shows as plain text). */

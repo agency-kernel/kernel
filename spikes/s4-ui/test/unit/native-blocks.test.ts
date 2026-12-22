@@ -69,8 +69,8 @@ test('every native block takes the props contract of its web block', () => {
 // ---- table@2 on the records door, from its catalogue cases
 const cases = (block: string) => parse(readFileSync(join(SPIKE, `web/src/blocks/${block}/examples.yaml`), 'utf8')).cases as { id: string; node: any }[];
 const ROWS = [
-  { id: 'r1', number: 'INV-1', payer: 'Ada Moss', amount: 120.5, status: 'open', can: { 'invoice.pay': true } },
-  { id: 'r2', number: 'INV-2', payer: 'Ben Ode', amount: 80, status: 'paid', can: { 'invoice.pay': false } },
+  { id: 'r1', number: 'INV-1', payer: 'Ada Moss', amount: 120.5, status: 'open', stage: 'late', paid_count: 2, due_count: 5, can: { 'invoice.pay': true } },
+  { id: 'r2', number: 'INV-2', payer: 'Ben Ode', amount: 80, status: 'paid', stage: 'done', paid_count: 5, due_count: 5, can: { 'invoice.pay': false } },
 ];
 const META = {
   entity: 'invoice',
@@ -108,6 +108,9 @@ test('table@2 catalogue cases: valid props, a table when wide, cards on a phone,
   assert.ok(twoLine.includes('Ada Moss INV-1'), 'the secondary line follows the value');
   assert.ok(twoLine.includes('Open') && !twoLine.includes(' open '), 'the status shows its state label');
   assert.ok(/€|EUR/.test(twoLine), 'currency in the document currency');
+  const formats = textOf(list(cs.find((c) => c.id === 'stacked-pills-counter-avatar-timeline')!.node, 1000));
+  assert.ok(formats.includes('2/5') && formats.includes('5/5'), 'G-UIK-3: the counter draws x/y on native');
+  assert.ok(formats.includes('late'), 'G-UIK-3: the stage shows on the second line');
   const unknownIcon = textOf(list(cs.find((c) => c.id === 'unknown-icon')!.node, 1000));
   assert.ok(unknownIcon.includes('INV-1'), 'an unknown icon draws nothing; the value stays');
 });

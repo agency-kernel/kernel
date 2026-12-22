@@ -6,7 +6,7 @@ import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { decimalScale, decimalText, relabelMeta, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
@@ -271,7 +271,9 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const cell = (row: Row, c: any, inLink = false) => {
     const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} col={c} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
     if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;
-    const sec = c.secondary ? display(meta, c.secondary, getPath(row, c.secondary), undefined, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))) : undefined;
+    const secText = c.secondary ? display(meta, c.secondary, getPath(row, c.secondary), undefined, ctx.locale, formatOptions(ctx, c.secondary_as?.tone_map, zoneOf(p, row))) : undefined;
+    // G-UIK-3: a second line in its own format (a pill under the value)
+    const sec = secText === undefined ? undefined : secondLine(getPath(row, c.secondary), secText, c.secondary_as, ctx, zoneOf(p, row));
     return (
       <CellFrame icon={c.icon} secondary={sec}>
         {main}

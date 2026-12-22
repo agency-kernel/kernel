@@ -2,6 +2,8 @@
 // when the frame grows. Measured, not guessed: after each layout the table's width is compared with the frame's.
 import { useLayoutEffect, useState } from 'react';
 import './styles.css';
+// G-UIK-3: the cell formats' styles (formats.tsx stays loadable in plain node, as card-tokens.test reads it)
+import './cells.css';
 
 /**
  * How many columns of `order` (hide order, from `hideOrder`) to hide so that the table inside the frame fits, and the
@@ -9,6 +11,8 @@ import './styles.css';
  * then hides one more per layout pass while the table still overflows. Each pass runs before paint, so the reader
  * never sees the wide table.
  */
+// The frame's width must never follow the table's own (it is the card's width: `.tbl-wrap` scrolls and is a block
+// box), else hiding a column would narrow the frame, the next pass would show it again, and the two would alternate.
 export function useColumnFit(order: readonly number[], key: unknown): [number, (el: HTMLElement | null) => void] {
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [hidden, setHidden] = useState(0);
