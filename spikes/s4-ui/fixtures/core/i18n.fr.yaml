@@ -283,6 +283,7 @@ filter.panel.yes: "Oui"
 filter.panel.no: "Non"
 filter.panel.text: Contient…
 filter.panel.count: "{n} actifs"
+filter.sheet.dismiss: Masquer les filtres
 filter.panel.count.one: "{n} actif"
 filter.panel.custom: "Un filtre que ce panneau ne peut pas afficher est actif."
 filter.panel.last_days: "{n} derniers jours"

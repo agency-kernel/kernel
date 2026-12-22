@@ -9,6 +9,7 @@ import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type 
 import { sectionCount, type Row } from '@s4/runtime';
 import { LinkFrom } from './link-from.tsx';
 import { FilterPanel } from './blocks/filter-panel/web.tsx';
+import { foldOnPhone } from './blocks/filter-sheet/web.tsx';
 import { ChartBlock } from './blocks/chart/web.tsx';
 import { PageHeader } from './blocks/page-header/web.tsx';
 import { hintLink, hintSection, TileHint, useTileHint } from './blocks/tile/hint.tsx';
@@ -617,7 +618,7 @@ const ALL_BLOCKS: Registry['blocks'] = {
   'tile@1': Tile,
   'calendar@1': (props: NodeProps) => (props.ctx.api.kind === 'records' ? <RecordsCalendar {...props} /> : <Calendar {...props} />),
   'notice@1': Notice,
-  'filter-bar@1': recordsOnly(FilterBar),
+  'filter-bar@1': recordsOnly(foldOnPhone(FilterBar)),
   'filter-panel@1': recordsOnly(FilterPanel),
   'chart@1': recordsOnly(ChartBlock),
   'bulk-bar@1': recordsOnly(BulkBar),

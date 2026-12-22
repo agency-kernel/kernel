@@ -1,0 +1,67 @@
+# Mutation checks of the filter sheet (lane K-RESP, G-RESP-3; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# One file per K-RESP row branch. Rules: docs/lessons.d/kresp-g-resp-3.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # `auto` never makes a sheet: the phone gets the desktop panel.
+  - id: kresp-resp3-auto-below-768
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-sheet/logic.ts
+    search: "  return width < SHEET_BELOW;"
+    replace: "  return width < 0;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/filter-sheet.test.ts'
+    fails_with: "G-RESP-3: SHEET BELOW 768"
+  # A widget in the sheet sends its filter at once instead of changing the draft.
+  - id: kresp-resp3-draft
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  const change = (next: PanelState) => (sheet ? setPanel(next) : emit(next));"
+    replace: "  const change = (next: PanelState) => emit(next);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet'
+    fails_with: "G-RESP-3: THE DRAFT WAITS FOR CLOSE"
+  # Closing the sheet drops the draft: nothing is applied.
+  - id: kresp-resp3-apply-on-close
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-sheet/web.tsx
+    search: "    apply();"
+    replace: "    void apply;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet'
+    fails_with: "G-RESP-3: APPLIED ON CLOSE"
+  # Escape does not close the sheet.
+  - id: kresp-resp3-escape
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-sheet/web.tsx
+    search: "  useModal(ref, finish);"
+    replace: "  useModal(ref, () => undefined);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet'
+    fails_with: "G-RESP-3: ESCAPE CLOSES"
+  # A filter bar on a phone opens at full height, unfolded.
+  - id: kresp-resp3-bar-folded
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-sheet/web.tsx
+    search: "    if (!narrow) return <Bar {...props} />;"
+    replace: "    if (narrow || !narrow) return <Bar {...props} />;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet'
+    fails_with: "G-RESP-3: A FOLDED FILTER BAR ON A PHONE"
+  # The count of active filters is left off the sheet's button.
+  - id: kresp-resp3-count
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-sheet/web.tsx
+    search: "        {count && <span className=\"badge\">{count}</span>}\n      </button>"
+    replace: "      </button>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet'
+    fails_with: "G-RESP-3: THE COUNT ON THE BUTTON"
+  # Reset turns disabled once the draft is empty: focus drops out of the sheet.
+  - id: kresp-resp3-reset-keeps-focus
+    rule: kresp-g-resp-3-1
+    file: spikes/s4-ui/web/src/blocks/filter-sheet/web.tsx
+    search: "onClick={reset} aria-disabled={canReset ? undefined : true}>"
+    replace: "onClick={reset} aria-disabled={canReset ? undefined : true} disabled={!canReset}>"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet'
+    fails_with: "G-RESP-3: FOCUS STAYS AFTER RESET"

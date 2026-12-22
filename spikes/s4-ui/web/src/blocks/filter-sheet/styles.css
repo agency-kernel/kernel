@@ -1,0 +1,33 @@
+/* G-RESP-3: a filter panel as a bottom sheet on a phone or a tablet. Tokens only. The scrim is G-RESP-4's. */
+.block.filter-panel.fp-as-sheet { padding: 0; border: 0; background: none; }
+.fp-sheet-button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-min-touch); }
+.fp-sheet-button .badge { font-weight: var(--font-weight-regular); }
+.fp-sheet {
+  position: fixed; inset: auto 0 0 0; z-index: 20; max-height: 85vh; display: flex; flex-direction: column;
+  background: var(--color-surface-base); color: var(--color-text-default); box-shadow: var(--shadow-overlay);
+  border-top: 1px solid var(--color-surface-border); border-radius: var(--radius-card) var(--radius-card) 0 0;
+  animation: fp-sheet-up 160ms ease-out;
+}
+.fp-sheet:focus { outline: none; }
+.fp-sheet:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
+.fp-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-surface-border); }
+.fp-sheet-head h2 { margin: 0; font-size: var(--font-size-heading); }
+.fp-sheet-x { min-width: var(--target-min-touch); min-height: var(--target-min-touch); }
+.fp-sheet-body { overflow-y: auto; padding: var(--space-3) var(--space-4); }
+.fp-sheet .fp-body, .fp-sheet-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); }
+.fp-sheet .fp-field, .fp-sheet .fp-more { flex-basis: auto; width: 100%; }
+.fp-sheet .fp-field select, .fp-sheet .fp-field input:not([type='checkbox']):not([type='radio']) { width: 100%; box-sizing: border-box; }
+.fp-sheet-foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-surface-border); }
+.fp-sheet-foot .btn { min-height: var(--target-min-touch); }
+@keyframes fp-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fp-sheet { animation: none; } }
+/* an inline panel on a phone: one field per line, selects as wide as the panel (not as their longest option) */
+@media (max-width: 599.98px) {
+  .filter-panel .fp-field { flex-basis: 100%; }
+  .filter-panel .fp-field select { width: 100%; max-width: 100%; }
+}
+/* a filter bar folded on a phone: its summary is a touch target with the title and the count */
+.fp-fold { margin-bottom: var(--space-3); }
+.fp-fold > summary { cursor: pointer; min-height: var(--target-min-touch); display: flex; align-items: center; gap: var(--space-2); list-style: none; font-weight: var(--font-weight-strong); }
+.fp-fold > summary::-webkit-details-marker { display: none; }
+.fp-fold > summary .badge { font-weight: var(--font-weight-regular); }

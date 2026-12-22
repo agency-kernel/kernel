@@ -80,3 +80,18 @@ cases:
       id: panel
       block: filter-panel@1
       props: { targets: [list], fields: [ { field: level, kind: chips }, { field: level, kind: slider } ] }
+  - id: phone-sheet
+    title: 'G-RESP-3: below 768 px a "Filters (n)" button opens a bottom sheet; its widgets change a draft, applied on close'
+    node:
+      type: block
+      id: panel
+      block: filter-panel@1
+      props:
+        targets: [list]
+        title: Filters
+        presentation: auto
+        more_after: 2
+        fields:
+          - { field: level, kind: chips }
+          - { field: mode, kind: chips }
+          - { field: group_id, kind: ref, query: q.cohorts.list, value: id, option_label: name }

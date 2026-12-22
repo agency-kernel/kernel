@@ -53,5 +53,8 @@ export const FilterPanelProps = z
     collapsible: z.boolean().optional(),
     /** G-PCA-16: the fields from this index on fold behind "More filters" (open while one of them holds a value). */
     more_after: z.number().int().min(1).max(FILTER_PANEL_MAX_FIELDS).optional(),
+    /** G-RESP-3: `auto` (default) a button and a bottom sheet below 768 px, the inline panel from there up; `inline`
+     *  or `sheet` at every width. In the sheet the widgets change a draft, applied when the sheet closes. */
+    presentation: z.enum(['auto', 'inline', 'sheet']).optional(),
   })
   .strict();

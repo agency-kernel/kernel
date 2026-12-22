@@ -321,6 +321,7 @@ filter.panel.yes: "Yes"
 filter.panel.no: "No"
 filter.panel.text: Contains…
 filter.panel.count: "{n} set"
+filter.sheet.dismiss: Hide filters
 filter.panel.custom: A filter this panel cannot show is in use.
 filter.panel.last_days: "Last {n} days"
 filter.panel.next_days: "Next {n} days"
