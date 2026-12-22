@@ -11,6 +11,7 @@ mod render;
 mod roles;
 mod text;
 mod translate;
+mod words;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
@@ -32,6 +33,7 @@ pub use translate::{CmpOp, Cond, Operand, Residual};
 use translate::{and, not, or, policy};
 #[cfg(test)]
 pub(crate) use translate::{policy as translate_policy, tr as translate_expr};
+pub use words::{Clause, Explained, StandIns};
 
 use crate::KernelError;
 use crate::catalog::{AccessMap, Catalog};

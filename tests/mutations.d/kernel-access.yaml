@@ -242,3 +242,12 @@ mutations:
     run: cargo test -p kernel --lib access::internal::tests::forbids_and_unbound_view_internal_conditions_read_no_internal_attribute
     fails_with: 'accepted:|a policy reading an internal attribute is accepted'
 
+  # Roles and access (bo-roles-access): a forbid rule takes records out again: it is shown as an exception, never dropped.
+  - id: access-explain-forbids
+    rule: GQ1
+    file: crates/kernel/src/access/words.rs
+    search: "                let unless = forbids\n                    .map(|f| alternatives(f, tenant, p))\n                    .unwrap_or_default();"
+    replace: "                let unless: Vec<Vec<Clause>> = forbids.map(|_| Vec::new()).unwrap_or_default();"
+    run: cargo test -p server --all-features --test settings_access the_access_page_words_what_each_role_may_do
+    fails_with: "A FORBID RULE IS NOT WORDED AS AN EXCEPTION"
+    needs: [db]
