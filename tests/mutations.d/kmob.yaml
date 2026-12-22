@@ -65,3 +65,43 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/signin.test.ts
     fails_with: "(✖|not ok [0-9]+ -) settings: links only when the server says exactly true"
+  # The server publishes only https sign-in endpoints (http to a loopback address for local runs).
+  - id: kmob-signin-server-https
+    rule: kmob-3
+    file: crates/server/src/web_signin.rs
+    search: "        \"http\" if loopback => Ok(url),"
+    replace: "        \"http\" => Ok(url),"
+    run: cargo test -p server --all-features --lib web_signin::tests::an_endpoint_must_be_https_without_user_info
+    fails_with: "an insecure sign-in endpoint is refused"
+  # The server publishes only the web app's own address as the redirect.
+  - id: kmob-signin-server-redirect
+    rule: kmob-3
+    file: crates/server/src/web_signin.rs
+    search: "if app_url.path() != \"/app/\" || app_url.query().is_some() {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --lib web_signin::tests::the_app_address_is_the_app_itself
+    fails_with: "only the app's own address is a redirect"
+  # The token endpoint must be on the provider's origin, the one origin the CSP opens.
+  - id: kmob-signin-token-origin
+    rule: kmob-3
+    file: crates/server/src/web_signin.rs
+    search: "if token_url.origin().ascii_serialization() != idp {"
+    replace: "if false {"
+    run: cargo test -p server --all-features --lib web_signin::tests::the_token_endpoint_is_on_the_providers_origin
+    fails_with: "a token endpoint off the provider's origin is refused"
+  # GA22: sign-in links only in testkit builds, with a sign-in on ...
+  - id: kmob-signin-links-testkit
+    rule: kmob-3
+    file: crates/server/src/web_signin.rs
+    search: "    if links {\n        doc[\"token_links\"]"
+    replace: "    if true {\n        doc[\"token_links\"]"
+    run: cargo test -p server --all-features --lib web_signin::tests::sign_in_links_only_in_testkit_builds
+    fails_with: "a product build takes no sign-in link"
+  # ... and without one.
+  - id: kmob-signin-links-off
+    rule: kmob-3
+    file: crates/server/src/web_signin.rs
+    search: "        let doc = if links {"
+    replace: "        let doc = if true {"
+    run: cargo test -p server --all-features --lib web_signin::tests::sign_in_links_only_in_testkit_builds
+    fails_with: "a product build without sign-in takes none either"
