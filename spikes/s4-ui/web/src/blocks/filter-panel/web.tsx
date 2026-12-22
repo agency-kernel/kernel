@@ -2,13 +2,15 @@
 // yes/no over a reference is "has one"; free text, G-PCA-17), fields past `more_after` folded behind "More filters",
 // applied as soon as it changes (typed text on Enter or when the input is left), to the page state its target tables
 // read. A widget whose kind does not fit the field or whose operator the server does not serve for it renders nothing;
-// so does an unknown kind.
+// so does an unknown kind. G-RESP-3: below 768 px (`presentation: auto`) the panel is a button and a bottom sheet
+// whose widgets change a draft, applied when the sheet closes.
 import { useEffect, useState } from 'react';
 import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useTargetMeta } from './hooks.ts';
 import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 import './styles.css';
+import { FilterSheet, useSheet } from '../filter-sheet/web.tsx';
 
 export function presetLabel(ctx: RenderCtx, p: Preset): string {
   if (typeof p === 'string') return ctx.s(`filter.span.${p}`, p);
@@ -151,6 +153,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   const [state, setPanel] = useState<PanelState>({});
   const [emitted, setEmitted] = useState('');
   const [custom, setCustom] = useState(false);
+  const sheet = useSheet(p.presentation);
   // A filter set from outside (a saved view) shows in the widgets when it can; otherwise the panel says so.
   useEffect(() => {
     if (current === emitted) return;
@@ -169,12 +172,14 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     setCustom(false);
     for (const t of targets) ctx.setState?.(stateKey.filter(t), json || null);
   };
+  // in the sheet a widget changes the draft only; closing the sheet applies it
+  const change = (next: PanelState) => (sheet ? setPanel(next) : emit(next));
   const title: string = p.title ?? ctx.s('filter.title', 'Filters');
   const n = activeCount(fields, state, typeOf);
   // Fields past `more_after` fold behind "More filters" (open while one of them holds a value).
   const { main, more } = splitMore(fields.map((f, i) => ({ f, i })), p.more_after);
   const widget = ({ f, i }: { f: PanelField; i: number }) => (
-    <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} set={(v) => emit({ ...state, [f.field]: assign(state[f.field], v) })} />
+    <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} set={(v) => change({ ...state, [f.field]: assign(state[f.field], v) })} />
   );
   const nMore = activeCount(more.map((x) => x.f), state, typeOf);
   const moreLabel = ctx.s('filter.panel.more', 'More filters');
@@ -194,7 +199,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
         </details>
       )}
       {custom && <p role="status">{ctx.s('filter.panel.custom', 'A filter this panel cannot show is in use.')}</p>}
-      {(n > 0 || custom) && (
+      {!sheet && (n > 0 || custom) && (
         <button type="button" className="btn" onClick={() => emit({})}>
           {ctx.s('filter.clear', 'Clear')}
         </button>
@@ -202,6 +207,27 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     </>
   );
   const count = n > 0 ? countText(ctx, 'filter.panel.count', n, '{n} set') : '';
+  if (sheet)
+    return (
+      <FilterSheet
+        node={node.id}
+        title={title}
+        count={count}
+        filter={current || undefined}
+        labels={{ apply: ctx.s('filter.apply', 'Apply'), reset: ctx.s('filter.clear', 'Clear'), dismiss: ctx.s('filter.sheet.dismiss', 'Hide filters') }}
+        apply={() => {
+          const f = filterOf(fields, state, typeOf);
+          if ((f ? JSON.stringify(f) : '') !== emitted || custom) emit(state);
+        }}
+        reset={() => {
+          setPanel({});
+          setCustom(false);
+        }}
+        canReset={n > 0 || custom}
+      >
+        {body}
+      </FilterSheet>
+    );
   if (p.collapsible)
     return (
       <details className="block filter-panel" data-node={node.id} data-filter={current || undefined}>
