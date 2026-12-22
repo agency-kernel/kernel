@@ -171,7 +171,7 @@ export function NativeFilterPanel({ node, ctx }: NodeProps) {
   const widget = ({ f, i }: { f: PanelField; i: number }) => <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} set={(v) => emit({ ...state, [f.field]: assign(state[f.field], v) })} />;
   const moreLabel = ctx.s('filter.panel.more', 'More filters');
   return (
-    <View role="region" aria-label={title} style={{ gap: th.space(3), padding: th.space(4), borderWidth: 1, borderColor: th.c('surface.border'), borderRadius: th.radius, backgroundColor: th.c('surface.raised') }}>
+    <View role="region" aria-label={title} style={{ gap: th.space(3), padding: th.space(4), borderWidth: 1, borderColor: th.t['panel.border'] ?? th.c('surface.border'), borderRadius: th.radius, backgroundColor: th.t['panel.background'] ?? th.c('surface.raised') }}>
       <Text role="heading" aria-level={2} style={{ color: th.c('text.default'), fontSize: th.font * 1.1, fontWeight: '700', fontFamily: th.family }}>
         {title}
         {n > 0 ? ` · ${interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(n) })}` : ''}
