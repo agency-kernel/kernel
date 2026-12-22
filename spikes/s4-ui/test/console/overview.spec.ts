@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
-const at = (tenant = T1) => `#/tenant/${tenant}/overview`;
+const at = (tenant = T1) => `#/agency/${tenant}/home`;
 const seed = (page: Page, draft: Record<string, unknown>) =>
   page.addInitScript((d) => sessionStorage.setItem('console.draft.00000000-0000-4000-8000-00000000a001', JSON.stringify(d)), draft);
 const card = (page: Page, id: string) => page.locator(`[data-card="${id}"]`);
@@ -14,8 +14,8 @@ const serve = (page: Page, name: string, data: unknown) =>
 
 test('each card sums up what its page reads and links to it', async ({ page }) => {
   await open(page, FIXTURES, at(), 1280);
-  await expect(card(page, 'overview')).toContainText('Example Tutoring North');
-  await expect(card(page, 'overview').locator('.chip')).toHaveText('Live');
+  // the agency list is the platform team's: an agency's own home has no card from it
+  await expect(card(page, 'home')).toHaveCount(0);
   await expect(card(page, 'publish')).toContainText('No changes in draft');
   await expect(card(page, 'publish')).toContainText('Live: version 7, published Dec 21, 2026, 2:48 PM Europe/Paris by admin@example.test');
   // counted from the fixtures: 6 of the 17 settings have a tenant value, 1 of the 48 texts is the tenant's
@@ -23,14 +23,13 @@ test('each card sums up what its page reads and links to it', async ({ page }) =
   await expect(card(page, 'modules')).toContainText('4 of 4 modules on');
   await expect(card(page, 'modules')).toContainText('1 of 6 automations paused');
   await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for this tenant');
-  await expect(card(page, 'overview').getByRole('link')).toHaveCount(0);
   for (const [id, label, href] of [
     ['settings', 'Settings', 'settings'],
     ['modules', 'Modules & automations', 'modules'],
     ['messages', 'Messages', 'messages'],
     ['publish', 'Changes', 'publish'],
   ]) {
-    await expect(card(page, id).getByRole('link', { name: label })).toHaveAttribute('href', `#/tenant/${T1}/${href}`);
+    await expect(card(page, id).getByRole('link', { name: label })).toHaveAttribute('href', `#/agency/${T1}/${href}`);
   }
 });
 
@@ -62,10 +61,10 @@ test('times read in the tenant\'s zone setting, else the tenant list\'s, as on P
   await expect(card(page, 'publish')).toContainText('published Dec 21, 2026, 8:48 AM America/New_York');
 });
 
-test('with the settings unreadable, times read in the zone the tenant list names', async ({ page }) => {
+test('with the settings unreadable, times read in UTC, named', async ({ page }) => {
   await page.route('**/assets/settings-explain-*.js', (r) => r.abort());
   await open(page, FIXTURES, at(), 1280);
-  await expect(card(page, 'publish')).toContainText('published Dec 21, 2026, 2:48 PM Europe/Paris');
+  await expect(card(page, 'publish')).toContainText('published Dec 21, 2026, 1:48 PM UTC');
 });
 
 test('a source that fails says so on its own card; the other cards still show', async ({ page }) => {
@@ -76,18 +75,12 @@ test('a source that fails says so on its own card; the other cards still show', 
   await expect(card(page, 'messages')).toContainText('1 of 48 texts changed for this tenant');
 });
 
-test('a tenant the list does not name is shown by id, never with an invented name', async ({ page }) => {
-  await open(page, FIXTURES, at('00000000-0000-4000-8000-00000000ffff'), 1280);
-  await expect(card(page, 'overview')).toHaveText(/The tenant list does not name 00000000-0000-4000-8000-00000000ffff\./);
-});
-
 test('product build: the live settings endpoint is summed up, every other card is not connected', async ({ page }) => {
   const explain = fixture('settings-explain');
   await page.route('**/v1/settings/explain**', (r) => r.fulfill({ json: explain }));
   await open(page, LIVE, at(), 1280);
   await expect(card(page, 'settings')).toContainText('6 of 17 settings set for this tenant');
   for (const [id, endpoint] of [
-    ['overview', '/v1/platform/tenants'],
     ['modules', '/v1/config/modules'],
     ['messages', '/v1/config/messages'],
   ]) {

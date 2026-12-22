@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import type { Key, T } from '../i18n';
-import { hashFor } from '../routes';
+import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import type { Draft } from '../draft';
 import { Resourced } from './state';
@@ -74,7 +74,7 @@ function Settings({ d, t, tenant, locale, edit }: { d: Explain; t: T; tenant: st
   return (
     <div className="settings">
       <div className="toolbar">
-        <a className={`btn ${n ? 'primary' : 'quiet'}`} href={hashFor({ group: 'tenant', tenant, page: 'publish' })} data-testid="draft-counter">
+        <a className={`btn ${n ? 'primary' : 'quiet'}`} href={agencyHash(tenant, 'publish')} data-testid="draft-counter">
           {n ? t(plural, { n }) : t('settings.draft.none')}
         </a>
         <input

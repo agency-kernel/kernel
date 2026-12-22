@@ -13,11 +13,9 @@ a { color: #2f4ac0; }
 .menu { display: none; margin-left: auto; min-width: 44px; min-height: 44px; border: 1px solid #343b48; border-radius: 8px; background: transparent; color: #fff; font-size: 18px; }
 .side { grid-column: 1; grid-row: 2; background: var(--nav); color: var(--nav-ink); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
 .side ul { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.side .group { margin: 8px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--nav-muted); }
 .nav-link { display: flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: 7px; color: var(--nav-ink); text-decoration: none; font-size: 13px; font-weight: 500; }
 .nav-link:hover { color: #fff; }
 .nav-link[aria-current='page'] { background: var(--nav-active); color: #fff; }
-.switcher select { width: 100%; min-height: 40px; margin-bottom: 6px; padding: 0 10px; border: 1px solid #343b48; border-radius: 7px; background: var(--nav); color: #fff; font: inherit; font-size: 13px; font-weight: 600; }
 .sign-out { margin-top: auto; min-height: 40px; border: 1px solid #343b48; border-radius: 7px; background: transparent; color: var(--nav-ink); font: inherit; font-size: 13px; }
 .content { grid-column: 2; grid-row: 1 / span 2; padding: 28px 36px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .content h1 { margin: 0; font-size: 26px; }

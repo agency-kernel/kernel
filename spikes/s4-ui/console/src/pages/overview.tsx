@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Key, T } from '../i18n';
 import type { Draft } from '../draft';
-import { hashFor } from '../routes';
+import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import type { MessagesConfig } from './messages';
 import type { ModulesConfig } from './modules';
@@ -10,7 +10,8 @@ import type { Explain } from './settings';
 import type { TenantList } from './tenants';
 
 export type OverviewSources = {
-  tenants: Loaded<TenantList>;
+  /** the platform team's agency list: only when the platform team opened the agency */
+  tenants?: Loaded<TenantList>;
   settings: Loaded<Explain>;
   modules: Loaded<ModulesConfig>;
   messages: Loaded<MessagesConfig>;
@@ -28,21 +29,21 @@ const DRAFT_ENDPOINT = 'GET /v1/config/draft';
 export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSources; t: T; tenant: string; locale: string; edit: Edit }) {
   // times read in the tenant's live zone and name it, as on Publish: the zone setting, else the tenant list's, else UTC
   const zone = (s.settings.state === 'ok' && s.settings.data.items.find((x) => x.key === 'tenant.time_zone')?.value) ||
-    (s.tenants.state === 'ok' && s.tenants.data.items.find((r) => r.id === tenant)?.time_zone) || 'UTC';
+    (s.tenants?.state === 'ok' && s.tenants.data.items.find((r) => r.id === tenant)?.time_zone) || 'UTC';
   const shownZone = String(zone);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: shownZone });
   const when = (iso: string) => `${date.format(new Date(iso))} ${shownZone}`;
   const card = (page: string, label: Key, body: ReactNode) => (
     <section className="card" data-card={page}>
-      {/* the tenant card is this page: no link to itself */}
-      <h2>{page === 'overview' ? t(label) : <a href={hashFor({ group: 'tenant', tenant, page })}>{t(label)}</a>}</h2>
+      {/* the agency card is this page: no link to itself */}
+      <h2>{page === 'home' ? t(label) : <a href={agencyHash(tenant, page)}>{t(label)}</a>}</h2>
       {body}
     </section>
   );
   const pending = Object.keys(edit.draft).length;
   return (
     <div className="overview">
-      {card('overview', 'overview.tenant', summary(s.tenants, t, (d) => {
+      {s.tenants && card('home', 'overview.tenant', summary(s.tenants, t, (d) => {
         const row = d.items.find((r) => r.id === tenant);
         if (!row) return <p>{t('overview.tenant_unknown', { tenant })}</p>;
         return (
@@ -86,7 +87,7 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
           </>
         );
       }))}
-      {card('messages', 'page.tenant.messages', summary(s.messages, t, (d) => {
+      {card('messages', 'menu.agency.messages', summary(s.messages, t, (d) => {
         const texts = d.templates.flatMap((tpl) => Object.values(tpl.texts).flatMap((byLocale) => Object.values(byLocale)));
         return <p>{t('overview.messages', { n: texts.filter((x) => x.tenant !== null).length, total: texts.length })}</p>;
       }))}
