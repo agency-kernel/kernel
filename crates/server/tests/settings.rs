@@ -257,11 +257,12 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
         let (st, d) = w.call(method, path, &b_admin, body.clone()).await;
         if method == "GET" {
             assert_eq!((st, &d["version"]), (200, &json!(0)), "{d}");
+            // Routes without items (the draft) answer only B's own version.
             assert!(
                 d["items"]
                     .as_array()
-                    .unwrap()
-                    .iter()
+                    .into_iter()
+                    .flatten()
                     .all(|i| i["source"] != "tenant"),
                 "A's value read from B: {d}"
             );

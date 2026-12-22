@@ -1,0 +1,246 @@
+//! Tenant config drafts (ADR 029 decision 6), over the tenant overlay
+//! (`config_values`) and its version (`config_versions`, the settings document's optimistic check).
+//!
+//! - **One draft per tenant** (`config_drafts`, unique on the tenant): the settings version it was started from and
+//!   its changes by key (`null` removes the tenant value). Saving checks every change like `PATCH /v1/settings`
+//!   (`config.not_tenant_scoped`, `config.out_of_range`, `config.bad_value`, ...) and that the draft's version is
+//!   the current one.
+//! - Publish, history and restore build on it (stacked branch `bok/config-publish`).
+//!
+//! Walls (tier 1): reads and writes run in the caller's tenant transaction through the tenant-bound builder (RLS
+//! underneath); the same access as the settings document (Cedar `view` to read, `edit` plus a tenant-wide admin to
+//! write, access checked first so a refused caller learns nothing); a secret key's value is never answered by the
+//! draft (it is stored, so publishing it writes it).
+use std::collections::BTreeMap;
+
+use kernel_api::{ListQuery, PortResult, Reason, Record, RequestCtx, Value};
+use manifest::Scope;
+use serde_json::{Value as J, json};
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::error::refused;
+use crate::session::{CONTENDED_RETRIES, unit};
+use crate::settings::SETTINGS_ENTITY;
+use crate::{Kernel, KernelError, Session, db, query};
+
+const DRAFTS: &str = "config_drafts";
+
+/// What a secret key's value reads as in a draft.
+pub fn secret_marker() -> J {
+    json!({ "secret": true })
+}
+
+/// The tenant's draft: the settings version it starts from and its changes (`None`: remove the tenant value).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ConfigDraft {
+    pub base_version: i64,
+    pub changes: BTreeMap<String, Option<J>>,
+}
+
+/// The tenant's draft, if any, and its current settings version (what a new draft starts from).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DraftDoc {
+    pub draft: Option<ConfigDraft>,
+    pub version: i64,
+}
+
+/// The changes as stored (`null` for a removal).
+fn changes_json(c: &BTreeMap<String, Option<J>>) -> J {
+    J::Object(
+        c.iter()
+            .map(|(k, v)| (k.clone(), v.clone().unwrap_or(J::Null)))
+            .collect(),
+    )
+}
+
+fn changes_of(v: &J) -> BTreeMap<String, Option<J>> {
+    v.as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| (k.clone(), (!v.is_null()).then(|| v.clone())))
+        .collect()
+}
+
+impl Kernel {
+    /// Is `key` declared secret? (Unknown keys are not: they are refused before anything is stored.)
+    fn is_secret(&self, key: &str) -> bool {
+        self.decl(key).is_ok_and(|(_, d)| d.secret)
+    }
+
+    /// Access to read (Cedar `view` on the tenant's settings).
+    fn require_view(&self, s: &Session, ctx: &RequestCtx) -> Result<(), KernelError> {
+        if self.settings_allowed(s, ctx, "view")? {
+            Ok(())
+        } else {
+            Err(KernelError::Forbidden)
+        }
+    }
+
+    /// Access to write: Cedar `edit` and a tenant-wide admin, as for the settings document.
+    async fn require_edit(&self, s: &Session, ctx: &RequestCtx) -> Result<(), KernelError> {
+        if !self.settings_allowed(s, ctx, "edit")? {
+            return Err(KernelError::Forbidden);
+        }
+        self.require_tenant_wide(s, ctx).await
+    }
+
+    /// Every refusal of a set of changes, at once (the settings document's checks).
+    fn change_refusals(&self, changes: &BTreeMap<String, Option<J>>) -> Result<(), KernelError> {
+        let mut refusals = vec![];
+        for (k, v) in changes {
+            match v {
+                Some(v) => refusals.extend(self.tenant_value_refusal(k, v)?),
+                None => {
+                    let tenant_key = self
+                        .decl(k)
+                        .is_ok_and(|(_, d)| d.scopes.contains(&Scope::Tenant));
+                    if !tenant_key {
+                        refusals
+                            .push(Reason::new("config.not_tenant_scoped").with("key", k.as_str()));
+                    }
+                }
+            }
+        }
+        match Reason::gather(refusals) {
+            Some(r) => Err(KernelError::Invalid(r)),
+            None => Ok(()),
+        }
+    }
+
+    /// The draft row, `(id, draft)`.
+    async fn draft_row(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+    ) -> Result<Option<(Uuid, ConfigDraft)>, KernelError> {
+        let t = self.internal(DRAFTS)?;
+        let rows =
+            s.tx.query(&query::select_list(
+                t,
+                ctx.tenant,
+                &ListQuery::default().limit(1),
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        let r = db::decode(t, row)?;
+        match (r.get("id"), r.get("base_version"), r.get("changes")) {
+            (Some(Value::Uuid(id)), Some(Value::Int(v)), Some(Value::Json(c))) => Ok(Some((
+                *id,
+                ConfigDraft {
+                    base_version: *v,
+                    changes: changes_of(c),
+                },
+            ))),
+            _ => Err(KernelError::Db(DRAFTS.into())),
+        }
+    }
+
+    /// The version row locked, compared with `expected` (409 `record.stale`).
+    async fn lock_version(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        expected: i64,
+    ) -> Result<(), KernelError> {
+        let (_, current) = self.settings_version(&s.tx, ctx.tenant, true).await?;
+        if current != expected {
+            return Err(KernelError::Refused(
+                refused("record.stale")
+                    .with("entity", SETTINGS_ENTITY)
+                    .with("expected", expected)
+                    .with("current", current),
+            ));
+        }
+        Ok(())
+    }
+
+    /// A draft as a reader sees it: a secret key's value as the marker.
+    fn shown_draft(&self, mut d: ConfigDraft) -> ConfigDraft {
+        for (k, v) in d.changes.iter_mut() {
+            if v.is_some() && self.is_secret(k) {
+                *v = Some(secret_marker());
+            }
+        }
+        d
+    }
+
+    /// The tenant's draft, if any (Cedar `view`).
+    pub async fn config_draft(&self, ctx: &RequestCtx) -> PortResult<DraftDoc> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.require_view(&s, ctx)?;
+            let draft = self
+                .draft_row(&s, ctx)
+                .await?
+                .map(|(_, d)| self.shown_draft(d));
+            let (_, version) = self.settings_version(&s.tx, ctx.tenant, false).await?;
+            Ok(DraftDoc { draft, version })
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// Saves the tenant's draft (replacing the one there): its version must be the current one and every change
+    /// must pass the settings checks.
+    pub async fn save_config_draft(
+        &self,
+        ctx: &RequestCtx,
+        draft: ConfigDraft,
+    ) -> PortResult<ConfigDraft> {
+        let r: Result<ConfigDraft, KernelError> = unit!(self, ctx, true, |s| {
+            async {
+                self.require_edit(s, ctx).await?;
+                if draft.changes.is_empty() {
+                    return Err(KernelError::Invalid(Reason::new(
+                        "record.nothing_to_change",
+                    )));
+                }
+                self.change_refusals(&draft.changes)?;
+                self.lock_version(s, ctx, draft.base_version).await?;
+                let t = self.internal(DRAFTS)?;
+                let set = Record::from([
+                    ("base_version".to_string(), Value::Int(draft.base_version)),
+                    (
+                        "changes".to_string(),
+                        Value::Json(changes_json(&draft.changes)),
+                    ),
+                ]);
+                match self.draft_row(s, ctx).await? {
+                    Some((id, _)) => {
+                        s.tx.query(&query::update(t, ctx.tenant, id, &set, &Residual::Always)?)
+                            .await?;
+                    }
+                    None => {
+                        s.tx.query(&query::insert(t, ctx.tenant, &set)?.0).await?;
+                    }
+                }
+                Ok(self.shown_draft(draft.clone()))
+            }
+            .await
+        });
+        Ok(r?)
+    }
+
+    /// Removes the tenant's draft (`config.no_draft` when there is none).
+    pub async fn discard_config_draft(&self, ctx: &RequestCtx) -> PortResult<()> {
+        let r: Result<(), KernelError> = unit!(self, ctx, true, |s| {
+            async {
+                self.require_edit(s, ctx).await?;
+                let (id, _) = self
+                    .draft_row(s, ctx)
+                    .await?
+                    .ok_or_else(|| KernelError::Refused(refused("config.no_draft")))?;
+                let t = self.internal(DRAFTS)?;
+                s.tx.query(&query::delete_by_id(t, ctx.tenant, id)?).await?;
+                Ok(())
+            }
+            .await
+        });
+        Ok(r?)
+    }
+}

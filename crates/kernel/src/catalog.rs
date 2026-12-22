@@ -738,6 +738,25 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
             }],
         ),
         // end bo-screens
+        // A tenant's config draft (ADR 029 decision 6, `config_versions` module): at most one per tenant, the
+        // settings version it was started from and its changes by key (`null` removes a tenant value).
+        internal(
+            "config_drafts",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("base_version", Int8, false),
+                col("changes", Jsonb, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "config_drafts_tenant",
+                columns: vec!["tenant_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
         // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
         // index are unchanged.

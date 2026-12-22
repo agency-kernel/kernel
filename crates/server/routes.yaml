@@ -316,6 +316,13 @@ generic_api:
 # `Settings`, view to read, edit to change (`probe_body` is a valid change: the probes reach the access check).
 # `crates/server/tests/settings.rs` probes every entry here for a role without the action and from another tenant.
 kernel:
+  # bo-settings drafts (lane BO-K, ADR 029 decision 6, crates/server/src/settings_drafts.rs): the tenant's config
+  # draft: read, save, discard. Same access as the settings document. Save then discard leaves the version at 0
+  # for the probes below.
+  - { method: GET, path: "/v1/settings/draft", action: view, resource: Settings, kind: detail }
+  - { method: PUT, path: "/v1/settings/draft", action: edit, resource: Settings, kind: write, probe_body: { base_version: 0, changes: { tenant.week_starts_on: sunday } } }
+  - { method: DELETE, path: "/v1/settings/draft", action: edit, resource: Settings, kind: write, probe_body: {} }
+  # end bo-settings drafts
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
   # bo-settings (lane BO-K, ADR 029): the settings document explained (crates/server/src/settings_explain.rs), each
   # key's value per level, ceiling, bounds, org-unit overrides and its console presentation; same access as the GET
