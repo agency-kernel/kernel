@@ -57,6 +57,9 @@ export const CHOICE_TOKENS: Readonly<Record<string, readonly string[]>> = {
   /** G-PCL-9: a tile's label under its value (`after`, as before) or above it (`before`); the system token it aliases. */
   'tile.label.placement': ['after', 'before'],
   'figure.label.placement': ['after', 'before'],
+  /** G-PCL-8: a menu group label's case; the system token it aliases. */
+  'nav.group.transform': ['uppercase', 'none', 'capitalize', 'lowercase'],
+  'font.overline.transform': ['uppercase', 'none', 'capitalize', 'lowercase'],
 };
 
 export type Tier = 'reference' | 'system' | 'component';

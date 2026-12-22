@@ -200,7 +200,10 @@ function App({ manifest }: { manifest: ClientManifest }) {
                 aria-controls={`nav-group-${g.id}`}
                 onClick={() => setGroupChoices((c) => toggleGroup(c, g, doc.nav.items, current))}
               >
-                <span>{g.label}</span>
+                <span className="nav-group-name">
+                  {g.icon ? <Icon name={g.icon} /> : null}
+                  <span>{g.label}</span>
+                </span>
                 <span aria-hidden="true" className="nav-group-chevron" />
               </button>
               <ul id={`nav-group-${g.id}`} hidden={!groupOpen(g, doc.nav.items, current, groupChoices)}>
