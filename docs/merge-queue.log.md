@@ -399,3 +399,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 08:57 | `approved/bos/screens-adr-notes/9f1cc3aa99b5` | 1 | landed | main is now c262b455b712; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51015855747 |
 | 2026-12-22 09:57 | `approved/kmod/bundle-1-v3/aa03961a0b0a` | 1 | landed | main is now 13129d636f30; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51018744294 |
 | 2026-12-22 10:28 | `approved/bos/console-screen-editor/12dce08da4d3` | 1 | landed | in a batch of 3; main is now 6b21c45eae86; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
+| 2026-12-22 10:28 | `approved/kid/signup-1-request/9e848050eb52` | 1 | landed | in a batch of 3; main is now 6b21c45eae86; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
