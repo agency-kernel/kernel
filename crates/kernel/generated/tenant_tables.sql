@@ -2,7 +2,7 @@
 -- NOT a migration: the tenant schema the blueprints want now. Landed migrations never change (GO2); a change here
 -- needs a new migration, crates/kernel/migrations/NNNN_<name>.sql, that brings a migrated database to this schema
 -- (kernel tests::migration_schema compares the two catalogs; docs/deploy.md "Schema changes").
--- Newest migration when written: 0043_remote_without_site.sql
+-- Newest migration when written: 0044_ui_overlays.sql
 
 -- Accounts (ADR 006, 018): one global sign-in per identity-provider subject. Platform data, not a tenant table: an
 -- account is linked to one Party per agency in that agency's `account_links` (a kernel tenant table, under RLS), so
@@ -62,6 +62,17 @@ CREATE TABLE IF NOT EXISTS config_versions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS config_versions_tenant ON config_versions (tenant_id);
 SELECT kernel_protect('config_versions');
+
+CREATE TABLE IF NOT EXISTS ui_overlays (
+  tenant_id uuid NOT NULL,
+  id uuid NOT NULL,
+  draft jsonb NOT NULL,
+  live jsonb NOT NULL,
+  version int8 NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ui_overlays_tenant ON ui_overlays (tenant_id);
+SELECT kernel_protect('ui_overlays');
 
 CREATE TABLE IF NOT EXISTS org_unit_config_values (
   tenant_id uuid NOT NULL,
@@ -1082,6 +1093,12 @@ BEGIN
     PERFORM kernel_protect(format('%I.config_versions', s)::regclass);
   END IF;
   EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS config_versions_tenant ON %I.config_versions (tenant_id)', s);
+  IF to_regclass(format('%I.ui_overlays', s)) IS NULL THEN
+    EXECUTE format('CREATE TABLE %I.ui_overlays (LIKE public.ui_overlays INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
+    EXECUTE format('ALTER TABLE %I.ui_overlays ADD PRIMARY KEY (tenant_id, id)', s);
+    PERFORM kernel_protect(format('%I.ui_overlays', s)::regclass);
+  END IF;
+  EXECUTE format('CREATE UNIQUE INDEX IF NOT EXISTS ui_overlays_tenant ON %I.ui_overlays (tenant_id)', s);
   IF to_regclass(format('%I.org_unit_config_values', s)) IS NULL THEN
     EXECUTE format('CREATE TABLE %I.org_unit_config_values (LIKE public.org_unit_config_values INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED)', s);
     EXECUTE format('ALTER TABLE %I.org_unit_config_values ADD PRIMARY KEY (tenant_id, id)', s);
@@ -1363,7 +1380,7 @@ BEGIN
   -- CHECK constraints follow public (a later migration may have changed them).
   FOR r IN SELECT t.relname, c.conname, pg_get_constraintdef(c.oid) AS def
     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'event_summaries', 'notification_settings']) LOOP
+    WHERE n.nspname = 'public' AND c.contype = 'c' AND t.relname = ANY (ARRAY['org_closure', 'trail', 'config_values', 'config_versions', 'ui_overlays', 'org_unit_config_values', 'account_links', 'contact_points', 'deliveries', 'saved_views', 'jobs', 'command_replays', 'access_policies', 'org_units', 'memberships', 'delegations', 'invitations', 'periods', 'series', 'occurrences', 'occurrence_rooms', 'participations', 'reports', 'learners', 'individuals', 'cohorts', 'service_types', 'classrooms', 'engagements', 'availabilities', 'capacities', 'proposals', 'report_sections', 'report_scores', 'session_feedback', 'ref_items', 'programmes', 'vsc_reports', 'assessments', 'media_items', 'site_profiles', 'site_contacts', 'partners', 'event_summaries', 'notification_settings']) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_constraint c2 JOIN pg_class t2 ON t2.oid = c2.conrelid
       JOIN pg_namespace n2 ON n2.oid = t2.relnamespace WHERE n2.nspname = s AND t2.relname = r.relname
       AND c2.conname = r.conname AND pg_get_constraintdef(c2.oid) = r.def) THEN

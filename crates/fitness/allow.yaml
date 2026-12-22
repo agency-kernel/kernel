@@ -52,6 +52,9 @@ allow:
   - { rule: H1, file: crates/kernel/src/identity.rs, what: invitations, max: 4, reason: "core contract: sign-in redeems an invitation (ADR 006); the constant, two load errors and one integrity error naming it (the redeeming command is the pack's one module-only command, never named here)" }
   - { rule: H1, file: crates/kernel/src/principal.rs, what: delegations, max: 2, reason: "core contract: acting for someone needs a live delegation row (ADR 004, S11); the constant and its load error" }
   - { rule: H1, file: crates/kernel/src/automations/mod.rs, what: done, reason: "the kernel's job state `done` (closed list in migrations/0004_automations.sql, defined once in Settled::as_str), the same word as an occurrence state but not the pack's" }
+  - { rule: H1, file: crates/kernel/src/catalog.rs, what: draft, reason: "the ui_overlays column `draft`: a tenant's unpublished screen overlay document (ADR 030), the same word as a report state but not the pack's" }
+  - { rule: H1, file: crates/kernel/src/ui_overlays/mod.rs, what: draft, max: 3, reason: "the ui_overlays column `draft` (ADR 030): the unpublished overlay document, the same word as a report state but not the pack's" }
+  - { rule: H1, file: crates/server/src/screens.rs, what: draft, max: 6, reason: "the screen overlay draft (ADR 030): its route /v1/screen-overlays/draft and the `draft` member of the admin's JSON, the same word as a report state but not the pack's" }
   - { rule: H1, file: crates/kernel/src/messaging/recipients.rs, what: memberships, reason: "core contract: guardians are read from memberships.children (ADR 004) in the GUARDIANS query; the table check uses the kernel constant" }
   # H1: `OrgUnit` is the kernel's Cedar hierarchy type (ADR 004); the pack's org-unit entity shares its name.
   - { rule: H1, file: crates/kernel/src/access/mod.rs, what: org_unit, max: 3, reason: "Cedar type OrgUnit of the principal's scope, its units and the hierarchy (core vocabulary, ADR 004), not the pack entity" }
@@ -102,6 +105,8 @@ allow:
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: jobs.spec, reason: "kernel job table: the serialized manifest AutomationDecl a job is pinned to (typed by the manifest model, checked at load)" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: jobs.event, reason: "kernel job table: the serialized kernel JobEvent (a Rust type with deny_unknown_fields, not pack data)" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: jobs.reason, reason: "kernel job table: the serialized Reason (code plus parameters) of a skipped or dead job" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: ui_overlays.draft, reason: "kernel internal: a tenant's screen overlay document (ADR 030), parsed into ui_overlays::OverlayDoc (deny_unknown_fields, format tag, size limits) before every write" }
+  - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: ui_overlays.live, reason: "kernel internal: the published copy of the screen overlay document (ADR 030), written only from a draft that passed OverlayDoc::check against the pack" }
   - { rule: H9, file: crates/kernel/generated/tenant_tables.sql, what: deliveries.reason, reason: "kernel internal outbox: the serialized Reason (code plus parameters) of a failed or skipped delivery" }
   # H11: bounds of arithmetic, not business limits.
   - { rule: H11, file: crates/kernel/src/lease.rs, what: ".clamp(0, 30)", reason: "overflow guard of the retry backoff exponent (2^30 s, far above any max); the delay itself is capped by the declared max" }

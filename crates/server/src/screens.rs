@@ -1,0 +1,407 @@
+//! `/v1/screen-overlays`: the tenant admin's screen customisation (ADR 030): the draft and live documents, a screen's
+//! texts per language (the pack's and the tenant's), saving the draft and publishing it. The kernel decides access
+//! (the tenant's `Settings`: `view` to read, `edit` and a tenant-wide admin to write), the checks and the version;
+//! this edge only shapes the JSON. No key, page or route name appears here: they come from the pack.
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use kernel::ui_overlays::{
+    Labels, NodeOverlay, OverlayDoc, SCREENS_ENTITY, ScreenOverlays, menu, narrow, override_in,
+    required_fields,
+};
+use kernel_api::targets::{Dimension, Targets};
+use kernel_api::{PortError, Reason};
+use manifest::Manifest;
+use manifest::ui::{Node, ResolvedNode};
+use serde_json::{Value as J, json};
+
+use crate::{Problem, Shared, ctx};
+
+type Res = Result<Json<J>, Problem>;
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/v1/screen-overlays", get(read))
+        .route("/v1/screen-overlays/draft", put(save))
+        .route("/v1/screen-overlays/publish", post(publish))
+        .route("/v1/screen-overlays/{route}", get(screen))
+        .route("/v1/screens/{entity}", get(page))
+}
+
+fn invalid(r: Reason) -> Problem {
+    Problem(PortError::Invalid(r))
+}
+
+/// The pack's routes as the console lists them: each with its page, the page's entity, and whether the draft
+/// differs from live for it (a draft badge).
+fn doc_json(m: &Manifest, o: &ScreenOverlays) -> J {
+    let screens: Vec<J> = m
+        .ui
+        .routes
+        .iter()
+        .filter_map(|(id, r)| {
+            let page = r.variants.iter().find(|v| v.applies_when == Default::default())?;
+            let entity = m.ui.pages.get(&page.page).map(|p| p.entity.clone());
+            let keys = screen_keys(m, &page.page);
+            let changed = o.draft.labels.keys().chain(o.live.labels.keys()).any(|l| {
+                keys.iter().any(|k| {
+                    o.draft.labels.get(l).and_then(|t| t.get(k)) != o.live.labels.get(l).and_then(|t| t.get(k))
+                })
+            }) || entries(&o.draft.nodes, &page.page) != entries(&o.live.nodes, &page.page);
+            Some(json!({ "route": id, "page": page.page, "entity": entity, "draft_changed": changed }))
+        })
+        .collect();
+    json!({
+        "version": o.version,
+        "draft": o.draft,
+        "live": o.live,
+        "stale": o.live.stale(m),
+        "draft_stale": o.draft.stale(m),
+        "languages": m.languages(),
+        // The pack's roles and platforms: the preview's choices (`GET /v1/screen-overlays/{route}?roles=&platform=`).
+        "roles": vocabulary(m, Dimension::Audience),
+        "platforms": vocabulary(m, Dimension::Platform),
+        "screens": screens,
+        // The menu as the draft orders it (the live one is `live.menu` applied the same way).
+        "menu": menu(m.ui.routes.keys(), &o.draft.menu)
+            .into_iter()
+            .map(|(route, hidden)| json!({ "route": route, "hidden": hidden }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// The declared values of one targeting dimension (`targets.yaml`).
+fn vocabulary(m: &Manifest, d: Dimension) -> Vec<&str> {
+    m.targets
+        .values
+        .get(&d)
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect()
+}
+
+/// The level-2 entries of `page`.
+fn entries<'a>(nodes: &'a [NodeOverlay], page: &str) -> Vec<&'a NodeOverlay> {
+    nodes.iter().filter(|e| e.page == page).collect()
+}
+
+/// The text of `key` in `locale`: the tenant's (`over`) first, else the pack's, else the key.
+fn text(m: &Manifest, over: &Labels, key: &str, locale: Option<&str>) -> String {
+    override_in(m, over, key, locale)
+        .or_else(|| m.label_in(key, locale))
+        .unwrap_or(key)
+        .to_string()
+}
+
+/// A resolved node with each field's label in `locale`, and `internal` on the fields Cedar masks for readers
+/// without `view_internal` (the admin preview: it cannot decide for another principal, so it flags them).
+fn node_json(
+    m: &Manifest,
+    entity: &str,
+    n: &ResolvedNode,
+    over: &Labels,
+    locale: Option<&str>,
+    flag: bool,
+) -> J {
+    let b = m.blueprint(entity);
+    let fields: Vec<J> = n
+        .fields
+        .iter()
+        .map(|f| {
+            let key = b
+                .and_then(|b| b.fields.iter().find(|x| x.name == *f))
+                .map_or_else(|| f.clone(), |x| x.label.clone());
+            let mut j = json!({ "name": f, "label": text(m, over, &key, locale) });
+            if flag
+                && b.and_then(|b| b.access.as_ref())
+                    .is_some_and(|a| a.internal.contains(f))
+            {
+                j["internal"] = true.into();
+            }
+            j
+        })
+        .collect();
+    json!({
+        "id": n.id, "block": n.block, "variant": n.variant, "fields": fields,
+        "children": n.children.iter().map(|c| node_json(m, entity, c, over, locale, flag)).collect::<Vec<_>>(),
+    })
+}
+
+/// The pack's node tree of a page, before any target or overlay: each field with its label key and whether a create
+/// requires it, each node with the draft's entry for it (the console's element list).
+fn element_json(m: &Manifest, page: &str, entity: &str, n: &Node, draft: &[NodeOverlay]) -> J {
+    let b = m.blueprint(entity);
+    let required = b.map(required_fields).unwrap_or_default();
+    let fields: Vec<J> = n
+        .fields
+        .iter()
+        .map(|f| {
+            let key = b
+                .and_then(|b| b.fields.iter().find(|x| x.name == *f))
+                .map(|x| x.label.clone());
+            json!({ "name": f, "key": key, "required": n.block == kernel::ui_overlays::FORM_BLOCK && required.contains(f),
+                    "internal": b.and_then(|b| b.access.as_ref()).is_some_and(|a| a.internal.contains(f)) })
+        })
+        .collect();
+    json!({
+        "id": n.id, "block": n.block, "fields": fields,
+        "draft": draft.iter().find(|e| e.page == page && e.node == n.id),
+        "children": n.children.iter().map(|c| element_json(m, page, entity, c, draft)).collect::<Vec<_>>(),
+    })
+}
+
+/// Query members naming a target (ADR 011's dimensions a caller may pass); `org_unit` and `period` name records and
+/// are not taken here.
+fn targets_of(p: &BTreeMap<String, String>, also: &[&str]) -> Result<Targets, Problem> {
+    const TAKEN: [Dimension; 4] = [
+        Dimension::Programme,
+        Dimension::Mode,
+        Dimension::Platform,
+        Dimension::Kind,
+    ];
+    let mut t = Targets::default();
+    for (k, v) in p {
+        match Dimension::parse(k).filter(|d| TAKEN.contains(d)) {
+            Some(d) => t.set(d, v),
+            None if also.contains(&k.as_str()) => {}
+            None => {
+                return Err(invalid(
+                    Reason::new("field.unknown").with("field", k.as_str()),
+                ));
+            }
+        }
+    }
+    Ok(t)
+}
+
+/// `GET /v1/screens/{entity}?route=…`: the page the caller gets (ADR 030 decision 4: the pack's page for the
+/// targets and the caller's roles, the fields Cedar never lets them read removed, the tenant's live overlay applied
+/// by `narrow`), with its labels in `?locale=`. A route whose page shows another entity answers not found.
+async fn page(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let b = crate::records::bp(&s, &e)?;
+    let t = targets_of(&p, &["route", "locale"])?;
+    let route = p
+        .get("route")
+        .ok_or_else(|| invalid(Reason::new("field.missing").with("field", "route")))?;
+    let page = s.kernel.screen_for(&c, s.manifest, route, &t).await?;
+    if page.entity != b.entity {
+        return Err(Problem(PortError::NotFound));
+    }
+    let over = s.kernel.screen_labels(&c).await?;
+    let locale = p.get("locale").map(String::as_str);
+    Ok(Json(json!({
+        "route": page.route, "page": page.page, "entity": page.entity,
+        "root": node_json(s.manifest, &page.entity, &page.root, &over, locale, false),
+    })))
+}
+
+/// The i18n keys a page shows: its entity, the fields its nodes show with their options, the entity's states and
+/// commands. Only keys the pack declares.
+fn screen_keys(m: &Manifest, page: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let Some(p) = m.ui.pages.get(page) else {
+        return out;
+    };
+    let Some(b) = m.blueprint(&p.entity) else {
+        return out;
+    };
+    let mut nodes = vec![];
+    p.root.walk(&mut nodes);
+    let shown: BTreeSet<&str> = nodes
+        .iter()
+        .flat_map(|n| n.fields.iter().map(String::as_str))
+        .collect();
+    out.insert(b.label.clone());
+    for f in b.fields.iter().filter(|f| shown.contains(f.name.as_str())) {
+        out.insert(f.label.clone());
+        for o in f.rules.options.iter().chain(&f.rules.value_labels) {
+            out.insert(format!("option.{}.{}.{o}", b.entity, f.name));
+        }
+    }
+    for st in b.lifecycle.iter().flat_map(|l| &l.states) {
+        out.insert(st.label.clone());
+    }
+    for c in b.commands.values() {
+        out.insert(c.label.clone());
+    }
+    out.retain(|k| m.labels.contains_key(k));
+    out
+}
+
+async fn read(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let o = s.kernel.screen_overlays(&c).await?;
+    Ok(Json(doc_json(s.manifest, &o)))
+}
+
+/// One screen's texts: for each key the page shows, the pack's text and the draft's and live overrides in every
+/// language the pack has.
+async fn screen(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(route): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let o = s.kernel.screen_overlays(&c).await?;
+    let targets = targets_of(&p, &["roles", "locale"])?;
+    let m = s.manifest;
+    let page =
+        m.ui.routes
+            .get(&route)
+            .and_then(|r| {
+                r.variants
+                    .iter()
+                    .find(|v| v.applies_when == Default::default())
+            })
+            .ok_or_else(|| Problem(PortError::NotFound))?;
+    let langs = m.languages();
+    let per = |labels: &kernel::ui_overlays::Labels, k: &str| -> BTreeMap<String, String> {
+        langs
+            .iter()
+            .filter_map(|l| {
+                labels
+                    .get(*l)
+                    .and_then(|t| t.get(k))
+                    .map(|v| (l.to_string(), v.clone()))
+            })
+            .collect()
+    };
+    let texts: Vec<J> = screen_keys(m, &page.page)
+        .iter()
+        .map(|k| {
+            let pack: BTreeMap<&str, &str> = langs
+                .iter()
+                .filter_map(|l| {
+                    let v = if *l == manifest::i18n::ENGLISH {
+                        m.labels.get(k)
+                    } else {
+                        m.translations.get(*l).and_then(|t| t.get(k))
+                    };
+                    v.map(|v| (*l, v.as_str()))
+                })
+                .collect();
+            json!({ "key": k, "pack": pack, "draft": per(&o.draft.labels, k), "live": per(&o.live.labels, k) })
+        })
+        .collect();
+    // The preview: the pack's page for the chosen role set and targets, with the draft applied (structure only).
+    let roles: BTreeSet<String> = p
+        .get("roles")
+        .map(|r| {
+            r.split(',')
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    m.targets.check_targets(&targets).map_err(|(d, v)| {
+        invalid(
+            Reason::new(manifest::targets::UNKNOWN_TARGET)
+                .with("dimension", d.as_str())
+                .with("value", v),
+        )
+    })?;
+    let mut preview = m
+        .screen(&route, &targets, &roles)
+        .map_err(|e| Problem(PortError::Internal(e)))?;
+    let required = m
+        .blueprint(&preview.entity)
+        .map(required_fields)
+        .unwrap_or_default();
+    narrow(&mut preview.root, &preview.page, &o.draft.nodes, &required);
+    let locale = p.get("locale").map(String::as_str);
+    let pack_page =
+        m.ui.pages
+            .get(&page.page)
+            .ok_or_else(|| Problem(PortError::NotFound))?;
+    Ok(Json(json!({
+        "route": route, "page": page.page, "entity": pack_page.entity, "version": o.version, "languages": langs,
+        "texts": texts,
+        "elements": element_json(m, &page.page, &pack_page.entity, &pack_page.root, &o.draft.nodes),
+        "preview": node_json(m, &preview.entity, &preview.root, &o.draft.labels, locale, true),
+    })))
+}
+
+fn version_of(m: &serde_json::Map<String, J>) -> Result<i64, Problem> {
+    match m.get("version") {
+        None | Some(J::Null) => Err(invalid(
+            Reason::new("record.version_required").with("entity", SCREENS_ENTITY),
+        )),
+        Some(v) => v
+            .as_i64()
+            .ok_or_else(|| invalid(Reason::new("field.wrong_type").with("field", "version"))),
+    }
+}
+
+/// A body of exactly these members.
+fn body_of<'a>(body: &'a J, members: &[&str]) -> Result<&'a serde_json::Map<String, J>, Problem> {
+    let o = body
+        .as_object()
+        .ok_or_else(|| invalid(Reason::new("field.wrong_type").with("field", "body")))?;
+    if let Some(k) = o.keys().find(|k| !members.contains(&k.as_str())) {
+        return Err(invalid(
+            Reason::new("field.unknown").with("field", k.as_str()),
+        ));
+    }
+    Ok(o)
+}
+
+/// `{ "version": n, "draft": <screen-overlays/1 document> }`.
+async fn save(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(body): Json<J>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let o = body_of(&body, &["version", "draft"])?;
+    let version = version_of(o)?;
+    let draft = match o.get("draft") {
+        Some(d) => d.clone(),
+        None => serde_json::to_value(OverlayDoc::default()).unwrap_or(J::Null),
+    };
+    let o = s.kernel.save_screen_draft(&c, version, &draft).await?;
+    Ok(Json(doc_json(s.manifest, &o)))
+}
+
+/// `{ "version": n, "reason": "..." }`.
+async fn publish(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(body): Json<J>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let o = body_of(&body, &["version", "reason"])?;
+    let version = version_of(o)?;
+    let reason = match o.get("reason") {
+        Some(J::String(r)) => r.as_str(),
+        None | Some(J::Null) => "",
+        Some(_) => {
+            return Err(invalid(
+                Reason::new("field.wrong_type").with("field", "reason"),
+            ));
+        }
+    };
+    let o = s
+        .kernel
+        .publish_screens(&c, s.manifest, version, reason)
+        .await?;
+    Ok(Json(doc_json(s.manifest, &o)))
+}

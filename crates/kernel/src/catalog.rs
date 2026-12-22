@@ -391,6 +391,12 @@ pub enum Measure {
     MonthsSince {
         of: &'static str,
     },
+    /// The distinct values of `of` (a uuid column of the counted rows) and of the listed row's own uuid columns
+    /// `with`, nulls left out (G-PCB-19).
+    Distinct {
+        of: &'static str,
+        with: Vec<&'static str>,
+    },
 }
 
 /// The hop of a count through a uuid list (G24).
@@ -711,6 +717,27 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // bo-screens: tenant screen overlays (ADR 030, `ui_overlays`): one row per tenant, the draft and live
+        // `screen-overlays/1` documents and their version (compared on every save and publish).
+        internal(
+            "ui_overlays",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("draft", Jsonb, false),
+                col("live", Jsonb, false),
+                col("version", Int8, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "ui_overlays_tenant",
+                columns: vec!["tenant_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
+        // end bo-screens
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
         // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
         // index are unchanged.
@@ -1409,12 +1436,16 @@ impl Catalog {
                                     list: intern(&th.list),
                                 }),
                             },
-                            measure: match &c.sum {
-                                None => Measure::Rows,
-                                Some(sum) => Measure::SumMinutes {
+                            measure: match (&c.sum, &c.distinct) {
+                                (Some(sum), _) => Measure::SumMinutes {
                                     from: intern(&sum.minutes_between[0]),
                                     to: intern(&sum.minutes_between[1]),
                                 },
+                                (None, Some(d)) => Measure::Distinct {
+                                    of: intern(&d.of),
+                                    with: d.with.iter().map(|n| intern(n)).collect(),
+                                },
+                                (None, None) => Measure::Rows,
                             },
                         })
                     })

@@ -167,6 +167,12 @@ fn roster_surface(id: &str) -> Vec<(&'static str, String, Option<J>)> {
             Some(json!({ "first_name": "A" })),
         ),
         ("GET", "/v1/records/cohort".into(), None),
+        // The server-built screen of the module's entity (ADR 030): refused like its list when the module is off.
+        (
+            "GET",
+            "/v1/screens/learner?route=route.learners".into(),
+            None,
+        ),
     ]
 }
 
@@ -233,6 +239,24 @@ async fn two_tenants_one_build_module_on_and_off() {
             .list(&w.a.admin, "learners", ListQuery::default())
             .await
             .is_ok()
+    );
+    // And the server-built screen of the module's entity (ADR 030), whatever route asks for it.
+    let targets = kernel_api::targets::Targets::default();
+    let screen = |c| {
+        w.s.kernel
+            .screen_for(c, w.s.manifest, "route.learners", &targets)
+    };
+    let refused = screen(&w.b.admin)
+        .await
+        .expect_err("the kernel refuses the screen of an off module");
+    assert_eq!(
+        refused.reason().code,
+        "route.not_found",
+        "the kernel refuses the screen of an off module"
+    );
+    assert!(
+        screen(&w.a.admin).await.is_ok(),
+        "the screen of an on module is served"
     );
     // Its data stays in place, and is back when the module is.
     assert_eq!(w.db.count(w.b.id, "learners").await, 1);

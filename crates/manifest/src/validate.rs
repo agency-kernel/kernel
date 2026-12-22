@@ -45,7 +45,7 @@ pub const VERSION: &str = "version";
 /// The kernel's own tables (its tenant tables and the control plane's `tenants`). No pack may declare an entity or
 /// a table with one of these names: it would override a kernel entity. The kernel's catalogue test
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
-pub const KERNEL_TABLES: [&str; 14] = [
+pub const KERNEL_TABLES: [&str; 15] = [
     "accounts",
     "account_links",
     "tenants",
@@ -60,6 +60,7 @@ pub const KERNEL_TABLES: [&str; 14] = [
     "jobs",
     "command_replays",
     "access_policies",
+    "ui_overlays",
 ];
 
 fn ident(s: &str) -> bool {
@@ -1878,6 +1879,27 @@ fn read_model(
                     format!(
                         "count {}: sum: minutes_between must name two visible timestamp fields of {}, on a count without through",
                         c.name, c.entity
+                    ),
+                ));
+            }
+        }
+        // `distinct` (G-PCB-19): a uuid field of the counted entity and uuid fields of this record, none internal (the
+        // count would tell whether two of them hold the same person), on a direct count of rows (not a sum, not
+        // through a list, which counts distinct people already).
+        if let Some(d) = &c.distinct {
+            let uuid = |x: &Blueprint, n: &str| {
+                x.field(n).is_some_and(|fd| fd.ty == FieldType::Uuid) && !internal(x, n)
+            };
+            let ok = c.through.is_none()
+                && c.sum.is_none()
+                && target.is_some_and(|x| uuid(x, &d.of))
+                && d.with.iter().all(|n| uuid(b, n));
+            if !ok {
+                return Err(err(
+                    f,
+                    format!(
+                        "count {}: distinct: of must be a visible uuid field of {} and with visible uuid fields of {}, on a count without through or sum",
+                        c.name, c.entity, b.entity
                     ),
                 ));
             }

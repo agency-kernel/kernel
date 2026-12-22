@@ -297,6 +297,10 @@ generic_api:
   # caller who sent it, while they may view the entity.
   - { method: POST, path: "/v1/bulk/{entity}/{command}", command: "{command}", entity: "{entity}" }
   - { method: GET, path: "/v1/bulk/{entity}/jobs/{id}", action: view, entity: "{entity}" }
+# bo-screens: the page a reader gets (ADR 030 decision 4, `crates/server/src/screens.rs`): the pack's page for the
+# route and targets, the fields Cedar never lets the caller read removed, the tenant's live overlay applied.
+  - { method: GET, path: "/v1/screens/{entity}", action: view, entity: "{entity}" }
+# end bo-screens
 # Kernel resources that are not records: the action is checked on a kernel entity type of the Cedar schema
 # (`resource`), not on a pack entity. Agency settings (docs/ui-directory-settings-api.md §2): the tenant's
 # `Settings`, view to read, edit to change (`probe_body` is a valid change: the probes reach the access check).
@@ -309,6 +313,14 @@ kernel:
   - { method: GET, path: "/v1/settings/explain", action: view, resource: Settings, kind: detail }
   # end bo-settings
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
+# bo-screens: tenant screen overlays (ADR 030, `crates/server/src/screens.rs`): the same principals as the settings
+# (view to read, edit to save and publish). `crates/server/tests/screens.rs` probes these for a role without the
+# action and from another tenant.
+  - { method: GET, path: "/v1/screen-overlays", action: view, resource: Settings, kind: detail }
+  - { method: GET, path: "/v1/screen-overlays/{route}", action: view, resource: Settings, kind: detail }
+  - { method: PUT, path: "/v1/screen-overlays/draft", action: edit, resource: Settings, kind: write, probe_body: { version: 0, draft: { format: screen-overlays/1 } } }
+  - { method: POST, path: "/v1/screen-overlays/publish", action: edit, resource: Settings, kind: write, probe_body: { version: 0, reason: probe } }
+# end bo-screens
 # The signed-in person's inbox (back office D19, `crates/server/src/inbox.rs`): their own messages on an inbox channel,
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to
 # mark. `crates/server/tests/inbox.rs` probes these for another person, acting for someone and another tenant.

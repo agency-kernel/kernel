@@ -277,6 +277,9 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                         of,
                         today: chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
                     },
+                    crate::catalog::Measure::Distinct { of, with } => {
+                        query::Measure::Distinct { of, with }
+                    }
                 };
                 let count = query::Count { measure, ..count };
                 let cq = ListQuery::default()
@@ -898,4 +901,50 @@ fn check_list(files: &[String]) -> Result<(), String> {
             "last migration is {last:?}, not the placement upgrade"
         ))
     }
+}
+
+/// G-PCB-19 (bundle-3 review): a reader who may see none of the counted rows (view `Never`, or their module off)
+/// counts none of them; a distinct count then reads only the listed row's own people, never the related table.
+#[test]
+fn a_distinct_count_under_never_reads_only_the_rows_own_people() {
+    let cat = Catalog::builtin();
+    let occ = cat.table("occurrences").expect("occurrences");
+    let c = occ
+        .counts
+        .iter()
+        .find(|c| c.name == "expected_count")
+        .expect("the tutoring pack's expected_count");
+    let rel = cat.table(c.table).unwrap();
+    let (of, with) = match &c.measure {
+        crate::catalog::Measure::Distinct { of, with } => (*of, with.as_slice()),
+        m => panic!("expected_count is a distinct count: {m:?}"),
+    };
+    let render = |measure: query::Measure| {
+        let count = query::Count {
+            name: c.name,
+            table: rel,
+            by: c.by,
+            on: c.on,
+            where_in: &c.where_in,
+            view: Residual::Never,
+            through: None,
+            measure,
+        };
+        query::count_expr(
+            &count,
+            occ,
+            &mut query::Binder::new(TenantId(Uuid::new_v4())),
+        )
+        .unwrap()
+    };
+    let sql = render(query::Measure::Distinct { of, with });
+    assert!(
+        !sql.contains(rel.name) && sql.contains("count(DISTINCT") && sql.contains("provider_id"),
+        "G-PCB-19 under Never a distinct count reads the row's own people only: {sql}"
+    );
+    assert_eq!(
+        render(query::Measure::Rows),
+        "0::int8",
+        "G-PCB-19 under Never a plain count is 0"
+    );
 }

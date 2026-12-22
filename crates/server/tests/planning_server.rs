@@ -3399,6 +3399,38 @@ async fn occurrence_details_organisers_and_delivery_mode() {
         .cloned()
         .unwrap_or_else(|| panic!("{events}"));
     assert_eq!(row["head_count"], json!(2), "{row}");
+    // G-PCB-19: who it expects: its provider and pupil and its two organisers, each once.
+    assert_eq!(
+        row["expected_count"],
+        json!(4),
+        "G-PCB-19 expects the session's own people: {row}"
+    );
+    // A planned one-to-one session has no participation yet, but expects its provider and pupil.
+    // (A day of its own outside March, where `event` counts its days.)
+    let one = w
+        .occ_ok(W::occ_body(
+            w.site_a,
+            (ta, child),
+            None,
+            "2027-04-01T09:00:00Z",
+            "2027-04-01T10:00:00Z",
+        ))
+        .await;
+    let lessons = w
+        .ok("GET", "/v1/records/occurrence?f.kind=tutorial", None)
+        .await;
+    let row = lessons["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == one["id"])
+        .cloned()
+        .unwrap_or_else(|| panic!("{lessons}"));
+    assert_eq!(
+        (&row["head_count"], &row["expected_count"]),
+        (&json!(0), &json!(2)),
+        "G-PCB-19 a planned session expects its provider and pupil: {row}"
+    );
     // G-PCB-6, G45: a list filters on a meeting's type, and on a session's event type and activity (a tab preset or a
     // reference picker in the filter bar).
     let listed = |q: String| {
@@ -3600,12 +3632,17 @@ async fn occurrence_details_organisers_and_delivery_mode() {
                 .unwrap()
                 .iter()
                 .find(|o| o["id"] == id)
-                .map(|o| o["head_count"].clone())
+                .map(|o| (o["head_count"].clone(), o["expected_count"].clone()))
                 .unwrap_or_else(|| panic!("{j}"))
         }
     };
-    assert_eq!(head(w.admin.clone()).await, json!(1));
-    assert_eq!(head(tok(guardian)).await, json!(0), "the guardian's count");
+    assert_eq!(head(w.admin.clone()).await, (json!(1), json!(3)));
+    // G-PCB-19: the guardian sees no participation, so expects only the people the session itself names.
+    assert_eq!(
+        head(tok(guardian)).await,
+        (json!(0), json!(2)),
+        "the guardian's counts"
+    );
     // G60: without a pair, the creator's mode (in person by default).
     assert_eq!(rec(&info["id"]).await["delivery_mode"], json!("in_person"));
     let remote = w

@@ -581,10 +581,16 @@ async fn meta(
             .then(|| entity.to_string())
     };
     let locale = p.get(LOCALE).map(String::as_str);
-    let label = |k: &str| {
+    // The tenant's live label overrides come first (ADR 030 decision 3).
+    let over = s.kernel.screen_labels(&c).await?;
+    let pack = |k: &str| {
         s.manifest
             .label_in(k, locale)
             .map_or_else(|| k.to_string(), str::to_string)
+    };
+    let label = |k: &str| match kernel::ui_overlays::override_in(s.manifest, &over, k, locale) {
+        Some(v) => v.to_string(),
+        None => pack(k),
     };
     let fields: Vec<J> = b
         .fields
