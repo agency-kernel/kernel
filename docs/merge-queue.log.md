@@ -378,3 +378,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 02:42 | `approved/boui/console-settings-live/eb4ed5888eed` | 1 | conflict | boui/console-settings-live does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50946910940 |
 | 2026-12-22 03:08 | `approved/kgap/bundle-4/611b72e0609d` | 1 | landed | main is now 441ca6e0b237; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50953565018 |
 | 2026-12-22 03:33 | `approved/kvid/f-video-livekit-2/6e0a6578d5b0` | 1 | landed | main is now 02c1c1c05055; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50958139318 |
+| 2026-12-22 04:07 | `approved/kgap/bundle-5/883e89050ead` | 1 | landed | main is now 736e2156e17e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50962261257 |
