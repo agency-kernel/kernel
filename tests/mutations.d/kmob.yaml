@@ -105,3 +105,20 @@ mutations:
     replace: "        let doc = if true {"
     run: cargo test -p server --all-features --lib web_signin::tests::sign_in_links_only_in_testkit_builds
     fails_with: "a product build without sign-in takes none either"
+  # The pages' CSP opens the provider's origin only, never more.
+  - id: kmob-signin-csp-exact
+    rule: kmob-3
+    file: crates/server/src/ui.rs
+    search: "Some(origin) => format!(\"{CSP}; connect-src 'self' {origin}\"),"
+    replace: "Some(_) => format!(\"{CSP}; connect-src *\"),"
+    run: cargo test -p server --all-features --lib ui::tests::with_a_sign_in_the_pages_may_call_the_providers_origin_and_no_other
+    fails_with: "the page's CSP adds exactly the provider's origin"
+  # The address that comes back is a path on this origin only (rev1 #39).
+  - id: kmob-signin-route-origin
+    rule: kmob-2
+    file: spikes/s4-ui/web/src/signin.ts
+    search: "if (/^\\/(?![/\\\\])/.test(cb.route))"
+    replace: "if (/^\\//.test(cb.route))"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "a kept route to another host is not restored"

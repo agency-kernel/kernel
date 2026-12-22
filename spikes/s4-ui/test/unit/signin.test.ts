@@ -213,3 +213,16 @@ test('links off and a link in the address: the tab signs in at the provider inst
   const on = fakeWin(`${APP}/app/#token=demo`);
   assert.deepEqual(await signInFirst(on.w, settings, true), { kind: 'ready' });
 });
+
+test('the address that comes back is a path on this origin only, never another host', async () => {
+  for (const route of ['//evil.example.test/x', '/\\evil.example.test/x']) {
+    const a = fakeWin(`${APP}/app/`);
+    await signInFirst(a.w, settings);
+    const state = new URL(a.loc.assigned[0]).searchParams.get('state');
+    const kept = JSON.parse(a.store.getItem(PENDING_KEY)!);
+    a.store.setItem(PENDING_KEY, JSON.stringify({ ...kept, route }));
+    const back = fakeWin(`${APP}/app/?code=abc&state=${state}`, a.store);
+    assert.deepEqual(await signInFirst(back.w, settings), { kind: 'ready' });
+    assert.equal(back.loc.href, `${APP}/app/`, `a kept route to another host is not restored: ${route}`);
+  }
+});

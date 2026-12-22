@@ -140,9 +140,14 @@ static NATIVE_APP: LazyLock<Option<Arc<Snapshot>>> = LazyLock::new(|| {
     )
 });
 
-/// The web app's routes, serving the build `AP_UI_DIR` names.
+/// The web app's routes, serving the build `AP_UI_DIR` names, with the browser sign-in settings
+/// (`crate::web_signin`).
 pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    routes_at(Mount::Web, APP.clone())
+    routes_with(
+        Mount::Web,
+        APP.clone(),
+        Some(crate::web_signin::WEB.clone()),
+    )
 }
 
 /// The usager app's routes, serving the build `AP_NATIVE_DIR` names.
@@ -156,12 +161,50 @@ pub fn routes_at<S: Clone + Send + Sync + 'static>(
     mount: Mount,
     app: Option<Arc<Snapshot>>,
 ) -> Router<S> {
-    let (a, b, c) = (app.clone(), app.clone(), app);
+    routes_with(mount, app, None)
+}
+
+/// `routes_at`, and for the web app its browser sign-in (`crate::web_signin`): `/app/signin.json` answers the
+/// server's document (`None`: the build's own file), and with a sign-in on, the pages' CSP lets them call the identity
+/// provider's origin and no other (`page_csp`).
+pub fn routes_with<S: Clone + Send + Sync + 'static>(
+    mount: Mount,
+    app: Option<Arc<Snapshot>>,
+    signin: Option<crate::web_signin::WebSignIn>,
+) -> Router<S> {
+    let (a, b, c, d) = (app.clone(), app.clone(), app.clone(), app);
     match mount {
-        Mount::Web => Router::new()
-            .route("/app", get(move || to_root(mount, a)))
-            .route("/app/", get(move || page(b)))
-            .route("/app/{*path}", get(move |uri: Uri| under(mount, c, uri))),
+        Mount::Web => {
+            let connect = signin.as_ref().and_then(|w| w.connect.clone());
+            let doc = signin.map(|w| w.doc);
+            let r = Router::new()
+                .route("/app", get(move || to_root(mount, a)))
+                .route("/app/signin.json", get(move || signin_settings(d, doc)))
+                .route("/app/", get(move || page(b)))
+                .route("/app/{*path}", get(move |uri: Uri| under(mount, c, uri)));
+            match connect.map(|o| HeaderValue::from_str(&page_csp(Some(&o)))) {
+                Some(Ok(csp)) => {
+                    r.layer(axum::middleware::map_response(move |mut res: Response| {
+                        let csp = csp.clone();
+                        async move {
+                            // only the answers that carry a CSP (the HTML pages) get the wider one
+                            if res.headers().contains_key(header::CONTENT_SECURITY_POLICY) {
+                                res.headers_mut()
+                                    .insert(header::CONTENT_SECURITY_POLICY, csp);
+                            }
+                            res
+                        }
+                    }))
+                }
+                Some(Err(_)) => {
+                    eprintln!(
+                        "browser sign-in: the identity origin is not a header value; the CSP is unchanged"
+                    );
+                    r
+                }
+                None => r,
+            }
+        }
         Mount::Native => Router::new()
             .route("/app/native", get(move || to_root(mount, a)))
             .route("/app/native/", get(move || page(b)))
@@ -172,11 +215,29 @@ pub fn routes_at<S: Clone + Send + Sync + 'static>(
     }
 }
 
+/// The pages' CSP: only the app's own files, and with a browser sign-in, calls (`connect-src`) to the identity
+/// provider's origin as well, to trade the sign-in code for a token.
+pub fn page_csp(connect: Option<&str>) -> String {
+    match connect {
+        Some(origin) => format!("{CSP}; connect-src 'self' {origin}"),
+        None => CSP.to_string(),
+    }
+}
+
 /// The mount's own path goes to the mount with a `/`, so the app's relative URLs resolve under it.
 async fn to_root(mount: Mount, app: Option<Arc<Snapshot>>) -> Response {
     match app {
         Some(_) => Redirect::permanent(&format!("{}/", mount.prefix())).into_response(),
         None => not_found(),
+    }
+}
+
+/// The server's sign-in document, or (none) the build's file. Only with a build: without one, every `/app` path is an
+/// unknown route.
+async fn signin_settings(app: Option<Arc<Snapshot>>, signin: Option<Bytes>) -> Response {
+    match (app.as_deref(), signin) {
+        (Some(_), Some(doc)) => file_response(doc, "signin.json"),
+        (a, _) => serve(a, "signin.json"),
     }
 }
 
@@ -390,6 +451,85 @@ mod tests {
         );
         // /app goes to /app/, so the app's relative URLs resolve under it
         assert_eq!(hdr(&get_at(app, "/app").await, header::LOCATION), "/app/");
+    }
+
+    #[tokio::test]
+    async fn the_signin_settings_come_from_the_server_never_from_the_build() {
+        use crate::web_signin::WebSignIn;
+        let dir = app_dir("signin");
+        std::fs::write(dir.join("app/signin.json"), r#"{"token_links":true}"#).unwrap();
+        let app = Some(Arc::new(Snapshot::load(&dir.join("app")).unwrap()));
+        let on = |app: Option<Arc<Snapshot>>, s: Option<WebSignIn>| {
+            routes_with::<()>(Mount::Web, app, s)
+        };
+        let w = WebSignIn {
+            doc: Bytes::from_static(br#"{"client_id":"web-app"}"#),
+            connect: Some("https://id.example.test".into()),
+        };
+        let r = get_in(on(app.clone(), Some(w.clone())), "/app/signin.json").await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(hdr(&r, header::CONTENT_TYPE), "application/json");
+        assert_eq!(hdr(&r, header::CACHE_CONTROL), "no-cache");
+        assert_eq!(hdr(&r, header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+        assert_eq!(
+            hdr(&r, header::CONTENT_SECURITY_POLICY),
+            "",
+            "a JSON answer carries no CSP"
+        );
+        assert_eq!(
+            body(r).await,
+            r#"{"client_id":"web-app"}"#,
+            "the server's settings"
+        );
+        let r = get_in(
+            on(app.clone(), Some(WebSignIn::off(false))),
+            "/app/signin.json",
+        )
+        .await;
+        assert_eq!(
+            body(r).await,
+            "{}",
+            "a product build without sign-in: no links, whatever the build ships"
+        );
+        let r = get_in(on(None, Some(w)), "/app/signin.json").await;
+        assert_eq!(
+            r.status(),
+            StatusCode::NOT_FOUND,
+            "no build: no app, settings or not"
+        );
+    }
+
+    #[tokio::test]
+    async fn with_a_sign_in_the_pages_may_call_the_providers_origin_and_no_other() {
+        use crate::web_signin::WebSignIn;
+        let app = snapshot("csp");
+        let w = WebSignIn {
+            doc: Bytes::from_static(b"{}"),
+            connect: Some("https://id.example.test".into()),
+        };
+        let r = routes_with::<()>(Mount::Web, app.clone(), Some(w));
+        let open = format!("{CSP}; connect-src 'self' https://id.example.test");
+        for uri in ["/app/", "/app/index.html"] {
+            let p = get_in(r.clone(), uri).await;
+            assert_eq!(
+                hdr(&p, header::CONTENT_SECURITY_POLICY),
+                open,
+                "the page's CSP adds exactly the provider's origin: {uri}"
+            );
+        }
+        assert_eq!(
+            hdr(
+                &get_in(r, "/app/assets/main-abc.js").await,
+                header::CONTENT_SECURITY_POLICY
+            ),
+            ""
+        );
+        let off = routes_with::<()>(Mount::Web, app, Some(WebSignIn::off(true)));
+        assert_eq!(
+            hdr(&get_in(off, "/app/").await, header::CONTENT_SECURITY_POLICY),
+            CSP,
+            "no sign-in: the closed CSP"
+        );
     }
 
     #[tokio::test]
