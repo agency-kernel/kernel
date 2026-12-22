@@ -37,6 +37,7 @@ pub mod migrate;
 mod modules;
 mod org_scope;
 pub mod placement;
+pub mod platform;
 mod policies;
 mod principal;
 mod query;

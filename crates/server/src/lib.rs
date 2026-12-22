@@ -12,6 +12,7 @@ pub mod matching;
 mod modules;
 pub mod oidc;
 pub mod origin;
+pub mod platform;
 pub mod records;
 pub mod reports;
 pub mod role;
@@ -279,6 +280,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(history::routes())
         .merge(inbox::routes())
         .merge(matching::routes())
+        .merge(platform::routes(state.clone()))
         .merge(reports::routes())
         .merge(settings::routes())
         .merge(settings_drafts::routes())

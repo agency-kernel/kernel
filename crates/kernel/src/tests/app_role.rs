@@ -280,8 +280,8 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
     ))
     .await;
     // Exactly these table privileges (effective: direct, through PUBLIC or a role it belongs to): S/I/U/D on a
-    // tenant table, SELECT on tenants and kernel_migrations, SELECT/INSERT on accounts, nothing elsewhere (a
-    // partition is reached only through its parent, under the parent's policy). TRUNCATE
+    // tenant table, SELECT on tenants, kernel_migrations and platform_operators, SELECT/INSERT on accounts, nothing
+    // elsewhere (a partition is reached only through its parent, under the parent's policy). TRUNCATE
     // ignores RLS; REFERENCES and TRIGGER are not the app's business.
     out.extend(
         q(format!(
@@ -292,7 +292,7 @@ async fn wall_problems(c: &tokio_postgres::Client) -> Vec<String> {
                coalesce((SELECT string_agg(p, ',' ORDER BY p) FROM unnest(ARRAY['DELETE', 'INSERT', 'REFERENCES',
                  'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE']) p
                  WHERE has_table_privilege('kernel_app', c.oid, p)), '-') AS have,
-               CASE WHEN n.nspname = 'public' AND c.relname IN ('tenants', 'kernel_migrations') THEN 'SELECT'
+               CASE WHEN n.nspname = 'public' AND c.relname IN ('tenants', 'kernel_migrations', 'platform_operators') THEN 'SELECT'
                     WHEN n.nspname = 'public' AND c.relname = 'accounts' THEN 'INSERT,SELECT'
                     WHEN c.relkind IN ('r', 'p') AND NOT c.relispartition AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
                       AND a.attname = 'tenant_id' AND NOT a.attisdropped) THEN 'DELETE,INSERT,SELECT,UPDATE'

@@ -149,6 +149,17 @@ whatever the last proxy appended, which need not be the client's address. The `a
 empty or not a header name, and refuses a redeem that arrives without the header, or whose value is not an IP address
 (`edge.client_address_missing`, 503, logged) rather than putting every such client in one limit window.
 
+**Platform operators (ADR 029).** The `api` component opens `/v1/platform/*` when `AP_OIDC_OPERATOR_AUDIENCE` names
+the operator project at the identity provider: a project of its own, with its own application, that only operators are
+granted, whose sign-in policy requires a second factor (an access token does not say whether one was used, so the
+provider enforces it). It must differ from `AP_OIDC_AUDIENCE`, or the `api` does not start. The app role cannot add
+an operator, so the database owner adds the first one, with the subject id the provider shows for that account:
+
+```sql
+INSERT INTO platform_operators (id, issuer, subject, email, role)
+VALUES (gen_random_uuid(), '<AP_OIDC_ISSUER>', '<subject id>', '<email>', 'platform_admin');
+```
+
 `crates/fitness/tests/deploy_gate.rs` (part of `cargo test`) fails if `deploy.yml` gets any trigger besides
 `workflow_dispatch`, or a job with an `environment:` loses its `DEPLOY_ENABLED` and `main` condition.
 
