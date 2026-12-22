@@ -3,12 +3,12 @@
 # test/e2e/serial.mjs (fixed ports).
 format: mutations/1
 mutations:
-  # The bar wraps again from a medium window up: a long title pushes search and bell to a second row.
+  # A long title counts its whole text toward the fit again: it pushes search and bell to a second row.
   - id: ui-topbar-one-row-nowrap
     rule: uifix-tb-1
     file: spikes/s4-ui/web/src/styles.css
-    search: ".app:not([data-size='compact']) .top { flex-wrap: nowrap; }"
-    replace: ".app:not([data-size='compact']) .top { flex-wrap: wrap; }"
+    search: ".app:not([data-size='compact']) .top > h1 { flex: 1 1 0;"
+    replace: ".app:not([data-size='compact']) .top > h1 { flex: 1 1 auto;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off topbar-one-row'
     fails_with: "G-PCC-PW6: TOP BAR STAYS ONE ROW"
