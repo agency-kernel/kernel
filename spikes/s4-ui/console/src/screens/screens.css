@@ -1,0 +1,35 @@
+/* The Screens page (ADR 030): the console's look (white cards, 1 px border, 10 px corners, one blue accent). */
+.screens { display: flex; flex-direction: column; gap: 14px; }
+.screens-body { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.screens-body > nav { flex: 0 1 220px; min-width: 0; }
+.screens-body > .preview-card { flex: 1 1 400px; }
+.screens-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.screens-head p { margin: 0; max-width: 780px; font-size: 13px; }
+.screens-head .btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; }
+.screens-head .btn.quiet { background: #e9ecf2; color: #434b58; }
+.audience { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.chip { min-height: 32px; padding: 0 12px; border: 1px solid #d5dae2; border-radius: 99px; background: #fff; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink); }
+.chip[aria-pressed='true'] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.small { font-size: 12px; }
+.screen-list { display: flex; flex-direction: column; gap: 2px; padding: 8px; }
+.screen-list button { display: flex; flex-direction: column; gap: 2px; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; text-align: left; color: var(--ink); }
+.screen-list button[aria-current='page'] { background: #eef1fd; }
+.screen-list .name { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; }
+.screen-list .mark { font-size: 11px; color: var(--accent); }
+.preview-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.preview-card .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.screens .pills { display: inline-flex; border: 1px solid #d5dae2; border-radius: 8px; overflow: hidden; }
+.screens .pills button { min-height: 36px; padding: 0 12px; border: 0; background: #fff; font: inherit; font-size: 13px; }
+.screens .pills button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.frame { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--bg); overflow-x: auto; }
+.frame.mobile { max-width: 390px; margin: 0 auto; }
+.frame .pv-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.frame.mobile .pv-split { grid-template-columns: minmax(0, 1fr); }
+.frame .pv-stack { display: flex; flex-direction: column; gap: 10px; }
+.pv-table, .pv-form, .pv-detail, .pv-filters { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow-x: auto; }
+.pv-field { display: flex; justify-content: space-between; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.pv-field:last-child { border-bottom: 0; }
+.pv-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.pv-filters .pv-field { border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; }
+.icon { min-width: 32px; min-height: 32px; border: 1px solid #d5dae2; border-radius: 7px; background: #fff; font: inherit; }
+.reset { align-self: flex-start; min-height: 32px; }

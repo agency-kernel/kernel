@@ -43,6 +43,24 @@ export type EntityMeta = {
   list?: { search: string[]; filter: string[]; sort: string[]; default_sort?: string | null; operators?: Record<string, string[]>; spans?: string[] };
 };
 
+/**
+ * The entity's metadata with a list's own wording of option and state values (G-PCA-21: `option_labels`, by field then
+ * value): a field's options, and the states when the field is the status field, take the list's label for a value it
+ * names; every other label, and every value, stays. The same object when there is nothing to relabel.
+ */
+export function relabelMeta(meta: EntityMeta | null, labels: Record<string, Record<string, string>> | undefined): EntityMeta | null {
+  if (!meta || !labels || !Object.keys(labels).length) return meta;
+  const own = (field: string, o: { value: string; label: string }) => {
+    const l = labels[field]?.[o.value];
+    return typeof l === 'string' && l ? { ...o, label: l } : o;
+  };
+  return {
+    ...meta,
+    fields: meta.fields.map((f) => (labels[f.name] && f.options?.length ? { ...f, options: f.options.map((o) => own(f.name, o)) } : f)),
+    states: meta.status_field && labels[meta.status_field] ? meta.states.map((s) => own(meta.status_field!, s)) : meta.states,
+  };
+}
+
 /** A section title's count (G-PCL-10): a query's total, or a count query's `count`; nothing while unknown. */
 export function sectionCount(res: { rows: readonly Record<string, unknown>[]; total?: number; error?: unknown } | null | undefined): number | undefined {
   if (!res || res.error) return undefined;

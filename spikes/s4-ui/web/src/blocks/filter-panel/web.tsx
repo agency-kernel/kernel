@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react';
 import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
-import { useEntityMeta } from './hooks.ts';
-import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, targetQuery, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
+import { useTargetMeta } from './hooks.ts';
+import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
 import './styles.css';
 
 export function presetLabel(ctx: RenderCtx, p: Preset): string {
@@ -146,7 +146,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   const p = node.props;
   const targets: string[] = p.targets ?? [];
   const fields: PanelField[] = (p.fields ?? []).filter((f: any) => f && typeof f.field === 'string');
-  const meta = useEntityMeta(ctx, targetQuery(ctx.doc.root, targets[0]));
+  const meta = useTargetMeta(ctx, targets[0]);
   const current: string = ctx.state?.[stateKey.filter(targets[0])] ?? '';
   const [state, setPanel] = useState<PanelState>({});
   const [emitted, setEmitted] = useState('');

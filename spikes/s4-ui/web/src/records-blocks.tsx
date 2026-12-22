@@ -7,7 +7,8 @@ import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadg
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
-import { decimalScale, decimalText, toneCssVar, toneOf } from '@s4/runtime';
+import { decimalScale, decimalText, relabelMeta, toneCssVar, toneOf } from '@s4/runtime';
+import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { HUNDREDTHS_WIDGET, MINUTES_WIDGET, MONEY_CENTS_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
@@ -198,7 +199,9 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
 
 export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const p = node.props;
-  const meta = useMeta(ctx, p.query);
+  // the entity's metadata, worded as this list words its values (G-PCA-21): cells, cards and filters read it
+  const entityMeta = useMeta(ctx, p.query);
+  const meta = useMemo(() => relabelMeta(entityMeta, p.option_labels), [entityMeta, p.option_labels]);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 300);
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -1041,7 +1044,9 @@ function TermEditor({ t, f, meta, ctx, set, idBase, fields, alt }: { t: DraftTer
 export const FilterBar = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   const targets: string[] = p.targets;
-  const meta = useMeta(ctx, targetQuery(ctx, targets[0]));
+  // worded as the target list words its values (G-PCA-21)
+  const entityMeta = useMeta(ctx, targetQuery(ctx, targets[0]));
+  const meta = useMemo(() => relabelMeta(entityMeta, targetNode(ctx.doc.root, targets[0])?.props.option_labels), [entityMeta, ctx.doc.root, targets[0]]);
   const fields: BarField[] = p.fields.map((f: any) => (typeof f === 'string' ? { field: f } : f));
   const initial = (): Draft => fields.map((f) => [emptyTerm(f.field)]);
   const current = ctx.state?.[stateKey.filter(targets[0])] ?? '';
