@@ -14,6 +14,7 @@ import { TenantsPage, type TenantList } from './pages/tenants';
 import { useDraft } from './draft';
 import { PAGES, parseHash, type Where } from './routes';
 import { ScreensPage } from './screens/page';
+import { TerminologyPage } from './screens/terminology';
 import { FIXTURES, useResource, type Loaded, type Resource } from './source';
 import './styles.css';
 
@@ -81,6 +82,8 @@ function Console({ token }: { token: string }) {
         <h1>{t(page.label)}</h1>
         {where.group === 'tenant' && where.page === 'screens' ? (
           <ScreensPage token={token} tenant={tenant} locale={sel.locale} />
+        ) : where.group === 'tenant' && where.page === 'terminology' ? (
+          <TerminologyPage token={token} tenant={tenant} locale={sel.locale} />
         ) : (
           <PageBody page={page.resource} endpoint={page.endpoint} list={list} tenant={tenant} draft={draft} />
         )}

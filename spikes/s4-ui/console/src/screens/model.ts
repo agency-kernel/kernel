@@ -15,7 +15,15 @@ export type Doc = {
   labels: Record<string, Record<string, string>>;
   nodes?: NodeEntry[];
   menu?: { order?: string[]; hidden?: string[] };
+  /** The glossary (ADR 030 decision 10): the tenant's words for the pack's declared terms. */
+  terms?: Record<string, TermEntry>;
 };
+export type Surface = 'back_office' | 'app' | 'onboarding' | 'messages';
+export const SURFACES: readonly Surface[] = ['back_office', 'app', 'onboarding', 'messages'];
+export type Words = { one: string; other: string };
+export type TermEntry = { uses: Surface[]; words: Record<string, Words> };
+/** A term the pack declares: its words per language and a few pack texts that hold it. */
+export type TermDecl = { id: string; words: Record<string, Words>; samples: { key: string; pack: Record<string, string> }[] };
 export type Overlays = {
   version: number;
   draft: Doc;
@@ -27,6 +35,10 @@ export type Overlays = {
   menu: { route: string; hidden: boolean }[];
   /** The roles a preview can be shown for (the pack's audience values). */
   roles?: string[];
+  /** The platforms a preview can be shown for (the pack's platform values). */
+  platforms?: string[];
+  /** The pack's declared terms; absent while the server has no glossary (bos/screen-terminology). */
+  terms?: TermDecl[];
 };
 export type ElementField = { name: string; key: string | null; required: boolean; internal: boolean };
 export type Element = { id: string; block: string; fields: ElementField[]; draft: NodeEntry | null; children: Element[] };
@@ -61,6 +73,8 @@ export function changeCount(draft: Doc, live: Doc): number {
   const after = new Map((draft.nodes ?? []).map((e) => [key(e), JSON.stringify(e)]));
   for (const k of new Set([...before.keys(), ...after.keys()])) if (before.get(k) !== after.get(k)) n += 1;
   if (JSON.stringify(draft.menu ?? {}) !== JSON.stringify(live.menu ?? {})) n += 1;
+  for (const id of new Set([...Object.keys(draft.terms ?? {}), ...Object.keys(live.terms ?? {})]))
+    if (JSON.stringify(draft.terms?.[id] ?? null) !== JSON.stringify(live.terms?.[id] ?? null)) n += 1;
   return n;
 }
 
@@ -130,5 +144,55 @@ export function narrowPreview(n: PreviewNode, page: string, d: Doc, lang: string
 export function fieldIndex(e: Element, out = new Map<string, ElementField>()): Map<string, ElementField> {
   for (const f of e.fields) if (!out.has(f.name) || f.required) out.set(f.name, f);
   for (const c of e.children) fieldIndex(c, out);
+  return out;
+}
+
+/** `doc` with the glossary entry of `id` set (`null`: removed, the pack's words again). */
+export function setTerm(doc: Doc, id: string, entry: TermEntry | null): Doc {
+  const terms = { ...(doc.terms ?? {}) };
+  if (entry && Object.keys(entry.words).length > 0) terms[id] = entry;
+  else delete terms[id];
+  const { terms: _, ...rest } = doc;
+  return Object.keys(terms).length ? { ...rest, terms } : rest;
+}
+
+const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+/** The (pack word, tenant word) pairs of one term in `lang`, each also with a leading capital, longest first. */
+export function termPairs(decl: TermDecl, entry: TermEntry | undefined, lang: string): [string, string][] {
+  const from = decl.words[lang];
+  const to = entry?.words[lang];
+  if (!from || !to) return [];
+  const out: [string, string][] = [];
+  for (const f of ['one', 'other'] as const) if (from[f]) out.push([capital(from[f]), capital(to[f])], [from[f], to[f]]);
+  return out.sort((a, b) => [...b[0]].length - [...a[0]].length);
+}
+
+const WORD = /[\p{L}\p{N}]/u;
+
+/** `text` cut where whole words of `pairs` are replaced (the server's rule: a boundary is not a letter or digit). */
+export function replaceWords(text: string, pairs: [string, string][]): { text: string; replaced: boolean }[] {
+  const out: { text: string; replaced: boolean }[] = [];
+  const push = (t: string, replaced: boolean) => {
+    const last = out[out.length - 1];
+    if (last && !last.replaced && !replaced) last.text += t;
+    else out.push({ text: t, replaced });
+  };
+  let i = 0;
+  let prevWord = false;
+  while (i < text.length) {
+    const rest = text.slice(i);
+    const hit = prevWord ? undefined : pairs.find(([f]) => rest.startsWith(f) && !WORD.test([...rest.slice(f.length)][0] ?? ''));
+    if (hit) {
+      push(hit[1], true);
+      i += hit[0].length;
+      prevWord = true;
+      continue;
+    }
+    const c = [...rest][0];
+    push(c, false);
+    prevWord = WORD.test(c);
+    i += c.length;
+  }
   return out;
 }

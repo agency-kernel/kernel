@@ -53,3 +53,13 @@
 .el-row .switch[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
 .pick { border: 0; background: transparent; font: inherit; color: inherit; text-align: left; padding: 2px 4px; border-radius: 5px; cursor: pointer; }
 .pick.on { outline: 2px solid var(--accent); }
+
+.terminology .pills { display: flex; gap: 6px; }
+.term { display: flex; flex-direction: column; gap: 10px; }
+.term h2 { margin: 0; font-size: 15px; }
+.term-words { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.term-words label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.term-words input { height: 34px; padding: 0 10px; border: 1px solid #d5dae2; border-radius: 7px; font: inherit; font-size: 13px; color: var(--ink, #1d2330); }
+.term-words input.own { border-color: var(--accent); }
+.term-samples { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.term-samples mark { background: #fff1b8; border-radius: 3px; padding: 0 2px; }
