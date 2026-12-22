@@ -1,0 +1,13 @@
+# Mutation checks of how string layers stack (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-count-override.md.
+format: mutations/1
+mutations:
+  # A tenant's count text without its singular no longer drops the core's: one row reads the core's wording.
+  - id: kgap-strings-count-override-keeps-tenant-wording
+    rule: kgap-count-override-1
+    file: spikes/s4-ui/runtime/src/core.ts
+    search: "  for (const k of Object.keys(over)) if (!k.endsWith('.one') && !(`${k}.one` in over)) delete out[`${k}.one`];\n"
+    replace: "  // the singular underneath is kept\n"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/plurals.test.ts
+    fails_with: "the tenant's wording, not the core's singular"

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { countText, pluralOne } from '@s4/runtime';
 import { bellState } from '../../web/src/shell/bell.ts';
+import { bundleFor } from './helpers.ts';
 
 const core = (l: string) => parse(readFileSync(join(import.meta.dirname, '..', '..', 'fixtures', 'core', `i18n.${l}.yaml`), 'utf8')) as Record<string, string>;
 const ctxOf = (locale: string) => {
@@ -51,4 +52,16 @@ test("the bell's name takes the singular for one unread message", () => {
   const name = (n: number) => bellState(read(n), 'Messages', fr['shell.bell.unread'], fr['shell.bell.unread.one'], 'fr').name;
   assert.equal(name(1), 'Messages, 1 non lu');
   assert.equal(name(2), 'Messages, 2 non lus');
+});
+
+test("a tenant's count text without its singular stays the tenant's for one too; a singular it sets is used", () => {
+  const { bundle } = bundleFor('oakridge-tutoring', (f) => {
+    f.i18n.fr = { ...f.i18n.fr, 'import.read': '{n} ligne(s) lue(s).', 'filter.panel.count': '{n} actif(s)', 'bulk.selected': '{n} choisis', 'bulk.selected.one': '{n} choisi' };
+  });
+  const strings = bundle.strings.fr;
+  const fr = { locale: 'fr', s: (k: string, f?: string) => strings[k] ?? f ?? k };
+  assert.equal(countText(fr, 'import.read', 1), '1 ligne(s) lue(s).', "the tenant's wording, not the core's singular");
+  assert.equal(countText(fr, 'filter.panel.count', 1), '1 actif(s)');
+  assert.equal(countText(fr, 'bulk.selected', 1), '1 choisi', "the tenant's own singular");
+  assert.equal(countText(fr, 'table.filters_active', 1), 'Filtres, 1 actif', 'a count the tenant leaves alone keeps the core singular');
 });

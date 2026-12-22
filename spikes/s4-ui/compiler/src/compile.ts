@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import type { ClientManifest, DocAction, DocCall, DocNavItem, DocNode, ReasonCode, ScreenDoc, SizeClass, UpdateRequiredDoc } from '@s4/schema';
 import { Action, BLOCK_PROPS, DENY, Navigation, Page, pluginBlockSchema, REF_FREE_KEYS, REF_KINDS, SCOPE_ROOTS, type RefKind, HOME_ROUTE, walkValue, type WalkHooks } from '@s4/schema';
 import { z } from 'zod';
-import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, principalFor, type Principal } from '@s4/runtime';
+import { cascade, celBool, celRoots, COMPILE_TIME_ROOTS, decide, interpolate, overlayStrings, principalFor, type Principal } from '@s4/runtime';
 import { expandPage } from './overlay.ts';
 import { sizesOf } from './tokens.ts';
 import type { Core, TenantFiles } from './load.ts';
@@ -23,7 +23,8 @@ export function buildBundle(core: Core, files: TenantFiles): { bundle: Bundle; e
   const pages: Record<string, any> = {};
   for (const [id, p] of Object.entries(files.pages)) pages[id] = expandPage(p, core.presets, errors);
   const strings: Record<string, Record<string, string>> = {};
-  for (const l of files.tenant.locales) strings[l] = { ...(core.i18n[l] ?? {}), ...(files.i18n[l] ?? {}) };
+  // a tenant's count text without its singular keeps its own wording for one too (overlayStrings)
+  for (const l of files.tenant.locales) strings[l] = overlayStrings(core.i18n[l] ?? {}, files.i18n[l] ?? {});
   const hash = createHash('sha256')
     .update(JSON.stringify({ t: files.tenant, th: files.theme, pt: files.packTheme, n: files.navigation, s: files.screens, p: pages, i: files.i18n }))
     .digest('hex')

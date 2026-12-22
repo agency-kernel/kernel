@@ -151,6 +151,15 @@ export function pluralTemplate(locale: string, n: number, many: string, one: str
   return one && pluralOne(locale, n) ? one : many;
 }
 
+/** A layer of strings over another (a tenant's over the core's): its own text wins, and a count text it sets without
+ *  its singular (`<key>` but no `<key>.one`) drops the singular underneath, so "1 ligne(s) lue(s)." stays the layer's
+ *  instead of turning into the core's "1 ligne lue.". */
+export function overlayStrings(base: Readonly<Record<string, string>>, over: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = { ...base, ...over };
+  for (const k of Object.keys(over)) if (!k.endsWith('.one') && !(`${k}.one` in over)) delete out[`${k}.one`];
+  return out;
+}
+
 /** G-PCL-7: a count's text from the strings: `<key>.one` where the locale reads `n` as one ("1 actif"), else `<key>`
  *  (or `fallback`); `{n}` is the count unless `params` gives it (a capped "9+"). */
 export function countText(ctx: { s(key: string, fallback?: string): string; locale: string }, key: string, n: number, fallback?: string, params: Record<string, string> = {}): string {
