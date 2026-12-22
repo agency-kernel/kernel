@@ -342,6 +342,15 @@ keys:
     scopes: [platform]
     consumers: [server]
     label: config.identity.redeem_per_minute_address
+  # Self sign-up (f-self-signup, kernel `identity::signup`): whether a signed-in person may ask to join this agency.
+  # Off unless the pack or the tenant turns it on; a request still waits for a coordinator's accept.
+  - key: identity.self_signup
+    owner: kernel
+    type: bool
+    default: false
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.self_signup
   - key: identity.jwks_max_bytes
     owner: server
     type: int

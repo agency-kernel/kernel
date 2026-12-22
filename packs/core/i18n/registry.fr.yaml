@@ -49,6 +49,7 @@ registry.help.identity.jwks_refetch_seconds: "Secondes avant qu'une connexion av
 registry.help.identity.redeem_limiter_keys_max: "Le nombre maximal de personnes et d'adresses que le limiteur d'invitations retient à la fois."
 registry.help.identity.redeem_per_minute_address: "Essais d'utilisation d'invitation par minute depuis une adresse cliente."
 registry.help.identity.redeem_per_minute_subject: "Essais d'utilisation d'invitation par minute pour une personne connectée. Protège les codes d'invitation contre les essais au hasard."
+registry.help.identity.self_signup: "Si les personnes connectées auprès du fournisseur d'identité peuvent demander à rejoindre cette organisation d'elles-mêmes. Chaque demande attend un coordinateur, qui la lie à une personne de son périmètre."
 registry.help.identity.token_leeway_seconds: "Écart d'horloge toléré sur l'expiration d'un jeton de connexion. Plus grand accepte des jetons expirés plus longtemps."
 registry.help.kernel.list_limit_default: "Lignes qu'une liste renvoie quand la requête ne donne pas de limite."
 registry.help.kernel.list_limit_max: "Le nombre maximal de lignes qu'une requête de liste renvoie, quoi que demande la requête."

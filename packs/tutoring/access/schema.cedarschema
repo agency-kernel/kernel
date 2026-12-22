@@ -29,6 +29,10 @@ entity Invitation {
   org_unit: OrgUnit,
   tenant: Tenant,
 };
+entity Signup {
+  org_unit: OrgUnit,
+  tenant: Tenant,
+};
 entity Period {
   org_unit: OrgUnit,
   status: String,
@@ -232,6 +236,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     ServiceType,
     SessionFeedback,
     Settings,
+    Signup,
     SiteContact,
     SiteProfile,
     VscReport

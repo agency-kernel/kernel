@@ -28,6 +28,8 @@ use crate::principal::{DELEGATIONS, MEMBERSHIPS, uuids};
 use crate::query::Built;
 use crate::session::{CONTENDED_RETRIES, Session, unit};
 use crate::{Kernel, KernelError, db, query, text_of};
+
+mod signup;
 use manifest::SYSTEM_ROLE_PREFIX;
 
 /// The invitation blueprint's table (core contract) and the columns the kernel reads.
@@ -80,6 +82,7 @@ pub(crate) fn static_sql() -> Vec<&'static str> {
         INVITATION_CREATOR,
         INSERT_ACCOUNT_IN_TX,
         SELECT_ACCOUNT_IN_TX,
+        signup::TOP_UNITS,
     ]
 }
 
@@ -534,5 +537,21 @@ impl Kernel {
             }
             r => r,
         }
+    }
+
+    /// Whether the subject's account is already linked to someone in the tenant (inside the caller's transaction).
+    pub(crate) async fn linked_in(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        account: Option<Uuid>,
+    ) -> Result<bool, KernelError> {
+        let Some(account) = account else {
+            return Ok(false);
+        };
+        Ok(!self
+            .rows_where(tx, self.internal(LINKS)?, tenant, "account_id", account)
+            .await?
+            .is_empty())
     }
 }

@@ -90,6 +90,13 @@ fn conflict_code(m: &Manifest, f: &str, what: &str, code: &str) -> Result<(), Ma
     }
 }
 
+/// A lifecycle field's values are its states (a partial index on an open state: one open request per person).
+fn lifecycle_state(b: &Blueprint, field: &str, state: &str) -> bool {
+    b.lifecycle
+        .as_ref()
+        .is_some_and(|lc| lc.field == field && lc.has_state(state))
+}
+
 /// A partial unique index (`where` + `refused`): each condition a bool field equal to true or false, or a text field
 /// with options equal to one of them (the literal goes into the index's SQL), and a declared 409 for the refusal.
 fn partial_index(m: &Manifest, b: &Blueprint, ix: &IndexDecl) -> Result<(), ManifestError> {
@@ -111,7 +118,7 @@ fn partial_index(m: &Manifest, b: &Blueprint, ix: &IndexDecl) -> Result<(), Mani
         let ok = match b.field(c) {
             Some(fd) if fd.ty == FieldType::Bool => lit == "true" || lit == "false",
             Some(fd) if fd.ty == FieldType::Text && !fd.rules.multiple => {
-                fd.rules.options.iter().any(|o| o == lit)
+                fd.rules.options.iter().any(|o| o == lit) || lifecycle_state(b, c, lit)
             }
             _ => false,
         };
@@ -119,7 +126,7 @@ fn partial_index(m: &Manifest, b: &Blueprint, ix: &IndexDecl) -> Result<(), Mani
             return Err(err(
                 f,
                 format!(
-                    "{what}: where {c}: {lit:?} is not true/false of a bool field or an option of a text field"
+                    "{what}: where {c}: {lit:?} is not true/false of a bool field, an option of a text field or a state of the lifecycle field"
                 ),
             ));
         }
