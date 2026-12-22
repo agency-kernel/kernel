@@ -2667,6 +2667,31 @@ fn matcher_holds_refusals_at_load() {
     }
 }
 
+/// The tutoring pack declares a journey per audience (ADR 032), in order; another format is refused.
+#[test]
+fn onboarding_journeys_load() {
+    let m = tutoring_edited(&[], &[]).expect("the tutoring pack loads");
+    let ids: Vec<&str> = m
+        .onboarding
+        .journeys
+        .iter()
+        .map(|j| j.id.as_str())
+        .collect();
+    assert_eq!(ids, ["guardian", "remote_tutor", "in_person_tutor"]);
+    let g = m.onboarding.journey("guardian").expect("guardian journey");
+    assert_eq!(g.steps.len(), 3, "the guardian journey lost a step");
+    let e = tutoring_edited(
+        &[(
+            "packs/tutoring/onboarding.yaml",
+            "format: onboarding/1",
+            "format: onboarding/9",
+        )],
+        &[],
+    )
+    .expect_err("an unknown onboarding format loads");
+    assert!(e.to_string().contains("format onboarding/9"), "{e}");
+}
+
 // Lifecycle variants (ADR 018, planning step 9): fields fixed at creation choose one lifecycle per record.
 
 fn occ_lifecycle(kind: &str, mode: &str) -> Lifecycle {

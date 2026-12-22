@@ -66,7 +66,7 @@ impl Manifest {
     /// `packs/<pack>/access/policies.cedar` (then `access/policies.d/*.cedar`, joined by `join_policies`),
     /// `packs/<pack>/messaging.yaml`, `packs/<pack>/targets.yaml`,
     /// `packs/<pack>/ui/screens.yaml`, `packs/<pack>/ui/overlays.yaml`, `packs/<pack>/ui/pages/<page>.yaml`,
-    /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`.
+    /// `packs/<pack>/modules/<id>.yaml`, `packs/<pack>/matching.yaml`, `packs/<pack>/onboarding.yaml`.
     pub fn from_sources(src: &Sources<'_>) -> Result<Self, ManifestError> {
         let mut pack: Option<PackFile> = None;
         let mut blueprints = BTreeMap::new();
@@ -83,6 +83,7 @@ impl Manifest {
         let mut modules: BTreeMap<String, Module> = BTreeMap::new();
         let mut automations: Option<AutomationsFile> = None;
         let mut matching = MatchingFile::default();
+        let mut onboarding = OnboardingFile::default();
         let mut targeting = targets::Sources::default();
         for (path, text) in &src.files {
             let parts: Vec<&str> = path.split('/').collect();
@@ -168,6 +169,12 @@ impl Manifest {
                         return Err(err(path, format!("format {}", matching.format)));
                     }
                 }
+                [_, _, "onboarding.yaml"] => {
+                    onboarding = yaml(path, text)?;
+                    if onboarding.format != "onboarding/1" {
+                        return Err(err(path, format!("format {}", onboarding.format)));
+                    }
+                }
                 // Read by the lock check (tests), not part of the manifest.
                 [_, _, "automations.lock"] => {}
                 [_, _, "targets.yaml"] | [_, _, "ui", ..] => {
@@ -238,6 +245,7 @@ impl Manifest {
             targeted_config: overlay.targeted,
             ui: targeting.ui,
             matching,
+            onboarding,
         };
         let mut m = m;
         m.targets.values = validate::dimension_values(&m)?;

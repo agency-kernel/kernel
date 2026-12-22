@@ -41,6 +41,8 @@ pub struct Manifest {
     pub ui: Ui,
     /// Matchers (`matching.yaml`, ADR 022).
     pub matching: MatchingFile,
+    /// Onboarding journeys (`onboarding.yaml`, ADR 032).
+    pub onboarding: OnboardingFile,
 }
 
 #[derive(Debug, Clone, Deserialize)]
