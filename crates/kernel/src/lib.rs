@@ -51,6 +51,7 @@ mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
 mod tree;
+pub mod ui_overlays;
 mod views;
 
 use std::collections::HashMap;

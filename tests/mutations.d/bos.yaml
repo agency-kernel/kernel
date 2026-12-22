@@ -1,0 +1,66 @@
+# Mutation checks of lane BO-S (ADR 030: tenant screen overlays; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The overlay holds for every org unit: without the tenant-wide check a coordinator of one site rewrites the
+  # labels every unit sees.
+  - id: bos-overlay-write-needs-tenant-wide
+    rule: ADR-030-8
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "        self.require_tenant_wide(s, ctx).await?;"
+    replace: "        // tenant-wide check removed"
+    run: cargo test -p server --all-features --test screens a_site_coordinator_cannot_save_or_publish
+    fails_with: "a site coordinator may not change the tenant's overlay"
+    needs: [db]
+  # Reading the documents needs Settings view: without it a tutor reads the tenant's draft and live overlay.
+  - id: bos-overlay-read-needs-settings-view
+    rule: ADR-030-8
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test screens every_screens_route_is_refused
+    fails_with: "a role without the route's action is refused"
+  # The UI never widens access: an overlay's field order applied as the node's field list would show a field the
+  # reader's page does not hold (an internal field Cedar hides from a tutor).
+  - id: bos-narrow-never-adds-fields
+    rule: ADR-030-4
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "        partial_order(&mut n.fields, &e.field_order);"
+    replace: "        n.fields = e.field_order.clone();"
+    run: cargo test -p server --all-features --test screen_overlays an_overlay_never_shows_a_field_cedar_hides
+    fails_with: "a tutor's screen shows no field Cedar hides from them, whatever the overlay lists"
+    needs: [db]
+  # Without the field pruning, a tutor's learner page lists the internal fields (email, birth date, notes).
+  - id: bos-screen-drops-internal-fields
+    rule: ADR-030-4
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "                drop_fields(&mut page.root, &t.internal);"
+    replace: "                let _ = drop_fields;"
+    run: cargo test -p server --all-features --test screen_overlays an_overlay_never_shows_a_field_cedar_hides
+    fails_with: "a tutor's page without the internal fields Cedar never lets them read"
+    needs: [db]
+  # A required field hidden by a stored overlay stays in its form.
+  - id: bos-narrow-keeps-required-fields
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/narrow.rs
+    search: "|| (form && required.contains(f))"
+    replace: "|| (form && required.contains(f) && false)"
+    run: cargo test -p kernel --lib ui_overlays::narrow
+    fails_with: "a required field stays in its form"
+  # Publish refuses a required field hidden from a form.
+  - id: bos-publish-refuses-hidden-required
+    rule: ADR-030-5
+    file: crates/kernel/src/ui_overlays/doc.rs
+    search: "            if n.block == FORM_BLOCK {"
+    replace: "            if n.block == FORM_BLOCK && false {"
+    run: cargo test -p server --all-features --test screen_overlays publish_refuses_unknown_ids
+    fails_with: "every refusal of the draft at once"
+    needs: [db]
+  # The server-built screen of an off module's entity is refused like the entity's list (rev4 #14 MUST 1).
+  - id: bos-screen-needs-module-on
+    rule: ADR-030-8
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "            self.module_gate(&s.tx, ctx.tenant, t).await?;"
+    replace: "            // module gate removed"
+    run: cargo test -p server --all-features --test modules two_tenants_one_build_module_on_and_off
+    fails_with: "the kernel refuses the screen of an off module"
+    needs: [db]
