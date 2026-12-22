@@ -80,3 +80,47 @@ test('the tile radius, padding and value size follow the tokens', async ({ page 
   expect(css).toEqual({ radius: t['tile.radius'], padding: t['tile.padding'], value: '32px' });
   expect(t['tile.radius']).not.toBe(compileTheme(core.tokens, core.resolver, files.theme, 'light', files.theme.defaults.density, files.packTheme)['tile.radius']);
 });
+
+const labelAbove = async (tile: ReturnType<Page['locator']>) => {
+  const [l, v] = await Promise.all([tile.locator('.tile-label').boundingBox(), tile.locator('.tile-value').boundingBox()]);
+  return l!.y + l!.height <= v!.y + 1;
+};
+
+test('G-PCL-9: tile.label.placement before draws the label above the value', async ({ page }) => {
+  const tile = await openWith(page, { 'tile.label.placement': 'before' });
+  expect(await tile.getAttribute('data-label-placement')).toBe('before');
+  expect(await labelAbove(tile)).toBe(true);
+});
+
+test('G-PCL-9: by default the label stays under the value', async ({ page }) => {
+  const tile = await openWith(page, {});
+  expect(await tile.getAttribute('data-label-placement')).toBe('after');
+  expect(await labelAbove(tile)).toBe(false);
+});
+
+// The mock-API tile (brightpath: tenant api mock, a tile on a query of the mock data) reads the same token.
+async function brightpathWith(page: Page, set: Record<string, string>) {
+  const files: any = loadTenant('brightpath');
+  const theme = { ...files.theme, set: { ...(files.theme?.set ?? {}), ...set } };
+  await page.route('**/theme/brightpath/*.json', (route) => {
+    const m = /^(light|dark|high-contrast)-(compact|comfortable|spacious)$/.exec(new URL(route.request().url()).pathname.split('/').pop()!.replace('.json', ''));
+    return m ? json(route, 200, compileTheme(core.tokens, core.resolver, theme, m[1], m[2], files.packTheme)) : route.fallback();
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page, 't');
+  await page.goto(`${WEB}/?tenant=brightpath&roles=planner&client=web-1&locale=en#/page.planning`);
+  const tile = page.locator('[data-node="kpis"]');
+  await expect(tile.locator('.tile-value')).toBeVisible();
+  return tile;
+}
+
+test('G-PCL-9: the mock-API web tile draws its label above the value with before', async ({ page }) => {
+  const tile = await brightpathWith(page, { 'tile.label.placement': 'before' });
+  expect(await tile.getAttribute('data-label-placement')).toBe('before');
+  expect(await labelAbove(tile)).toBe(true);
+});
+
+test('G-PCL-9: the mock-API web tile keeps its label under the value by default', async ({ page }) => {
+  const tile = await brightpathWith(page, {});
+  expect(await labelAbove(tile)).toBe(false);
+});
