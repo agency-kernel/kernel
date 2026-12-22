@@ -36,6 +36,24 @@ export function parseConfig(j: unknown, origin: string): SignInConfig | null {
   return { authorization_endpoint: c.authorization_endpoint, token_endpoint: c.token_endpoint, redirect_uri: c.redirect_uri, client_id: c.client_id as string, scope: c.scope as string };
 }
 
+/** The usager app's path, next to this app's own: `native/` under the redirect address (the server serves it there). */
+export function nativeBase(cfg: SignInConfig): string {
+  return new URL('native/', cfg.redirect_uri).pathname;
+}
+
+/** A kept route the usager app opened: a path under its base on this origin, already in the form the URL parser gives
+ *  (no dot segment, encoded or not, no backslash), goes back to it; anything else stays here. */
+export function handsOff(cfg: SignInConfig, route: string): boolean {
+  if (!/^\/(?![/\\])/.test(route)) return false;
+  let u: URL;
+  try {
+    u = new URL(route, 'https://origin.invalid');
+  } catch {
+    return false;
+  }
+  return u.origin === 'https://origin.invalid' && `${u.pathname}${u.search}${u.hash}` === route && u.pathname.startsWith(nativeBase(cfg));
+}
+
 export type Boot = { kind: 'ready' } | { kind: 'leaving' } | { kind: 'refused'; reason: string };
 
 function hasToken(w: Win, links: boolean): boolean {
@@ -62,7 +80,13 @@ export async function signInFirst(w: Win, cfg: SignInConfig | null, tokenLinks =
       if (!token) return { kind: 'refused', reason: 'exchange' };
       store.setItem(TOKEN_KEY, token);
       // the address the app was opened at: a path on this origin only (kept by this tab, checked all the same)
-      if (/^\/(?![/\\])/.test(cb.route)) w.history.replaceState(null, '', cb.route);
+      if (!/^\/(?![/\\])/.test(cb.route)) return { kind: 'ready' };
+      // a sign-in the usager app started (f-phone-app-signin): the same tab goes on to it, holding the token
+      if (handsOff(cfg, cb.route)) {
+        w.location.replace(cb.route);
+        return { kind: 'leaving' };
+      }
+      w.history.replaceState(null, '', cb.route);
       return { kind: 'ready' };
     }
     case 'retry':
@@ -87,10 +111,15 @@ export function parseSettings(j: unknown, origin: string): Settings {
   return { signIn: parseConfig(j, origin), tokenLinks: links };
 }
 
-/** The settings, from the page's own origin. */
-export async function loadSettings(w: Win): Promise<Settings> {
+/** A sign-in link's token, kept only when the settings allow links (GA22); anything else keeps none. */
+export function linkToKeep(s: Settings, link: string | null | undefined): string | null {
+  return s.tokenLinks === true && typeof link === 'string' && link.length > 0 ? link : null;
+}
+
+/** The settings, from the page's own origin (`at`: the usager app's own address of them). */
+export async function loadSettings(w: Win, at = 'signin.json'): Promise<Settings> {
   try {
-    const r = await w.fetch('signin.json', { cache: 'no-store', credentials: 'omit' });
+    const r = await w.fetch(at, { cache: 'no-store', credentials: 'omit' });
     return r.ok ? parseSettings(await r.json(), w.location.origin) : { signIn: null, tokenLinks: false };
   } catch {
     return { signIn: null, tokenLinks: false };

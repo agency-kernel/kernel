@@ -26,8 +26,8 @@ mutations:
   - id: ui-token-fragment-cleared
     rule: pa-5
     file: spikes/s4-ui/runtime/src/host.tsx
-    search: "    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${route ? `#${route}` : ''}`);"
-    replace: "    void route;"
+    search: "    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${link.route ? `#${link.route}` : ''}`);"
+    replace: "    void link;"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/app.test.ts
     fails_with: "(✖|not ok [0-9]+ -) the token comes in the fragment"
@@ -36,8 +36,8 @@ mutations:
   - id: ui-token-malformed-cleared
     rule: pa-5
     file: spikes/s4-ui/runtime/src/host.tsx
-    search: "    const token = decode(m[1]);"
-    replace: "    const token = decodeURIComponent(m[1]);"
+    search: "  return { token: decode(m[1]), route: m[2] ? decode(m[2]) : null };"
+    replace: "  return { token: decodeURIComponent(m[1]), route: m[2] ? decode(m[2]) : null };"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/app.test.ts
     fails_with: "(✖|not ok [0-9]+ -) a malformed fragment leaves the address bar too"
