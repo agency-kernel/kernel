@@ -289,6 +289,11 @@ pub(crate) enum Measure<'a> {
         of: &'static str,
         today: chrono::NaiveDate,
     },
+    /// The distinct values of `of` on the counted rows and of the listed row's own `with` columns (G-PCB-19).
+    Distinct {
+        of: &'static str,
+        with: &'a [&'static str],
+    },
 }
 
 /// The hop of a count through a uuid list (G24): the items of `list` on the rows of `table` whose `by` holds the
@@ -326,10 +331,11 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
                 o = outer.name
             ));
         }
-        Measure::Rows | Measure::SumMinutes { .. } => {}
+        Measure::Rows | Measure::SumMinutes { .. } | Measure::Distinct { .. } => {}
     }
     let access = match &c.view {
-        Residual::Never => return Ok("0::int8".into()),
+        // A distinct count still counts the listed row's own people (they are read with it), none of the rows.
+        Residual::Never => return distinct_of(c, outer, None),
         Residual::Always => String::new(),
         Residual::Conditional(r) => {
             c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
@@ -395,6 +401,21 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
             o = outer.name,
         ));
     }
+    if let Measure::Distinct { of, .. } = c.measure {
+        let of = c
+            .table
+            .column(of)
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {of}", c.name)))?
+            .name;
+        let rows = format!(
+            "SELECT _rel.{of} FROM {rel} AS _rel WHERE _rel.{tc} = {t1} AND _rel.{by} = {o}.{on}{narrow}{access}",
+            rel = c.table.name,
+            tc = c.table.tenant_column,
+            t1 = Binder::TENANT,
+            o = outer.name,
+        );
+        return distinct_of(c, outer, Some(rows));
+    }
     let value = match c.measure {
         Measure::SumMinutes { from, to } => {
             let col = |n: &str| {
@@ -417,6 +438,30 @@ pub(crate) fn count_expr(c: &Count, outer: &Table, b: &mut Binder) -> Result<Str
         tc = c.table.tenant_column,
         t1 = Binder::TENANT,
         o = outer.name,
+    ))
+}
+
+/// A distinct count (G-PCB-19): `(SELECT count(DISTINCT _p) FROM (<rows> UNION ALL SELECT outer.w1 UNION ALL ...)
+/// AS _u(_p))`, nulls left out by `count`. `rows` is the counted rows' select (`None`: the reader sees none of them);
+/// 0 for any other measure without rows, as a plain count.
+fn distinct_of(c: &Count, outer: &Table, rows: Option<String>) -> Result<String, KernelError> {
+    let Measure::Distinct { with, .. } = c.measure else {
+        return Ok("0::int8".into());
+    };
+    let mut parts: Vec<String> = rows.into_iter().collect();
+    for w in with {
+        let col = outer
+            .column(w)
+            .ok_or_else(|| KernelError::Config(format!("count {}: no column {w}", c.name)))?
+            .name;
+        parts.push(format!("SELECT {}.{col}", outer.name));
+    }
+    if parts.is_empty() {
+        return Ok("0::int8".into());
+    }
+    Ok(format!(
+        "(SELECT count(DISTINCT _p) FROM ({}) AS _u(_p))",
+        parts.join(" UNION ALL ")
     ))
 }
 

@@ -90,7 +90,25 @@ pub struct CountDecl {
     /// the sessions done). 0 when there is none.
     #[serde(default)]
     pub sum: Option<CountSum>,
+    /// Instead of the number of rows, the number of distinct people (G-PCB-19: who a session expects, not only who
+    /// joined): the values of a uuid field of the counted rows together with uuid fields of this record, each value
+    /// counted once, none counted for a null.
+    #[serde(default)]
+    pub distinct: Option<CountDistinct>,
     pub label: String,
+}
+
+/// What a distinct count counts (G-PCB-19): `of` on the counted rows (a participation's party) and the values of
+/// `with`, fields of the counted-into record itself (a session's provider and beneficiary), counted even before any
+/// row names them. The record's own fields are those its reader reads with it; the rows stay under the reader's view.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountDistinct {
+    /// A uuid field of the counted entity, never internal.
+    pub of: String,
+    /// Uuid fields of this record, never internal.
+    #[serde(default)]
+    pub with: Vec<String>,
 }
 
 /// What a summing count adds up on each counted row.
