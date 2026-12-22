@@ -132,7 +132,7 @@ fn occurrences(s: &Shared) -> Occurrences<Arc<Kernel>, video::Wired, Arc<Kernel>
 
 /// The video provider wired at the edge (row f-video-livekit): LiveKit when `AP_LIVEKIT_URL`, `AP_LIVEKIT_API_KEY`
 /// and `AP_LIVEKIT_API_SECRET` are all set, else none (rooms are not opened, a stored LiveKit link offers no join).
-/// Read once per process; a set but invalid configuration stops the server at its first use rather than run without.
+/// Read once per process, at start-up (`from_env`, from `main`): a set but invalid configuration stops the server.
 pub mod video {
     use adapter_video::livekit::{LiveKitConfig, LiveKitRooms};
     use kernel_api::{PortError, PortResult, Reason, RequestCtx, Room, RoomRequest, VideoRooms};
@@ -153,28 +153,41 @@ pub mod video {
             .map_err(|_| "video: already set".to_string())
     }
 
+    /// Reads the provider from the environment and keeps it for the process: `main` calls this at start-up, so a
+    /// partial or invalid setup stops the server before it listens (review rev1 #14). Ok when already set.
+    pub fn from_env() -> Result<&'static Video, String> {
+        if let Some(v) = VIDEO.get() {
+            return Ok(v);
+        }
+        let v = read_env()?;
+        Ok(VIDEO.get_or_init(|| v))
+    }
+
+    fn read_env() -> Result<Video, String> {
+        let var = |v: Result<String, std::env::VarError>| v.ok().filter(|v| !v.is_empty());
+        match (
+            var(std::env::var("AP_LIVEKIT_URL")),
+            var(std::env::var("AP_LIVEKIT_API_KEY")),
+            var(std::env::var("AP_LIVEKIT_API_SECRET")),
+        ) {
+            (None, None, None) => Ok(Video::None),
+            (Some(url), Some(api_key), Some(api_secret)) => LiveKitRooms::new(LiveKitConfig {
+                url,
+                api_key,
+                api_secret,
+            })
+            .map(Video::LiveKit),
+            _ => Err(
+                "video: AP_LIVEKIT_URL, AP_LIVEKIT_API_KEY and AP_LIVEKIT_API_SECRET go together"
+                    .into(),
+            ),
+        }
+    }
+
+    /// The provider of this process. Never panics: a setup that `from_env` would refuse (only reachable where
+    /// `main` did not run, as in tests) wires no provider, which offers no room and no join.
     pub fn configured() -> &'static Video {
-        VIDEO.get_or_init(|| {
-            let var = |v: Result<String, std::env::VarError>| v.ok().filter(|v| !v.is_empty());
-            match (
-                var(std::env::var("AP_LIVEKIT_URL")),
-                var(std::env::var("AP_LIVEKIT_API_KEY")),
-                var(std::env::var("AP_LIVEKIT_API_SECRET")),
-            ) {
-                (None, None, None) => Video::None,
-                (Some(url), Some(api_key), Some(api_secret)) => Video::LiveKit(
-                    LiveKitRooms::new(LiveKitConfig {
-                        url,
-                        api_key,
-                        api_secret,
-                    })
-                    .unwrap_or_else(|e| panic!("AP_LIVEKIT_*: {e}")),
-                ),
-                _ => panic!(
-                    "AP_LIVEKIT_URL, AP_LIVEKIT_API_KEY and AP_LIVEKIT_API_SECRET go together"
-                ),
-            }
-        })
+        VIDEO.get_or_init(|| read_env().unwrap_or(Video::None))
     }
 
     /// The port as the occurrence module takes it: the configured provider.

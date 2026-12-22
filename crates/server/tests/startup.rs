@@ -229,3 +229,73 @@ fn the_api_role_does_not_start_without_a_client_address_header() {
         "the header name is logged once: {err}"
     );
 }
+
+/// Row f-video-livekit (review rev1 #14): a partial or invalid video setup stops the api and the worker at start-up,
+/// before the database, instead of failing every video call later; with none of the three set they go on.
+#[test]
+fn a_partial_or_invalid_video_setup_stops_start_up() {
+    let start = |role: &str, vars: &[(&str, &str)]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_server"));
+        c.env("AP_ROLE", role)
+            .env("AP_ORIGIN_HEADER", "x-edge-origin")
+            .env(
+                "AP_ORIGIN_SECRET",
+                "test-only-origin-secret-0123456789abcdef",
+            )
+            .env_remove("AP_PACKS_PATH")
+            .env("AP_CLIENT_ADDRESS_HEADER", "x-client-ip")
+            .env_remove("AP_OIDC_ISSUER")
+            .env_remove("DATABASE_URL");
+        for v in [
+            "AP_LIVEKIT_URL",
+            "AP_LIVEKIT_API_KEY",
+            "AP_LIVEKIT_API_SECRET",
+        ] {
+            c.env_remove(v);
+        }
+        for (k, v) in vars {
+            c.env(k, v);
+        }
+        let out = output_within(&mut c);
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let full = |url: &'static str| {
+        [
+            ("AP_LIVEKIT_URL", url),
+            ("AP_LIVEKIT_API_KEY", "key"),
+            (
+                "AP_LIVEKIT_API_SECRET",
+                "test-secret-at-least-32-bytes-long-0123",
+            ),
+        ]
+    };
+    for role in ["api", "worker"] {
+        for (vars, says) in [
+            (&full("https://video.example.test")[..1], "go together"),
+            (&full("https://video.example.test")[..2], "go together"),
+            (&full("http://video.example.test")[..], "video:"),
+        ] {
+            let (code, err) = start(role, vars);
+            assert_eq!(code, Some(2), "{role} {vars:?}: {err}");
+            assert!(
+                err.contains(says),
+                "VIDEO SETUP NOT CHECKED AT START-UP: {role} {vars:?}: {err}"
+            );
+            assert!(
+                !err.contains("DATABASE_URL"),
+                "{role} {vars:?} stops before the database: {err}"
+            );
+        }
+        // A probe that can fail: a full, valid setup and none at all both go on to the database.
+        for vars in [&full("https://video.example.test")[..], &[][..]] {
+            let (code, err) = start(role, vars);
+            assert!(
+                err.contains("DATABASE_URL"),
+                "{role} {vars:?} reaches the database: {code:?} {err}"
+            );
+        }
+    }
+}
