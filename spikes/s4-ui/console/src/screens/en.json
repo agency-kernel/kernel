@@ -34,5 +34,17 @@
   "screens.reset_screen": "Reset screen to pack",
   "screens.stale": "Removed by a pack upgrade: {paths}",
   "screens.text_for": "Text for {name}",
-  "screens.visible": "Show {name}"
+  "screens.visible": "Show {name}",
+  "terms.both": "Give both the singular and the plural.",
+  "terms.lead": "Use the agency's own words. Each word the pack lets you rename, singular and plural, per language: it replaces the pack's word as a whole word wherever its surfaces show it. A text you changed on a screen keeps your text.",
+  "terms.none": "This pack declares no words to rename.",
+  "terms.one": "Singular",
+  "terms.other": "Plural",
+  "terms.preview": "Where it shows",
+  "terms.reset": "Reset to pack",
+  "terms.surface.app": "App",
+  "terms.surface.back_office": "Back office",
+  "terms.surface.messages": "Messages",
+  "terms.surface.onboarding": "Onboarding",
+  "terms.uses": "Used in"
 }

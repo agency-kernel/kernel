@@ -16,6 +16,7 @@ export const PAGES: readonly Page[] = [
   { id: 'modules', group: 'tenant', label: 'page.tenant.modules', resource: 'modules', endpoint: 'GET /v1/config/modules' },
   { id: 'access', group: 'tenant', label: 'page.tenant.access', endpoint: 'GET /v1/config/access' },
   { id: 'screens', group: 'tenant', label: 'page.tenant.screens', endpoint: 'GET /v1/screen-overlays' },
+  { id: 'terminology', group: 'tenant', label: 'page.tenant.terminology', endpoint: 'GET /v1/screen-overlays' },
   { id: 'messages', group: 'tenant', label: 'page.tenant.messages', resource: 'messages', endpoint: 'GET /v1/config/messages' },
   { id: 'publish', group: 'tenant', label: 'page.tenant.publish', resource: 'versions', endpoint: 'GET /v1/config/versions' },
 ];

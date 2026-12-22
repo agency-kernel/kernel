@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from '../console.ts';
 
@@ -10,10 +11,33 @@ const draft = (page: Page) =>
   page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? 'null'), `console.screens.draft.${T1}`);
 const columns = (page: Page) => page.getByTestId('preview').locator('[data-node="list"] th').allInnerTexts();
 
-test('the product build shows the page as not connected until the endpoint lands', async ({ page }) => {
+const fixture = (name: string) =>
+  JSON.parse(readFileSync(new URL(`../../../console/src/screens/fixtures/${name}.json`, import.meta.url), 'utf8'));
+
+test('the product build reads the server with the token; device pills follow the pack platforms', async ({ page }) => {
+  const asked: { url: string; auth: string | null }[] = [];
+  // The server's shape (crates/server/src/screens.rs doc_json): roles and platforms beside the documents.
+  const doc = { ...fixture('screen-overlays'), platforms: ['web'] };
+  delete doc.terms;
+  await page.route('**/v1/screen-overlays**', (r) => {
+    asked.push({ url: r.request().url(), auth: r.request().headers()['authorization'] ?? null });
+    const path = new URL(r.request().url()).pathname;
+    return r.fulfill({ json: path === '/v1/screen-overlays' ? doc : fixture('screen-route.learners') });
+  });
   await open(page, LIVE, SCREENS, 1280);
-  await expect(page.getByRole('heading', { name: 'Screens', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-state="not-connected"]')).toContainText('GET /v1/screen-overlays');
+  await expect(page.getByRole('navigation', { name: 'Screens', exact: true }).locator('[data-route="route.learners"]')).toBeVisible();
+  const devices = page.getByRole('group', { name: 'Device' });
+  await expect(devices.getByRole('button')).toHaveText(['Desktop']);
+  expect(asked.every((a) => a.auth === 'Bearer test-token')).toBe(true);
+  const screen = asked.find((a) => new URL(a.url).pathname === '/v1/screen-overlays/route.learners');
+  expect(new URL(screen!.url).searchParams.get('platform')).toBe('web');
+  await expect(page.locator('[data-state="not-connected"]')).toHaveCount(0);
+});
+
+test('the product build shows the server refusal code', async ({ page }) => {
+  await page.route('**/v1/screen-overlays**', (r) => r.fulfill({ status: 403, json: { code: 'access.denied' } }));
+  await open(page, LIVE, SCREENS, 1280);
+  await expect(page.getByText('access.denied')).toBeVisible();
 });
 
 test('screen list with a changed mark; the preview applies the draft', async ({ page }) => {

@@ -50,6 +50,7 @@
   "page.tenant.publish": "Changes & publish",
   "page.tenant.screens": "Screens",
   "page.tenant.settings": "Settings",
+  "page.tenant.terminology": "Terminology",
   "page.tenant.theme": "Theme & brand",
   "publish.action": "Publish version {version}",
   "publish.at": "Publish at ({zone})",

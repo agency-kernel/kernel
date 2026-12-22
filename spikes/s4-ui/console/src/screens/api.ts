@@ -2,11 +2,10 @@ import { FIXTURES } from '../source';
 import { emptyDoc, type Doc, type Overlays, type Screen } from './model';
 
 /**
- * The Screens endpoints (ADR 030; kernel rows bo-screen-texts and bo-screen-overlays). `LIVE` turns true once they are
- * on kernel main: until then the product build shows the page as not connected. The fixtures build reads
- * `fixtures/*.json` (the endpoints' shapes) and keeps the draft in the tab's sessionStorage.
+ * The Screens endpoints (ADR 030; on kernel main since the screens stack landed). The product build reads them; the
+ * fixtures build reads `fixtures/*.json` (the endpoints' shapes) and keeps the draft in the tab's sessionStorage.
  */
-export const LIVE = false;
+export const LIVE = true;
 export const OVERLAYS = '/v1/screen-overlays';
 
 export type Got<D> = { state: 'not-connected' } | { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: D };
@@ -28,6 +27,8 @@ async function call<D>(token: string, method: string, path: string, body?: unkno
     });
     const j = await r.json().catch(() => null);
     if (!r.ok) return { state: 'error', message: (j as { code?: string } | null)?.code ?? String(r.status) };
+    // A body that is not a JSON document (a page served in its place) is an error, never data.
+    if (j === null || typeof j !== 'object') return { state: 'error', message: String(r.status) };
     return { state: 'ok', data: j as D };
   } catch (e) {
     return { state: 'error', message: e instanceof Error ? e.message : String(e) };

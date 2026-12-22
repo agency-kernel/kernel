@@ -37,7 +37,7 @@ export function ScreensPage({ token, tenant, locale }: { token: string; tenant: 
       </p>
     );
   if (o.state === 'loading') return <p className="muted">{t('screens.loading')}</p>;
-  if (o.state === 'error') return <p className="error">{t('screens.error', { message: o.message })}</p>;
+  if (o.state === 'error') return <p className="card error">{t('screens.error', { message: o.message })}</p>;
   return <Screens o={o.data} setO={(d) => setO({ state: 'ok', data: d })} token={token} tenant={tenant} locale={locale} t={t} />;
 }
 
@@ -138,7 +138,7 @@ function Editor(p: {
         <div className="toolbar">
           <span>{t('screens.preview_as', { role: p.role || t('screens.all_roles') })}</span>
           <div className="pills" role="group" aria-label={t('screens.platform')}>
-            {(['web', 'mobile'] as const).map((x) => (
+            {(['web', 'mobile'] as const).filter((x) => !o.platforms || o.platforms.includes(x)).map((x) => (
               <button key={x} type="button" aria-pressed={p.platform === x} onClick={() => p.setPlatform(x)}>
                 {t(x === 'web' ? 'screens.desktop' : 'screens.phone')}
               </button>
