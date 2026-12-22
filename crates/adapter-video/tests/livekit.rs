@@ -157,16 +157,44 @@ async fn a_participant_token_joins_one_room_of_the_callers_tenant_with_no_admin_
     let now = Utc::now();
     let who = a.subject.0.to_string();
     let g = v
-        .participant_token(&a, &room.join_url, &who, now, now + TimeDelta::minutes(75))
+        .participant_token(
+            &a,
+            &room.join_url,
+            &who,
+            false,
+            now,
+            now + TimeDelta::minutes(75),
+        )
         .unwrap();
     assert_eq!(g.url, url.replace("http://", "ws://"));
     let t = claims(&g.token);
     assert_eq!(t["sub"], who, "the identity is the person's opaque id");
     assert_eq!(t["iss"], "APIkey");
     assert_eq!(
+        t["video"]["canPublishSources"],
+        serde_json::json!(["camera", "microphone"]),
+        "SCREEN SHARED WITHOUT THE ANIMATOR'S RIGHT"
+    );
+    assert_eq!(
         t["video"],
-        serde_json::json!({ "room": room.room_id, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true }),
+        serde_json::json!({ "room": room.room_id, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true, "canPublishSources": ["camera", "microphone"] }),
         "TOKEN GRANTS MORE THAN JOINING ITS ROOM"
+    );
+    // only the session's animator shares a screen
+    let g = v
+        .participant_token(
+            &a,
+            &room.join_url,
+            &who,
+            true,
+            now,
+            now + TimeDelta::minutes(75),
+        )
+        .unwrap();
+    assert_eq!(
+        claims(&g.token)["video"]["canPublishSources"],
+        serde_json::json!(["camera", "microphone", "screen_share", "screen_share_audio"]),
+        "the animator's token adds the screen"
     );
     assert_eq!(
         t["exp"].as_i64().unwrap(),
@@ -175,7 +203,14 @@ async fn a_participant_token_joins_one_room_of_the_callers_tenant_with_no_admin_
     );
     // another tenant's caller, another provider's link, a closed window, no identity: no token
     assert_eq!(
-        v.participant_token(&b, &room.join_url, &who, now, now + TimeDelta::hours(1)),
+        v.participant_token(
+            &b,
+            &room.join_url,
+            &who,
+            false,
+            now,
+            now + TimeDelta::hours(1)
+        ),
         Err(PortError::NotFound),
         "TOKEN FOR ANOTHER TENANT'S ROOM"
     );
@@ -185,18 +220,25 @@ async fn a_participant_token_joins_one_room_of_the_callers_tenant_with_no_admin_
         format!("{LINK_PREFIX}{}_", a.tenant.0.simple()),
     ] {
         assert_eq!(
-            v.participant_token(&a, &link, &who, now, now + TimeDelta::hours(1)),
+            v.participant_token(&a, &link, &who, false, now, now + TimeDelta::hours(1)),
             Err(PortError::NotFound),
             "{link}"
         );
     }
     assert_eq!(
-        v.participant_token(&a, &room.join_url, &who, now, now),
+        v.participant_token(&a, &room.join_url, &who, false, now, now),
         Err(PortError::NotFound),
         "TOKEN FOR A CLOSED WINDOW"
     );
     assert_eq!(
-        v.participant_token(&a, &room.join_url, "", now, now + TimeDelta::hours(1)),
+        v.participant_token(
+            &a,
+            &room.join_url,
+            "",
+            false,
+            now,
+            now + TimeDelta::hours(1)
+        ),
         Err(PortError::NotFound)
     );
 }
@@ -209,7 +251,14 @@ async fn a_participant_token_never_outlives_the_maximum() {
     let room = v.open_room(&a, request()).await.unwrap();
     let now = Utc::now();
     let g = v
-        .participant_token(&a, &room.join_url, "p", now, now + TimeDelta::days(30))
+        .participant_token(
+            &a,
+            &room.join_url,
+            "p",
+            false,
+            now,
+            now + TimeDelta::days(30),
+        )
         .unwrap();
     assert_eq!(
         claims(&g.token)["exp"].as_i64().unwrap(),

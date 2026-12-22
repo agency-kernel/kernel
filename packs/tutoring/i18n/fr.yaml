@@ -1,6 +1,7 @@
 # French labels for the tutoring pack: generic tutoring vocabulary, no agency wording (an agency changes its words
 # in its own pack). Same keys as en.yaml; a key missing here falls back to English.
 command.occurrence.cancel: "Annuler la séance"
+command.occurrence.add_time: "Prolonger de 15 minutes"
 command.occurrence.move: "Déplacer la séance"
 command.report.sign: "Signer le compte rendu"
 entity.membership: "Rattachement"

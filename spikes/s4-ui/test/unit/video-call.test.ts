@@ -76,8 +76,12 @@ test('a room link opens only from an answer, on a listed host, https (http to lo
 test('a LiveKit room is joined only from an answer, on a listed host, wss (ws to loopback only), with a token', () => {
   const LK = ['lk.example.test', '127.0.0.1'];
   const ans = (room: unknown) => ({ room, closes_at: '2026-12-22T10:00:00Z' });
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't' });
-  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't' });
+  // the animator's answer offers the screen; anything but a true is no screen
+  assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: true }), LK)?.screenShare, true);
+  for (const v of [false, 'true', 1, null])
+    assert.equal(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't', screen_share: v }), LK)?.screenShare, false, 'SCREEN SHARE OFFERED WITHOUT THE ANIMATOR\'S ANSWER');
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), { url: 'wss://lk.example.test', token: 't', screenShare: false });
+  assert.deepEqual(liveRoom(true, ans({ service: 'livekit', url: 'ws://127.0.0.1:7880', token: 't' }), LK), { url: 'ws://127.0.0.1:7880', token: 't', screenShare: false });
   assert.equal(liveRoom(false, ans({ service: 'livekit', url: 'wss://lk.example.test', token: 't' }), LK), null, 'a refusal joins nothing');
   const lk = (url: string) => liveRoom(true, ans({ service: 'livekit', url, token: 't' }), LK);
   assert.equal(lk('wss://other.example.test'), null, 'LIVE ROOM ON AN UNLISTED HOST');

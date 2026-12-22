@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
-const THEME = `#/tenant/${T1}/theme`;
+const THEME = `#/agency/${T1}/theme`;
 
 test('swatches edit the reference token behind each system colour, per scheme', async ({ page }) => {
   await open(page, FIXTURES, THEME, 1280);
@@ -32,7 +32,7 @@ test('contrast recomputes live; a pair below AA blocks publish in either scheme'
   await expect(publish).toHaveText('No theme changes');
   await page.getByLabel('Primary', { exact: true }).fill('#7a2a10');
   await expect(publish).toHaveText('1 token changes · Review');
-  await expect(publish).toHaveAttribute('href', `#/tenant/${T1}/publish`);
+  await expect(publish).toHaveAttribute('href', `#/agency/${T1}/publish`);
   await expect(page.locator('[data-token="color.brand.primary"]')).toContainText('Draft');
 });
 

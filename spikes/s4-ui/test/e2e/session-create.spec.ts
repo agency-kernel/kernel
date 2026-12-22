@@ -3,6 +3,8 @@
 // dialog is not on the sessions page yet. Each compiled call previews only where a test says so (`previewOn`),
 // whatever the shipped routes manifest marks, so a test of a route that does not preview stays one. The records API is mocked; the dry run
 // answers what the server must answer (docs: the E1a server asks): the create's body, plus `conflicts` and `hidden`.
+// Not in CI: the S4 Playwright suite stays manual (s4-checks.yml header), so a change to a planning call's inputs
+// (fixtures/core/calls.yaml) reruns this spec by hand (`npm run test:e2e -- test/e2e/session-create.spec.ts`).
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
 import { addKindChooser, addSessionCreate } from '../session-create';
@@ -225,7 +227,8 @@ test('series edit preview: how many sessions the edit changes and the last one, 
 test('G56: each chooser option creates a session of its kind, asking only its inputs, its kind fixed', async ({ page }) => {
   const { posts } = await setUp(page, { kinds: true });
   const inputs = (f: ReturnType<typeof form>) => f.locator('[data-input]').evaluateAll((els) => els.map((e) => e.getAttribute('data-input')));
-  const common = ['site_id', 'provider_id', 'beneficiary_id', 'classroom_id', 'title', 'starts_at', 'ends_at'];
+  // engagement_id: the pair, an optional ref (G-PCB-11), picked here or fixed by a pair page
+  const common = ['site_id', 'provider_id', 'beneficiary_id', 'classroom_id', 'engagement_id', 'title', 'starts_at', 'ends_at'];
   for (const [option, kind, meeting, own] of [
     ['one_to_one', 'tutorial', undefined, []],
     ['information', 'meeting', 'information', ['audience', 'max_participants', 'theme_id']],

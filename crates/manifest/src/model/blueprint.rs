@@ -627,6 +627,15 @@ pub struct SelfView {
     pub fields: Vec<String>,
 }
 
+/// A record's video call (ADR 027): the participant roles whose holders may share their screen in its room; every
+/// other participant publishes only camera and microphone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VideoDecl {
+    #[serde(default)]
+    pub screen_share: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Blueprint {
@@ -653,6 +662,8 @@ pub struct Blueprint {
     /// Participation roles and the uuid fields whose parties take them (presence, derived status).
     #[serde(default)]
     pub participants: BTreeMap<String, Vec<String>>,
+    /// What a record's video call allows by participant role (`participants`).
+    pub video: Option<VideoDecl>,
     pub access: Option<AccessDecl>,
     /// Related records guards and locks may read.
     #[serde(default)]

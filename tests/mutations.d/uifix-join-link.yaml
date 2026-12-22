@@ -8,8 +8,8 @@ mutations:
   - id: join-link-participant
     rule: ujl-1
     file: crates/mod-occurrences/src/join.rs
-    search: "            .any(|f| o.get(f) == Some(&me));"
-    replace: "            .any(|_| true);"
+    search: "let holds = |fields: &[String]| fields.iter().any(|f| o.get(f) == Some(&me));"
+    replace: "let holds = |fields: &[String]| fields.iter().any(|_| true);"
     run: cargo test -p server --all-features --test planning_server join_link_only_for_a_participant_inside_the_window
     fails_with: "not a participant"
     needs: [db]

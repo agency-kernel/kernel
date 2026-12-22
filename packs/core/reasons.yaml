@@ -119,6 +119,9 @@ reasons:
   - { code: occurrence.ends_before_start, status: 422 }
   - { code: occurrence.already_ended, status: 409, params: [command] }
   - { code: occurrence.already_started, status: 409, params: [command] }
+  - { code: occurrence.extend_not_yet, status: 409, params: [command] }
+  - { code: occurrence.extend_too_late, status: 409, params: [command] }
+  - { code: occurrence.extend_too_long, status: 409, params: [command] }
   - { code: occurrence.move_to_past, status: 409, params: [command] }
   - { code: occurrence.same_slot, status: 409, params: [command] }
   - { code: occurrence.not_in_joint, status: 422 }

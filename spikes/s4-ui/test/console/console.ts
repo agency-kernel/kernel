@@ -5,9 +5,9 @@ export const LIVE = 'http://localhost:47311/';
 export const FIXTURES = 'http://localhost:47312/';
 export const WIDTHS = [1280, 390] as const;
 
-/** Every page of the console's navigation, as `#/<group>/<id>` (tenant pages under the given tenant). */
-export const PLATFORM_PAGES = ['overview', 'tenants', 'packs', 'defaults', 'audit'];
-export const TENANT_PAGES = ['overview', 'settings', 'theme', 'modules', 'access', 'screens', 'messages', 'publish'];
+/** Every page of the two consoles: `#/platform/<id>`, and `#/agency/<agency>/<id>` for an agency's. */
+export const PLATFORM_PAGES = ['home', 'agencies', 'versions', 'limits', 'support'];
+export const TENANT_PAGES = ['home', 'theme', 'screens', 'terminology', 'settings', 'modules', 'messages', 'access', 'connections', 'publish'];
 
 export async function open(page: Page, base: string, hash: string, width: number, search = '') {
   await page.setViewportSize({ width, height: 900 });

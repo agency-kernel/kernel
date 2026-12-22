@@ -332,9 +332,18 @@ async fn join_occurrence(
             return Err(Problem(PortError::NotFound));
         };
         let now = s.clock.now(c.tenant);
-        let g =
-            lk.participant_token(&c, &l.join_url, &c.subject.0.to_string(), now, l.closes_at)?;
-        json!({ "room": { "service": "livekit", "url": g.url, "token": g.token }, "closes_at": rfc(l.closes_at) })
+        let g = lk.participant_token(
+            &c,
+            &l.join_url,
+            &c.subject.0.to_string(),
+            l.screen_share,
+            now,
+            l.closes_at,
+        )?;
+        json!({
+            "room": { "service": "livekit", "url": g.url, "token": g.token, "screen_share": l.screen_share },
+            "closes_at": rfc(l.closes_at),
+        })
     } else {
         json!({ "join_url": l.join_url, "closes_at": rfc(l.closes_at) })
     };

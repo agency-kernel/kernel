@@ -1440,6 +1440,16 @@ fn blueprint(
             field_of(fd, FieldType::Uuid, "participants")?;
         }
     }
+    if let Some(v) = &b.video {
+        for role in &v.screen_share {
+            if !b.participants.contains_key(role) {
+                return Err(err(
+                    f,
+                    format!("video.screen_share: {role} is not a participant role"),
+                ));
+            }
+        }
+    }
     hidden_derived(m, b).map_err(|e| err(f, e))?;
     hidden_set(m, b).map_err(|e| err(f, e))?;
     for (name, c) in &b.commands {

@@ -1,0 +1,10 @@
+# Findings: boui/console-ux-language
+
+Same columns as [lessons.md](../lessons.md). The console's language choice (row bo-ux-language, owner MUST of 22 Dec).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| boui-9 | Every console string existed in English and French, yet the language came only from `?locale=` in the address: a French browser opened in English and nothing let a person change it | A console's language is chosen in this order: `?locale=`, the choice saved in this browser, the browser's languages, English; a choice is offered in every menu and when signed out, and switching changes no page, agency or unpublished change | language.spec.ts (French browser, saved choice, switch keeps the draft, signed out) | | done |
+| boui-10 | A check for English left in French pages flagged the sample data ("Sessions and series") and words French shares ("Version", "pages ·") | Look for leftover English only among the console's own strings French words differently, as whole phrases, leaving out what the sample data or the French strings themselves contain | language.spec.ts "no console string left in English" | | done |
+| boui-11 | Every resource reloaded on a language switch and showed "loading", which unmounted the page: a typed reason and a planned time were lost, a planned publish turned back into "now" (review #55). The test read only the stored draft | A language change keeps the shown data until the new answer comes, so the page and what was typed on it stay; a switch test checks what is on the page, not only what is stored | language.spec.ts "a planned publish stays planned", the settings area in "switching keeps the page" | | done |
+| boui-12 | The leftover-English check compared only texts French words differently, so an English text copied into the French file passed, and the screen editor's strings were not read at all (review #55) | Every French text differs from its English one unless listed as written the same in French; both string folders are read | language.spec.ts "every French text … is French" | | done |

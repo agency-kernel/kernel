@@ -19,11 +19,13 @@ use crate::derived::{Derivation, instant_at};
 pub const OPENS_AT: &str = "opens_at";
 pub const CLOSES_AT: &str = "closes_at";
 
-/// What a participant gets: the room's link, and until when it is offered.
+/// What a participant gets: the room's link, until when it is offered, and whether they may share their screen in it
+/// (they hold a role the blueprint's `video.screen_share` lists).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinLink {
     pub join_url: String,
     pub closes_at: chrono::DateTime<chrono::Utc>,
+    pub screen_share: bool,
 }
 
 impl<R: Records, S: Settings> Derivation<R, S> {
@@ -42,15 +44,22 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         }
         let o = self.records.get(ctx, ENTITY, occurrence).await?;
         let me = Value::Uuid(ctx.subject.0);
-        let participant = self
+        let holds = |fields: &[String]| fields.iter().any(|f| o.get(f) == Some(&me));
+        let roles: Vec<&String> = self
             .blueprint
             .participants
-            .values()
-            .flatten()
-            .any(|f| o.get(f) == Some(&me));
-        if !participant {
+            .iter()
+            .filter(|(_, fields)| holds(fields))
+            .map(|(role, _)| role)
+            .collect();
+        if roles.is_empty() {
             return Err(PortError::NotFound);
         }
+        let screen_share = self
+            .blueprint
+            .video
+            .as_ref()
+            .is_some_and(|v| roles.iter().any(|r| v.screen_share.contains(r)));
         // a session that is not live (the states the blueprint's conflicts ignore: cancelled, archived) has no room
         if let (Some(l), Some(c)) = (&self.blueprint.lifecycle, &self.blueprint.conflicts) {
             let state = read::opt_text(&o, &l.field)?;
@@ -89,6 +98,7 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         Ok(JoinLink {
             join_url,
             closes_at: closes,
+            screen_share,
         })
     }
 }

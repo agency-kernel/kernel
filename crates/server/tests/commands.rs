@@ -1051,3 +1051,147 @@ async fn a_default_now_follows_the_tenants_clock() {
     );
     w.done().await;
 }
+
+/// f-video-extend part B (kvl-8): the session's tutor extends a session under way by 15 minutes, only in its last
+/// 10 minutes (in person and remote), never after its end; the family may not; the declared conflicts hold on the
+/// added time; a session never grows past 3 hours; the outcome is settled from the new end.
+#[tokio::test]
+async fn the_tutor_extends_a_session_under_way_near_its_end_only() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (tutor, tutor_tok) = w.tutor().await;
+    let (_, child, parent_tok) = w.family().await;
+    w.clock(at("2026-12-01T10:00:00Z")).await;
+    let id = w
+        .occurrence(tutor, child, "2026-12-08T16:00:00Z", "2026-12-08T17:00:00Z")
+        .await;
+    // The tutor's next session starts at 17:20.
+    w.occurrence(tutor, child, "2026-12-08T17:20:00Z", "2026-12-08T18:00:00Z")
+        .await;
+    let long = w
+        .occurrence(tutor, child, "2026-12-09T16:00:00Z", "2026-12-09T18:50:00Z")
+        .await;
+    let extend = |id: Uuid| format!("/v1/commands/occurrences/{id}/add_time");
+    let refused =
+        |st: StatusCode, j: &J| (st.as_u16(), j["code"].as_str().unwrap_or("").to_string());
+
+    // Before it starts: not in progress.
+    let (st, j) = w.call(&extend(id), &tutor_tok, None, Some(json!({}))).await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "lifecycle.transition_not_allowed".into()),
+        "{j}"
+    );
+    w.clock(at("2026-12-08T16:30:00Z")).await;
+    w.run_timers().await;
+    assert_eq!(w.get(id).await["status"], "in_progress");
+    // Half way through: too early.
+    let (st, j) = w.call(&extend(id), &tutor_tok, None, Some(json!({}))).await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "occurrence.extend_not_yet".into()),
+        "EXTENDED BEFORE ITS END WINDOW: {j}"
+    );
+
+    w.clock(at("2026-12-08T16:52:00Z")).await;
+    // The family may not extend it.
+    let (st, j) = w
+        .call(&extend(id), &parent_tok, None, Some(json!({})))
+        .await;
+    assert!(
+        st.is_client_error() && st != StatusCode::CONFLICT,
+        "EXTENDED BY SOMEONE NOT RUNNING IT: {st} {j}"
+    );
+    let (st, j) = w.call(&extend(id), &tutor_tok, None, Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        at(w.get(id).await["ends_at"].as_str().unwrap()),
+        at("2026-12-08T17:15:00Z"),
+        "fifteen minutes more"
+    );
+    // Once more would run into the 17:20 session: the conflicts hold.
+    w.clock(at("2026-12-08T17:08:00Z")).await;
+    let (st, j) = w.call(&extend(id), &tutor_tok, None, Some(json!({}))).await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "occurrence.conflict".into()),
+        "EXTENDED INTO A TAKEN SLOT: {j}"
+    );
+    // The outcome follows the new end (settled after the 15 minutes' grace): still under way at the old close
+    // (17:15), settled at the new one (17:30; nobody joined here, so missed).
+    w.clock(at("2026-12-08T17:16:00Z")).await;
+    // Once its end has passed it is too late, even before the end-of-session timer has run.
+    let (st, j) = w.call(&extend(id), &tutor_tok, None, Some(json!({}))).await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "occurrence.extend_too_late".into()),
+        "EXTENDED AFTER ITS END: {j}"
+    );
+    w.run_timers().await;
+    assert_eq!(
+        w.get(id).await["status"],
+        "in_progress",
+        "the old close no longer settles it"
+    );
+    w.clock(at("2026-12-08T17:31:00Z")).await;
+    w.run_timers().await;
+    assert_eq!(
+        w.get(id).await["status"],
+        "missed",
+        "the new close settles it"
+    );
+
+    // Never past 3 hours.
+    w.clock(at("2026-12-09T18:45:00Z")).await;
+    w.run_timers().await;
+    let (st, j) = w
+        .call(&extend(long), &tutor_tok, None, Some(json!({})))
+        .await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "occurrence.extend_too_long".into()),
+        "EXTENDED PAST THREE HOURS: {j}"
+    );
+    // A remote session (settled at its end, not after the grace) has the same window: its last 10 minutes.
+    let remote = uuid(
+        &w.ok(
+            "POST",
+            "/v1/occurrences",
+            Some(json!({ "site_id": w.site, "provider_id": tutor, "beneficiary_id": child, "title": "Maths online",
+                         "delivery_mode": "remote", "starts_at": "2026-12-10T16:00:00Z", "ends_at": "2026-12-10T17:00:00Z" })),
+        )
+        .await["id"],
+    );
+    w.clock(at("2026-12-10T16:55:00Z")).await;
+    w.run_timers().await;
+    assert_eq!(w.get(remote).await["status"], "in_progress");
+    let (st, j) = w
+        .call(&extend(remote), &tutor_tok, None, Some(json!({})))
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "a video session is extended in its last minutes: {j}"
+    );
+    w.clock(at("2026-12-10T17:16:00Z")).await;
+    let (st, j) = w
+        .call(&extend(remote), &tutor_tok, None, Some(json!({})))
+        .await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "occurrence.extend_too_late".into()),
+        "{j}"
+    );
+    w.run_timers().await;
+    let (st, j) = w
+        .call(&extend(remote), &tutor_tok, None, Some(json!({})))
+        .await;
+    assert_eq!(
+        refused(st, &j),
+        (409, "lifecycle.transition_not_allowed".into()),
+        "settled at its new end: {j}"
+    );
+
+    w.done().await;
+}

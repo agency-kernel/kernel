@@ -57,3 +57,11 @@ mutations:
     replace: ".field(\"api_secret\", &self.api_secret).finish()"
     run: cargo test -p adapter-video --test livekit the_config_is_checked_and_the_secret_never_printed
     fails_with: "SECRET PRINTED"
+  # kvl-7: a participant's token publishes camera and microphone; a screen only with screen_share.
+  - id: kvl-token-no-screen-by-default
+    rule: kvl-7
+    file: crates/adapter-video/src/livekit.rs
+    search: "                    AV_SOURCES\n"
+    replace: "                    AV_AND_SCREEN_SOURCES\n"
+    run: cargo test -p adapter-video --test livekit
+    fails_with: "SCREEN SHARED WITHOUT THE ANIMATOR'S RIGHT"

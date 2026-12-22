@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
-const MESSAGES = `#/tenant/${T1}/messages`;
+const MESSAGES = `#/agency/${T1}/messages`;
 const draft = (page: import('@playwright/test').Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem('console.draft.00000000-0000-4000-8000-00000000a001') ?? '{}'));
 

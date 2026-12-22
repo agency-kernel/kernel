@@ -26,4 +26,5 @@ export const RECORDS_BLOCKS: Record<string, ComponentType<NodeProps>> = {
 export const RECORDS_ONLY_BLOCKS: Record<string, ComponentType<NodeProps>> = {
   'history@1': NativeHistory,
   'route-form@1': NativeRouteForm,
+  'route-form@2': NativeRouteForm,
 };
