@@ -50,6 +50,11 @@ the Cedar filter), measured in slice work.
   ranked, writing nothing; and the people of one side whose window fits a slot (a side's `find:`: its windows, kept
   when the party is in the side's pool), each with its status, split into unmatched (a place left) and matched.
   Pupils for a provider's slot and providers for a pupil's are the same code over two declarations.
+- An accept or a group confirm naming a party that already holds all its places on a side with fixed places (a
+  beneficiary with a live pair) is refused (`matching.already_held`, naming only the side) before anything is
+  written. Unlike the status, it counts every live pair of the tenant, read as the flow principal (the pack's
+  `system-flow-read-engagement`, view on pairs only): a pupil is matched once, whoever can see the first pair. Two
+  concurrent accepts for the same beneficiary are not serialised (no row to lock): see lessons kmod-bundle-1.
 - Not built: the WASM scoring hook (packs score natively), availability exceptions as a negative constraint (needs
   an `exists` term over a relation), releasing places when a pair ends (step 8 cascade).
 

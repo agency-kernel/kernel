@@ -3,16 +3,20 @@
 //! caller's view residual and the compiled constraints to the SQL, so a hold the caller may not see is not counted.
 //! On a ledger side what is left is never more than the ledger's `remaining`, so the status agrees with what an
 //! accept allows even when the caller cannot see every pair. The slot check lists the agreed proposals of a party
-//! whose slot overlaps the one asked, kept while their outcome is live.
+//! whose slot overlaps the one asked, kept while their outcome is live. One count is not the caller's: the check
+//! before an accept that a party is not already matched counts every pair of the tenant (`check_not_held`).
 use kernel_api::{
-    Dir, ListFilter, ListQuery, PortError, PortResult, Reason, Record, RequestCtx, Settings, Uuid,
-    Value, read,
+    Cause, Dir, ListFilter, ListQuery, PortError, PortResult, Reason, Record, RequestCtx, Settings,
+    Uuid, Value, read,
 };
 use manifest::{HoldsDecl, MatcherDecl, Places, SideDecl};
 use serde_json::Value as J;
 
 use crate::{CANDIDATES_MAX, ID, Matching, render_all, table};
 use kernel_api::Records;
+
+/// An accept for a party that already holds every place of a side with fixed places.
+const ALREADY_HELD: &str = "matching.already_held";
 
 /// A party's matching status on one side.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -364,6 +368,44 @@ impl<R: Records, S: Settings> Matching<R, S> {
             }
         }
         Ok(out)
+    }
+
+    /// Refuses `matching.already_held` when a party an offer names on a side with fixed places already holds
+    /// them all (a beneficiary with a live pair). Counted over every live outcome of the tenant, whoever the caller
+    /// is: the flow principal reads them (`system-flow-read-engagement`), so a pair the caller cannot see still
+    /// refuses. The refusal names only the side: the caller proposed for that party, and learns nothing of the pair
+    /// (no id, provider or site). A matcher without `holds:` checks nothing.
+    pub(crate) async fn check_not_held(
+        &self,
+        ctx: &RequestCtx,
+        m: &MatcherDecl,
+        offers: &[Record],
+    ) -> PortResult<()> {
+        let Some(h) = &m.holds else { return Ok(()) };
+        let flow = RequestCtx::system(ctx.tenant, Cause::Flow);
+        for s in h
+            .sides
+            .iter()
+            .filter(|s| matches!(s.places, Places::Fixed(_)))
+        {
+            let mut parties: Vec<Uuid> = vec![];
+            for o in offers {
+                let p = read::uuid(o, &s.proposal)?;
+                if !parties.contains(&p) {
+                    parties.push(p);
+                }
+            }
+            if parties.is_empty() {
+                continue;
+            }
+            let (st, _) = self.status(&flow, &m.id, &s.name, &parties).await?;
+            if st.iter().any(|x| x.left == 0) {
+                return Err(PortError::Refused(
+                    Reason::new(ALREADY_HELD).with("side", s.name.as_str()),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 

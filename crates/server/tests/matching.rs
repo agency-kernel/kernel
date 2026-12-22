@@ -1850,3 +1850,137 @@ async fn a_full_pool_page_says_it_is_cut() {
     both.sort();
     assert_eq!((all, truncated), (both, json!(false)));
 }
+
+/// A beneficiary holds one pair (`holds:`, places 1): an accept or a group confirm naming one who already has a live
+/// pair is refused (`matching.already_held`) and writes nothing; once that pair ends, the same accept goes through.
+#[tokio::test]
+async fn a_matched_beneficiary_is_not_matched_twice() {
+    let Some(w) = world().await else { return };
+    let first = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p1 = j["items"][0]["id"].as_str().unwrap().to_string();
+    // A second proposal for the same child, saved while the child was still free.
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p2 = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, out) = w.agree("coord_a", &p1).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let pair = out["outcome"]["id"].as_str().unwrap().to_string();
+
+    let (st, j) = w.agree("coord_a", &p2).await;
+    assert_eq!(
+        (st, j["code"].clone(), j["params"]["side"].clone()),
+        (
+            StatusCode::CONFLICT,
+            json!("matching.already_held"),
+            json!("beneficiary")
+        ),
+        "{j}"
+    );
+    assert_eq!((w.remaining(first).await, w.pairs_of(first).await), (1, 1));
+    assert_eq!(
+        w.get("coord_a", "proposal", &p2).await["status"],
+        json!("proposed")
+    );
+
+    // A group naming the matched child is refused too, and writes nothing.
+    let group = w.provider(w.site_a, 4, 4, 900, 960).await;
+    let mut req = w.request(w.site_a, Uuid::nil(), "in_person");
+    req.as_object_mut().unwrap().remove("beneficiary_id");
+    req["service_type_id"] = json!(w.st_group);
+    let before = w.db.count(w.tenant, "proposals").await;
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/matching/group-drafts/confirm",
+            "manager",
+            Some(json!({
+                "matcher": MATCHER, "request": req, "party": group,
+                "members": [w.id["child_2"], w.id["child"]],
+            })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].clone()),
+        (StatusCode::CONFLICT, json!("matching.already_held")),
+        "{j}"
+    );
+    assert_eq!(w.db.count(w.tenant, "proposals").await, before);
+    assert_eq!(w.remaining(group).await, 4);
+
+    // Once the pair ends the child is free: the second proposal is accepted.
+    let (st, j) = w
+        .call(
+            "POST",
+            &format!("/v1/records/engagement/{pair}/end_pair"),
+            "coord_a",
+            Some(json!({ "inputs": { "end_kind": "completed" }, "version": 1 })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let (st, j) = w.agree("coord_a", &p2).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+}
+
+/// A pupil is matched once across the agency, whoever can see the first pair (review rev1 on kmod/bundle-1): the
+/// remote coordinator, who cannot read coord_a's in-person pair, is refused a second, remote pair for the same pupil.
+/// The refusal names only the side (no pair, provider or site), and nothing is written.
+#[tokio::test]
+async fn a_pupil_matched_out_of_sight_is_not_matched_again() {
+    let Some(w) = world().await else { return };
+    let north = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p1 = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, out) = w.agree("coord_a", &p1).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let pair = out["outcome"]["id"].as_str().unwrap().to_string();
+    let (st, _) = w
+        .call(
+            "GET",
+            &format!("/v1/records/engagement/{pair}"),
+            "remote",
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "the remote coordinator reads the in-person pair"
+    );
+
+    let (st, j) = w
+        .propose("remote", w.request(w.site_a, w.id["child"], "remote"))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{j}");
+    let p2 = j["items"][0]["id"].as_str().unwrap().to_string();
+    let provider: Uuid = j["items"][0]["provider_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let pairs = || async {
+        w.db.scalar(&format!(
+            "SELECT count(*) FROM engagements WHERE tenant_id = '{}' AND beneficiary_id = '{}'",
+            w.tenant.0, w.id["child"]
+        ))
+        .await
+    };
+    let left = w.remaining(provider).await;
+    let (st, j) = w.agree("remote", &p2).await;
+    assert_eq!(
+        (st, j["code"].clone(), j["params"].clone()),
+        (
+            StatusCode::CONFLICT,
+            json!("matching.already_held"),
+            json!({ "side": "beneficiary" })
+        ),
+        "a pupil matched out of the caller's sight was matched again: {j}"
+    );
+    assert_eq!((pairs().await, w.remaining(provider).await), (1, left));
+    assert_eq!(w.remaining(north).await, 1);
+}

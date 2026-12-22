@@ -337,6 +337,7 @@ reason.proposal.site_required: "Une proposition en présentiel doit avoir un sit
 reason.matching.unknown_matcher: "Cet appariement n'existe pas"
 reason.matching.request_invalid: "La demande d'appariement n'est pas valide"
 reason.matching.not_a_candidate: "Cet intervenant n'est plus candidat pour la demande"
+reason.matching.already_held: "Cette personne est déjà appariée"
 reason.matching.group_not_allowed: "Ce type de prestation n'accepte pas les groupes"
 reason.matching.group_size: "Un groupe compte entre le nombre minimal et le nombre maximal de bénéficiaires"
 reason.matching.no_holds: "Cet appariement ne suit pas qui est déjà apparié"
