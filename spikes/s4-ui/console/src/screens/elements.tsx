@@ -1,0 +1,209 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ST } from './i18n';
+import { entryOf, move, partialOrder, setEntry, setLabel, type Doc, type Element, type PreviewNode, type Screen } from './model';
+
+/**
+ * The Screens page's element list (owner's design 21 Dec): one row per element of the selected screen, in the
+ * draft's order: its kind, up and down, its text in the chosen language (blue border once the tenant has its own,
+ * the pack's text as placeholder and note) and its visibility switch. The switch is locked for a required field of a
+ * form ("can be renamed, not hidden") and for a field the previewed role cannot read ("access rule, can't be shown
+ * here"): the overlay only drops and reorders, it never widens access. "Reset screen to pack" drops every change
+ * of the screen. Every change goes to the draft at once.
+ */
+type Texts = Map<string, Screen['texts'][number]>;
+
+const KIND: Record<string, 'kind.column' | 'kind.filter'> = { table: 'kind.column', filters: 'kind.filter' };
+
+/** The fields the preview flags `internal` (the previewed role cannot read them), as `node.field`. */
+function denied(n: PreviewNode, out = new Set<string>()): Set<string> {
+  for (const f of n.fields) if (f.internal) out.add(`${n.id}.${f.name}`);
+  for (const c of n.children) denied(c, out);
+  return out;
+}
+
+type Common = {
+  page: string;
+  draft: Doc;
+  lang: string;
+  texts: Texts;
+  locked: Set<string>;
+  role: string;
+  sel: string;
+  setSel: (id: string) => void;
+  save: (d: Doc) => void;
+  t: ST;
+};
+
+export function Elements({ s, draft, lang, role, sel, setSel, save, t }: {
+  s: Screen;
+  draft: Doc;
+  lang: string;
+  role: string;
+  sel: string;
+  setSel: (id: string) => void;
+  save: (d: Doc) => void;
+  t: ST;
+}) {
+  const texts: Texts = new Map(s.texts.map((x) => [x.key, x]));
+  const locked = role ? denied(s.preview) : new Set<string>();
+  const reset = () => {
+    let d: Doc = { ...draft, nodes: (draft.nodes ?? []).filter((e) => e.page !== s.page) };
+    for (const k of texts.keys()) for (const l of Object.keys(d.labels)) d = setLabel(d, l, k, undefined);
+    save(d);
+  };
+  const c: Common = { page: s.page, draft, lang, texts, locked, role, sel, setSel, save, t };
+  return (
+    <section className="card elements" aria-label={t('screens.elements')}>
+      <div className="el-head">
+        <div>
+          <h2>
+            {s.page} · {lang.toUpperCase()}
+          </h2>
+          <span className="muted small">{s.entity}</span>
+        </div>
+        <button type="button" className="link" onClick={reset}>
+          {t('screens.reset_screen')}
+        </button>
+      </div>
+      <Node e={s.elements} c={c} />
+    </section>
+  );
+}
+
+function Node({ e, c, parent }: { e: Element; c: Common; parent?: Element }) {
+  const { page, draft, lang, texts, locked, role, sel, t } = c;
+  const entry = entryOf(draft, page, e.id);
+  const fields = partialOrder(e.fields, entry?.field_order, (f) => f.name);
+  const kids = partialOrder(e.children, entry?.child_order, (k) => k.id);
+  const names = e.fields.map((f) => f.name);
+  const edit = (node: string, change: Parameters<typeof setEntry>[3]) => c.save(setEntry(draft, page, node, change));
+  const hidden = entry?.hidden ?? false;
+  return (
+    <>
+      {parent && (
+        <Row
+          id={`${parent.id}/${e.id}`}
+          kind={t('screens.kind.block', { block: e.block })}
+          name={e.id}
+          note={t('screens.note.block')}
+          on={!hidden}
+          lock={null}
+          onToggle={() => edit(e.id, (x) => ({ ...x, hidden: !hidden }))}
+          onMove={(by) => {
+            const order = entryOf(draft, page, parent.id)?.child_order;
+            edit(parent.id, (x) => ({ ...x, child_order: move(parent.children.map((k) => k.id), order, e.id, by) }));
+          }}
+          selected={sel === e.id}
+          t={t}
+        />
+      )}
+      {!hidden &&
+        fields.map((f) => {
+          const id = `${e.id}.${f.name}`;
+          const text = f.key ? texts.get(f.key) : undefined;
+          const pack = text?.pack[lang] ?? text?.pack.en ?? f.name;
+          const own = f.key ? draft.labels[lang]?.[f.key] : undefined;
+          const off = entry?.hide_fields?.includes(f.name) ?? false;
+          const required = e.block === 'form' && f.required;
+          const no = locked.has(id);
+          const lock = no ? t('screens.note.denied', { role }) : required ? t('screens.note.required') : null;
+          const key = f.key;
+          return (
+            <Row
+              key={id}
+              id={id}
+              kind={t(`screens.${KIND[e.block] ?? 'kind.field'}`)}
+              name={pack}
+              note={lock ?? (own !== undefined ? t('screens.note.pack', { text: pack }) : t('screens.note.pack_same'))}
+              on={!off && !no}
+              lock={lock}
+              warn={no ? 'denied' : required ? 'required' : undefined}
+              text={
+                key
+                  ? { value: own ?? '', placeholder: pack, own: own !== undefined, commit: (v) => c.save(setLabel(draft, lang, key, v.trim() && v !== pack ? v : undefined)) }
+                  : undefined
+              }
+              onToggle={() =>
+                edit(e.id, (x) => ({ ...x, hide_fields: off ? x.hide_fields?.filter((n) => n !== f.name) : [...(x.hide_fields ?? []), f.name] }))
+              }
+              onMove={(by) => edit(e.id, (x) => ({ ...x, field_order: move(names, entry?.field_order, f.name, by) }))}
+              onFocus={() => c.setSel(id)}
+              selected={sel === id}
+              t={t}
+            />
+          );
+        })}
+      {!hidden && kids.map((k) => <Node key={k.id} e={k} c={c} parent={e} />)}
+    </>
+  );
+}
+
+function Row({ id, kind, name, note, on, lock, warn, text, onToggle, onMove, onFocus, selected, t }: {
+  id: string;
+  kind: string;
+  name: string;
+  note: string;
+  on: boolean;
+  /** Why the switch is locked, or null. */
+  lock: string | null;
+  warn?: 'denied' | 'required';
+  text?: { value: string; placeholder: string; own: boolean; commit: (v: string) => void };
+  onToggle: () => void;
+  onMove: (by: -1 | 1) => void;
+  onFocus?: () => void;
+  selected: boolean;
+  t: ST;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const [v, setV] = useState(text?.value ?? '');
+  useEffect(() => setV(text?.value ?? ''), [text?.value]);
+  useEffect(() => {
+    if (selected && box.current && document.activeElement !== box.current) {
+      box.current.scrollIntoView({ block: 'nearest' });
+      box.current.focus();
+    }
+  }, [selected]);
+  const commit = () => text && v !== text.value && text.commit(v);
+  return (
+    <div className={`el-row${selected ? ' selected' : ''}${on ? '' : ' off'}`} data-el={id}>
+      <div className="el-moves">
+        <button type="button" className="icon" aria-label={t('screens.move_up', { name })} onClick={() => onMove(-1)}>
+          ↑
+        </button>
+        <button type="button" className="icon" aria-label={t('screens.move_down', { name })} onClick={() => onMove(1)}>
+          ↓
+        </button>
+      </div>
+      <div className="el-main">
+        {text ? (
+          <input
+            ref={box}
+            className={text.own ? 'own' : undefined}
+            aria-label={t('screens.text_for', { name })}
+            value={v}
+            placeholder={text.placeholder}
+            onChange={(e) => setV(e.target.value)}
+            onFocus={onFocus}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === 'Enter' && commit()}
+          />
+        ) : (
+          <span className="el-name">{name}</span>
+        )}
+        <span className={`el-note${warn ? ` ${warn}` : ''}`}>
+          <b>{kind}</b> · {note}
+        </span>
+      </div>
+      <button
+        type="button"
+        className="switch"
+        role="switch"
+        aria-checked={on}
+        aria-disabled={lock ? true : undefined}
+        aria-label={t('screens.visible', { name })}
+        title={lock ?? undefined}
+        onClick={() => !lock && onToggle()}
+      />
+    </div>
+  );
+}

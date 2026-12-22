@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { loadOverlays, loadScreen, OVERLAYS, saveDraft, type Got } from './api';
+import { Elements } from './elements';
 import { screenStrings, type ST } from './i18n';
 import {
   changeCount,
@@ -128,6 +129,7 @@ function Editor(p: {
   t: ST;
 }) {
   const { s, o, lang, t } = p;
+  const [sel, setSel] = useState('');
   const keys = useMemo(() => fieldIndex(s.elements), [s.elements]);
   const preview = narrowPreview(s.preview, s.page, o.draft, lang, keys);
   return (
@@ -151,15 +153,22 @@ function Editor(p: {
           </div>
         </div>
         <div className={`frame ${p.platform}`} data-testid="preview">
-          <Preview n={preview} t={t} />
+          <Preview n={preview} sel={sel} setSel={setSel} t={t} />
         </div>
+        <span className="muted small">{t('screens.preview_hint')}</span>
       </section>
+      <Elements s={s} draft={o.draft} lang={lang} role={p.role} sel={sel} setSel={setSel} save={p.save} t={t} />
     </>
   );
 }
 
-function Preview({ n, t }: { n: PreviewNode; t: ST }) {
-  const kids = n.children.map((c) => <Preview key={c.id} n={c} t={t} />);
+function Preview({ n, sel, setSel, t }: { n: PreviewNode; sel: string; setSel: (id: string) => void; t: ST }) {
+  const kids = n.children.map((c) => <Preview key={c.id} n={c} sel={sel} setSel={setSel} t={t} />);
+  const pick = (f: string) => (
+    <button type="button" className={`pick${sel === `${n.id}.${f}` ? ' on' : ''}`} onClick={() => setSel(`${n.id}.${f}`)}>
+      {n.fields.find((x) => x.name === f)?.label}
+    </button>
+  );
   if (n.block === 'table')
     return (
       <div className="pv-table" data-node={n.id}>
@@ -168,7 +177,7 @@ function Preview({ n, t }: { n: PreviewNode; t: ST }) {
             <tr>
               {n.fields.map((f) => (
                 <th key={f.name} data-field={f.name}>
-                  {f.label}
+                  {pick(f.name)}
                   {f.internal && <span title={t('screens.field.internal')}> 🔒</span>}
                 </th>
               ))}
@@ -182,7 +191,7 @@ function Preview({ n, t }: { n: PreviewNode; t: ST }) {
       <div className={`pv-${n.block}`} data-node={n.id}>
         {n.fields.map((f) => (
           <div key={f.name} className="pv-field" data-field={f.name}>
-            <span>{f.label}</span>
+            {pick(f.name)}
             {f.internal && <span title={t('screens.field.internal')}>🔒</span>}
           </div>
         ))}

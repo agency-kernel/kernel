@@ -76,6 +76,37 @@ export function partialOrder<T>(items: readonly T[], order: readonly string[] | 
 export const entryOf = (d: Doc, page: string, node: string): NodeEntry | undefined =>
   d.nodes?.find((e) => e.page === page && e.node === node);
 
+/** An entry without anything set is no entry: removing the last change of a node is its reset to the pack. */
+const empty = (e: NodeEntry) => !e.hidden && !e.hide_fields?.length && !e.field_order?.length && !e.child_order?.length;
+
+/** The draft with `change` applied to the entry of (`page`, `node`). */
+export function setEntry(d: Doc, page: string, node: string, change: (e: NodeEntry) => NodeEntry): Doc {
+  const rest = (d.nodes ?? []).filter((e) => !(e.page === page && e.node === node));
+  const next = change({ ...(entryOf(d, page, node) ?? { page, node }) });
+  for (const k of ['hide_fields', 'field_order', 'child_order'] as const) if (next[k]?.length === 0) delete next[k];
+  if (!next.hidden) delete next.hidden;
+  return { ...d, nodes: empty(next) ? rest : [...rest, next] };
+}
+
+/** The draft with the label of `key` in `lang` set, or (`undefined`, or the pack's text) back to the pack. */
+export function setLabel(d: Doc, lang: string, key: string, text: string | undefined): Doc {
+  const labels = { ...d.labels, [lang]: { ...(d.labels[lang] ?? {}) } };
+  if (text === undefined) delete labels[lang][key];
+  else labels[lang][key] = text;
+  if (Object.keys(labels[lang]).length === 0) delete labels[lang];
+  return { ...d, labels };
+}
+
+/** Moves `id` one place up (-1) or down (+1) in the order of `all`, giving the full order as the entry's list. */
+export function move(all: readonly string[], order: readonly string[] | undefined, id: string, by: -1 | 1): string[] {
+  const now = partialOrder(all, order, (x) => x);
+  const i = now.indexOf(id);
+  const j = i + by;
+  if (i < 0 || j < 0 || j >= now.length) return now;
+  [now[i], now[j]] = [now[j], now[i]];
+  return now;
+}
+
 /**
  * The preview with the draft applied, the server's rule: hidden nodes and fields out (a required field stays in a
  * form), the ordered ones first. It only drops and permutes, like the server's `narrow`. Labels are the draft's
