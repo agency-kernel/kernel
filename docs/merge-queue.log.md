@@ -409,3 +409,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 12:39 | `approved/kid/signup-2-accept/b0315dca668e` | 1 | landed | main is now 8fbd885dc5d3; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51057610139 |
 | 2026-12-22 13:02 | `approved/kgap/count-override/c61ba6632962` | 1 | landed | main is now dd4f922b9744; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51059437550 |
 | 2026-12-22 13:34 | `approved/kgap/bundle-1b-3/767422b57413` | 1 | landed | main is now 1c18d5c37651; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51065380484 |
+| 2026-12-22 14:23 | `approved/kid/signup-3-http/e7c785dce107` | 1 | landed | main is now 3660eaa43b0d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51077270907 |
