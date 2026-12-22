@@ -426,3 +426,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 18:29 | `approved/bok/config-publish-2/324850bd1469` | 1 | conflict | bok/config-publish-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51129452665 |
 | 2026-12-22 19:03 | `approved/boui/console-publish-ambiguous-time/c4e61c870b1f` | 1 | landed | main is now cf2e8d34d93d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51135701627 |
 | 2026-12-22 19:42 | `approved/kmod/onboarding-journeys/bcdfd15cb5be` | 1 | landed | main is now 8958fd241de4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51146422160 |
+| 2026-12-22 19:43 | `approved/kmod/onboarding-journeys-decl/a421b6ffe129` | 1 | conflict | kmod/onboarding-journeys-decl does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51150335310 |
