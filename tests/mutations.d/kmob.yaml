@@ -1,0 +1,31 @@
+# Mutation checks of lane K-MOB: the browser sign-in of the web app (f-browser-signin, ADR 006; lessons kmob-1).
+# The client protections run as node unit tests in spikes/s4-ui.
+format: mutations/1
+mutations:
+  # Login CSRF (GA22): a callback this tab did not start is refused.
+  - id: kmob-signin-state
+    rule: kmob-1
+    file: spikes/s4-ui/runtime/src/signin.ts
+    search: "if (state === null || !same(state, pending.state))"
+    replace: "if (false)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) login CSRF \\(GA22\\): a callback this tab did not start is refused"
+  # A kept sign-in is used once: a replayed callback is refused.
+  - id: kmob-signin-single-use
+    rule: kmob-1
+    file: spikes/s4-ui/runtime/src/signin.ts
+    search: "  store.removeItem(PENDING_KEY);\n  if (!pending)"
+    replace: "  if (!pending)"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the callback of this tab gives the code and the verifier, once"
+  # A kept sign-in older than its lifetime is refused.
+  - id: kmob-signin-lifetime
+    rule: kmob-1
+    file: spikes/s4-ui/runtime/src/signin.ts
+    search: "now - pending.at > PENDING_TTL_MS"
+    replace: "false"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) a kept sign-in older than its lifetime is refused"
