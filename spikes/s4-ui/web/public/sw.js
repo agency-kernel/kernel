@@ -1,15 +1,19 @@
 // The app's service worker (f-phone-app; measured in spikes/phone-app/RESULTS.md). Its scope is the app's folder.
 // It keeps the app's own files so an installed app opens without a network, and nothing else:
 // - never a request that carries a token (Authorization): records under access checks stay off the device;
-// - the page and the files it names (one script, one stylesheet: content-hashed names) after each online open, the
-//   files of an older build dropped then;
+// - the app's own page (the scope's root or index.html, nothing else: another app served under this scope, such as
+//   native/, is neither kept nor a replacement for it) and the files it names (content-hashed) after each online
+//   open, the files of an older build dropped then;
 // - the screen documents, themes and client list (config, not records): the network first, the last copy offline;
 // - anything else (the API, a pack's media): the network only.
 // Offline, a page opens from the kept copy; without one, offline.html.
 const CACHE = 'app-v1';
 const SHELL = new URL('./index.html', self.registration.scope).href;
 const OFFLINE = new URL('./offline.html', self.registration.scope).href;
-const CONFIG = /\/(docs|theme|brand|data)\/|\/(clients|blocks|index)\.json$/;
+// paths relative to the scope (the app's folder): another app's files under it never match
+const CONFIG = /^(?:(?:docs|theme|brand|data)\/|(?:clients|blocks|index)\.json$)/;
+const ASSETS = /^assets\//;
+const rel = (url) => new URL(url).pathname.slice(new URL(self.registration.scope).pathname.length);
 
 // the page and the files it names, kept together; kept files of an older build are dropped
 async function keepShell(page) {
@@ -17,7 +21,7 @@ async function keepShell(page) {
   const named = [...page.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((m) => new URL(m[1], self.registration.scope).href);
   await c.addAll(named);
   await c.put(SHELL, new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
-  for (const req of await c.keys()) if (req.url.includes('/assets/') && !named.includes(req.url)) await c.delete(req);
+  for (const req of await c.keys()) if (ASSETS.test(rel(req.url)) && !named.includes(req.url)) await c.delete(req);
 }
 
 self.addEventListener('install', (e) => {
@@ -39,21 +43,23 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || req.headers.has('authorization') || !req.url.startsWith(self.registration.scope)) return;
-  const path = new URL(req.url).pathname;
+  const path = rel(req.url);
   if (req.mode === 'navigate') {
+    const shell = path === '' || path === 'index.html';
     e.respondWith((async () => {
       try {
         const r = await fetch(req);
         const type = r.headers.get('content-type') ?? '';
-        if (r.ok && type.startsWith('text/html') && !path.endsWith('/offline.html')) e.waitUntil(r.clone().text().then(keepShell).catch(() => undefined));
+        if (shell && r.ok && type.startsWith('text/html')) e.waitUntil(r.clone().text().then(keepShell).catch(() => undefined));
         return r;
       } catch {
-        return (await caches.match(SHELL)) ?? (await caches.match(OFFLINE)) ?? Response.error();
+        // offline: the app's own page from the kept copy; any other page (another app) gets the offline page
+        return (shell && (await caches.match(SHELL))) || (await caches.match(OFFLINE)) || Response.error();
       }
     })());
     return;
   }
-  if (path.includes('/assets/')) {
+  if (ASSETS.test(path)) {
     // content-hashed names: the same name is the same bytes, whatever a server's Vary says
     e.respondWith(caches.match(req, { ignoreVary: true }).then((hit) => hit ?? fetch(req)));
     return;

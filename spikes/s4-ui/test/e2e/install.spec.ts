@@ -96,3 +96,39 @@ test('offline with no kept page: the offline page', async ({ page, context }) =>
   await page.reload();
   await expect(page.locator('h1').first()).toHaveText('No connection');
 });
+test('a request that carries a token is never kept on the device', async ({ page }) => {
+  await page.goto(SIGN_IN);
+  await ready(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await ready(page);
+  const kept = await page.evaluate(async () => {
+    // the same config file twice: once plain (kept: the check can see a kept copy), once with a token (never kept)
+    await fetch('./clients.json?probe=plain');
+    await fetch('./clients.json?probe=token', { headers: { Authorization: 'Bearer install-probe' } });
+    await new Promise((r) => setTimeout(r, 300)); // the worker stores after it answers
+    const urls: string[] = [];
+    for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) urls.push(r.url);
+    return urls.filter((u) => u.includes('probe='));
+  });
+  expect(kept.some((u) => u.includes('probe=plain'))).toBe(true);
+  expect(kept.filter((u) => u.includes('probe=token'))).toEqual([]);
+});
+
+test("another app's page under the scope never replaces the kept page", async ({ page, context }) => {
+  await page.goto(SIGN_IN);
+  await ready(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await ready(page);
+  // another app the server serves under the same folder (the usager app at native/), with files of its own
+  await context.route(`${WEB}/native/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>native</title><script src="./assets/other.js"></script>' }));
+  const other = await context.newPage();
+  await other.goto(`${WEB}/native/`);
+  await other.waitForTimeout(500); // the worker would keep a page after it answers
+  await context.setOffline(true);
+  const launch = await context.newPage();
+  await launch.goto(`${WEB}/?tenant=${TENANT}`);
+  await ready(launch);
+  expect(await launch.locator('.app').getAttribute('data-pattern')).toBe('bottom-tabs');
+});

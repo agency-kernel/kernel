@@ -5,6 +5,14 @@ import { NATIVE, noErrors, open, url, WEB } from './util.ts';
 
 const PLANNER = { tenant: 'brightpath', roles: 'planner', route: 'page.learners' };
 const END = 'https://idp.example.test/oidc/v1/end_session';
+const KEPT = 's4.web.selection'; // the selection the web app keeps on the device (web/src/install.ts, f-phone-app)
+
+// the app origin's device storage, read from a file of the app that runs no app code (the app itself would keep the
+// selection of its address again)
+async function keptSelection(page: any, base: string) {
+  await page.goto(`${base}/clients.json`);
+  return page.evaluate((k: string) => localStorage.getItem(k), KEPT);
+}
 
 async function setUp(page: any) {
   // a signed-in tab: the token is in this tab's storage once (a later load must not put it back)
@@ -30,9 +38,11 @@ for (const [kind, base, client] of [['web', WEB, 'web-1'], ['native', NATIVE, 'n
     await setUp(page);
     noErrors(await open(page, url(base, PLANNER, client), kind === 'native'));
     expect(await page.evaluate(() => sessionStorage.getItem('s4.token'))).toBe('secret-token');
+    if (kind === 'web') expect(await page.evaluate((k) => localStorage.getItem(k), KEPT), 'G105 web: SELECTION KEPT BEFORE').not.toBeNull();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByText('Signed out at the provider'), `G105 ${kind}: END SESSION OPENED`).toBeVisible();
     expect(page.url()).toBe(END);
+    if (kind === 'web') expect(await keptSelection(page, base), 'G105 web: KEPT SELECTION FORGOTTEN').toBeNull();
     await page.goto(url(base, PLANNER, client));
     expect(await page.evaluate(() => sessionStorage.getItem('s4.token')), `G105 ${kind}: TOKEN FORGOTTEN`).toBeNull();
   });
@@ -47,9 +57,11 @@ test('G105 web compact: Sign out from the user menu forgets the token and opens 
   await page.getByRole('button', { name: 'Account' }).click();
   const item = page.getByRole('menu', { name: 'Account' }).getByRole('menuitem', { name: 'Sign out' });
   await expect(item, 'G105 web compact: THE USER MENU HOLDS SIGN OUT').toBeVisible();
+  expect(await page.evaluate((k) => localStorage.getItem(k), KEPT), 'G105 web compact: SELECTION KEPT BEFORE').not.toBeNull();
   await item.click();
   await expect(page.getByText('Signed out at the provider'), 'G105 web compact: THE MENU SIGNS OUT').toBeVisible();
   expect(page.url()).toBe(END);
+  expect(await keptSelection(page, WEB), 'G105 web compact: KEPT SELECTION FORGOTTEN').toBeNull();
   await page.goto(url(WEB, PLANNER, 'web-1'));
   expect(await page.evaluate(() => sessionStorage.getItem('s4.token')), 'G105 web compact: TOKEN FORGOTTEN').toBeNull();
 });
