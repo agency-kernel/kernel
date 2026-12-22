@@ -88,6 +88,10 @@ keys:
   kernel.list_limit_default: { group: lists, order: 140, risk: low, help: registry.help.kernel.list_limit_default }
   kernel.list_limit_max: { group: lists, order: 150, risk: medium, help: registry.help.kernel.list_limit_max }
   kernel.memberships_read_max: { group: lists, order: 160, risk: medium, help: registry.help.kernel.memberships_read_max }
+  screens.overlay_max_bytes: { group: lists, order: 170, risk: low, help: registry.help.screens.overlay_max_bytes }
+  screens.overlay_max_labels: { group: lists, order: 180, risk: low, help: registry.help.screens.overlay_max_labels }
+  screens.label_max_length: { group: lists, order: 190, risk: low, help: registry.help.screens.label_max_length }
+  screens.overlay_max_nodes: { group: lists, order: 200, risk: low, help: registry.help.screens.overlay_max_nodes }
   edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute }
   edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst }
   edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute }

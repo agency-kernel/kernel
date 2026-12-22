@@ -1,0 +1,498 @@
+//! `/v1/screen-overlays` over HTTP (ADR 030): tenant label overrides per language, saved as a draft, checked and
+//! published with a reason, then read by `/v1/meta`; the refusals (422 gathered, 409 stale, 403), and probes generated
+//! from the `bo-screens` block of `routes.yaml`: every route there is refused to a role without its action, and
+//! another tenant's admin only ever reaches its own documents.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::Request;
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, app};
+use tower::ServiceExt;
+
+struct W {
+    db: TestDb,
+    s: Arc<AppState>,
+}
+
+impl W {
+    async fn call(&self, method: &str, path: &str, tok: &str, body: Option<J>) -> (u16, J) {
+        let b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"));
+        let req = match body {
+            Some(j) => b
+                .header("content-type", "application/json")
+                .body(Body::from(j.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        };
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// A tenant with a coordinator (the pack's admin role), a tutor and a parent: their tokens.
+    async fn tenant(&self) -> (TenantId, String, String, String) {
+        let tenant = TenantId(Uuid::new_v4());
+        self.db.add_tenant(tenant, true).await;
+        let net = Uuid::new_v4();
+        self.db
+            .add_org_named(tenant, &[(net, None, "Network")])
+            .await;
+        let mut toks = vec![];
+        for (role, scope) in [
+            ("coordinator", vec![net]),
+            ("tutor", vec![]),
+            ("parent", vec![]),
+        ] {
+            let a = ActorId(Uuid::new_v4());
+            self.db.bootstrap_member(tenant, a, net, role, &scope).await;
+            toks.push(self.s.auth.issue(tenant, a, 3600).unwrap());
+        }
+        let p = toks.pop().unwrap();
+        let t = toks.pop().unwrap();
+        let c = toks.pop().unwrap();
+        (tenant, c, t, p)
+    }
+}
+
+async fn world() -> Option<W> {
+    let db = TestDb::new().await?;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let man = manifest::tutoring();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel(clock.clone()).with_manifest(man)),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    Some(W { db, s })
+}
+
+const PATH: &str = "/v1/screen-overlays";
+
+fn draft(labels: J) -> J {
+    json!({ "format": "screen-overlays/1", "labels": labels })
+}
+
+fn codes(d: &J) -> Vec<String> {
+    let all = d["errors"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| vec![d.clone()]);
+    let mut v: Vec<String> = all
+        .iter()
+        .map(|r| r["code"].as_str().unwrap_or("").to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+/// The label `/v1/meta/learner` answers for a field in `locale`.
+async fn meta_label(w: &W, tok: &str, field: &str, locale: &str) -> J {
+    let (st, d) = w
+        .call(
+            "GET",
+            &format!("/v1/meta/learner?locale={locale}"),
+            tok,
+            None,
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    d["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == field)
+        .unwrap()["label"]
+        .clone()
+}
+
+#[tokio::test]
+async fn a_published_override_is_what_meta_answers_and_a_draft_is_not() {
+    let Some(w) = world().await else { return };
+    let (_, admin, tutor, _) = w.tenant().await;
+    let (st, d) = w.call("GET", PATH, &admin, None).await;
+    assert_eq!((st, &d["version"]), (200, &json!(0)), "{d}");
+    assert!(
+        d["screens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["route"] == "route.learners" && s["entity"] == "learner"),
+        "{d}"
+    );
+    let body = json!({ "version": 0, "draft": draft(json!({ "fr": { "field.learner.first_name": "Prénom de l'élève" } })) });
+    let (st, d) = w
+        .call("PUT", &format!("{PATH}/draft"), &admin, Some(body))
+        .await;
+    assert_eq!((st, &d["version"]), (200, &json!(1)), "{d}");
+    assert!(
+        d["screens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["route"] == "route.learners" && s["draft_changed"] == true),
+        "{d}"
+    );
+    // A draft is the admin's only: the screens still read the pack's text.
+    assert_eq!(
+        meta_label(&w, &tutor, "first_name", "fr").await,
+        json!("Prénom")
+    );
+    // The screen's texts: the pack's per language and the draft's override.
+    let (st, d) = w
+        .call("GET", &format!("{PATH}/route.learners"), &admin, None)
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let t = d["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "field.learner.first_name")
+        .unwrap();
+    assert_eq!(
+        t["pack"],
+        json!({ "en": "First name", "fr": "Prénom" }),
+        "{t}"
+    );
+    assert_eq!(
+        (&t["draft"], &t["live"]),
+        (&json!({ "fr": "Prénom de l'élève" }), &json!({})),
+        "{t}"
+    );
+    // Publish needs a reason, then the override is what every reader gets in French, and only in French.
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &admin,
+            Some(json!({ "version": 1, "reason": " " })),
+        )
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (422, vec!["field.missing".to_string()]),
+        "{d}"
+    );
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &admin,
+            Some(json!({ "version": 1, "reason": "school wording" })),
+        )
+        .await;
+    assert_eq!((st, &d["version"]), (200, &json!(2)), "{d}");
+    assert_eq!(
+        meta_label(&w, &tutor, "first_name", "fr").await,
+        json!("Prénom de l'élève")
+    );
+    assert_eq!(
+        meta_label(&w, &tutor, "first_name", "fr-CA").await,
+        json!("Prénom de l'élève")
+    );
+    assert_eq!(
+        meta_label(&w, &tutor, "first_name", "en").await,
+        json!("First name")
+    );
+    assert_eq!(
+        meta_label(&w, &tutor, "last_name", "fr").await,
+        json!("Nom")
+    );
+    // Reset to pack: the entry removed from the draft, published again.
+    let (st, _) = w
+        .call(
+            "PUT",
+            &format!("{PATH}/draft"),
+            &admin,
+            Some(json!({ "version": 2, "draft": draft(json!({})) })),
+        )
+        .await;
+    assert_eq!(st, 200);
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &admin,
+            Some(json!({ "version": 3, "reason": "back to the pack" })),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        meta_label(&w, &tutor, "first_name", "fr").await,
+        json!("Prénom")
+    );
+}
+
+#[tokio::test]
+async fn publish_refuses_every_bad_label_at_once_and_a_stale_version() {
+    let Some(w) = world().await else { return };
+    let (_, admin, _, _) = w.tenant().await;
+    let long = "x".repeat(kernel::ui_overlays::OverlayLimits::declared().label_chars + 1);
+    let bad = draft(json!({
+        "fr": { "no.such.key": "x", "reason.record.stale": "x", "field.learner.first_name": long, "field.learner.last_name": "" },
+        "en": { "entity.learner": "a\nb" },
+        "xx": { "entity.learner": "Pupil" },
+    }));
+    let (st, d) = w
+        .call(
+            "PUT",
+            &format!("{PATH}/draft"),
+            &admin,
+            Some(json!({ "version": 0, "draft": bad })),
+        )
+        .await;
+    assert_eq!(st, 200, "a draft may hold what publish refuses: {d}");
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &admin,
+            Some(json!({ "version": 1, "reason": "try" })),
+        )
+        .await;
+    assert_eq!(st, 422, "{d}");
+    let mut want = vec!["ui.overlay.label_length"; 3];
+    want.extend(["ui.overlay.unknown_label"; 3]);
+    assert_eq!(codes(&d), want, "{d}");
+    // Nothing was published.
+    let (_, d) = w.call("GET", PATH, &admin, None).await;
+    assert_eq!(
+        (&d["version"], &d["live"]["labels"]),
+        (&json!(1), &json!({})),
+        "{d}"
+    );
+    // A stale version, an unknown member, a wrong format, and a draft over the size limit are refused at save.
+    let (st, d) = w
+        .call(
+            "PUT",
+            &format!("{PATH}/draft"),
+            &admin,
+            Some(json!({ "version": 0, "draft": draft(json!({})) })),
+        )
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (409, vec!["record.stale".to_string()]),
+        "{d}"
+    );
+    for (bad, code) in [
+        (
+            json!({ "format": "screen-overlays/1", "pages": [] }),
+            "ui.overlay.format",
+        ),
+        (
+            json!({ "format": "screen-overlays/9" }),
+            "ui.overlay.format",
+        ),
+        (
+            draft(
+                json!({ "fr": { "field.learner.first_name": "x".repeat(kernel::ui_overlays::OverlayLimits::declared().bytes) } }),
+            ),
+            "ui.overlay.too_large",
+        ),
+    ] {
+        let (st, d) = w
+            .call(
+                "PUT",
+                &format!("{PATH}/draft"),
+                &admin,
+                Some(json!({ "version": 1, "draft": bad })),
+            )
+            .await;
+        assert_eq!((st, codes(&d)), (422, vec![code.to_string()]), "{d}");
+    }
+    let (st, d) = w
+        .call(
+            "PUT",
+            &format!("{PATH}/draft"),
+            &admin,
+            Some(json!({ "version": 1, "draft": draft(json!({})), "live": {} })),
+        )
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (422, vec!["field.unknown".to_string()]),
+        "{d}"
+    );
+}
+
+#[tokio::test]
+async fn every_screens_route_is_refused_without_its_action_and_stays_in_its_tenant() {
+    let Some(w) = world().await else { return };
+    let (a, a_admin, a_tutor, a_parent) = w.tenant().await;
+    let (_, b_admin, _, _) = w.tenant().await;
+    let body =
+        json!({ "version": 0, "draft": draft(json!({ "fr": { "entity.learner": "Apprenant" } })) });
+    let (st, _) = w
+        .call("PUT", &format!("{PATH}/draft"), &a_admin, Some(body))
+        .await;
+    assert_eq!(st, 200);
+    let (st, _) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &a_admin,
+            Some(json!({ "version": 1, "reason": "r" })),
+        )
+        .await;
+    assert_eq!(st, 200);
+    let reg: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(include_str!("../routes.yaml")).unwrap();
+    let routes: Vec<_> = reg["kernel"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter(|r| r["path"].as_str().unwrap().starts_with(PATH))
+        .collect();
+    assert_eq!(routes.len(), 4);
+    for r in routes {
+        let method = r["method"].as_str().unwrap();
+        let path = r["path"]
+            .as_str()
+            .unwrap()
+            .replace("{route}", "route.learners");
+        let body =
+            (!r["probe_body"].is_null()).then(|| serde_json::to_value(&r["probe_body"]).unwrap());
+        for tok in [&a_parent, &a_tutor] {
+            let (st, d) = w.call(method, &path, tok, body.clone()).await;
+            assert_eq!(
+                st, 403,
+                "a role without the route's action is refused: {method} {path}: {d}"
+            );
+        }
+        // B's admin reaches B's own documents only.
+        let (st, d) = w.call(method, &path, &b_admin, body.clone()).await;
+        assert!(
+            [200, 409, 422].contains(&st),
+            "{method} {path} as B: {st} {d}"
+        );
+        if method == "GET" {
+            assert!(
+                !d.to_string().contains("Apprenant"),
+                "A's override read from B: {d}"
+            );
+        }
+    }
+    // A is as its admin left it; B's texts are the pack's.
+    let (_, d) = w.call("GET", PATH, &a_admin, None).await;
+    assert_eq!(
+        (&d["version"], &d["live"]["labels"]["fr"]["entity.learner"]),
+        (&json!(2), &json!("Apprenant")),
+        "{d}"
+    );
+    assert_eq!(w.db.count(a, "ui_overlays").await, 1);
+    let (_, d) = w
+        .call("GET", "/v1/meta/learner?locale=fr", &b_admin, None)
+        .await;
+    assert_eq!(d["label"], json!("Élève"), "{d}");
+}
+
+/// ADR 030 review: an override is plain text and per tenant. Markup and placeholder syntax come back exactly as
+/// written (no renderer evaluates them), and another tenant still reads the pack's text.
+#[tokio::test]
+async fn an_override_is_literal_text_and_stays_in_its_tenant() {
+    let Some(w) = world().await else { return };
+    let (_, admin_a, tutor_a, _) = w.tenant().await;
+    let (_, _, tutor_b, _) = w.tenant().await;
+    let text = "<b>Prénom</b> {name}";
+    let body = json!({ "version": 0, "draft": draft(json!({ "fr": { "field.learner.first_name": text } })) });
+    let (st, d) = w
+        .call("PUT", &format!("{PATH}/draft"), &admin_a, Some(body))
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &admin_a,
+            Some(json!({ "version": 1, "reason": "wording" })),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        meta_label(&w, &tutor_a, "first_name", "fr").await,
+        json!(text),
+        "the override is shown literally, markup and braces included"
+    );
+    let (st, d) = w
+        .call("GET", &format!("{PATH}/route.learners"), &admin_a, None)
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let t = d["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["key"] == "field.learner.first_name")
+        .unwrap();
+    assert_eq!(t["live"], json!({ "fr": text }), "{t}");
+    assert_eq!(
+        meta_label(&w, &tutor_b, "first_name", "fr").await,
+        json!("Prénom"),
+        "another tenant reads the pack's text"
+    );
+}
+
+/// rev4 MUST 1: the overlay holds for every org unit, so only a tenant-wide admin changes it. A coordinator of one
+/// site holds the admin role but not tenant-wide: refused on save and publish, nothing written.
+#[tokio::test]
+async fn a_site_coordinator_cannot_save_or_publish_the_tenant_overlay() {
+    let Some(w) = world().await else { return };
+    let tenant = TenantId(Uuid::new_v4());
+    w.db.add_tenant(tenant, true).await;
+    let (net, site) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org_named(tenant, &[(net, None, "Network"), (site, Some(net), "Site")])
+        .await;
+    let (n, c) = (ActorId(Uuid::new_v4()), ActorId(Uuid::new_v4()));
+    w.db.bootstrap_member(tenant, n, net, "coordinator", &[net])
+        .await;
+    w.db.bootstrap_member(tenant, c, site, "coordinator", &[site])
+        .await;
+    let net_admin = w.s.auth.issue(tenant, n, 3600).unwrap();
+    let site_admin = w.s.auth.issue(tenant, c, 3600).unwrap();
+    let body =
+        json!({ "version": 0, "draft": draft(json!({ "fr": { "entity.learner": "Apprenant" } })) });
+    let (st, d) = w
+        .call("PUT", &format!("{PATH}/draft"), &site_admin, Some(body))
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (403, vec!["access.not_admin".to_string()]),
+        "a site coordinator may not change the tenant's overlay: {d}"
+    );
+    let (st, d) = w
+        .call(
+            "POST",
+            &format!("{PATH}/publish"),
+            &site_admin,
+            Some(json!({ "version": 0, "reason": "r" })),
+        )
+        .await;
+    assert_eq!(
+        (st, codes(&d)),
+        (403, vec!["access.not_admin".to_string()]),
+        "a site coordinator may not change the tenant's overlay: {d}"
+    );
+    let (st, d) = w.call("GET", PATH, &net_admin, None).await;
+    assert_eq!(
+        (st, &d["version"]),
+        (200, &json!(0)),
+        "nothing written: {d}"
+    );
+}

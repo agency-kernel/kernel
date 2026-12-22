@@ -302,3 +302,11 @@ reasons:
   - { code: period.current_taken, status: 409 }
   - { code: period.current_archived, status: 422 }
   - { code: period.in_use, status: 409 }
+  # Tenant screen overlays (ADR 030, lane BO-S).
+  - { code: ui.overlay.format, status: 422, params: [path] }
+  - { code: ui.overlay.too_large, status: 422, params: [max] }
+  - { code: ui.overlay.unknown_label, status: 422, params: [lang, key] }
+  - { code: ui.overlay.label_length, status: 422, params: [lang, key, max] }
+  - { code: ui.overlay.unknown_id, status: 422, params: [path] }
+  - { code: ui.overlay.root_hidden, status: 422, params: [page] }
+  - { code: ui.overlay.required_hidden, status: 422, params: [page, node, field] }

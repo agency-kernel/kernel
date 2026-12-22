@@ -620,6 +620,42 @@ keys:
     min: 1
     max: 500
     label: config.views.read_max
+  - key: screens.label_max_length
+    owner: kernel
+    type: int
+    default: 120
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 500
+    label: config.screens.label_max_length
+  - key: screens.overlay_max_bytes
+    owner: kernel
+    type: int
+    default: 65536
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1024
+    max: 1048576
+    label: config.screens.overlay_max_bytes
+  - key: screens.overlay_max_labels
+    owner: kernel
+    type: int
+    default: 2000
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 20000
+    label: config.screens.overlay_max_labels
+  - key: screens.overlay_max_nodes
+    owner: kernel
+    type: int
+    default: 500
+    scopes: [platform, pack]
+    consumers: [kernel]
+    min: 1
+    max: 5000
+    label: config.screens.overlay_max_nodes
   - key: tenant.week_starts_on
     owner: kernel
     type: text

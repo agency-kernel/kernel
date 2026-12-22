@@ -708,6 +708,27 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // bo-screens: tenant screen overlays (ADR 030, `ui_overlays`): one row per tenant, the draft and live
+        // `screen-overlays/1` documents and their version (compared on every save and publish).
+        internal(
+            "ui_overlays",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("draft", Jsonb, false),
+                col("live", Jsonb, false),
+                col("version", Int8, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "ui_overlays_tenant",
+                columns: vec!["tenant_id"],
+                unique: true,
+                partial: None,
+            }],
+        ),
+        // end bo-screens
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
         // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
         // index are unchanged.

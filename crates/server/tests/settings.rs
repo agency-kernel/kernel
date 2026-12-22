@@ -230,7 +230,9 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
         .as_sequence()
         .unwrap()
         .iter()
-        .filter(|r| r["resource"] == "Settings")
+        .filter(|r| {
+            r["resource"] == "Settings" && r["path"].as_str().unwrap().starts_with("/v1/settings")
+        })
         .collect();
     assert!(!routes.is_empty());
     for r in routes {
