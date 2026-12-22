@@ -1,0 +1,5 @@
+/* G-RESP-4: the scrim behind a drawer and the drawer's sticky header. Tokens only. */
+.overlay-scrim { position: fixed; inset: 0; z-index: 19; background: var(--color-overlay-scrim); }
+.drawer:focus { outline: none; }
+.drawer:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: -3px; }
+.drawer-head { position: sticky; top: calc(-1 * var(--space-4)); z-index: 1; display: flex; justify-content: flex-end; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) var(--space-2); padding: var(--space-2) var(--space-4); background: var(--color-surface-base); border-bottom: 1px solid var(--color-surface-border); }

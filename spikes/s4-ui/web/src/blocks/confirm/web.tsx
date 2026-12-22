@@ -12,8 +12,13 @@ export function ConfirmDialog({ ask, ctx, onYes, onNo }: { ask: ConfirmAsk; ctx:
   const id = useId();
   useEffect(() => {
     const d = ref.current;
+    // G-RESP-4: what had focus when the question opened (the action's button) gets it back when it closes
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (d && !d.open) d.showModal?.();
-    return () => d?.close?.();
+    return () => {
+      d?.close?.();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog

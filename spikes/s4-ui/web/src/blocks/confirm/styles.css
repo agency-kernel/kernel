@@ -2,3 +2,5 @@
 .confirm-dialog { max-width: min(28rem, calc(100% - 2 * var(--space-4))); background: var(--color-surface-base); color: var(--color-text-default); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); padding: var(--space-4); }
 .confirm-dialog p { margin: 0 0 var(--space-4); }
 .confirm-dialog .confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+/* G-RESP-4: the page behind the question is dimmed by the scrim token */
+.confirm-dialog::backdrop { background: var(--color-overlay-scrim); }

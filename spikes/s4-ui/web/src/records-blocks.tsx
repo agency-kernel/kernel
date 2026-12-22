@@ -10,6 +10,9 @@ import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOption
 import { decimalScale, decimalText, relabelMeta, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
+import { FormSection, InlinePanel } from './blocks/form-section/web.tsx';
+import { ModalDrawer } from './blocks/overlay/web.tsx';
+import { fieldSpan } from './blocks/form-section/logic.ts';
 import { DetailSection } from './sections.tsx';
 import { HUNDREDTHS_WIDGET, MINUTES_WIDGET, MONEY_CENTS_WIDGET, SEGMENTED_WIDGET } from '@s4/schema';
 import { segmentedFits } from './blocks/segmented/logic.ts';
@@ -799,8 +802,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
         </ul>
       )}
       {p.layout.map((g: any, gi: number) => (
-        <div key={gi} role="group" aria-label={g.group ?? undefined} className="form-group">
-          {g.group && <h3>{g.group}</h3>}
+        <FormSection key={gi} g={g}>
           <div className="form-grid" style={{ gridTemplateColumns: `repeat(${g.columns ?? 1}, minmax(0, 1fr))` }}>
             {g.fields.map((f: any) => {
               const n = fieldOf(f);
@@ -809,7 +811,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               // form@2 `required_if` (G66): marked required while the other field holds its value (the server checks).
               const m = base && requiredIf(f, values) ? { ...base, required: true, nullable: false } : base;
               return (
-                <div className="ff" key={n}>
+                <div className="ff" key={n} style={fieldSpan(typeof f === 'object' ? f.span : undefined, g.columns ?? 1) ? { gridColumn: `span ${fieldSpan(f.span, g.columns ?? 1)}` } : undefined}>
                   <label htmlFor={id} id={`${id}-label`} className="ff-label">
                     {/* A command's declared input is labelled from the command's metadata, a field from the entity's. */}
                     {typeof f === 'object' && f.label ? f.label : (m?.label ?? label(ctx, meta, f))}
@@ -838,7 +840,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               );
             })}
           </div>
-        </div>
+        </FormSection>
       ))}
       <button type="submit" className="btn primary" aria-disabled={enabled ? undefined : true} disabled={!enabled}>
         {p.submit_label ?? ctx.s('form.submit')}
@@ -895,14 +897,11 @@ export function Drawer({ node, ctx, body }: { node: any; ctx: RenderCtx; body: R
   const params = (ctx.scope.params ?? {}) as Record<string, string>;
   if (!params[node.drawer.open_on]) return null;
   const close = node.drawer.close;
-  return (
-    <aside role="dialog" aria-modal="true" aria-label={node.label} className="drawer">
-      <a className="btn drawer-close" href={toHash(close.route, scopeArgs(close.args, ctx))}>
-        {ctx.s('region.close_drawer', 'Close')}
-      </a>
-      {body}
-    </aside>
-  );
+  const closing = { href: toHash(close.route, scopeArgs(close.args, ctx)), label: ctx.s('region.close_drawer', 'Close') };
+  // G-UIK-1: an inline panel where the page lays the region out (above a list), not a dialog over the page
+  if (node.drawer.presentation === 'inline') return <InlinePanel label={node.label} subtitle={node.drawer.subtitle} dismiss={closing} body={body} />;
+  // G-RESP-4: modal (scrim, focus kept inside, Escape closes, focus back to the opener)
+  return <ModalDrawer label={node.label} dismiss={closing} body={body} />;
 }
 export type { DocNode };
 

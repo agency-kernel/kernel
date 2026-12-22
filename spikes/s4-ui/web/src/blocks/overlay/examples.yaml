@@ -1,0 +1,13 @@
+# G-RESP-4 modal overlays. Every drawer region is modal: a scrim (token color.overlay.scrim) over the page that closes
+# it when clicked, focus moved in and kept inside (Tab wraps), Escape closes it, focus goes back to the opener, and
+# the close link stays in a sticky header. A confirmation dims the page with the same token.
+cases:
+  - id: record-drawer
+    title: A record drawer opened from a list row; Escape or the scrim closes it, focus back on the row's link
+    node:
+      type: region
+      id: record
+      label: Learner
+      drawer: { open_on: id, close: { route: page.learners } }
+      children:
+        - { type: block, id: detail, block: detail@1, props: { query: q.learner.one, args: { id: params.id }, sections: [{ label: Identity, fields: [first_name, last_name] }] } }

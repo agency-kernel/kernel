@@ -468,7 +468,7 @@ export class Compiler {
         const children = kids(n.children);
         if (!children.length) return this.prune(n.id, 'empty');
         const close = n.drawer ? this.action(n.drawer.close) : null;
-        const drawer = n.drawer && close ? { drawer: { open_on: n.drawer.open_on, close } } : {};
+        const drawer = n.drawer && close ? { drawer: { open_on: n.drawer.open_on, close, ...(n.drawer.presentation === 'inline' ? { presentation: 'inline' } : {}), ...(n.drawer.subtitle ? { subtitle: this.t(n.drawer.subtitle) } : {}) } } : {};
         // a drawer is already folded away until its route opens it: `collapsible` only applies on the page itself
         const fold = n.collapsible && !n.drawer ? { collapsible: { label: this.t(n.collapsible.label), collapsed: !!n.collapsible.collapsed } } : {};
         // G-PCL-10: a section title (the walk already dropped a count whose query this reader may not run)
