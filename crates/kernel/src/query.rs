@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::KernelError;
 use crate::access::{Residual, render};
-use crate::catalog::Table;
+use crate::catalog::{SqlType, Table};
 use crate::db::{Param, param_for};
 use crate::filter::Compiled;
 use crate::integrity::RecordWrite;
@@ -429,6 +429,8 @@ pub(crate) struct Lookup<'a> {
     pub on: Option<&'static str>,
     /// The target's field shown instead of its display (G130); an instant as RFC 3339 text in UTC.
     pub field: Option<&'static str>,
+    /// The value's type (`LookupCol::ty`): the field's own, or text for the display and an instant.
+    pub ty: SqlType,
     pub view: Residual,
     /// List labels (G-PCA-6): `by` is a ref list of the listed row, read by `list_labels_expr`.
     pub list: bool,
@@ -445,7 +447,7 @@ pub(crate) fn lookup_expr(
         return list_labels_expr(c, outer, b);
     }
     let access = match &(c.view) {
-        Residual::Never => return Ok("NULL::text".into()),
+        Residual::Never => return Ok(format!("NULL::{}", c.ty.sql())),
         Residual::Always => String::new(),
         Residual::Conditional(r) => {
             c.table.access.as_ref().ok_or(KernelError::Forbidden)?;
@@ -467,7 +469,9 @@ pub(crate) fn lookup_expr(
                     "to_char(_lk.{n} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
                     n = col.name
                 ),
-                _ => format!("_lk.{}::text", col.name),
+                // G-PCC-PW1: a field read as its own type (a number sorts as one); text as text.
+                _ if c.ty == SqlType::Text => format!("_lk.{}::text", col.name),
+                _ => format!("_lk.{}", col.name),
             }
         }
     };

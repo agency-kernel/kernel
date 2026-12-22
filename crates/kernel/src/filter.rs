@@ -292,25 +292,25 @@ pub(crate) enum Operand {
     /// A read-model count (D2, G28): rendered as the same correlated count under the reader's view the list shows,
     /// so a filter on it sees nothing the reader does not.
     Count { name: &'static str },
-    /// A read-model lookup (G73, G-PCC-PW1: a site's city on its unit): text, rendered as the same correlated read
-    /// under the reader's view of the looked-up table the list shows, so a row whose target the reader cannot see
-    /// reads null and matches no value.
-    Lookup { name: &'static str },
+    /// A read-model lookup (G73, G-PCC-PW1: a site's city on its unit): its field's type, or text, rendered as the
+    /// same correlated read under the reader's view of the looked-up table the list shows, so a row whose target the
+    /// reader cannot see reads null and matches no value.
+    Lookup { name: &'static str, ty: SqlType },
 }
 
 impl Operand {
     fn sql(&self) -> &'static str {
         match self {
-            Operand::Column { name, .. } | Operand::Count { name } | Operand::Lookup { name } => {
-                name
-            }
+            Operand::Column { name, .. }
+            | Operand::Count { name }
+            | Operand::Lookup { name, .. } => name,
         }
     }
     fn ty(&self) -> SqlType {
         match self {
             Operand::Column { ty, .. } => *ty,
             Operand::Count { .. } => SqlType::Int8,
-            Operand::Lookup { .. } => SqlType::Text,
+            Operand::Lookup { ty, .. } => *ty,
         }
     }
     fn nullable(&self) -> bool {
@@ -330,7 +330,10 @@ pub(crate) fn operand(t: &Table, field: &str) -> Option<Operand> {
     }
     // A list-labels column (G-PCA-6) is a JSON list of names: read only.
     if let Some(k) = t.lookups.iter().find(|k| k.name == field && !k.list) {
-        return Some(Operand::Lookup { name: k.name });
+        return Some(Operand::Lookup {
+            name: k.name,
+            ty: k.ty,
+        });
     }
     let c = t
         .column(field)
@@ -1039,7 +1042,7 @@ impl Compiled<'_> {
                     .ok_or_else(|| KernelError::Config(format!("count {name} not read")))?;
                 crate::query::count_expr(c, self.outer, b)?
             }
-            Operand::Lookup { name } => {
+            Operand::Lookup { name, .. } => {
                 let c = self
                     .lookups
                     .iter()

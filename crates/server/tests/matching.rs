@@ -13,7 +13,10 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, TimeDelta, Uuid, Value};
+use kernel_api::{
+    ActorId, Cause, Clock, ListQuery, PortError, Record, RecordId, Records, RequestCtx, TenantId,
+    TimeDelta, Uuid, Value,
+};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -1509,4 +1512,100 @@ async fn the_slot_check_lists_live_overlapping_slots_the_caller_sees() {
             json!("matching.request_invalid")
         )
     );
+}
+
+/// The flow principal views every pair of its own agency (the matching module's tenant-wide hold count) and does
+/// nothing else with a pair: no create, no edit, no other agency's. A person gains no view from it: a coordinator
+/// still reads only the pairs of their sites.
+#[tokio::test]
+async fn the_flow_principal_views_pairs_and_no_person_gains_from_it() {
+    let Some(w) = world().await else { return };
+    let south = w.provider(w.site_b, 2, 2, 900, 960).await;
+    let pair = w
+        .create(
+            "manager",
+            "engagement",
+            json!({
+                "site_id": w.site_b, "title": "South maths", "service_type_id": w.st, "delivery_mode": "in_person",
+                "provider_id": south, "beneficiary_id": w.id["child"], "starts_on": "2026-10-07"
+            }),
+        )
+        .await;
+    let rid = RecordId(Uuid::parse_str(&pair).unwrap());
+    let flow = RequestCtx::system(w.tenant, Cause::Flow);
+    let seen = w.s.kernel.get(&flow, "engagements", rid).await;
+    assert!(
+        seen.is_ok(),
+        "the flow principal reads a pair of its agency: {seen:?}"
+    );
+    let listed =
+        w.s.kernel
+            .list(&flow, "engagements", ListQuery::default())
+            .await
+            .unwrap();
+    assert_eq!(
+        listed.len(),
+        1,
+        "the flow principal lists the agency's pairs"
+    );
+
+    let version = w.get("manager", "engagement", &pair).await["version"].clone();
+    let edit: Record = [
+        ("title".to_string(), Value::Text("Changed".into())),
+        ("version".to_string(), Value::Int(version.as_i64().unwrap())),
+    ]
+    .into_iter()
+    .collect();
+    let r = w.s.kernel.update(&flow, "engagements", rid, edit).await;
+    assert!(
+        matches!(r, Err(PortError::Forbidden | PortError::NotFound)),
+        "the flow principal edited a pair: {r:?}"
+    );
+    let new: Record = [
+        ("site_id", Value::Uuid(w.site_b)),
+        ("title", Value::Text("Forged".into())),
+        (
+            "service_type_id",
+            Value::Uuid(Uuid::parse_str(&w.st).unwrap()),
+        ),
+        ("delivery_mode", Value::Text("in_person".into())),
+        ("provider_id", Value::Uuid(south)),
+        ("beneficiary_id", Value::Uuid(w.id["child_2"])),
+        ("starts_on", Value::Date("2026-10-07".parse().unwrap())),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v))
+    .collect();
+    let r = w.s.kernel.create(&flow, "engagements", new).await;
+    assert!(
+        matches!(r, Err(PortError::Forbidden | PortError::NotFound)),
+        "the flow principal created a pair: {r:?}"
+    );
+    let elsewhere = RequestCtx::system(TenantId(Uuid::new_v4()), Cause::Flow);
+    assert!(
+        w.s.kernel
+            .get(&elsewhere, "engagements", rid)
+            .await
+            .is_err(),
+        "another agency's flow principal reads the pair"
+    );
+
+    // No person gains from it: the site coordinator of the other site neither reads nor lists the pair.
+    let (st, j) = w
+        .call(
+            "GET",
+            &format!("/v1/records/engagement/{pair}"),
+            "coord_a",
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "a coordinator reads a pair of another site: {j}"
+    );
+    let (_, j) = w
+        .call("GET", "/v1/records/engagement", "coord_a", None)
+        .await;
+    assert!(!parties(&j, "items", "id").contains(&pair), "{j}");
 }

@@ -73,12 +73,12 @@ impl Kernel {
     /// Turns a JSON value into a field value using the column type (generic edges).
     pub fn value_of(&self, entity: &str, field: &str, j: &serde_json::Value) -> PortResult<Value> {
         let t = self.exposed(entity)?;
-        // A count (read model) is an int, though not a column; a lookup text.
+        // A count (read model) is an int, though not a column.
         let ty = match t.column(field) {
             Some(c) => c.ty,
             None if t.counts.iter().any(|c| c.name == field) => SqlType::Int8,
-            // A lookup (G73) is text: read, sorted, never filtered (the list contract refuses that).
-            None if t.lookups.iter().any(|c| c.name == field) => SqlType::Text,
+            // A lookup (G73) reads its field's type, or text (G-PCC-PW1).
+            None if let Some(c) = t.lookups.iter().find(|c| c.name == field) => c.ty,
             None => {
                 return Err(PortError::Invalid(
                     Reason::new("field.unknown").with("field", field),
@@ -353,16 +353,8 @@ fn decode_row(
     }
     let base = base + counts.len();
     for (i, c) in lookups.iter().enumerate() {
-        let v = match c.list {
-            // List labels (G-PCA-6): `[{id, label}, ...]`, or null with the list.
-            true => row
-                .get::<_, Option<serde_json::Value>>(base + i)
-                .map_or(Value::Null, Value::Json),
-            false => row
-                .get::<_, Option<String>>(base + i)
-                .map_or(Value::Null, Value::Text),
-        };
-        r.insert(c.name.to_string(), v);
+        // List labels (G-PCA-6) read `[{id, label}, ...]` (jsonb); a lookup its field's type, or text (G-PCC-PW1).
+        r.insert(c.name.to_string(), crate::db::value(row, base + i, c.ty)?);
     }
     Ok(r)
 }
@@ -616,6 +608,7 @@ impl Kernel {
                 by: k.by,
                 on: k.on,
                 field: k.field,
+                ty: k.ty,
                 view,
                 list: k.list,
             });
