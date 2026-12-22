@@ -1,7 +1,7 @@
 // Records-API versions of the table, detail, form and tile blocks, and the drawer region. Entity-agnostic: field
 // labels, option labels, rules and row flags come from the entity metadata and the API; layout and wording come
 // from the screen document. Used when the tenant's data door is the records API.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
 import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
@@ -26,6 +26,7 @@ import { ConfirmDialog } from './blocks/confirm/web.tsx';
 import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
+import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
 import { BlockState, ErrorState } from './block-state.tsx';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
@@ -268,6 +269,8 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const shown = cols.filter((_, i) => !gone.has(i));
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
+  // G-UIK-2: a row's name for its details toggle: its first cell's display text (a pair or a person reads as text)
+  const rowName = (row: Row) => (cols[0] === undefined ? '' : display(meta, fieldOf(cols[0]), columnValue(row, cols[0]), typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))));
   const cell = (row: Row, c: any, inLink = false) => {
     const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} col={c} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
     if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;
@@ -281,6 +284,10 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
     );
   };
   const cards = view === 'cards';
+  // G-UIK-2: rows whose details are open under them
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
+  const toggleRow = (id: string) => setOpenRows((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
+  const detailSpan = shown.length + (rankOf ? 1 : 0) + (acts.length > 0 ? 1 : 0) + 1;
   const doExport = async () => {
     // the rows the list shows: its fixed args and the record it is narrowed to (G81) included; nothing while narrowing waits
     const args = bindingArgs(p, ctx, extra);
@@ -383,6 +390,7 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
           <table className="tbl">
             <thead>
               <tr>
+                {p.row_detail && <th scope="col"><span className="row-detail-sr">{p.row_detail.label ?? ctx.s('table.details', 'Details')}</span></th>}
                 {rankOf && <th scope="col">{p.rank.label ?? ctx.s('table.rank', 'Rank')}</th>}
                 {shown.map((c) => {
                   const f = fieldOf(c);
@@ -405,13 +413,27 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
             </thead>
             <tbody>
               {res.rows.map((row) => (
-                <tr key={String(row.id)} data-row={String(row.id)}>
+                <Fragment key={String(row.id)}>
+                <tr data-row={String(row.id)}>
+                  {p.row_detail && (
+                    <td>
+                      <RowDetailToggle expanded={openRows.has(String(row.id))} controls={`${node.id}-detail-${row.id}`} label={`${p.row_detail.label ?? ctx.s('table.details', 'Details')}: ${rowName(row) || row.id}`} onToggle={() => toggleRow(String(row.id))} />
+                    </td>
+                  )}
                   {rankOf && <td>{rankCell(row)}</td>}
                   {shown.map((c, i) => (
                     <td key={fieldOf(c)} className={breaksAnywhere(columnValue(row, c)) ? 'cell-break' : undefined}>{i === 0 && rowLink(row) ? <a href={rowLink(row)!}>{cell(row, c, true)}</a> : cell(row, c)}</td>
                   ))}
                   {acts.length > 0 && <td className="col-actions">{actions(row)}</td>}
                 </tr>
+                {p.row_detail && openRows.has(String(row.id)) && (
+                  <tr className="row-detail-row" data-detail-of={String(row.id)}>
+                    <td colSpan={detailSpan}>
+                      <RowDetail id={`${node.id}-detail-${row.id}`} sections={p.row_detail.sections} fieldLabel={(f) => label(ctx, meta, f)} value={(f) => cell(row, p.columns.find((c: any) => fieldOf(c) === f) ?? f)} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

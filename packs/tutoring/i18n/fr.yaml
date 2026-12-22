@@ -353,6 +353,7 @@ option.report.progress.on_track: "Dans les temps"
 option.report.progress.ahead: "En avance"
 # Matching (ADR 022, docs/planning-module.md step 12): capacity ledger, proposals, matchers.
 module.matching: "Mise en relation"
+module.onboarding: "Inscription"
 entity.capacity: "Capacité"
 field.capacity.party: "Intervenant"
 field.capacity.slots: "Places"

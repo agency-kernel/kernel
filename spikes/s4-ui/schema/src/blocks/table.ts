@@ -61,6 +61,17 @@ export const TableProps = z
      * 3) are marked for the theme to draw. */
     rank: z.object({ label: Label.optional(), by: z.string().optional(), podium: z.number().int().min(0).max(5).optional() }).strict().optional(),
     card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
+    /** G-UIK-2: the row's details open in place, under the row, from a toggle in its first cell (an alternative to a
+     *  drawer): key-value cards, each with a registry icon, a title and 1-4 columns. Fields are the list's own: only
+     *  what its query returned is shown, so the details read nothing more. Drawn by the records table only: its cards
+     *  view, the mock table and native ignore it (a list with `collapse: cards` has no details on a phone). */
+    row_detail: z
+      .object({
+        label: Label.optional(),
+        sections: z.array(z.object({ label: Label.optional(), icon: IconName.optional(), columns: z.number().int().min(1).max(4).optional(), fields: z.array(z.string()).min(1).max(24) }).strict()).min(1).max(8),
+      })
+      .strict()
+      .optional(),
     /** The list's own empty state: its line (`label`), and above it (G-PCL-4) a registry icon and a title. */
     empty: z.object({ label: Label, icon: IconName.optional(), title: Label.optional(), action: CommandAction.optional() }).strict().optional(),
     drag_source: z.object({ drop_on: NodeId, command: CommandRef, args: Args.optional() }).strict().optional(),

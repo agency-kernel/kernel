@@ -2072,7 +2072,7 @@ fn modules_declare_what_they_provide_and_bind_commands() {
         m.resolve_modules(&on, &kernel_api::CAPABILITIES)
             .unwrap()
             .len(),
-        4
+        5
     );
 }
 
@@ -2190,16 +2190,16 @@ fn module_manifest_refusals_at_load() {
         (
             &[(
                 "packs/tutoring/pack.yaml",
-                "modules: [scheduling, roster, matching, reporting]",
-                "modules: [scheduling, matching, reporting]",
+                "modules: [scheduling, roster, matching, reporting, onboarding]",
+                "modules: [scheduling, matching, reporting, onboarding]",
             )],
             "module roster is not listed",
         ),
         (
             &[(
                 "packs/tutoring/pack.yaml",
-                "modules: [scheduling, roster, matching, reporting]",
-                "modules: [scheduling, roster, matching, reporting, ghost]",
+                "modules: [scheduling, roster, matching, reporting, onboarding]",
+                "modules: [scheduling, roster, matching, reporting, onboarding, ghost]",
             )],
             "module ghost not found",
         ),
@@ -2207,8 +2207,8 @@ fn module_manifest_refusals_at_load() {
         (
             &[(
                 "packs/tutoring/config.yaml",
-                "modules.enabled: [scheduling, roster, matching, reporting]",
-                "modules.enabled: [scheduling, roster, matching, reporting, ghost]",
+                "modules.enabled: [scheduling, roster, matching, reporting, onboarding]",
+                "modules.enabled: [scheduling, roster, matching, reporting, onboarding, ghost]",
             )],
             "module ghost is not declared",
         ),
@@ -2232,7 +2232,7 @@ fn module_manifest_refusals_at_load() {
             &[
                 (
                     "packs/tutoring/config.yaml",
-                    "modules.enabled: [scheduling, roster, matching, reporting]",
+                    "modules.enabled: [scheduling, roster, matching, reporting, onboarding]",
                     "modules.enabled: [roster]",
                 ),
                 (
@@ -2258,7 +2258,7 @@ fn module_manifest_refusals_at_load() {
         (
             &[(
                 "packs/tutoring/config.yaml",
-                "modules.enabled: [scheduling, roster, matching, reporting]",
+                "modules.enabled: [scheduling, roster, matching, reporting, onboarding]",
                 "modules.enabled: [roster, roster]",
             )],
             "does not fit the type",
@@ -2281,8 +2281,8 @@ fn an_entity_referring_to_another_module_needs_it() {
         (ROSTER, "entities: [learner, cohort]", "entities: [learner]"),
         (
             "packs/tutoring/pack.yaml",
-            "modules: [scheduling, roster, matching, reporting]",
-            "modules: [scheduling, roster, matching, reporting, groups]",
+            "modules: [scheduling, roster, matching, reporting, onboarding]",
+            "modules: [scheduling, roster, matching, reporting, onboarding, groups]",
         ),
     ];
     let e = tutoring_edited(&edits, &[("packs/tutoring/modules/groups.yaml", groups)])
@@ -2315,8 +2315,8 @@ fn an_entity_referring_to_another_module_needs_it() {
     ));
     fixed.push((
         "packs/tutoring/config.yaml",
-        "modules.enabled: [scheduling, roster, matching, reporting]",
-        "modules.enabled: [scheduling, roster, matching, reporting, groups]",
+        "modules.enabled: [scheduling, roster, matching, reporting, onboarding]",
+        "modules.enabled: [scheduling, roster, matching, reporting, onboarding, groups]",
     ));
     // A count reaches the counted entity's records: cohorts (groups) counting learners (roster) need roster too,
     // which here would be a cycle, so the count has to go.

@@ -6,6 +6,7 @@ members = [
   "crates/kernel",
   "crates/mod-occurrences",
   "crates/mod-matching",
+  "crates/mod-onboarding",
   "crates/mod-reports",
   "crates/adapter-video",
   "crates/adapter-channels",
@@ -25,6 +26,7 @@ kernel-api = { path = "crates/kernel-api" }
 kernel = { path = "crates/kernel" }
 mod-occurrences = { path = "crates/mod-occurrences" }
 mod-matching = { path = "crates/mod-matching" }
+mod-onboarding = { path = "crates/mod-onboarding" }
 mod-reports = { path = "crates/mod-reports" }
 adapter-video = { path = "crates/adapter-video" }
 adapter-channels = { path = "crates/adapter-channels" }

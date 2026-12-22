@@ -14,7 +14,7 @@ values:
   access.role_order: [learner, parent, tutor, referent, remote_coordinator, coordinator, manager]
   # Who may hold guardian authority over children (a membership's `children`).
   access.children_roles: [parent]
-  modules.enabled: [scheduling, roster, matching, reporting]
+  modules.enabled: [scheduling, roster, matching, reporting, onboarding]
   # Reporting (planning step 13): providers write a section each, beneficiaries are scored in each section.
   report.section_roles: [provider]
   report.scored_roles: [beneficiary]

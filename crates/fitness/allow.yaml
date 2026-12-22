@@ -12,6 +12,7 @@ production_rust: &production_rust
     - crates/manifest/src
     - crates/mod-occurrences/src
     - crates/mod-matching/src
+    - crates/mod-onboarding/src
     - crates/mod-reports/src
     - crates/adapter-channels/src
     - crates/adapter-video/src
@@ -23,6 +24,7 @@ production_rust: &production_rust
     - { path: crates/manifest/src/tests.rs, reason: "test code" }
     - { path: crates/mod-occurrences/src/tests.rs, reason: "test code" }
     - { path: crates/mod-reports/src/tests.rs, reason: "test code" }
+    - { path: crates/mod-onboarding/src/tests.rs, reason: "test code" }
 
 # Crates the production scans do not read, each with its reason. A new crate is scanned or listed here.
 unscanned:

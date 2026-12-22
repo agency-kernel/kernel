@@ -258,6 +258,7 @@ reasons:
   - { code: matching.no_holds, status: 409 }
   - { code: matching.parties_count, status: 422, params: [min, max] }
   - { code: matching.unknown_side, status: 422, params: [side] }
+  - { code: onboarding.no_journey, status: 409 }
   - { code: record.module_only, status: 422, params: [entity] }
   - { code: automation.paused, status: 409 }
   - { code: automation.shadow, status: 409, params: [would] }
