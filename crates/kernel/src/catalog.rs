@@ -388,6 +388,12 @@ pub enum Measure {
     MonthsSince {
         of: &'static str,
     },
+    /// The distinct values of `of` (a uuid column of the counted rows) and of the listed row's own uuid columns
+    /// `with`, nulls left out (G-PCB-19).
+    Distinct {
+        of: &'static str,
+        with: Vec<&'static str>,
+    },
 }
 
 /// The hop of a count through a uuid list (G24).
@@ -1406,12 +1412,16 @@ impl Catalog {
                                     list: intern(&th.list),
                                 }),
                             },
-                            measure: match &c.sum {
-                                None => Measure::Rows,
-                                Some(sum) => Measure::SumMinutes {
+                            measure: match (&c.sum, &c.distinct) {
+                                (Some(sum), _) => Measure::SumMinutes {
                                     from: intern(&sum.minutes_between[0]),
                                     to: intern(&sum.minutes_between[1]),
                                 },
+                                (None, Some(d)) => Measure::Distinct {
+                                    of: intern(&d.of),
+                                    with: d.with.iter().map(|n| intern(n)).collect(),
+                                },
+                                (None, None) => Measure::Rows,
                             },
                         })
                     })

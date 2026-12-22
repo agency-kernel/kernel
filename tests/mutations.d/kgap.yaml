@@ -1,0 +1,21 @@
+# Mutation checks of lane K-GAP (format and rules: tests/mutations.d/README.md). Lesson rows: docs/lessons.d/kgap-*.md.
+format: mutations/1
+mutations:
+  # G-PCB-19: a distinct count adds the record's own people (a planned session expects its provider and pupil).
+  - id: kgap-distinct-count-own-people
+    rule: kgap-bundle-3-1
+    file: crates/kernel/src/query.rs
+    search: "        parts.push(format!(\"SELECT {}.{col}\", outer.name));"
+    replace: "        let _ = col;"
+    run: cargo test -p server --all-features --test planning_server occurrence_details_organisers_and_delivery_mode
+    fails_with: "G-PCB-19 expects the session.s own people"
+    needs: [db]
+
+  # G-PCB-19 review: a reader who sees none of the counted rows counts none; a distinct count reads only the row's own.
+  - id: kgap-distinct-count-never-reads-no-row
+    rule: kgap-bundle-3-1
+    file: crates/kernel/src/query.rs
+    search: "        Residual::Never => return distinct_of(c, outer, None),"
+    replace: "        Residual::Never => String::new(),"
+    run: cargo test -p kernel --all-features --lib tests::lint_kernel_sql::a_distinct_count_under_never_reads_only_the_rows_own_people
+    fails_with: "G-PCB-19 under Never a distinct count reads the row's own people only"
