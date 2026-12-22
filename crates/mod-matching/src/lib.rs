@@ -261,6 +261,20 @@ impl<R: Records, S: Settings> Matching<R, S> {
         Ok(self.clock.now(ctx.tenant) + TimeDelta::hours(hours))
     }
 
+    /// The candidates for a request, best first, as [`Matching::propose`] would rank them (the same body, with
+    /// `only` for one party), writing nothing: a person looks before proposing.
+    pub async fn rank(
+        &self,
+        ctx: &RequestCtx,
+        matcher: &str,
+        body: &J,
+        only: Option<Uuid>,
+    ) -> PortResult<Ranked> {
+        let m = self.matcher(matcher)?;
+        let req = request::check(&m.request, body)?;
+        self.candidates(ctx, m, &req, 1, only).await
+    }
+
     /// Runs the matcher and saves the best candidates as proposals (at most `matching.proposals_max`), each with
     /// its score and reasons. Saving is the caller's own create: the kernel checks their create access and every
     /// reference. Nothing is assigned: a person accepts one later. With `only` (a party the caller names, the

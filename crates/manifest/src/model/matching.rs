@@ -70,6 +70,19 @@ pub struct SideDecl {
     pub proposal: String,
     /// How many live outcomes the party can hold: a fixed number, or a field of its capacity ledger row.
     pub places: Places,
+    /// Who can be on this side for a slot (the other side's perspective). Absent, the side is not searched.
+    pub find: Option<FindDecl>,
+}
+
+/// The parties of a side that fit a slot: their windows that fit (constraints over `candidate` and the request
+/// fields named in `request`, a subset of the matcher's), kept when the party is in the pool (rows of `pool.entity`
+/// naming it, literal constraints). Both are typed lists in the caller's view.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FindDecl {
+    pub request: Vec<String>,
+    pub windows: SourceDecl,
+    pub pool: SourceDecl,
 }
 
 /// A side's places: `places: 1`, or `places: slots` (an int field of the capacity ledger, read under the caller's
@@ -174,18 +187,21 @@ pub struct SlotDecl {
 }
 
 impl MatcherDecl {
-    /// The request fields the slot check takes, as declared in the matcher's request.
-    pub fn slot_request(&self) -> Vec<InputDecl> {
-        let names = self
-            .holds
-            .as_ref()
-            .and_then(|h| h.slot.as_ref())
-            .map(|s| &s.request);
+    /// The matcher's request fields named in `names`, as declared.
+    pub fn request_subset(&self, names: &[String]) -> Vec<InputDecl> {
         self.request
             .iter()
-            .filter(|r| names.is_some_and(|n| n.contains(&r.name)))
+            .filter(|r| names.contains(&r.name))
             .cloned()
             .collect()
+    }
+
+    /// The request fields the slot check takes, as declared in the matcher's request.
+    pub fn slot_request(&self) -> Vec<InputDecl> {
+        match self.holds.as_ref().and_then(|h| h.slot.as_ref()) {
+            Some(s) => self.request_subset(&s.request),
+            None => vec![],
+        }
     }
 }
 

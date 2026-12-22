@@ -27,6 +27,8 @@ struct W {
     s: Shared,
     db: TestDb,
     tenant: TenantId,
+    /// The network unit above both sites.
+    net: Uuid,
     site_a: Uuid,
     site_b: Uuid,
     tok: BTreeMap<&'static str, String>,
@@ -242,6 +244,7 @@ async fn world() -> Option<W> {
         s,
         db,
         tenant,
+        net,
         site_a,
         site_b,
         tok,
@@ -1608,4 +1611,242 @@ async fn the_flow_principal_views_pairs_and_no_person_gains_from_it() {
         .call("GET", "/v1/records/engagement", "coord_a", None)
         .await;
     assert!(!parties(&j, "items", "id").contains(&pair), "{j}");
+}
+/// Both perspectives of the matching page, writing nothing: the candidates a proposal would name, and the people of
+/// one side whose window fits a slot (pupils for a provider's slot, providers for a pupil's), each with its status,
+/// split into unmatched (a place left) and matched. Only the caller's view: a tutor and another tenant see nobody.
+#[tokio::test]
+async fn both_perspectives_split_matched_and_unmatched() {
+    let Some(w) = world().await else { return };
+    let snug = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let full = w.provider(w.site_a, 1, 0, 840, 1020).await;
+    let proposals = || async { w.db.count(w.tenant, "proposals").await };
+    let mut body = w.request(w.site_a, w.id["child"], "in_person");
+    body["matcher"] = json!(MATCHER);
+    let (st, j) = w
+        .call("POST", "/v1/matching/candidates", "coord_a", Some(body))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(parties(&j, "candidates", "party"), vec![snug.to_string()]);
+    assert_eq!(proposals().await, 0, "reading candidates wrote a proposal");
+
+    // Two pupils with a person record and a Wednesday window covering the slot.
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["child_2"]), w.site_a, "learner", &[])
+        .await;
+    // The pupils' person records are seeded in SQL: staff do not see a family's memberships, which the record's
+    // link rule reads (the people tests cover that rule).
+    let ctx = RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+    for (k, name) in [("child", "Ada"), ("child_2", "Bea")] {
+        w.db.exec(&format!(
+            "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+             VALUES ('{}', '{}', '{}', '{name}', 'Pupil', 'learner', '{}', 'active')",
+            w.tenant.0,
+            Uuid::now_v7(),
+            w.site_a,
+            w.id[k]
+        ))
+        .await;
+        let win: Record = [
+            ("site_id", Value::Uuid(w.site_a)),
+            ("party_id", Value::Uuid(w.id[k])),
+            ("weekday", Value::Text("wed".into())),
+            ("start_minute", Value::Int(840)),
+            ("end_minute", Value::Int(1020)),
+            ("valid_from", Value::Date("2026-09-01".parse().unwrap())),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b))
+        .collect();
+        w.s.kernel
+            .create(&ctx, "availabilities", win)
+            .await
+            .unwrap();
+    }
+    let find = |who: &'static str, side: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "POST",
+                    "/v1/matching/counterparts",
+                    who,
+                    Some(json!({
+                        "matcher": MATCHER, "side": side, "weekday": "wed",
+                        "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07",
+                    })),
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            let mut u = parties(&j, "unmatched", "party");
+            let mut m = parties(&j, "matched", "party");
+            u.sort();
+            m.sort();
+            (u, m)
+        }
+    };
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    let (u, m) = find("coord_a", "beneficiary").await;
+    assert_eq!(
+        u,
+        sorted(vec![w.id["child"].to_string(), w.id["child_2"].to_string()])
+    );
+    assert!(m.is_empty());
+    let (u, m) = find("coord_a", "provider").await;
+    assert_eq!((u, m), (vec![snug.to_string()], vec![full.to_string()]));
+
+    let (_, j) = w
+        .propose("coord_a", w.request(w.site_a, w.id["child"], "in_person"))
+        .await;
+    let p = j["items"][0]["id"].as_str().unwrap().to_string();
+    let (st, out) = w.agree("coord_a", &p).await;
+    assert_eq!(st, StatusCode::OK, "{out}");
+    let (u, m) = find("coord_a", "beneficiary").await;
+    assert_eq!(
+        (u, m),
+        (
+            vec![w.id["child_2"].to_string()],
+            vec![w.id["child"].to_string()]
+        )
+    );
+
+    // Same tenant without the view, and another tenant: nobody.
+    for who in ["tutor", "other"] {
+        assert_eq!(find(who, "beneficiary").await, (vec![], vec![]), "{who}");
+        assert_eq!(find(who, "provider").await, (vec![], vec![]), "{who}");
+    }
+    assert_eq!(proposals().await, 1, "only the one proposal made above");
+}
+
+/// Sets the tenant's candidate cap as a tenant-wide admin (a coordinator of the whole network).
+async fn set_cap(w: &W, n: i64) {
+    let admin = Uuid::new_v4();
+    w.db.bootstrap_member(w.tenant, ActorId(admin), w.net, "coordinator", &[w.net])
+        .await;
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(admin)),
+            "matching.candidates_max",
+            json!(n),
+        )
+        .await
+        .unwrap();
+}
+
+/// Every party `coord_a` gets on `side` for the Wednesday slot (unmatched then matched) and the `truncated` flag.
+async fn counterparts_of(w: &W, side: &str) -> (Vec<String>, J) {
+    let (st, j) = w
+        .call(
+            "POST",
+            "/v1/matching/counterparts",
+            "coord_a",
+            Some(json!({
+                "matcher": MATCHER, "side": side, "weekday": "wed",
+                "start_minute": 900, "end_minute": 960, "starts_on": "2026-10-07",
+            })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let mut all = parties(&j, "unmatched", "party");
+    all.extend(parties(&j, "matched", "party"));
+    (all, j["truncated"].clone())
+}
+
+/// Counterparts are bounded by `matching.candidates_max` and say so: a full page of windows answers `truncated`,
+/// even when the parties it holds are fewer than the cap (one provider with two windows fills a page of two).
+#[tokio::test]
+async fn counterparts_are_bounded_and_say_so() {
+    let Some(w) = world().await else { return };
+    let first = w.provider(w.site_a, 2, 2, 900, 960).await;
+    let manager = RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+    let second_window: Record = [
+        ("site_id", Value::Uuid(w.site_a)),
+        ("party_id", Value::Uuid(first)),
+        ("weekday", Value::Text("wed".into())),
+        ("start_minute", Value::Int(840)),
+        ("end_minute", Value::Int(1020)),
+        ("valid_from", Value::Date("2026-09-01".parse().unwrap())),
+    ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b))
+    .collect();
+    w.s.kernel
+        .create(&manager, "availabilities", second_window)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        w.provider(w.site_a, 2, 2, 900, 960).await;
+    }
+    set_cap(&w, 5).await;
+    let (all, truncated) = counterparts_of(&w, "provider").await;
+    assert_eq!(
+        (all.len(), truncated),
+        (3, json!(false)),
+        "four windows under a page of five"
+    );
+    set_cap(&w, 2).await;
+    let (all, truncated) = counterparts_of(&w, "provider").await;
+    assert_eq!(
+        (all, truncated),
+        (vec![first.to_string()], json!(true)),
+        "counterparts past the candidate cap are not reported as truncated"
+    );
+}
+
+/// A person may have several records, so a full page of the pool may leave a party out: it answers `truncated`.
+#[tokio::test]
+async fn a_full_pool_page_says_it_is_cut() {
+    let Some(w) = world().await else { return };
+    let manager = RequestCtx::user(w.tenant, ActorId(w.id["manager"]));
+    // Two pupils fit; the first has three person records with the lower ids, so a pool page of three holds only hers.
+    w.db.bootstrap_member(w.tenant, ActorId(w.id["child_2"]), w.site_a, "learner", &[])
+        .await;
+    for (k, rows) in [("child", 3), ("child_2", 1)] {
+        for _ in 0..rows {
+            w.db.exec(&format!(
+                "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, status) \
+                 VALUES ('{}', '{}', '{}', 'Ada', 'Pupil', 'learner', '{}', 'active')",
+                w.tenant.0,
+                Uuid::now_v7(),
+                w.site_a,
+                w.id[k]
+            ))
+            .await;
+        }
+        let win: Record = [
+            ("site_id", Value::Uuid(w.site_a)),
+            ("party_id", Value::Uuid(w.id[k])),
+            ("weekday", Value::Text("wed".into())),
+            ("start_minute", Value::Int(840)),
+            ("end_minute", Value::Int(1020)),
+            ("valid_from", Value::Date("2026-09-01".parse().unwrap())),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_string(), b))
+        .collect();
+        w.s.kernel
+            .create(&manager, "availabilities", win)
+            .await
+            .unwrap();
+    }
+    set_cap(&w, 3).await;
+    let (all, truncated) = counterparts_of(&w, "beneficiary").await;
+    assert_eq!(
+        all,
+        vec![w.id["child"].to_string()],
+        "the pool page holds the first pupil only"
+    );
+    assert_eq!(
+        truncated,
+        json!(true),
+        "a pool page cut a pupil out without saying so"
+    );
+    set_cap(&w, 5).await;
+    let (mut all, truncated) = counterparts_of(&w, "beneficiary").await;
+    all.sort();
+    let mut both = vec![w.id["child"].to_string(), w.id["child_2"].to_string()];
+    both.sort();
+    assert_eq!((all, truncated), (both, json!(false)));
 }

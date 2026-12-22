@@ -14,6 +14,8 @@ provides:
     - { method: POST, path: "/v1/matching/group-drafts/confirm" }
     - { method: POST, path: "/v1/matching/status" }
     - { method: POST, path: "/v1/matching/slot-check" }
+    - { method: POST, path: "/v1/matching/candidates" }
+    - { method: POST, path: "/v1/matching/counterparts" }
   config_keys:
     - matching.candidates_max
     - matching.proposals_max

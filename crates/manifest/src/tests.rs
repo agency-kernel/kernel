@@ -2585,58 +2585,38 @@ fn matcher_holds_refusals_at_load() {
     const M: &str = "packs/tutoring/matching.yaml";
     let cases: &[(Edit, &str)] = &[
         (
-            (
-                M,
-                "outcome: provider_id, proposal: provider_id",
-                "outcome: title, proposal: provider_id",
-            ),
+            (M, "outcome: provider_id\n", "outcome: title\n"),
             "engagement.title is not of type Uuid",
         ),
         (
-            (
-                M,
-                "outcome: provider_id, proposal: provider_id",
-                "outcome: provider_id, proposal: score",
-            ),
+            (M, "proposal: provider_id\n", "proposal: score\n"),
             "proposal.score is not of type Uuid",
         ),
         (
-            (
-                M,
-                "proposal: beneficiary_id, places: 1",
-                "proposal: beneficiary_id, places: 0",
-            ),
+            (M, "places: 1\n", "places: 0\n"),
             "places must be at least 1",
         ),
         (
-            (
-                M,
-                "proposal: provider_id, places: slots",
-                "proposal: provider_id, places: note",
-            ),
+            (M, "places: slots\n", "places: note\n"),
             "capacity.note is not of type Int",
         ),
         (
-            (
-                M,
-                "proposal: provider_id, places: slots",
-                "proposal: provider_id, places: nope",
-            ),
+            (M, "places: slots\n", "places: nope\n"),
             "capacity.nope is not a field",
         ),
         (
             (
                 M,
-                "request: [weekday, start_minute, end_minute]",
-                "request: [weekday, start_minute, nope]",
+                "request: [weekday, start_minute, end_minute]\n",
+                "request: [weekday, start_minute, nope]\n",
             ),
             "slot request field nope",
         ),
         (
             (
                 M,
-                "request: [weekday, start_minute, end_minute]",
-                "request: [weekday, start_minute]",
+                "request: [weekday, start_minute, end_minute]\n",
+                "request: [weekday, start_minute]\n",
             ),
             "constraint overlaps",
         ),
@@ -2649,12 +2629,36 @@ fn matcher_holds_refusals_at_load() {
             "constraint live_pair",
         ),
         (
+            (M, "- name: beneficiary\n", "- name: provider\n"),
+            "side provider is declared twice",
+        ),
+        (
             (
                 M,
-                "- { name: beneficiary, outcome: beneficiary_id",
-                "- { name: provider, outcome: beneficiary_id",
+                "request: [weekday, start_minute, end_minute, starts_on]",
+                "request: [weekday, start_minute, end_minute, nope]",
             ),
-            "side provider is declared twice",
+            "find request field nope",
+        ),
+        (
+            (
+                M,
+                "request: [weekday, start_minute, end_minute, starts_on]",
+                "request: [weekday, start_minute, end_minute]",
+            ),
+            "constraint valid_on_start",
+        ),
+        (
+            (M, "party: actor_id\n", "party: first_name\n"),
+            "individual.first_name is not of type Uuid",
+        ),
+        (
+            (
+                M,
+                "when: \"candidate.kind == 'learner' && candidate.status == 'active'\"",
+                "when: \"candidate.kind == request.weekday\"",
+            ),
+            "constraint pupil",
         ),
     ];
     for (edit, want) in cases {

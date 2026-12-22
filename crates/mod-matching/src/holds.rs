@@ -37,6 +37,21 @@ pub struct Taken {
     pub outcome: Record,
 }
 
+/// A party of a side that fits a slot: its first fitting window and its status on that side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fit {
+    pub window: Record,
+    pub status: Status,
+}
+
+/// The parties of a side that fit a slot, split: `unmatched` still have a place left, `matched` hold them all.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Counterparts {
+    pub unmatched: Vec<Fit>,
+    pub matched: Vec<Fit>,
+    pub truncated: bool,
+}
+
 fn unknown_side(side: &str) -> PortError {
     PortError::Invalid(Reason::new("matching.unknown_side").with("side", side))
 }
@@ -252,6 +267,103 @@ impl<R: Records, S: Settings> Matching<R, S> {
             }
         }
         Ok((out, truncated))
+    }
+
+    /// The parties of `side` that fit the slot in `body` (the side's `find.request`): their windows that fit, kept
+    /// when the party is in the side's pool, each with its status on that side, split into unmatched (a place left)
+    /// and matched. Every list is the caller's own; at most the candidate cap of windows, reported as `truncated`.
+    pub async fn counterparts(
+        &self,
+        ctx: &RequestCtx,
+        matcher: &str,
+        side: &str,
+        body: &J,
+    ) -> PortResult<Counterparts> {
+        let m = self.matcher(matcher)?;
+        let h = holds_of(m)?;
+        let s = side_of(h, side)?;
+        let f = s
+            .find
+            .as_ref()
+            .ok_or_else(|| PortError::refused("matching.no_holds"))?;
+        let req = crate::request::check(&m.request_subset(&f.request), body)?;
+        let cap = self.cap(ctx).await?;
+        let wt = table(self.man, &f.windows.entity)?;
+        let windows = self
+            .records
+            .list(
+                ctx,
+                &wt.table,
+                ListQuery::default()
+                    .typed(ListFilter::All(render_all(
+                        m,
+                        &f.windows.constraints,
+                        wt,
+                        &req,
+                    )?))
+                    .order(ID, Dir::Asc)
+                    .limit(cap),
+            )
+            .await?;
+        let mut out = Counterparts {
+            truncated: windows.len() >= cap as usize,
+            ..Default::default()
+        };
+        let mut parties: Vec<Uuid> = vec![];
+        for w in &windows {
+            let p = read::uuid(w, &f.windows.party)?;
+            if !parties.contains(&p) {
+                parties.push(p);
+            }
+        }
+        if parties.is_empty() {
+            return Ok(out);
+        }
+        let pt = table(self.man, &f.pool.entity)?;
+        let mut terms = render_all(m, &f.pool.constraints, pt, &Default::default())?;
+        terms.push(ListFilter::In(
+            f.pool.party.clone(),
+            parties.iter().map(|p| Value::Uuid(*p)).collect(),
+        ));
+        let pool = self
+            .records
+            .list(
+                ctx,
+                &pt.table,
+                ListQuery::default()
+                    .typed(ListFilter::All(terms))
+                    .order(ID, Dir::Asc)
+                    .limit(cap),
+            )
+            .await?;
+        // A party may have several pool rows (a person's records are not unique per actor): a full page may have
+        // left some parties out, so it says so.
+        out.truncated |= pool.len() >= cap as usize;
+        parties.retain(|p| {
+            pool.iter()
+                .any(|r| read::uuid(r, &f.pool.party).ok() == Some(*p))
+        });
+        if parties.is_empty() {
+            return Ok(out);
+        }
+        let (statuses, truncated) = self.status(ctx, matcher, side, &parties).await?;
+        out.truncated = out.truncated || truncated;
+        for st in statuses {
+            let Some(window) = windows
+                .iter()
+                .find(|w| read::uuid(w, &f.windows.party).ok() == Some(st.party))
+                .cloned()
+            else {
+                continue;
+            };
+            let fit = Fit { window, status: st };
+            if fit.status.left > 0 {
+                out.unmatched.push(fit);
+            } else {
+                out.matched.push(fit);
+            }
+        }
+        Ok(out)
     }
 }
 

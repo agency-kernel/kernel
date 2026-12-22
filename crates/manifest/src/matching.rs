@@ -566,7 +566,7 @@ fn check(man: &Manifest, m: &MatcherDecl) -> Result<(), String> {
     field_typed(p, &m.proposal.link, FieldType::Uuid)?;
     mapping(o, &m.outcome.fields, &outcome_env(man, m))?;
     if let Some(h) = &m.holds {
-        holds(m, h, c, p, o).map_err(|e| format!("holds: {e}"))?;
+        holds(man, m, h, c, p, o).map_err(|e| format!("holds: {e}"))?;
     }
     if let Some(g) = &m.group {
         if !m
@@ -616,6 +616,7 @@ fn party_field(b: &Blueprint, f: &str) -> Result<(), String> {
 /// `holds:` of a matcher: live outcomes (literal constraints over the outcome) and sides naming a party on the
 /// outcome and on the proposal with its places.
 fn holds(
+    man: &Manifest,
     m: &MatcherDecl,
     h: &crate::model::HoldsDecl,
     ledger: &Blueprint,
@@ -641,6 +642,9 @@ fn holds(
             crate::model::Places::Ledger(f) => field_typed(ledger, f, FieldType::Int)
                 .map_err(|e| format!("side {}: {e}", s.name))?,
         }
+        if let Some(f) = &s.find {
+            find(man, m, f).map_err(|e| format!("side {}: {e}", s.name))?;
+        }
     }
     if let Some(slot) = &h.slot {
         for r in &slot.request {
@@ -656,6 +660,24 @@ fn holds(
         constraints(proposal, &slot.constraints, &m.slot_request())?;
     }
     Ok(())
+}
+
+/// `find:` of a side: request fields a subset of the matcher's, windows constraints compiled against them, pool
+/// constraints literal-only, both party fields uuid and filterable.
+fn find(man: &Manifest, m: &MatcherDecl, f: &crate::model::FindDecl) -> Result<(), String> {
+    for r in &f.request {
+        if !m.request.iter().any(|x| x.name == *r) {
+            return Err(format!(
+                "find request field {r} is not in the matcher's request"
+            ));
+        }
+    }
+    let w = blueprint(man, &f.windows.entity)?;
+    party_field(w, &f.windows.party)?;
+    constraints(w, &f.windows.constraints, &m.request_subset(&f.request))?;
+    let p = blueprint(man, &f.pool.entity)?;
+    party_field(p, &f.pool.party)?;
+    constraints(p, &f.pool.constraints, &[])
 }
 
 #[cfg(test)]
