@@ -3,7 +3,7 @@
 // half shown, and a kind or field the build does not know renders nothing (no error). The panel is added to oakridge's
 // learners page in the compiled bundle; the records API is mocked, its meta serving the kernel's operator table.
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { buildBundle, compileScreen, loadTenant } from '@s4/compiler';
+import { buildBundle, compileScreen, compileTheme, loadTenant } from '@s4/compiler';
 import { core } from '../unit/helpers';
 import { blueprints, meta } from './blueprints';
 import { NATIVE, WEB } from './util';
@@ -390,3 +390,31 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
     await expect(panel.getByRole('heading', { name: /1 actif$/ }), 'G-PCL-7 SINGULAR FOR ONE').toBeVisible();
     expect(errors).toEqual([]);
   });
+
+test('web: G-PCL-11 a folded panel draws panel.background and panel.border (not the block\'s), with a chevron that turns', async ({ page }) => {
+  const files: any = loadTenant(TENANT);
+  const theme = { ...files.theme, set: { ...(files.theme?.set ?? {}), 'panel.background': '#fff4ec', 'panel.border': '#f6c7a3' } };
+  await page.route(`**/theme/${TENANT}/*.json`, (route) => {
+    const m = /^(light|dark|high-contrast)-(compact|comfortable|spacious)$/.exec(new URL(route.request().url()).pathname.split('/').pop()!.replace('.json', ''));
+    return m ? json(route, 200, compileTheme(core.tokens, core.resolver, theme, m[1], m[2], files.packTheme)) : json(route, 404, {});
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await setUp(page, (d) => {
+    const visit = (n: any) => {
+      if (n?.id === 'panel') n.props.collapsible = true;
+      for (const k of ['children', 'primary', 'secondary']) (n?.[k] ?? []).forEach(visit);
+    };
+    visit(d.root);
+  });
+  const errors = await open(page, WEB);
+  const panel = page.locator('details.filter-panel');
+  await expect(panel).toBeVisible();
+  const look = await panel.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderTopColor }));
+  expect(look).toEqual({ bg: 'rgb(255, 244, 236)', border: 'rgb(246, 199, 163)' });
+  const turn = () => panel.locator(':scope > summary > .fp-chevron').evaluate((el) => getComputedStyle(el).transform);
+  expect(await turn(), 'folded: points to the end').not.toBe('none');
+  await panel.locator(':scope > summary').click();
+  await expect(panel).toHaveAttribute('open', '');
+  await expect.poll(turn, { message: 'open: points down' }).toBe('none');
+  expect(errors).toEqual([]);
+});

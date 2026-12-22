@@ -16,6 +16,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['font.tracking.', 'tracking'],
   ['font.lineHeight.', 'leading'],
   ['font.label.', 'label'],
+  // a small heading's case over a group of items (G-PCL-8)
+  ['font.overline.', 'overline'],
   ['shadow.', 'shadow'],
   ['border.width.', 'border-width'],
   ['control.height.', 'control-height'],
@@ -23,6 +25,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['inset.', 'inset'],
   // the theme's icon set (`icons.set`, a set name): a variable native can read when it draws a second set
   ['icons.', 'icons'],
+  // where a figure's label sits (G-PCL-9)
+  ['figure.', 'figure'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */

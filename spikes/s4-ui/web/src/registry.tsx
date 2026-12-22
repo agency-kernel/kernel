@@ -473,17 +473,21 @@ const MockTile = ({ node, ctx }: NodeProps) => {
   const label = p.label_field ? String(getPath(row, p.label_field)) : p.label;
   const flagged = p.threshold?.danger && celBool(p.threshold.danger, { value }) ? 'danger' : p.threshold?.warn && celBool(p.threshold.warn, { value }) ? 'warning' : 'neutral';
   const tone = tileTone(flagged, p.tone);
+  // G-PCL-9: the label above the value when the theme says so (reading order follows the drawing order)
+  const labelFirst = ctx.theme['tile.label.placement'] === 'before';
+  const labelEl = <span className="tile-label">{label}</span>;
   const body = (
     <>
       {p.icon ? <Icon name={p.icon} size={24} /> : null}
+      {labelFirst ? labelEl : null}
       <span className="tile-value">{formatValue(value, p.format, ctx.locale, formatOptions(ctx))}</span>
-      <span className="tile-label">{label}</span>
+      {labelFirst ? null : labelEl}
       {p.caption ? <span className="tile-caption">{p.caption}</span> : null}
       {flagged !== 'neutral' && <span className="tile-flag">{ctx.s('runtime.attention')}</span>}
     </>
   );
   return (
-    <section aria-label={label} className="block tile" data-icon-placement={ctx.theme['tile.icon.placement']} data-node={node.id} data-tone={tone} style={tileAccent(tone)} {...hintSection(hint, !!p.route)}>
+    <section aria-label={label} className="block tile" data-icon-placement={ctx.theme['tile.icon.placement']} data-label-placement={ctx.theme['tile.label.placement']} data-node={node.id} data-tone={tone} style={tileAccent(tone)} {...hintSection(hint, !!p.route)}>
       {p.route ? (
         <a href={toHash(p.route.route, evalScope(p.route.args, ctx))} {...hintLink(hint)}>
           {body}

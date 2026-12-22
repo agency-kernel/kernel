@@ -184,6 +184,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
       {more.length > 0 && (
         <details className="fp-more" data-more open={nMore > 0 || undefined}>
           <summary>
+            <span aria-hidden="true" className="fp-chevron" />
             {moreLabel}
             {nMore > 0 && <span className="badge">{countText(ctx, 'filter.panel.count', nMore, '{n} set')}</span>}
           </summary>
@@ -205,6 +206,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     return (
       <details className="block filter-panel" data-node={node.id} data-filter={current || undefined}>
         <summary>
+          <span aria-hidden="true" className="fp-chevron" />
           {title}
           {count && <span className="badge">{count}</span>}
         </summary>

@@ -1,0 +1,10 @@
+# Findings: kgap/bundle-1
+
+Same columns as [lessons.md](../lessons.md). Lane K-GAP, G-PCL-9, G-PCL-8, G-PCL-11: renderer look tokens (`spikes/s4-ui`).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kgap-bundle-1-1 | `filter-panel/styles.css` set the panel's fill with `.filter-panel`, which ties with the shell's `.block` rule; the shell's file loads later, so `panel.background` never reached a panel and a theme setting it changed nothing | A block's own look rule is `.block.<block>` (it outranks `.block` whatever the load order), and a token a block reads has a browser test that sets it and reads the computed style | `test/e2e/filter-panel.spec.ts` "G-PCL-11 a folded panel draws panel.background" (fails with `.filter-panel`) | - | enforced |
+| kgap-bundle-1-2 | A token that names one of a few choices (a placement, a text case) took any string; a value no renderer knows silently drew the default | Each choice token is listed with its choices in `CHOICE_TOKENS` (compiler/src/tokens.ts); validateTheme refuses another value as `ui.theme.unknown_choice`, in base, scheme and size values | `test/unit/tile-tokens.test.ts` G-PCL-9 refusal, `test/unit/nav-group-look.test.ts` | - | enforced |
+| kgap-bundle-1-3 | An expanded menu group's tokens defaulting to the closed group's system values would have dropped a pack's own `nav.group.*` look the moment a group opened, but the tier rule allowed a component token to alias only a system token | A part's state token (`nav.group.expanded.*`) aliases the same part's resting token, which aliases a system token; nothing else in the component tier aliases a component token | `test/unit/tokens.test.ts` tier test and "a part state token follows the part's resting value a pack sets" | - | enforced |
+| kgap-bundle-1-4 | The fitness scan (H1) reads any string or key `open` in renderer code as a pack command name, so tokens named `nav.group.open.*` and a prop `open` failed it | Name a disclosure state `expanded` (as `aria-expanded`), never a word a pack uses for a command | `test/unit/fitness.test.ts` H1 | - | enforced |

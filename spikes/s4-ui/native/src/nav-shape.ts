@@ -20,3 +20,24 @@ export function sidebarShadow(t: Record<string, string>): { boxShadow?: string }
   const v = t['nav.sidebar.shadow'];
   return clear(v) ? {} : { boxShadow: v };
 }
+
+const TRANSFORMS = ['uppercase', 'none', 'capitalize', 'lowercase'] as const;
+
+/**
+ * A menu group label's look (G-PCL-8): its case from `nav.group.transform` (uppercase, as before), and its text, fill
+ * and outline from `nav.group.*`, or `nav.group.expanded.*` while the group is expanded (by default the closed values).
+ */
+export function groupLook(t: Record<string, string>, expanded: boolean) {
+  const k = (name: string) => (expanded ? t[`nav.group.expanded.${name}`] : undefined) ?? t[`nav.group.${name}`];
+  const tr = t['nav.group.transform'];
+  return {
+    transform: (TRANSFORMS as readonly string[]).includes(tr) ? (tr as (typeof TRANSFORMS)[number]) : ('uppercase' as const),
+    text: k('text') ?? t['color.text.muted'],
+    background: k('background') ?? 'transparent',
+    border: k('border') ?? 'transparent',
+    /** no outline while it draws nothing (today's look: no extra width) */
+    borderWidth: clear(k('border')) ? 0 : 1,
+    radius: px(t['nav.group.radius'], 8),
+    padX: px(t['nav.group.padding'], 0),
+  };
+}
