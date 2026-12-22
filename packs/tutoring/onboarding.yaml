@@ -1,0 +1,47 @@
+# Onboarding journeys (ADR 032), run by the onboarding module (crate `mod-onboarding`), which names nothing of this
+# pack. A person's journey is the first whose `when` holds for their record. Each step is done when its date field
+# on the person's record is set; it is locked until the steps in `after` are done. The dossier status is the first
+# rule that holds, over `steps` (step id to done) and `record`: the order is the precedence.
+format: onboarding/1
+journeys:
+  - id: guardian
+    label: onboarding.guardian
+    subject: individual
+    actor: actor_id
+    when: "record.kind == 'guardian'"
+    steps:
+      - { id: info_meeting, label: onboarding.step.info_meeting, done: info_meeting_on, by: [subject, staff], kind: meeting }
+      - { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }
+      - { id: validation, label: onboarding.step.validation, done: record_validated_on, after: [rules], by: [staff], kind: review }
+    status:
+      - { id: active, label: onboarding.status.active, when: "steps.validation" }
+      - { id: to_validate, label: onboarding.status.to_validate, when: "steps.rules" }
+      - { id: pre_registered, label: onboarding.status.pre_registered, when: "true" }
+  # A tutor who teaches remotely: a welcome meeting online, the charter, then the team's validation.
+  - id: remote_tutor
+    label: onboarding.remote_tutor
+    subject: individual
+    actor: actor_id
+    when: "record.kind == 'tutor' && record.modes != null && 'remote' in record.modes"
+    steps:
+      - { id: welcome_meeting, label: onboarding.step.welcome_meeting, done: info_meeting_on, by: [subject, staff], kind: meeting }
+      - { id: charter, label: onboarding.step.charter, done: rules_accepted_on, after: [welcome_meeting], by: [subject], kind: accept }
+      - { id: validation, label: onboarding.step.validation, done: record_validated_on, after: [charter], by: [staff], kind: review }
+    status:
+      - { id: active, label: onboarding.status.active, when: "steps.validation" }
+      - { id: to_validate, label: onboarding.status.to_validate, when: "steps.charter" }
+      - { id: pre_registered, label: onboarding.status.pre_registered, when: "true" }
+  # Any other tutor: an information meeting at the site, the charter, then the team's validation.
+  - id: in_person_tutor
+    label: onboarding.in_person_tutor
+    subject: individual
+    actor: actor_id
+    when: "record.kind == 'tutor'"
+    steps:
+      - { id: info_meeting, label: onboarding.step.info_meeting, done: info_meeting_on, by: [subject, staff], kind: meeting }
+      - { id: charter, label: onboarding.step.charter, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }
+      - { id: validation, label: onboarding.step.validation, done: record_validated_on, after: [charter], by: [staff], kind: review }
+    status:
+      - { id: active, label: onboarding.status.active, when: "steps.validation" }
+      - { id: to_validate, label: onboarding.status.to_validate, when: "steps.charter" }
+      - { id: pre_registered, label: onboarding.status.pre_registered, when: "true" }

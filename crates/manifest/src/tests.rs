@@ -2667,6 +2667,178 @@ fn matcher_holds_refusals_at_load() {
     }
 }
 
+/// The tutoring pack declares a journey per audience (ADR 032), in order; another format is refused.
+#[test]
+fn onboarding_journeys_load() {
+    let m = tutoring_edited(&[], &[]).expect("the tutoring pack loads");
+    let ids: Vec<&str> = m
+        .onboarding
+        .journeys
+        .iter()
+        .map(|j| j.id.as_str())
+        .collect();
+    assert_eq!(ids, ["guardian", "remote_tutor", "in_person_tutor"]);
+    let g = m.onboarding.journey("guardian").expect("guardian journey");
+    assert_eq!(g.steps.len(), 3, "the guardian journey lost a step");
+    let e = tutoring_edited(
+        &[(
+            "packs/tutoring/onboarding.yaml",
+            "format: onboarding/1",
+            "format: onboarding/9",
+        )],
+        &[],
+    )
+    .expect_err("an unknown onboarding format loads");
+    assert!(e.to_string().contains("format onboarding/9"), "{e}");
+}
+
+/// Onboarding journeys (ADR 032): each declaration error is refused at load, naming what is wrong.
+#[test]
+fn onboarding_refusals_at_load() {
+    const O: &str = "packs/tutoring/onboarding.yaml";
+    let rules = "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }";
+    let cases: &[(Edit, &str)] = &[
+        (
+            (
+                O,
+                "subject: individual\n    actor: actor_id\n    when: \"record.kind == 'guardian'\"",
+                "subject: nope\n    actor: actor_id\n    when: \"record.kind == 'guardian'\"",
+            ),
+            "subject nope is not an entity",
+        ),
+        (
+            (
+                O,
+                "when: \"record.kind == 'guardian'\"",
+                "when: \"record.kind\"",
+            ),
+            "journey guardian: when",
+        ),
+        (
+            (
+                O,
+                "when: \"record.kind == 'guardian'\"",
+                "when: \"record.nope == 'guardian'\"",
+            ),
+            "journey guardian: when",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: first_name, after: [info_meeting], by: [subject], kind: accept }",
+            ),
+            "first_name is not a nullable date field",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: info_meeting_on, after: [info_meeting], by: [subject], kind: accept }",
+            ),
+            "info_meeting_on records another step too",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [validation], by: [subject], kind: accept }",
+            ),
+            "after validation is not an earlier step",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject, staff], kind: accept }",
+            ),
+            "an acceptance is by the subject only",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [], kind: accept }",
+            ),
+            "by names no one",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: form }",
+            ),
+            "a form writes no field",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: form, fields: [actor_id] }",
+            ),
+            "field actor_id is not a writable field",
+        ),
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept, fields: [phone] }",
+            ),
+            "only a form writes fields",
+        ),
+        (
+            (
+                O,
+                "done: record_validated_on, after: [rules], by: [staff], kind: review",
+                "done: record_validated_on, after: [rules], by: [subject], kind: review",
+            ),
+            "a review is by staff only",
+        ),
+        (
+            (
+                O,
+                "when: \"steps.validation\" }\n      - { id: to_validate, label: onboarding.status.to_validate, when: \"steps.rules\" }",
+                "when: \"steps.nope\" }\n      - { id: to_validate, label: onboarding.status.to_validate, when: \"steps.rules\" }",
+            ),
+            "status active",
+        ),
+        (
+            (
+                O,
+                "when: \"steps.rules\" }\n      - { id: pre_registered, label: onboarding.status.pre_registered, when: \"true\" }",
+                "when: \"steps.rules\" }",
+            ),
+            "the last status rule must be `true`",
+        ),
+        (
+            (O, "  - id: remote_tutor\n", "  - id: guardian\n"),
+            "journey guardian declared twice",
+        ),
+        // The person's own form setting the date of the staff review.
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }\n      - { id: profile, label: onboarding.step.rules, done: certificate_on, after: [rules], by: [subject], kind: form, fields: [record_validated_on] }",
+            ),
+            "field record_validated_on records a step",
+        ),
+        // A staff form setting the date of the person's acceptance.
+        (
+            (
+                O,
+                rules,
+                "- { id: rules, label: onboarding.step.rules, done: rules_accepted_on, after: [info_meeting], by: [subject], kind: accept }\n      - { id: profile, label: onboarding.step.rules, done: certificate_on, after: [rules], by: [staff], kind: form, fields: [rules_accepted_on] }",
+            ),
+            "field rules_accepted_on records a step",
+        ),
+    ];
+    for (edit, want) in cases {
+        let e = tutoring_edited(&[*edit], &[]).expect_err(want);
+        assert!(e.to_string().contains(want), "{e} does not mention {want}");
+    }
+}
+
 // Lifecycle variants (ADR 018, planning step 9): fields fixed at creation choose one lifecycle per record.
 
 fn occ_lifecycle(kind: &str, mode: &str) -> Lifecycle {

@@ -1,0 +1,71 @@
+# 032. Onboarding steps: declared per audience, status derived, done only by the right person
+
+- **Status:** proposed (lane K-MOD, f-onboarding-steps)
+- **Date:** 2026-12-21
+
+## Context
+
+Parents and tutors onboard through ordered steps (the journeys the agencies run today: a parent's, a remote tutor's
+and an in-person tutor's): fill in a profile, check a second contact, book an information or welcome meeting,
+accept the rules, give school wishes, then documents and a signed contract (next row) and a team validation. Each
+step can be locked until others are done, and the person's dossier has one status computed from the steps with a
+precedence (feature-gaps 17: "derived lifecycle with precedence, disjoint statuses", AWKWARD today). The pack
+already stores each done step as the date it was done on the person's record (`info_meeting_on`,
+`rules_accepted_on`, ...), so no flag can disagree with a date; what is missing is the order, the locks, who may do
+a step, and the dossier status.
+
+## Decision
+
+A module `onboarding` (crate `mod-onboarding`, on `kernel-api` ports only, like `mod-matching`) and a pack file
+`packs/<pack>/onboarding.yaml` (format `onboarding/1`, loaded and checked by `manifest`). The module names nothing
+of the pack.
+
+- **Journeys.** A journey is declared per audience: the subject entity (the person record), a CEL condition on it
+  that says who the journey is for (`kind == 'tutor' && 'remote' in modes`), and its ordered steps.
+- **Steps.** Each step has an id, a label, the subject's date field that records it done (`done: info_meeting_on`),
+  the steps it is locked until (`after: [profile]`), who does it (`by: subject`, `staff` or both; an acceptance is
+  `subject` only, feature-gaps 19), its kind and the subject fields it writes:
+  - `form`: the listed subject fields, checked by the blueprint's own rules; never a step's date, of any journey
+    on the subject (a form would otherwise complete a review or record a consent for someone else);
+  - `accept`: nothing but the date (rules, charter);
+  - `meeting`: a booking on an existing session of a declared kind (a participation through the scheduling
+    module's own create, so seats and access stay the kernel's); the date is the session's day;
+  - `review`: a staff check of the dossier, nothing but the date (`by: staff` only);
+  - `wishes`: up to `max` ranked references (school wishes of an in-person tutor), stored on the subject;
+  - `contact_check`: done by the identity lane's code check (f-self-signup); declared now, run when it lands.
+  A step is done through one module route that runs the subject blueprint's module-only command `onboarding_step`
+  with the step's fields and date in one unit of work; the generic edges cannot set a step date alone.
+- **Status, derived on read.** A step is `completed` (its date set), else `locked` (a step in `after` not done), else
+  `available`. The dossier status is the first of the journey's ordered rules that holds, CEL over `steps` (a map of
+  step id to done) and the subject (`pre_registered`, `to_validate`, `active`, ...): the precedence is the order,
+  and the statuses are disjoint by construction. Read through the caller's view: a person the caller cannot see is
+  `record.not_found`, like any record.
+  The read is `GET /v1/onboarding/{id}` (the subject's id): `{journey, status, steps: [{id, state, done_on, by,
+  kind}]}`. Its entry in `crates/server/routes.yaml` names the module (`module: onboarding`), since the module owns
+  no entity: the route is hidden when the module is off, as a module's own routes are.
+- **Who.** Every read and write is the caller's own: Cedar decides who sees and edits the subject; the module adds
+  the step's `by` (the subject is the caller's own person record, through its actor; staff is anyone else the
+  kernel lets edit it) and the lock order. Personal acceptances are never done by staff.
+
+## Alternatives considered
+
+- A blueprint lifecycle for the dossier: transitions cannot express "computed from several dates with
+  precedence"; a stored status could disagree with the dates.
+- Kernel `derived:` rules: they recompute a stored state at instants; a dossier changes on writes, not times, and
+  the steps' order and `by` are a module's rules, not the kernel's.
+
+## Consequences
+
+- A new journey or step is pack YAML; the module and kernel do not change.
+- The status is computed on read, so a list cannot filter on it in SQL yet; the pack keeps its computed columns
+  (`onboarding_steps`, `onboarding_done`) for lists until a stored copy is needed.
+
+## How it is enforced or revisited
+
+In two parts. Part 1 (journeys loaded and checked, the dossier read): `onboarding_refusals_at_load` in
+`crates/manifest/src/tests.rs`, `crates/mod-onboarding/src/tests.rs` and `crates/server/tests/onboarding.rs`
+(`a_dossier_follows_the_journey_of_the_person`, `a_hidden_person_reads_like_an_unknown_one`), mutations in
+`tests/mutations.d/kmod-onboarding.yaml`. Part 2 (doing a step, the `by` rules and locks on writes):
+`crates/server/tests/onboarding.rs`: a step done out of order is refused; an acceptance by staff is refused; a person
+the caller cannot see answers like an unknown one; the dossier status follows the precedence. Each protection has a
+mutation (`tests/mutations.d/kmod-onboarding.yaml`). Load checks in `manifest::onboarding`.

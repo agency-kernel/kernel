@@ -1,0 +1,27 @@
+# Mutation checks of area `kmod-onboarding` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # Onboarding journeys (ADR 032, lessons kmod-onboarding-*): the declarations a dossier relies on are refused at load.
+  - id: onboarding-acceptance-is-the-subjects
+    rule: kmod-onboarding-journeys-1
+    file: crates/manifest/src/onboarding.rs
+    search: "if s.kind == StepKind::Accept && s.by != [StepBy::Subject] {"
+    replace: "if s.kind == StepKind::Accept && s.by.is_empty() {"
+    run: cargo test -p manifest onboarding_refusals_at_load
+    fails_with: "an acceptance is by the subject only"
+
+  - id: onboarding-form-sets-no-step-date
+    rule: kmod-onboarding-journeys-1
+    file: crates/manifest/src/onboarding.rs
+    search: "s.fields.iter().find(|f| step_dates.contains(f.as_str()))"
+    replace: "s.fields.iter().find(|_| false)"
+    run: cargo test -p manifest onboarding_refusals_at_load
+    fails_with: "field record_validated_on records a step"
+
+  - id: onboarding-status-is-total
+    rule: kmod-onboarding-journeys-1
+    file: crates/manifest/src/onboarding.rs
+    search: "Some(r) if r.when.trim() == \"true\" => Ok(()),"
+    replace: "Some(_) => Ok(()),"
+    run: cargo test -p manifest onboarding_refusals_at_load
+    fails_with: "the last status rule must be `true`"
