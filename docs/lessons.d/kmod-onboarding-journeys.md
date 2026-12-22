@@ -1,0 +1,9 @@
+# Findings: kmod/onboarding-journeys (ADR 032, part 1a: journeys declared and checked at load)
+
+Same columns as docs/lessons.md; folded there at merge.
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kmod-onboarding-journeys-1 | Journeys are pack data: a lock on a later step, a date field shared by two steps, an acceptance staff can tick, a form that sets a step's date for someone else (a review or a consent) or a status list with no fallback would only show as a wrong dossier | Refuse them at load: `after` names earlier steps only (no cycle), one date per step, an acceptance by the subject only, a review by staff only, a form never writes a step date of any journey on its subject, the last status rule `true`, every expression type-checked | `onboarding_refusals_at_load` (17 cases); mutations `onboarding-acceptance-is-the-subjects`, `onboarding-form-sets-no-step-date`, `onboarding-status-is-total` | 032 | enforced |
+| kmod-onboarding-journeys-2 | The step dates are still written through the generic edge by anyone who may edit the person, so the `by` rule (an acceptance is the person's own) is declared but not yet enforced on writes | Part 2: steps are done through a module-only command that checks `by` and the locks, and the step dates leave the generic create and update fields | follow-up branch (f-onboarding-steps part 2) | 032 | open |
+| kmod-onboarding-journeys-3 | A form may still write a field a journey's `when` or a status rule reads (`record.kind`, `record.modes`): a person's own form could move them to another journey whose steps read as done on the shared dates (no form step exists in the tutoring pack yet) | Refuse at load a form field named in any `when` or status rule of a journey on the same subject | follow-up with part 2 (review kmod #40 SHOULD 1): a refusal case and a mutation | 032 | open |

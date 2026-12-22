@@ -479,6 +479,16 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         }
     }
     crate::matching::validate(m).map_err(|e| err("matching.yaml", e))?;
+    for j in &m.onboarding.journeys {
+        label("onboarding.yaml", &j.label)?;
+        for x in &j.steps {
+            label("onboarding.yaml", &x.label)?;
+        }
+        for x in &j.status {
+            label("onboarding.yaml", &x.label)?;
+        }
+    }
+    crate::onboarding::validate(m).map_err(|e| err("onboarding.yaml", e))?;
     Ok(())
 }
 
