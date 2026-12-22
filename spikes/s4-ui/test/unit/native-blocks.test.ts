@@ -47,6 +47,11 @@ const PENDING = new Set([
   'directory@1',
   // the call page (f-video-call): web first; the native device test needs the app's camera module (K-VID follow-up)
   'video-call@1',
+  // counts drawn as bars, a line or a donut: web only for now (the back office's dashboards); native has no drawing
+  // yet (the icon rule below: one small dependency, decided with the native icon work), and no native client declares it
+  'chart@1',
+  // the person's own messages: native lands with the pupils' and parents' header bell (row f-bell-family, PC-M2)
+  'inbox@1',
 ]);
 
 test('every web block has a native block on the same data doors (or is a listed pending family)', () => {

@@ -165,3 +165,12 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/signin.test.ts
     fails_with: "the usager app keeps no link token when links are off"
+  # rule kmob-5 (x-main-ui-reds): native route-form@2 sends the inputs the page fixes (rev8 #85).
+  - id: kmob-native-route-form-fixed
+    rule: kmob-5
+    file: spikes/s4-ui/native/src/blocks/records/route-form.tsx
+    search: "  return fixedForm(decl, p.inputs, values, evalArgs(p.values, scope));"
+    replace: "  return fixedForm(decl, p.inputs, values, {});"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/native-route-form.test.ts
+    fails_with: "native route-form@2 sends the input the page fixes"

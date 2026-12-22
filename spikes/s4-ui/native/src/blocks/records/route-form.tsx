@@ -1,13 +1,14 @@
-// `route-form@1` on native: a form posting to a declared module route (the series edit: this session, this and the
+// `route-form@1` and `route-form@2` on native: a form posting to a declared module route (the series edit: this session, this and the
 // following ones, or all of them). The same rules as the web block (web/src/route-form-block.tsx), which this mirrors:
 // the document carries the route only when the caller may make the call (`doc.calls`), labels are platform strings by
 // call (`call.<id>.<input>`, `call.<id>.<input>.<option>`), and every refusal is the server's, shown at the input it
 // names or above the form. Where the route previews (`preview: true`), each complete change is previewed on the
 // server: how many it would make, and what it would clash with (the visible clashes, linked, and a count of the rest).
-// No DOM: a day, a time and a wall time are typed (`YYYY-MM-DD`, `HH:mm`, `YYYY-MM-DDTHH:mm`), as in the records form.
+// route-form@2 adds `values` (G56): inputs fixed by the page, sent with every preview and write and never shown
+// (fixedForm, as the web block). No DOM: a day, a time and a wall time are typed (`YYYY-MM-DD`, `HH:mm`, `YYYY-MM-DDTHH:mm`), as in the records form.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { bodyOf, complete, conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, formatValue, interpolate, shownInputs, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { conflictsOf, createPreview, DIRECTORY_MAX_PAGE, DIRECTORY_PAGE, evalArgs, fixedForm, formatValue, interpolate, summaryOf, type Conflict, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import type { CallInput, DocCall, ReasonCode } from '@s4/schema';
 import { useDirectorySearch } from '../../../../web/src/route-form-block.tsx';
@@ -75,14 +76,15 @@ function RouteForm({ node, ctx }: NodeProps) {
     };
   }, [previews]);
   if (!decl) return null;
+  const form = (v: Values) => routeForm(decl!, p, v, ctx.scope);
   const set = (name: string, v: string) => {
     seq.current++;
     const next = { ...values, [name]: v };
     setValues(next);
     setSubmitted(null);
     if (!decl.preview) return;
-    const now = shownInputs(decl, p.inputs, next);
-    if (complete(now, next)) previews.schedule(bodyOf(now, next));
+    const now = form(next);
+    if (now.ready) previews.schedule(now.body);
     else {
       previews.supersede();
       setPreview({ state: 'idle', answer: null });
@@ -96,7 +98,7 @@ function RouteForm({ node, ctx }: NodeProps) {
     setPreview({ state: 'idle', answer: null });
     setSaving(true);
     setSubmitted(null);
-    const r = await answerOf(() => (ctx.api as RecordsApi).call(id, decl, evalArgs(p.args, ctx.scope), bodyOf(shownInputs(decl, p.inputs, values), values)));
+    const r = await answerOf(() => (ctx.api as RecordsApi).call(id, decl, evalArgs(p.args, ctx.scope), form(values).body));
     // a write that landed changed what the page shows, whether or not this form is still the one that asked
     if (r.ok) ctx.refresh?.();
     if (gone.current) return;
@@ -108,6 +110,12 @@ function RouteForm({ node, ctx }: NodeProps) {
   return <RouteFormView node={node} ctx={ctx} decl={decl} values={values} set={set} submit={submit} saving={saving} preview={preview} answered={submitted} />;
 }
 
+/** What the form shows and what it sends, for previews, writes and the drawn form alike: route-form@2's `values` are
+ *  inputs the page fixes (G56), sent with every preview and write and never shown; route-form@1 has none. */
+export function routeForm(decl: DocCall, p: { inputs?: string[]; values?: Record<string, string> }, values: Values, scope: Record<string, unknown>) {
+  return fixedForm(decl, p.inputs, values, evalArgs(p.values, scope));
+}
+
 /** The form as drawn from its state (no fetching of its own but the pickers' reads, no writes): what the unit tests
  *  render from the fixture's call. */
 /** `answered`: the answer to the last submit, if any. */
@@ -115,7 +123,7 @@ export function RouteFormView({ node, ctx, decl, values, set, submit, saving, pr
   const th = useT();
   const p = node.props;
   const id = p.call as string;
-  const inputs = shownInputs(decl, p.inputs, values);
+  const inputs = routeForm(decl, p, values, ctx.scope).shown;
   const label = (i: CallInput | string) => {
     const name = typeof i === 'string' ? i : i.name;
     return ctx.s(`call.${id}.${name}`, name);

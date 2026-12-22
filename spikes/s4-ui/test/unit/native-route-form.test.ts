@@ -10,7 +10,7 @@ import { BLOCK_PROPS } from '@s4/schema';
 import { bundleFor, core } from './helpers.ts';
 import { html, recordsCtx, textOf } from './native-render.ts';
 
-const { RouteFormView, answerOf } = await import('../../native/src/blocks/records/route-form.tsx');
+const { RouteFormView, answerOf, routeForm } = await import('../../native/src/blocks/records/route-form.tsx');
 
 const client = core.clients.find((c) => c.id === 'native-1.4')!;
 const doc = compileScreen(bundleFor('oakridge-tutoring').bundle, { roles: ['coordinator'], size: 'compact', client, locale: 'en', route: 'page.sessions' }).doc as any;
@@ -86,4 +86,25 @@ test('a submit that never reaches the server leaves "saving" and shows the gener
   assert.ok(!textOf(draw({ preview: { state: 'refused', answer } })).includes('network.unreachable'));
   // an answer that arrives is passed through as it is
   assert.deepEqual(await answerOf(async () => ({ ok: true, body: { items: [] } })), { ok: true, body: { items: [] } });
+});
+
+test('route-form@2 (G56): an input the page fixes is never shown, and only_if reads it', () => {
+  assert.ok(BLOCK_PROPS['route-form@2'].safeParse({ ...node.props, values: { scope: "'all'" } }).success);
+  const fixed = { ...node, block: 'route-form@2', props: { ...node.props, values: { scope: "'all'" } } };
+  const t = textOf(draw({ node: fixed, values: {} }));
+  assert.doesNotMatch(t, /Apply to/, 'native route-form@2 never shows an input the page fixes');
+  assert.doesNotMatch(t, /Move to the day/, 'the fixed scope (all) hides the day, as only_if says');
+  assert.ok(t.includes('Start time'), t);
+});
+
+test('route-form@2 (G56): native sends the inputs the page fixes, with every preview and write', () => {
+  const p = { ...node.props, values: { scope: "'all'" } };
+  const typed = { title: 'Maths', start_time: '16:00' };
+  const f = routeForm(decl, p, typed, ctx.scope);
+  assert.equal(f.body.scope, 'all', 'native route-form@2 sends the input the page fixes');
+  assert.equal(f.body.title, 'Maths');
+  assert.ok(!f.shown.some((i: any) => i.name === 'scope'));
+  // a typed value never overrides a fixed one; route-form@1 fixes nothing
+  assert.equal(routeForm(decl, p, { ...typed, scope: 'this' }, ctx.scope).body.scope, 'all');
+  assert.equal(routeForm(decl, node.props, { scope: 'this' }, ctx.scope).body.scope, 'this');
 });
