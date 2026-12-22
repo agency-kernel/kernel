@@ -23,6 +23,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['inset.', 'inset'],
   // the theme's icon set (`icons.set`, a set name): a variable native can read when it draws a second set
   ['icons.', 'icons'],
+  // where a figure's label sits (G-PCL-9)
+  ['figure.', 'figure'],
 ];
 
 /** For a component token (a block part), the namespace by its value's kind: colours stay usable as `bg-*`/`text-*`. */

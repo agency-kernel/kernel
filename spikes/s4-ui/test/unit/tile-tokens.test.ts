@@ -104,3 +104,43 @@ test('G-THEME-8: the native tiles draw their value in tile.value.family', async 
   const registry = readFileSync(join(SPIKE, 'native', 'src', 'registry.tsx'), 'utf8');
   assert.ok(registry.includes("fontWeight: '700', fontFamily: th.figure"), 'the mock-API tile reads it too');
 });
+
+test('G-PCL-9: tile.label.placement defaults to after in every tenant; before is accepted, another value refused', () => {
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    for (const scheme of SCHEMES) assert.equal(compileTheme(core.tokens, core.resolver, f.theme, scheme, 'comfortable', f.packTheme)['tile.label.placement'], 'after', `${name} ${scheme}`);
+  }
+  assert.deepEqual(validateTheme(core.tokens, core.resolver, { set: { 'tile.label.placement': 'before' } }), []);
+  const codes = (o: any) => validateTheme(core.tokens, core.resolver, o).map((e) => `${e.code}:${e.params.token}=${e.params.value}@${e.params.source}`);
+  assert.deepEqual(codes({ set: { 'tile.label.placement': 'above' } }), ['ui.theme.unknown_choice:tile.label.placement=above@tenant']);
+  assert.deepEqual(codes({ set: {}, schemes: { dark: { 'tile.label.placement': 'top' } } }), ['ui.theme.unknown_choice:tile.label.placement=top@tenant:dark']);
+  assert.deepEqual(codes({ set: {}, sizes: { compact: { 'tile.label.placement': 'x' } } }), ['ui.theme.unknown_choice:tile.label.placement=x@tenant:compact']);
+  assert.deepEqual(validateTheme(core.tokens, core.resolver, { set: {} }, { set: { 'tile.label.placement': 'under' } }).map((e) => e.code), ['ui.theme.unknown_choice'], 'a pack value too');
+});
+
+test('G-PCL-9: the native tile draws its label above the value with tile.label.placement before', async () => {
+  const { createElement: h } = await import('react');
+  const { html, recordsCtx } = await import('./native-render.ts');
+  const { ThemeCtx } = await import('../../native/src/registry.tsx');
+  const { TileView } = await import('../../native/src/blocks/records/tile.tsx');
+  const node = { type: 'tile@1', id: 't', props: { value: 'n', label: 'Learners' } };
+  const data = { res: { rows: [{ n: 12 }] }, loading: false, error: null } as any;
+  const draw = (theme: Record<string, string>) => html(h(ThemeCtx.Provider, { value: theme }, h(TileView, { node, ctx: recordsCtx(), data })));
+  const order = (s: string) => s.indexOf('>Learners<') < s.indexOf('>12<') ? 'label first' : 'value first';
+  assert.equal(order(draw({ 'tile.label.placement': 'before' })), 'label first');
+  assert.equal(order(draw({ 'tile.label.placement': 'after' })), 'value first');
+  assert.equal(order(draw({})), 'value first', 'no token: as before');
+});
+
+test('G-PCL-9: the native mock-API tile (a repeat item or a page source) draws its label above the value with before', async () => {
+  const { createElement: h } = await import('react');
+  const { html, recordsCtx } = await import('./native-render.ts');
+  const { ThemeCtx, Tile } = await import('../../native/src/registry.tsx');
+  const node = { type: 'block', block: 'tile@1', id: 't', props: { value: 'n', label: 'Unfilled slots' } };
+  const ctx = recordsCtx({ api: { kind: 'mock' }, scope: { item: { n: 5 } } });
+  const draw = (theme: Record<string, string>) => html(h(ThemeCtx.Provider, { value: theme }, h(Tile, { node, ctx })));
+  const order = (s: string) => (s.indexOf('>Unfilled slots<') < s.indexOf('>5<') ? 'label first' : 'value first');
+  assert.equal(order(draw({ 'tile.label.placement': 'before' })), 'label first');
+  assert.equal(order(draw({ 'tile.label.placement': 'after' })), 'value first');
+  assert.equal(order(draw({})), 'value first', 'no token: as before');
+});

@@ -283,3 +283,19 @@ test('chips `options`: only the values listed, in their order, out of the states
   const onText = bundleFor(t, add({ field: 'last_name', kind: 'text', options: ['x'] })).errors;
   assert.ok(onText.some((e) => e.code === 'ui.filter.options_without_chips' && e.params.field === 'last_name'), `OPTIONS ON A NON-CHIPS WIDGET ARE REFUSED ${JSON.stringify(onText)}`);
 });
+
+test('G-PCL-11: panel tokens default to the block look, and the panel rule outranks the shell\'s .block rule', async () => {
+  const { compileTheme, listTenants, loadTenant } = await import('@s4/compiler');
+  for (const name of listTenants()) {
+    const f = loadTenant(name);
+    const t = compileTheme(core.tokens, core.resolver, f.theme, 'light', 'comfortable', f.packTheme);
+    assert.equal(t['panel.border'], t['color.surface.border'], name);
+  }
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const css = readFileSync(join(import.meta.dirname, '..', '..', 'web', 'src', 'blocks', 'filter-panel', 'styles.css'), 'utf8');
+  // `.filter-panel` alone ties with `.block` and loses to it (the shell's styles load later)
+  assert.match(css, /\n\.block\.filter-panel \{ background: var\(--panel-background\); border-color: var\(--panel-border\); \}/);
+  const web = readFileSync(join(import.meta.dirname, '..', '..', 'web', 'src', 'blocks', 'filter-panel', 'web.tsx'), 'utf8');
+  assert.equal(web.split('className="fp-chevron"').length - 1, 2, 'a chevron on the panel summary and on More filters');
+});

@@ -49,6 +49,15 @@ export const TILE_ICON_PLACEMENT_KEY = 'tile.icon.placement';
 export const TILE_ICON_PLACEMENTS: readonly string[] = ['start', 'top-end'];
 /** The token names that carry a placement: the tile's own and the system token it aliases. */
 export const ICON_PLACEMENT_KEYS: readonly string[] = [TILE_ICON_PLACEMENT_KEY, 'icons.placement'];
+/**
+ * Tokens that pick one of a few named choices, and the choices the renderers draw: a value none knows would silently
+ * draw the default, so validateTheme refuses it (`ui.theme.unknown_choice`).
+ */
+export const CHOICE_TOKENS: Readonly<Record<string, readonly string[]>> = {
+  /** G-PCL-9: a tile's label under its value (`after`, as before) or above it (`before`); the system token it aliases. */
+  'tile.label.placement': ['after', 'before'],
+  'figure.label.placement': ['after', 'before'],
+};
 
 export type Tier = 'reference' | 'system' | 'component';
 
@@ -241,8 +250,17 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
       if (v !== undefined && !(typeof v === 'string' && TILE_ICON_PLACEMENTS.includes(v))) errs.push({ code: 'ui.theme.unknown_icon_placement', params: { placement: String(v), source } });
     }
   };
+  // a choice token names one of the choices the renderers draw
+  const choice = (vals: Record<string, unknown> | undefined, source: string) => {
+    for (const [key, allowed] of Object.entries(CHOICE_TOKENS)) {
+      const v = vals?.[key];
+      if (v !== undefined && !(typeof v === 'string' && allowed.includes(v))) errs.push({ code: 'ui.theme.unknown_choice', params: { token: key, value: String(v), source } });
+    }
+  };
   unknown(overlay?.set, 'tenant');
   unknown(pack?.set, 'pack');
+  choice(overlay?.set, 'tenant');
+  choice(pack?.set, 'pack');
   iconSet(overlay?.set, 'tenant');
   iconSet(pack?.set, 'pack');
   placement(overlay?.set, 'tenant');
@@ -254,6 +272,7 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
       unknown(vals, `${source}:${scheme}`);
       iconSet(vals, `${source}:${scheme}`);
       placement(vals, `${source}:${scheme}`);
+      choice(vals, `${source}:${scheme}`);
     }
   // per-size values (G-THEME-28): only a size class the schema names, only known token names and icon sets
   for (const [source, sizes] of [['pack', pack?.sizes], ['tenant', overlay?.sizes]] as const)
@@ -261,6 +280,7 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
       if (!(SIZE_CLASSES as readonly string[]).includes(size)) errs.push({ code: 'ui.theme.unknown_size', params: { size, source } });
       unknown(sizeTokens(vals), `${source}:${size}`);
       iconSet(vals, `${source}:${size}`);
+      choice(vals, `${source}:${size}`);
       // per-scheme values inside the size (G-THEME-31): only a scheme the resolver declares, only known token names
       const own = vals?.[SIZE_SCHEMES_KEY];
       if (own !== undefined && (own === null || typeof own !== 'object' || Array.isArray(own))) errs.push({ code: 'ui.theme.unknown_scheme', params: { scheme: String(own), source: `${source}:${size}` } });
@@ -269,6 +289,7 @@ export function validateTheme(core: any, resolver: any, overlay: any, pack?: any
         unknown(sv, `${source}:${size}:${scheme}`);
         iconSet(sv, `${source}:${size}:${scheme}`);
         placement(sv, `${source}:${size}:${scheme}`);
+        choice(sv, `${source}:${size}:${scheme}`);
       }
     }
   const min = resolver.constraints.min_contrast.text;
