@@ -1,0 +1,73 @@
+{
+  "version": 3,
+  "draft": {
+    "format": "screen-overlays/1",
+    "labels": {
+      "fr": {
+        "field.learner.first_name": "Prénom de l'élève"
+      }
+    },
+    "nodes": [
+      {
+        "page": "page.learners",
+        "node": "list",
+        "hide_fields": [
+          "group_id"
+        ]
+      }
+    ]
+  },
+  "live": {
+    "format": "screen-overlays/1",
+    "labels": {
+      "fr": {
+        "field.learner.first_name": "Prénom de l'élève"
+      }
+    }
+  },
+  "stale": [],
+  "draft_stale": [],
+  "languages": [
+    "en",
+    "fr"
+  ],
+  "screens": [
+    {
+      "route": "route.learners",
+      "page": "page.learners",
+      "entity": "learner",
+      "draft_changed": true
+    },
+    {
+      "route": "route.reports",
+      "page": "page.reports",
+      "entity": "report_section",
+      "draft_changed": false
+    },
+    {
+      "route": "route.sessions",
+      "page": "page.sessions",
+      "entity": "occurrence",
+      "draft_changed": false
+    }
+  ],
+  "menu": [
+    {
+      "route": "route.learners",
+      "hidden": false
+    },
+    {
+      "route": "route.reports",
+      "hidden": false
+    },
+    {
+      "route": "route.sessions",
+      "hidden": false
+    }
+  ],
+  "roles": [
+    "coordinator",
+    "tutor",
+    "parent"
+  ]
+}

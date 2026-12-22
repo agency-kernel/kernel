@@ -1,0 +1,47 @@
+{
+  "route": "route.learners",
+  "page": "page.learners",
+  "entity": "learner",
+  "version": 3,
+  "languages": ["en", "fr"],
+  "texts": [
+    { "key": "field.learner.first_name", "pack": { "en": "First name", "fr": "Prénom" }, "draft": { "fr": "Prénom de l'élève" }, "live": { "fr": "Prénom de l'élève" } },
+    { "key": "field.learner.last_name", "pack": { "en": "Last name", "fr": "Nom" }, "draft": {}, "live": {} },
+    { "key": "field.learner.level", "pack": { "en": "Level", "fr": "Niveau" }, "draft": {}, "live": {} },
+    { "key": "field.learner.mode", "pack": { "en": "Mode", "fr": "Modalité" }, "draft": {}, "live": {} },
+    { "key": "field.learner.status", "pack": { "en": "Status", "fr": "Statut" }, "draft": {}, "live": {} },
+    { "key": "field.learner.email", "pack": { "en": "Email", "fr": "E-mail" }, "draft": {}, "live": {} }
+  ],
+  "elements": {
+    "id": "root", "block": "split", "fields": [], "draft": null,
+    "children": [
+      { "id": "filters", "block": "filters", "draft": null, "children": [],
+        "fields": [{ "name": "level", "key": "field.learner.level", "required": false, "internal": false }, { "name": "status", "key": "field.learner.status", "required": false, "internal": false }] },
+      { "id": "list", "block": "table", "draft": { "page": "page.learners", "node": "list", "hide_fields": ["group_id"] }, "children": [],
+        "fields": [
+          { "name": "last_name", "key": "field.learner.last_name", "required": false, "internal": false },
+          { "name": "first_name", "key": "field.learner.first_name", "required": false, "internal": false },
+          { "name": "level", "key": "field.learner.level", "required": false, "internal": false },
+          { "name": "mode", "key": "field.learner.mode", "required": false, "internal": false },
+          { "name": "status", "key": "field.learner.status", "required": false, "internal": false },
+          { "name": "group_id", "key": null, "required": false, "internal": false }
+        ] },
+      { "id": "enrol", "block": "form", "draft": null, "children": [],
+        "fields": [
+          { "name": "first_name", "key": "field.learner.first_name", "required": true, "internal": false },
+          { "name": "last_name", "key": "field.learner.last_name", "required": true, "internal": false },
+          { "name": "email", "key": "field.learner.email", "required": false, "internal": true }
+        ] }
+    ]
+  },
+  "preview": {
+    "id": "root", "block": "split", "variant": null, "fields": [],
+    "children": [
+      { "id": "filters", "block": "filters", "variant": null, "children": [], "fields": [{ "name": "level", "label": "Level" }, { "name": "status", "label": "Status" }] },
+      { "id": "list", "block": "table", "variant": "table", "children": [],
+        "fields": [{ "name": "last_name", "label": "Last name" }, { "name": "first_name", "label": "First name" }, { "name": "level", "label": "Level" }, { "name": "mode", "label": "Mode" }, { "name": "status", "label": "Status" }, { "name": "group_id", "label": "Group" }] },
+      { "id": "enrol", "block": "form", "variant": null, "children": [],
+        "fields": [{ "name": "first_name", "label": "First name" }, { "name": "last_name", "label": "Last name" }, { "name": "email", "label": "Email", "internal": true }] }
+    ]
+  }
+}
