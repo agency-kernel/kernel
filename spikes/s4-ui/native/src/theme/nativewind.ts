@@ -16,6 +16,8 @@ const NAMESPACES: readonly [prefix: string, namespace: string][] = [
   ['font.tracking.', 'tracking'],
   ['font.lineHeight.', 'leading'],
   ['font.label.', 'label'],
+  // a small heading's case over a group of items (G-PCL-8)
+  ['font.overline.', 'overline'],
   ['shadow.', 'shadow'],
   ['border.width.', 'border-width'],
   ['control.height.', 'control-height'],

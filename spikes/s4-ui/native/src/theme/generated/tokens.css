@@ -85,6 +85,7 @@
   --tracking-wide: 0.06em;
   --label-transform: none;
   --label-tracking: 0em;
+  --overline-transform: uppercase;
   --leading-body: 1.45;
   --leading-heading: 1.2;
   --control-height-md: 40px;
@@ -100,6 +101,10 @@
   --color-nav-group-text: #475467;
   --size-nav-group-radius: 8px;
   --size-nav-group-padding: 0px;
+  --string-nav-group-transform: uppercase;
+  --color-nav-group-expanded-background: transparent;
+  --color-nav-group-expanded-border: transparent;
+  --color-nav-group-expanded-text: #475467;
   --size-nav-item-padding-x: 10px;
   --size-nav-item-padding-y: 6px;
   --size-nav-item-radius: 8px;
@@ -246,6 +251,7 @@
     --shadow-raised: 0px 1px 2px 0px rgba(0, 0, 0, 0.4);
     --shadow-overlay: 0px 8px 24px 0px rgba(0, 0, 0, 0.5);
     --color-nav-group-text: #cecfd2;
+    --color-nav-group-expanded-text: #cecfd2;
     --color-tab-strip-border: #333741;
     --color-tab-text: #cecfd2;
     --color-tab-active-text: #f5f5f6;

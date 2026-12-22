@@ -124,6 +124,9 @@
       "transform": { "$type": "string", "$value": "none" },
       "tracking":  { "$type": "dimension", "$value": "{font.tracking.normal}" }
     },
+    "overline": {
+      "transform": { "$type": "string", "$value": "uppercase", "$description": "The case of a small heading over a group of items (a menu group label, G-PCL-8): uppercase, none, capitalize or lowercase; checked by validateTheme." }
+    },
     "lineHeight": {
       "body":    { "$type": "number", "$value": 1.45},
       "heading": { "$type": "number", "$value": 1.2}
@@ -265,7 +268,14 @@
       "border":     { "$type": "color", "$value": "{color.surface.clear}" },
       "text":       { "$type": "color", "$value": "{color.text.muted}", "$extensions": { "org.s4.contrast": ["nav.group.background"]  } },
       "radius":     { "$type": "dimension", "$value": "{radius.card}" },
-      "padding":    { "$type": "dimension", "$value": "{space.0}" }
+      "padding":    { "$type": "dimension", "$value": "{space.0}" },
+      "transform":  { "$type": "string", "$value": "{font.overline.transform}", "$description": "A menu group label's case (G-PCL-8); checked by validateTheme." },
+      "expanded": {
+        "$description": "The open (expanded) group's label (G-PCL-8); each defaults to the group's resting value.",
+        "background": { "$type": "color", "$value": "{nav.group.background}" },
+        "border":     { "$type": "color", "$value": "{nav.group.border}" },
+        "text":       { "$type": "color", "$value": "{nav.group.text}", "$extensions": { "org.s4.contrast": ["nav.group.expanded.background"]  } }
+      }
     },
     "item": {
       "paddingX": { "$type": "dimension", "$value": "{inset.item.x}" },

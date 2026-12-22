@@ -7,7 +7,7 @@ import { LAYOUT, openingHeader, shellText } from '@s4/runtime';
 import { Icon } from './theme/Icon.tsx';
 import { toHash, useScreenHost, type Loc, type Selection } from '@s4/runtime/host';
 import { buttonShape } from './button-shape.ts';
-import { navItemShape, sidebarShadow } from './nav-shape.ts';
+import { groupLook, navItemShape, sidebarShadow } from './nav-shape.ts';
 import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
@@ -87,6 +87,28 @@ function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, str
       {iconOnly ? null : <Text numberOfLines={1} style={shape.label}>{it.label}</Text>}
       {badge && atEnd ? pill({ marginLeft: 'auto' }) : null}
     </Link>
+  );
+}
+
+/** A menu group's disclosure button (G-PCL-8: its case, icon and expanded look from the nav.group tokens). */
+function NativeGroupButton({ g, expanded, theme, onPress }: { g: { label: string; icon?: string }; expanded: boolean; theme: Record<string, string>; onPress: () => void }) {
+  const look = groupLook(theme, expanded);
+  return (
+    <Pressable
+      role="button"
+      aria-expanded={expanded}
+      onPress={onPress}
+      style={{ minHeight: 44, marginTop: 16, marginBottom: 4, marginHorizontal: 10, paddingHorizontal: look.padX, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: look.background, borderColor: look.border, borderWidth: look.borderWidth, borderRadius: look.radius }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {g.icon ? <Icon name={g.icon} size={18} color={look.text} /> : null}
+        <Text style={{ fontSize: 14, color: look.text, textTransform: look.transform }}>{g.label}</Text>
+      </View>
+      <View
+        aria-hidden
+        style={{ width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: look.text, transform: [{ rotate: expanded ? '0deg' : '-90deg' }] }}
+      />
+    </Pressable>
   );
 }
 
@@ -179,18 +201,7 @@ export function NativeChrome({ st, Link, children, locale, onSignOut }: { st: Ho
           .filter((g) => doc.nav.items.some((i) => i.group === g.id && i.place !== 'footer'))
           .map((g) => (
             <View key={g.id} role="group" aria-label={g.label}>
-              <Pressable
-                role="button"
-                aria-expanded={groupOpen(g, doc.nav.items, current, groupChoices)}
-                onPress={() => setGroupChoices((c) => toggleGroup(c, g, doc.nav.items, current))}
-                style={{ minHeight: 44, marginTop: 16, marginBottom: 4, marginHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-              >
-                <Text style={{ fontSize: 14, color: theme['color.text.muted'], textTransform: 'uppercase' }}>{g.label}</Text>
-                <View
-                  aria-hidden
-                  style={{ width: 0, height: 0, borderLeftWidth: 4, borderRightWidth: 4, borderTopWidth: 5, borderLeftColor: 'transparent', borderRightColor: 'transparent', borderTopColor: theme['color.text.muted'], transform: [{ rotate: groupOpen(g, doc.nav.items, current, groupChoices) ? '0deg' : '-90deg' }] }}
-                />
-              </Pressable>
+              <NativeGroupButton g={g} expanded={groupOpen(g, doc.nav.items, current, groupChoices)} theme={theme} onPress={() => setGroupChoices((c) => toggleGroup(c, g, doc.nav.items, current))} />
               <View role="list" style={groupOpen(g, doc.nav.items, current, groupChoices) ? undefined : { display: 'none' }}>
                 {doc.nav.items
                   .filter((i) => i.group === g.id && i.place !== 'footer')

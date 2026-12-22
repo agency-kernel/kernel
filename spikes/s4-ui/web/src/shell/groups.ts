@@ -2,7 +2,7 @@
 // (native/src/NativeApp.tsx) draw each group as a disclosure button over its items; this decides which are open.
 import type { DocNavItem } from '@s4/schema';
 
-export type NavGroup = { id: string; label: string; collapsed?: boolean };
+export type NavGroup = { id: string; label: string; icon?: string; collapsed?: boolean };
 
 /** The reader's own choices this session, by group id: true open, false closed. */
 export type GroupChoices = Readonly<Record<string, boolean>>;

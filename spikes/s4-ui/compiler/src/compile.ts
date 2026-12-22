@@ -693,7 +693,7 @@ export class Compiler {
       items: shown,
       more,
       // a group none of whose items this principal sees is not sent
-      groups: (nav.groups ?? []).filter((g: any) => items.some((i) => i.group === g.id)).map((g: any) => ({ id: g.id, label: g.label, ...(g.collapsed ? { collapsed: true } : {}) })),
+      groups: (nav.groups ?? []).filter((g: any) => items.some((i) => i.group === g.id)).map((g: any) => ({ id: g.id, label: g.label, ...(g.icon ? { icon: g.icon } : {}), ...(g.collapsed ? { collapsed: true } : {}) })),
       quick_actions: (nav.quick_actions ?? []).map((a: any) => this.action(a)).filter(Boolean) as DocAction[],
       // the search, when declared and the client draws it (the web shell; a native client keeps no search, its plain
       // fallback): its sources are walked above (one this principal may not read or open is gone)

@@ -61,13 +61,16 @@ a { color: var(--color-link); }
 .nav-rail .nav-link { flex-direction: column; gap: 2px; font-size: var(--font-size-caption); text-align: center; padding: var(--nav-item-paddingY) 2px; }
 /* a menu group's label: no fill by default; a theme may draw it as a filled or outlined pill (box-shadow frame: no layout shift) */
 .nav-group-label {
-  margin: 16px 0 4px; padding: var(--nav-group-padding) 10px; font-size: var(--font-size-small); color: var(--nav-group-text); text-transform: uppercase; letter-spacing: var(--font-label-tracking);
+  margin: 16px 0 4px; padding: var(--nav-group-padding) 10px; font-size: var(--font-size-small); color: var(--nav-group-text); text-transform: var(--nav-group-transform); letter-spacing: var(--font-label-tracking);
   background: var(--nav-group-background); box-shadow: inset 0 0 0 var(--border-width-thin) var(--nav-group-border); border-radius: var(--nav-group-radius);
 }
 /* the label is the group's disclosure button: it opens and closes the group's items */
 button.nav-group-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 32px; border: 0; font-family: inherit; text-align: start; cursor: pointer; }
 .nav-group-chevron { width: 0; height: 0; border-inline: 4px solid transparent; border-top: 5px solid currentColor; transition: transform 120ms; }
 button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: rotate(-90deg); }
+/* G-PCL-8: the open group's own look (nav.group.expanded.*, by default the closed one) and the group's icon before its label */
+button.nav-group-label[aria-expanded='true'] { color: var(--nav-group-expanded-text); background: var(--nav-group-expanded-background); box-shadow: inset 0 0 0 var(--border-width-thin) var(--nav-group-expanded-border); }
+.nav-group-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .nav-rail button.nav-group-label { justify-content: center; padding-inline: 2px; font-size: var(--font-size-caption); }
 .nav-bottom-tabs { position: fixed; left: 0; right: 0; bottom: 0; background: var(--color-surface-raised); border-top: 1px solid var(--color-surface-border); }
 .nav-bottom-tabs > ul { display: flex; }
