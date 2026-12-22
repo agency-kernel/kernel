@@ -391,3 +391,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 06:46 | `approved/kmod/matching-counterparts/a9587c82f474` | 1 | landed | main is now 60ac283eac99; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50987642929 |
 | 2026-12-22 07:09 | `approved/kgap/bundle-2a/2f07c50f6411` | 1 | landed | in a batch of 2; main is now 94a6bc33b062; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50992119942 |
 | 2026-12-22 07:09 | `approved/bos/console-screens/ac567c8c1d76` | 1 | landed | in a batch of 2; main is now 94a6bc33b062; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50992119942 |
+| 2026-12-22 07:30 | `approved/kmod/bundle-1-v3/b3e40a1d4abe` | 1 | conflict | kmod/bundle-1-v3 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50992119942 |
