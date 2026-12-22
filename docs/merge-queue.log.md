@@ -430,3 +430,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 19:43 | `approved/kmod/onboarding-module/2e29d0cc513e` | 1 | conflict | kmod/onboarding-module does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51150335310 |
 | 2026-12-22 20:02 | `approved/boui/console-tenant-overview/7ed77c56bb1d` | 1 | landed | main is now a3f451ba950e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51150335310 |
 | 2026-12-22 21:16 | `approved/kmob/phone-app-signin-1/72e973457480` | 1 | landed | main is now 00460fe1709e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51162534587 |
+| 2026-12-22 21:17 | `approved/kmob/phone-app-signin-2/e4192f5a449f` | 1 | conflict | kmob/phone-app-signin-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51169345513 |
