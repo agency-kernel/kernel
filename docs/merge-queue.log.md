@@ -401,3 +401,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 10:28 | `approved/bos/console-screen-editor/12dce08da4d3` | 1 | landed | in a batch of 3; main is now 6b21c45eae86; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
 | 2026-12-22 10:28 | `approved/kid/signup-1-request/9e848050eb52` | 1 | landed | in a batch of 3; main is now 6b21c45eae86; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
 | 2026-12-22 10:28 | `approved/kmob/browser-signin-3a/f84fe6327967` | 1 | landed | in a batch of 3; main is now 6b21c45eae86; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
+| 2026-12-22 10:30 | `approved/kid/signup-2-accept/0978a95efa65` | 1 | conflict | kid/signup-2-accept does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51027101769 |
