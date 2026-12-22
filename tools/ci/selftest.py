@@ -643,8 +643,9 @@ def main_push_case() -> None:
 
 
 def queued_script_case() -> None:
-    """`queued` (ci.yml, s4-checks.yml) against a fake GitHub API: it passes only for a commit with two parents and the
-    queue's merge-queue/tested status (success, set by github-actions[bot]), waiting for a status that comes late."""
+    """`queued` (ci.yml, s4-checks.yml) against a fake GitHub API: it passes only for a commit with two parents (or N+1
+    for the queue's "Merge a batch of N" commit) and the queue's merge-queue/tested status (success, set by
+    github-actions[bot]), waiting for a status that comes late."""
     print("main push: `queued` checks the queue's evidence")
     import http.server
     import threading
@@ -657,16 +658,16 @@ def queued_script_case() -> None:
            f"`queued` reads statuses and nothing more ({perms})")
     good = {"context": "merge-queue/tested", "state": "success", "creator": {"login": "github-actions[bot]"},
             "target_url": "https://run.example.test/1"}
-    world = {}  # sha -> (parents, statuses, seconds before the statuses appear)
+    world = {}  # sha -> (parents, statuses, seconds before the statuses appear, commit message)
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             m = re.fullmatch(r"/repos/o/r/commits/([0-9a-z]+)(/statuses\?per_page=100)?", self.path)
-            parents, statuses, late = world[m.group(1)]
+            parents, statuses, late, msg = world[m.group(1)]
             if m.group(2):
                 body = statuses if time.monotonic() >= late else []
             else:
-                body = {"parents": [{"sha": str(i)} for i in range(parents)]}
+                body = {"parents": [{"sha": str(i)} for i in range(parents)], "commit": {"message": msg}}
             data = json.dumps(body).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
@@ -678,8 +679,12 @@ def queued_script_case() -> None:
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    def run(script: str, sha: str, parents: int, statuses: list, late: float = 0.0) -> subprocess.CompletedProcess:
-        world[sha] = (parents, statuses, time.monotonic() + late)
+    single = "Merge kid/x (1234567890ab) via merge queue"
+    batch3 = "Merge a batch of 3 via merge queue: a/x (1), b/y (2), c/z (3)"
+
+    def run(script: str, sha: str, parents: int, statuses: list, late: float = 0.0,
+            msg: str = single) -> subprocess.CompletedProcess:
+        world[sha] = (parents, statuses, time.monotonic() + late, msg)
         env = {**os.environ, "GITHUB_API_URL": f"http://127.0.0.1:{srv.server_port}", "TOKEN": "t", "REPO": "o/r",
                "SHA": sha, "QUEUED_WAIT": "1.5"}
         return subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env=env, timeout=60)
@@ -689,13 +694,19 @@ def queued_script_case() -> None:
                f"{wf}: a queue merge with its tested mark passes ({p.returncode}: {p.stderr.strip()[-160:]})")
         p = run(script, "a2", 2, [good], late=0.6)
         expect(p.returncode == 0, f"{wf}: a mark that comes a moment after the push is waited for ({p.stderr.strip()[-160:]})")
-        for what, sha, parents, statuses in [
-                ("a forged commit with one parent", "b1", 1, [good]),
-                ("a forged merge with no tested mark", "b2", 2, []),
-                ("a mark set by another account", "b3", 2, [{**good, "creator": {"login": "agency-kernel-bot[bot]"}}]),
-                ("a mark that is not success", "b4", 2, [{**good, "state": "failure"}]),
-                ("another context's success", "b5", 2, [{**good, "context": "ci"}])]:
-            p = run(script, sha, parents, statuses)
+        p = run(script, "a3", 4, [good], msg=batch3)
+        expect(p.returncode == 0 and "was tested by the merge queue" in p.stdout,
+               f"{wf}: the queue's batch of 3 (4 parents) with its tested mark passes ({p.returncode}: {p.stderr.strip()[-160:]})")
+        for what, sha, parents, statuses, msg in [
+                ("a forged commit with one parent", "b1", 1, [good], single),
+                ("a forged merge with no tested mark", "b2", 2, [], single),
+                ("a mark set by another account", "b3", 2, [{**good, "creator": {"login": "agency-kernel-bot[bot]"}}], single),
+                ("a mark that is not success", "b4", 2, [{**good, "state": "failure"}], single),
+                ("another context's success", "b5", 2, [{**good, "context": "ci"}], single),
+                ("a single merge with 4 parents", "b6", 4, [good], single),
+                ("a batch of 3 with 3 parents", "b7", 3, [good], batch3),
+                ("a batch of 0", "b8", 1, [good], "Merge a batch of 0 via merge queue: ")]:
+            p = run(script, sha, parents, statuses, msg=msg)
             expect(p.returncode != 0 and "looks like a merge-queue commit" in p.stderr,
                    f"{wf}: {what} fails `queued`, so main goes red ({p.returncode}: {p.stderr.strip()[-120:]})")
     srv.shutdown()

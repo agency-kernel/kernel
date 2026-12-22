@@ -165,15 +165,17 @@ def check_tags(gh, cfg: dict, now: dt.datetime) -> list[str]:
 
 
 def by_queue(commit: dict, cfg: dict) -> bool:
-    """A commit the queue made: its fixed identity, two parents (target + branch) and its subject ("Merge ... via
-    merge queue", one merge or a batch). The same definition as the `queued` gate of ci.yml and s4-checks.yml, which
+    """A commit the queue made: its fixed identity, its parents (target + branch, or target + one per member for "Merge
+    a batch of N", queue.py build_batch) and its subject ("Merge ... via merge queue", one merge or a batch). The same definition as the `queued` gate of ci.yml and s4-checks.yml, which
     also requires the queue's merge-queue/tested status, so a copy of all of this still turns main red. This makes a
     bypass visible; it does not prevent one (ADR 028, "Known gap")."""
     c = commit["commit"]["committer"]
     q = cfg["queue"]
     msg = commit["commit"].get("message", "").lower()
-    return (c["name"] == q["committer_name"] and c["email"] == q["committer_email"] and len(commit["parents"]) == 2
-            and msg.startswith("merge ") and " via merge queue" in msg)
+    batch = re.match(r"merge a batch of (\d+) via merge queue:", msg)
+    want = int(batch.group(1)) + 1 if batch else 2
+    return (c["name"] == q["committer_name"] and c["email"] == q["committer_email"] and want >= 2
+            and len(commit["parents"]) == want and msg.startswith("merge ") and " via merge queue" in msg)
 
 
 def check_bypass(gh, cfg: dict, now: dt.datetime, state: dict) -> tuple[list[dict], str, str]:

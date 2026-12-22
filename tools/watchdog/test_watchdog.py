@@ -231,12 +231,17 @@ class Bypass(unittest.TestCase):
         self.assertEqual(len(found["bypass"]), 2)
 
     def test_queue_identity_needs_every_field(self):
-        """Made by the queue = its committer name AND email AND two parents AND its subject; a commit differing in
+        """Made by the queue = its committer name AND email AND two parents (N+1 for a batch of N) AND its subject; a commit differing in
         one field only is listed."""
         base = commit("c" * 40, "a" * 40, ago(0.5))
         self.assertTrue(w.by_queue(base, CFG))
         batch = commit("c" * 40, "a" * 40, ago(0.5), msg="Merge a batch of 2 via merge queue: x/a (0123), x/b (4567)")
-        self.assertTrue(w.by_queue(batch, CFG), "a queue batch is the queue's too")
+        self.assertFalse(w.by_queue(batch, CFG), "a batch of 2 with 2 parents is not the queue's (it makes 3)")
+        batch["parents"] = batch["parents"] + [{"sha": "9" * 40}]
+        self.assertTrue(w.by_queue(batch, CFG), "a queue batch of 2 (target + 2 members) is the queue's too")
+        four = copy.deepcopy(base)
+        four["parents"] = four["parents"] + [{"sha": "9" * 40}, {"sha": "8" * 40}]
+        self.assertFalse(w.by_queue(four, CFG), "a single merge with 4 parents is not the queue's")
         variants = {"name": ("committer", "name", "not the queue"),
                     "email": ("committer", "email", "someone@example.invalid"),
                     "subject": (None, "message", "Fix main by hand")}
