@@ -4,7 +4,7 @@
 // read. A widget whose kind does not fit the field or whose operator the server does not serve for it renders nothing;
 // so does an unknown kind.
 import { useEffect, useState } from 'react';
-import { interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
+import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useEntityMeta } from './hooks.ts';
 import { activeCount, filterOf, optionsOf, presetKey, presetsOf, shown, splitMore, stateOf, targetQuery, wireType, yesNoKey, assign, type PanelField, type PanelState, type PanelValue, type Preset } from './logic.ts';
@@ -185,7 +185,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
         <details className="fp-more" data-more open={nMore > 0 || undefined}>
           <summary>
             {moreLabel}
-            {nMore > 0 && <span className="badge">{interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(nMore) })}</span>}
+            {nMore > 0 && <span className="badge">{countText(ctx, 'filter.panel.count', nMore, '{n} set')}</span>}
           </summary>
           <div role="group" aria-label={moreLabel} className="fp-body">
             {more.map(widget)}
@@ -200,7 +200,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
       )}
     </>
   );
-  const count = n > 0 ? interpolate(ctx.s('filter.panel.count', '{n} set'), { n: String(n) }) : '';
+  const count = n > 0 ? countText(ctx, 'filter.panel.count', n, '{n} set') : '';
   if (p.collapsible)
     return (
       <details className="block filter-panel" data-node={node.id} data-filter={current || undefined}>

@@ -9,7 +9,7 @@ import { bellState } from './bell.ts';
 
 type InboxApi = { inbox(id: string, o: { unread?: boolean }): Promise<Inbox | { error: ReasonCode }> };
 
-export function Bell({ bell, api, strings, tick }: { bell: DocBell; api: InboxApi; strings: Record<string, string>; tick: unknown }) {
+export function Bell({ bell, api, strings, tick, locale }: { bell: DocBell; api: InboxApi; strings: Record<string, string>; tick: unknown; locale?: string }) {
   const [read, setRead] = useState<Inbox | { error: ReasonCode } | null>(null);
   useEffect(() => {
     let on = true;
@@ -17,7 +17,7 @@ export function Bell({ bell, api, strings, tick }: { bell: DocBell; api: InboxAp
     return () => void (on = false);
   }, [bell.query, tick]);
   const label = bell.label ?? strings['shell.bell'] ?? 'shell.bell';
-  const { badge, name } = bellState(read, label, strings['shell.bell.unread']);
+  const { badge, name } = bellState(read, label, strings['shell.bell.unread'], strings['shell.bell.unread.one'], locale);
   const args = Object.fromEntries(Object.entries(bell.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
   return (
     <a className="btn shell-bell" href={toHash(bell.route, args)} aria-label={name} data-unread={badge || undefined}>

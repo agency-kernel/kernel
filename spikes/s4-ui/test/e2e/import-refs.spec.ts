@@ -64,9 +64,9 @@ test('web: a group named in the file goes as its id; a name matching no group is
   await page.getByRole('button', { name: 'Import from a file' }).click();
   const dlg = page.getByRole('dialog', { name: 'Import from a file' });
   await dlg.getByLabel('CSV file').setInputFiles({ name: 'learners.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
-  await expect(dlg.getByRole('status')).toContainText('1 rows read.');
+  await expect(dlg.getByRole('status')).toContainText('1 row read.');
   await expect(dlg.getByRole('status').locator('[data-code="import.ref_unknown"]')).toContainText('Row 3: "Sunday group"');
-  await dlg.getByRole('button', { name: 'Import 1 rows' }).click();
+  await dlg.getByRole('button', { name: 'Import 1 row' }).click();
   await expect(dlg.getByRole('table')).toBeVisible({ timeout: 10_000 });
   expect(api.sent, 'G-PCA-4: the group goes as its id, the unknown one not at all').toEqual([{ items: [{ fields: { site_id: 's1', last_name: 'Doe', group_id: COHORTS[1].id } }] }]);
   expect(errors).toEqual([]);

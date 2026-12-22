@@ -3,7 +3,7 @@
 // each row. Without the create command (pruned) the block is not sent at all; a reader the server does not let
 // create (the list answer's `can.create`) gets nothing either.
 import { useRef } from 'react';
-import { interpolate } from '@s4/runtime';
+import { countText, interpolate } from '@s4/runtime';
 import type { NodeProps } from '@s4/runtime/host';
 import { useImport } from './hooks.ts';
 import './styles.css';
@@ -44,7 +44,7 @@ export function ImportBlock({ node, ctx }: NodeProps) {
         )}
         {ph.at === 'ready' && (
           <div role="status" className="import-check">
-            <p>{interpolate(ctx.s('import.read', '{n} rows read.'), { n: String(ph.mapped.items.length) })}</p>
+            <p>{countText(ctx, 'import.read', ph.mapped.items.length, '{n} rows read.')}</p>
             {ph.mapped.problems.length > 0 && (
               <ul>
                 {ph.mapped.problems.map((x, i) => (
@@ -88,7 +88,7 @@ export function ImportBlock({ node, ctx }: NodeProps) {
         <div className="import-actions">
           {ph.at === 'ready' && (
             <button type="button" className="btn primary" disabled={!ph.mapped.items.length} onClick={imp.submit}>
-              {interpolate(ctx.s('import.go', 'Import {n} rows'), { n: String(ph.mapped.items.length) })}
+              {countText(ctx, 'import.go', ph.mapped.items.length, 'Import {n} rows')}
             </button>
           )}
           <button type="button" className="btn" onClick={close}>

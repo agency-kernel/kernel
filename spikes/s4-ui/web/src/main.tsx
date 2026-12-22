@@ -11,7 +11,7 @@ import { Toasts } from './shell/toasts.tsx';
 import { Search } from './shell/search.tsx';
 import { UserMenu, type MenuItem } from './shell/user-menu.tsx';
 import { Bell } from './shell/bell.tsx';
-import { badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
+import { badgeAtEnd, badgeName, useNavBadge, type BadgeApi } from './shell/nav-badge.ts';
 import { useBrand } from './shell/brand-host.tsx';
 import { logoFor } from './shell/brand.ts';
 import { ModeSwitch } from './blocks/mode-switch/web.tsx';
@@ -27,16 +27,18 @@ const location_ = hashLocation('page.home');
 
 const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
 
-function NavLink({ it, current, iconOnly = false, api, strings, tick }: { it: DocNavItem; current: string; iconOnly?: boolean; api?: BadgeApi; strings?: Record<string, string>; tick?: unknown }) {
+function NavLink({ it, current, iconOnly = false, atEnd = false, api, strings, tick }: { it: DocNavItem; current: string; iconOnly?: boolean; atEnd?: boolean; api?: BadgeApi; strings?: Record<string, string>; tick?: unknown }) {
   // G-PCL-2: the item's count on its icon, like the bell's; the name says it ("Tasks, 3")
   const badge = useNavBadge(api ?? NO_API, it.badge, tick);
   // G-UX-6: the item's registry icon, in the theme's icon set and the link's text colour (unknown: nothing)
   const icon = (
     <span aria-hidden="true" className="ico" data-nav-icon={it.icon}>
       <Icon name={it.icon} />
-      {badge && <span className="nav-badge">{badge}</span>}
+      {badge && !atEnd && <span className="nav-badge">{badge}</span>}
     </span>
   );
+  // G-PCL-12: in a sidebar the count is a pill at the end of the row
+  const end = badge && atEnd ? <span aria-hidden="true" className="nav-badge nav-badge-end">{badge}</span> : null;
   // G-PCL-2: icon-only tabs keep the label as the link's accessible name; a count joins the name either way
   const name = iconOnly || badge ? badgeName(it.label, badge, strings?.['shell.nav.badge']) : undefined;
   const text = iconOnly ? null : <span>{it.label}</span>;
@@ -45,6 +47,7 @@ function NavLink({ it, current, iconOnly = false, api, strings, tick }: { it: Do
       <a className="nav-link" href={it.href} target="_blank" rel="noopener noreferrer" aria-label={name}>
         {icon}
         {text}
+        {end}
       </a>
     );
   const args = Object.fromEntries(Object.entries(it.args ?? {}).map(([k, v]) => [k, v.replace(/^"|"$/g, '')]));
@@ -52,6 +55,7 @@ function NavLink({ it, current, iconOnly = false, api, strings, tick }: { it: Do
     <a className="nav-link" href={toHash(it.route!, args)} aria-current={current === it.route ? 'page' : undefined} aria-label={name}>
       {icon}
       {text}
+      {end}
     </a>
   );
 }
@@ -163,7 +167,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
       <ul>
         {ungrouped.map((it) => (
           <li key={it.id}>
-            <NavLink it={it} current={current} iconOnly={iconOnly} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
+            <NavLink it={it} current={current} atEnd={badgeAtEnd(pattern)} iconOnly={iconOnly} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
           </li>
         ))}
         {doc.nav.more.length > 0 && (
@@ -197,7 +201,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
                   .filter((i) => i.group === g.id && i.place !== 'footer')
                   .map((it) => (
                     <li key={it.id}>
-                      <NavLink it={it} current={current} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
+                      <NavLink it={it} current={current} atEnd={badgeAtEnd(pattern)} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
                     </li>
                   ))}
               </ul>
@@ -207,7 +211,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         <ul className="nav-footer">
           {footer.map((it) => (
             <li key={it.id}>
-              <NavLink it={it} current={current} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
+              <NavLink it={it} current={current} atEnd={badgeAtEnd(pattern)} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
             </li>
           ))}
         </ul>
@@ -216,7 +220,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
         <ul className="more">
           {doc.nav.more.map((it) => (
             <li key={it.id}>
-              <NavLink it={it} current={current} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
+              <NavLink it={it} current={current} atEnd={badgeAtEnd(pattern)} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />
             </li>
           ))}
         </ul>
@@ -247,7 +251,7 @@ function App({ manifest }: { manifest: ClientManifest }) {
             </button>
           )}
           {doc.nav.search && <Search items={[...doc.nav.items, ...doc.nav.more]} sources={doc.nav.search.sources} api={ctx.api as any} strings={doc.strings} trigger={!fold} opener={searchOpener} />}
-          {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} />}
+          {doc.nav.bell && <Bell bell={doc.nav.bell} api={ctx.api as any} strings={doc.strings} tick={`${ctx.tick}:${doc.page}`} locale={ctx.locale} />}
           {/* G105: sign out of this tab, then the identity provider's end-session page (or the start page) */}
           {doc.nav.sign_out && !fold && (
             <button type="button" className="btn sign-out" onClick={signOutNow}>

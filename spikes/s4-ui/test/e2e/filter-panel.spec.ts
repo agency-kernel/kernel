@@ -373,3 +373,20 @@ test('native: G-PCA-17 the text widget shows, applies on submit and counts as se
   await expect(box).toHaveValue('');
   expect(errors).toEqual([]);
 });
+
+/** G-PCL-7: the compiled document in French, with the core's plural and singular count texts. */
+const inFrench = (d: any) => {
+  d.key.locale = 'fr';
+  Object.assign(d.strings, { 'filter.panel.count': '{n} actifs', 'filter.panel.count.one': '{n} actif' });
+};
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`${name}: G-PCL-7 one filter set reads in the singular ("1 actif")`, async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await setUp(page, inFrench);
+    const errors = await open(page, base);
+    const panel = page.getByRole('region', { name: 'Find learners' });
+    await panel.getByRole('button', { name: 'middle' }).click();
+    await expect(panel.getByRole('heading', { name: /1 actif$/ }), 'G-PCL-7 SINGULAR FOR ONE').toBeVisible();
+    expect(errors).toEqual([]);
+  });

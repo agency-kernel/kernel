@@ -10,7 +10,7 @@ import { NATIVE, WEB } from './util';
 const TENANT = 'oakridge-tutoring';
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function open(page: Page, base: string) {
+async function open(page: Page, base: string, width = 390) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.navigation.tabs = { labels: false };
   files.navigation.items.find((i: any) => i.id === 'reports').badge = { query: 'q.cohorts.list' };
@@ -30,7 +30,7 @@ async function open(page: Page, base: string) {
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 7, by: {} });
     return json(route, 200, { items: [], total: 7, can: {} });
   });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width, height: 844 });
   await page.goto(`${base}/?tenant=${TENANT}&roles=coordinator&client=web-1&locale=en#/page.home`);
 }
 
@@ -53,4 +53,14 @@ for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
     // the tab stays a 44 px target with its label gone
     const box = (await nav.getByRole('link', { name: 'Sessions', exact: true }).boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
+  });
+
+for (const [name, base] of [['web', WEB], ['native', NATIVE]] as const)
+  test(`G-PCL-12 ${name}: in a sidebar the count is a pill at the end of the row, clear of the label`, async ({ page }) => {
+    await open(page, base, 1400);
+    const badged = page.getByRole('navigation').first().getByRole('link', { name: 'Reports, 7', exact: true });
+    await expect(badged).toBeVisible();
+    const [row, label, count] = await Promise.all([badged.boundingBox(), badged.getByText('Reports', { exact: true }).boundingBox(), badged.getByText('7', { exact: true }).boundingBox()]);
+    expect(count!.x, `G-PCL-12 ${name}: THE COUNT SITS PAST THE LABEL`).toBeGreaterThanOrEqual(label!.x + label!.width);
+    expect(count!.x + count!.width, `G-PCL-12 ${name}: AT THE END OF THE ROW`).toBeGreaterThan(row!.x + row!.width - 24);
   });

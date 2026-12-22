@@ -66,7 +66,7 @@ mutations:
   - id: ui-nav-badge-web
     rule: uifix-nit-1
     file: spikes/s4-ui/web/src/main.tsx
-    search: "      {badge && <span className=\"nav-badge\">{badge}</span>}"
+    search: "      {badge && !atEnd && <span className=\"nav-badge\">{badge}</span>}"
     replace: "      {null}"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 web"'
@@ -106,8 +106,8 @@ mutations:
   - id: ui-nav-badge-native
     rule: uifix-nit-1
     file: spikes/s4-ui/native/src/NativeApp.tsx
-    search: "        {badge ? (\n          <Text testID={`nav-badge-${it.id}`}"
-    replace: "        {false ? (\n          <Text testID={`nav-badge-${it.id}`}"
+    search: "        {badge && !atEnd ? pill({ position: 'absolute', top: -6, left: 12 }) : null}"
+    replace: "        {null}"
     dir: spikes/s4-ui
     run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off nav-badges -g "G-PCL-2 native"'
     fails_with: "G-PCL-2 native: THE COUNT ON THE ICON"

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import type { DocAction } from '@s4/schema';
-import { activeFilters, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
+import { activeFilters, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, columnFor, columnValue, evalArgs, fieldOf, formatValue, goToPage, countText, interpolate, pageCount, pageItems, podiumOf, rankField, ranks, LAYOUT, stateKey, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, Formatted, H, Link, RowAction, RowActions, shownFor, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { cardOf, columnsFor, display, drawsCards, formatOptions, labelOf, nextSort, rangeText, sortState, zoneOf } from './logic.ts';
@@ -214,7 +214,7 @@ export function RecordsListView({ node, ctx, meta, data, controls, width: fixedW
             ) : null}
             {compact && (p.filters ?? []).length > 0 ? (
               <Btn
-                label={setCount ? interpolate(ctx.s('table.filters_active', 'Filters, {n} set'), { n: String(setCount) }) : ctx.s('table.filters', 'Filters')}
+                label={setCount ? countText(ctx, 'table.filters_active', setCount, 'Filters, {n} set') : ctx.s('table.filters', 'Filters')}
                 expanded={filtersOpen}
                 onPress={() => setFiltersOpen(!filtersOpen)}
               />

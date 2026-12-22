@@ -12,7 +12,7 @@ import { headingType } from './heading-type.ts';
 import { nativeRegistry, ThemeCtx, webLink } from './registry.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from '../../web/src/shell/groups.ts';
 import { NativeModeSwitch } from '../../web/src/blocks/mode-switch/native.tsx';
-import { badgeName, useNavBadge, type BadgeApi } from '../../web/src/shell/nav-badge.ts';
+import { badgeAtEnd, badgeName, useNavBadge, type BadgeApi } from '../../web/src/shell/nav-badge.ts';
 
 const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
 
@@ -50,6 +50,13 @@ function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, str
   const selected = !it.href && current === it.route;
   const vertical = pattern !== 'sidebar';
   const shape = navItemShape(theme, selected, vertical);
+  // G-PCL-12: in a sidebar the count is a pill at the end of the row, on the icon elsewhere
+  const atEnd = badgeAtEnd(pattern);
+  const pill = (style: object) => (
+    <Text testID={`nav-badge-${it.id}`} style={{ minWidth: 18, paddingHorizontal: 5, borderRadius: 9, overflow: 'hidden', backgroundColor: theme['color.status.danger'], color: theme['color.text.inverse'], fontSize: 11, fontWeight: '700', lineHeight: 18, textAlign: 'center', ...style }}>
+      {badge}
+    </Text>
+  );
   return (
     <Link
       it={it}
@@ -75,13 +82,10 @@ function NavLink({ it, current, pattern, theme, Link, iconOnly = false, api, str
       {/* G-UX-6: the item's registry icon, in the link's text colour (unknown: nothing) */}
       <View aria-hidden testID={`nav-icon-${it.icon}`}>
         <Icon name={it.icon} size={20} color={selected ? theme['color.brand.onPrimary'] : theme['color.text.default']} />
-        {badge ? (
-          <Text testID={`nav-badge-${it.id}`} style={{ position: 'absolute', top: -6, left: 12, minWidth: 18, paddingHorizontal: 5, borderRadius: 9, overflow: 'hidden', backgroundColor: theme['color.status.danger'], color: theme['color.text.inverse'], fontSize: 11, fontWeight: '700', lineHeight: 18, textAlign: 'center' }}>
-            {badge}
-          </Text>
-        ) : null}
+        {badge && !atEnd ? pill({ position: 'absolute', top: -6, left: 12 }) : null}
       </View>
       {iconOnly ? null : <Text numberOfLines={1} style={shape.label}>{it.label}</Text>}
+      {badge && atEnd ? pill({ marginLeft: 'auto' }) : null}
     </Link>
   );
 }

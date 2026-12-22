@@ -76,6 +76,8 @@ button.nav-group-label[aria-expanded='false'] .nav-group-chevron { transform: ro
 .nav .ico { position: relative; }
 .nav-badge { position: absolute; top: -6px; left: calc(100% - 8px); min-width: 18px; padding: 0 5px; border-radius: var(--pill-radius); background: var(--color-status-danger); color: var(--color-text-inverse); font-size: 11px; font-weight: var(--font-weight-strong); line-height: 18px; text-align: center; white-space: nowrap; }
 .nav-icons-only .nav-link { justify-content: center; min-height: 48px; }
+/* G-PCL-12: a sidebar row's count, a pill at the end of the row */
+.nav-badge.nav-badge-end { position: static; margin-inline-start: auto; }
 /* (span.x: as specific as the ellipsis rule above, which counts :last-child) */
 .nav-bottom-tabs .nav-link span.ico, .nav-bottom-tabs .nav-link span.nav-badge { overflow: visible; max-width: none; }
 .more { position: absolute; bottom: 64px; right: 8px; background: var(--color-surface-base); border: 1px solid var(--color-surface-border); border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); }

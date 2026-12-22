@@ -135,3 +135,24 @@ export function fieldLabel(strings: Record<string, string>, field: string, expli
 export function interpolate(text: string, params: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (_, k) => params[k] ?? `{${k}}`);
 }
+
+/** G-PCL-7: whether the locale's plural rule reads `n` as one (English 1; French 0 and 1). */
+export function pluralOne(locale: string, n: number): boolean {
+  try {
+    return new Intl.PluralRules(locale).select(n) === 'one';
+  } catch {
+    return n === 1;
+  }
+}
+
+/** G-PCL-7: the template of a count: `one` (a `<key>.one` string) where the locale reads `n` as one and the language
+ *  has that string, else `many`. */
+export function pluralTemplate(locale: string, n: number, many: string, one: string | undefined): string {
+  return one && pluralOne(locale, n) ? one : many;
+}
+
+/** G-PCL-7: a count's text from the strings: `<key>.one` where the locale reads `n` as one ("1 actif"), else `<key>`
+ *  (or `fallback`); `{n}` is the count unless `params` gives it (a capped "9+"). */
+export function countText(ctx: { s(key: string, fallback?: string): string; locale: string }, key: string, n: number, fallback?: string, params: Record<string, string> = {}): string {
+  return interpolate(pluralTemplate(ctx.locale, n, ctx.s(key, fallback), ctx.s(`${key}.one`, '')), { n: String(n), ...params });
+}

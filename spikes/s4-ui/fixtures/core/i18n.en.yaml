@@ -329,11 +329,13 @@ import.columns: 'Columns: {columns}.'
 import.exit: Exit
 import.file: CSV file
 import.go: Import {n} rows
+import.go.one: Import {n} row
 import.not_run: Not run yet
 import.ok: Added
 import.paste: CSV text
 import.progress: '{count} of {total}'
 import.read: '{n} rows read.'
+import.read.one: '{n} row read.'
 import.result: Result
 import.row: Row
 import.row_result: 'Row {row}: {result}'
