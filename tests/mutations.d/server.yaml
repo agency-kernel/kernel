@@ -187,8 +187,8 @@ mutations:
   - id: client-id-edge-wired
     rule: fix-client-id-every-create-1
     file: crates/server/src/records.rs
-    search: "    let r = s.kernel.client_create(&c, &b.table, fields, dry).await?;"
-    replace: "    let r = s.kernel.create(&c, &b.table, fields).await?;"
+    search: "        .client_create_with(&c, &b.table, fields, children, dry)\n        .await?;"
+    replace: "        .create(&c, &b.table, fields)\n        .await\n        .map(|r| (r, vec![]))?;"
     run: cargo test -p server --all-features --test records a_client_chosen_id_is_refused_on_every_create
     fails_with: "a client-chosen id reached the kernel's create"
     needs: [db]

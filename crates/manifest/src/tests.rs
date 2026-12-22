@@ -4968,7 +4968,7 @@ fn a_tree_parent_is_a_fixed_ref_to_its_own_entity() {
         (
             OU,
             "create:\n  fields: [parent_id, kind, name]",
-            "create: { fields: [] }",
+            "create:\n  fields: []",
         ),
     ])
     .expect("untracked nodes with a closed create load");
@@ -5787,4 +5787,60 @@ fn as_caller_names_plain_uuid_fields_at_create() {
     let changed =
         "  fields: [actor_id, session_reminders, session_reminder_hours, report_reminders]\naccess";
     refused(NS, update, changed, "create.as_caller actor_id");
+}
+
+/// One-step create (`create.with`): the child is another generic-API entity a client may create, linked by a fixed
+/// uuid `ref` to this entity; no nesting, no update-time children.
+#[test]
+fn a_create_with_child_is_a_fixed_ref_of_a_creatable_entity() {
+    const UNIT: &str = "packs/tutoring/blueprints/org_unit.yaml";
+    const DECL: &str = "    - { entity: site_profile, by: org_unit_id }";
+    // A link written at create only, but no ref (city, taken out of the profile's update fields); and a ref a later
+    // update could move (org_unit_id, put into them).
+    const SITE: &str = "packs/tutoring/blueprints/site_profile.yaml";
+    const UPD: &str = "update:\n  fields: [category, code, registry_code, address_line1, address_line2, postal_code, city,";
+    for (link, upd, needle) in [
+        (
+            "city",
+            UPD.replace(" city,", ""),
+            "create.with site_profile: city must be a uuid ref to org_unit",
+        ),
+        (
+            "org_unit_id",
+            UPD.replace("[category,", "[org_unit_id, category,"),
+            "create.with site_profile: org_unit_id must be a uuid ref",
+        ),
+    ] {
+        let decl = format!("    - {{ entity: site_profile, by: {link} }}");
+        let e = tutoring_with_all(&[(UNIT, DECL, &decl), (SITE, UPD, &upd)])
+            .expect_err(&format!("no refusal: {needle}"));
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+    refused(
+        UNIT,
+        DECL,
+        "    - { entity: no_such_thing, by: org_unit_id }",
+        "create.with no_such_thing: no such entity",
+    );
+    refused(
+        UNIT,
+        DECL,
+        "    - { entity: org_unit, by: parent_id }",
+        "create.with org_unit: both entities must be on the generic API, and the child another entity",
+    );
+    refused(
+        UNIT,
+        DECL,
+        "    - { entity: site_profile, by: org_unit_id }\n    - { entity: site_profile, by: org_unit_id }",
+        "create.with site_profile: no nesting, no repeat",
+    );
+    refused(
+        UNIT,
+        "update:\n  fields: [name]",
+        "update:\n  fields: [name]\n  with:\n    - { entity: site_profile, by: org_unit_id }",
+        "update.with: children are created at create only",
+    );
 }

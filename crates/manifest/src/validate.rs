@@ -1170,6 +1170,53 @@ fn blueprint(
             "update.copy: a copy is made at create only".to_string(),
         ));
     }
+    // `create.with`: one-to-one children created in the same step, each through its own generic create. The child
+    // is a generic-API entity a client may create, `by` its fixed uuid `ref` to this entity (written at create,
+    // never updated), no child nests another, and its key in the body is no field of this record.
+    if b.update.as_ref().is_some_and(|u| !u.with.is_empty()) {
+        return Err(err(
+            f,
+            "update.with: children are created at create only".to_string(),
+        ));
+    }
+    let with = b.create.as_ref().map_or(&[][..], |c| &c.with[..]);
+    for (i, w) in with.iter().enumerate() {
+        let bad = |why: &str| err(f, format!("create.with {}: {why}", w.entity));
+        let c = m
+            .blueprint(&w.entity)
+            .ok_or_else(|| bad("no such entity"))?;
+        if !b.generic_api || !c.generic_api || w.entity == b.entity {
+            return Err(bad(
+                "both entities must be on the generic API, and the child another entity",
+            ));
+        }
+        let Some(cc) = c.create.as_ref().filter(|cc| !cc.module_only) else {
+            return Err(bad("the child has no create a client may make"));
+        };
+        if !cc.with.is_empty()
+            || with[..i].iter().any(|x| x.entity == w.entity)
+            || b.field(&w.entity).is_some()
+        {
+            return Err(bad(
+                "no nesting, no repeat, and no field of the record by that name",
+            ));
+        }
+        let fixed = cc.fields.as_ref().is_none_or(|v| v.contains(&w.by))
+            && c.update
+                .as_ref()
+                .is_none_or(|u| u.fields.as_ref().is_some_and(|v| !v.contains(&w.by)));
+        let is_ref = c.field(&w.by).is_some_and(|fd| {
+            fd.ty == FieldType::Uuid
+                && fd.ref_to.as_deref() == Some(b.entity.as_str())
+                && !fd.rules.multiple
+        });
+        if !fixed || !is_ref {
+            return Err(bad(&format!(
+                "{} must be a uuid ref to {}, in the child's create fields and not in its update fields",
+                w.by, b.entity
+            )));
+        }
+    }
     // `create.copy` (G30): from a single `read: kernel` relation (a fixed parent link through a `ref`), into a
     // non-kernel-owned field of this blueprint with the parent field's type and nullability.
     for (to, from) in b.create.iter().flat_map(|c| &c.copy) {

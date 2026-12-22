@@ -25,6 +25,10 @@ rules:
   - { require: "record.parent_id != null", refused: org_unit.parent_required, on_set: [parent_id] }
 create:
   fields: [parent_id, kind, name]
+  # A school and its site profile in one step: the body's `site_profile` object is created with the unit, under the
+  # same checks as on its own, and neither is kept unless both pass.
+  with:
+    - { entity: site_profile, by: org_unit_id }
 # The parent is fixed once created (`tree`); only the name may change.
 update:
   fields: [name]

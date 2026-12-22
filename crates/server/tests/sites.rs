@@ -1497,3 +1497,149 @@ async fn the_timer_reads_site_records_of_its_own_agency_only() {
     }
     let _ = &w.db;
 }
+
+/// One-step school create (`create.with`): a manager creates a unit and its site profile in one write; the profile
+/// is linked to the new unit by the kernel. A refusal of either write keeps neither (a profile rule, a chosen link,
+/// a chosen id), and a writer refused the unit (a coordinator, a manager outside the parent's scope, another agency)
+/// gets the same answer as for the unit alone.
+#[tokio::test]
+async fn a_unit_and_its_profile_are_created_in_one_step_or_not_at_all() {
+    let Some(w) = world().await else { return };
+    let (_, meta) = w.call("GET", "/v1/meta/org_unit", "manager", None).await;
+    assert_eq!(
+        meta["create_with"],
+        json!([{ "entity": "site_profile", "by": "org_unit_id" }]),
+        "one step: the meta names the child and its link"
+    );
+    let with = |parent: Uuid, name: &str, p: J| {
+        let mut b = unit(Some(parent), name);
+        b["site_profile"] = p;
+        b
+    };
+    let (st, j) = w
+        .post(
+            "manager",
+            "org_unit",
+            with(
+                w.north,
+                "North annex",
+                json!({ "city": "Lyon", "rooms_count": 9 }),
+            ),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "one step: {j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        (
+            &j["site_profile"]["org_unit_id"],
+            &j["site_profile"]["city"]
+        ),
+        (&json!(id), &json!("Lyon")),
+        "one step: the profile is the new unit's: {j}"
+    );
+    let pid = j["site_profile"]["id"].as_str().unwrap().to_string();
+    assert!(
+        w.listed("manager", "site_profile").await.contains(&pid),
+        "one step: the profile is kept"
+    );
+    let units = w.listed("manager", "org_unit").await.len();
+    let profiles = w.listed("manager", "site_profile").await.len();
+    // A profile rule refuses: neither is kept, and the refusal names the profile's write.
+    let (st, j) = w
+        .post(
+            "manager",
+            "org_unit",
+            with(
+                w.north,
+                "Refused",
+                json!({ "website": "http://x.example.test" }),
+            ),
+        )
+        .await;
+    assert_eq!(
+        (st, W::code(&j)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("site_profile.website")
+        ),
+        "one step: the profile's rule answers: {j}"
+    );
+    assert_eq!(
+        units_and_profiles(&w).await,
+        (units, profiles),
+        "one step: a refused profile keeps no unit"
+    );
+    assert_eq!(j["params"]["write"], json!(1), "the profile's write: {j}");
+    // The client never names the link nor an id.
+    for (p, field) in [
+        (
+            json!({ "org_unit_id": w.south.to_string() }),
+            "site_profile.org_unit_id",
+        ),
+        (
+            json!({ "id": Uuid::new_v4().to_string() }),
+            "site_profile.id",
+        ),
+    ] {
+        let (st, j) = w
+            .post("manager", "org_unit", with(w.north, "Chosen", p))
+            .await;
+        assert_eq!(
+            (st, W::code(&j), j["params"]["field"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("field.not_creatable"),
+                Some(field)
+            ),
+            "one step: a chosen link or id is refused: {j}"
+        );
+    }
+    // Nor the unit's own id when it carries a profile.
+    let mut b = with(w.north, "Chosen", json!({ "city": "Lyon" }));
+    b["id"] = json!(Uuid::new_v4().to_string());
+    let (st, j) = w.post("manager", "org_unit", b).await;
+    assert_eq!(
+        (st, W::code(&j), j["params"]["field"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("field.not_creatable"),
+            Some("id")
+        ),
+        "one step: a chosen unit id is refused with its profile: {j}"
+    );
+    assert_eq!(
+        units_and_profiles(&w).await,
+        (units, profiles),
+        "one step: nothing kept"
+    );
+    // Refused the unit: the same answer as without the profile, and nothing kept.
+    for (who, parent) in [("coord", w.north), ("narrow", w.south), ("other", w.north)] {
+        let alone = w.post(who, "org_unit", unit(Some(parent), "Alone")).await;
+        let both = w
+            .post(
+                who,
+                "org_unit",
+                with(parent, "Alone", json!({ "city": "Lyon" })),
+            )
+            .await;
+        assert_eq!(
+            (both.0, W::code(&both.1)),
+            (alone.0, W::code(&alone.1)),
+            "one step: {who} gets the unit's own answer: {both:?} against {alone:?}"
+        );
+        assert_ne!(both.0, StatusCode::CREATED, "{who} may not create here");
+    }
+    assert_eq!(
+        units_and_profiles(&w).await,
+        (units, profiles),
+        "one step: nothing kept for a refused writer"
+    );
+}
+
+/// How many units and site profiles a manager lists: what a refused one-step create must leave unchanged.
+async fn units_and_profiles(w: &W) -> (usize, usize) {
+    (
+        w.listed("manager", "org_unit").await.len(),
+        w.listed("manager", "site_profile").await.len(),
+    )
+}
