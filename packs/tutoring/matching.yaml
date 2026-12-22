@@ -83,3 +83,11 @@ matchers:
       sides:
         - { name: provider, outcome: provider_id, proposal: provider_id, places: slots }
         - { name: beneficiary, outcome: beneficiary_id, proposal: beneficiary_id, places: 1 }
+      # The slot check: a party's agreed proposals on the same weekday whose minutes overlap the slot asked, kept
+      # while their pair is live.
+      slot:
+        request: [weekday, start_minute, end_minute]
+        constraints:
+          - { name: agreed, when: "candidate.status == 'agreed'" }
+          - { name: same_weekday, when: "candidate.weekday == request.weekday" }
+          - { name: overlaps, when: "candidate.start_minute < request.end_minute && candidate.end_minute > request.start_minute" }

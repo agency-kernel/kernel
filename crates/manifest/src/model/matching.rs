@@ -55,6 +55,9 @@ pub struct HoldsDecl {
     pub live: Vec<ConstraintDecl>,
     /// The sides a party can be on, each with the outcome's and the proposal's field naming it.
     pub sides: Vec<SideDecl>,
+    /// The slot check: request fields it takes (a subset of the matcher's request) and constraints over the
+    /// proposal entity that say a proposal's slot overlaps the one asked. Absent, no slot check.
+    pub slot: Option<SlotDecl>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -161,6 +164,29 @@ pub struct GateDecl {
     pub require: String,
     /// Declared reason code (409) when `require` does not hold.
     pub refused: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotDecl {
+    pub request: Vec<String>,
+    pub constraints: Vec<ConstraintDecl>,
+}
+
+impl MatcherDecl {
+    /// The request fields the slot check takes, as declared in the matcher's request.
+    pub fn slot_request(&self) -> Vec<InputDecl> {
+        let names = self
+            .holds
+            .as_ref()
+            .and_then(|h| h.slot.as_ref())
+            .map(|s| &s.request);
+        self.request
+            .iter()
+            .filter(|r| names.is_some_and(|n| n.contains(&r.name)))
+            .cloned()
+            .collect()
+    }
 }
 
 impl Manifest {

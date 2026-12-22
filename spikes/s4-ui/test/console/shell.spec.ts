@@ -24,7 +24,7 @@ test('navigation: platform and tenant groups, the current page marked', async ({
   const nav = page.getByRole('navigation', { name: 'Console' });
   for (const name of ['Overview', 'Tenants', 'Packs & versions', 'Platform defaults', 'Audit & support access'])
     await expect(nav.getByRole('link', { name, exact: true }).first()).toBeVisible();
-  for (const name of ['Settings', 'Theme & brand', 'Modules & automations', 'Roles & access', 'Messages', 'Changes & publish'])
+  for (const name of ['Settings', 'Theme & brand', 'Modules & automations', 'Roles & access', 'Screens', 'Messages', 'Changes & publish'])
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Settings');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();

@@ -10,6 +10,7 @@ Generic: everything shown comes from the seed specs you pass.
 | `pages.py` | The local pages (standard library Python): `/messages`, `/video`, `/video/join`, and the outbox pump. |
 | `join.py` | The fake join page a session's join action lands on (`/join`), on `127.0.0.1:8092`. |
 | `offline.sh` | Watches the running demo's connections; `--self-test` shows it catches an outside one. |
+| `tls.sh` | HTTPS for the demo's phones: a Caddy proxy with a local mkcert certificate in front of the API (see "Phones"). |
 | `LAPTOP.md` | The demo laptop: option B chosen (a prebuilt bundle), how to build and fetch it, and the measured comparison. |
 | `BUNDLE.md` | The README of the laptop bundle `.github/workflows/demo-binary.yml` builds (testkit, demo only): what is in it and how to run it. |
 
@@ -70,6 +71,23 @@ tools/demo/offline.sh 120    # two minutes of watching; exit 1 on any connection
 
 It samples the sockets of the API and the pages, so it can miss a very short connection. The final check is the
 rehearsal with Wi-Fi off: the demo must work exactly as with it on, and `offline.sh` must report nothing.
+
+## Phones
+
+A phone installs the web app and runs it offline only over HTTPS (spikes/phone-app/RESULTS.md); plain
+`http://<laptop address>` gives it neither. With mkcert and Caddy installed (free; the script installs nothing):
+
+```sh
+tools/demo/tls.sh up --listen 192.168.1.20:8443 --name demo-laptop.local   # the laptop's address on the demo network
+tools/demo/tls.sh down
+```
+
+`--listen` takes one IPv4 address and a port, never every interface. The certificate comes from an authority made for
+the demo only (`target/demo/tls/ca`), not this computer's default mkcert one. It prints the steps for each phone:
+trust `target/demo/tls/phone-ca.pem` (that authority's public certificate) once, then open the sign-in link at the https address and add the app to the home screen. The proxy reaches the API
+over loopback, so `offline.sh` still reports nothing. The phones need a network to the laptop, not the internet: for
+the offline rehearsal, use a router with no uplink or the laptop's own hotspot instead of turning Wi-Fi off. Remove the
+certificate from each phone after the demo.
 
 ## Limits
 
