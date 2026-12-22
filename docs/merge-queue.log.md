@@ -428,3 +428,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 19:42 | `approved/kmod/onboarding-journeys/bcdfd15cb5be` | 1 | landed | main is now 8958fd241de4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51146422160 |
 | 2026-12-22 19:43 | `approved/kmod/onboarding-journeys-decl/a421b6ffe129` | 1 | conflict | kmod/onboarding-journeys-decl does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51150335310 |
 | 2026-12-22 19:43 | `approved/kmod/onboarding-module/2e29d0cc513e` | 1 | conflict | kmod/onboarding-module does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51150335310 |
+| 2026-12-22 20:02 | `approved/boui/console-tenant-overview/7ed77c56bb1d` | 1 | landed | main is now a3f451ba950e; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51150335310 |
