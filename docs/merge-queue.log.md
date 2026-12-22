@@ -371,3 +371,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 00:48 | `approved/kvid/f-video-livekit/197954602647` | 1 | landed | main is now 531e85e8ac9f; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50928710662 |
 | 2026-12-22 01:13 | `approved/kmob/demo-tls/2baf89acfb2d` | 1 | landed | in a batch of 3; main is now 4d3c8e62ea92; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50937438348 |
 | 2026-12-22 01:13 | `approved/boui/console-screens-nav/41cf4e2e861c` | 1 | landed | in a batch of 3; main is now 4d3c8e62ea92; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50937438348 |
+| 2026-12-22 01:13 | `approved/kmod/matching-slots/f63a6e9d13e7` | 1 | landed | in a batch of 3; main is now 4d3c8e62ea92; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50937438348 |
