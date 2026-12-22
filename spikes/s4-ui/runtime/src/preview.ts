@@ -4,7 +4,7 @@
 // come from the server, so the screen can never disagree with the write. Generic for every records form.
 import type { ReasonCode } from '@s4/schema';
 import type { EntityMeta, FieldMeta } from './records.ts';
-import { evalArgs } from './core.ts';
+import { celBool, evalArgs, fieldOf } from './core.ts';
 
 /** Wait after the last change before previewing (a UI timing, not a rule: the server decides validity). */
 export const PREVIEW_DEBOUNCE_MS = 350;
@@ -184,4 +184,25 @@ export function formWrite(p: FormWriteProps, row: { can?: Record<string, boolean
 /** The fields a write sends: on a self edit only the record's `self_update` fields (a plain update of those). */
 export function writeFields(p: FormWriteProps, write: 'full' | 'self' | null, shown: string[]): string[] {
   return write === 'self' ? shown.filter((f) => p.self_update!.includes(f)) : shown;
+}
+
+/** A form@2 layout field: a name, or a field with its presentation rules. */
+type LayoutField = string | { field: string; show_if?: string };
+
+/**
+ * The fields a form hides under its current values: those whose `show_if` (CEL over `form`, the form's values) does
+ * not hold. A presentation rule only: the server decides what it accepts.
+ */
+export function hiddenFields(layout: { fields: LayoutField[] }[], values: Record<string, unknown>): Set<string> {
+  const out = new Set<string>();
+  for (const g of layout) for (const f of g.fields) if (typeof f === 'object' && f.show_if && !celBool(f.show_if, { form: values })) out.add(fieldOf(f));
+  return out;
+}
+
+/**
+ * The laid-out fields a write sends: a create leaves out the fields its form hides (a value typed before the field
+ * was hidden is not sent); an edit sends them, so a hidden field keeps what the record holds.
+ */
+export function sentFields(mode: string | undefined, all: string[], hidden: ReadonlySet<string>): string[] {
+  return mode === 'create' ? all.filter((f) => !hidden.has(f)) : all;
 }

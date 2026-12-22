@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -45,7 +45,8 @@ function RecordForm({ node, ctx }: NodeProps) {
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
   const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
-  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...all, ...Object.keys(fixed)]), { ...v, ...fixed });
+  // A field whose `show_if` does not hold over the form's values is not drawn (FormView), and a create does not send it.
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
   const preview = useMemo(
@@ -113,10 +114,12 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
   const p = node.props;
   const th = useT();
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
+  // A field whose `show_if` does not hold over the form's values is not drawn; a refusal at it shows above the form.
+  const hidden = hiddenFields(p.layout, values);
   const text = (code: string, params: Record<string, string>) => interpolate(ctx.s(`reason.${code}`, meta?.messages?.[`reason.${code}`] ?? code), refusalParams(meta, p.command, params));
   const errors: Record<string, string> = {};
   const formErrors: string[] = [];
-  for (const r of visibleRefusals(outcome, all, touched, afterSubmit)) {
+  for (const r of visibleRefusals(outcome, all.filter((n) => !hidden.has(n)), touched, afterSubmit)) {
     const t = text(r.error.code, r.error.params as Record<string, string>);
     if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
     else formErrors.push(t);
@@ -138,7 +141,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
         {p.layout.map((g: any, gi: number) => (
           <View key={gi} role="group" aria-label={g.group ?? undefined} style={{ gap: th.space(2) }}>
             {g.group ? <H level={3}>{g.group}</H> : null}
-            {g.fields.map((f: any) => {
+            {g.fields.filter((f: any) => !hidden.has(fieldOf(f))).map((f: any) => {
               const n = fieldOf(f);
               const id = `${node.id}-${n}`;
               const m = formFieldMeta(meta, p.command, n);

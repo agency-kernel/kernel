@@ -68,3 +68,17 @@ cases:
         row_actions: [{ command: invoice.pay, label: Pay }]
         collapse: cards
         collapse_at: medium
+  - id: stacked-pills-counter-avatar-timeline
+    title: A letter avatar before a name, a status pill over a stage pill, an x/y counter pill, a date-range bar (G-UIK-3)
+    node:
+      type: block
+      id: list
+      block: table@2
+      props:
+        query: q.invoices.list
+        columns:
+          - { field: number }
+          - { field: payer, format: avatar }
+          - { field: status, format: pill, tone_map: { paid: success, overdue: danger }, secondary: stage, secondary_as: { format: pill, tone_map: { late: warning } } }
+          - { field: paid_count, format: counter, range: { to: due_count } }
+          - { field: starts_on, format: date_range, range: { to: ends_on } }

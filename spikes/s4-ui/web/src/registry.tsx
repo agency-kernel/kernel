@@ -2,7 +2,7 @@
 import { Component, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { REPEAT_ITEM, type DocAction, type DocNode } from '@s4/schema';
 import { activePreset, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, celBool, columnFor, columnValue, fieldLabel, fieldOf, formatValue, getPath, interpolate, presetState } from '@s4/runtime';
-import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
+import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
 import { Icon } from './icons.tsx';
 import { DetailSection } from './sections.tsx';
 import { bindingResult, toHash, useBinding, type NodeProps, type Registry, type RenderCtx } from '@s4/runtime/host';
@@ -242,7 +242,7 @@ function Cell({ row, col, ctx, inLink }: { row: Row; col: any; ctx: RenderCtx; i
   const main = <Formatted v={v} format={fmt} ctx={ctx} {...columnFormat(col)} inLink={inLink} />;
   if (typeof col === 'string' || (!col.icon && !col.secondary)) return main;
   return (
-    <CellFrame icon={col.icon} secondary={col.secondary ? formatValue(getPath(row, col.secondary), undefined, ctx.locale, formatOptions(ctx)) : undefined}>
+    <CellFrame icon={col.icon} secondary={col.secondary ? secondLine(getPath(row, col.secondary), formatValue(getPath(row, col.secondary), undefined, ctx.locale, formatOptions(ctx, col.secondary_as?.tone_map)), col.secondary_as, ctx) : undefined}>
       {main}
     </CellFrame>
   );

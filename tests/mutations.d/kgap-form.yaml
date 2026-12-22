@@ -1,0 +1,31 @@
+# Mutation checks of records forms' presentation rules (spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-form-show-if.md.
+format: mutations/1
+mutations:
+  # The web records form draws every field again, whatever its show_if.
+  - id: kgap-form-show-if-web-drawn
+    rule: kgap-form-show-if-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "            {g.fields.filter((f: any) => !hidden.has(fieldOf(f))).map((f: any) => {"
+    replace: "            {g.fields.map((f: any) => {"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-show-if -g web:'
+    fails_with: "k-form-show-if on web: a field whose show_if does not hold is drawn"
+  # The native records form draws every field again.
+  - id: kgap-form-show-if-native-drawn
+    rule: kgap-form-show-if-1
+    file: spikes/s4-ui/native/src/blocks/records/form.tsx
+    search: "            {g.fields.filter((f: any) => !hidden.has(fieldOf(f))).map((f: any) => {"
+    replace: "            {g.fields.map((f: any) => {"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-show-if -g native:'
+    fails_with: "k-form-show-if on native: a field whose show_if does not hold is drawn"
+  # A create sends the fields its form hides (a value typed before the field was hidden), on both renderers.
+  - id: kgap-form-show-if-create-sends-hidden
+    rule: kgap-form-show-if-1
+    file: spikes/s4-ui/runtime/src/preview.ts
+    search: "  return mode === 'create' ? all.filter((f) => !hidden.has(f)) : all;"
+    replace: "  return all;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off form-show-if'
+    fails_with: "k-form-show-if: a create sent a hidden field"

@@ -103,6 +103,8 @@ export function fieldOf(c: string | { field: string }): string {
  *  both ends are empty. */
 /** Formats a column draws over two fields: its own and `range.to`. */
 const PAIR_FORMATS = new Set(['range', 'date_range', 'datetime_span']);
+// G-UIK-3: a counter's total is its pair's high end (`range.to`)
+PAIR_FORMATS.add('counter');
 
 export function columnValue(row: unknown, col: unknown): unknown {
   if (typeof col === 'string') return getPath(row, col);
