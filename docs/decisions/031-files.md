@@ -1,0 +1,64 @@
+# 031. Files: bytes in Postgres under RLS, read through the owning record
+
+- **Status:** proposed
+- **Date:** 2026-12-22
+
+## Context
+
+A record cannot hold a file today. Media items are a URL or a pack asset, and nothing is uploaded (contract v39).
+Packs need files on records: a volunteer's onboarding documents, a background check, a school's agreement. The
+feature audit counts "PDF only, 10 MB, replace on re-upload" as covered by a files service that does not exist yet
+(docs/feature-gaps.md row 20), and config-blind-spots.md plans `fields[].file{max_mb, types[]}`. A file holds personal
+data as sensitive as its record, so who reads it is an access question (tier 1). An object store is a paid service:
+none is used without the owner's yes.
+
+## Decision
+
+1. **A port, one adapter now.** `Files` is a capability port (ADR 010) in `kernel-api`: put, get, delete, by
+   tenant, record and field. The first adapter stores the bytes in Postgres, in a kernel table `files` (tenant,
+   entity, record id, field, size, sha-256, the sniffed type, a sanitized display name, created by and at, the
+   bytes as `bytea`), under the same row-level security as every tenant table (ADR 003). No other store, no paid
+   service. An object-store adapter can follow behind the same port when the owner says yes.
+2. **A field type.** A blueprint field `type: file` holds one file of its record. It declares `file: { max_mb,
+   types }`: `types` from a closed kernel list (`pdf`, `png`, `jpeg`, `webp`, `csv`, `txt`), never an active type
+   (no SVG, HTML or script), and `max_mb` only lowers the config limit. The record reads the file's metadata (name,
+   type, size, digest), never its bytes.
+3. **Declared limits** (ADR 024): `files.max_bytes` (one file) and `files.tenant_max_bytes` (a tenant's total), each
+   with a min and a max, platform and tenant scope, a tenant value lowering the platform one. The upload route takes
+   its body limit from `files.max_bytes`, not from `edge.body_max_bytes` (which stays for JSON bodies); a declared
+   length over it is refused before the body is read (ADR 026's rule).
+4. **Type by content.** The kernel sniffs the type from the bytes (magic numbers; text as valid UTF-8 with no NUL).
+   The client's `Content-Type` and file name are never trusted: a file whose content is not one of the field's
+   `types` is refused (`file.type_refused`), the name is kept as display text only (path parts and control
+   characters stripped, length capped).
+5. **Read follows the record.** Upload, replace and delete are an update of the field: the caller needs `edit` on
+   the record and the field in its update fields. Download is a read of the field: `view` on the record, and
+   `view_internal` when the field is internal. A hidden, unknown or forbidden record or file gives the same answer
+   (404). There is no public or signed URL: every download is an authenticated request, answered with
+   `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`.
+6. **Lifecycle with the record.** A file belongs to one record and field. A record is created first, then its file
+   uploaded, so there is no orphan to collect. Replacing a file deletes the old bytes in the same unit of work; a
+   record deleted, or a tenant removed, deletes its files with it. Each upload, replace and delete writes a trail row
+   (who, when, digest; never the bytes).
+
+## Alternatives considered
+
+- An object store (S3-compatible) with signed URLs: cheaper storage at volume, but a paid service, a second place
+  to secure and back up, and a signed URL is readable by whoever holds it, outside the record's access.
+- Large objects (`lo_*`): outside the row, so RLS does not cover them and they need their own cleanup.
+- A URL field only (as media items): a person cannot attach their own document.
+
+## Consequences
+
+- The database grows with the files; `files.tenant_max_bytes` bounds a tenant, and backups carry the files with
+  their records (one restore point).
+- Bytes in `bytea` are read whole into memory: the size limit has a declared max well under the server's memory.
+- No virus scanning yet: the type checks bound what can be uploaded, and a scanning step is a later port extension.
+- Offline sync (ADR 016) carries the metadata, not the bytes.
+
+## How it is enforced or revisited
+
+The port and route PRs bring a server test per rule: a file of a refused type or size, another tenant, a reader
+without `view`, an internal field without `view_internal`, a replaced file's old bytes gone, a deleted record's file
+gone, and a mutation for each refusal; and a fitness check that keeps the bytes out of list, export and history
+answers. Revisit when a pack needs files over the declared max or the owner approves an object store.
