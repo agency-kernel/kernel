@@ -2,9 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from '../console.ts';
 
 // The Screens page (ADR 030, owner's design 21 Dec): the screen list with a changed mark, audience chips that pick
-// the preview's role, a live preview per device and language, and the draft counter that leads to Changes & publish.
+// the preview's role, a live preview per device and language, the draft counter that leads to Changes & publish,
+// and one row per element: kind, up and down, a text per language and a switch locked where hiding is not allowed.
 const T1 = '00000000-0000-4000-8000-00000000a001';
 const SCREENS = `#/tenant/${T1}/screens`;
+const draft = (page: Page) =>
+  page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? 'null'), `console.screens.draft.${T1}`);
 const columns = (page: Page) => page.getByTestId('preview').locator('[data-node="list"] th').allInnerTexts();
 
 test('the product build shows the page as not connected until the endpoint lands', async ({ page }) => {
@@ -37,6 +40,61 @@ test('the draft counter leads to Changes & publish', async ({ page }) => {
   const count = page.getByTestId('draft-count');
   await expect(count).toHaveText(/^\d+ changes? in draft · Review$/);
   await expect(count).toHaveAttribute('href', `#/tenant/${T1}/publish`);
+});
+
+test('hide a column, move a field, and reset the screen to pack', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  const els = page.getByRole('region', { name: 'Elements' });
+  await els.locator('[data-el="list.level"]').getByRole('switch').click();
+  expect(await columns(page)).toEqual(['Last name', 'First name', 'Mode', 'Status']);
+  expect((await draft(page)).nodes).toEqual([{ page: 'page.learners', node: 'list', hide_fields: ['group_id', 'level'] }]);
+  await els.locator('[data-el="list.first_name"]').getByRole('button', { name: 'Move First name up' }).click();
+  expect(await columns(page)).toEqual(['First name', 'Last name', 'Mode', 'Status']);
+  await els.getByRole('button', { name: 'Reset screen to pack' }).click();
+  expect((await draft(page)).nodes).toEqual([]);
+});
+
+test('a required field of a form is locked visible; a whole block can be hidden', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  const els = page.getByRole('region', { name: 'Elements' });
+  const req = els.locator('[data-el="enrol.first_name"]');
+  await expect(req).toContainText('Required: can be renamed, not hidden');
+  await expect(req.getByRole('switch')).toHaveAttribute('aria-disabled', 'true');
+  await req.getByRole('switch').click({ force: true });
+  await expect(req.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  await els.locator('[data-el="root/filters"]').getByRole('switch').click();
+  await expect(page.getByTestId('preview').locator('[data-node="filters"]')).toHaveCount(0);
+});
+
+test('a field the previewed role cannot read is locked: access rule, never shown here', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  const email = page.getByRole('region', { name: 'Elements' }).locator('[data-el="enrol.email"]');
+  await expect(email.getByRole('switch')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('group', { name: 'Audience' }).getByRole('button', { name: 'tutor' }).click();
+  await expect(email).toContainText("Not visible to tutor: access rule, can't be shown here");
+  await expect(email.getByRole('switch')).toHaveAttribute('aria-disabled', 'true');
+  await expect(email.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+});
+
+test('a text per language: the French override shows in the French preview only', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'FR' }).click();
+  const box = page.locator('[data-el="list.last_name"]').getByRole('textbox', { name: 'Text for Nom' });
+  await box.fill('Nom de famille');
+  await box.press('Enter');
+  await expect(box).toHaveClass(/own/);
+  await expect(page.getByTestId('preview').locator('[data-node="list"] th[data-field="last_name"]')).toHaveText('Nom de famille');
+  expect((await draft(page)).labels.fr['field.learner.last_name']).toBe('Nom de famille');
+  await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'EN' }).click();
+  await expect(page.getByTestId('preview').locator('[data-node="list"] th[data-field="last_name"]')).toHaveText('Last name');
+});
+
+test('clicking a column in the preview selects its row', async ({ page }) => {
+  await open(page, FIXTURES, SCREENS, 1280);
+  await page.getByTestId('preview').locator('[data-node="list"] th[data-field="mode"] button').click();
+  const row = page.locator('[data-el="list.mode"]');
+  await expect(row).toHaveClass(/selected/);
+  await expect(row.getByRole('textbox')).toBeFocused();
 });
 
 for (const width of WIDTHS)

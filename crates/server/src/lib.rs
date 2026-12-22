@@ -23,6 +23,7 @@ pub mod signin;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod ui;
+pub mod web_signin;
 pub mod worker;
 
 use std::sync::Arc;

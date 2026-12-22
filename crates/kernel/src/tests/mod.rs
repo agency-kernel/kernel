@@ -34,6 +34,7 @@ mod role_children;
 mod role_scope;
 mod row_flags;
 mod settings;
+mod signup;
 mod skewed_plan;
 mod targets;
 mod tree;

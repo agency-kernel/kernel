@@ -1,0 +1,63 @@
+# A self sign-up (f-self-signup): a person signed in with the identity provider asks to join an agency that allows it
+# (config `identity.self_signup`). A core contract like `invitations` (kernel `identity::signup`): the kernel creates
+# the request in the agency's top org unit with the provider's subject and verified email, and it stays `requested` until
+# a coordinator accepts it for a person in their reach (the module-only `approve`, run by the kernel's approve route,
+# which links the account in the same unit of work) or declines it.
+format: blueprint/1
+entity: signup
+table: signups
+label: entity.signup
+# Coordinators list, read and decline requests through the generic routes; nobody creates one there.
+generic_api: true
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # Set by the kernel to the agency's top unit (no reference check: the identity callback reads no org units).
+  - { name: org_unit_id, type: uuid, label: field.signup.org_unit }
+  - { name: issuer, type: text, label: field.signup.issuer, rules: { max_len: 512 } }
+  - { name: subject, type: text, label: field.signup.subject, rules: { max_len: 512 } }
+  - { name: email, type: text, label: field.signup.email, rules: { format: email, max_len: 254 } }
+  - { name: name, type: text, label: field.signup.name, rules: { max_len: 200 } }
+  - { name: message, type: text, nullable: true, label: field.signup.message, rules: { max_len: 2000 } }
+  - { name: actor_id, type: uuid, nullable: true, label: field.signup.actor }
+  - { name: status, type: text, label: field.common.status }
+indexes:
+  # One open request per provider subject in an agency (the kernel's check races; this does not).
+  - { name: signups_one_open, columns: [tenant_id, issuer, subject], unique: true, where: { status: requested }, refused: identity.signup_pending }
+lifecycle:
+  field: status
+  initial: requested
+  states:
+    - { id: requested, label: state.signup.requested }
+    - { id: approved, label: state.signup.approved }
+    - { id: declined, label: state.signup.declined }
+  transitions: []
+  read_only: [approved, declined]
+access:
+  entity_type: Signup
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }
+    org_unit: { field: org_unit_id, ref: OrgUnit, closure: org_closure }
+commands:
+  # Run by the kernel's approve route only (`Kernel::accept_signup`): links the requester's account to `actor_id`.
+  approve:
+    label: command.signup.approve
+    from: [requested]
+    to: approved
+    by: [user]
+    module_only: true
+    refused: identity.signup_not_pending
+    inputs:
+      - { name: actor_id, type: uuid, required: true, label: input.signup.approve.actor_id }
+    set:
+      actor_id: "inputs.actor_id"
+  decline:
+    label: command.signup.decline
+    from: [requested]
+    to: declined
+    by: [user]
+create:
+  # Only the kernel's sign-up route creates one; the requester gives `name` and `message`, the kernel the rest.
+  module_only: true
+  fields: [org_unit_id, issuer, subject, email, name, message]
+update:
+  fields: []

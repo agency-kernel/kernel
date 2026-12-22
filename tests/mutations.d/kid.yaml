@@ -1,0 +1,85 @@
+# Mutation checks of lane K-ID (sign-up, invites, family code, support notices): self sign-up (kernel
+# `identity::signup`, packs/tutoring/blueprints/signup.yaml and its Cedar block). Each run is the protection's own
+# test in `crates/kernel/src/tests/signup.rs` (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: kid-signup-load-module-only
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "if !t.create_module_only {"
+    replace: "if false && !t.create_module_only {"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_pack_whose_requests_members_could_file_or_edit_does_not_load
+    fails_with: "a generic create of requests"
+    needs: [db]
+
+  - id: kid-signup-load-update-fields
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "        match &t.update_fields {\n            Some(f)"
+    replace: "        match &t.update_fields {\n            Some(_) => {}\n            Some(f)"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_pack_whose_requests_members_could_file_or_edit_does_not_load
+    fails_with: "an update naming"
+    needs: [db]
+
+  - id: kid-signup-agency-takes-requests
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "!= serde_json::json!(true)"
+    replace: "== serde_json::json!(\"never\")"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_request_is_filed_only_where_the_agency_takes_them_and_answers_alike_elsewhere
+    fails_with: "an agency without self sign-up takes no request"
+    needs: [db]
+
+  - id: kid-signup-verified-email
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: ".ok_or_else(|| refusal(\"identity.signup_email_unverified\"))?;"
+    replace: ".unwrap_or(\"nobody@example.test\");"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_request_is_filed_only_where_the_agency_takes_them_and_answers_alike_elsewhere
+    fails_with: "a sign-in without a verified email files nothing"
+    needs: [db]
+
+  - id: kid-signup-kernel-fields
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: ".filter(|f| KERNEL_SET.contains(&f.as_str()) || !allowed.contains(f))"
+    replace: ".filter(|f| !allowed.contains(f))"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_requester_sets_only_their_own_fields
+    fails_with: "a requester never sets the kernel's"
+    needs: [db]
+
+  - id: kid-signup-linked-subject
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "if self.linked_in(&s.tx, tenant, existing).await? {"
+    replace: "if false && self.linked_in(&s.tx, tenant, existing).await? {"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_member_already_linked_files_no_request
+    fails_with: "a linked subject files no second request"
+    needs: [db]
+
+  - id: kid-signup-coordinator-scope
+    rule: kid-1
+    file: packs/tutoring/access/policies.d/signup.cedar
+    search: "when { resource.tenant == principal.tenant && resource.org_unit in Role::\"coordinator\".scope };"
+    replace: "when { resource.tenant == principal.tenant };"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_coordinator_reads_the_requests_of_their_scope_only
+    fails_with: "a site's coordinator sees no request filed at the network"
+    needs: [db]
+
+  - id: kid-signup-one-top-unit
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "let [top] = tops.as_slice() else {"
+    replace: "let Some(top) = tops.first() else {"
+    run: cargo test -p kernel --all-features --lib tests::signup::an_agency_with_two_top_units_takes_no_request
+    fails_with: "two top units: no request"
+    needs: [db]
+
+  - id: kid-signup-timer-reads-none
+    rule: kid-1
+    file: packs/tutoring/access/policies.d/signup.cedar
+    search: "forbid (principal in Role::\"system_timer\", action, resource is Signup);"
+    replace: "forbid (principal in Role::\"system_timer\", action, resource is Signup) when { false };"
+    run: cargo test -p kernel --all-features --lib tests::signup::the_system_timer_reads_no_request
+    fails_with: "the timer lists no request"
+    needs: [db]
