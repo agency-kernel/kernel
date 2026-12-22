@@ -3,7 +3,7 @@
 // from the screen document. Used when the tenant's data door is the records API.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DocAction, DocNode } from '@s4/schema';
-import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
+import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadgeIcons, cardFieldFormat, celBool, detailSubtitle, columnFor, columnValue, createPreview, DEFAULT_SPANS, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, requiredIf, formKey, formValues, refusalParams, visibleRefusals, writeBody, type PreviewState, type WriteOutcome, displayOf, draftOf, emptyTerm, evalArgs, fieldLabel, fieldOf, filterOf, formatValue, getPath, countText, interpolate, SPANS_WITH_N, sortParam, stateKey, tableFilter, viewSort, type Draft, type DraftTerm, type EntityMeta, type FieldMeta, type FormatOptions, type RecordsApi, type Row, type SavedView, type StepConfig } from '@s4/runtime';
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, tileAccent, tileTone } from './formats.tsx';
@@ -725,7 +725,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   const write = p.command && ctx.api.decide('command', p.command) ? formWrite(p, src) : null;
   const enabled = write !== null;
   const fixed = Object.fromEntries(Object.entries(given).filter(([k]) => !all.includes(k)));
-  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...all, ...Object.keys(fixed)]), { ...v, ...fixed });
+  // A field whose `show_if` does not hold over the form's values is not drawn, and a create does not send it.
+  const hidden = hiddenFields(p.layout, values);
+  const bodyOf = (v: Record<string, any>) => writeBody(meta, p.command, p.mode, writeFields(p, write, [...sentFields(p.mode, all, hiddenFields(p.layout, v)), ...Object.keys(fixed)]), { ...v, ...fixed });
   const scope = useRef(ctx.scope);
   scope.current = ctx.scope;
   const preview = useMemo(
@@ -768,7 +770,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   // Every refusal of the answer, each at its field (several at one field are joined), the rest at form level.
   const errors: Record<string, string> = {};
   const formErrors: string[] = [];
-  for (const r of visibleRefusals(outcome, all, touched, submitted)) {
+  for (const r of visibleRefusals(outcome, all.filter((n) => !hidden.has(n)), touched, submitted)) {
     const t = text(r.error.code, r.error.params);
     if (r.field) errors[r.field] = errors[r.field] ? `${errors[r.field]} ${t}` : t;
     else formErrors.push(t);
@@ -815,7 +817,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
       {p.layout.map((g: any, gi: number) => (
         <FormSection key={gi} g={g}>
           <div className="form-grid" style={{ gridTemplateColumns: `repeat(${g.columns ?? 1}, minmax(0, 1fr))` }}>
-            {g.fields.map((f: any) => {
+            {g.fields.filter((f: any) => !hidden.has(fieldOf(f))).map((f: any) => {
               const n = fieldOf(f);
               const id = `${node.id}-${n}`;
               const base = fm(n);
