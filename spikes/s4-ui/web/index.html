@@ -4,6 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>S4 web renderer</title>
+    <!-- the app's own icon until the tenant's brand sets its favicon (shell/brand-host.tsx reuses this link); without
+         one the browser asks for /favicon.ico, which the app does not have -->
+    <link rel="icon" href="./favicon.svg" />
   </head>
   <body>
     <div id="root"></div>
