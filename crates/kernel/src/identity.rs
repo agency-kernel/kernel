@@ -254,7 +254,8 @@ impl Kernel {
     /// scope).
     /// Checked when the invitation is created and again when it is redeemed, so an invitation naming someone else
     /// (a director, wherever seated; a person of another site) never links.
-    async fn check_invitee(
+    /// A sign-up accept (`signup`) checks the same with no unit (`org_unit` `None`): the reach rules alone.
+    pub(crate) async fn check_invitee(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
@@ -262,7 +263,7 @@ impl Kernel {
         // The inviter acts for someone else (`actor != subject`): never tenant administration, as for
         // `require_tenant_wide`.
         acting_for: bool,
-        org_unit: Uuid,
+        org_unit: Option<Uuid>,
         actor: Uuid,
     ) -> Result<(), KernelError> {
         let out = || refusal("identity.invitee_out_of_scope");
@@ -270,15 +271,19 @@ impl Kernel {
         if actor == SYSTEM_ACTOR.0 || self.automation_role(ActorId(actor)).is_some() {
             return Err(out());
         }
-        let inside = tx
-            .query(&fixed(
-                tenant,
-                INVITEE_INSIDE,
-                vec![Param::Uuid(actor), Param::Uuid(org_unit)],
-            ))
-            .await?
-            .first()
-            .map_or(0, |r| r.get::<_, i64>(0));
+        // An invitation's person sits inside its unit; a sign-up accept names no unit (`None`): only the reach counts.
+        let inside = match org_unit {
+            Some(org_unit) => tx
+                .query(&fixed(
+                    tenant,
+                    INVITEE_INSIDE,
+                    vec![Param::Uuid(actor), Param::Uuid(org_unit)],
+                ))
+                .await?
+                .first()
+                .map_or(0, |r| r.get::<_, i64>(0)),
+            None => 1,
+        };
         let rows = self
             .rows_where(tx, self.internal(MEMBERSHIPS)?, tenant, "actor_id", actor)
             .await?;
@@ -368,7 +373,7 @@ impl Kernel {
             ctx.tenant,
             ctx.actor.0,
             ctx.actor != ctx.subject,
-            unit,
+            Some(unit),
             actor,
         )
         .await
@@ -429,16 +434,9 @@ impl Kernel {
         }
         let sys = RequestCtx::system(tenant, Cause::Webhook);
         let t = self.exposed(INVITATIONS)?;
-        let links = self.internal(LINKS)?;
         let redeem = self.redeem_command(t)?;
         let existing = self.account_of(issuer, subject).await?;
-        let shared_db = match self.router.route(tenant).await {
-            Ok((_, place)) => {
-                !matches!(place.location, crate::placement::Location::Database { .. })
-            }
-            Err(KernelError::UnknownTenant) => return Err(refusal("identity.not_member")),
-            Err(e) => return Err(e),
-        };
+        let shared_db = self.shared_db(tenant).await?;
         // A block of its own: `unit!` returns early on a failed open (an unknown tenant), which maps below.
         let r = async {
             unit!(self, &sys, true, |s| {
@@ -465,7 +463,7 @@ impl Kernel {
                         |c: &str| KernelError::Config(format!("{INVITATIONS}: a row without {c}"));
                     let actor = uuid_of(&rec, "actor_id").ok_or_else(|| missing("actor_id"))?;
                     let unit =
-                        uuid_of(&rec, "org_unit_id").ok_or_else(|| missing("org_unit_id"))?;
+                        Some(uuid_of(&rec, "org_unit_id").ok_or_else(|| missing("org_unit_id"))?);
                     let (creator, created_for) =
                         s.tx.query(&fixed(
                             tenant,
@@ -491,39 +489,8 @@ impl Kernel {
                         Record::new(),
                     )
                     .await?;
-                    let account = match existing {
-                        Some(a) => a,
-                        None if shared_db => {
-                            // Platform data, not a tenant table, written inside this unit of work.
-                            let (iss, sub) = (issuer.to_string(), subject.to_string());
-                            s.tx.query_platform(
-                                INSERT_ACCOUNT_IN_TX,
-                                &[&Uuid::new_v4(), &iss, &sub],
-                            )
-                            .await?;
-                            s.tx.query_platform(SELECT_ACCOUNT_IN_TX, &[&iss, &sub])
-                                .await?
-                                .first()
-                                .map(|r| r.get::<_, Uuid>(0))
-                                .ok_or_else(|| KernelError::Db("account not stored".into()))?
-                        }
-                        // An own-database tenant: the account goes to the shared database first (lesson id-5).
-                        None => self.account_for(issuer, subject).await?,
-                    };
-                    let link = Record::from([
-                        ("account_id".to_string(), Value::Uuid(account)),
-                        ("actor_id".to_string(), Value::Uuid(actor)),
-                    ]);
-                    let (insert, _) = query::insert(links, tenant, &link)?;
-                    // One person per account and one account per person in the tenant (unique indexes). A refusal
-                    // rolls the whole unit back, the account row with it (shared-database tenants).
-                    if s.tx
-                        .query(&query::ignoring_duplicates(insert))
-                        .await?
-                        .is_empty()
-                    {
-                        return Err(refusal("identity.already_linked"));
-                    }
+                    self.link_account(s, tenant, issuer, subject, actor, existing, shared_db)
+                        .await?;
                     Ok(ActorId(actor))
                 }
                 .await
@@ -537,6 +504,65 @@ impl Kernel {
             }
             r => r,
         }
+    }
+
+    /// Whether the tenant's rows live in the shared database (shared or own-schema placement), where an account can be
+    /// added in the tenant's own transaction. An unknown tenant answers `identity.not_member`.
+    async fn shared_db(&self, tenant: TenantId) -> Result<bool, KernelError> {
+        match self.router.route(tenant).await {
+            Ok((_, place)) => Ok(!matches!(
+                place.location,
+                crate::placement::Location::Database { .. }
+            )),
+            Err(KernelError::UnknownTenant) => Err(refusal("identity.not_member")),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Links the subject's account (`existing`, or one added now) to `actor` in the session's tenant: one person per
+    /// account and one account per person (unique indexes), else `identity.already_linked`. In a shared-database
+    /// tenant the account is added in the same unit of work, so a refusal anywhere in it leaves no account behind.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn link_account(
+        &self,
+        s: &Session,
+        tenant: TenantId,
+        issuer: &str,
+        subject: &str,
+        actor: Uuid,
+        existing: Option<Uuid>,
+        shared_db: bool,
+    ) -> Result<(), KernelError> {
+        let account = match existing {
+            Some(a) => a,
+            None if shared_db => {
+                // Platform data, not a tenant table, written inside this unit of work.
+                let (iss, sub) = (issuer.to_string(), subject.to_string());
+                s.tx.query_platform(INSERT_ACCOUNT_IN_TX, &[&Uuid::new_v4(), &iss, &sub])
+                    .await?;
+                s.tx.query_platform(SELECT_ACCOUNT_IN_TX, &[&iss, &sub])
+                    .await?
+                    .first()
+                    .map(|r| r.get::<_, Uuid>(0))
+                    .ok_or_else(|| KernelError::Db("account not stored".into()))?
+            }
+            // An own-database tenant: the account goes to the shared database first (lesson id-5).
+            None => self.account_for(issuer, subject).await?,
+        };
+        let link = Record::from([
+            ("account_id".to_string(), Value::Uuid(account)),
+            ("actor_id".to_string(), Value::Uuid(actor)),
+        ]);
+        let (insert, _) = query::insert(self.internal(LINKS)?, tenant, &link)?;
+        // A refusal rolls the whole unit back, the account row with it (shared-database tenants).
+        if s.tx
+            .query(&query::ignoring_duplicates(insert))
+            .await?
+            .is_empty()
+        {
+            return Err(refusal("identity.already_linked"));
+        }
+        Ok(())
     }
 
     /// Whether the subject's account is already linked to someone in the tenant (inside the caller's transaction).

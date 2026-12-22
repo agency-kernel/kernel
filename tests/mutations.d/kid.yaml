@@ -83,3 +83,31 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::signup::the_system_timer_reads_no_request
     fails_with: "the timer lists no request"
     needs: [db]
+
+  - id: kid-signup-accept-reach
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    ctx.actor != ctx.subject,\n                    None,\n                    actor,\n                )\n                .await?;"
+    replace: "                    ctx.actor != ctx.subject,\n                    None,\n                    actor,\n                )\n                .await\n                .ok();"
+    run: cargo test -p kernel --all-features --lib tests::signup::a_refused_accept_leaves_the_request_open_and_links_nothing
+    fails_with: "accept refused: a person above the coordinator's rank"
+    needs: [db]
+
+  - id: kid-signup-accept-not-acting
+    rule: kid-1
+    file: crates/kernel/src/identity/signup.rs
+    search: "                    ctx.actor != ctx.subject,\n                    None,"
+    replace: "                    false,\n                    None,"
+    run: cargo test -p kernel --all-features --lib tests::signup::an_accept_for_a_tenant_wide_admin_needs_a_tenant_wide_admin_acting_for_themself
+    fails_with: "accept for a tenant-wide admin refused: a tenant-wide admin acting for someone"
+    needs: [db]
+
+
+  - id: kid-signup-accept-admin-rule
+    rule: kid-1
+    file: crates/kernel/src/identity.rs
+    search: "        if admin_invitee {"
+    replace: "        if false && admin_invitee {"
+    run: cargo test -p kernel --all-features --lib tests::signup::an_accept_for_a_tenant_wide_admin_needs_a_tenant_wide_admin_acting_for_themself
+    fails_with: "accept for a tenant-wide admin refused: a manager of the network who is no admin"
+    needs: [db]

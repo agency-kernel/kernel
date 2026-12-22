@@ -109,6 +109,9 @@ impl World {
             .map(|r| r.0)
             .map_err(code)
     }
+    async fn accept(&self, c: &RequestCtx, signup: Uuid, actor: Uuid) -> Result<ActorId, String> {
+        self.k.accept_signup(c, signup, actor).await.map_err(code)
+    }
     /// Links the subject to `actor` in `t` as an invitation's redeem leaves it (account and link rows).
     async fn link(&self, t: TenantId, sub: &str, actor: Uuid) {
         let account = Uuid::new_v4();
@@ -440,4 +443,228 @@ async fn the_system_timer_reads_no_request() {
     );
     let read = w.k.get(&timer, "signups", RecordId(id)).await;
     assert!(read.is_err(), "the timer reads no request: {read:?}");
+}
+
+#[tokio::test]
+async fn an_accept_links_the_requester_to_a_person_of_the_coordinators_reach() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    let id = w
+        .request(w.a.id, "sub-1", Some("t@example.test"), name("T"))
+        .await
+        .unwrap();
+    // The network's coordinator may accept (who reads which request: a_coordinator_reads_the_requests_of_their_scope_only).
+    assert_eq!(w.accept(&w.coord, id, w.tutor).await, Ok(ActorId(w.tutor)));
+    let (status, .., actor) = w.row(id).await;
+    assert_eq!((status.as_str(), actor), ("approved", Some(w.tutor)));
+    assert_eq!(w.sign_in(w.a.id, "sub-1").await, Ok(ActorId(w.tutor)));
+    assert_eq!(
+        w.sign_in(w.b.id, "sub-1").await,
+        Err("identity.not_member".into())
+    );
+    assert_eq!(
+        w.accept(&w.coord, id, w.a.tutors[1]).await,
+        Err("identity.signup_not_pending".into()),
+        "a request is accepted once"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_accept_leaves_the_request_open_and_links_nothing() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    let site = w.a.org.sites[0][0];
+    let (manager, site_coord, linked, here) =
+        (Uuid::new_v4(), Uuid::new_v4(), w.a.tutors[1], w.a.tutors[2]);
+    // A manager ranks above a coordinator: no coordinator vouches for them.
+    member_at(&w.admin, &w.a, manager, site, "manager", &[]).await;
+    member_at(&w.admin, &w.a, site_coord, site, "coordinator", &[site]).await;
+    member_at(&w.admin, &w.a, linked, site, "tutor", &[]).await;
+    member_at(&w.admin, &w.a, here, site, "tutor", &[]).await;
+    // A person already linked to another sign-in.
+    let other = w
+        .request(w.a.id, "sub-other", Some("o@example.test"), name("O"))
+        .await
+        .unwrap();
+    w.accept(&w.coord, other, linked).await.unwrap();
+    let id = w
+        .request(w.a.id, "sub-1", Some("t@example.test"), name("T"))
+        .await
+        .unwrap();
+    let (links, accounts) = (
+        w.one("SELECT count(*) FROM account_links").await,
+        w.one("SELECT count(*) FROM accounts").await,
+    );
+    let foreign = w.b.tutors[0];
+    member_at(&w.admin, &w.b, foreign, w.b.org.net, "tutor", &[]).await;
+    let tutor = ctx(w.a.id, w.tutor);
+    for (c, actor, want, why) in [
+        (
+            &w.coord,
+            manager,
+            "identity.invitee_out_of_scope",
+            "a person above the coordinator's rank",
+        ),
+        (
+            &w.coord,
+            foreign,
+            "identity.invitee_out_of_scope",
+            "a person of another agency",
+        ),
+        (
+            &w.coord,
+            Uuid::nil(),
+            "identity.invitee_out_of_scope",
+            "the system principal",
+        ),
+        (
+            &w.coord,
+            Uuid::new_v4(),
+            "identity.invitee_out_of_scope",
+            "nobody",
+        ),
+        (
+            &w.coord,
+            linked,
+            "identity.already_linked",
+            "a person linked to another sign-in",
+        ),
+        // The site's coordinator does not see a request filed at the network.
+        (
+            &ctx(w.a.id, site_coord),
+            w.tutor,
+            "record.not_found",
+            "a coordinator outside the request's unit",
+        ),
+        (&tutor, w.tutor, "record.not_found", "a tutor"),
+        (
+            &w.coord_b,
+            w.tutor,
+            "record.not_found",
+            "another agency's coordinator",
+        ),
+    ] {
+        assert_eq!(
+            w.accept(c, id, actor).await,
+            Err(want.into()),
+            "accept refused: {why}"
+        );
+        let (status, .., set) = w.row(id).await;
+        assert_eq!(
+            (status.as_str(), set),
+            ("requested", None),
+            "{why}: the request stays open"
+        );
+        assert_eq!(
+            w.one("SELECT count(*) FROM account_links").await,
+            links,
+            "{why}: no link"
+        );
+        assert_eq!(
+            w.one("SELECT count(*) FROM accounts").await,
+            accounts,
+            "{why}: no account"
+        );
+    }
+    // The same request, a person of the coordinator's reach: accepted.
+    assert_eq!(w.accept(&w.coord, id, here).await, Ok(ActorId(here)));
+}
+
+#[tokio::test]
+async fn an_accept_for_a_tenant_wide_admin_needs_a_tenant_wide_admin_acting_for_themself() {
+    let Some(w) = world().await else { return };
+    w.open(w.a.id).await;
+    // The pack lets only a coordinator whose scope holds the agency's top unit (so a tenant-wide admin) handle
+    // requests, and nobody acts for a tenant-wide admin (`check_acting_for`). A tenant may publish a wider policy: here
+    // every coordinator and manager handles requests, so the accept's own check is what stands.
+    let wider = format!(
+        "{}{}",
+        manifest::tutoring().policies.as_str(),
+        ["coordinator", "manager"].map(|r| format!(
+            "\n@id(\"tenant-every-{r}-signups\")\npermit (principal in Role::\"{r}\", action in [Action::\"view\", Action::\"edit\"], resource is Signup)\nwhen {{ resource.tenant == principal.tenant }};\n"
+        )).concat()
+    );
+    w.k.publish_policies(&w.coord, &wider).await.unwrap();
+    let site = w.a.org.sites[0][0];
+    // A site's coordinator (not tenant-wide), a network manager (above coordinators, but no admin role), another
+    // network coordinator (tenant-wide) holding a delegation from
+    // them, and an unlinked network coordinator (a tenant-wide admin) to accept the request for.
+    let (site_coord, manager, coord2, admin2) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    member_at(&w.admin, &w.a, site_coord, site, "coordinator", &[site]).await;
+    member_at(
+        &w.admin,
+        &w.a,
+        manager,
+        w.a.org.net,
+        "manager",
+        &[w.a.org.net],
+    )
+    .await;
+    for p in [coord2, admin2] {
+        member_at(
+            &w.admin,
+            &w.a,
+            p,
+            w.a.org.net,
+            "coordinator",
+            &[w.a.org.net],
+        )
+        .await;
+    }
+    w.admin
+        .execute(
+            "INSERT INTO delegations (tenant_id, id, actor_id, subject_id, org_unit_id) VALUES ($1, $2, $3, $4, $5)",
+            &[&w.a.id.0, &Uuid::new_v4(), &coord2, &site_coord, &site],
+        )
+        .await
+        .unwrap();
+    let id = w
+        .request(w.a.id, "sub-1", Some("t@example.test"), name("T"))
+        .await
+        .unwrap();
+    let (links, accounts) = (
+        w.one("SELECT count(*) FROM account_links").await,
+        w.one("SELECT count(*) FROM accounts").await,
+    );
+    let acting = RequestCtx::on_behalf(w.a.id, ActorId(coord2), ActorId(site_coord));
+    for (c, why) in [
+        (
+            ctx(w.a.id, site_coord),
+            "a coordinator who is not tenant-wide",
+        ),
+        (
+            ctx(w.a.id, manager),
+            "a manager of the network who is no admin",
+        ),
+        (acting, "a tenant-wide admin acting for someone"),
+    ] {
+        assert_eq!(
+            w.accept(&c, id, admin2).await,
+            Err("identity.invitee_out_of_scope".into()),
+            "accept for a tenant-wide admin refused: {why}"
+        );
+        assert_eq!(
+            w.row(id).await.0,
+            "requested",
+            "{why}: the request stays open"
+        );
+        assert_eq!(
+            (
+                w.one("SELECT count(*) FROM account_links").await,
+                w.one("SELECT count(*) FROM accounts").await
+            ),
+            (links, accounts),
+            "{why}: no link and no account"
+        );
+    }
+    // The same tenant-wide admin acting for themself: accepted.
+    assert_eq!(
+        w.accept(&ctx(w.a.id, coord2), id, admin2).await,
+        Ok(ActorId(admin2))
+    );
 }
