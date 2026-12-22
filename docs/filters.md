@@ -37,7 +37,7 @@ keys are refused. A term's field must be in the blueprint's `list.filter` (or, f
 | list of references (a json field with `ref: <entity>` and `rules: { multiple: true }`, optionally `ref_where: { <text field>: <value> }`) | `contains_any` (`values`: ids; only items the reader can see match) |
 | any nullable field | `is_empty`, `is_not_empty` |
 | read-model count | `eq`, `range` (the list's own count under the reader's view) |
-| read-model lookup (`read_model.lookups`, text) | `eq`, `in`, `not_in`, `is_empty`, `is_not_empty` (G-PCC-PW1: a unit by its site profile's city) |
+| read-model lookup (`read_model.lookups`) | as its `field`'s type above, plus `is_empty`, `is_not_empty` (it reads null where the reader sees no target); the display, and a timestamp field (RFC 3339 text), as text: `eq`, `in`, `not_in` (G-PCC-PW1: a unit by its site profile's city, its rooms by `range`) |
 
 - `range`: `from` inclusive, `to` exclusive, either may be absent. Dates `YYYY-MM-DD`, timestamps RFC 3339.
 - `relative`: `span` is `today`, `this_week`, `this_month`, `last_days` or `next_days` (the last two with `n` ≥ 1).

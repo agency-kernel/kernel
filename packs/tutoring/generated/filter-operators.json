@@ -35,6 +35,31 @@
       "not_in",
       "is_empty",
       "is_not_empty"
+    ],
+    "site_category": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_priority_area": [
+      "eq",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_region": [
+      "eq",
+      "in",
+      "not_in",
+      "is_empty",
+      "is_not_empty"
+    ],
+    "site_rooms": [
+      "eq",
+      "range",
+      "is_empty",
+      "is_not_empty"
     ]
   },
   "membership": {

@@ -1,0 +1,11 @@
+# Mutation checks of the K-GAP lane's read-model lookups (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # G-PCC-PW1: a lookup reads its field's own type; read as text, rooms sort "10" before "9" and a range compares text.
+  - id: kgap-lookup-keeps-its-type
+    rule: kgap-bundle-6-1
+    file: crates/kernel/src/catalog.rs
+    search: "                                .map(field_sql_type)\n"
+    replace: "                                .map(|_| SqlType::Text)\n"
+    run: cargo test -p server --all-features --test lookup_filter a_lookup_sorts_and_filters_as_its_fields_type
+    fails_with: "G-PCC-PW1 a number lookup sorts as a number and reads its type"

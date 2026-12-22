@@ -346,6 +346,9 @@ pub struct LookupCol {
     pub on: Option<&'static str>,
     /// The target's field shown instead of its display (G130); `None`: the display.
     pub field: Option<&'static str>,
+    /// The value's type: the field's own (G-PCC-PW1: a number sorts and filters as a number), text for the display
+    /// and for an instant (RFC 3339 in UTC, G130).
+    pub ty: SqlType,
     /// List labels (G-PCA-6): `by` is a ref list of this record (`on` unused), and `name` the `{id, label}` of each
     /// of its items, a label the display of that row of `table` among the rows the reader sees.
     pub list: bool,
@@ -1452,6 +1455,13 @@ impl Catalog {
                             by: intern(&c.by),
                             on: c.on.as_deref().map(intern),
                             field: c.field.as_deref().map(intern),
+                            ty: c
+                                .field
+                                .as_deref()
+                                .and_then(|f| m.blueprint(&c.entity)?.field(f))
+                                .map(field_sql_type)
+                                .filter(|t| *t != SqlType::Timestamptz)
+                                .unwrap_or(SqlType::Text),
                             list: false,
                             kernel: c.read == manifest::LookupRead::Kernel,
                         })
@@ -1463,6 +1473,7 @@ impl Catalog {
                             by: intern(&c.of),
                             on: None,
                             field: None,
+                            ty: SqlType::Jsonb,
                             list: true,
                             kernel: false,
                         })

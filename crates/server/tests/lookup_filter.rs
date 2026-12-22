@@ -288,3 +288,71 @@ async fn a_profile_the_reader_cannot_see_matches_no_filter() {
     let (total, _) = w.units(&w.coord_a, "?f.site_city=Brest").await;
     assert_eq!(total, 0, "nor does the coordinator match South");
 }
+
+/// G-PCC-PW1: a lookup reads its field's own type. Rooms are a number: 9 sorts before 10 (as text "10" would come
+/// first), read as 9 not "9", and a range filters on the number; a flag reads as true or false and filters by `eq`. A
+/// manager of North, who may not see South's profile, finds no South value whatever the range.
+#[tokio::test]
+async fn a_lookup_sorts_and_filters_as_its_fields_type() {
+    let Some(w) = world().await else { return };
+    w.profile(w.site_a, "Lyon", "East").await;
+    w.profile(w.site_b, "Brest", "West").await;
+    w.db.exec(&format!(
+        "UPDATE site_profiles SET rooms_count = CASE org_unit_id WHEN '{a}' THEN 9 ELSE 10 END, \
+         priority_area = (org_unit_id = '{a}') WHERE tenant_id = '{t}';",
+        a = w.site_a,
+        t = w.tenant.0,
+    ))
+    .await;
+    let (a, b) = (w.site_a.to_string(), w.site_b.to_string());
+    let read = |tok: String, q: String| {
+        let w = &w;
+        async move {
+            let (st, j) = w.call(&format!("/v1/records/org_unit{q}"), &tok).await;
+            assert_eq!(st, StatusCode::OK, "{q}: {j}");
+            let rows = j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|x| !x["site_rooms"].is_null())
+                .map(|x| {
+                    (
+                        x["id"].as_str().unwrap().to_string(),
+                        x["site_rooms"].clone(),
+                        x["site_priority_area"].clone(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            (j["total"].as_i64().unwrap(), rows)
+        }
+    };
+    assert_eq!(
+        read(w.manager.clone(), "?sort=site_rooms".into()).await.1,
+        vec![
+            (a.clone(), json!(9), json!(true)),
+            (b.clone(), json!(10), json!(false))
+        ],
+        "G-PCC-PW1 a number lookup sorts as a number and reads its type"
+    );
+    let range = |from: i64| {
+        format!(
+            "?filter={}",
+            enc(json!({ "field": "site_rooms", "op": "range", "from": from }))
+        )
+    };
+    assert_eq!(
+        read(w.manager.clone(), range(10)).await,
+        (1, vec![(b.clone(), json!(10), json!(false))]),
+        "G-PCC-PW1 a range filters on the number"
+    );
+    assert_eq!(
+        read(w.manager.clone(), "?f.site_priority_area=true".into()).await,
+        (1, vec![(a.clone(), json!(9), json!(true))]),
+        "G-PCC-PW1 a flag lookup filters by eq"
+    );
+    assert_eq!(
+        read(w.manager_a.clone(), range(0)).await,
+        (1, vec![(a, json!(9), json!(true))]),
+        "G-PCC-PW1 a hidden profile's number matches no range"
+    );
+}

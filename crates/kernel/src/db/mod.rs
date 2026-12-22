@@ -98,31 +98,36 @@ pub(crate) fn param_for(table: &Table, column: &str, v: &Value) -> Result<Param,
 pub(crate) fn decode(table: &Table, row: &Row) -> Result<kernel_api::Record, KernelError> {
     let mut r = kernel_api::Record::new();
     for (i, c) in table.columns.iter().enumerate() {
-        let v = match c.ty {
-            SqlType::Uuid => row.try_get::<_, Option<Uuid>>(i).db()?.map(Value::Uuid),
-            SqlType::Text => row.try_get::<_, Option<String>>(i).db()?.map(Value::Text),
-            SqlType::Int8 => row.try_get::<_, Option<i64>>(i).db()?.map(Value::Int),
-            SqlType::Numeric(_) => row
-                .try_get::<_, Option<numeric::Numeric>>(i)
-                .db()?
-                .map(|n| Value::Decimal(n.0)),
-            SqlType::Bool => row.try_get::<_, Option<bool>>(i).db()?.map(Value::Bool),
-            SqlType::Timestamptz => row
-                .try_get::<_, Option<DateTime<Utc>>>(i)
-                .db()?
-                .map(Value::Time),
-            SqlType::Date => row
-                .try_get::<_, Option<NaiveDate>>(i)
-                .db()?
-                .map(Value::Date),
-            SqlType::Jsonb => row
-                .try_get::<_, Option<serde_json::Value>>(i)
-                .db()?
-                .map(Value::Json),
-        };
-        r.insert(c.name.to_string(), v.unwrap_or(Value::Null));
+        r.insert(c.name.to_string(), value(row, i, c.ty)?);
     }
     Ok(r)
+}
+
+/// Column `i` of `row` read as a `ty` (null as `Value::Null`).
+pub(crate) fn value(row: &Row, i: usize, ty: SqlType) -> Result<Value, KernelError> {
+    let v = match ty {
+        SqlType::Uuid => row.try_get::<_, Option<Uuid>>(i).db()?.map(Value::Uuid),
+        SqlType::Text => row.try_get::<_, Option<String>>(i).db()?.map(Value::Text),
+        SqlType::Int8 => row.try_get::<_, Option<i64>>(i).db()?.map(Value::Int),
+        SqlType::Numeric(_) => row
+            .try_get::<_, Option<numeric::Numeric>>(i)
+            .db()?
+            .map(|n| Value::Decimal(n.0)),
+        SqlType::Bool => row.try_get::<_, Option<bool>>(i).db()?.map(Value::Bool),
+        SqlType::Timestamptz => row
+            .try_get::<_, Option<DateTime<Utc>>>(i)
+            .db()?
+            .map(Value::Time),
+        SqlType::Date => row
+            .try_get::<_, Option<NaiveDate>>(i)
+            .db()?
+            .map(Value::Date),
+        SqlType::Jsonb => row
+            .try_get::<_, Option<serde_json::Value>>(i)
+            .db()?
+            .map(Value::Json),
+    };
+    Ok(v.unwrap_or(Value::Null))
 }
 
 /// A transaction-mode friendly pool: nothing relies on session state, and `Fast` recycling does not reset it, so
