@@ -351,6 +351,13 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.identity.self_signup
+  - key: identity.terms_version
+    owner: kernel
+    type: text
+    default: ""
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.identity.terms_version
   - key: identity.jwks_max_bytes
     owner: server
     type: int

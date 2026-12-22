@@ -1057,6 +1057,33 @@
            ],
            "additionalProperties": false,
            "essential": true
+          },
+          "presentation": {
+           "type": "string",
+           "enum": [
+            "drawer",
+            "inline"
+           ]
+          },
+          "subtitle": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "object",
+             "properties": {
+              "t": {
+               "type": "string"
+              }
+             },
+             "required": [
+              "t"
+             ],
+             "additionalProperties": false
+            }
+           ],
+           "is": "label"
           }
          },
          "required": [

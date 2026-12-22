@@ -1,0 +1,52 @@
+# Mutation checks of the K-GAP lane's one-step create (`create.with`; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The child is written: without its write the unit is created alone.
+  - id: kgap-create-with-child-written
+    rule: kgap-bundle-7b-1
+    file: crates/kernel/src/records.rs
+    search: "            writes.push(Write::Create {\n                entity: c.name.to_string(),\n"
+    replace: "            let _ = (rec, c);\n            #[cfg(any())]\n            writes.push(Write::Create {\n                entity: c.name.to_string(),\n"
+    run: cargo test -p server --all-features --test sites a_unit_and_its_profile_are_created_in_one_step_or_not_at_all
+    fails_with: "one step: the profile is the new unit's"
+  # One unit of work: written one by one, a refused profile leaves its unit behind.
+  - id: kgap-create-with-one-unit-of-work
+    rule: kgap-bundle-7b-1
+    file: crates/kernel/src/records.rs
+    search: "            false => self.k_batch(ctx, writes).await?,\n"
+    replace: "            false => {\n                let mut o = vec![];\n                for w in writes {\n                    o.extend(self.k_batch(ctx, vec![w]).await?);\n                }\n                o\n            }\n"
+    run: cargo test -p server --all-features --test sites a_unit_and_its_profile_are_created_in_one_step_or_not_at_all
+    fails_with: "one step: a refused profile keeps no unit"
+  # The client never names the link: without the refusal a chosen one is overwritten and the create passes.
+  - id: kgap-create-with-chosen-link-refused
+    rule: kgap-bundle-7b-1
+    file: crates/kernel/src/records.rs
+    search: "            for f in [c.id_column, by] {\n"
+    replace: "            for f in [c.id_column] {\n"
+    run: cargo test -p server --all-features --test sites a_unit_and_its_profile_are_created_in_one_step_or_not_at_all
+    fails_with: "one step: a chosen link or id is refused"
+  # The load refuses a link that is no fixed uuid ref to the record.
+  - id: kgap-create-with-link-is-a-ref
+    rule: kgap-bundle-7a-1
+    file: crates/manifest/src/validate.rs
+    search: "        if !fixed || !is_ref {\n"
+    replace: "        if !fixed {\n"
+    run: cargo test -p manifest a_create_with_child_is_a_fixed_ref_of_a_creatable_entity
+    fails_with: "no refusal: create.with site_profile: city must be a uuid ref to org_unit"
+  # A unit's own chosen id is no longer refused when it carries a profile: the kernel's id replaces it unseen.
+  - id: kgap-create-with-chosen-id-refused
+    rule: kgap-bundle-7b-1
+    file: crates/kernel/src/records.rs
+    search: "        if chosen_id {\n"
+    replace: "        if false && chosen_id {\n"
+    run: cargo test -p server --all-features --test sites a_unit_and_its_profile_are_created_in_one_step_or_not_at_all
+    fails_with: "one step: a chosen unit id is refused with its profile"
+    needs: [db]
+  # The load takes a link a later update could move (the child's `by` among its update fields).
+  - id: kgap-create-with-link-is-fixed
+    rule: kgap-bundle-7a-1
+    file: crates/manifest/src/validate.rs
+    search: "        if !fixed || !is_ref {\n"
+    replace: "        if !is_ref {\n"
+    run: cargo test -p manifest a_create_with_child_is_a_fixed_ref_of_a_creatable_entity
+    fails_with: "no refusal: create.with site_profile: org_unit_id must be a uuid ref"

@@ -450,17 +450,41 @@ async fn create(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     let b = bp(&s, &e)?;
     module_only(b, b.create.as_ref())?;
+    // `create.with`: a declared one-to-one child's object, under its entity's name, is created in the same unit of
+    // work, decoded and checked as its own blueprint's create (the kernel sets its link and refuses a chosen one).
+    let mut body = body;
+    let mut kids = vec![];
+    for w in b.create.iter().flat_map(|c| &c.with) {
+        let Some(v) = body.as_object_mut().and_then(|o| o.remove(&w.entity)) else {
+            continue;
+        };
+        let cb = bp(&s, &w.entity)?;
+        module_only(cb, cb.create.as_ref())?;
+        kids.push((
+            w.entity.as_str(),
+            cb.table.as_str(),
+            body_record(&s, cb, &v)?,
+        ));
+    }
     let fields = body_record(&s, b, &body)?;
     // The client's create, write and preview alike: the kernel refuses a client-chosen id on every entity.
     let dry = dry_run_of(&p)?;
-    let r = s.kernel.client_create(&c, &b.table, fields, dry).await?;
+    let children: Vec<_> = kids.iter().map(|(_, t, r)| (*t, r.clone())).collect();
+    let (r, made) = s
+        .kernel
+        .client_create_with(&c, &b.table, fields, children, dry)
+        .await?;
+    let mut rec = record_json(&r);
+    for ((name, _, _), k) in kids.iter().zip(&made) {
+        rec[*name] = record_json(k);
+    }
     if dry {
         return Ok((
             StatusCode::OK,
-            Json(json!({ "dry_run": true, "record": record_json(&r) })),
+            Json(json!({ "dry_run": true, "record": rec })),
         ));
     }
-    Ok((StatusCode::CREATED, Json(record_json(&r))))
+    Ok((StatusCode::CREATED, Json(rec)))
 }
 
 async fn update(
@@ -677,6 +701,8 @@ async fn meta(
         "commands": commands,
         "update_fields": b.update.as_ref().and_then(|u| u.edge_list().cloned()),
         "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
+        // One-to-one children a create may carry under their entity's name (`create.with`), with the link the kernel sets.
+        "create_with": b.create.iter().flat_map(|c| &c.with).map(|w| json!({ "entity": w.entity, "by": w.by })).collect::<Vec<_>>(),
         "display": b.display,
         // Read-model columns (H8): returned with each row, never accepted in a write.
         "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": format!("{:?}", l.column_type()).to_lowercase(), "of": l.of, "label": label(&l.label) }))

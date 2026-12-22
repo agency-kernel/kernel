@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Args, BlockRef, Cel, essential, Label, map, NodeId, PerClass } from '../common.ts';
+import { Args, BlockRef, Cel, essential, IconName, Label, map, NodeId, PerClass } from '../common.ts';
 import { BindingRef, CommandRef, QueryRef, RouteRef } from '../refs.ts';
 
 export const FormField = z.union([
@@ -23,6 +23,9 @@ export const FormField = z.union([
        *  reason is "other"). A display hint only: the form marks it required, and the server refuses the write
        *  (an input's `required_when`), so the form is never the only check. `field` is laid out in the same form. */
       required_if: z.object({ field: z.string().regex(/^[a-z][a-z0-9_]*$/), equals: z.union([z.string(), z.number(), z.boolean()]) }).strict().optional(),
+      /** G-UIK-1: how many of its group's columns the field takes (1-4, never more than the group has): a long text
+       *  across a row. */
+      span: z.number().int().min(1).max(4).optional(),
     })
     .strict(),
 ]);
@@ -36,7 +39,22 @@ export const FormProps = z
     command: CommandRef.optional(),
     args: Args.optional(),
     targets: z.array(NodeId).optional(),
-    layout: z.array(z.object({ group: Label.optional(), columns: PerClass(z.number().int().min(1).max(4)).optional(), fields: z.array(FormField).min(1) }).strict()).min(1),
+    layout: z
+      .array(
+        z
+          .object({
+            group: Label.optional(),
+            columns: PerClass(z.number().int().min(1).max(4)).optional(),
+            /** G-UIK-1: `card` draws the group as a section card: a registry icon in a tile, the group name as an
+             *  overline (the label transform), a `description` under it; `plain` (default) a heading only. */
+            variant: z.enum(['plain', 'card']).optional(),
+            icon: IconName.optional(),
+            description: Label.optional(),
+            fields: z.array(FormField).min(1),
+          })
+          .strict(),
+      )
+      .min(1),
     autosave: z.enum(['draft', 'off']).optional(),
     submit_label: Label.optional(),
     /** Edit mode: the record to load (a query + args); validation rules come from the entity metadata. Essential: a

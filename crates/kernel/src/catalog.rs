@@ -270,6 +270,8 @@ pub struct Table {
     pub create_fields: Option<Vec<String>>,
     /// The create is a module's (`create.module_only`): no generic path makes one (`record.module_only`).
     pub create_module_only: bool,
+    /// One-to-one children a client creates with this record in one step (`create.with`): `(entity, table, by)`.
+    pub create_with: Vec<(&'static str, &'static str, &'static str)>,
     /// Fields a create copies from its parent when it leaves them out (blueprint `create.copy`, G30): this
     /// table's field, the relation (a single `read: kernel` link) and the parent's field.
     pub create_copy: Vec<CreateCopy>,
@@ -622,6 +624,7 @@ fn internal(
         ref_where: BTreeMap::new(),
         update_fields: None,
         create_fields: None,
+        create_with: vec![],
         create_module_only: false,
         create_copy: vec![],
         create_as_caller: vec![],
@@ -1374,6 +1377,12 @@ impl Catalog {
                         )
                     }),
                 create_fields: b.create.as_ref().and_then(|u| u.fields.clone()),
+                create_with: b
+                    .create
+                    .iter()
+                    .flat_map(|c| &c.with)
+                    .filter_map(|w| Some((intern(&w.entity), table_of(&w.entity)?, intern(&w.by))))
+                    .collect(),
                 create_module_only: b.create.as_ref().is_some_and(|c| c.module_only),
                 create_as_caller: b
                     .create

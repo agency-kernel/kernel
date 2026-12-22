@@ -279,6 +279,80 @@ impl Kernel {
         Ok(out.into_iter().next().unwrap_or_default())
     }
 
+    /// A client create with its one-to-one children (`create.with`: a school and its site profile), in one unit of
+    /// work: this record, then each child with its `by` set to this record's id, each write through the same
+    /// checks as a create on its own (access, rules, closed fields, RLS). Neither is kept unless every write passes;
+    /// a refusal names its write (`write`: 0 the record, 1.. the children in order). The client chooses no id and
+    /// no `by`: the id is the port's, made here, so it tells nothing of other rows (GA17). `children` holds each
+    /// child's table and its fields; only the blueprint's declared children are taken.
+    pub async fn client_create_with(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        fields: Record,
+        children: Vec<(&str, Record)>,
+        dry_run: bool,
+    ) -> PortResult<(Record, Vec<Record>)> {
+        if children.is_empty() {
+            return Ok((
+                self.client_create(ctx, entity, fields, dry_run).await?,
+                vec![],
+            ));
+        }
+        let t = self.exposed(entity)?;
+        let mut bad = vec![];
+        let chosen_id = fields.contains_key(t.id_column);
+        if chosen_id {
+            bad.push(Reason::new("field.not_creatable").with("field", t.id_column));
+        }
+        let mut kids = Vec::with_capacity(children.len());
+        for (table, rec) in children {
+            let Some(&(name, _, by)) = t.create_with.iter().find(|(_, tb, _)| *tb == table) else {
+                return Err(KernelError::Invalid(
+                    Reason::new("entity.unknown").with("entity", table),
+                )
+                .into());
+            };
+            let c = self.exposed(table)?;
+            if c.create_module_only {
+                return Err(KernelError::Refused(Reason::new("record.module_only")).into());
+            }
+            for f in [c.id_column, by] {
+                if rec.contains_key(f) {
+                    // named as the client sends it: the child's entity, then the field
+                    bad.push(
+                        Reason::new("field.not_creatable").with("field", format!("{name}.{f}")),
+                    );
+                }
+            }
+            kids.push((c, by, rec));
+        }
+        if let Some(r) = Reason::gather(bad) {
+            return Err(KernelError::Invalid(r).into());
+        }
+        let id = Uuid::now_v7();
+        let mut parent = fields;
+        parent.insert(t.id_column.to_string(), Value::Uuid(id));
+        let mut writes = vec![Write::Create {
+            entity: t.name.to_string(),
+            fields: parent,
+        }];
+        for (c, by, mut rec) in kids {
+            rec.insert(by.to_string(), Value::Uuid(id));
+            writes.push(Write::Create {
+                entity: c.name.to_string(),
+                fields: rec,
+            });
+        }
+        let mut out = match dry_run {
+            true => self.k_dry_run(ctx, writes).await?,
+            false => self.k_batch(ctx, writes).await?,
+        }
+        .into_iter();
+        let rec = out.next().unwrap_or_default();
+        Ok((rec, out.collect()))
+    }
+
     /// Every field refusal of a create's `fields`, without the database (422, planning step 5): json schemas,
     /// fields the blueprint does not let a create set, a record no lifecycle variant fits, and the builders' own
     /// field checks on the row as it would be inserted (the initial state filled in). The create path and the

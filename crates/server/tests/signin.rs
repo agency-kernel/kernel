@@ -797,7 +797,7 @@ async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
             "/v1/sign-up",
             &tok,
             Some(tenant),
-            Some(json!({ "name": "Ada", "message": "I tutor maths" })),
+            Some(json!({ "name": "Ada", "message": "I tutor maths", "account_type": "tutor", "track": "remote", "terms_version": "v1" })),
         )
     };
     let code = |r: (StatusCode, J)| (r.0, r.1["code"].as_str().unwrap_or("").to_string());
@@ -826,7 +826,10 @@ async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
     );
     assert_eq!(code(ask(TenantId(Uuid::new_v4())).await), closed);
     w.db.exec(&format!(
-        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'identity.self_signup', 'true')",
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'identity.self_signup', 'true'), \
+         ('{}', '{}', 'identity.terms_version', '\"v1\"')",
+        w.a.0,
+        Uuid::new_v4(),
         w.a.0,
         Uuid::new_v4()
     ))

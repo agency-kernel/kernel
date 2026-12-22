@@ -1,0 +1,26 @@
+# G-UIK-1 form sections and the inline create panel. A form@2 group with `variant: card` draws as a section card (icon
+# tile, overline, description); `columns` per size class (one on a phone); a field's `span` takes several columns. A
+# drawer region with `presentation: inline` is drawn where the page lays it out, above the list.
+cases:
+  - id: section-cards
+    title: A create form in section cards, two or three columns from a tablet, one on a phone; notes across the row
+    node:
+      type: block
+      id: new_form
+      block: form@2
+      props:
+        entity: learner
+        mode: create
+        command: learner.create
+        layout:
+          - { group: Identity, variant: card, icon: user, description: Who the learner is, columns: { compact: 1, medium: 2, expanded: 3 }, fields: [first_name, last_name, birth_date, email] }
+          - { group: Notes, variant: card, icon: file-text, columns: { compact: 1, medium: 2 }, fields: [level, { field: notes, widget: textarea, span: 2 }] }
+  - id: inline-panel
+    title: The create form as an inline panel above the list (title, subtitle, close, accent rule) instead of the side drawer
+    node:
+      type: region
+      id: creator
+      label: New learner
+      drawer: { open_on: new, close: { route: page.learners }, presentation: inline, subtitle: Add a learner to this site }
+      children:
+        - { type: block, id: new_form, block: form@2, props: { entity: learner, mode: create, command: learner.create, layout: [{ fields: [first_name, last_name] }] } }

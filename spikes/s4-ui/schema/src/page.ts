@@ -88,7 +88,18 @@ export const Node: z.ZodType<ConfigNode> = z.lazy(() =>
         label: Label,
         children: z.array(Node),
         /** A drawer over the page, open while the route argument `open_on` is set; closing goes to `close`. */
-        drawer: z.object({ open_on: z.string(), close: essential(RouteAction) }).strict().optional(),
+        drawer: z
+          .object({
+            open_on: z.string(),
+            close: essential(RouteAction),
+            /** G-UIK-1: `drawer` (default) slides over the page from its side; `inline` draws the region where the page
+             *  lays it out (above a list), as a panel with its label as title, `subtitle`, a close link and an accent
+             *  rule, opened and closed by the same route argument. */
+            presentation: z.enum(['drawer', 'inline']).optional(),
+            subtitle: Label.optional(),
+          })
+          .strict()
+          .optional(),
         /** Folds the children behind a disclosure button named `label` ("See more"), folded at first when `collapsed`.
          *  Folded children are not drawn, so their blocks' own queries run only once the region is opened (G27).
          *  A drawer region ignores it; with `collapse: 'sheet'` too, `collapsible` wins (the sheet is not drawn). */

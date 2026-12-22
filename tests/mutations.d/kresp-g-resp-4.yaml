@@ -1,0 +1,68 @@
+# Mutation checks of modal drawers and dialogs (lane K-RESP, G-RESP-4; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). One file per K-RESP row branch. Rules: docs/lessons.d/kresp-g-resp-4.md. Browser checks run
+# through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # Tab leaves the drawer at its last control for the page behind it.
+  - id: kresp-resp4-focus-trap
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/overlay/web.tsx
+    search: "      if (to === null) return;"
+    replace: "      if (to === null || to !== 999) return;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: TAB STAYS IN THE DRAWER"
+  # Escape no longer closes the drawer.
+  - id: kresp-resp4-escape
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/overlay/web.tsx
+    search: "      if (e.key === 'Escape') {"
+    replace: "      if (e.key === 'NoEscape') {"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: ESCAPE CLOSES THE DRAWER"
+  # A closed drawer leaves focus on the page's body, not on the link that opened it.
+  - id: kresp-resp4-focus-return
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/overlay/web.tsx
+    search: "      if (opener?.isConnected) opener.focus({ preventScroll: true });"
+    replace: "      void opener;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: FOCUS BACK ON THE OPENER"
+  # The scrim draws nothing: the page behind the drawer is not dimmed.
+  - id: kresp-resp4-scrim
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/overlay/styles.css
+    search: "background: var(--color-overlay-scrim); }"
+    replace: "background: transparent; }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: THE SCRIM TOKEN DIMS THE PAGE"
+  # The drawer's header scrolls away with a long record: no close link in view.
+  - id: kresp-resp4-sticky-close
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/overlay/styles.css
+    search: ".drawer-head { position: sticky;"
+    replace: ".drawer-head { position: static;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: STICKY CLOSE"
+  # A closed confirmation leaves focus nowhere instead of on the action's button.
+  - id: kresp-resp4-confirm-return
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/confirm/web.tsx
+    search: "      if (opener?.isConnected) opener.focus({ preventScroll: true });"
+    replace: "      void opener;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: FOCUS BACK ON THE CONFIRM OPENER"
+  # A confirmation keeps the browser's own faint backdrop instead of the scrim token.
+  - id: kresp-resp4-confirm-scrim
+    rule: kresp-g-resp-4-1
+    file: spikes/s4-ui/web/src/blocks/confirm/styles.css
+    search: ".confirm-dialog::backdrop { background: var(--color-overlay-scrim); }"
+    replace: ".confirm-dialog::backdrop { }"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off modal-overlay'
+    fails_with: "G-RESP-4: THE CONFIRMATION SCRIM"
