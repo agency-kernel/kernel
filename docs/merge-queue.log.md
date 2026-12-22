@@ -419,3 +419,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 16:17 | `approved/kvid/f-video-livekit-3/bae7c4e46b43` | 1 | landed | in a batch of 4; main is now 4ea6be3a8c96; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51100690213 |
 | 2026-12-22 17:48 | `approved/kresp/g-resp-4/70d8a5653b3a` | 1 | landed | in a batch of 3; main is now f0e901645817; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51120187832 |
 | 2026-12-22 17:49 | `approved/kid/signup-4-terms/10c3e082fa64` | 1 | landed | in a batch of 3; main is now f0e901645817; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51120187832 |
+| 2026-12-22 17:49 | `approved/kgap/bundle-7b/193455a1fea2` | 1 | landed | in a batch of 3; main is now f0e901645817; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51120187832 |
