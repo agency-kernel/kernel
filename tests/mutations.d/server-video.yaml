@@ -19,3 +19,11 @@ mutations:
     run: cargo test -p server --all-features --test video_livekit
     fails_with: "JOIN TOKEN CACHEABLE"
     needs: [db]
+  # kvl-3: a partial or invalid video setup stops the api at start-up (review rev1 #14).
+  - id: kvl-video-setup-checked-at-start-up
+    rule: kvl-3
+    file: crates/server/src/main.rs
+    search: "    // A partial or invalid video setup stops start-up instead of failing every call later.\n    server::api::video::from_env().unwrap_or_else(|e| exit(e));"
+    replace: "    // A partial or invalid video setup stops start-up instead of failing every call later."
+    run: cargo test -p server --all-features --test startup a_partial_or_invalid_video_setup_stops_start_up
+    fails_with: "VIDEO SETUP NOT CHECKED AT START-UP"
