@@ -56,3 +56,15 @@ cases:
               - { key: email, label: Email, icon: mail }
               - { key: contract, label: Contract, icon: file-text }
               - { key: photo, label: Photo, icon: user }
+  - id: column-priority
+    title: A wide list fits its frame by hiding its least important columns first; row actions stay pinned at the end; cards on a tablet too (G-RESP-2)
+    node:
+      type: block
+      id: list
+      block: table@2
+      props:
+        query: q.invoices.list
+        columns: [number, payer, { field: amount, format: currency, priority: 2 }, { field: status, format: pill }, { field: due_date, priority: 5 }, { field: notes, priority: 9 }]
+        row_actions: [{ command: invoice.pay, label: Pay }]
+        collapse: cards
+        collapse_at: medium

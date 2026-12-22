@@ -724,7 +724,7 @@ const SEARCH_PLATFORMS = new Set(['web']);
 /** Block down-converters (CHAOS pattern): props of version N → N-1. */
 export const DOWNGRADERS: Record<string, (p: any) => any> = {
   'table@2': (p) => {
-    const { collapse, card, drag_source, density, variant, ...rest } = p;
+    const { collapse, collapse_at, card, drag_source, density, variant, ...rest } = p;
     return { ...rest, row_actions: (p.row_actions ?? []).map((a: any) => ({ ...a, presentation: 'button' })) };
   },
   'form@2': (p) => ({

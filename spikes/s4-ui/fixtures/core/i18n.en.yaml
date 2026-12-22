@@ -357,6 +357,7 @@ order.title: Order
 order.up: Up
 region.close_drawer: Close
 table.all: All
+table.columns_hidden: 'Hidden at this width: {names}'
 table.export: Export CSV
 table.more_actions: More actions
 table.next: Next
