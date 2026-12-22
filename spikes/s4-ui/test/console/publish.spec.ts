@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
-const at = (page: string) => `#/tenant/${T1}/${page}`;
+const at = (page: string) => `#/agency/${T1}/${page}`;
 const seed = (page: Page, draft: Record<string, unknown>) =>
   page.addInitScript((d) => sessionStorage.setItem('console.draft.00000000-0000-4000-8000-00000000a001', JSON.stringify(d)), draft);
 

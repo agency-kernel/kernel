@@ -10,11 +10,12 @@ export function Resourced<D>({ v, t, children }: { v: Loaded<D>; t: T; children:
   return <>{children(v.data)}</>;
 }
 
-export function NotConnected({ t, endpoint }: { t: T; endpoint: string }) {
+/** `endpoint` is the one the page waits for; none when what it reads is not built yet. */
+export function NotConnected({ t, endpoint }: { t: T; endpoint?: string }) {
   return (
     <section className="card not-connected" data-state="not-connected">
       <h2>{t('state.not_connected')}</h2>
-      <p>{t('state.not_connected_body', { endpoint })}</p>
+      <p>{endpoint ? t('state.not_connected_body', { endpoint }) : t('state.not_built_body')}</p>
     </section>
   );
 }

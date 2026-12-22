@@ -14,6 +14,10 @@ npm -w @s4/console test           # typecheck, both builds, browser tests (spike
   endpoint's shape) under a visible banner; the product build compiles the fixtures out.
 - **Endpoints.** `src/source.ts` `RESOURCES`: path, fixture, and `live` (true once the endpoint is on kernel main).
 - **Sign-in.** The existing identity flow: the token arrives in the fragment and stays in the tab's sessionStorage
-  (`takeToken`, `signOut` from `@s4/runtime/host`). The tenant is the route's (`#/tenant/<id>/<page>`), else the
-  sign-in's `?tenant=`.
+  (`takeToken`, `signOut` from `@s4/runtime/host`).
+- **Two consoles** (`src/routes.ts`). An agency's own console at `#/agency/<agency>/<page>`, the platform team's at
+  `#/platform/<page>`, and an agency opened by the platform team at `#/platform/agencies/<agency>/<page>` (under a
+  banner naming it). The bare address opens the sign-in's `?tenant=` agency, else the platform console. Old
+  addresses (`#/tenant/<id>/<page>`, the earlier platform pages) are replaced in place. Link to an agency's page with
+  `agencyHash()`, which keeps the platform team's view. The menus decide nothing: the server checks every call.
 - **Strings.** `src/i18n/en.json` and `fr.json`, same keys, sorted (a test checks both).

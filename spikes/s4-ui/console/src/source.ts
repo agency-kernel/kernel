@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 declare const __CONSOLE_FIXTURES__: boolean;
 /** True only in the `fixtures` build (dev, tests): see vite.config.ts. */
@@ -57,17 +57,24 @@ export async function load(name: Resource, token: string | undefined, tenant = '
   }
 }
 
-/** One resource for a page; reloads when the resource, the token, the tenant or the language changes (a tenant's
- *  values never show beside another tenant's draft). */
-export function useResource<D>(name: Resource, token: string | undefined, tenant = '', locale = ''): Loaded<D> {
+/**
+ * One resource for a page; reloads when the resource, the token, the tenant or the language changes (a tenant's values
+ * never show beside another tenant's draft). A new language keeps the shown data until its answer comes: the page
+ * stays mounted, so what a person typed or chose on it stays too. With `enabled` false nothing is asked (loading).
+ */
+export function useResource<D>(name: Resource, token: string | undefined, tenant = '', locale = '', enabled = true): Loaded<D> {
   const [v, setV] = useState<Loaded<D>>({ state: 'loading' });
+  const asked = useRef('');
   useEffect(() => {
     let live = true;
-    setV({ state: 'loading' });
+    const what = JSON.stringify([name, token, tenant, enabled]);
+    if (what !== asked.current) setV({ state: 'loading' });
+    asked.current = what;
+    if (!enabled) return;
     load(name, token, tenant, locale).then((x) => live && setV(x as Loaded<D>));
     return () => {
       live = false;
     };
-  }, [name, token, tenant, locale]);
+  }, [name, token, tenant, locale, enabled]);
   return v;
 }

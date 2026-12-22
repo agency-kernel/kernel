@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { T } from '../i18n';
 import type { Draft } from '../draft';
-import { hashFor } from '../routes';
+import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import { compile, failingSchemes, SCHEMES, swatch, SWATCHES, type Layer, type ThemeConfig } from '../theme-model';
 import { Preview } from './preview';
@@ -63,7 +63,7 @@ function Theme({ d, t, tenant, locale, edit }: { d: ThemeConfig; t: T; tenant: s
         </button>
         <a
           className={`btn ${failing.length ? 'blocked' : themeEdits ? 'primary' : 'quiet'}`}
-          href={failing.length ? undefined : hashFor({ group: 'tenant', tenant, page: 'publish' })}
+          href={failing.length ? undefined : agencyHash(tenant, 'publish')}
           aria-disabled={failing.length ? true : undefined}
           data-testid="theme-publish"
         >

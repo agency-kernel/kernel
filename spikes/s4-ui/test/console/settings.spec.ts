@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
-const SETTINGS = `#/tenant/${T1}/settings`;
+const SETTINGS = `#/agency/${T1}/settings`;
 const card = (page: Page, key: string) => page.locator(`article[data-key="${key}"]`);
 const area = (page: Page, name: RegExp) => page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name }).click();
 
@@ -77,7 +77,7 @@ test('an edit goes to the draft: badge, counter, chain; out of range is refused;
   await n.fill('12');
   await expect(c.getByText('Draft', { exact: true })).toBeVisible();
   await expect(counter).toHaveText('1 change in draft · Review');
-  await expect(counter).toHaveAttribute('href', `#/tenant/${T1}/publish`);
+  await expect(counter).toHaveAttribute('href', `#/agency/${T1}/publish`);
   await expect(c.locator('.chain [aria-current="true"]')).toHaveText('Tenant 12');
   await c.getByRole('button', { name: 'Reset to default' }).click();
   await expect(counter).toHaveText('No changes in draft');

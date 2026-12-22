@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { T } from '../i18n';
 import type { Draft } from '../draft';
-import { hashFor } from '../routes';
+import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import { failingSchemes, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
@@ -33,7 +33,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       const ref = key.slice(THEME_DRAFT.length);
       const pack = theme?.pack.set?.[ref];
       const now = theme?.overlay.set?.[ref] ?? pack;
-      return { key, label: t('publish.row.theme'), detail: ref, now: show(now), after: value === null ? t('publish.pack_value', { value: show(pack) }) : show(value), link: hashFor({ group: 'tenant', tenant, page: 'theme' }) };
+      return { key, label: t('publish.row.theme'), detail: ref, now: show(now), after: value === null ? t('publish.pack_value', { value: show(pack) }) : show(value), link: agencyHash(tenant, 'theme') };
     }
     if (key.startsWith(MESSAGE_DRAFT)) {
       const [tpl, channel, locale] = key.slice(MESSAGE_DRAFT.length).split(':');
@@ -45,12 +45,12 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
         detail: tpl,
         now: live?.tenant ? t('publish.tenant_wording') : t('publish.pack_wording'),
         after: value === null ? t('publish.pack_wording') : t('publish.new_wording'),
-        link: hashFor({ group: 'tenant', tenant, page: 'messages' }),
+        link: agencyHash(tenant, 'messages'),
       };
     }
     if ((LIST_KEYS as readonly string[]).includes(key) && modules) {
       const now = key === 'modules.enabled' ? modules.enabled.tenant ?? modules.enabled.pack : key === 'automations.paused' ? modules.paused.tenant : modules.shadow.tenant;
-      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: hashFor({ group: 'tenant', tenant, page: 'modules' }) };
+      return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: agencyHash(tenant, 'modules') };
     }
     const e = explain?.items.find((x) => x.key === key);
     const inherited = e ? inheritedValue(e) : undefined;
@@ -61,7 +61,7 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       // the effective value: a stored tenant value above the ceiling counts as the ceiling
       now: show(e ? e.value : undefined),
       after: value === null ? t('publish.inherited_value', { value: show(inherited) }) : show(value),
-      link: hashFor({ group: 'tenant', tenant, page: 'settings' }),
+      link: agencyHash(tenant, 'settings'),
     };
   });
 }
