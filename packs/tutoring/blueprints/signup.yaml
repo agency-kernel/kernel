@@ -19,6 +19,12 @@ fields:
   - { name: name, type: text, label: field.signup.name, rules: { max_len: 200 } }
   - { name: message, type: text, nullable: true, label: field.signup.message, rules: { max_len: 2000 } }
   - { name: actor_id, type: uuid, nullable: true, label: field.signup.actor }
+  # The account the person asks for (owner 21 Dec: a parent, or a tutor working remotely or in person).
+  - { name: account_type, type: text, label: field.signup.account_type, rules: { options: [parent, tutor] } }
+  - { name: track, type: text, nullable: true, label: field.signup.track, rules: { options: [remote, in_person] } }
+  # The terms version accepted (checked by the kernel against `identity.terms_version`) and when (set by the kernel).
+  - { name: terms_version, type: text, label: field.signup.terms_version, rules: { max_len: 64 } }
+  - { name: terms_accepted_at, type: timestamp, label: field.signup.terms_accepted_at }
   - { name: status, type: text, label: field.common.status }
 indexes:
   # One open request per provider subject in an agency (the kernel's check races; this does not).
@@ -46,6 +52,9 @@ commands:
     by: [user]
     module_only: true
     refused: identity.signup_not_pending
+    # A tutor's request names how they work before anyone accepts it.
+    requires_when:
+      - { when: { account_type: [tutor] }, fields: [track] }
     inputs:
       - { name: actor_id, type: uuid, required: true, label: input.signup.approve.actor_id }
     set:
@@ -56,8 +65,9 @@ commands:
     to: declined
     by: [user]
 create:
-  # Only the kernel's sign-up route creates one; the requester gives `name` and `message`, the kernel the rest.
+  # Only the kernel's sign-up route creates one; the requester gives name, message, account type, track and the
+  # terms version; the kernel the rest.
   module_only: true
-  fields: [org_unit_id, issuer, subject, email, name, message]
+  fields: [org_unit_id, issuer, subject, email, name, message, account_type, track, terms_version, terms_accepted_at]
 update:
   fields: []

@@ -112,6 +112,7 @@ keys:
   identity.redeem_per_minute_address: { group: identity, order: 70, risk: high, help: registry.help.identity.redeem_per_minute_address }
   identity.redeem_limiter_keys_max: { group: identity, order: 80, risk: medium, help: registry.help.identity.redeem_limiter_keys_max }
   identity.self_signup: { group: identity, order: 90, risk: high, help: registry.help.identity.self_signup }
+  identity.terms_version: { group: identity, order: 95, risk: high, help: registry.help.identity.terms_version }
   messaging.lease_seconds: { group: workers, order: 10, risk: medium, help: registry.help.messaging.lease_seconds }
   messaging.dispatch_batch: { group: workers, order: 20, risk: low, help: registry.help.messaging.dispatch_batch }
   automations.batch: { group: workers, order: 30, risk: low, help: registry.help.automations.batch }

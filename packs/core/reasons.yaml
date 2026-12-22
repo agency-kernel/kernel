@@ -191,6 +191,7 @@ reasons:
   - { code: identity.invitee_out_of_scope, status: 403 }
   - { code: identity.signup_email_unverified, status: 403 }
   - { code: identity.signup_pending, status: 409 }
+  - { code: identity.signup_terms_outdated, status: 409 }
   - { code: identity.signup_not_pending, status: 409 }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }

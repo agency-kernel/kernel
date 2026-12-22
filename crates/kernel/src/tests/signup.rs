@@ -81,17 +81,34 @@ fn code(e: KernelError) -> String {
     PortError::from(e).reason().code
 }
 
+/// The requester's fields of a parent who accepts the agency's current terms (`v1`, set by [`World::open`]).
 fn name(n: &str) -> Record {
-    Record::from([("name".to_string(), Value::Text(n.to_string()))])
+    Record::from([
+        ("name".to_string(), Value::Text(n.to_string())),
+        ("account_type".to_string(), Value::Text("parent".into())),
+        ("terms_version".to_string(), Value::Text("v1".into())),
+    ])
 }
 
 impl World {
-    /// Turns the tenant's `identity.self_signup` on (the tenant overlay, as an admin's settings write leaves it).
+    /// Turns the tenant's `identity.self_signup` on with terms version `v1` (the tenant overlay, as an admin's
+    /// settings writes leave it).
     async fn open(&self, t: TenantId) {
+        self.set(t, "identity.self_signup", "true").await;
+        self.set(t, "identity.terms_version", "\"v1\"").await;
+    }
+    async fn set(&self, t: TenantId, key: &str, json: &str) {
         self.admin
             .execute(
-                "INSERT INTO config_values (tenant_id, id, key, value) VALUES ($1, $2, 'identity.self_signup', 'true')",
-                &[&t.0, &Uuid::new_v4()],
+                "DELETE FROM config_values WHERE tenant_id = $1 AND key = $2",
+                &[&t.0, &key],
+            )
+            .await
+            .unwrap();
+        self.admin
+            .execute(
+                "INSERT INTO config_values (tenant_id, id, key, value) VALUES ($1, $2, $3, $4::text::jsonb)",
+                &[&t.0, &Uuid::new_v4(), &key, &json],
             )
             .await
             .unwrap();
@@ -153,6 +170,10 @@ impl World {
 async fn a_request_is_filed_only_where_the_agency_takes_them_and_answers_alike_elsewhere() {
     let Some(w) = world().await else { return };
     let email = Some("new@example.test");
+    // Terms are set in both agencies, so only `identity.self_signup` closes them below.
+    for t in [w.a.id, w.b.id] {
+        w.set(t, "identity.terms_version", "\"v1\"").await;
+    }
     // Off by default: the same answer as an agency that does not exist.
     assert_eq!(
         w.request(w.a.id, "sub-1", email, name("Ada")).await,
@@ -205,6 +226,81 @@ async fn a_request_is_filed_only_where_the_agency_takes_them_and_answers_alike_e
     );
 }
 
+/// The requester's fields of `name` with `k` set to `v`.
+fn with(n: &str, k: &str, v: &str) -> Record {
+    let mut r = name(n);
+    r.insert(k.to_string(), Value::Text(v.to_string()));
+    r
+}
+
+#[tokio::test]
+async fn a_request_holds_the_current_terms_and_the_account_asked_for() {
+    let Some(w) = world().await else { return };
+    let email = Some("new@example.test");
+    w.set(w.a.id, "identity.self_signup", "true").await;
+    // Sign-up on, but no terms version: no request is ever filed without a consent to a known text.
+    assert_eq!(
+        w.request(w.a.id, "sub-1", email, name("Ada")).await,
+        Err("identity.not_member".into()),
+        "an agency without terms takes no request"
+    );
+    w.set(w.a.id, "identity.terms_version", "\"v2\"").await;
+    let mut none = name("Ada");
+    none.remove("terms_version");
+    for (fields, why) in [
+        (name("Ada"), "an older version"),
+        (none, "no version"),
+        (
+            with("Ada", "terms_version", "v3"),
+            "a version that is not the agency's",
+        ),
+    ] {
+        assert_eq!(
+            w.request(w.a.id, "sub-1", email, fields).await,
+            Err("identity.signup_terms_outdated".into()),
+            "{why}"
+        );
+    }
+    let mut manager = with("Ada", "account_type", "manager");
+    manager.insert("terms_version".into(), Value::Text("v2".into()));
+    assert_eq!(
+        w.request(w.a.id, "sub-1", email, manager).await,
+        Err("field.not_an_option".into()),
+        "only the pack's account types"
+    );
+    assert_eq!(w.one("SELECT count(*) FROM signups").await, 0);
+    let id = w
+        .request(w.a.id, "sub-1", email, with("Ada", "terms_version", "v2"))
+        .await
+        .unwrap();
+    let r = w
+        .admin
+        .query_one(
+            "SELECT terms_version, terms_accepted_at = to_timestamp($2), account_type FROM signups WHERE id = $1",
+            &[&id, &(NOW as f64)],
+        )
+        .await
+        .unwrap();
+    let got: (String, bool, String) = (r.get(0), r.get(1), r.get(2));
+    assert_eq!(
+        got,
+        ("v2".into(), true, "parent".into()),
+        "the consent and its time are kept"
+    );
+    // A tutor names how they work before anyone accepts the request.
+    let mut tutor = with("Tim", "account_type", "tutor");
+    tutor.insert("terms_version".into(), Value::Text("v2".into()));
+    let t = w
+        .request(w.a.id, "sub-2", Some("tim@example.test"), tutor)
+        .await
+        .unwrap();
+    assert_eq!(
+        w.accept(&w.coord, t, w.tutor).await,
+        Err("command.field_required".into())
+    );
+    assert_eq!(w.row(t).await.0, "requested");
+}
+
 #[tokio::test]
 async fn a_requester_sets_only_their_own_fields() {
     let Some(w) = world().await else { return };
@@ -216,6 +312,7 @@ async fn a_requester_sets_only_their_own_fields() {
         ("subject", Value::Text("someone-else".into())),
         ("issuer", Value::Text("https://evil.example.test".into())),
         ("status", Value::Text("approved".into())),
+        ("terms_accepted_at", Value::Time(chrono::Utc::now())),
     ] {
         let mut fields = name("Ada");
         fields.insert(f.into(), v);
@@ -275,6 +372,9 @@ async fn nobody_files_or_edits_a_request_through_the_records_api() {
                 ("subject".into(), Value::Text("forged".into())),
                 ("email".into(), Value::Text("f@example.test".into())),
                 ("name".into(), Value::Text("F".into())),
+                ("account_type".into(), Value::Text("parent".into())),
+                ("terms_version".into(), Value::Text("v1".into())),
+                ("terms_accepted_at".into(), Value::Time(chrono::Utc::now())),
             ]),
         )
         .await
@@ -352,7 +452,14 @@ async fn a_pack_whose_requests_members_could_file_or_edit_does_not_load() {
             .is_some_and(|e| e.contains("the sign-up table: update.fields")),
         "an update left open: {open:?}"
     );
-    for field in ["subject", "org_unit_id", "email", "issuer", "actor_id"] {
+    for field in [
+        "subject",
+        "org_unit_id",
+        "email",
+        "issuer",
+        "actor_id",
+        "terms_accepted_at",
+    ] {
         let e = load(&|b| b.update.as_mut().unwrap().fields = Some(vec![field.into()]));
         assert!(
             e.as_deref()
@@ -360,6 +467,13 @@ async fn a_pack_whose_requests_members_could_file_or_edit_does_not_load() {
             "an update naming {field}: {e:?}"
         );
     }
+    let terms = load(&|b| b.update.as_mut().unwrap().fields = Some(vec!["terms_version".into()]));
+    assert!(
+        terms
+            .as_deref()
+            .is_some_and(|e| e.contains("the sign-up table: update.fields")),
+        "the accepted terms version is kept from updates: {terms:?}"
+    );
 }
 
 #[tokio::test]

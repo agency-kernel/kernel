@@ -9,6 +9,10 @@
 //!   open request of the same subject `identity.signup_pending` (a partial unique index, so two at once cannot
 //!   both pass). The requester gives only the create fields the kernel does not own (`field.not_creatable`
 //!   otherwise): the agency, provider subject and verified email are the kernel's, never the caller's.
+//! - Terms consent: the requester names the terms version they accepted (`terms_version`); it must be the agency's
+//!   current one (config `identity.terms_version`), else `identity.signup_terms_outdated`, and the kernel stamps
+//!   `terms_accepted_at`. An agency with no terms version takes no requests (`identity.not_member`): a request is never
+//!   filed without a consent to a known text. The consent is never updatable.
 //! - [`Kernel::accept_signup`] runs the table's one module-only command as the caller (their access rules, the
 //!   lifecycle: an open request only), then checks the chosen person exactly as an invitation's, without a unit
 //!   (`check_invitee`: every membership in one membership's reach of the caller, a tenant-wide admin only by one, nobody
@@ -33,7 +37,18 @@ use crate::{Kernel, KernelError, db, query};
 /// The sign-up blueprint's table (core contract) and the columns the kernel sets and reads.
 pub(crate) const SIGNUP_TABLE: &str = "signups";
 /// Set by the kernel only: a requester naming one is refused (`field.not_creatable`).
-const KERNEL_SET: [&str; 5] = ["org_unit_id", "issuer", "subject", "email", "actor_id"];
+const KERNEL_SET: [&str; 6] = [
+    "org_unit_id",
+    "issuer",
+    "subject",
+    "email",
+    "actor_id",
+    "terms_accepted_at",
+];
+/// The terms version the requester accepted: theirs to give, checked against the agency's, never updatable.
+const TERMS: &str = "terms_version";
+/// The agency's current terms version (registry: text, empty by default; no version = no requests).
+pub(crate) const TERMS_VERSION: ConfigKey = ConfigKey("identity.terms_version");
 /// Whether an agency takes sign-ups (registry: bool, off by default; pack and tenant may turn it on).
 pub(crate) const SELF_SIGNUP: ConfigKey = ConfigKey("identity.self_signup");
 /// The agency's top org units: those with no ancestor but themself in the closure (one only takes requests).
@@ -49,7 +64,7 @@ impl Kernel {
             return Ok(());
         };
         let bad = |m: &str| KernelError::Config(format!("the sign-up table: {m}"));
-        for c in KERNEL_SET {
+        for c in KERNEL_SET.into_iter().chain([TERMS]) {
             t.column(c)
                 .ok_or_else(|| bad(&format!("{c} is required")))?;
         }
@@ -59,7 +74,10 @@ impl Kernel {
             ));
         }
         match &t.update_fields {
-            Some(f) if !f.iter().any(|f| KERNEL_SET.contains(&f.as_str())) => {}
+            Some(f)
+                if !f
+                    .iter()
+                    .any(|f| KERNEL_SET.contains(&f.as_str()) || f == TERMS) => {}
             _ => {
                 return Err(bad(
                     "update.fields must be listed and leave out the kernel's columns",
@@ -142,6 +160,14 @@ impl Kernel {
                         return Err(closed());
                     };
                     let top: Uuid = top.get(0);
+                    let terms = self.setting_in(&s.tx, tenant, TERMS_VERSION).await?;
+                    let Some(terms) = terms.as_str().map(str::trim).filter(|v| !v.is_empty())
+                    else {
+                        return Err(closed());
+                    };
+                    if !matches!(inputs.get(TERMS), Some(Value::Text(v)) if v.trim() == terms) {
+                        return Err(refusal("identity.signup_terms_outdated"));
+                    }
                     let email = verified_email
                         .map(str::trim)
                         .filter(|e| !e.is_empty())
@@ -155,6 +181,11 @@ impl Kernel {
                         ("issuer".to_string(), Value::Text(issuer.to_string())),
                         ("subject".to_string(), Value::Text(subject.to_string())),
                         ("email".to_string(), Value::Text(email.to_string())),
+                        (TERMS.to_string(), Value::Text(terms.to_string())),
+                        (
+                            "terms_accepted_at".to_string(),
+                            Value::Time(self.clock.now(tenant)),
+                        ),
                     ]);
                     let rec = self.s_create(s, &sys, SIGNUP_TABLE, fields).await?;
                     uuid_of(&rec, t.id_column)
