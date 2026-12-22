@@ -1,53 +1,58 @@
 import type { T } from './i18n';
-import { hashFor, PAGES, type Where } from './routes';
+import { hashFor, PAGES, SECTIONS, type Page, type Where } from './routes';
 
-export type TenantChoice = { id: string; name: string };
+/** The first page of a menu item: where its link goes. */
+const first = (w: Where, section: string): Page => PAGES.find((p) => p.console === w.console && p.section === section)!;
 
-/** The dark side navigation: platform pages, then the tenant switcher and the chosen tenant's pages. */
-export function Nav({ where, tenant, tenants, t, open, onSignOut }: {
-  where: Where;
-  tenant: string;
-  tenants: readonly TenantChoice[];
-  t: T;
-  open: boolean;
-  onSignOut: () => void;
-}) {
-  const current = (group: string, id: string) => where.group === group && where.page === id;
-  const link = (group: 'platform' | 'tenant', id: string, label: string) => (
-    <li key={`${group}.${id}`}>
-      <a
-        className="nav-link"
-        href={hashFor(group === 'tenant' ? { group, tenant, page: id } : { group, page: id })}
-        aria-current={current(group, id) ? 'page' : undefined}
-        aria-disabled={group === 'tenant' && !tenant ? true : undefined}
-      >
-        {label}
-      </a>
-    </li>
-  );
-  const switchTo = (id: string) => {
-    location.hash = hashFor({ group: 'tenant', tenant: id, page: where.group === 'tenant' ? where.page : 'overview' });
-  };
+const to = (w: Where, page: string) => hashFor(w.console === 'agency' ? { ...w, page } : { console: 'platform', page });
+
+/**
+ * The menu of the console the route is in. The agency console names the agency and has its six items; the platform
+ * console has its own. Neither links to the other: the platform team reaches an agency from Agencies.
+ */
+export function Nav({ where, t, open, onSignOut }: { where: Where; t: T; open: boolean; onSignOut: () => void }) {
+  const section = PAGES.find((p) => p.console === where.console && p.id === where.page)?.section;
   return (
     <nav className={`side${open ? ' open' : ''}`} aria-label={t('nav.label')} id="console-nav">
-      <h2 className="group">{t('nav.platform')}</h2>
-      <ul>{PAGES.filter((p) => p.group === 'platform').map((p) => link('platform', p.id, t(p.label)))}</ul>
-      <h2 className="group">{t('nav.tenant')}</h2>
-      <label className="switcher">
-        <span className="sr-only">{t('nav.tenant_switcher')}</span>
-        <select value={tenant} onChange={(e) => switchTo(e.target.value)} data-testid="tenant-switcher">
-          {!tenant && <option value="">{t('tenant.none')}</option>}
-          {tenants.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {tenant && <ul>{PAGES.filter((p) => p.group === 'tenant').map((p) => link('tenant', p.id, t(p.label)))}</ul>}
+      <ul>
+        {SECTIONS.filter((s) => s.console === where.console).map((s) => (
+          <li key={s.id}>
+            <a className="nav-link" href={to(where, first(where, s.id).id)} aria-current={s.id === section ? 'page' : undefined}>
+              {t(s.label)}
+            </a>
+          </li>
+        ))}
+      </ul>
       <button type="button" className="sign-out" onClick={onSignOut}>
         {t('signout.action')}
       </button>
     </nav>
+  );
+}
+
+/** The pages of a menu item that has more than one, as tabs above the page (none for a single page). */
+export function Tabs({ where, t }: { where: Where; t: T }) {
+  const page = PAGES.find((p) => p.console === where.console && p.id === where.page);
+  const pages = PAGES.filter((p) => p.console === where.console && p.section === page?.section);
+  const section = SECTIONS.find((s) => s.console === where.console && s.id === page?.section);
+  if (pages.length < 2 || !section) return null;
+  return (
+    <nav className="tabs" aria-label={t(section.label)}>
+      {pages.map((p) => (
+        <a key={p.id} href={to(where, p.id)} aria-current={p.id === where.page ? 'page' : undefined}>
+          {t(p.label)}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** Over every page of an agency the platform team opened: whose console this is, and the way back. */
+export function OperatorBanner({ name, t }: { name: string; t: T }) {
+  return (
+    <p className="operator-banner" role="note" data-testid="operator-banner">
+      <span>{t('operator.banner', { agency: name })}</span>
+      <a href={hashFor({ console: 'platform', page: 'agencies' })}>{t('operator.back')}</a>
+    </p>
   );
 }

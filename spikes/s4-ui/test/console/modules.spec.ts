@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
 const T1 = '00000000-0000-4000-8000-00000000a001';
-const MODULES = `#/tenant/${T1}/modules`;
+const MODULES = `#/agency/${T1}/modules`;
 
 test('one switch per module; turning one off warns the modules that need it', async ({ page }) => {
   await open(page, FIXTURES, MODULES, 1280);

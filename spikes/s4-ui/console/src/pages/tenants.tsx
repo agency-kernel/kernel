@@ -38,7 +38,7 @@ export function TenantsPage({ v, t, locale }: { v: Loaded<TenantList>; t: T; loc
               {d.items.map((r) => (
                 <tr key={r.id}>
                   <th scope="row">
-                    <a href={hashFor({ group: 'tenant', tenant: r.id, page: 'overview' })}>{r.name}</a>
+                    <a href={hashFor({ console: 'agency', agency: r.id, page: 'home', operator: true })}>{r.name}</a>
                   </th>
                   <td>
                     <span className={`chip status-${r.status}`}>{STATUS[r.status] ? t(STATUS[r.status]) : r.status}</span>
