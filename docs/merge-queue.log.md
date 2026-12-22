@@ -373,3 +373,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 01:13 | `approved/boui/console-screens-nav/41cf4e2e861c` | 1 | landed | in a batch of 3; main is now 4d3c8e62ea92; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50937438348 |
 | 2026-12-22 01:13 | `approved/kmod/matching-slots/f63a6e9d13e7` | 1 | landed | in a batch of 3; main is now 4d3c8e62ea92; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50937438348 |
 | 2026-12-22 02:12 | `approved/kmob/phone-app-1/c802f83b11e2` | 1 | landed | main is now e0e06c8c973a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50941457114 |
+| 2026-12-22 02:41 | `approved/boui/console-publish-checks/b152fbe2c8cd` | 1 | landed | in a batch of 2; main is now c74e59110f4a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50946910940 |
