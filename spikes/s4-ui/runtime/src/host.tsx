@@ -367,9 +367,10 @@ export const TOKEN_KEY = 's4.token';
  * The bearer token of this tab. A sign-in hands it over in the URL fragment (`#token=<t>`, optionally
  * `&to=<route>`: the hash route to open), which never reaches a server; it is kept in sessionStorage and removed from
  * the address bar at once (history.replaceState), so it is in no history entry, bookmark or shared link. Later loads
- * read it from sessionStorage.
+ * read it from sessionStorage. `links: false` takes no token from a link (GA22: a link is not tied to a sign-in this
+ * tab started).
  */
-export function takeToken(w: { location: Location; history: History; sessionStorage: Storage }): string | undefined {
+export function takeToken(w: { location: Location; history: History; sessionStorage: Storage }, opts: { links?: boolean } = {}): string | undefined {
   const m = /^#token=([^&]*)(?:&to=(.*))?$/.exec(w.location.hash);
   if (m) {
     // Whatever the fragment holds, it leaves the address bar first: a malformed one (an undecodable escape) is
@@ -384,6 +385,9 @@ export function takeToken(w: { location: Location; history: History; sessionStor
     const token = decode(m[1]);
     const route = m[2] ? decode(m[2]) : null;
     w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${route ? `#${route}` : ''}`);
+    // links off (`links: false`, the web app without a testkit server): the fragment still leaves the address, and
+    // the tab keeps the token it already had, never the link's
+    if (opts.links === false) return stored(w);
     if (!token) return undefined;
     try {
       w.sessionStorage.setItem(TOKEN_KEY, token);
@@ -392,6 +396,10 @@ export function takeToken(w: { location: Location; history: History; sessionStor
     }
     return token;
   }
+  return stored(w);
+}
+
+function stored(w: { sessionStorage: Storage }): string | undefined {
   try {
     return w.sessionStorage.getItem(TOKEN_KEY) ?? undefined;
   } catch {

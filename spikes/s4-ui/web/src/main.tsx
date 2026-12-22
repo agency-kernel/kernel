@@ -18,12 +18,19 @@ import { ModeSwitch } from './blocks/mode-switch/web.tsx';
 import { groupOpen, onPage, toggleGroup, type GroupChoices } from './shell/groups.ts';
 import { chosenScheme, flipScheme, isDark, SCHEME_KEY } from './shell/scheme.ts';
 import { deviceStore, installApp, SELECTION_KEY, selectionSearch } from './install.ts';
+import { loadSettings, signInFirst } from './signin.ts';
 import './styles.css';
 
-// the token first: it may come in the fragment, which the hash router would otherwise read as a route; the selection
-// from the address, or the one kept on the device for a launch from the home screen (f-phone-app, install.ts)
-const sel = { ...readSelection(selectionSearch(location.search, deviceStore)), token: takeToken(window) };
-const location_ = hashLocation('page.home');
+// Read at start (below), after the browser sign-in (signin.ts), which may hand the token over and restore the address
+// the app was opened at. The token first: it may come in the fragment, which the hash router would otherwise read as
+// a route; the selection from the address, or the one kept on the device for a launch from the home screen
+// (f-phone-app, install.ts).
+let sel: ReturnType<typeof readSelection> & { token?: string };
+let location_: ReturnType<typeof hashLocation>;
+function readStart(links: boolean) {
+  sel = { ...readSelection(selectionSearch(location.search, deviceStore)), token: takeToken(window, { links }) };
+  location_ = hashLocation('page.home');
+}
 
 const NO_API: BadgeApi = { query: () => Promise.resolve({ error: 'none' }) };
 
@@ -284,7 +291,13 @@ function App({ manifest }: { manifest: ClientManifest }) {
 }
 
 // Relative to the page: the app is served at the site root (tests) or under /app/ by the server.
-fetch('clients.json')
+loadSettings(window)
+  .then(async (settings) => {
+    const boot = await signInFirst(window, settings.signIn, settings.tokenLinks);
+    if (boot.kind === 'leaving') return new Promise<never>(() => {}); // on the way to the provider: render nothing
+    readStart(settings.tokenLinks);
+    return fetch('clients.json');
+  })
   .then((r) => r.json())
   .then((clients: ClientManifest[]) => {
     const manifest = clients.find((c) => c.id === sel.client) ?? clients.find((c) => c.id === 'web-1')!;

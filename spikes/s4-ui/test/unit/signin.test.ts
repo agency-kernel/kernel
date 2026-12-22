@@ -104,3 +104,112 @@ test('the code exchange: form body with the verifier, no cookies; only a bearer 
   assert.equal(await exchangeCode(cfg, 'abc', 'ver', answer(200, { token_type: 'Bearer' })), null);
   assert.equal(await exchangeCode(cfg, 'abc', 'ver', (async () => { throw new Error('offline'); }) as unknown as typeof fetch), null);
 });
+
+// The launch wiring (web/src/signin.ts): settings, the silent attempt, one prompted retry, no loop after a refusal.
+import { endpointOk, parseConfig, signInFirst } from '../../web/src/signin.ts';
+
+const APP = 'https://app.example.test';
+const settings = { ...cfg };
+
+function fakeWin(href: string, store = memStore(), answer: unknown = { access_token: 'tok', token_type: 'Bearer' }) {
+  const u = new URL(href);
+  const loc = { href: u.href, origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash, assigned: [] as string[], assign(to: string) { this.assigned.push(to); } };
+  const set = (to: string) => { const n = new URL(to, loc.href); Object.assign(loc, { href: n.href, pathname: n.pathname, search: n.search, hash: n.hash }); };
+  const fetched: string[] = [];
+  const w = {
+    location: loc,
+    history: { replaceState: (_s: unknown, _t: string, to: string) => set(to) },
+    sessionStorage: store,
+    crypto: webcrypto,
+    fetch: async (url: string) => { fetched.push(url); return new Response(JSON.stringify(answer), { status: 200 }); },
+  };
+  return { w: w as any, loc, store, fetched };
+}
+
+test('settings: https endpoints (or loopback http), the redirect on the app origin, no user info; else no sign-in', () => {
+  assert.ok(parseConfig(settings, APP));
+  assert.equal(parseConfig({ ...settings, redirect_uri: 'https://evil.example.test/app/' }, APP), null);
+  assert.equal(parseConfig({ ...settings, token_endpoint: 'http://id.example.test/token' }, APP), null);
+  assert.equal(parseConfig({ ...settings, authorization_endpoint: 'https://good.example.test@evil.example.test/' }, APP), null);
+  assert.equal(parseConfig({ ...settings, client_id: '' }, APP), null);
+  assert.equal(parseConfig('<html>', APP), null);
+  assert.ok(endpointOk('http://localhost:8080/authorize') && endpointOk('http://localhost.:8080/x'));
+  assert.ok(!endpointOk('http://192.168.1.4/authorize') && !endpointOk('javascript:alert(1)'));
+});
+
+test('no settings: nothing changes; a token in the tab: no sign-in', async () => {
+  const none = fakeWin(`${APP}/app/?tenant=acme`);
+  assert.deepEqual(await signInFirst(none.w, null), { kind: 'ready' });
+  assert.equal(none.loc.assigned.length, 0);
+  const signed = fakeWin(`${APP}/app/`);
+  signed.store.setItem('s4.token', 't');
+  assert.deepEqual(await signInFirst(signed.w, settings), { kind: 'ready' });
+  assert.equal(signed.loc.assigned.length, 0);
+});
+
+test('launch with no token: silent sign-in, then the code is traded and the opened address comes back', async () => {
+  const a = fakeWin(`${APP}/app/?tenant=acme&roles=coordinator#/clients`);
+  assert.deepEqual(await signInFirst(a.w, settings), { kind: 'leaving' });
+  const to = new URL(a.loc.assigned[0]);
+  assert.equal(to.searchParams.get('prompt'), 'none');
+  const back = fakeWin(`${APP}/app/?code=abc&state=${to.searchParams.get('state')}`, a.store);
+  assert.deepEqual(await signInFirst(back.w, settings), { kind: 'ready' });
+  assert.equal(back.store.getItem('s4.token'), 'tok');
+  assert.deepEqual(back.fetched, [cfg.token_endpoint]);
+  assert.equal(`${back.loc.pathname}${back.loc.search}${back.loc.hash}`, '/app/?tenant=acme&roles=coordinator#/clients');
+  assert.equal(back.loc.assigned.length, 0);
+});
+
+test('the provider needs the person: one prompted sign-in; a refusal starts nothing and leaves no code in the address', async () => {
+  const a = fakeWin(`${APP}/app/`);
+  await signInFirst(a.w, settings);
+  const state = new URL(a.loc.assigned[0]).searchParams.get('state');
+  const b = fakeWin(`${APP}/app/?error=login_required&state=${state}`, a.store);
+  assert.deepEqual(await signInFirst(b.w, settings), { kind: 'leaving' });
+  assert.equal(new URL(b.loc.assigned[0]).searchParams.get('prompt'), null);
+  const forged = fakeWin(`${APP}/app/?tenant=acme&code=attacker&state=forged`, b.store);
+  assert.deepEqual(await signInFirst(forged.w, settings), { kind: 'refused', reason: 'state_mismatch' });
+  assert.equal(forged.loc.assigned.length, 0, 'no loop after a refusal');
+  assert.equal(forged.loc.search, '?tenant=acme');
+  assert.equal(forged.store.getItem('s4.token'), null);
+  assert.equal(forged.fetched.length, 0, 'a forged code is never sent to the provider');
+});
+
+test('a token the provider refuses to issue: signed out, nothing kept', async () => {
+  const a = fakeWin(`${APP}/app/`);
+  await signInFirst(a.w, settings);
+  const state = new URL(a.loc.assigned[0]).searchParams.get('state');
+  const b = fakeWin(`${APP}/app/?code=abc&state=${state}`, a.store, { error: 'invalid_grant' });
+  assert.deepEqual(await signInFirst(b.w, settings), { kind: 'refused', reason: 'exchange' });
+  assert.equal(b.store.getItem('s4.token'), null);
+});
+
+// GA22: a sign-in link's `#token=` is taken only when the server allows links (its testkit builds: the demo, the tests).
+import { parseSettings } from '../../web/src/signin.ts';
+import { takeToken } from '../../runtime/src/host.tsx';
+
+test('links off: the fragment leaves the address, the link token is never taken, the tab keeps its own', () => {
+  const { w, loc, store } = fakeWin(`${APP}/app/?tenant=acme#token=attacker&to=%2Fclients`);
+  store.setItem('s4.token', 'mine');
+  assert.equal(takeToken(w, { links: false }), 'mine', 'a link token is not taken from a link when links are off');
+  assert.equal(store.getItem('s4.token'), 'mine', 'the tab keeps its own token');
+  assert.equal(`${loc.pathname}${loc.search}${loc.hash}`, '/app/?tenant=acme#/clients');
+  const fresh = fakeWin(`${APP}/app/#token=attacker`);
+  assert.equal(takeToken(fresh.w, { links: false }), undefined, 'a fresh tab takes nothing from a link');
+  assert.equal(fresh.store.getItem('s4.token'), null);
+  assert.equal(takeToken(fakeWin(`${APP}/app/#token=demo`).w, { links: true }), 'demo', 'links on: as before');
+});
+
+test('settings: links only when the server says exactly true; absent or anything else is off', () => {
+  assert.equal(parseSettings({ token_links: true }, APP).tokenLinks, true);
+  for (const j of [{}, { token_links: 'true' }, { token_links: 1 }, null, '<html>']) assert.equal(parseSettings(j, APP).tokenLinks, false, JSON.stringify(j));
+  assert.equal(parseSettings({ token_links: true }, APP).signIn, null, 'links alone are no sign-in');
+  assert.ok(parseSettings({ ...settings, token_links: false }, APP).signIn);
+});
+
+test('links off and a link in the address: the tab signs in at the provider instead', async () => {
+  const off = fakeWin(`${APP}/app/#token=attacker`);
+  assert.deepEqual(await signInFirst(off.w, settings, false), { kind: 'leaving' });
+  const on = fakeWin(`${APP}/app/#token=demo`);
+  assert.deepEqual(await signInFirst(on.w, settings, true), { kind: 'ready' });
+});

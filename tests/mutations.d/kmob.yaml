@@ -29,3 +29,39 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/signin.test.ts
     fails_with: "(✖|not ok [0-9]+ -) a kept sign-in older than its lifetime is refused"
+  # A refused answer starts no other sign-in (no loop) and its code is never sent to the provider.
+  - id: kmob-signin-no-loop
+    rule: kmob-2
+    file: spikes/s4-ui/web/src/signin.ts
+    search: "      return { kind: 'refused', reason: cb.reason };"
+    replace: "      return go(false, '');"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) the provider needs the person: one prompted sign-in; a refusal starts nothing"
+  # The app takes only settings whose redirect is its own origin.
+  - id: kmob-signin-redirect-origin
+    rule: kmob-2
+    file: spikes/s4-ui/web/src/signin.ts
+    search: "if (new URL(c.redirect_uri).origin !== origin) return null;"
+    replace: "// redirect origin unchecked"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) settings: https endpoints \\(or loopback http\\), the redirect on the app origin"
+  # GA22: links off, a sign-in link's token is never taken.
+  - id: kmob-signin-link-gate
+    rule: kmob-2
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "    if (opts.links === false) return stored(w);"
+    replace: "    // links unchecked"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "a link token is not taken from a link when links are off"
+  # Links only when the server says exactly true.
+  - id: kmob-signin-links-exact
+    rule: kmob-2
+    file: spikes/s4-ui/web/src/signin.ts
+    search: ".token_links === true"
+    replace: ".token_links"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) settings: links only when the server says exactly true"
