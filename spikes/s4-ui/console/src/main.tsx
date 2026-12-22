@@ -101,7 +101,7 @@ function PageBody({ page, endpoint, list, tenant, draft }: {
 }
 
 function Settings({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
-  const v = useResource<Explain>('settings', token, tenant);
+  const v = useResource<Explain>('settings', token, tenant, sel.locale);
   return <SettingsPage v={v} t={t} tenant={tenant} locale={sel.locale} edit={draft} />;
 }
 
@@ -122,7 +122,7 @@ function Messages({ tenant, draft }: { tenant: string; draft: ReturnType<typeof 
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
   const v = useResource<Versions>('versions', token, tenant);
-  const settings = useResource<Explain>('settings', token, tenant);
+  const settings = useResource<Explain>('settings', token, tenant, sel.locale);
   const theme = useResource<ThemeConfig>('theme', token, tenant);
   const modules = useResource<ModulesConfig>('modules', token, tenant);
   const messages = useResource<MessagesConfig>('messages', token, tenant);

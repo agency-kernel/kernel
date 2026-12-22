@@ -87,7 +87,7 @@ for (const width of WIDTHS)
       for (const h of hashes) {
         await page.evaluate((x) => (location.hash = x), h);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        await expect(page.locator('main.content').locator('[data-state="not-connected"], table, .settings, .theme, .modules, .messages, .publish')).toHaveCount(1);
+        await expect(page.locator('main.content').locator('[data-state="not-connected"], .card.error, table, .settings, .theme, .modules, .messages, .publish')).toHaveCount(1);
         expect(await noSidewaysScroll(page), h).toBe(true);
       }
     });

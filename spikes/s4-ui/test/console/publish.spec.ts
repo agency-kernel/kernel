@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { FIXTURES, LIVE, noSidewaysScroll, open, WIDTHS } from './console.ts';
 
@@ -18,7 +19,7 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
   await expect(page.getByRole('heading', { name: 'Draft · 5 changes' })).toBeVisible();
   const row = (k: string) => page.locator(`tr[data-key="${k}"]`);
   await expect(row('occurrence.join_window_minutes').locator('td.val')).toHaveText(['15', '20']);
-  await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (5)']);
+  await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (4)']);
   await expect(row('theme:ref.color.primary.600').locator('td.val')).toHaveText(['#9c3a1a', '#7a2a10']);
   await expect(row('message:message.occurrence.moved:sms:en').locator('td.val')).toHaveText(['Pack wording', 'New wording']);
   await expect(row('automations.paused').locator('td.val')).toHaveText(['—', 'session_moved']);
@@ -62,12 +63,45 @@ test('scheduled publish: needs a time, then shows as scheduled', async ({ page }
   await expect(publish).toBeDisabled();
   await page.getByLabel('Publish at').fill('2026-12-21T22:00');
   await publish.click();
-  await expect(page.getByRole('status')).toContainText('Version 8 is scheduled for 2026-12-21T22:00.');
+  // a wall time in the tenant's zone (tenant.time_zone: Europe/Paris), sent with that zone's offset then
+  await expect(page.getByLabel('Publish at')).toHaveAccessibleName('Publish at (Europe/Paris)');
+  await expect(page.getByRole('status')).toContainText('Version 8 is scheduled for Dec 21, 2026, 10:00 PM Europe/Paris.');
+  await expect(page.locator('[data-version="8"] [data-at]')).toHaveAttribute('data-at', '2026-12-21T22:00:00+01:00');
   await expect(page.locator('[data-version="7"]')).toContainText('Live');
+});
+
+test('a summer time keeps its own offset, and a drafted time zone is the one used', async ({ page }) => {
+  await seed(page, { 'tenant.time_zone': 'America/New_York' });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await page.getByRole('textbox', { name: /^Reason/ }).fill('New zone');
+  await page.getByRole('radio', { name: 'At a set time' }).check();
+  await page.getByLabel('Publish at').fill('2027-07-01T09:30');
+  await page.getByRole('button', { name: 'Publish version 8' }).click();
+  await expect(page.locator('[data-version="8"] [data-at]')).toHaveAttribute('data-at', '2027-07-01T09:30:00-04:00');
+});
+
+test('a check whose data has not loaded does not pass: publish stays blocked', async ({ page }) => {
+  // the theme cannot load (its chunk refused): a theme change in the draft must not read as checked
+  await page.route('**/assets/config-theme-*.js', (r) => r.abort());
+  await seed(page, { 'theme:ref.color.primary.600': '#7a2a10' });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await page.getByRole('textbox', { name: /^Reason/ }).fill('New primary');
+  const contrast = page.locator('[data-check="contrast"]');
+  await expect(contrast).toHaveAttribute('data-ok', 'false');
+  await expect(contrast).toContainText('not checked yet');
+  await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeDisabled();
+});
+
+test('a tenant with no version yet publishes version 1', async ({ page }) => {
+  await page.route('**/assets/config-versions-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export default { live: 0, items: [] };' }));
+  await seed(page, { 'occurrence.join_window_minutes': 20 });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.getByRole('button', { name: 'Publish version 1' })).toBeVisible();
 });
 
 test('the settings draft counter leads here', async ({ page }) => {
   await open(page, FIXTURES, at('settings'), 1280);
+  await page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name: /^Sessions/ }).click();
   await page.locator('article[data-key="occurrence.late_alert_minutes"]').getByRole('spinbutton').fill('9');
   await page.getByTestId('draft-counter').click();
   await expect(page.locator('tr[data-key="occurrence.late_alert_minutes"] td.val')).toHaveText(['5', '9']);
@@ -85,3 +119,83 @@ for (const width of WIDTHS)
     await expect(page.getByRole('table')).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   });
+
+test('the "now" column is the effective value: a stored value above a lowered ceiling shows as the ceiling', async ({ page }) => {
+  // the tenant stored 150 before the platform lowered the ceiling to 120: the kernel answers value 120, levels.tenant 150
+  const explain = JSON.parse(readFileSync(new URL('../../console/fixtures/settings-explain.json', import.meta.url), 'utf8'));
+  const series = explain.items.find((x: { key: string }) => x.key === 'series.max_occurrences');
+  Object.assign(series, { value: 120, ceiling: 120, max: 120, levels: { ...series.levels, platform: 120, tenant: 150 } });
+  await page.route('**/assets/settings-explain-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(explain)};` }));
+  await seed(page, { 'series.max_occurrences': 100 });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('tr[data-key="series.max_occurrences"] td.val')).toHaveText(['120', '100']);
+});
+
+/** A fixture chunk of the fixtures build refused, as a failed read would be. */
+const refuse = (page: Page, fixture: string) => page.route(`**/assets/${fixture}-*.js`, (r) => r.abort());
+const later = async (page: Page, reason: string) => {
+  await page.getByRole('textbox', { name: /^Reason/ }).fill(reason);
+  await page.getByRole('radio', { name: 'At a set time' }).check();
+};
+
+test('the range check does not pass while settings have not loaded', async ({ page }) => {
+  await refuse(page, 'settings-explain');
+  await seed(page, { 'occurrence.join_window_minutes': 20 });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('[data-check="range"]')).toHaveAttribute('data-ok', 'false');
+  await page.getByRole('textbox', { name: /^Reason/ }).fill('More time');
+  await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeDisabled();
+});
+
+test('the variables check does not pass while messages have not loaded', async ({ page }) => {
+  await refuse(page, 'config-messages');
+  await seed(page, { 'message:message.occurrence.moved:sms:en': 'Moved: {title}' });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('[data-check="variables"]')).toHaveAttribute('data-ok', 'false');
+  await page.getByRole('textbox', { name: /^Reason/ }).fill('Shorter');
+  await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeDisabled();
+});
+
+test('a fixture that cannot load shows an error, not a page stuck loading', async ({ page }) => {
+  await refuse(page, 'settings-explain');
+  await open(page, FIXTURES, at('settings'), 1280);
+  await expect(page.locator('main.content [role="alert"]')).toContainText('Could not load this page');
+});
+
+test('no schedule while the tenant\'s time zone is unknown', async ({ page }) => {
+  await refuse(page, 'settings-explain');
+  await seed(page, { 'theme:ref.color.primary.600': '#7a2a10' });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await later(page, 'New primary');
+  await expect(page.getByRole('alert').filter({ hasText: 'time zone has not loaded' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeDisabled();
+  // publishing now needs no zone
+  await page.getByRole('radio', { name: 'Now' }).check();
+  await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeEnabled();
+});
+
+test('a drafted reset of the time zone schedules in the zone the tenant gets back', async ({ page }) => {
+  // the tenant set New York over the pack's Paris; the draft drops the tenant's value
+  const explain = JSON.parse(readFileSync(new URL('../../console/fixtures/settings-explain.json', import.meta.url), 'utf8'));
+  const tz = explain.items.find((x: { key: string }) => x.key === 'tenant.time_zone');
+  Object.assign(tz, { value: 'America/New_York', source: 'tenant', levels: { ...tz.levels, tenant: 'America/New_York' } });
+  await page.route('**/assets/settings-explain-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(explain)};` }));
+  await seed(page, { 'tenant.time_zone': null });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await later(page, 'Back to the pack zone');
+  await expect(page.getByLabel('Publish at')).toHaveAccessibleName('Publish at (Europe/Paris)');
+});
+
+test('around a clock change: the offset of that moment, and a skipped time refused', async ({ page }) => {
+  await seed(page, { 'occurrence.join_window_minutes': 20 });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await later(page, 'Spring');
+  const publish = page.getByRole('button', { name: 'Publish version 8' });
+  // Paris moves from +01:00 to +02:00 at 02:00 on 29 March 2026: 02:30 does not exist that day
+  await page.getByLabel('Publish at').fill('2026-03-29T02:30');
+  await expect(page.getByRole('alert').filter({ hasText: 'does not exist in Europe/Paris' })).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await page.getByLabel('Publish at').fill('2026-03-29T01:30');
+  await publish.click();
+  await expect(page.locator('[data-version="8"] [data-at]')).toHaveAttribute('data-at', '2026-03-29T01:30:00+01:00');
+});

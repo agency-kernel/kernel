@@ -7,7 +7,7 @@ import { failingSchemes, type ThemeConfig } from '../theme-model';
 import type { MessagesConfig } from './messages';
 import { MESSAGE_DRAFT } from './messages';
 import type { ModulesConfig } from './modules';
-import type { Explain } from './settings';
+import { inheritedValue, type Explain } from './settings';
 import { Resourced } from './state';
 import { draftOverlay, THEME_DRAFT } from './theme';
 
@@ -53,12 +53,13 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
       return { key, label: t(`publish.row.${key === 'modules.enabled' ? 'modules' : key === 'automations.paused' ? 'paused' : 'shadow'}`), detail: key, now: show(now), after: show(value), link: hashFor({ group: 'tenant', tenant, page: 'modules' }) };
     }
     const e = explain?.items.find((x) => x.key === key);
-    const inherited = e ? (e.levels.targeted ?? e.levels.pack ?? e.levels.platform) : undefined;
+    const inherited = e ? inheritedValue(e) : undefined;
     return {
       key,
       label: e?.label ?? key,
       detail: key,
-      now: show(e ? (e.levels.tenant ?? inherited) : undefined),
+      // the effective value: a stored tenant value above the ceiling counts as the ceiling
+      now: show(e ? e.value : undefined),
       after: value === null ? t('publish.inherited_value', { value: show(inherited) }) : show(value),
       link: hashFor({ group: 'tenant', tenant, page: 'settings' }),
     };
@@ -67,12 +68,26 @@ function rows(draft: Draft, s: Sources, t: T, tenant: string): Row[] {
 
 type Check = { id: string; ok: boolean; text: string };
 
-/** The checks publish runs, computed here the same way (the server runs them again and has the last word). */
+/** Which check a draft key needs: a theme token, a message wording, a module list, or a setting. */
+const isSetting = (k: string) => !k.startsWith(THEME_DRAFT) && !k.startsWith(MESSAGE_DRAFT) && !(LIST_KEYS as readonly string[]).includes(k);
+
+/**
+ * The checks publish runs, computed here the same way (the server runs them again and has the last word). A check
+ * whose source has not loaded (loading, refused, not connected) does not pass while the draft holds a key it covers:
+ * the page never says "ready" for a change it could not check.
+ */
 function checks(draft: Draft, s: Sources, t: T): Check[] {
   const explain = ok(s.settings);
   const theme = ok(s.theme);
   const messages = ok(s.messages);
+  const keys = Object.keys(draft);
   const out: Check[] = [];
+  const unchecked = (id: string, label: string, needs: (k: string) => boolean) => {
+    if (keys.some(needs)) out.push({ id, ok: false, text: t('publish.check.unchecked', { check: label }) });
+  };
+  if (!explain) unchecked('range', t('publish.check.range'), isSetting);
+  if (!messages) unchecked('variables', t('publish.check.variables'), (k) => k.startsWith(MESSAGE_DRAFT));
+  if (!theme) unchecked('contrast', t('publish.check.contrast'), (k) => k.startsWith(THEME_DRAFT));
   if (explain) {
     const bad = Object.entries(draft).filter(([k, v]) => {
       const e = explain.items.find((x) => x.key === k);
@@ -109,15 +124,22 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   const [done, setDone] = useState<{ version: number; previous: number; scheduled?: string } | null>(null);
   const diff = useMemo(() => rows(edit.draft, s, t, tenant), [edit.draft, s, t, tenant]);
   const results = useMemo(() => checks(edit.draft, s, t), [edit.draft, s, t]);
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
-  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !at) || !edit.connected;
-  const next = Math.max(...history.items.map((h) => h.version)) + 1;
+  // a schedule is the tenant's wall time: the zone it will have once this publishes (the drafted one, the inherited
+  // one after a drafted reset, else the live one); unknown while settings have not loaded, and then no schedule
+  const zone = tenantZone(edit.draft, ok(s.settings));
+  const shownZone = zone ?? 'UTC';
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: shownZone });
+  const when_ = (iso: string) => `${date.format(new Date(iso))} ${shownZone}`;
+  const scheduled = when === 'later' && at && zone ? withOffset(at, zone) : null;
+  const atProblem = when !== 'later' ? null : !zone ? t('publish.zone_unknown') : at && !scheduled ? t('publish.no_such_time', { zone }) : null;
+  const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected;
+  const next = history.items.length ? Math.max(...history.items.map((h) => h.version)) + 1 : 1;
   const add = (reasonText: string, changes: number, scheduled?: string) => {
     setHistory((h) => ({ live: scheduled ? h.live : next, items: [{ version: next, by: t('publish.you'), at: new Date().toISOString(), reason: reasonText, changes, scheduled }, ...h.items] }));
     setDone({ version: next, previous: history.live, scheduled });
   };
   const publish = () => {
-    add(reason.trim(), diff.length, when === 'later' ? at : undefined);
+    add(reason.trim(), diff.length, when === 'later' ? scheduled ?? undefined : undefined);
     for (const r of diff) edit.set(r.key, undefined);
     setReason('');
   };
@@ -126,7 +148,7 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
     <div className="publish">
       {done && (
         <div className="banner" role="status">
-          <span>{done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: done.scheduled }) : t('publish.live_banner', { version: done.version })}</span>
+          <span>{done.scheduled ? t('publish.scheduled_banner', { version: done.version, at: when_(done.scheduled) }) : t('publish.live_banner', { version: done.version })}</span>
           {!done.scheduled && (
             <button type="button" className="link" onClick={() => restore(done.previous)}>
               {t('publish.restore', { version: done.previous })}
@@ -213,7 +235,12 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               <input type="radio" name="when" checked={when === 'later'} onChange={() => setWhen('later')} />
               {t('publish.later')}
             </label>
-            {when === 'later' && <input type="datetime-local" aria-label={t('publish.at')} value={at} onChange={(e) => setAt(e.target.value)} />}
+            {when === 'later' && <input type="datetime-local" aria-label={t('publish.at', { zone: zone ?? '…' })} value={at} disabled={!zone} onChange={(e) => setAt(e.target.value)} />}
+            {atProblem && (
+              <span className="error" role="alert">
+                {atProblem}
+              </span>
+            )}
           </fieldset>
           <button type="button" className="btn primary big" disabled={blocked} onClick={publish}>
             {t('publish.action', { version: next })}
@@ -228,12 +255,12 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               <span className="who">
                 <b>{t('publish.version', { version: h.version })}</b>
                 <span className="range">
-                  {h.by} · {date.format(new Date(h.at))}
+                  {h.by} · {when_(h.at)}
                 </span>
               </span>
               <span className="what">{t('publish.summary', { n: h.changes, reason: h.reason })}</span>
               {h.scheduled ? (
-                <span className="chip">{t('publish.scheduled', { at: h.scheduled })}</span>
+                <span className="chip" data-at={h.scheduled}>{t('publish.scheduled', { at: when_(h.scheduled) })}</span>
               ) : h.version === history.live ? (
                 <span className="chip status-live">{t('publish.live')}</span>
               ) : (
@@ -247,4 +274,36 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
       </section>
     </div>
   );
+}
+
+/** The tenant's time zone once the draft publishes, or null while it cannot be known (settings not loaded). */
+function tenantZone(draft: Draft, explain: Explain | null): string | null {
+  const item = explain?.items.find((x) => x.key === 'tenant.time_zone');
+  const drafted = draft['tenant.time_zone'];
+  if (typeof drafted === 'string') return drafted;
+  if (!item) return null;
+  return String(drafted === null ? inheritedValue(item) : item.value);
+}
+
+/** A wall-clock time in `zone` (`2026-12-21T22:00`) as an instant with that zone's offset then
+ *  (`2026-12-21T22:00:00+01:00`), so a schedule means the same moment to the server. Null for a wall time the zone
+ *  skips (the hour a clock change jumps over): it names no moment. */
+export function withOffset(local: string, zone: string): string | null {
+  const wall = Date.parse(`${local}:00Z`);
+  const offsetAt = (instant: number) => {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        .formatToParts(instant)
+        .map((x) => [x.type, x.value]),
+    );
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - instant;
+  };
+  // the offset at the wall time, corrected once for a wall time on the other side of a clock change
+  const offset = offsetAt(wall - offsetAt(wall));
+  // a skipped wall time comes back as another one
+  if (new Date(wall - offset + offsetAt(wall - offset)).toISOString().slice(0, 16) !== local) return null;
+  const m = Math.round(offset / 60000);
+  const hh = String(Math.floor(Math.abs(m) / 60)).padStart(2, '0');
+  const mm = String(Math.abs(m) % 60).padStart(2, '0');
+  return `${local}:00${m < 0 ? '-' : '+'}${hh}:${mm}`;
 }
