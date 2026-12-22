@@ -22,15 +22,22 @@ none is used without the owner's yes.
 2. **A field type.** A blueprint field `type: file` holds one file of its record. It declares `file: { max_mb,
    types }`: `types` from a closed kernel list (`pdf`, `png`, `jpeg`, `webp`, `csv`, `txt`), never an active type
    (no SVG, HTML or script), and `max_mb` only lowers the config limit. The record reads the file's metadata (name,
-   type, size, digest), never its bytes.
+   type, size, digest), never its bytes. The field is nullable (a record exists before its file), takes no default,
+   reference or value rules, and is never a create field; a record create or update naming it is refused
+   (`field.kernel_owned`): only the files port writes it.
 3. **Declared limits** (ADR 024): `files.max_bytes` (one file) and `files.tenant_max_bytes` (a tenant's total), each
-   with a min and a max, platform and tenant scope, a tenant value lowering the platform one. The upload route takes
+   with a min and a max, platform and tenant scope, a tenant value lowering the platform one. The tenant total is
+   checked under a per-tenant lock (as the settings version row is), so two uploads at once cannot both pass it; a
+   concurrency test proves it. The upload route takes
    its body limit from `files.max_bytes`, not from `edge.body_max_bytes` (which stays for JSON bodies); a declared
    length over it is refused before the body is read (ADR 026's rule).
 4. **Type by content.** The kernel sniffs the type from the bytes (magic numbers; text as valid UTF-8 with no NUL).
    The client's `Content-Type` and file name are never trusted: a file whose content is not one of the field's
    `types` is refused (`file.type_refused`), the name is kept as display text only (path parts and control
-   characters stripped, length capped).
+   characters stripped, length capped). `csv` and `txt` are both UTF-8 text and cannot be told apart by content: a
+   text file takes the field's declared text type. A CSV is offered as an attachment only, never opened or parsed
+   by the platform: a spreadsheet that opens it may run a cell starting with `=`, `+`, `-` or `@` as a formula
+   (the reader's risk, as for any downloaded CSV).
 5. **Read follows the record.** Upload, replace and delete are an update of the field: the caller needs `edit` on
    the record and the field in its update fields. Download is a read of the field: `view` on the record, and
    `view_internal` when the field is internal. A hidden, unknown or forbidden record or file gives the same answer
@@ -38,7 +45,8 @@ none is used without the owner's yes.
    `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxing `Content-Security-Policy`.
 6. **Lifecycle with the record.** A file belongs to one record and field. A record is created first, then its file
    uploaded, so there is no orphan to collect. Replacing a file deletes the old bytes in the same unit of work; a
-   record deleted, or a tenant removed, deletes its files with it. Each upload, replace and delete writes a trail row
+   record deleted (an erasure), or a tenant removed, deletes its files with it. An archived record keeps its file
+   under the same view rules as its other fields: archiving is a state of the record, not a deletion. Each upload, replace and delete writes a trail row
    (who, when, digest; never the bytes).
 
 ## Alternatives considered

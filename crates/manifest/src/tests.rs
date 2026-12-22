@@ -6016,3 +6016,108 @@ fn a_create_with_child_is_a_fixed_ref_of_a_creatable_entity() {
         "update.with: children are created at create only",
     );
 }
+
+const PARTNER: &str = "packs/tutoring/blueprints/partner.yaml";
+const PARTNER_NOTES: &str = "  - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }\n";
+
+/// The partner blueprint with one more field after `notes`.
+fn partner_with_field(field: &str) -> Result<Manifest, ManifestError> {
+    tutoring_with(
+        PARTNER,
+        PARTNER_NOTES,
+        &format!("{PARTNER_NOTES}  - {field}\n"),
+    )
+}
+
+#[test]
+fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload() {
+    let agreement = "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 10, types: [pdf] } }";
+    let m = partner_with_field(agreement).expect("a file field loads");
+    let fd = m
+        .blueprint("partner")
+        .and_then(|b| b.field("agreement"))
+        .expect("field");
+    assert_eq!(fd.ty, FieldType::File);
+    assert_eq!(
+        fd.file,
+        Some(FileDecl {
+            max_mb: Some(10),
+            types: vec![FileKind::Pdf]
+        })
+    );
+    // Listed as an update field: an upload is an update of the field (ADR 031).
+    let upd = "update:\n  fields: [kind,";
+    tutoring_with_all(&[
+        (
+            PARTNER,
+            PARTNER_NOTES,
+            &format!("{PARTNER_NOTES}  - {agreement}\n"),
+        ),
+        (PARTNER, upd, "update:\n  fields: [agreement, kind,"),
+    ])
+    .expect("a file field may be an update field");
+    for (field, needle) in [
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes }",
+            "agreement: a file field declares its file types",
+        ),
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { types: [] } }",
+            "agreement: a file field takes at least one file type",
+        ),
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 0, types: [pdf] } }",
+            "agreement: file.max_mb is between 1 and 64",
+        ),
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 65, types: [pdf] } }",
+            "agreement: file.max_mb is between 1 and 64",
+        ),
+        (
+            "{ name: agreement, type: file, label: field.partner.notes, file: { types: [pdf] } }",
+            "agreement: a file field is nullable",
+        ),
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, ref: ref_item, file: { types: [pdf] } }",
+            "agreement: a file field takes no default, ref or rules",
+        ),
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, rules: { max_len: 9 }, file: { types: [pdf] } }",
+            "agreement: a file field takes no default, ref or rules",
+        ),
+        (
+            "{ name: agreement, type: text, nullable: true, label: field.partner.notes, file: { types: [pdf] } }",
+            "agreement: only file fields take a file declaration",
+        ),
+        // An active type is not in the kernel's list at all.
+        (
+            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { types: [svg] } }",
+            "unknown variant `svg`",
+        ),
+    ] {
+        let e = partner_with_field(field).expect_err(needle);
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+    // Not a create field: the record exists before its file.
+    let e = tutoring_with_all(&[
+        (
+            PARTNER,
+            PARTNER_NOTES,
+            &format!("{PARTNER_NOTES}  - {agreement}\n"),
+        ),
+        (
+            PARTNER,
+            "create:\n  fields: [kind,",
+            "create:\n  fields: [agreement, kind,",
+        ),
+    ])
+    .expect_err("a file field in create");
+    assert!(
+        e.to_string()
+            .contains("create: agreement is a file, uploaded once the record exists"),
+        "{e}"
+    );
+}

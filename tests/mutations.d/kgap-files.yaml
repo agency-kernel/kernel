@@ -1,0 +1,29 @@
+# Mutation checks of files on records (ADR 031; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kgap-files-1.md.
+format: mutations/1
+mutations:
+  # A file field's column no longer kernel-owned: a record create or update writes the file's metadata itself,
+  # around the files port (its type sniffing, size limits and trail).
+  - id: kgap-files-field-not-record-written
+    rule: kgap-files-1-1
+    file: crates/kernel/src/catalog.rs
+    search: "kernel_owned: f.kernel_owned() || f.ty == FieldType::File,"
+    replace: "kernel_owned: f.kernel_owned() || false,"
+    run: cargo test -q -p kernel --lib a_file_field_is_never_written_by_a_record_write
+    fails_with: "ADR 031: a record write took a file field"
+  # A file field accepted in a create list: a create would promise a field no create can set.
+  - id: kgap-files-not-a-create-field
+    rule: kgap-files-1-1
+    file: crates/manifest/src/validate.rs
+    search: "if what == \"create\" && b.field(name).is_some_and(|fd| fd.ty == FieldType::File) {"
+    replace: "if what == \"create\" && b.field(name).is_some_and(|_| false) {"
+    run: cargo test -q -p manifest a_file_field_declares_its_types
+    fails_with: "a file field in create"
+  # The file declaration no longer checked: a file field with no types, or a text field with a file declaration.
+  - id: kgap-files-declaration-checked
+    rule: kgap-files-1-1
+    file: crates/manifest/src/validate.rs
+    search: "        file_decl(m, f, fd)?;\n"
+    replace: "        let _ = file_decl;\n"
+    run: cargo test -q -p manifest a_file_field_declares_its_types
+    fails_with: "agreement: a file field declares its file types"

@@ -57,7 +57,8 @@ pub fn field_ty(t: FieldType) -> Ty {
         FieldType::Decimal => Ty::Double,
         FieldType::Bool => Ty::Bool,
         FieldType::Timestamp => Ty::Timestamp,
-        FieldType::Json => Ty::Dyn,
+        // A file field holds its metadata object (name, type, size, digest; ADR 031).
+        FieldType::Json | FieldType::File => Ty::Dyn,
     }
 }
 

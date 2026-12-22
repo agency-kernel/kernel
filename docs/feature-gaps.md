@@ -3,7 +3,7 @@
 Source: a read-only audit (26 Nov 2026) of the black-box test suite of an existing product of the target kind
 (tutoring and support programmes, mobile + web): about 140 behaviours and edge cases in 14 domains, checked
 against the ADRs. Only the generic result is kept here. Status per item: COVERED, AWKWARD (possible, no clean
-place in the design) or GAP (not supported).
+place in the design), PLANNED (an accepted design, being built) or GAP (not supported).
 
 ## 1. Gap check against the new platform
 
@@ -38,7 +38,7 @@ capability port (ADR 010), **Plugin** WASM (ADR 009), **UI** server-driven block
 | 17 | **Derived lifecycle with precedence (pre-registered / to validate / to reassign, disjoint)** | AWKWARD | State machines are transition-based; a status computed from several records with precedence has no first-class place |
 | 18 | Contract/charter signature, re-signature after data change | COVERED | Document with signatures + Flow trigger; frozen copy (DM principle 6) |
 | 19 | **Assisted onboarding: staff fill steps for a person, but personal acceptances only by the person** | AWKWARD | No "act on behalf" mode recording both actor and subject, and no rule "this command requires principal = subject" |
-| 20 | Background check: PDF only, 10 MB, replace on re-upload | COVERED | Files kernel service (limits, scan) |
+| 20 | Background check: PDF only, 10 MB, replace on re-upload | PLANNED | `file` field and files port (ADR 031): types by content, size limits, replace in one unit of work; no scan yet |
 | 21 | **OCR suggestions on uploaded documents, never auto-validated** | GAP | No extraction/OCR capability port |
 | 22 | Validation by staff in scope, never by the subject, four-eyes | COVERED | Cedar (principal ≠ resource subject, site scope) |
 | 23 | Qualification with evidence and expiry | COVERED | Qualification (DM) |

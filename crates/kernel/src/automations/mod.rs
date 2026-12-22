@@ -404,6 +404,8 @@ pub(crate) fn command_inputs(
             manifest::FieldType::Json => {
                 Value::Json(serde_json::from_str(v).map_err(|_| bad(name))?)
             }
+            // Refused as a command input at load: a file comes only through the files port (ADR 031).
+            manifest::FieldType::File => return Err(bad(name)),
         };
         out.insert(name.clone(), value);
     }
