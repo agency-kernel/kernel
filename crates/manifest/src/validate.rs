@@ -711,6 +711,7 @@ fn blueprint(
             }
             (_, None) => {}
         }
+        file_decl(m, f, fd)?;
         if let Some(d) = &fd.default {
             let ok = match (fd.ty, d) {
                 (FieldType::Json, serde_yaml_ng::Value::String(s)) => {
@@ -803,6 +804,12 @@ fn blueprint(
                 .flatten()
                 .chain(u.edge_fields.iter().flatten())
         }) {
+            if what == "create" && b.field(name).is_some_and(|fd| fd.ty == FieldType::File) {
+                return Err(err(
+                    f,
+                    format!("create: {name} is a file, uploaded once the record exists (ADR 031)"),
+                ));
+            }
             match b.field(name) {
                 Some(fd)
                     if name != "id"
@@ -3570,3 +3577,42 @@ fn ref_list(m: &Manifest, f: &str, fd: &Field) -> Result<(), ManifestError> {
     }
     Ok(())
 }
+
+/// ADR 031: a `file` field declares the types and size it takes, holds no value before its upload (nullable), and
+/// carries no default, reference or value rules; no other field type takes a `file` declaration.
+fn file_decl(m: &Manifest, f: &str, fd: &crate::Field) -> Result<(), ManifestError> {
+    // The declared max of `files.max_bytes`, in MiB (a field only lowers the key).
+    let most = m
+        .key(FILES_MAX_BYTES.0)
+        .and_then(|k| k.max)
+        .map_or(0, |b| b >> 20);
+    let bad = |why: &str| Err(err(f, format!("{}: {why}", fd.name)));
+    match (fd.ty, &fd.file) {
+        (FieldType::File, None) => bad("a file field declares its file types (file.types)"),
+        (FieldType::File, Some(d)) => {
+            if d.types.is_empty() {
+                return bad("a file field takes at least one file type");
+            }
+            if d.max_mb.is_some_and(|mb| mb == 0 || i64::from(mb) > most) {
+                return bad(&format!("file.max_mb is between 1 and {most}"));
+            }
+            if !fd.nullable {
+                return bad(
+                    "a file field is nullable: a record exists before its file is uploaded",
+                );
+            }
+            if fd.default.is_some()
+                || fd.ref_to.is_some()
+                || fd.rules != crate::FieldRules::default()
+            {
+                return bad("a file field takes no default, ref or rules");
+            }
+            Ok(())
+        }
+        (_, Some(_)) => bad("only file fields take a file declaration"),
+        (_, None) => Ok(()),
+    }
+}
+
+/// The size limit of one file (ADR 031): its declared max bounds a field's `file.max_mb`.
+const FILES_MAX_BYTES: kernel_api::ConfigKey = kernel_api::ConfigKey("files.max_bytes");

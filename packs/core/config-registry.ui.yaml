@@ -102,6 +102,7 @@ keys:
   edge.tenant_write_per_minute: { group: edge, order: 80, risk: high, help: registry.help.edge.tenant_write_per_minute }
   edge.tenant_preview_per_minute: { group: edge, order: 90, risk: high, help: registry.help.edge.tenant_preview_per_minute }
   edge.body_max_bytes: { group: edge, order: 100, risk: medium, help: registry.help.edge.body_max_bytes }
+  files.max_bytes: { group: edge, order: 105, risk: medium, help: registry.help.files.max_bytes }
   edge.limits_refresh_seconds: { group: edge, order: 110, risk: low, help: registry.help.edge.limits_refresh_seconds }
   identity.token_leeway_seconds: { group: identity, order: 10, risk: high, help: registry.help.identity.token_leeway_seconds }
   identity.jwks_cache_seconds: { group: identity, order: 20, risk: high, help: registry.help.identity.jwks_cache_seconds }

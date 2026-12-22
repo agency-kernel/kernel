@@ -273,6 +273,18 @@ keys:
     scopes: [platform, tenant]
     consumers: [server]
     label: config.edge.body_max_bytes
+  # The largest file one upload may hold (ADR 031): a file field's `file.max_mb` only lowers it, and its declared
+  # max bounds every field's `max_mb` at load (the bytes are read whole into memory).
+  - key: files.max_bytes
+    owner: kernel
+    type: int
+    default: 10485760
+    min: 1024
+    max: 67108864
+    ceiling: true
+    scopes: [platform, tenant]
+    consumers: [manifest]
+    label: config.files.max_bytes
   # How long the edge uses a tenant's resolved limits before reading them again (0: every request).
   - key: edge.limits_refresh_seconds
     owner: server

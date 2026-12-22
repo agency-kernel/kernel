@@ -18,6 +18,7 @@ pub mod role;
 pub mod role_check;
 pub mod screens;
 pub mod settings;
+pub mod settings_access;
 pub mod settings_drafts;
 pub mod settings_explain;
 pub mod signin;
@@ -281,6 +282,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(matching::routes())
         .merge(reports::routes())
         .merge(settings::routes())
+        .merge(settings_access::routes())
         .merge(settings_drafts::routes())
         .merge(settings_explain::routes())
         .merge(screens::routes())

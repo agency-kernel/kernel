@@ -1125,7 +1125,9 @@ impl Catalog {
                     name: intern(&f.name),
                     ty: field_sql_type(f),
                     nullable: f.nullable,
-                    kernel_owned: f.kernel_owned(),
+                    // A file is written only through the files port (ADR 031): a record write naming it is
+                    // refused (`field.kernel_owned`), though its field may be listed as one a role may upload.
+                    kernel_owned: f.kernel_owned() || f.ty == FieldType::File,
                     default: sql_default(f),
                     schema: f.schema.as_deref().map(intern),
                     generated: None,
@@ -1642,6 +1644,7 @@ fn sql_type(t: FieldType) -> SqlType {
         FieldType::Bool => SqlType::Bool,
         FieldType::Timestamp => SqlType::Timestamptz,
         FieldType::Date => SqlType::Date,
-        FieldType::Json => SqlType::Jsonb,
+        // A file field holds its file's metadata (ADR 031); the bytes live behind the files port.
+        FieldType::Json | FieldType::File => SqlType::Jsonb,
     }
 }

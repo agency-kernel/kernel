@@ -13,6 +13,32 @@ pub enum FieldType {
     Timestamp,
     Date,
     Json,
+    /// One file of the record (ADR 031): the record holds its metadata (name, sniffed type, size, digest), the
+    /// bytes live behind the `Files` port. Written only through that port (an upload), never by a record write.
+    File,
+}
+
+/// What a `file` field takes (ADR 031): at most `max_mb` (which only lowers `files.max_bytes`) of one of `types`,
+/// each told by the file's content, never by its name or the client's declared type.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileDecl {
+    #[serde(default)]
+    pub max_mb: Option<u32>,
+    pub types: Vec<FileKind>,
+}
+
+/// The file types a field may take: a closed kernel list with no active content (no SVG, HTML or script). `csv` and
+/// `txt` are both UTF-8 text without NUL and cannot be told apart by content: a text file takes the field's text type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    Pdf,
+    Png,
+    Jpeg,
+    Webp,
+    Csv,
+    Txt,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -51,6 +77,9 @@ pub struct Field {
     /// refused like one the caller cannot see (`field.ref_not_found`).
     #[serde(default)]
     pub ref_where: BTreeMap<String, String>,
+    /// The types and size a `file` field takes (required for `file`, refused for the other types).
+    #[serde(default)]
+    pub file: Option<FileDecl>,
 }
 
 /// `ref_covers`: `target` names the target's org-unit field, `unit` this record's (each an access attribute with

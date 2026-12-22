@@ -1,0 +1,34 @@
+# Mutation checks of the roles and access page (bo-roles-access, crates/kernel/src/access_explain.rs; the wording
+# of a residual, crates/kernel/src/access/words.rs, is checked in kernel-access.yaml; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # The page has the settings document's readers (Cedar `view` on the tenant's settings).
+  - id: access-explain-settings-access
+    rule: GQ1
+    file: crates/kernel/src/access_explain.rs
+    search: "            if !self.settings_allowed(&s, ctx, \"view\")? {"
+    replace: "            if false {"
+    run: cargo test -p server --all-features --test settings_access the_access_page_has_the_settings_access
+    fails_with: "NOT THE SETTINGS DOCUMENT'S 403"
+    needs: [db]
+
+  # It reads the tenant's live policy set, not the pack's default.
+  - id: access-explain-live-policies
+    rule: GQ1
+    file: crates/kernel/src/access_explain.rs
+    search: "            let eng = self.engine(&s.tx, ctx.tenant).await?;"
+    replace: "            let eng = self.access.clone();"
+    run: cargo test -p server --all-features --test settings_access the_page_reads_the_tenant_published_policies
+    fails_with: "THE PAGE DID NOT READ THE TENANT'S PUBLISHED POLICIES"
+    needs: [db]
+
+  # An unknown role, entity or action is refused, never answered as `never`.
+  - id: access-explain-unknown-name
+    rule: GQ1
+    file: crates/kernel/src/access_explain.rs
+    search: "            if let Some(n) = name\n                && !all.contains(n)\n            {"
+    replace: "            if let Some(n) = name\n                && false\n                && !all.contains(n)\n            {"
+    run: cargo test -p server --all-features --test settings_access the_check_answers_one_role_entity_and_action_like_the_page
+    fails_with: "AN UNKNOWN NAME WAS ANSWERED"
+    needs: [db]

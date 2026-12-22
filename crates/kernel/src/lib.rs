@@ -8,6 +8,7 @@
 //! trail row with actor, subject and cause. The database layer (`db`) is private to this crate and no database type
 //! appears in its public API.
 pub mod access;
+pub mod access_explain;
 mod app_role;
 pub mod automations;
 mod browse;

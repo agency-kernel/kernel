@@ -108,6 +108,7 @@ reasons:
   - { code: access.not_admin, status: 403 }
   - { code: access.policy_invalid, status: 422, params: [detail] }
   - { code: access.policy_untranslatable, status: 422, params: [detail] }
+  - { code: access.unknown_name, status: 422, params: [what, name] }
   - { code: video.window, status: 409 }
   - { code: video.not_enabled, status: 409 }
   # The video service refused a room call or could not be reached (row f-video-livekit).

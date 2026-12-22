@@ -141,6 +141,8 @@ pub(crate) fn check_params(
             FieldType::Decimal => s.is_some_and(|s| super::db::numeric::canonical(s, 6).is_ok()),
             FieldType::Bool => v.is_boolean(),
             FieldType::Json => true,
+            // A file never travels in a message payload (refused at load).
+            FieldType::File => false,
             FieldType::Uuid => s.is_some_and(|s| Uuid::parse_str(s).is_ok()),
             FieldType::Timestamp => {
                 s.is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok())

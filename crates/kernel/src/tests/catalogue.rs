@@ -172,3 +172,62 @@ async fn gt1_every_reachable_table_is_a_protected_tenant_table() {
     db.drop_all(&[]).await;
     assert!(bad.is_empty(), "GT1:\n  {}", bad.join("\n  "));
 }
+
+/// ADR 031: a `file` field is a jsonb column holding the file's metadata, written only through the files port: a
+/// record create or update naming it is refused (`field.kernel_owned`), even when its blueprint lists it as an update
+/// field (an upload is an update of the field, so a role's update fields say who may upload).
+#[test]
+fn a_file_field_is_never_written_by_a_record_write() {
+    let notes = "  - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }\n";
+    let m = super::commands::pack_with(&[
+        (
+            "packs/tutoring/blueprints/partner.yaml",
+            notes,
+            &format!(
+                "{notes}  - {{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: {{ types: [pdf] }} }}\n"
+            ),
+        ),
+        (
+            "packs/tutoring/blueprints/partner.yaml",
+            "update:\n  fields: [kind,",
+            "update:\n  fields: [agreement, kind,",
+        ),
+    ]);
+    let cat = crate::catalog::Catalog::from_manifest(m);
+    let t = cat.table("partners").expect("partners");
+    let c = t.column("agreement").expect("column");
+    assert_eq!(c.ty, crate::catalog::SqlType::Jsonb);
+    let mut fields = Record::new();
+    fields.insert(
+        "agreement".into(),
+        Value::Json(serde_json::json!({ "name": "a.pdf" })),
+    );
+    let tenant = kernel_api::TenantId(Uuid::nil());
+    let refused = |r: Result<(), crate::KernelError>| match r {
+        Err(crate::KernelError::Invalid(reason)) => assert_eq!(
+            reason.code, "field.kernel_owned",
+            "ADR 031: a record write took a file field"
+        ),
+        other => panic!(
+            "ADR 031: a record write took a file field ({:?})",
+            other.is_ok()
+        ),
+    };
+    // Otherwise a complete partner: the file field alone is what is refused.
+    let mut row = fields.clone();
+    for (f, v) in [
+        ("kind", "partner"),
+        ("name", "A club"),
+        ("status", "active"),
+    ] {
+        row.insert(f.into(), Value::Text(v.into()));
+    }
+    let w = crate::integrity::RecordWrite::for_tests();
+    let none = Record::new();
+    refused(crate::query::insert_with(t, tenant, &row, &none, &[], &w).map(|_| ()));
+    let always = crate::access::Residual::Always;
+    refused(
+        crate::query::update_with(t, tenant, Uuid::nil(), &fields, &none, &always, &[], &w)
+            .map(|_| ()),
+    );
+}

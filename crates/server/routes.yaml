@@ -329,6 +329,11 @@ kernel:
   # (before the PATCH: the probes in tests/settings.rs read every GET before the write).
   - { method: GET, path: "/v1/settings/explain", action: view, resource: Settings, kind: detail }
   # end bo-settings
+  # bo-settings access (lane BO-K, bo-roles-access): what each role may do on each entity type, worded
+  # (crates/server/src/settings_access.rs, kernel `access_explain`); read only, same access as the GET.
+  - { method: GET, path: "/v1/settings/access", action: view, resource: Settings, kind: detail }
+  - { method: GET, path: "/v1/settings/access/check", action: view, resource: Settings, kind: detail }
+  # end bo-settings access
   - { method: PATCH, path: "/v1/settings", action: edit, resource: Settings, kind: write, preview: true, probe_body: { version: 0, values: { tenant.week_starts_on: sunday } } }
 # bo-screens: tenant screen overlays (ADR 030, `crates/server/src/screens.rs`): the same principals as the settings
 # (view to read, edit to save and publish). `crates/server/tests/screens.rs` probes these for a role without the
