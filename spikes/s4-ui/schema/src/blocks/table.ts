@@ -15,6 +15,9 @@ const Column = z
     at: At.optional(),
     /** Cells (Phase 1): a second, muted line from another field of the row, and an icon registry name before the value. */
     secondary: z.string().optional(),
+    /** G-UIK-3: how the second line draws: its own format and value -> tone map (`{ format: pill }` puts a pill under
+     *  the value, two stacked pills when the value is a pill too). Without it, muted text. */
+    secondary_as: z.object({ format: FormatName, tone_map: map(ToneName).optional() }).strict().optional(),
     icon: IconName.optional(),
     /** A `pill` column's value -> tone map (G25): config, never code; a value the map lacks is neutral. */
     tone_map: map(ToneName).optional(),
@@ -24,7 +27,8 @@ const Column = z
     /** A `steps` column's steps in order (G25): each step's key in the value, its label, an icon. */
     steps: z.array(z.object({ key: z.string().max(64), label: Label, icon: IconName.optional() }).strict()).min(1).max(12).optional(),
     /** A `range`, `date_range` or `datetime_span` column (G-PCB-3, G-PCC-PW4, G-PCB-20): its field is the low end (the
-     *  start), `to` the row's field of the high end (the end), `unit` shown after a `range`. */
+     *  start), `to` the row's field of the high end (the end), `unit` shown after a `range`. A `counter` column
+     *  (G-UIK-3): its field is the count, `to` the row's field of the total (`2/5`). */
     range: z.object({ to: z.string(), unit: Label.optional() }).strict().optional(),
     /** G-RESP-2: how much the column matters when the list is wider than its frame (1 most, 9 least). While the table
      *  does not fit, the column with the highest number hides first (a tie: the later column); a column without a
@@ -57,6 +61,17 @@ export const TableProps = z
      * 3) are marked for the theme to draw. */
     rank: z.object({ label: Label.optional(), by: z.string().optional(), podium: z.number().int().min(0).max(5).optional() }).strict().optional(),
     card: z.object({ title: z.string(), meta: z.array(z.string()).optional(), badge: z.string().optional() }).strict().optional(),
+    /** G-UIK-2: the row's details open in place, under the row, from a toggle in its first cell (an alternative to a
+     *  drawer): key-value cards, each with a registry icon, a title and 1-4 columns. Fields are the list's own: only
+     *  what its query returned is shown, so the details read nothing more. Drawn by the records table only: its cards
+     *  view, the mock table and native ignore it (a list with `collapse: cards` has no details on a phone). */
+    row_detail: z
+      .object({
+        label: Label.optional(),
+        sections: z.array(z.object({ label: Label.optional(), icon: IconName.optional(), columns: z.number().int().min(1).max(4).optional(), fields: z.array(z.string()).min(1).max(24) }).strict()).min(1).max(8),
+      })
+      .strict()
+      .optional(),
     /** The list's own empty state: its line (`label`), and above it (G-PCL-4) a registry icon and a title. */
     empty: z.object({ label: Label, icon: IconName.optional(), title: Label.optional(), action: CommandAction.optional() }).strict().optional(),
     drag_source: z.object({ drop_on: NodeId, command: CommandRef, args: Args.optional() }).strict().optional(),

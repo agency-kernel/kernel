@@ -1,0 +1,17 @@
+# G-UIK-2 row details: a toggle in the row's first cell opens key-value cards under the row (an alternative to the
+# drawer). Each card has a registry icon, a title and its own column count; the fields are the list's own.
+cases:
+  - id: people-details
+    title: A person's identity and contact cards open under their row
+    node:
+      type: block
+      id: list
+      block: table@2
+      props:
+        query: q.invoices.list
+        columns: [number, payer, { field: status, format: pill }]
+        row_detail:
+          label: Details
+          sections:
+            - { label: Identity, icon: user, columns: 2, fields: [payer, number] }
+            - { label: Status, icon: check, fields: [status, amount] }

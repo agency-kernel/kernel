@@ -1,0 +1,58 @@
+# Mutation checks of row details opened under the row (lane K-RESP, G-UIK-2; spikes/s4-ui; format and rules:
+# tests/mutations.d/README.md). One file per K-RESP row branch. Rules: docs/lessons.d/kresp-g-uik-2.md.
+format: mutations/1
+mutations:
+  # A row's toggle opens nothing: no details under the row.
+  - id: kresp-uik2-detail-row
+    rule: kresp-g-uik-2-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "{p.row_detail && openRows.has(String(row.id)) && ("
+    replace: "{p.row_detail && openRows.has('never') && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off row-detail'
+    fails_with: "G-UIK-2: DETAILS UNDER THE ROW"
+  # The toggle always says closed: a screen reader is not told the details opened.
+  - id: kresp-uik2-expanded-state
+    rule: kresp-g-uik-2-1
+    file: spikes/s4-ui/web/src/blocks/row-detail/web.tsx
+    search: "aria-expanded={expanded}"
+    replace: "aria-expanded={false}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off row-detail'
+    fails_with: "G-UIK-2: THE TOGGLE SAYS IT IS OPEN"
+  # A card's icon is dropped: no icon tile in its header.
+  - id: kresp-uik2-icon-tile
+    rule: kresp-g-uik-2-1
+    file: spikes/s4-ui/web/src/blocks/row-detail/web.tsx
+    search: "              {s.icon && ("
+    replace: "              {false && s.icon && ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off row-detail'
+    fails_with: "G-UIK-2: AN ICON TILE PER CARD"
+  # The validator skips row-detail fields: a field the list query does not return compiles.
+  - id: kresp-uik2-detail-fields-checked
+    rule: kresp-g-uik-2-1
+    file: spikes/s4-ui/compiler/src/validate.ts
+    search: "for (const s of props.row_detail?.sections ?? [])"
+    replace: "for (const s of props.row_detail_never?.sections ?? [])"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/row-detail.test.ts'
+    fails_with: "G-UIK-2: UNDECLARED DETAIL FIELD REFUSED"
+  # The table@2 downgrader keeps row_detail: an older client gets a prop it does not know.
+  - id: kresp-uik2-downgrade-drops
+    rule: kresp-g-uik-2-1
+    file: spikes/s4-ui/compiler/src/compile.ts
+    search: "const { collapse, collapse_at, card, row_detail, drag_source,"
+    replace: "const { collapse, collapse_at, card, drag_source,"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/row-detail.test.ts'
+    fails_with: "G-UIK-2: DOWNGRADE DROPS ROW_DETAIL"
+  # The toggle is named from the raw first-column value: a pair reads "[object Object]".
+  - id: kresp-uik2-toggle-name-text
+    rule: kresp-g-uik-2-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "${rowName(row) || row.id}"
+    replace: "${columnValue(row, cols[0]) ?? row.id}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off row-detail'
+    fails_with: "G-UIK-2: THE TOGGLE NAMES ITS ROW IN WORDS"

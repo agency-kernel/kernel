@@ -3,7 +3,7 @@
 // Anything unknown (format, tone, a value a link cannot carry) renders as plain text: the fallback rule.
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
-import { elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
+import { avatarOf, counterOf, counterTone, elapsedOf, formatHref, formatOf, formatValue, iconFor, labelsOf, pillTone, stepsOf, toneCssVar, toneOf, type FormatOptions, type StepConfig } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 
 /** The options a document gives every format: the tenant's declared currency (when the document carries one). */
@@ -98,6 +98,30 @@ export function Formatted({ v, format, ctx, tones, icons, steps, zone, text, inL
         </span>
       );
     }
+    // G-UIK-3: `2/5` as a pill, its tone from the registry's counterTone
+    case 'counter': {
+      const c = counterOf(v);
+      if (!c) return shown;
+      const tone = counterTone(c);
+      return (
+        <span className="badge pill counter" data-tone={tone} data-complete={tone === 'success' ? 'true' : 'false'} style={{ color: toneCssVar(tone) }}>
+          {shown}
+        </span>
+      );
+    }
+    // G-UIK-3: the initials on the name's own category tone (decoration only), then the name
+    case 'avatar': {
+      const a = avatarOf(shown, ctx.locale);
+      if (!a) return shown;
+      return (
+        <span className="avatar-cell">
+          <span className="avatar" aria-hidden="true" data-tone={a.tone} style={{ color: toneCssVar(a.tone) }}>
+            {a.initials}
+          </span>
+          <span>{shown}</span>
+        </span>
+      );
+    }
     case 'mailto':
     case 'tel': {
       const href = inLink ? null : formatHref(format, v);
@@ -112,7 +136,7 @@ export function Formatted({ v, format, ctx, tones, icons, steps, zone, text, inL
  * A table cell's frame (Phase 1 cells): an optional registry icon before the value and an optional muted second
  * line (another field of the row). With neither, the value alone, unchanged.
  */
-export function CellFrame({ icon, secondary, children }: { icon?: string; secondary?: string; children: ReactNode }): ReactNode {
+export function CellFrame({ icon, secondary, children }: { icon?: string; secondary?: ReactNode; children: ReactNode }): ReactNode {
   if (!icon && secondary === undefined) return children;
   return (
     <span className="cell-frame">
@@ -123,6 +147,14 @@ export function CellFrame({ icon, secondary, children }: { icon?: string; second
       {secondary !== undefined ? <span className="cell-secondary">{secondary}</span> : null}
     </span>
   );
+}
+
+/**
+ * A table cell's second line (G-UIK-3): the secondary field's text, or, when the column names `secondary_as`, the
+ * value drawn in that format (a pill under the value). One helper for both table renderers (records and mock).
+ */
+export function secondLine(v: unknown, text: string, as: { format: string; tone_map?: unknown } | undefined, ctx: RenderCtx, zone?: string): ReactNode {
+  return as ? <Formatted v={v} format={as.format} ctx={ctx} tones={as.tone_map} zone={zone} text={text} /> : text;
 }
 
 /** A tile's accent (Phase 1 tiles): a threshold's tone when one holds, else the tile's own tone, else none. */

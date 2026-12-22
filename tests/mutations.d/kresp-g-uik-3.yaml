@@ -1,0 +1,49 @@
+# Mutation checks of table cell formats (lane K-RESP, G-UIK-3; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# One file per K-RESP row branch. Rules: docs/lessons.d/kresp-g-uik-3.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # The avatar format draws the name alone: no initials on a tone.
+  - id: kresp-uik3-avatar
+    rule: kresp-g-uik-3-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "      const a = avatarOf(shown, ctx.locale);"
+    replace: "      const a = null as ReturnType<typeof avatarOf>;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off cells-uik3'
+    fails_with: "G-UIK-3: LETTER AVATAR"
+  # The counter format draws plain text instead of the x/y pill.
+  - id: kresp-uik3-counter
+    rule: kresp-g-uik-3-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "      const c = counterOf(v);"
+    replace: "      const c = null as ReturnType<typeof counterOf>;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off cells-uik3'
+    fails_with: "G-UIK-3: COUNTER PILL"
+  # A column's second line ignores its format: muted text where a stage pill belongs.
+  - id: kresp-uik3-stacked-pills
+    rule: kresp-g-uik-3-1
+    file: spikes/s4-ui/web/src/formats.tsx
+    search: "  return as ? <Formatted v={v} format={as.format}"
+    replace: "  return as && false ? <Formatted v={v} format={as.format}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off cells-uik3'
+    fails_with: "G-UIK-3: STACKED PILLS"
+  # The counter's tone stays neutral while under way (2/5 should read info).
+  - id: kresp-uik3-counter-tone
+    rule: kresp-g-uik-3-1
+    file: spikes/s4-ui/runtime/src/registry/formats.ts
+    search: "c.n > 0 ? 'info' : 'neutral';"
+    replace: "c.n > 0 ? 'neutral' : 'neutral';"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/cell-formats-uik3.test.ts'
+    fails_with: "a counter's tone: neutral at zero, info while under way, success once complete"
+  # The mock table's cell ignores the column's second-line format: plain text where a pill belongs.
+  - id: kresp-uik3-mock-second-line
+    rule: kresp-g-uik-3-1
+    file: spikes/s4-ui/web/src/registry.tsx
+    search: "col.secondary_as, ctx) : undefined}"
+    replace: "undefined, ctx) : undefined}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off cells-uik3'
+    fails_with: "G-UIK-3: MOCK STACKED PILLS"

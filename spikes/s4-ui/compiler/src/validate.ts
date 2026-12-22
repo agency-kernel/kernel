@@ -443,6 +443,8 @@ export function validateBundle(b: Bundle): ReasonCode[] {
         const fieldRefs: string[] = [];
         for (const c of props.columns ?? []) fieldRefs.push(fieldOf(c));
         for (const s of props.sections ?? []) for (const x of s.fields ?? []) fieldRefs.push(fieldOf(x));
+        // G-UIK-2: a row's details show only fields the list's own query returns (no extra request)
+        for (const s of props.row_detail?.sections ?? []) for (const x of s.fields ?? []) fieldRefs.push(fieldOf(x));
         if (props.title && typeof props.title === 'string' && blockRef.startsWith('detail')) fieldRefs.push(props.title);
         // a detail's subtitle names fields; a page header's is a label (G102)
         if (blockRef.startsWith('detail@') && Array.isArray(props.subtitle)) for (const x of props.subtitle) fieldRefs.push(x);

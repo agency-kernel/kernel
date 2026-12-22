@@ -362,6 +362,7 @@ order.up: Monter
 region.close_drawer: Fermer
 table.all: Tous
 table.columns_hidden: 'Masquées à cette largeur : {names}'
+table.details: Détails
 table.export: Exporter en CSV
 table.more_actions: "Plus d'actions"
 table.next: Suivant

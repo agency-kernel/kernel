@@ -1,0 +1,6 @@
+/* G-UIK-3 cell formats: the x/y counter pill and the letter avatar. Tokens only; a tone's colour comes inline from
+   toneCssVar, its soft background mixed from it. */
+.counter { font-variant-numeric: tabular-nums; }
+.avatar-cell { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2em; height: 2em; border-radius: 50%; font-size: var(--font-size-small); font-weight: var(--font-weight-strong); background: color-mix(in srgb, currentColor 14%, transparent); }
+.cell-secondary .badge { margin-top: 2px; }
