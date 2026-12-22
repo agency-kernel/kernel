@@ -36,3 +36,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [030](030-tenant-screen-overlays.md) | Tenant screen overlays: label overrides per language, hide and partial order by id, applied server-side after Cedar field pruning, draft and publish | proposed |
 | [031](031-files.md) | Files: bytes in Postgres under RLS behind a port, a `file` field type with declared limits and sniffed types, read through the owning record, no public URL | proposed |
 | [032](032-onboarding-steps.md) | Onboarding steps: declared per audience, status derived, done only by the right person | proposed |
+| [033](033-form-rules.md) | Form rules: visible, required and read-only declared once on the entity, checked by the server, read by the form; a hidden value is cleared, kept or refused | proposed |
