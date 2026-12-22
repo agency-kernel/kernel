@@ -1,0 +1,20 @@
+# Mutation checks of lane K-MOD: the flow principal's view of pairs (format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  - id: system-flow-reads-engagements
+    rule: GA3
+    file: packs/tutoring/access/policies.d/engagement-system-flow.cedar
+    search: "when { resource.tenant == principal.tenant };"
+    replace: "when { false };"
+    run: cargo test -p server --all-features --test matching the_flow_principal_views_pairs_and_no_person_gains_from_it
+    fails_with: "the flow principal reads a pair of its agency"
+    needs: [db]
+
+  - id: system-flow-views-only
+    rule: GA3
+    file: packs/tutoring/access/policies.d/engagement-system-flow.cedar
+    search: "action == Action::\"view\", resource is Engagement)"
+    replace: "action in [Action::\"view\", Action::\"edit\", Action::\"create\"], resource is Engagement)"
+    run: cargo test -p server --all-features --test matching the_flow_principal_views_pairs_and_no_person_gains_from_it
+    fails_with: "the flow principal edited a pair"
+    needs: [db]
