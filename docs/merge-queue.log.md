@@ -395,3 +395,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 07:52 | `approved/kgap/resp-1/9762712149a4` | 1 | landed | main is now 48c1ff5e41b0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50998913784 |
 | 2026-12-22 08:46 | `approved/kmob/browser-signin-2/7f8da0b24917` | 1 | landed | main is now 009e8d07e78a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51009598613 |
 | 2026-12-22 08:47 | `approved/kmob/browser-signin-3a/996fe0d65192` | 1 | conflict | kmob/browser-signin-3a does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51012350686 |
+| 2026-12-22 08:48 | `approved/kmob/browser-signin-3b/e0f5aae73936` | 1 | conflict | kmob/browser-signin-3b does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51012350686 |
