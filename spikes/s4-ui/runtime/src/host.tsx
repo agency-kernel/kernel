@@ -371,32 +371,37 @@ export const TOKEN_KEY = 's4.token';
  * tab started).
  */
 export function takeToken(w: { location: Location; history: History; sessionStorage: Storage }, opts: { links?: boolean } = {}): string | undefined {
-  const m = /^#token=([^&]*)(?:&to=(.*))?$/.exec(w.location.hash);
-  if (m) {
+  const link = readLink(w.location.hash);
+  if (link) {
     // Whatever the fragment holds, it leaves the address bar first: a malformed one (an undecodable escape) is
     // dropped, never left in the URL or the history.
-    const decode = (s: string) => {
-      try {
-        return decodeURIComponent(s);
-      } catch {
-        return null;
-      }
-    };
-    const token = decode(m[1]);
-    const route = m[2] ? decode(m[2]) : null;
-    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${route ? `#${route}` : ''}`);
+    w.history.replaceState(null, '', `${w.location.pathname}${w.location.search}${link.route ? `#${link.route}` : ''}`);
     // links off (`links: false`, the web app without a testkit server): the fragment still leaves the address, and
     // the tab keeps the token it already had, never the link's
     if (opts.links === false) return stored(w);
-    if (!token) return undefined;
+    if (!link.token) return undefined;
     try {
-      w.sessionStorage.setItem(TOKEN_KEY, token);
+      w.sessionStorage.setItem(TOKEN_KEY, link.token);
     } catch {
       // storage refused (a private window): the token lives in this page only
     }
-    return token;
+    return link.token;
   }
   return stored(w);
+}
+
+/** A sign-in link's fragment (`#token=<t>&to=<route>`), decoded (null: an undecodable part); none: not a link. */
+export function readLink(hash: string): { token: string | null; route: string | null } | undefined {
+  const m = /^#token=([^&]*)(?:&to=(.*))?$/.exec(hash);
+  if (!m) return undefined;
+  const decode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return null;
+    }
+  };
+  return { token: decode(m[1]), route: m[2] ? decode(m[2]) : null };
 }
 
 function stored(w: { sessionStorage: Storage }): string | undefined {

@@ -113,7 +113,7 @@ const settings = { ...cfg };
 
 function fakeWin(href: string, store = memStore(), answer: unknown = { access_token: 'tok', token_type: 'Bearer' }) {
   const u = new URL(href);
-  const loc = { href: u.href, origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash, assigned: [] as string[], assign(to: string) { this.assigned.push(to); } };
+  const loc = { href: u.href, origin: u.origin, pathname: u.pathname, search: u.search, hash: u.hash, assigned: [] as string[], assign(to: string) { this.assigned.push(to); }, replaced: [] as string[], replace(to: string) { this.replaced.push(to); } };
   const set = (to: string) => { const n = new URL(to, loc.href); Object.assign(loc, { href: n.href, pathname: n.pathname, search: n.search, hash: n.hash }); };
   const fetched: string[] = [];
   const w = {
@@ -225,4 +225,37 @@ test('the address that comes back is a path on this origin only, never another h
     assert.deepEqual(await signInFirst(back.w, settings), { kind: 'ready' });
     assert.equal(back.loc.href, `${APP}/app/`, `a kept route to another host is not restored: ${route}`);
   }
+});
+
+import { handsOff, linkToKeep } from '../../web/src/signin.ts';
+import { TOKEN_KEY } from '../../runtime/src/host.tsx';
+
+test('a sign-in the usager app started comes back to the web app, which goes on to it holding the token', async () => {
+  const route = '/app/native/page.sessions?week=2';
+  const a = fakeWin(`${APP}/app/native/page.sessions?week=2`);
+  await signInFirst(a.w, settings);
+  const state = new URL(a.loc.assigned[0]).searchParams.get('state');
+  assert.equal(JSON.parse(a.store.getItem(PENDING_KEY)!).route, route);
+  const back = fakeWin(`${APP}/app/?code=abc&state=${state}`, a.store);
+  assert.deepEqual(await signInFirst(back.w, settings), { kind: 'leaving' });
+  assert.deepEqual(back.loc.replaced, [route], 'the same tab goes on to the usager app, in place of the callback');
+  assert.equal(back.store.getItem(TOKEN_KEY), 'tok');
+  assert.equal(back.loc.search, '', 'the answer left the address first');
+});
+
+test('only the usager app\'s own paths are handed on: nothing else leaves the web app', () => {
+  assert.ok(handsOff(settings, '/app/native/') && handsOff(settings, '/app/native/page.x?a=1#b'));
+  for (const route of ['/app/', '/app/#/page.x', '/app/nativex/', '/app/native', '/app/native/../x', '/app/native/%2e%2e/x', '/app/native/%2E./x', '//evil.example.test/app/native/', '/\\evil.example.test/app/native/', '/app/native/\\..\\x']) {
+    assert.equal(handsOff(settings, route), false, `only the usager app's own path is handed on: ${route}`);
+  }
+});
+
+test('the usager app keeps a sign-in link\'s token only when the settings allow links', () => {
+  const on = parseSettings({ token_links: true }, APP);
+  const off = parseSettings({}, APP);
+  assert.equal(linkToKeep(off, 'tok'), null, 'the usager app keeps no link token when links are off');
+  assert.equal(linkToKeep(parseSettings({ token_links: 'true' }, APP), 'tok'), null);
+  assert.equal(linkToKeep(on, 'tok'), 'tok');
+  assert.equal(linkToKeep(on, ''), null);
+  assert.equal(linkToKeep(on, null), null);
 });

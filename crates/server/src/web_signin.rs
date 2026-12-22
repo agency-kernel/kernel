@@ -49,6 +49,21 @@ impl WebSignIn {
     }
 }
 
+/// The usager app's `/app/native/signin.json` (f-phone-app-signin): the web app's settings when the web app is served,
+/// since the provider sends the person back to it and it hands them on to the usager app
+/// (spikes/s4-ui/web/src/signin.ts), else no sign-in; sign-in links as for the web app. Its pages call no provider: no
+/// `connect`, the usager app's CSP stays closed.
+pub fn for_native(web: &WebSignIn, web_app: bool, links: bool) -> WebSignIn {
+    if web_app {
+        WebSignIn {
+            doc: web.doc.clone(),
+            connect: None,
+        }
+    } else {
+        WebSignIn::off(links)
+    }
+}
+
 /// The settings from the values of `VARS` in order (`None`: unset or empty); `links`: a testkit build.
 pub fn settings(v: [Option<String>; 6], links: bool) -> Result<WebSignIn, String> {
     // the issuer is the API's own setting (oidc.rs) and is set without a browser sign-in: it does not count here
@@ -108,12 +123,13 @@ fn endpoint(v: &str, var: &str) -> Result<reqwest::Url, String> {
     // the parser drops tab and newline silently: refuse them, so the published text is the one checked
     if v.len() > 500
         || v.chars().any(char::is_control)
+        || v != v.trim()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
     {
         return Err(format!(
-            "{var} must have no user info, fragment or control character, at most 500 bytes"
+            "{var} must have no user info, fragment, control character or surrounding space, at most 500 bytes"
         ));
     }
     let host = url.host_str().unwrap_or("");
@@ -223,6 +239,23 @@ mod tests {
     }
 
     #[test]
+    fn the_usager_app_signs_in_through_the_web_app_or_not_at_all() {
+        let web = settings(good(), false).unwrap();
+        let n = for_native(&web, true, false);
+        assert_eq!(
+            n.doc, web.doc,
+            "the web app's settings: its address is the redirect"
+        );
+        assert_eq!(n.connect, None, "the usager app's pages call no provider");
+        assert_eq!(
+            for_native(&web, false, false),
+            WebSignIn::off(false),
+            "no web app to come back to: no sign-in for the usager app"
+        );
+        assert_eq!(for_native(&web, false, true), WebSignIn::off(true));
+    }
+
+    #[test]
     fn some_set_is_refused_naming_the_missing_variable() {
         let mut g = good();
         g[2] = None;
@@ -256,6 +289,16 @@ mod tests {
             assert!(
                 settings(with(i, bad), false).is_err(),
                 "an endpoint holding a control character is refused: {bad:?}"
+            );
+        }
+        // the URL parser strips them too (rev4 #53): the published text must be the one checked
+        for (i, bad) in [
+            (1, " https://id.example.test/authorize"),
+            (4, "https://app.example.test/app/ "),
+        ] {
+            assert!(
+                settings(with(i, bad), false).is_err(),
+                "an endpoint with space around it is refused: {bad:?}"
             );
         }
         let local = |i: usize, v: &str| {

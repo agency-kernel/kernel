@@ -156,9 +156,15 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     )
 }
 
-/// The usager app's routes, serving the build `AP_NATIVE_DIR` names.
+/// The usager app's routes, serving the build `AP_NATIVE_DIR` names, and its sign-in settings
+/// (`crate::web_signin::for_native`: through the web app when it is served).
 pub fn native_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    routes_at(Mount::Native, NATIVE_APP.clone())
+    let signin = crate::web_signin::for_native(
+        &crate::web_signin::WEB,
+        APP.is_some(),
+        cfg!(feature = "testkit"),
+    );
+    routes_with(Mount::Native, NATIVE_APP.clone(), Some(signin))
 }
 
 /// The routes of `mount` over `app` (none: every path under it is an unknown route). Each mount's paths are written
@@ -170,8 +176,8 @@ pub fn routes_at<S: Clone + Send + Sync + 'static>(
     routes_with(mount, app, None)
 }
 
-/// `routes_at`, and for the web app its browser sign-in (`crate::web_signin`): `/app/signin.json` answers the
-/// server's document (`None`: the build's own file), and with a sign-in on, the pages' CSP lets them call the identity
+/// `routes_at`, and the browser sign-in (`crate::web_signin`): `<mount>/signin.json` answers the server's document
+/// (`None`: the build's own file); for the web app, and with a sign-in on, the pages' CSP lets them call the identity
 /// provider's origin and no other (`page_csp`).
 pub fn routes_with<S: Clone + Send + Sync + 'static>(
     mount: Mount,
@@ -213,6 +219,10 @@ pub fn routes_with<S: Clone + Send + Sync + 'static>(
         }
         Mount::Native => Router::new()
             .route("/app/native", get(move || to_root(mount, a)))
+            .route(
+                "/app/native/signin.json",
+                get(move || signin_settings(d, signin.map(|w| w.doc))),
+            )
             .route("/app/native/", get(move || page(b)))
             .route(
                 "/app/native/{*path}",
@@ -534,6 +544,44 @@ mod tests {
             r.status(),
             StatusCode::NOT_FOUND,
             "no build: no app, settings or not"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_usager_app_answers_its_sign_in_settings_never_the_builds() {
+        use crate::web_signin::WebSignIn;
+        let dir = app_dir("native-signin");
+        std::fs::write(dir.join("app/signin.json"), r#"{"token_links":true}"#).unwrap();
+        let app = Some(Arc::new(Snapshot::load(&dir.join("app")).unwrap()));
+        let w = WebSignIn {
+            doc: Bytes::from_static(br#"{"client_id":"web-app"}"#),
+            connect: None,
+        };
+        let r = routes_with::<()>(Mount::Native, app.clone(), Some(w));
+        let s = get_in(r.clone(), "/app/native/signin.json").await;
+        assert_eq!(hdr(&s, header::CONTENT_TYPE), "application/json");
+        assert_eq!(
+            body(s).await,
+            r#"{"client_id":"web-app"}"#,
+            "the usager app's settings are the server's"
+        );
+        assert_eq!(
+            hdr(
+                &get_in(r, "/app/native/").await,
+                header::CONTENT_SECURITY_POLICY
+            ),
+            CSP
+        );
+        let off = routes_with::<()>(Mount::Native, app, Some(WebSignIn::off(false)));
+        assert_eq!(
+            body(get_in(off, "/app/native/signin.json").await).await,
+            "{}",
+            "a product build of the usager app takes no sign-in link, whatever the build ships"
+        );
+        let none = routes_with::<()>(Mount::Native, None, Some(WebSignIn::off(true)));
+        assert_eq!(
+            get_in(none, "/app/native/signin.json").await.status(),
+            StatusCode::NOT_FOUND
         );
     }
 

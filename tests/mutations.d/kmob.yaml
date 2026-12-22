@@ -117,8 +117,8 @@ mutations:
   - id: kmob-signin-route-origin
     rule: kmob-2
     file: spikes/s4-ui/web/src/signin.ts
-    search: "if (/^\\/(?![/\\\\])/.test(cb.route))"
-    replace: "if (/^\\//.test(cb.route))"
+    search: "if (!/^\\/(?![/\\\\])/.test(cb.route)) return { kind: 'ready' };"
+    replace: "if (!/^\\//.test(cb.route)) return { kind: 'ready' };"
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/signin.test.ts
     fails_with: "a kept route to another host is not restored"
@@ -130,3 +130,38 @@ mutations:
     replace: "        || false\n"
     run: cargo test -p server --all-features --lib web_signin::tests::an_endpoint_must_be_https_without_user_info
     fails_with: "an endpoint holding a control character is refused"
+  # rule kmob-4 (f-phone-app-signin): the usager app signs in through the web app.
+  # Space around an endpoint is refused, not stripped and published (rev4 #53).
+  - id: kmob-signin-server-trim
+    rule: kmob-4
+    file: crates/server/src/web_signin.rs
+    search: "        || v != v.trim()\n"
+    replace: "        || false\n"
+    run: cargo test -p server --all-features --lib web_signin::tests::an_endpoint_must_be_https_without_user_info
+    fails_with: "an endpoint with space around it is refused"
+  # Without a web app to come back to, the usager app gets no sign-in settings.
+  - id: kmob-phone-native-off
+    rule: kmob-4
+    file: crates/server/src/web_signin.rs
+    search: "    if web_app {\n        WebSignIn {"
+    replace: "    if true {\n        WebSignIn {"
+    run: cargo test -p server --all-features --lib web_signin::tests::the_usager_app_signs_in_through_the_web_app_or_not_at_all
+    fails_with: "no web app to come back to: no sign-in for the usager app"
+  # The web app hands on only the usager app's own paths, in normal form.
+  - id: kmob-phone-handoff
+    rule: kmob-4
+    file: spikes/s4-ui/web/src/signin.ts
+    search: "return u.origin === 'https://origin.invalid' && `${u.pathname}${u.search}${u.hash}` === route && u.pathname.startsWith(nativeBase(cfg));"
+    replace: "return route.startsWith(nativeBase(cfg));"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "only the usager app's own path is handed on"
+  # GA22 in the usager app: a link's token is kept only when the settings allow links.
+  - id: kmob-phone-link-gate
+    rule: kmob-4
+    file: spikes/s4-ui/web/src/signin.ts
+    search: "return s.tokenLinks === true && typeof link === 'string' && link.length > 0 ? link : null;"
+    replace: "return typeof link === 'string' && link.length > 0 ? link : null;"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/signin.test.ts
+    fails_with: "the usager app keeps no link token when links are off"
