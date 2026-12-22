@@ -1,7 +1,8 @@
 // `video-call@1`, a LiveKit room joined in the page (row f-video-livekit): the server and the person's own token come
 // from the join route, nothing else is sent anywhere. The client library is loaded only when a call starts, so pages
 // without a call never fetch it. Remote cameras and voices are shown as they arrive; the person's own camera is shown
-// muted, their own microphone is never played back. Leaving, a dropped line and leaving the page all disconnect.
+// muted, their own microphone is never played back. Only the animator gets "Share screen" (the join answer says so,
+// and the token alone lets them publish a screen). Leaving, a dropped line and leaving the page all disconnect.
 import { useEffect, useRef, useState } from 'react';
 import type { RenderCtx } from '@s4/runtime/host';
 import type { LiveRoom } from './logic.ts';
@@ -14,6 +15,7 @@ export function LiveCall({ room, ctx, onLeft }: { room: LiveRoom; ctx: RenderCtx
   const [link, setLink] = useState<Link>('joining');
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(true);
+  const [sharing, setSharing] = useState(false);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let live = true;
@@ -67,6 +69,13 @@ export function LiveCall({ room, ctx, onLeft }: { room: LiveRoom; ctx: RenderCtx
     setCam(next);
     void call.current?.localParticipant.setCameraEnabled(next);
   };
+  const toggleShare = () => {
+    const next = !sharing;
+    void call.current?.localParticipant
+      .setScreenShareEnabled(next)
+      .then(() => setSharing(next))
+      .catch(() => setSharing(false));
+  };
   return (
     <div className="vc-live" data-call-live={link}>
       <div className="vc-grid" ref={grid} aria-label={ctx.s('video.people', 'People in the call')} />
@@ -84,6 +93,11 @@ export function LiveCall({ room, ctx, onLeft }: { room: LiveRoom; ctx: RenderCtx
             <button type="button" aria-pressed={!cam} onClick={toggleCam}>
               {cam ? ctx.s('video.camera_off', 'Turn the camera off') : ctx.s('video.camera_on', 'Turn the camera on')}
             </button>
+            {room.screenShare && (
+              <button type="button" aria-pressed={sharing} data-call-share onClick={toggleShare}>
+                {sharing ? ctx.s('video.share_stop', 'Stop sharing') : ctx.s('video.share_screen', 'Share screen')}
+              </button>
+            )}
           </>
         )}
         {(link === 'failed' || link === 'dropped') && (

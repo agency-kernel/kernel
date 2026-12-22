@@ -20,3 +20,12 @@ mutations:
     dir: spikes/s4-ui
     run: node --import tsx --test test/unit/video-call.test.ts
     fails_with: "LIVE ROOM OVER PLAIN WS"
+  # kvl-7: the "Share screen" button only for the animator's answer (`screen_share: true`).
+  - id: kvl-live-room-screen-share-only-when-told
+    rule: kvl-7
+    file: spikes/s4-ui/web/src/blocks/video-call/logic.ts
+    search: "screenShare: screen_share === true"
+    replace: "screenShare: screen_share !== false"
+    dir: spikes/s4-ui
+    run: node --import tsx --test test/unit/video-call.test.ts
+    fails_with: "SCREEN SHARE OFFERED WITHOUT THE ANIMATOR'S ANSWER"

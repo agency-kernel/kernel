@@ -52,3 +52,45 @@ mutations:
     replace: "let sources: Vec<&str> = identity\n        .filter(|_| video.is_empty())\n        .into_iter()"
     run: cargo test -p server --all-features --lib ui::tests::a_configured_video_service_is_the_only_connection_a_page_gains
     fails_with: "SIGN-IN AND CALL SOURCES NOT BOTH KEPT"
+  # kvl-7: only the session's animator may share a screen (the blueprint's video.screen_share roles).
+  - id: kvl-screen-share-animator-only
+    rule: kvl-7
+    file: crates/mod-occurrences/src/join.rs
+    search: ".is_some_and(|v| roles.iter().any(|r| v.screen_share.contains(r)));"
+    replace: ".is_some_and(|_| true);"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "SCREEN SHARE NOT THE ANIMATOR'S ALONE"
+    needs: [db]
+  # kvl-8: a session is extended only near its end, never past 3 hours, only by who may edit it.
+  - id: kvl-extend-only-near-the-end
+    rule: kvl-8
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "require: \"now >= record.ends_at - duration('10m')\", refused: occurrence.extend_not_yet"
+    replace: "require: \"true\", refused: occurrence.extend_not_yet"
+    run: cargo test -p server --all-features --test commands the_tutor_extends_a_session_under_way_near_its_end_only
+    fails_with: "EXTENDED BEFORE ITS END WINDOW"
+    needs: [db]
+  - id: kvl-extend-at-most-three-hours
+    rule: kvl-8
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "<= duration('3h')\""
+    replace: "<= duration('30h')\""
+    run: cargo test -p server --all-features --test commands the_tutor_extends_a_session_under_way_near_its_end_only
+    fails_with: "EXTENDED PAST THREE HOURS"
+    needs: [db]
+  - id: kvl-extend-never-after-the-end
+    rule: kvl-8
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "require: \"now < record.ends_at\", refused: occurrence.extend_too_late"
+    replace: "require: \"true\", refused: occurrence.extend_too_late"
+    run: cargo test -p server --all-features --test commands the_tutor_extends_a_session_under_way_near_its_end_only
+    fails_with: "EXTENDED AFTER ITS END"
+    needs: [db]
+  - id: kvl-extend-a-joint-session-with-its-children
+    rule: kvl-8
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "  - { relation: children, command: add_time, run: add_time }"
+    replace: "  # (no add_time cascade)"
+    run: cargo test -p server --all-features --test joint time_added_to_a_joint_session_is_added_to_its_children
+    fails_with: "JOINT SESSION SPLIT FROM ITS CHILDREN"
+    needs: [db]

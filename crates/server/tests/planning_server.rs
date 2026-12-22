@@ -2412,7 +2412,7 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
     // GA5: the row's flags say what the write would answer.
     assert_eq!(
         j["_can"],
-        json!({ "cancel": false, "edit": false, "move": false }),
+        json!({ "add_time": false, "cancel": false, "edit": false, "move": false }),
         "a manager's session row offers a change"
     );
     // Another agency's manager sees none of it.

@@ -783,3 +783,46 @@ async fn children_share_the_room_never_a_person_and_attaching_needs_edit() {
     );
     w.done().await;
 }
+
+/// f-video-extend part B (kvl-8): time added to a joint session under way is added to each child by the same
+/// command, so the group keeps one slot and none of them is settled at the old end; a lead tutor who may not edit
+/// a sibling's child is refused as a whole (the cascade's rule).
+#[tokio::test]
+async fn time_added_to_a_joint_session_is_added_to_its_children() {
+    let Some(w) = world().await else {
+        return;
+    };
+    w.clock("2026-12-01T10:00:00Z").await;
+    let j = w.joint(w.other_site).await;
+    let k = w.joint(w.other_site).await;
+    w.clock("2026-12-08T16:55:00Z").await;
+    w.run_timers().await;
+    let path = format!("/v1/commands/occurrences/{}/add_time", j.parent);
+    w.ok("POST", &path, Some(json!({}))).await;
+    for id in [j.parent, j.a, j.b] {
+        assert_eq!(
+            at(w.get(id).await["ends_at"].as_str().unwrap()),
+            at("2026-12-08T17:15:00Z"),
+            "JOINT SESSION SPLIT FROM ITS CHILDREN"
+        );
+    }
+    // A lead tutor who may not edit a sibling's child is refused as a whole, and nothing moves.
+    let path = format!("/v1/commands/occurrences/{}/add_time", k.parent);
+    let (st, body) = w.call("POST", &path, &k.tutor_a.1, Some(json!({}))).await;
+    assert_eq!(
+        (st.as_u16(), body["code"].clone()),
+        (409, json!("cascade.refused")),
+        "{body}"
+    );
+    assert_eq!(
+        w.get(k.b).await["ends_at"],
+        json!(END),
+        "a refusal changes nothing"
+    );
+    w.clock("2026-12-08T17:16:00Z").await;
+    w.run_timers().await;
+    for id in [j.parent, j.a, j.b] {
+        assert_eq!(w.status(id).await, "in_progress", "settled at the old end");
+    }
+    w.done().await;
+}

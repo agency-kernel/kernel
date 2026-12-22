@@ -267,6 +267,9 @@ cascades:
   # A joint move moves each planned child by the move command itself (its guards, its trail, its messages: every
   # child's people are told once); the child follows the group, so it stays attached (the move's `parent_id` below).
   - { relation: children, command: move, run: move }
+  # Time added to a joint session is added to each of its children by the same command (all in progress): the group
+  # keeps one slot, and the children are settled with it.
+  - { relation: children, command: add_time, run: add_time }
   - { relation: children, fields: [starts_at, ends_at, classroom_id], in: [planned] }
   - { relation: parent, rederive: true }
 commands:
@@ -294,6 +297,21 @@ commands:
       - { require: "now < record.ends_at", refused: occurrence.already_ended }
     set:
       overridden: "true"
+  # Extends a session under way by 15 minutes (f-video-extend), in its last 10 minutes, in person and remote alike
+  # (a remote session is settled at its end): by who may edit it (its provider, staff), while it lasts at most
+  # 3 hours. Its end moves, so its end-of-session timer and status follow; the declared conflicts hold, so a room
+  # or a party taken in the added time refuses it; a joint session's children follow (`cascades`).
+  add_time:
+    label: command.occurrence.add_time
+    from: [in_progress]
+    to: in_progress
+    by: [user]
+    guards:
+      - { require: "now >= record.ends_at - duration('10m')", refused: occurrence.extend_not_yet }
+      - { require: "now < record.ends_at", refused: occurrence.extend_too_late }
+      - { require: "record.ends_at + duration('15m') - record.starts_at <= duration('3h')", refused: occurrence.extend_too_long }
+    set:
+      ends_at: "record.ends_at + duration('15m')"
   # Moves this one occurrence to a new slot (planning F10-F15): the provider of the session or staff, with a
   # reason (a detail for "other"), while it has not started and to a slot that starts in the future and differs
   # from the current one. The move is kept in the trail with its inputs (history) and the occurrence leaves its
@@ -372,6 +390,10 @@ conflicts:
 participants:
   provider: [provider_id, substitute_id]
   beneficiary: [beneficiary_id]
+# In the session's video room only its animator (the provider, or the substitute) may share a screen; everyone else
+# publishes camera and microphone only (the join token's grants).
+video:
+  screen_share: [provider]
 # Status computed from participations and the clock (domain model §8). Every variant of the pack declares its own;
 # this one is the fallback a new variant without `derived` runs. Rules are
 # tried in order; the first true one gives the state. Only records in `applies_in` move; a cancelled occurrence

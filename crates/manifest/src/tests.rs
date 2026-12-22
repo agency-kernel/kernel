@@ -76,6 +76,25 @@ fn every_label_is_translated_and_used_labels_exist() {
 }
 
 #[test]
+fn screen_share_names_participant_roles_only() {
+    let occ = tutoring()
+        .blueprint("occurrence")
+        .expect("occurrence")
+        .clone();
+    assert_eq!(
+        occ.video.map(|v| v.screen_share),
+        Some(vec!["provider".to_string()]),
+        "the tutoring pack lets its animator share a screen"
+    );
+    refused(
+        OCC,
+        "video:\n  screen_share: [provider]\n",
+        "video:\n  screen_share: [tutor]\n",
+        "video.screen_share: tutor is not a participant role",
+    );
+}
+
+#[test]
 fn unknown_cause_is_refused() {
     let e = tutoring_with(OCC, "by: [timer]", "by: [robot]").expect_err("robot");
     assert!(e.file.contains("occurrence"), "{e}");

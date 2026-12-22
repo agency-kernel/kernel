@@ -237,6 +237,18 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
             "JOIN TOKEN FOR ANOTHER ROOM: {c}"
         );
         assert_eq!(c["video"]["roomJoin"], json!(true), "{c}");
+        // Only the session's animator (its provider) may share a screen; the pupil publishes camera and microphone.
+        let animator = who == tutor;
+        let sources = if animator {
+            json!(["camera", "microphone", "screen_share", "screen_share_audio"])
+        } else {
+            json!(["camera", "microphone"])
+        };
+        assert_eq!(
+            c["video"]["canPublishSources"], sources,
+            "SCREEN SHARE NOT THE ANIMATOR'S ALONE: {c}"
+        );
+        assert_eq!(j["room"]["screen_share"], json!(animator), "{j}");
         assert!(
             c["video"].get("roomCreate").is_none() && c["video"].get("roomAdmin").is_none(),
             "{c}"

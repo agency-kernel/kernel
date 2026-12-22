@@ -250,6 +250,7 @@ routes:
       media_item.reactivate: {}
       learner.assign_group: {}
       learner.reactivate: {}
+      occurrence.add_time: {}
       occurrence.cancel: { inputs: { reason: site_closed } }
       period.archive: {}
       period.close: {}

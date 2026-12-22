@@ -69,7 +69,14 @@ struct VideoGrant<'a> {
     can_subscribe: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_publish_data: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_publish_sources: Option<&'static [&'static str]>,
 }
+
+/// What a participant may publish: camera and microphone; a screen only with `screen_share` (LiveKit's source names).
+const AV_SOURCES: &[&str] = &["camera", "microphone"];
+const AV_AND_SCREEN_SOURCES: &[&str] =
+    &["camera", "microphone", "screen_share", "screen_share_audio"];
 
 #[derive(Serialize)]
 struct Claims<'a> {
@@ -171,18 +178,21 @@ impl LiveKitRooms {
                 can_publish: None,
                 can_subscribe: None,
                 can_publish_data: None,
+                can_publish_sources: None,
             },
         })
     }
 
     /// The token `identity` joins the room of `link` (a `livekit:` link of the caller's tenant) with, valid until
     /// `until` and at most `MAX_TOKEN_TTL` from `now`. A link of another tenant or another provider is `NotFound`; a
-    /// window already closed is `NotFound` too (the join route answered after its own check: the two agree).
+    /// window already closed is `NotFound` too (the join route answered after its own check: the two agree). It
+    /// publishes camera and microphone, and a screen only with `screen_share` (the session's animator).
     pub fn participant_token(
         &self,
         ctx: &RequestCtx,
         link: &str,
         identity: &str,
+        screen_share: bool,
         now: DateTime<Utc>,
         until: DateTime<Utc>,
     ) -> PortResult<JoinGrant> {
@@ -206,6 +216,11 @@ impl LiveKitRooms {
                 can_publish: Some(true),
                 can_subscribe: Some(true),
                 can_publish_data: Some(true),
+                can_publish_sources: Some(if screen_share {
+                    AV_AND_SCREEN_SOURCES
+                } else {
+                    AV_SOURCES
+                }),
             },
         })?;
         Ok(JoinGrant {
