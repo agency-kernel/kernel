@@ -20,6 +20,7 @@ pub mod screens;
 pub mod settings;
 pub mod settings_explain;
 pub mod signin;
+pub mod signup;
 #[cfg(feature = "testkit")]
 pub mod testapi;
 pub mod ui;
@@ -282,6 +283,7 @@ fn routes(state: Shared) -> axum::Router<Shared> {
         .merge(settings_explain::routes())
         .merge(screens::routes())
         .merge(signin::routes())
+        .merge(signup::routes())
         .merge(ui::routes())
         .merge(ui::native_routes());
     #[cfg(feature = "testkit")]

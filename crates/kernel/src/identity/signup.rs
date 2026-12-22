@@ -16,7 +16,8 @@
 //!   leaves the request open, no link and no account. Accepting gives no more than an invitation the same
 //!   coordinator could send to the request's email.
 use kernel_api::{
-    ActorId, Cause, ConfigKey, Reason, Record, RecordId, RequestCtx, TenantId, Value,
+    ActorId, Cause, ConfigKey, PortError, PortResult, Reason, Record, RecordId, RequestCtx,
+    TenantId, Value,
 };
 use uuid::Uuid;
 
@@ -78,6 +79,22 @@ impl Kernel {
                 "the sign-up table needs exactly one module-only command, with an actor_id input (the one that links)".into(),
             )),
         }
+    }
+
+    /// The requester's fields from a request body (a JSON object), typed by the sign-up table; a pack without the
+    /// table answers like an agency that takes no requests (`identity.not_member`).
+    pub fn signup_fields(&self, body: &serde_json::Value) -> PortResult<Record> {
+        let Some(t) = self.catalog.table(SIGNUP_TABLE).filter(|t| t.exposed) else {
+            return Err(refusal("identity.not_member").into());
+        };
+        let Some(obj) = body.as_object() else {
+            return Err(PortError::Invalid(
+                Reason::new("field.wrong_type").with("field", "body"),
+            ));
+        };
+        obj.iter()
+            .map(|(k, v)| Ok((k.clone(), self.value_of(t.name, k, v)?)))
+            .collect()
     }
 
     /// Files a sign-up request of a verified subject in `tenant`; returns its id. `verified_email` is the provider's

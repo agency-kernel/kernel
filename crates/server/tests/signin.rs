@@ -783,3 +783,134 @@ async fn a_valid_token_signs_in_whatever_the_schemes_letter_case() {
     }
     assert!(w.logs.lock().unwrap().is_empty(), "nothing was refused");
 }
+
+/// Self sign-up over HTTP (f-self-signup, `server::signup`): the provider's token files a request only where
+/// the agency takes them, nobody makes or accepts one through the generic routes, and a coordinator's accept makes
+/// the requester sign in as the chosen person.
+#[tokio::test]
+async fn a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http() {
+    let Some(w) = world().await else { return };
+    let tok = TRUSTED.token("new-1");
+    let ask = |tenant: TenantId| {
+        w.req(
+            "POST",
+            "/v1/sign-up",
+            &tok,
+            Some(tenant),
+            Some(json!({ "name": "Ada", "message": "I tutor maths" })),
+        )
+    };
+    let code = |r: (StatusCode, J)| (r.0, r.1["code"].as_str().unwrap_or("").to_string());
+    w.user("new-1", "ada@example.test", false);
+    // The body is typed only once admitted: without a sign-in, a malformed one is refused as no sign-in.
+    let (st, _) = w
+        .req_as(
+            "POST",
+            "/v1/sign-up",
+            None,
+            Some(w.a),
+            Some(json!({ "name": 5 })),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "the body waits for the sign-in"
+    );
+    // Closed, and unknown: one answer.
+    let closed = code(ask(w.a).await);
+    assert_eq!(
+        closed,
+        (StatusCode::FORBIDDEN, "identity.not_member".into()),
+        "sign-up refused where the agency takes none"
+    );
+    assert_eq!(code(ask(TenantId(Uuid::new_v4())).await), closed);
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'identity.self_signup', 'true')",
+        w.a.0,
+        Uuid::new_v4()
+    ))
+    .await;
+    assert_eq!(
+        code(ask(w.a).await),
+        (
+            StatusCode::FORBIDDEN,
+            "identity.signup_email_unverified".into()
+        ),
+        "a sign-in whose provider verified no email files nothing"
+    );
+    w.user("new-1", "ada@example.test", true);
+    let (st, j) = ask(w.a).await;
+    assert_eq!((st, j["id"].is_string()), (StatusCode::OK, true), "{j}");
+    let id = j["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        code(ask(w.a).await),
+        (StatusCode::CONFLICT, "identity.signup_pending".into())
+    );
+    // Still nobody until accepted.
+    assert_eq!(
+        w.list(&tok, Some(w.a)).await,
+        (StatusCode::FORBIDDEN, "identity.unknown_account".into())
+    );
+    // The generic routes neither file nor accept one.
+    let forged = json!({ "org_unit_id": w.net, "issuer": ISS, "subject": "staff-2", "email": "x@example.test", "name": "X" });
+    let (st, j) = w
+        .req(
+            "POST",
+            "/v1/records/signup",
+            &w.staff,
+            Some(w.a),
+            Some(forged),
+        )
+        .await;
+    assert_eq!(
+        j["code"], "record.module_only",
+        "no generic create of a request: {st} {j}"
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &format!("/v1/commands/signups/{id}/approve"),
+            &w.staff,
+            Some(w.a),
+            Some(json!({ "inputs": { "actor_id": w.tutor } })),
+        )
+        .await;
+    assert_eq!(
+        j["code"], "command.unknown",
+        "no generic accept without the link: {st} {j}"
+    );
+    let accept = format!("/v1/signups/{id}/approve");
+    let (st, j) = w
+        .req(
+            "POST",
+            &accept,
+            &w.staff,
+            Some(w.a),
+            Some(json!({ "actor_id": "nope" })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("field.wrong_type"))
+    );
+    let (st, j) = w
+        .req(
+            "POST",
+            &accept,
+            &w.staff,
+            Some(w.a),
+            Some(json!({ "actor_id": w.tutor })),
+        )
+        .await;
+    assert_eq!(
+        (st, j["actor"].as_str()),
+        (StatusCode::OK, Some(w.tutor.to_string().as_str())),
+        "{j}"
+    );
+    assert_eq!(w.list(&tok, Some(w.a)).await.0, StatusCode::OK);
+    assert_eq!(
+        w.list(&tok, Some(w.b)).await,
+        (StatusCode::FORBIDDEN, "identity.not_member".into())
+    );
+}

@@ -618,7 +618,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 56] = [
+    const UNPROBED: [(&str, &str); 57] = [
         (
             "/v1/commands/event_summaries/{id}/fill_in",
             "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",
@@ -638,6 +638,10 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/signups/{id}/decline",
             "no sign-up request in this world (filed with the identity provider's token): covered by kernel tests::signup (a site coordinator, a tutor and another agency's coordinator see none)",
+        ),
+        (
+            "/v1/signups/{id}/approve",
+            "no sign-up request in this world (filed with the identity provider's token): covered by kernel tests::signup (another agency's coordinator, a site coordinator and a tutor get not found) and signin.rs",
         ),
         (
             "/v1/sign-in/invitations/{id}/redeem",

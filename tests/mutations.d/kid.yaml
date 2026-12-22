@@ -111,3 +111,12 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::signup::an_accept_for_a_tenant_wide_admin_needs_a_tenant_wide_admin_acting_for_themself
     fails_with: "accept for a tenant-wide admin refused: a manager of the network who is no admin"
     needs: [db]
+
+  - id: kid-signup-edge-verified-email
+    rule: kid-1
+    file: crates/server/src/auth.rs
+    search: "let verified = self.verified_email(&format!(\"Bearer {token}\"), &id).await?;\n            Ok(kernel\n                .request_signup("
+    replace: "let verified = Some(\"forged@example.test\".to_string());\n            Ok(kernel\n                .request_signup("
+    run: cargo test -p server --all-features --test signin a_signed_in_person_asks_to_join_and_a_coordinator_accepts_over_http
+    fails_with: "a sign-in whose provider verified no email files nothing"
+    needs: [db]
