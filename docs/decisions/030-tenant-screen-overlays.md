@@ -1,6 +1,6 @@
 # 030. Tenant screen overlays: texts, show/hide and order
 
-- **Status:** proposed (paper; the code lands in the branches bo-screen-texts and bo-screen-overlays that follow it)
+- **Status:** accepted for decisions 1-9 (landed with bo-screen-texts and bo-screen-overlays); decision 10 proposed until bos/screen-terminology lands
 - **Date:** 2026-12-21
 
 ## Context
@@ -52,7 +52,11 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    language the pack has a file for; other keys are refused (`ui.overlay.unknown_label`). The server answers the
    override wherever it resolves that key for the tenant: `/v1/meta` (field, option, state and command labels) and the
    screens payload below, falling back to the pack's text per RFC 4647 like `label_in`. A secret or reason text is not
-   a label: `reason.*` keys stay the pack's (refusal texts are not customised at level 1).
+   a label: `reason.*` keys stay the pack's (refusal texts are not customised at level 1). An override is plain text:
+   never markup, never ICU or `{placeholder}` syntax a renderer evaluates; it is answered and shown exactly as
+   written. Labels become per tenant, so every cache of what carries them (`/v1/meta`, the screens payload, the
+   per-tenant compiled documents of ADR 012 item 3) is keyed by tenant and overlay version; none exists today, and
+   the first one added keeps that key.
 4. **The UI never widens access.** The screen a principal gets is built in this order, on the server, in one
    function of `crates/kernel/src/ui_overlays`: the pack page for the route and its targets (`Manifest::screen`, the
    audience from the principal's roles), then the fields the principal can never read removed (an internal field,
@@ -72,8 +76,10 @@ required field was hidden (every create is refused), and a pack upgrade that bre
 6. **Checks at save and publish.** Save checks the format (unknown members refused, `ui.overlay.format`) and the size;
    publish runs every check on the draft and refuses the whole publish with every refusal gathered (ADR 024 reasons):
    - size: the document's JSON is at most 64 KiB, at most 500 node entries and 2,000 label overrides
-     (`ui.overlay.too_large`); kernel constants of `ui_overlays`, like the UI compiler's limits (ADR 012);
-   - each label at most 120 characters and not empty, no control characters (`ui.overlay.label_length`);
+     (`ui.overlay.too_large`); declared config keys `screens.overlay_max_bytes`, `screens.overlay_max_nodes` and
+     `screens.overlay_max_labels` (H11: a limit is a key with its min and max, never a literal);
+   - each label at most 120 characters (`screens.label_max_length`) and not empty, no control characters
+     (`ui.overlay.label_length`);
    - each page, node, field and route id exists in the pack (`ui.overlay.unknown_id`), each id once per list;
    - no required field hidden from a form (decision 5); the page root cannot be hidden.
 7. **Pack upgrades report stale ids, never fail.** An id the live document names that the current pack no longer has
@@ -90,11 +96,31 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      caller gets, built as in decision 4, with its labels resolved in `?locale=`.
    The preview for another role set resolves the pack's audience overlays for that role set and the draft; it cannot
    evaluate Cedar for a principal who is not the caller, so internal fields are shown flagged `internal` instead of
-   removed. It shows structure, never data.
+   removed. It shows structure, never data: field names, their labels and flags, never a field value, a sample row or
+   a `reason.*` text.
 9. **The renderer.** The server-built screen (decision 8) and `/v1/meta` carry the tenant's overlay, so a renderer
    that reads them needs no change. The web app's compiled screen documents (spikes/s4-ui) resolve their texts and
    fields at build time; until they read the screens payload or a strings call at start, they do not show tenant
    overlays. That adoption is a change in the renderer, owned by its lane, and is routed as a gap, not built here.
+10. **Terminology (glossary).** A pack names the words a tenant may rename in `pack.yaml` (`terms: [learner,
+   tutor]`), with each word's pack text per language as `term.<id>.one` and `term.<id>.other` in its i18n files
+   (both required in English, checked at load). A tenant cannot add a term. The tenant's glossary is a member of the
+   same overlay document, so it is drafted, previewed, published and reset (per term) like every other change:
+   ```yaml
+   terms:
+     learner: { uses: [back_office, app], words: { fr: { one: "apprenant", other: "apprenants" } } }
+   ```
+   `uses` names the surfaces the replacement applies to: `back_office` (`/v1/meta` and the console), `app` (the
+   screens payload of decision 8), `onboarding` and `messages`. A label resolves in this order: a per-screen override
+   of decision 3 wins and is shown as written; else the pack's text, in which every whole-word occurrence of the
+   term's pack `other` then `one` text (in that language, matched as written or with a leading capital) is replaced
+   by the glossary's, keeping the leading capital. A word boundary is any character that is not a letter or a digit;
+   replacement is plain text, never markup. `reason.*` texts stay the pack's, as in decision 3. Save and publish
+   refuse a term the pack does not declare (`ui.overlay.unknown_term`), a surface not in that list or an empty
+   word (`ui.overlay.format`), a language the pack has no file for, and a word over `screens.label_max_length`.
+   Agreement around the word (articles, gender) is not rewritten: a text that reads wrong after the replacement gets a
+   per-screen override. The onboarding pages and message templates are rendered by other lanes; reading the glossary
+   there is their change, routed as gaps.
 
 ## Alternatives considered
 
@@ -104,6 +130,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
 - **A copy of the pack's pages per tenant**: every pack upgrade would need a merge (ADR 011).
 - **Applying overlays in the renderer only**: every renderer (web, native, console preview) would reimplement
   `narrow` and its access rule; the server applies it once and the oracle tests one place.
+- **Term placeholders in pack texts** (`{term:learner}` in every text naming the word): exact agreement, but every
+  pack text and every renderer would change, and a tenant could not rename a word the pack author did not mark.
+  Whole-word replacement of declared terms needs no pack text change; leftovers get a per-screen override.
 - **Full field lists instead of hide and partial order**: a field a pack upgrade adds would be hidden for every
   tenant who customised that node.
 
@@ -120,6 +149,8 @@ required field was hidden (every create is refused), and a pack upgrade that bre
   in `tests/mutations.d/bos.yaml`); a required field hidden from a form is refused at publish and kept by `narrow`;
   every check of decision 6 has a refusal test; a stale id is reported and skipped, never an error; a stale save is
   refused; another tenant's overlay is never read or applied (RLS, scope probe); a role without `Settings` edit
-  cannot save or publish (generated route probes).
+  cannot save or publish (generated route probes); an override holding markup or braces is answered literally and
+  another tenant reads the pack's text; the admin preview holds no record value; a glossary word replaces whole words
+  only, on the surfaces its uses name, and a per-screen override still wins over it.
 - Revisit when level 3 (moving blocks, layout) is planned: it needs the node patches of ADR 012 decision 1 at tenant
   level and their own limits.
