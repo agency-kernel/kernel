@@ -25,3 +25,21 @@ mutations:
     replace: "Some(_) => Ok(()),"
     run: cargo test -p manifest onboarding_refusals_at_load
     fails_with: "the last status rule must be `true`"
+
+  # The onboarding module (lessons kmod-onboarding-module-*): steps open in order, the status follows the
+  # journey's precedence.
+  - id: onboarding-steps-lock-in-order
+    rule: kmod-onboarding-module-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "                Phase::Locked\n"
+    replace: "                Phase::Available\n"
+    run: cargo test -p mod-onboarding steps_lock_in_order_and_the_status_follows_the_precedence
+    fails_with: "a step opened before the steps it comes after"
+
+  - id: onboarding-status-first-rule-wins
+    rule: kmod-onboarding-module-1
+    file: crates/mod-onboarding/src/lib.rs
+    search: "    for r in &j.status {"
+    replace: "    for r in j.status.iter().rev().skip(1).chain(j.status.last()) {"
+    run: cargo test -p mod-onboarding steps_lock_in_order_and_the_status_follows_the_precedence
+    fails_with: "the status does not follow the journey's precedence"

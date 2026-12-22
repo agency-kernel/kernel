@@ -16,6 +16,7 @@ kernel-api.workspace = true
 manifest.workspace = true
 mod-occurrences.workspace = true
 mod-matching.workspace = true
+mod-onboarding.workspace = true
 mod-reports.workspace = true
 adapter-channels.workspace = true
 adapter-video.workspace = true

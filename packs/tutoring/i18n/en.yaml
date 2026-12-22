@@ -402,6 +402,7 @@ option.report.progress.on_track: "On track"
 option.report.progress.ahead: "Ahead"
 # Matching (ADR 022, docs/planning-module.md step 12): capacity ledger, proposals, matchers.
 module.matching: "Matching"
+module.onboarding: "Onboarding"
 entity.capacity: "Capacity"
 field.capacity.party: "Provider"
 field.capacity.slots: "Places"

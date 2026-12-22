@@ -1726,6 +1726,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mod-onboarding"
+version = "0.1.0"
+dependencies = [
+ "cel-interpreter",
+ "kernel-api",
+ "manifest",
+ "serde_json",
+]
+
+[[package]]
 name = "mod-reports"
 version = "0.1.0"
 dependencies = [
@@ -2764,6 +2774,7 @@ dependencies = [
  "manifest",
  "mod-matching",
  "mod-occurrences",
+ "mod-onboarding",
  "mod-reports",
  "rand 0.8.8",
  "reqwest",

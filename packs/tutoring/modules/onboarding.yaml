@@ -1,0 +1,13 @@
+# Onboarding module (crate `mod-onboarding`, ADR 032): a person's journey from `onboarding.yaml`, each step's state
+# and the dossier status, derived on read from the dates on the person's record. Reads only (this part): doing a
+# step comes next. The person records stay the core directory's.
+format: module/1
+id: onboarding
+version: 1.0.0
+label: module.onboarding
+provides:
+  reasons:
+    - onboarding.no_journey
+needs:
+  capabilities:
+    records: "^1.0"

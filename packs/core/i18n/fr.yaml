@@ -351,6 +351,7 @@ reason.matching.group_size: "Un groupe compte entre le nombre minimal et le nomb
 reason.matching.no_holds: "Cet appariement ne suit pas qui est déjà apparié"
 reason.matching.parties_count: "Demandez le statut d'un nombre de personnes compris entre le minimum et le maximum"
 reason.matching.unknown_side: "Cet appariement n'a pas ce côté"
+reason.onboarding.no_journey: "Aucun parcours d'inscription n'est prévu pour cette personne"
 config.matching.weight.same_site: "Poids d'appariement : même site"
 config.matching.weight.room_to_spare: "Poids d'appariement : places en réserve"
 config.matching.weight.snug_window: "Poids d'appariement : le créneau remplit la plage"

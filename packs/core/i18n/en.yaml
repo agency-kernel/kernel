@@ -351,6 +351,7 @@ reason.matching.group_size: "A group has between the minimum and maximum number 
 reason.matching.no_holds: "This matching does not track who is already matched"
 reason.matching.parties_count: "Ask for the status of between the minimum and maximum number of people"
 reason.matching.unknown_side: "This matching has no such side"
+reason.onboarding.no_journey: "No onboarding journey is declared for this person"
 config.matching.weight.same_site: "Matching weight: same site"
 config.matching.weight.room_to_spare: "Matching weight: places to spare"
 config.matching.weight.snug_window: "Matching weight: the slot fills the window"
