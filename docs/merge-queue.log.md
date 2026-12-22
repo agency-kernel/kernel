@@ -375,3 +375,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-22 02:12 | `approved/kmob/phone-app-1/c802f83b11e2` | 1 | landed | main is now e0e06c8c973a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50941457114 |
 | 2026-12-22 02:41 | `approved/boui/console-publish-checks/b152fbe2c8cd` | 1 | landed | in a batch of 2; main is now c74e59110f4a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50946910940 |
 | 2026-12-22 02:41 | `approved/kmob/phone-app-fix/5a7e00972126` | 1 | landed | in a batch of 2; main is now c74e59110f4a; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50946910940 |
+| 2026-12-22 02:42 | `approved/boui/console-settings-live/eb4ed5888eed` | 1 | conflict | boui/console-settings-live does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/50946910940 |
