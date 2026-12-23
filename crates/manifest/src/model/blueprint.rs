@@ -80,6 +80,9 @@ pub struct Field {
     /// The types and size a `file` field takes (required for `file`, refused for the other types).
     #[serde(default)]
     pub file: Option<FileDecl>,
+    /// Which targets of a reference (or of each item of a list) may be chosen, given the rest of the record (ADR 035).
+    #[serde(default)]
+    pub source: Option<crate::sources::SourceDecl>,
 }
 
 /// `ref_covers`: `target` names the target's org-unit field, `unit` this record's (each an access attribute with

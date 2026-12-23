@@ -997,6 +997,41 @@ pub(crate) fn related_parties(
     )))
 }
 
+/// `ids_matching` narrowed to the rows whose columns fit every condition of a field's source (ADR 035): a scalar
+/// column holds one of the values, a json list at least one of them. No value: no row. An unknown column fails closed.
+pub(crate) fn ids_fitting(
+    t: &Table,
+    tenant: TenantId,
+    ids: &[Uuid],
+    access: &Residual,
+    conds: &[crate::sources::Cond],
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let ph = b.bind(Param::UuidArray(ids.to_vec()));
+    let mut extra = vec![format!("{} = ANY({ph})", t.id_column)];
+    for c in conds {
+        let col = t
+            .column(c.column)
+            .ok_or_else(|| KernelError::Config(format!("{}: no column {}", t.name, c.column)))?;
+        let vs = b.bind(Param::TextArray(c.any.clone()));
+        let json = col.ty == crate::catalog::SqlType::Jsonb;
+        let mut sql = if json {
+            format!("jsonb_exists_any({}, {vs})", col.name)
+        } else {
+            format!("({})::text = ANY({vs})", col.name)
+        };
+        if c.or_empty {
+            sql = format!("({sql} OR {} IS NULL)", col.name);
+            if json {
+                sql = format!("({sql} OR {} = '[]'::jsonb)", col.name);
+            }
+        }
+        extra.push(sql);
+    }
+    let w = where_clause(t, &mut b, extra, access)?;
+    Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
+}
+
 /// Saved views of `entity` the caller may read: their own, and those shared with one of their roles.
 /// `id` narrows to one view (for a change, locked `FOR UPDATE`).
 pub(crate) fn select_views(

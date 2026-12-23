@@ -11,6 +11,7 @@ import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
 import { labelOf } from './logic.ts';
+import { clearedBy, clearedValues, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
 
 export function NativeRecordsForm(props: NodeProps) {
   return <RecordForm key={formKey(props.node.props, props.ctx.scope)} {...props} />;
@@ -74,9 +75,11 @@ function RecordForm({ node, ctx }: NodeProps) {
   }, [enabled, meta, loadedFor]);
   const change = (n: string, v: any, extra: Record<string, string> = {}) => {
     const cur = latest.current;
-    cur.values = { ...cur.values, [n]: v };
-    cur.labels = { ...cur.labels, ...extra };
-    cur.touched = new Set([...cur.touched, n]);
+    // A choice that depends on this field is cleared with it, and sent so (ADR 035: the server never clears one).
+    const cleared = v === cur.values[n] ? [] : clearedBy(meta, n, all);
+    cur.values = { ...cur.values, [n]: v, ...clearedValues(meta, cleared) };
+    cur.labels = { ...cur.labels, ...extra, ...Object.fromEntries(cleared.map((k) => [k, ''])) };
+    cur.touched = new Set([...cur.touched, n, ...cleared]);
     setValues(cur.values);
     setLabels(cur.labels);
     setTouched(cur.touched);
@@ -151,7 +154,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
                 <View key={n} style={{ gap: th.space(1) }} testID={`ff-${n}`}>
                   <Txt style={{ fontWeight: '600', ...(errors[n] ? { color: th.t['field.invalid.label'] ?? th.c('status.danger') } : {}) }}>{`${label}${m?.required ? ' *' : ''}`}</Txt>
                   {typeof f === 'object' && f.picker ? (
-                    <RefPicker m={m} f={f} id={id} ctx={ctx} value={values[n]} label={label} shown={labels[n] || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l) => change(n, v, { [n]: l ?? '' })} />
+                    <RefPicker m={m} f={f} id={id} ctx={ctx} value={values[n]} values={values} meta={meta} filling={p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false)} label={label} shown={labels[n] || (m?.label_column ? values[m.label_column] : undefined)} err={errors[n]} set={(v, l) => change(n, v, { [n]: l ?? '' })} />
                   ) : (
                     <Input m={m} f={f} id={id} label={label} value={values[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
                   )}

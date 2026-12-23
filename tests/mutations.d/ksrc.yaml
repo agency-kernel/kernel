@@ -1,0 +1,93 @@
+# Mutation checks of lane K-SRC: sources of field choices (ADR 035). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: source-depends
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "            conds.extend(src.by_fields(rec));\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test field_sources a_choice_outside_its_parent
+    fails_with: "an activity of another type"
+    needs: [db]
+
+  - id: source-kept-choice
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "                && !self.all_fit(s, ctx, src, &kept, &conds).await?"
+    replace: "                && false"
+    run: cargo test -p server --all-features --test field_sources a_parent_changed_under_a_kept_choice
+    fails_with: "a kept choice of the old parent"
+    needs: [db]
+
+  # The writer's view, not the kernel's: else the answer tells whether a hidden record fits.
+  - id: source-kept-hidden
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: '        let view = self.residual(s, ctx, tt, "view")?;'
+    replace: "        let view = Residual::Always;"
+    run: cargo test -p server --all-features --test field_sources a_hidden_kept_choice
+    fails_with: "a hidden person who fits"
+    needs: [db]
+
+  - id: source-live
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "            conds.extend(src.live.clone());\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test field_sources a_retired_choice
+    fails_with: "a retired choice on a new record"
+    needs: [db]
+
+  - id: source-roles
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "            conds.extend(src.by_roles(&s.principal.roles));\n"
+    replace: "\n"
+    run: cargo test -p server --all-features --test field_sources the_kind_and_the_callers_role
+    fails_with: "a mode of the coordinator, by the manager must be refused"
+    needs: [db]
+
+  # A refusal on a hidden parent or target field would tell its value.
+  - id: source-internal-parent
+    rule: S66
+    file: crates/manifest/src/sources.rs
+    search: "    if internal(b, &of.name) {"
+    replace: "    if false {"
+    run: cargo test -p manifest --lib a_field_source_is_checked_at_load
+    fails_with: "an internal parent"
+
+  - id: source-internal-match
+    rule: S66
+    file: crates/manifest/src/sources.rs
+    search: "    if internal(tb, &mf.name) {"
+    replace: "    if false {"
+    run: cargo test -p manifest --lib a_field_source_is_checked_at_load
+    fails_with: "an internal match"
+
+  # `or_empty` never opens a choice to an empty parent, nor to a role the map does not name.
+  - id: source-empty-parent
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "            let or_empty = d.or_empty && !any.is_empty();\n            out.push"
+    replace: "            let or_empty = d.or_empty;\n            out.push"
+    run: cargo test -p server --all-features --test field_sources an_empty_parent_or_a_role
+    fails_with: "an empty parent allows no choice"
+    needs: [db]
+
+  - id: source-unmapped-role
+    rule: S64
+    file: crates/kernel/src/sources.rs
+    search: "                let or_empty = d.or_empty && !any.is_empty();\n                Cond {"
+    replace: "                let or_empty = d.or_empty;\n                Cond {"
+    run: cargo test -p server --all-features --test field_sources an_empty_parent_or_a_role
+    fails_with: "a role with no line allows nothing"
+    needs: [db]
+
+  # A condition compares the code, so nothing may change it.
+  - id: source-code-fixed
+    rule: S64
+    file: crates/manifest/src/sources.rs
+    search: "x.ty != FieldType::Text) || !fixed(tb, of) {"
+    replace: "x.ty != FieldType::Text) {"
+    run: cargo test -p manifest --lib a_field_source_is_checked_at_load
+    fails_with: "code: pick_code"

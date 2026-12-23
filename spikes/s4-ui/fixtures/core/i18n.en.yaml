@@ -275,6 +275,8 @@ directory.kind.tutor: Tutor
 directory.kind.staff: Staff
 directory.kind.learner: Learner
 directory.kind.guardian: Guardian
+picker.first: "Choose first: {label}"
+picker.min_length: "Type at least {count} letters"
 picker.search: "Search: {label}"
 picker.chosen: "Chosen: {label}"
 picker.remove: "Remove {label}"

@@ -7,6 +7,7 @@ import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
+import { withControls } from './filters.ts';
 import { formatOf } from './registry/formats.ts';
 import type { Shorten } from './shorten.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
@@ -275,7 +276,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
         return { rows, can: {}, more: r.page.more };
       }
       if (!q || !decide(t.cedar, roles, 'query', id)) return { rows: [], can: {}, error: { code: 'access.query_denied', params: { query: id } } };
-      const all = { ...(q.args ?? {}), ...args };
+      const all = withControls(q.args ?? {}, args); // a filter asked for narrows the query's own, never replaces it
       const kind = q.kind ?? 'list';
       // one record (or its trail) needs its id: a page left behind, whose route param is gone, asks for nothing
       if ((kind === 'one' || kind === 'history') && !all.id) return { rows: [], can: {} };

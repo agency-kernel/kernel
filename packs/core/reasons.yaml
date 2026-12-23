@@ -40,6 +40,8 @@ reasons:
   - { code: field.not_creatable, status: 422, params: [field] }
   - { code: field.ref_not_found, status: 404, params: [field] }
   - { code: field.ref_out_of_scope, status: 422, params: [field] }
+  # A kept choice no longer fits the field it depends on (or the writer cannot see it): the form clears it (ADR 035).
+  - { code: field.choice_outdated, status: 422, params: [field, on] }
   - { code: lifecycle.read_only, status: 409, params: [entity, state] }
   - { code: record.nothing_to_change, status: 422 }
   - { code: record.id_immutable, status: 422 }

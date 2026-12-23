@@ -274,6 +274,8 @@ directory.kind.tutor: Tuteur
 directory.kind.staff: Équipe
 directory.kind.learner: Élève
 directory.kind.guardian: Responsable légal
+picker.first: "Choisissez d'abord : {label}"
+picker.min_length: "Tapez au moins {count} lettres"
 picker.search: "Rechercher : {label}"
 picker.chosen: "Choisis : {label}"
 picker.remove: "Retirer {label}"

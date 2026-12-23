@@ -288,6 +288,8 @@ pub struct Table {
     /// Fixed values the target of a single reference must hold (`ref_where`, G88: a level is a reference item of
     /// kind level), checked with the target's visibility on every write.
     pub ref_where: BTreeMap<&'static str, Vec<(&'static str, String)>>,
+    /// Which targets a reference field takes given the rest of the record (blueprint `source`, ADR 035).
+    pub sources: BTreeMap<&'static str, crate::sources::Source>,
     /// Fields a plain update may set (`None`: any writable field).
     pub update_fields: Option<Vec<String>>,
     /// Fields a create may set (`None`: any writable field).
@@ -580,7 +582,7 @@ pub struct Catalog {
 
 /// Interns names read from blueprints. Catalogs are built a handful of times per process (one per pack load),
 /// and every name is kept once, so memory stays bounded while the builder keeps `&'static str` names.
-fn intern(s: &str) -> &'static str {
+pub(crate) fn intern(s: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
     let mut set = NAMES
         .get_or_init(Default::default)
@@ -652,6 +654,7 @@ fn internal(
         ref_covers: vec![],
         ref_lists: BTreeMap::new(),
         ref_where: BTreeMap::new(),
+        sources: BTreeMap::new(),
         update_fields: None,
         create_fields: None,
         create_with: vec![],
@@ -1464,6 +1467,16 @@ impl Catalog {
                                 .map(|(k, v)| (intern(k), v.clone()))
                                 .collect(),
                         )
+                    })
+                    .collect(),
+                sources: b
+                    .fields
+                    .iter()
+                    .filter_map(|f| {
+                        let entity = f.single_ref().or(f.ref_list())?;
+                        let tb = m.blueprints.iter().find(|x| x.entity == entity)?;
+                        let s = crate::sources::Source::of(f, tb, table_of(entity)?)?;
+                        Some((intern(&f.name), s))
                     })
                     .collect(),
                 update_fields: b.update.as_ref().and_then(|u| u.fields.clone()),

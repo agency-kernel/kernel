@@ -120,6 +120,8 @@ jobs:
         run: node --import tsx --test native/src/theme/theme.test.ts
       - name: every reference prop declared by its kind (the oracle reads documents by key)
         run: node --import tsx --test test/unit/refs.test.ts
+      - name: pickers follow a field's declared source (ADR 035)
+        run: node --import tsx --test test/unit/field-source.test.ts
       - name: names scan and asset-name comparator (H1, H6, GO5a)
         run: node --import tsx --test test/unit/fitness.test.ts test/unit/asset-names.test.ts
       - name: a list kept for the session is kept per tenant, person, page and list, and forgotten at sign-out (f-bo-list-tools)
