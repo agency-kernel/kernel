@@ -452,3 +452,7 @@ reason.period.current_kind: "Seule une année scolaire peut être la période en
 reason.period.current_taken: "Une autre année scolaire est déjà en cours pour cette unité : retirez-la d'abord"
 reason.period.in_use: "Des séries se déroulent dans cette période : son début et son fuseau horaire sont fixés, et sa fin ne peut qu'être repoussée"
 reason.period.current_archived: "Retirez l'année scolaire en cours avant de la supprimer"
+reason.occurrence.not_remote: "Seule une séance à distance se justifie ainsi"
+reason.occurrence.already_justified: "Cette séance est déjà justifiée"
+reason.occurrence.justify_window_closed: "Le délai pour justifier cette séance est passé"
+reason.occurrence.own_session: "Vous ne pouvez pas rouvrir la justification de votre propre séance"

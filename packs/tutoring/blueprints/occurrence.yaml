@@ -64,6 +64,12 @@ fields:
   - { name: subject_ids, type: json, nullable: true, label: field.occurrence.subject_ids, ref: ref_item, ref_where: { kind: subject }, rules: { multiple: true } }
   - { name: specialty_ids, type: json, nullable: true, label: field.occurrence.specialty_ids, ref: ref_item, ref_where: { kind: specialty }, rules: { multiple: true } }
   - { name: class_name, type: text, nullable: true, label: field.occurrence.class_name, rules: { max_len: 80 } }
+  # Absence justification of a remote tutorial (f-absence-justify): the answer to "did the session take place", who was
+  # absent and why. Set only by the commands below; the free detail stays in the command's trail entry.
+  - { name: absent_party, type: text, nullable: true, label: field.occurrence.absent_party, rules: { options: [beneficiary, provider, both] } }
+  - { name: absence_reason, type: text, nullable: true, label: field.occurrence.absence_reason, rules: { options: [illness, family, technical, forgot, other] } }
+  - { name: justified_at, type: timestamp, nullable: true, label: field.occurrence.justified_at }
+  - { name: rejustify_allowed, type: bool, default: false, label: field.occurrence.rejustify_allowed }
 read_model:
   labels:
     - { name: theme_label, of: theme_id, label: field.occurrence.theme_label }
@@ -72,6 +78,9 @@ read_model:
   computed:
     # Cents: other costs plus staff (FTE hundredths × unit cost ÷ 100, rounded down); null when no budget is given.
     - { name: budget_total, expr: "budget_other == null && staff_fte == null && staff_unit_cost == null ? null : (budget_other == null ? 0 : budget_other) + (staff_fte == null || staff_unit_cost == null ? 0 : staff_fte * staff_unit_cost / 100)", label: field.occurrence.budget_total }
+    # The flag lists filter on: `to_justify` while a remote tutorial settled with someone absent has no answer (or staff
+    # asked for a new one), `justified` once it has one, null for any other session. It does not follow the window.
+    - { name: justification, expr: "kind != 'tutorial' || delivery_mode != 'remote' ? null : (rejustify_allowed ? 'to_justify' : (justified_at != null ? 'justified' : (status == 'beneficiary_absent' || status == 'provider_absent' || status == 'missed' ? 'to_justify' : null)))", label: field.occurrence.justification }
   counts:
     # Who takes part (its participations): a field event's head count.
     - { name: head_count, entity: participation, by: occurrence_id, label: field.occurrence.head_count }
@@ -107,7 +116,7 @@ indexes:
 # Fields lists and declared filters (a schedule's fan-out filter, docs/automations.md) may filter on.
 list:
   search: [title]
-  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, legacy_id]
+  filter: [status, starts_at, site_id, provider_id, beneficiary_id, delivery_mode, kind, series_id, parent_id, meeting_type, event_type_id, activity_id, legacy_id, justification]
   sort: [starts_at, title, status]
   default_sort: starts_at
   measure:
@@ -311,6 +320,7 @@ relations:
   attendance: { entity: participation, on: id, to: occurrence_id, many: true }
   children: { entity: occurrence, on: id, to: parent_id, many: true }
   parent: { entity: occurrence, on: parent_id }
+  itself: { entity: occurrence, on: id }
   theme: { entity: ref_item, on: theme_id }
   event_type: { entity: ref_item, on: event_type_id }
   activity: { entity: ref_item, on: activity_id }
@@ -330,7 +340,117 @@ cascades:
   - { relation: children, command: add_time, run: add_time }
   - { relation: children, fields: [starts_at, ends_at, classroom_id], in: [planned] }
   - { relation: parent, rederive: true }
+  # An answer that the session took place opens its report, as the clock does (`on_enter` of the derived status).
+  - { relation: itself, rederive: true, on_set: [justified_at] }
 commands:
+  # Absence justification (f-absence-justify): a settled remote tutorial is answered for, "it took place" or who was absent
+  # and why. Its provider answers once, within 7 days of its end; staff who may edit it answer or correct at any
+  # time, or let the provider answer again (`allow_rejustify_*`, never the provider themselves). The answer is the
+  # session's state from then on. Who may edit a session is Cedar's. The reason comes from the list, with no free text:
+  # the history shows a command's inputs to whoever may view the session, the family included.
+  confirm_held:
+    label: command.occurrence.confirm_held
+    from: [done, beneficiary_absent, provider_absent, missed]
+    to: done
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
+      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+    set:
+      absent_party: "null"
+      absence_reason: "null"
+      justified_at: now
+      rejustify_allowed: "false"
+  absent_beneficiary:
+    label: command.occurrence.absent_beneficiary
+    from: [done, beneficiary_absent, provider_absent, missed]
+    to: beneficiary_absent
+    by: [user]
+    inputs:
+      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
+      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+    set:
+      absent_party: "'beneficiary'"
+      absence_reason: inputs.reason
+      justified_at: now
+      rejustify_allowed: "false"
+  absent_provider:
+    label: command.occurrence.absent_provider
+    from: [done, beneficiary_absent, provider_absent, missed]
+    to: provider_absent
+    by: [user]
+    inputs:
+      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
+      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+    set:
+      absent_party: "'provider'"
+      absence_reason: inputs.reason
+      justified_at: now
+      rejustify_allowed: "false"
+  absent_both:
+    label: command.occurrence.absent_both
+    from: [done, beneficiary_absent, provider_absent, missed]
+    to: missed
+    by: [user]
+    inputs:
+      - { name: reason, type: text, required: true, options: [illness, family, technical, forgot, other], label: input.occurrence.absent.reason }
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.justified_at == null || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.already_justified }
+      - { require: "now <= record.ends_at + duration('168h') || record.rejustify_allowed || record.provider_id != actor", refused: occurrence.justify_window_closed }
+    set:
+      absent_party: "'both'"
+      absence_reason: inputs.reason
+      justified_at: now
+      rejustify_allowed: "false"
+  # One per state: a command names the state it leads to, and this one keeps it.
+  allow_rejustify_done:
+    label: command.occurrence.allow_rejustify
+    from: [done]
+    to: done
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+    set:
+      rejustify_allowed: "true"
+  allow_rejustify_beneficiary_absent:
+    label: command.occurrence.allow_rejustify
+    from: [beneficiary_absent]
+    to: beneficiary_absent
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+    set:
+      rejustify_allowed: "true"
+  allow_rejustify_provider_absent:
+    label: command.occurrence.allow_rejustify
+    from: [provider_absent]
+    to: provider_absent
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+    set:
+      rejustify_allowed: "true"
+  allow_rejustify_missed:
+    label: command.occurrence.allow_rejustify
+    from: [missed]
+    to: missed
+    by: [user]
+    guards:
+      - { require: "record.kind == 'tutorial' && record.delivery_mode == 'remote'", refused: occurrence.not_remote }
+      - { require: "record.provider_id != actor", refused: occurrence.own_session }
+    set:
+      rejustify_allowed: "true"
   # Cancel is allowed until the occurrence is over (in progress included); the roster freezes with it. A reason
   # from the list is required, and a detail when the reason is "other". The state lags the clock until the
   # end-of-session timer has run, so the guard also refuses a session whose end has passed. A cancelled

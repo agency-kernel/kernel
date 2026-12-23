@@ -2410,10 +2410,15 @@ async fn a_network_manager_sees_every_session_and_changes_none() {
         .await;
     assert_eq!(st, StatusCode::OK, "{j}");
     // GA5: the row's flags say what the write would answer.
-    assert_eq!(
-        j["_can"],
-        json!({ "add_time": false, "cancel": false, "edit": false, "move": false }),
-        "a manager's session row offers a change"
+    let offered: Vec<_> = j["_can"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, on)| **on != json!(false))
+        .collect();
+    assert!(
+        offered.is_empty(),
+        "a manager's session row offers a change: {offered:?}"
     );
     // Another agency's manager sees none of it.
     let other = TenantId(Uuid::new_v4());

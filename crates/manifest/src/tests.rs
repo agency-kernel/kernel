@@ -3286,12 +3286,26 @@ fn variant_declarations_are_checked() {
         "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: planned, to: postponed, by: [timer] }\n",
         "unknown state postponed",
     );
-    // No dead declarations: a meeting never reaches beneficiary_absent, so no transition may leave it.
-    refused(
-        OCC,
-        "    - applies_when: { kind: meeting }\n      transitions:\n",
-        "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
-        "leaves a state the variant never reaches",
+    // No dead declarations: a transition may not leave a state the variant never reaches. Commands reach states
+    // in every variant (`absent_beneficiary` reaches beneficiary_absent, its guard aside), so the case points that
+    // command elsewhere: a meeting then never reaches beneficiary_absent, and a transition out of it is dead.
+    let e = tutoring_with_all(&[
+        (
+            OCC,
+            "    to: beneficiary_absent\n    by: [user]\n    inputs:",
+            "    to: provider_absent\n    by: [user]\n    inputs:",
+        ),
+        (
+            OCC,
+            "    - applies_when: { kind: meeting }\n      transitions:\n",
+            "    - applies_when: { kind: meeting }\n      transitions:\n        - { from: beneficiary_absent, to: done, by: [timer] }\n",
+        ),
+    ])
+    .expect_err("a dead declaration is refused");
+    assert!(
+        e.to_string()
+            .contains("leaves a state the variant never reaches"),
+        "{e}"
     );
     refused(
         OCC,

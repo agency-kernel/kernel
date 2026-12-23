@@ -8,7 +8,8 @@ label: module.scheduling
 provides:
   # Planning reference data and pairs (docs/planning-module.md step 1) are served by the generic records edge.
   entities: [period, series, occurrence, occurrence_room, participation, report, service_type, classroom, engagement, availability, event_summary, legacy_ref]
-  commands: [occurrence.cancel, occurrence.move, occurrence.add_time, service_type.archive, service_type.reactivate, classroom.archive,
+  commands: [occurrence.cancel, occurrence.move, occurrence.add_time, occurrence.confirm_held, occurrence.absent_beneficiary, occurrence.absent_provider, occurrence.absent_both, occurrence.allow_rejustify_done, occurrence.allow_rejustify_beneficiary_absent, occurrence.allow_rejustify_provider_absent, occurrence.allow_rejustify_missed,
+    service_type.archive, service_type.reactivate, classroom.archive,
     classroom.reactivate, engagement.pause, engagement.resume, engagement.end_pair, engagement.change_referent, availability.archive, period.open, period.close, period.conclude, period.archive,
     event_summary.fill_in, event_summary.rewrite, report.sign]
   routes:

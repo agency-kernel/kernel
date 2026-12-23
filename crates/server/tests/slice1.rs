@@ -600,7 +600,11 @@ async fn edge_4_derived_status_at_the_boundary() {
 /// probed must be named in `UNPROBED` with the reason.
 #[tokio::test]
 async fn same_tenant_scope_probes() {
-    let Some(w) = world().await else { return };
+    // One person sends a write per route and foreign record: the subject is access, not the edge's rates.
+    let rates = server::edge::widest_rates(manifest::tutoring());
+    let Some(w) = world_with(&rates).await else {
+        return;
+    };
     w.clock(at("2026-10-01T08:00:00Z")).await;
     let period = w.school_year(&[]).await;
     let mut pairs = vec![];

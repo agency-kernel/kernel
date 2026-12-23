@@ -25,6 +25,8 @@ pub const PARTICIPATIONS: &str = "participations";
 const PARTICIPATIONS_READ_MAX: ConfigKey = ConfigKey("occurrence.participations_read_max");
 /// H11: the read cap of each relation a derived rule reads.
 const RELATED_READ_MAX: ConfigKey = ConfigKey("occurrence.related_read_max");
+/// When someone answered for the session (its absence commands): its state is then theirs, not the clock's.
+const ANSWERED: &str = "justified_at";
 /// Effect id (blueprint `on_enter`): create the draft report.
 pub const REPORT_DRAFT: &str = "report.draft";
 /// Effect id (blueprint `on_enter`): open the event's empty summary (G46).
@@ -323,6 +325,11 @@ impl<R: Records, S: Settings> Derivation<R, S> {
         };
         let status = read::text(&r, &lc.field)?;
         if !d.applies_in.contains(&status) {
+            // Settled by an answer (a command), not by the clock: entering the state has its effects all the same.
+            // Each opens its record once, so a second answer adds nothing.
+            if r.get(ANSWERED).is_some_and(|v| *v != Value::Null) {
+                self.entered(ctx, &r, d, &status).await?;
+            }
             return Ok(None);
         }
         let now = self.clock.now(ctx.tenant);
@@ -350,21 +357,33 @@ impl<R: Records, S: Settings> Derivation<R, S> {
             ),
         ]);
         let r = self.records.update(ctx, ENTITY, id, set).await?;
-        for e in d.on_enter.iter().filter(|e| e.states.contains(&target)) {
-            match e.effect.as_str() {
-                REPORT_DRAFT => {
-                    crate::reports::draft(&self.records, ctx, &r).await?;
-                }
-                SUMMARY_OPEN => {
-                    crate::summaries::open(&self.records, ctx, &r).await?;
-                }
-                other => return Err(PortError::Internal(format!("unknown effect {other}"))),
-            }
-        }
+        self.entered(ctx, &r, d, &target).await?;
         if d.applies_in.contains(&target) {
             self.follow_up(ctx, &r, d, now).await?;
         }
         Ok(Some(target))
+    }
+
+    /// The declared effects of being in `state` (blueprint `on_enter`).
+    async fn entered(
+        &self,
+        ctx: &RequestCtx,
+        r: &Record,
+        d: &Derived,
+        state: &String,
+    ) -> PortResult<()> {
+        for e in d.on_enter.iter().filter(|e| e.states.contains(state)) {
+            match e.effect.as_str() {
+                REPORT_DRAFT => {
+                    crate::reports::draft(&self.records, ctx, r).await?;
+                }
+                SUMMARY_OPEN => {
+                    crate::summaries::open(&self.records, ctx, r).await?;
+                }
+                other => return Err(PortError::Internal(format!("unknown effect {other}"))),
+            }
+        }
+        Ok(())
     }
 
     /// Schedules the next derivation of an open record: the earliest of its derivation instants after `now`,
