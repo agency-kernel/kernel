@@ -17,7 +17,7 @@ export function presetLabel(ctx: RenderCtx, p: Preset): string {
   return interpolate(ctx.s(`filter.panel.${p.span}`, p.span === 'last_days' ? 'Last {n} days' : 'Next {n} days'), { n: String(p.n) });
 }
 
-type WidgetProps = { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; id: string };
+type WidgetProps = { f: PanelField; v: PanelValue; set: (v: PanelValue) => void; ctx: RenderCtx; id: string; live?: boolean };
 
 function Toggle({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
   return (
@@ -33,11 +33,20 @@ function useOptions(f: PanelField, ctx: RenderCtx) {
 }
 
 /** G-PCA-17: typed text, sent when the reader presses Enter or leaves the input (not on every key: one list request
- *  per search); a value cleared from outside (Clear, a saved view) shows at once. */
-function TextWidget({ name, field, value, set, id, ctx }: { name: string; field: string; value: string; set: (v: PanelValue) => void; id: string; ctx: RenderCtx }) {
+ *  per search); a value cleared from outside (Clear, a saved view) shows at once. In a filter sheet (`live`) the input
+ *  is the sheet's draft itself (one state, so no key is lost or put back), which sends nothing until the sheet closes:
+ *  Escape then applies the typed words too. */
+function TextWidget({ name, field, value, set, id, ctx, live }: { name: string; field: string; value: string; set: (v: PanelValue) => void; id: string; ctx: RenderCtx; live?: boolean }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   const apply = () => draft.trim() !== value.trim() && set({ value: draft.trim() });
+  if (live)
+    return (
+      <div className="fp-field" data-field={field} data-kind="text">
+        <label htmlFor={id}>{name}</label>
+        <input id={id} type="search" value={value} placeholder={ctx.s('filter.panel.text', 'Contains…')} onChange={(e) => set({ value: e.target.value })} />
+      </div>
+    );
   return (
     <div className="fp-field" data-field={field} data-kind="text">
       <label htmlFor={id}>{name}</label>
@@ -46,7 +55,7 @@ function TextWidget({ name, field, value, set, id, ctx }: { name: string; field:
   );
 }
 
-function Widget({ f, v, set, ctx, id, meta }: WidgetProps & { meta: any }) {
+function Widget({ f, v, set, ctx, id, meta, live }: WidgetProps & { meta: any }) {
   const fm = shown(f, meta);
   const rows = useOptions(f, ctx);
   if (!fm) return null;
@@ -129,7 +138,7 @@ function Widget({ f, v, set, ctx, id, meta }: WidgetProps & { meta: any }) {
       );
     }
     case 'text':
-      return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} id={id} ctx={ctx} />;
+      return <TextWidget name={name} field={f.field} value={v.value ?? ''} set={set} id={id} ctx={ctx} live={live} />;
     default:
       return null;
   }
@@ -153,6 +162,8 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   const [state, setPanel] = useState<PanelState>({});
   const [emitted, setEmitted] = useState('');
   const [custom, setCustom] = useState(false);
+  // "More filters" stays open once opened, also when its last value is cleared (a text being corrected)
+  const [moreOpen, setMoreOpen] = useState(false);
   const sheet = useSheet(p.presentation);
   // A filter set from outside (a saved view) shows in the widgets when it can; otherwise the panel says so.
   useEffect(() => {
@@ -164,7 +175,9 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   }, [current]);
   if (!targets.length || (ctx.api as RecordsApi).kind !== 'records') return null;
   const typeOf = (name: string) => wireType(meta?.fields.find((x) => x.name === name));
-  const emit = (next: PanelState) => {
+  const emit = (sent: PanelState) => {
+    // typed words are kept as typed while a sheet is open; applied, they are trimmed, as the filter sent is
+    const next: PanelState = Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, v.value === undefined ? v : { ...v, value: v.value.trim() }]));
     setPanel(next);
     const f = filterOf(fields, next, typeOf);
     const json = f ? JSON.stringify(f) : '';
@@ -179,7 +192,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   // Fields past `more_after` fold behind "More filters" (open while one of them holds a value).
   const { main, more } = splitMore(fields.map((f, i) => ({ f, i })), p.more_after);
   const widget = ({ f, i }: { f: PanelField; i: number }) => (
-    <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} set={(v) => change({ ...state, [f.field]: assign(state[f.field], v) })} />
+    <Widget key={`${f.field}-${i}`} f={f} v={state[f.field] ?? {}} meta={meta} ctx={ctx} id={`${node.id}-${i}`} live={sheet} set={(v) => change({ ...state, [f.field]: assign(state[f.field], v) })} />
   );
   const nMore = activeCount(more.map((x) => x.f), state, typeOf);
   const moreLabel = ctx.s('filter.panel.more', 'More filters');
@@ -187,7 +200,7 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     <>
       {main.map(widget)}
       {more.length > 0 && (
-        <details className="fp-more" data-more open={nMore > 0 || undefined}>
+        <details className="fp-more" data-more open={nMore > 0 || moreOpen || undefined} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
           <summary>
             <span aria-hidden="true" className="fp-chevron" />
             {moreLabel}

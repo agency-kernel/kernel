@@ -1,0 +1,49 @@
+# Mutation checks of kresp/sheet-text-escape (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-sheet-text-escape.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # Words typed into a text field of the filter sheet stay in the field only, so Escape closes the sheet without them.
+  - id: kresp-sheet-text-in-draft
+    rule: kresp-sheet-text-escape-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  if (live)\n    return ("
+    replace: "  if (live && !live)\n    return ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "applied by Escape"'
+    fails_with: "TYPED WORDS APPLIED BY ESCAPE"
+  # The inline panel sends a list request on every key.
+  - id: kresp-sheet-text-inline-waits
+    rule: kresp-sheet-text-escape-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "live={sheet} set="
+    replace: "live={true} set="
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "Enter only"'
+    fails_with: "INLINE TEXT WAITS FOR ENTER"
+  # rev6 #78 MUST 1: "More filters" closes when its last value is emptied, taking the field being corrected away.
+  - id: kresp-sheet-text-more-stays
+    rule: kresp-sheet-text-escape-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "open={nMore > 0 || moreOpen || undefined}"
+    replace: "open={nMore > 0 || undefined}"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "stays open while it is corrected"'
+    fails_with: "THE FIELD STAYS WHEN EMPTIED"
+  # rev6 #78 MUST 2: two states written into each other (the field's own draft and the sheet's) lose or put back keys.
+  - id: kresp-sheet-text-one-state
+    rule: kresp-sheet-text-escape-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "  if (live)\n    return ("
+    replace: "  useEffect(() => {\n    if (live && draft !== value) set({ value: draft });\n  }, [live, draft]);\n  if (live && !live)\n    return ("
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "typed fast" --repeat-each 3'
+    fails_with: "FAST KEYS"
+  # rev6 #78 NIT 3: words applied from the sheet keep their spaces in the box.
+  - id: kresp-sheet-text-trimmed
+    rule: kresp-sheet-text-escape-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "    setPanel(next);\n    const f = filterOf(fields, next, typeOf);"
+    replace: "    setPanel(sent);\n    const f = filterOf(fields, next, typeOf);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "show trimmed"'
+    fails_with: "APPLIED WORDS TRIMMED"
