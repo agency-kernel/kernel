@@ -1,0 +1,236 @@
+//! The source of a field's choices (ADR 035), checked on the row as stored: a chosen record is one the writer sees,
+//! in a live state, that fits the fields it depends on. The form offers the same set; this is the wall.
+use std::collections::BTreeMap;
+
+use kernel_api::{PortResult, Reason, Record, RequestCtx, Value};
+use manifest::{Blueprint, DependsDecl, Field, ROLES, WhenEmpty};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::access::Residual;
+use crate::catalog::{Table, intern};
+use crate::{Kernel, KernelError, Session, query};
+
+/// A declared source, resolved to its target table (blueprint `source`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub target: &'static str,
+    /// The fixed values (`ref_where`) and the live states, as conditions on the target.
+    fixed: Vec<Cond>,
+    live: Option<Cond>,
+    /// Each dependency with the target's column it compares.
+    depends: Vec<(DependsDecl, &'static str)>,
+}
+
+/// `column` of the target holds one of `any`, or, with `or_empty`, nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cond {
+    pub column: &'static str,
+    pub any: Vec<String>,
+    pub or_empty: bool,
+}
+
+impl Source {
+    /// The source of `f`, whose target blueprint is `tb` in table `target` (names are checked at load).
+    pub(crate) fn of(f: &Field, tb: &Blueprint, target: &'static str) -> Option<Source> {
+        let s = f.source.as_ref()?;
+        let cond = |column: &str, any: Vec<String>| Cond {
+            column: intern(column),
+            any,
+            or_empty: false,
+        };
+        Some(Source {
+            target,
+            fixed: f
+                .ref_where
+                .iter()
+                .map(|(k, v)| cond(k, vec![v.clone()]))
+                .collect(),
+            live: match (&tb.lifecycle, s.live.is_empty()) {
+                (Some(lc), false) => Some(cond(&lc.field, s.live.clone())),
+                _ => None,
+            },
+            depends: s
+                .depends
+                .iter()
+                .map(|d| (d.clone(), intern(&d.match_field)))
+                .collect(),
+        })
+    }
+
+    /// What the record's own fields ask of the target. An empty parent asks for a value nothing holds.
+    fn by_fields(&self, rec: &Record) -> Vec<Cond> {
+        let mut out = vec![];
+        for (d, column) in self.depends.iter().filter(|(d, _)| d.on != ROLES) {
+            let v = match rec.get(&d.on) {
+                Some(Value::Text(v)) if !v.is_empty() => Some(v.clone()),
+                Some(Value::Uuid(v)) => Some(v.to_string()),
+                _ => None,
+            };
+            let any = match v {
+                None if d.when_empty == WhenEmpty::Any => continue,
+                None => vec![],
+                Some(v) if d.map.is_empty() => vec![v],
+                Some(v) => d.map.get(&v).cloned().unwrap_or_default(),
+            };
+            // `or_empty` widens a set parent's choices, never an empty parent's.
+            let or_empty = d.or_empty && !any.is_empty();
+            out.push(Cond {
+                column,
+                any,
+                or_empty,
+            });
+        }
+        out
+    }
+
+    /// What the caller's roles ask of the target.
+    fn by_roles(&self, roles: &[String]) -> Vec<Cond> {
+        let of_roles = self.depends.iter().filter(|(d, _)| d.on == ROLES);
+        of_roles
+            .map(|(d, column)| {
+                let any = role_values(d, roles);
+                let or_empty = d.or_empty && !any.is_empty();
+                Cond {
+                    column,
+                    any,
+                    or_empty,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The values a `$roles` entry allows the holder of `roles`: the union over them.
+fn role_values(d: &DependsDecl, roles: &[String]) -> Vec<String> {
+    let mut any: Vec<String> = roles
+        .iter()
+        .filter_map(|r| d.map.get(r))
+        .flatten()
+        .cloned()
+        .collect();
+    any.sort();
+    any.dedup();
+    any
+}
+
+/// The ids a reference, or a list of them, holds.
+fn ids_of(v: Option<&Value>) -> Vec<Uuid> {
+    match v {
+        Some(Value::Uuid(id)) => vec![*id],
+        Some(Value::Json(serde_json::Value::Array(xs))) => xs
+            .iter()
+            .filter_map(|x| Uuid::parse_str(x.as_str()?).ok())
+            .collect(),
+        _ => vec![],
+    }
+}
+
+impl Kernel {
+    /// Checks every source of `t` on `rec`, the row as this write stored it (`before`: the row it replaced, none for a
+    /// create); a refusal rolls the write back. An id the record did not hold must be visible to the writer, live and
+    /// fit every condition, else `field.ref_not_found`, the answer for an id nobody holds. An id it already held is
+    /// asked again only when a field it depends on changed, and then only that it is visible and fits the record's own
+    /// fields: `field.choice_outdated` otherwise, for a hidden target and a wrong one alike.
+    pub(crate) async fn check_sources(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        before: Option<&Record>,
+        rec: &Record,
+    ) -> Result<(), KernelError> {
+        for (f, src) in &t.sources {
+            let held = ids_of(before.and_then(|b| b.get(*f)));
+            let (kept, new): (Vec<Uuid>, Vec<Uuid>) = ids_of(rec.get(*f))
+                .into_iter()
+                .partition(|id| held.contains(id));
+            let mut conds = src.fixed.clone();
+            conds.extend(src.by_fields(rec));
+            let moved = src.depends.iter().find(|(d, _)| {
+                d.on != ROLES && before.is_some_and(|b| b.get(&d.on) != rec.get(&d.on))
+            });
+            if let Some((d, _)) = moved
+                && !self.all_fit(s, ctx, src, &kept, &conds).await?
+            {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.choice_outdated")
+                        .with("field", *f)
+                        .with("on", d.on.as_str()),
+                ));
+            }
+            conds.extend(src.live.clone());
+            conds.extend(src.by_roles(&s.principal.roles));
+            if !self.all_fit(s, ctx, src, &new, &conds).await? {
+                return Err(KernelError::Invalid(
+                    Reason::new("field.ref_not_found").with("field", *f),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Does the writer see every one of `ids`, each fitting `conds`? One query, none for no id.
+    async fn all_fit(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        src: &Source,
+        ids: &[Uuid],
+        conds: &[Cond],
+    ) -> Result<bool, KernelError> {
+        if ids.is_empty() {
+            return Ok(true);
+        }
+        let tt = self.exposed(src.target)?;
+        let view = self.residual(s, ctx, tt, "view")?;
+        if view == Residual::Never {
+            return Ok(false);
+        }
+        let q = query::ids_fitting(tt, ctx.tenant, ids, &view, conds)?;
+        Ok(s.tx.query(&q).await?.len() == ids.len())
+    }
+
+    /// The sources of `b`'s fields as a client reads them (`/v1/meta`), by field: the caller's roles are resolved to
+    /// the values they allow, and the map by role is never served.
+    pub async fn source_meta(
+        &self,
+        ctx: &RequestCtx,
+        b: &Blueprint,
+    ) -> PortResult<BTreeMap<String, serde_json::Value>> {
+        let declared = || {
+            b.fields
+                .iter()
+                .filter_map(|f| Some((f, f.source.as_ref()?)))
+        };
+        let by_role = declared().any(|(_, s)| s.depends.iter().any(|d| d.on == ROLES));
+        let roles = if by_role {
+            let s = self.open(ctx, false).await?;
+            let roles = s.principal.roles.clone();
+            self.finish(s, Ok(())).await?;
+            roles
+        } else {
+            vec![]
+        };
+        let entry = |d: &DependsDecl| {
+            if d.on == ROLES {
+                return json!({ "match": d.match_field, "values": role_values(d, &roles), "or_empty": d.or_empty });
+            }
+            let mut j = json!({ "on": d.on, "match": d.match_field, "or_empty": d.or_empty, "when_empty": d.when_empty });
+            if !d.map.is_empty() {
+                j["map"] = json!(d.map);
+            }
+            j
+        };
+        Ok(declared()
+            .map(|(f, s)| {
+                let depends: Vec<_> = s.depends.iter().map(entry).collect();
+                let j = json!({
+                    "where": f.ref_where, "live": s.live, "depends": depends, "code": s.code,
+                    "search": s.search, "auto_select": s.auto_select,
+                });
+                (f.name.clone(), j)
+            })
+            .collect())
+    }
+}

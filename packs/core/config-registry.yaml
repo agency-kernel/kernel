@@ -1071,6 +1071,14 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-reports]
     label: config.report.period_batch_max
+  # The name of the software the agency used before, kept with each old id entered (blueprint `create.from_settings`).
+  - key: legacy.source_name
+    owner: kernel
+    type: text
+    default: ""
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.legacy.source_name
   # A pupil's surname (blueprint `shorten`, kernel `shorten`): the delivery modes it is stored short for (none: every
   # surname is kept whole), the letters kept, and what a pupil in a listed mode and another one does. Read on each
   # write: a name already stored stays as it is. At least two letters: a name takes two (`individual.name_too_short`).

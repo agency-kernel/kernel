@@ -106,6 +106,46 @@ async fn the_document_has_the_documented_shape_and_changes_answer_typed_refusals
                 "value": "UTC", "source": "platform", "default": "UTC", "min": null, "max": null,
                 "options": [], "can_edit": true })
     );
+    // The labels in the reader's language (`?locale=`, as /v1/meta takes it): the closest translation, else English.
+    let label = |d: &J| {
+        d["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == "tenant.time_zone")
+            .unwrap()["label"]
+            .clone()
+    };
+    for (q, want) in [
+        ("fr", "Fuseau horaire par défaut"),
+        ("fr-CA", "Fuseau horaire par défaut"),
+        ("xx", "Default time zone"),
+    ] {
+        let (st, d) = w
+            .call("GET", &format!("{PATH}?locale={q}"), &admin, None)
+            .await;
+        assert_eq!(st, 200, "{d}");
+        assert_eq!(
+            label(&d),
+            json!(want),
+            "SETTINGS LABEL IN THE READER'S LOCALE ({q})"
+        );
+    }
+    // A change answers the same document, in the same language: the page redraws from it after a save.
+    let (st, d) = w
+        .call(
+            "PATCH",
+            &format!("{PATH}?dry_run=true&locale=fr"),
+            &admin,
+            Some(json!({ "version": 0, "values": { "tenant.week_starts_on": "sunday" } })),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        label(&d),
+        json!("Fuseau horaire par défaut"),
+        "SETTINGS CHANGE ANSWERS IN THE READER'S LOCALE"
+    );
     // Tutors get no settings view: the same answer, status and body, as a family's GET and as a tutor's change of
     // a key that does not exist (nothing tells them settings exist).
     let tutor_get = w.call("GET", PATH, &tutor, None).await;

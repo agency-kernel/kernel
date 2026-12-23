@@ -41,6 +41,8 @@ read_model:
   counts:
     - { name: sessions_done, entity: occurrence, by: site_id, on: id, where: { status: [done] }, label: field.org_unit.sessions_done }
   lookups:
+    # Its id in the agency's previous software (legacy_ref), for who reads those.
+    - { name: legacy_id, entity: legacy_ref, by: school_id, on: id, field: old_id, label: field.legacy_ref.old_id }
     - { name: site_city, entity: site_profile, by: org_unit_id, field: city, label: field.org_unit.site_city }
     - { name: site_zone, entity: site_profile, by: org_unit_id, field: zone, label: field.org_unit.site_zone }
     # The rest of the schools list's columns (G-PCC-PW1), each its field's own type: rooms sort as a number.
@@ -50,7 +52,7 @@ read_model:
     - { name: site_rooms, entity: site_profile, by: org_unit_id, field: rooms_count, label: field.org_unit.site_rooms }
 list:
   search: [name]
-  filter: [kind, parent_id, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms]
+  filter: [kind, parent_id, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms, legacy_id]
   sort: [name, sessions_done, site_city, site_zone, site_category, site_priority_area, site_region, site_rooms]
   default_sort: name
 access:

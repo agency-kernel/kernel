@@ -94,6 +94,179 @@ fn screen_share_names_participant_roles_only() {
     );
 }
 
+/// ADR 035: a `source` names real fields, states and values, reads nothing internal and forms no loop.
+#[test]
+fn a_field_source_is_checked_at_load() {
+    let path = "packs/tutoring/blueprints/learner.yaml";
+    let src = tutoring_sources();
+    let text = src.files.iter().find(|(p, _)| *p == path).unwrap().1;
+    let plain = "  - { name: notes, type: text, nullable: true, label: field.learner.notes, rules: { max_len: 2000 } }";
+    assert!(text.contains(plain), "the notes field moved");
+    let copies = |fields: &[String]| {
+        if !fields.iter().any(|f| f.contains("code: pick_")) {
+            return String::new();
+        }
+        let copy = |name: &str, of: &str| {
+            format!(
+                "    - {{ name: {name}, of: pick_id, field: {of}, type: text, label: field.learner.notes }}\n"
+            )
+        };
+        copy("pick_kind", "kind") + &copy("pick_code", "code")
+    };
+    let load = |fields: &[String]| {
+        let t = text.replacen(plain, &fields.join("\n"), 1);
+        // Two labels of `pick_id`, for `code`: a field nothing writes after the create, and one an update writes.
+        let labels = "read_model:\n  labels:\n";
+        assert!(t.contains(labels), "the labels moved");
+        let t = t.replacen(labels, &format!("{labels}{}", copies(fields)), 1);
+        Manifest::from_sources(&Sources {
+            files: src
+                .files
+                .iter()
+                .map(|(p, x)| (*p, if *p == path { t.as_str() } else { *x }))
+                .collect(),
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    };
+    let field = |name: &str, target: &str, source: &str| {
+        format!(
+            "  - {{ name: {name}, type: uuid, nullable: true, label: field.learner.notes, ref: {target}, source: {{ {source} }} }}"
+        )
+    };
+    let with = |s: &str| load(&[plain.to_string(), field("pick_id", "ref_item", s)]);
+    with("live: [active], depends: [{ on: first_name, match: cycle, or_empty: true, when_empty: any }], search: { fields: [label], min_length: 2, page_size: 20, sort: label, label: \"{label} ({code})\" }, auto_select: true")
+        .expect("a full source");
+    with("depends: [{ on: $roles, match: modes, map: { manager: [remote] } }]").expect("by role");
+    with("code: pick_kind").expect("a code nothing writes");
+    for (source, why) in [
+        ("live: [gone]", "gone is not a state of ref_item"),
+        (
+            "depends: [{ on: nope, match: cycle }]",
+            "is not another field",
+        ),
+        (
+            "depends: [{ on: pick_id, match: link_id }]",
+            "is not another field",
+        ),
+        (
+            "depends: [{ on: first_name, match: nope }]",
+            "nope is not a field of ref_item",
+        ),
+        (
+            "depends: [{ on: first_name, match: main }]",
+            "main is not a text, uuid",
+        ),
+        (
+            "depends: [{ on: first_name, match: link_id }]",
+            "link_id is of another type",
+        ),
+        (
+            "depends: [{ on: site_id, match: link_id }]",
+            "link_id names a ref_item",
+        ),
+        (
+            "depends: [{ on: first_name, match: kind, or_empty: true }]",
+            "kind is never empty",
+        ),
+        (
+            "depends: [{ on: first_name, match: kind, map: { a: [colour] } }]",
+            "colour is not an option of kind",
+        ),
+        ("depends: [{ on: $roles, match: cycle }]", "needs a map"),
+        (
+            "depends: [{ on: $mode, match: cycle }]",
+            "is not another field",
+        ),
+        ("code: nope", "nope is not a label"),
+        (
+            "code: pick_code",
+            "ref_item.code must be a text field no update or command writes",
+        ),
+        (
+            "depends: [{ on: first_name, match: description }]",
+            "description is not in the list.filter of ref_item",
+        ),
+        (
+            "depends: [{ on: first_name, match: link_id, map: { a: [b] } }]",
+            "map gives values, not ids",
+        ),
+        (
+            "depends: [{ on: mode, match: cycle, map: { bus: [a] } }]",
+            "map: bus is not an option of it",
+        ),
+        (
+            "depends: [{ on: $roles, match: cycle, map: { manager: [a] }, when_empty: any }]",
+            "when_empty is for a field",
+        ),
+        (
+            "depends: [{ on: created_at, match: cycle }]",
+            "is not a text or uuid field",
+        ),
+        (
+            "search: { fields: [cycle] }",
+            "cycle is not in the list.search",
+        ),
+        ("search: { sort: cycle }", "sort is not in the list.sort"),
+        ("search: { page_size: 0 }", "page_size is at least 1"),
+        (
+            "search: { label: \"{nope}\" }",
+            "label nope is not a visible field",
+        ),
+        ("filter: x", "unknown field"),
+    ] {
+        let e = with(source).expect_err(source);
+        assert!(e.contains(why), "{source}: {e}");
+    }
+    // Of a target whose state is not a filter, and of an internal field.
+    for (target, source, why) in [
+        (
+            "invitation",
+            "live: [draft]",
+            "status is not in the list.filter of invitation",
+        ),
+        (
+            "individual",
+            "search: { label: \"{city}\" }",
+            "label city is not a visible field of individual",
+        ),
+    ] {
+        let e = load(&[plain.to_string(), field("pick_id", target, source)]).expect_err(source);
+        assert!(e.contains(why), "{source}: {e}");
+    }
+    // Internal on the record itself, and on the target.
+    let e = with("depends: [{ on: notes, match: cycle }]").expect_err("an internal parent");
+    assert!(e.contains("depends on notes: is internal"), "{e}");
+    let e = load(&[
+        plain.to_string(),
+        field(
+            "pick_id",
+            "individual",
+            "depends: [{ on: first_name, match: city }]",
+        ),
+    ])
+    .expect_err("an internal match");
+    assert!(e.contains("city is internal"), "an internal match: {e}");
+    let e = load(&[
+        plain.to_string(),
+        field(
+            "pick_a_id",
+            "ref_item",
+            "depends: [{ on: pick_b_id, match: link_id }]",
+        ),
+        field(
+            "pick_b_id",
+            "ref_item",
+            "depends: [{ on: pick_a_id, match: link_id }]",
+        ),
+    ])
+    .expect_err("a loop");
+    assert!(e.contains("depends on itself in a loop"), "{e}");
+    let e =
+        load(&[plain.replace("rules:", "source: { live: [active] }, rules:")]).expect_err("no ref");
+    assert!(e.contains("source needs a reference"), "{e}");
+}
+
 #[test]
 fn unknown_cause_is_refused() {
     let e = tutoring_with(OCC, "by: [timer]", "by: [robot]").expect_err("robot");
@@ -1308,6 +1481,11 @@ fn audiences_by_slot_role_sets_and_repeated_keys() {
         ),
         (
             "packs/tutoring/access/policies.d/event_summary.cedar",
+            "Role::\"manager\"",
+            "Role::\"coordinator\"",
+        ),
+        (
+            "packs/tutoring/access/policies.d/legacy_ref.cedar",
             "Role::\"manager\"",
             "Role::\"coordinator\"",
         ),
@@ -5282,6 +5460,52 @@ fn shorten_is_checked() {
         let e = r.expect_err(&format!("{case} loads")).to_string();
         assert!(e.contains(needle), "{case}: {e} does not mention {needle}");
     }
+}
+
+/// A field stamped from a setting (`create.from_settings`) is one no client writes, from a text setting of the tenant.
+#[test]
+fn from_settings_is_checked() {
+    const REF: &str = "packs/tutoring/blueprints/legacy_ref.yaml";
+    for (from, to) in [
+        (
+            "{ source: legacy.source_name }",
+            "{ nosuch: legacy.source_name }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ old_id: legacy.source_name }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ source: legacy.nosuch }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ source: person.surname_letters }",
+        ),
+        (
+            "{ source: legacy.source_name }",
+            "{ source: series.closed_day_policy }",
+        ),
+        (
+            "create:\n  fields: [kind,",
+            "create:\n  fields: [source, kind,",
+        ),
+        (
+            "update:\n  fields: [kind,",
+            "update:\n  fields: [source, kind,",
+        ),
+    ] {
+        let e = tutoring_with(REF, from, to).expect_err(to).to_string();
+        assert!(e.contains("create.from_settings"), "{to}: {e}");
+    }
+    let e = tutoring_with(
+        REF,
+        "update:\n",
+        "update:\n  from_settings: { source: legacy.source_name }\n",
+    )
+    .expect_err("at update");
+    assert!(e.to_string().contains("at create only"), "{e}");
 }
 
 /// `access.self_update` (G6 self edit): the person attribute is a `User` reference, and every field is one a plain

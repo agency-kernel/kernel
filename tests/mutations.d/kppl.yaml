@@ -239,3 +239,49 @@ mutations:
     run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
     fails_with: "THE JOB ROW holds no longer name \\(Barestring\\)"
     needs: [db]
+
+  # Old ids (legacy_ref): who enters and reads them, the record each names, and the source kept with it.
+  - id: kppl-legacy-managers-only
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/legacy_ref.cedar
+    search: 'permit (principal in Role::"manager", action in [Action::"view", Action::"edit", Action::"create"], resource is LegacyRef)'
+    replace: 'permit (principal, action in [Action::"view", Action::"edit", Action::"create"], resource is LegacyRef)'
+    run: cargo test -p server --all-features --test legacy_refs people_pairs_schools_and_sessions_show_their_old_id_to_managers_only
+    fails_with: "MANAGERS ENTER old ids"
+    needs: [db]
+
+  - id: kppl-legacy-record-of-kind
+    rule: ADR-011
+    file: packs/tutoring/blueprints/legacy_ref.yaml
+    search: 'require: "(record.person_id != null)'
+    replace: 'require: "true || (record.person_id != null)'
+    run: cargo test -p server --all-features --test legacy_refs people_pairs_schools_and_sessions_show_their_old_id_to_managers_only
+    fails_with: "RECORD OF ITS KIND"
+    needs: [db]
+
+  - id: kppl-legacy-source
+    rule: ADR-011
+    file: crates/kernel/src/records.rs
+    search: "self.stamp_settings(&s.tx, ctx.tenant, t, &mut fields)\n            .await?;"
+    replace: "let _ = t;"
+    run: cargo test -p server --all-features --test legacy_refs an_old_id_keeps_the_name_of_the_software_it_came_from
+    fails_with: "SOURCE of the agency"
+    needs: [db]
+
+  - id: kppl-legacy-one-holder
+    rule: ADR-003
+    file: crates/kernel/migrations/0051_legacy_refs.sql
+    search: "CREATE UNIQUE INDEX IF NOT EXISTS legacy_refs_old_id ON legacy_refs "
+    replace: "CREATE INDEX IF NOT EXISTS legacy_refs_old_id ON legacy_refs "
+    run: cargo test -p server --all-features --test legacy_refs an_old_id_names_one_record_of_its_kind_in_an_agency
+    fails_with: "ONE HOLDER of an old id"
+    needs: [db]
+
+  - id: kppl-legacy-no-timer
+    rule: ADR-004
+    file: packs/tutoring/access/policies.d/legacy_ref.cedar
+    search: 'forbid (principal in Role::"system_timer", action, resource is LegacyRef);'
+    replace: 'forbid (principal in Role::"system_timer", action == Action::"create", resource is LegacyRef);'
+    run: cargo test -p server --all-features --test legacy_refs the_timer_reads_no_old_id
+    fails_with: "THE TIMER reads an old id"
+    needs: [db]

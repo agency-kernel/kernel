@@ -1,0 +1,48 @@
+# The id a record had in the software the agency used before: one old id per person, pair, school or session, so a later
+# import finds the record it already made instead of making a second one. Optional, and kept apart from the records on
+# purpose: a duplicate is refused across the whole agency, so only who reads the whole agency (managers) writes or
+# reads old ids (access/policies.d/legacy_ref.cedar), and nobody learns from a refusal that a record they cannot see
+# exists. People, pairs, units and sessions show it (`legacy_id`), null for every other reader.
+# Provided by the scheduling module, whose pairs and sessions it names.
+format: blueprint/1
+entity: legacy_ref
+table: legacy_refs
+label: entity.legacy_ref
+generic_api: true
+display: "{old_id}"
+fields:
+  - { name: id, type: uuid, label: field.common.id }
+  # What the old id names: old software numbers each list on its own, so a person and a pair may share a number.
+  - { name: kind, type: text, label: field.legacy_ref.kind, rules: { options: [person, pair, school, session] } }
+  - { name: old_id, type: text, label: field.legacy_ref.old_id, rules: { min_len: 1, max_len: 100 } }
+  # The old software's name when the id was entered: the agency's `legacy.source_name`, never sent by the client.
+  - { name: source, type: text, nullable: true, label: field.legacy_ref.source }
+  # The record: exactly the one its kind says (see the rule).
+  - { name: person_id, type: uuid, nullable: true, label: field.legacy_ref.person, ref: individual }
+  - { name: pair_id, type: uuid, nullable: true, label: field.legacy_ref.pair, ref: engagement }
+  - { name: school_id, type: uuid, nullable: true, label: field.legacy_ref.school, ref: org_unit }
+  - { name: session_id, type: uuid, nullable: true, label: field.legacy_ref.session, ref: occurrence }
+indexes:
+  - { name: legacy_refs_old_id, columns: [tenant_id, kind, old_id], unique: true }
+  # One old id per record.
+  - { name: legacy_refs_person, columns: [tenant_id, person_id], unique: true }
+  - { name: legacy_refs_pair, columns: [tenant_id, pair_id], unique: true }
+  - { name: legacy_refs_school, columns: [tenant_id, school_id], unique: true }
+  - { name: legacy_refs_session, columns: [tenant_id, session_id], unique: true }
+rules:
+  - { require: "(record.person_id != null) == (record.kind == 'person') && (record.pair_id != null) == (record.kind == 'pair') && (record.school_id != null) == (record.kind == 'school') && (record.session_id != null) == (record.kind == 'session')", refused: legacy_ref.record_of_kind }
+create:
+  fields: [kind, old_id, person_id, pair_id, school_id, session_id]
+  from_settings: { source: legacy.source_name }
+# A wrong link or a typo is corrected in place.
+update:
+  fields: [kind, old_id, person_id, pair_id, school_id, session_id]
+list:
+  search: [old_id]
+  filter: [kind, old_id, source, person_id, pair_id, school_id, session_id]
+  sort: [old_id, kind]
+  default_sort: old_id
+access:
+  entity_type: LegacyRef
+  attrs:
+    tenant: { field: tenant_id, ref: Tenant }

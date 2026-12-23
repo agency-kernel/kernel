@@ -130,6 +130,8 @@ function within<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
+  // the reader's language, for the settings routes, whose own `opts` hide this one (`?locale=`)
+  const locale = opts.locale;
   // without mock answers the server is the only one to decide (the documents it compiled hold only what the roles
   // may use; every request is checked again there)
   const decide = (c: CedarFixture | undefined, r: string[], kind: 'query' | 'command' | 'call', id: string) => (c ? decideMock(c, r, kind, id) : true);
@@ -325,7 +327,9 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
      */
     async settings(id: string): Promise<{ settings: Settings } | { error: ReasonCode }> {
       if (t.queries[id]?.kind !== 'settings' || !decide(t.cedar, roles, 'query', id)) return { error: { code: 'access.query_denied', params: { query: id } } };
-      const r = await fetch(`${base}/v1/settings`, { headers: headers() });
+      // the labels in the reader's language, as the metadata takes it
+      const lang = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+      const r = await fetch(`${base}/v1/settings${lang}`, { headers: headers() });
       if (!r.ok) return { error: await problem(r) };
       return { settings: settingsOf(await r.json()) };
     },
@@ -359,7 +363,10 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
      * one read. With `dryRun`, the same checks and refusals, nothing written. A stale `version` (`record.stale`) answers `conflict`.
      */
     async patchSettings(body: { version: number; values: Record<string, unknown> }, opts: { dryRun?: boolean } = {}): Promise<SettingsWrite> {
-      const r = await fetch(`${base}/v1/settings${opts.dryRun ? '?dry_run=true' : ''}`, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) });
+      const q = new URLSearchParams();
+      if (opts.dryRun) q.set('dry_run', 'true');
+      if (locale) q.set('locale', locale);
+      const r = await fetch(`${base}/v1/settings${q.size ? `?${q}` : ''}`, { method: 'PATCH', headers: headers(), body: JSON.stringify(body) });
       if (!r.ok) {
         const errors = await problems(r);
         // Stale: the settings changed since `version` was read (other 409s, such as a refused module set, are refusals).

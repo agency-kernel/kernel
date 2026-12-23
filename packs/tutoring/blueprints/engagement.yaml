@@ -140,6 +140,7 @@ read_model:
     - { name: service_type_label, of: service_type_id, label: field.engagement.service_type_label }
   # The pair's provider and beneficiary by name (G3), under the reader's own view of people.
   lookups:
+    - { name: legacy_id, entity: legacy_ref, by: pair_id, on: id, field: old_id, label: field.legacy_ref.old_id }
     - { name: provider_label, entity: individual, by: actor_id, on: provider_id, label: field.engagement.provider_label }
     - { name: beneficiary_label, entity: individual, by: actor_id, on: beneficiary_id, label: field.engagement.beneficiary_label }
   # Its sessions done and still planned, and its reports (D14), each under the reader's own view of them.
@@ -149,7 +150,7 @@ read_model:
     - { name: report_count, entity: report, by: engagement_id, label: field.engagement.report_count }
 list:
   search: [title]
-  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, weekly_hours]
+  filter: [site_id, service_type_id, delivery_mode, status, provider_id, beneficiary_id, referent_id, starts_on, commitment_ends_on, end_kind, weekly_hours, legacy_id]
   sort: [title, starts_on, commitment_ends_on, weekly_hours, site_label, service_type_label, sessions_done, sessions_planned, report_count]
   default_sort: title
 access:

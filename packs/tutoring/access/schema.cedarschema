@@ -184,6 +184,9 @@ entity Partner {
   status: String,
   tenant: Tenant,
 };
+entity LegacyRef {
+  tenant: Tenant,
+};
 entity EventSummary {
   provider: User,
   site: OrgUnit,
@@ -217,6 +220,7 @@ action "view", "edit", "create", "view_internal", "view_self", "self_update", "v
     Individual,
     Invitation,
     Learner,
+    LegacyRef,
     MediaItem,
     Membership,
     NotificationSetting,

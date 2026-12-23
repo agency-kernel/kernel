@@ -618,7 +618,11 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 57] = [
+    const UNPROBED: [(&str, &str); 58] = [
+        (
+            "/v1/sign-up",
+            "no record id and no member: the caller's own sign-up state under the provider's token (dev-token builds answer auth.idp_unavailable); covered by signin.rs the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_request (another subject, another agency)",
+        ),
         (
             "/v1/commands/event_summaries/{id}/fill_in",
             "no field event has started in this world: covered by planning_server.rs a_field_event_opens_its_summary_when_it_starts_and_keeps_its_first_writer (another tutor, the family and another site's coordinator)",

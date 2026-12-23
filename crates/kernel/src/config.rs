@@ -3,12 +3,13 @@ use std::collections::BTreeMap;
 
 use kernel_api::targets::Targets;
 use kernel_api::{
-    ConfigKey, ListQuery, Op, PortResult, Reason, RequestCtx, Settings, TenantId, Value,
+    ConfigKey, ListQuery, Op, PortResult, Reason, Record, RequestCtx, Settings, TenantId, Value,
 };
 use manifest::{KeyDecl, Scope};
 use uuid::Uuid;
 
 use crate::access::{PrincipalInfo, Residual};
+use crate::catalog::Table;
 use crate::db::tx::TenantTx;
 use crate::error::refused;
 use crate::{Kernel, KernelError, Session, automations, db, messaging, modules, query};
@@ -124,6 +125,26 @@ impl Kernel {
             v = d.capped(tv, &self.ceiling_of(key)?);
         }
         Ok(v)
+    }
+
+    /// The fields a create stamps with the tenant's value of a setting (blueprint `create.from_settings`), whatever the
+    /// caller sent; null when the tenant left it empty.
+    pub(crate) async fn stamp_settings(
+        &self,
+        tx: &TenantTx,
+        tenant: TenantId,
+        t: &Table,
+        fields: &mut Record,
+    ) -> Result<(), KernelError> {
+        for (field, key) in &t.create_from_settings {
+            let v = self.setting_in_str(tx, tenant, key).await?;
+            let v = match v.as_str().map(str::trim) {
+                Some(s) if !s.is_empty() => Value::Text(s.to_string()),
+                _ => Value::Null,
+            };
+            fields.insert(field.to_string(), v);
+        }
+        Ok(())
     }
 
     /// Does the principal hold one of the roles listed by the declared `text_list` key `roles`?

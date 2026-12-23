@@ -476,6 +476,23 @@ impl SignIn {
         .inspect_err(|e| (self.log)(&refusal_log(e)))
     }
 
+    /// What the sign-up screen reads (k-signup-screen): the agency's terms version and the caller's own open request.
+    /// The same checks and attempt windows as a request, and every refusal is logged like one.
+    pub async fn signup_status(
+        &self,
+        kernel: &Kernel,
+        h: &HeaderMap,
+    ) -> Result<kernel::SignupStatus, PortError> {
+        async {
+            let (tenant, _, id) = self.admitted(h).await?;
+            Ok(kernel
+                .signup_status(tenant, &id.issuer, &id.subject)
+                .await?)
+        }
+        .await
+        .inspect_err(|e| (self.log)(&refusal_log(e)))
+    }
+
     /// The cheap checks of a caller who is nobody in the tenant yet, in order: the client address's attempts, the
     /// tenant, the token, the subject's attempts. Returns the tenant, the verified token and its identity.
     async fn admitted<'h>(
