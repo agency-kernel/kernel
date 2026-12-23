@@ -179,6 +179,7 @@ list:
   filter: [report_id, occurrence_id, site_id, author_id, beneficiary_id, status, due_at, validated_at, returned_reason, occurrence_kind, occurrence_mode, feeling]
   sort: [due_at, submitted_at, validated_at, returned_at, occurrence_title, occurrence_starts_at]
   default_sort: due_at
+  measure: [rating_overall]
 # Its score rows (one per pupil to score) as its reader sees them: scoring progress on the reports list (D13).
 read_model:
   labels:

@@ -17,6 +17,7 @@ mod config;
 mod files;
 mod matching;
 mod messaging;
+mod metrics;
 mod onboarding;
 mod variants;
 
@@ -28,5 +29,6 @@ pub use config::*;
 pub use files::*;
 pub use matching::*;
 pub use messaging::*;
+pub use metrics::*;
 pub use onboarding::*;
 pub use variants::*;

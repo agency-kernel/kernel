@@ -28,7 +28,7 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [022](022-matching-proposals.md) | Matching produces proposals, people decide | accepted (cost checked by S5) |
 | [023](023-testability.md) | Testability is an architecture rule (clock, capture, seeding, scope tests) | accepted |
 | [024](024-declared-config-and-reasons.md) | Every config key and every refusal is declared | accepted |
-| [025](025-metrics-catalogue.md) | Metrics catalogue: one definition per KPI, compiled to app tiles and analytics views, parity-tested | accepted (confirmed by S8) |
+| [025](025-metrics-catalogue.md) | Metrics catalogue: one definition per KPI, compiled to app tiles and analytics views, parity-tested | accepted (confirmed by S8), amended 22 Dec |
 | [026](026-edge-limits.md) | Rate and body limits at the edge, per actor and per tenant, by request class | accepted |
 | [027](027-hosting-topology.md) | Hosting: packed containers on a managed PaaS, Cloudflare at the edge, Zitadel Cloud then self-hosted | accepted |
 | [028](028-flow-v2.md) | Flow v2: every change lands through our own queue; two-speed CI; reviewer App; only the queue pushes to main | accepted |

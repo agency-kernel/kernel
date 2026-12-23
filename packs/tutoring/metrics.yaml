@@ -1,0 +1,69 @@
+# Measures (ADR 025): each figure is defined once, here, and computed under the reader's own view of its records.
+# A figure whose meaning changes takes a new id. `filter` and `part` are typed list filters (docs/filters.md).
+#
+# A joint session is one parent occurrence (kind `joint`) with one child per tutor. Two readings, one per figure:
+# - delivered work leaves the parent out: a one-hour joint session with two tutors is two sessions and two hours;
+# - a meeting leaves the children out (`parent_id` empty): the same session is one.
+format: metrics/1
+metrics:
+  # Delivered work, like every figure below but `sessions_series_once`.
+  - id: sessions
+    label: metric.sessions
+    entity: occurrence
+    measure: count
+    filter: { field: kind, op: not_in, values: [joint] }
+    time: starts_at
+    by: [site_id, status, kind, delivery_mode, meeting_type]
+  # A weekly series is one, whatever its number of sessions; a session outside a series is one too.
+  # Meetings: the parent of a joint session carries the series, its children do not.
+  - id: sessions_series_once
+    label: metric.sessions_series_once
+    entity: occurrence
+    measure: count
+    once_per: series_id
+    filter: { field: parent_id, op: is_empty }
+    time: starts_at
+    by: [site_id, kind, delivery_mode]
+  - id: hours_done
+    label: metric.hours_done
+    entity: occurrence
+    measure: sum
+    of: duration_hours
+    filter: { and: [{ field: status, op: eq, value: done }, { field: kind, op: not_in, values: [joint] }] }
+    time: starts_at
+    by: [site_id, kind, delivery_mode]
+  - id: session_length
+    label: metric.session_length
+    entity: occurrence
+    measure: median
+    of: duration_minutes
+    filter: { field: kind, op: not_in, values: [joint] }
+    time: starts_at
+    by: [site_id, kind, delivery_mode]
+  - id: learners_met
+    label: metric.learners_met
+    entity: occurrence
+    measure: distinct
+    of: beneficiary_id
+    filter: { and: [{ field: status, op: eq, value: done }, { field: kind, op: not_in, values: [joint] }] }
+    time: starts_at
+    by: [site_id, delivery_mode]
+  # Of the sessions whose time has come, those that took place.
+  - id: sessions_held_share
+    label: metric.sessions_held_share
+    entity: occurrence
+    measure: share
+    filter:
+      and:
+        - { field: status, op: in, values: [done, beneficiary_absent, provider_absent, missed] }
+        - { field: kind, op: not_in, values: [joint] }
+    part: { field: status, op: eq, value: done }
+    time: starts_at
+    by: [site_id, kind, delivery_mode]
+  - id: report_rating
+    label: metric.report_rating
+    entity: report_section
+    measure: average
+    of: rating_overall
+    time: validated_at
+    by: [occurrence_kind, occurrence_mode]

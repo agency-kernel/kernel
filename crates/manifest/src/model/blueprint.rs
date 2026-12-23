@@ -171,6 +171,10 @@ pub struct ListDecl {
     /// `mode` (a closed list) is empty or that mode. Presentation, not access: every row stays readable as before.
     #[serde(default)]
     pub audience: Option<AudienceDecl>,
+    /// What a measure may sum, average or take the median of (`metrics.yaml`): number fields, or the time between two
+    /// dates or two instants of the record.
+    #[serde(default)]
+    pub measure: Vec<MeasureField>,
 }
 
 /// The fields a list narrows by for the reader (G108). Both filterable, at least one set.
