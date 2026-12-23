@@ -538,3 +538,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 21:06 | `approved/kresp/live-within/05de7a6d5dff` | 1 | landed | in a batch of 4; main is now 9b15af3c4557; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51432657220 |
 | 2026-12-23 21:06 | `approved/kmsg/message-values/f8a19a566f7b` | 1 | landed | in a batch of 4; main is now 9b15af3c4557; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51432657220 |
 | 2026-12-23 21:08 | `approved/kgap/files-3b-3/0892cc8e36ea` | 1 | conflict | kgap/files-3b-3 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51437322436 |
+| 2026-12-23 21:32 | `approved/bok/secrets-store/40e1851b2f79` | 1 | landed | main is now 0ada1974ff6d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51437322436 |
