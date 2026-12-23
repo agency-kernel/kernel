@@ -504,3 +504,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 14:45 | `approved/kppl/learner-surname-form/47c4a19c3f11` | 1 | landed | in a batch of 4; main is now db211e107c41; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51351798588 |
 | 2026-12-23 15:13 | `approved/kmod/x-nightly-reds/8ae5b15bf745` | 1 | landed | in a batch of 2; main is now d82656e6bcff; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51358794064 |
 | 2026-12-23 15:13 | `approved/kresp/sheet-text-escape/319c4bf07a9b` | 1 | landed | in a batch of 2; main is now d82656e6bcff; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51358794064 |
+| 2026-12-23 17:25 | `approved/kresp/k-overlay-in-apps/b57149dda145` | 1 | landed | in a batch of 4; main is now b5282ba2f6a6; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51389082848 |
