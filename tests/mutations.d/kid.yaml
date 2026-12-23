@@ -206,3 +206,84 @@ mutations:
     run: cargo test -p server --all-features --test guardian_view a_parent_reads_their_childs_contacts_and_nothing_staff_only
     fails_with: "a guardian reads no count of their child outside the summary"
     needs: [db]
+
+  - id: kid-code-gate
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "                    self.takes_signups(&s.tx, tenant).await?;\n                    let now = self.clock.now(tenant);\n                    let sends"
+    replace: "                    let now = self.clock.now(tenant);\n                    let sends"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_goes_only_where_the_agency_takes_signups_to_a_well_formed_address
+    fails_with: "no code where the agency takes no sign-ups"
+    needs: [db]
+
+  - id: kid-code-send-limit
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "if recent >= sends {"
+    replace: "if recent >= sends * 100 {"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_dies_after_its_tries_or_its_time_and_an_address_gets_few_codes
+    fails_with: "an address gets at most code_sends_per_hour codes an hour"
+    needs: [db]
+
+  - id: kid-code-attempts
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "AND id = $2 AND attempts < $3 RETURNING id"
+    replace: "AND id = $2 AND $3::bigint IS NOT NULL RETURNING id"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_dies_after_its_tries_or_its_time_and_an_address_gets_few_codes
+    fails_with: "the right code after the last try"
+    needs: [db]
+
+  - id: kid-code-expiry
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "AND used_at IS NULL AND expires_at > $4 AND account = $5"
+    replace: "AND used_at IS NULL AND $4::timestamptz IS NOT NULL AND account = $5"
+    run: cargo test -p kernel --all-features --lib tests::codes::a_code_dies_after_its_tries_or_its_time_and_an_address_gets_few_codes
+    fails_with: "an expired code"
+    needs: [db]
+
+  - id: kid-code-own-sign-in
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "AND expires_at > $4 AND account = $5"
+    replace: "AND expires_at > $4 AND $5::text IS NOT NULL"
+    run: cargo test -p kernel --all-features --lib tests::codes::only_the_hash_of_a_code_is_kept_and_it_is_checked_once_for_its_own_sign_in
+    fails_with: "another sign-in"
+    needs: [db]
+
+  - id: kid-code-once
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    # Both guards: the open code's filter, and the use's own (two checks racing on one code).
+    search: "AND address = $3 AND used_at IS NULL AND expires_at > $4 AND account = $5 \\\n     ORDER BY sent_at DESC, id\";\n/// Every try counts, the right one too, before the compare: the row's lock keeps parallel tries within the limit.\npub(crate) const COUNT_ATTEMPT: &str = \"UPDATE signup_codes SET attempts = attempts + 1 WHERE tenant_id = $1 \\\n     AND id = $2 AND attempts < $3 RETURNING id\";\npub(crate) const USE_CODE: &str = \"UPDATE signup_codes SET used_at = $3, proof_hash = $4 WHERE tenant_id = $1 \\\n     AND id = $2 AND used_at IS NULL RETURNING id\";"
+    replace: "AND address = $3 AND expires_at > $4 AND account = $5 \\\n     ORDER BY sent_at DESC, id\";\npub(crate) const COUNT_ATTEMPT: &str = \"UPDATE signup_codes SET attempts = attempts + 1 WHERE tenant_id = $1 \\\n     AND id = $2 AND attempts < $3 RETURNING id\";\npub(crate) const USE_CODE: &str = \"UPDATE signup_codes SET used_at = $3, proof_hash = $4 WHERE tenant_id = $1 \\\n     AND id = $2 RETURNING id\";"
+    run: cargo test -p kernel --all-features --lib tests::codes::only_the_hash_of_a_code_is_kept_and_it_is_checked_once_for_its_own_sign_in
+    fails_with: "a code is used once"
+    needs: [db]
+
+  - id: kid-code-wrong-counts
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "                    if digest(&[&id.to_string(), code.trim()]) != hash {\n                        return Ok(Err(invalid()));"
+    replace: "                    if digest(&[&id.to_string(), code.trim()]) != hash {\n                        return Err(invalid());"
+    run: cargo test -p kernel --all-features --lib tests::codes::only_the_hash_of_a_code_is_kept_and_it_is_checked_once_for_its_own_sign_in
+    fails_with: "a wrong code counts"
+    needs: [db]
+
+  - id: kid-code-send-lock
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "                    s.tx.query(&Built {\n                        sql: SEND_LOCK.to_string(),\n                        params: key,\n                    })\n                    .await?;\n"
+    replace: "                    drop(key);\n"
+    run: cargo test -p kernel --all-features --lib tests::codes::parallel_requests_for_one_address_get_no_more_codes_than_the_limit
+    fails_with: "parallel requests for one address store exactly code_sends_per_hour codes"
+    needs: [db]
+
+  - id: kid-code-debug
+    rule: kid-1
+    file: crates/kernel/src/identity/codes.rs
+    search: "            .field(\"code\", &\"******\")"
+    replace: "            .field(\"code\", &self.code)"
+    run: cargo test -p kernel --all-features --lib tests::codes::an_issued_codes_debug_hides_the_code
+    fails_with: "an issued code's Debug never shows the code"

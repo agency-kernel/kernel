@@ -1,0 +1,270 @@
+//! Sign-up codes (f-self-signup): a 6-digit code sent once to an email address or a phone number, for a person
+//! signed in with the identity provider (issuer and subject: `account`) who has no membership yet, so an agency can
+//! trust an address the provider has not verified. A code, its tries and its proof belong to that sign-in and address.
+//!
+//! - [`Kernel::issue_signup_code`]: only where the agency takes sign-ups (else `identity.not_member`, as a request);
+//!   a well-formed address; at most `identity.code_sends_per_hour` codes an hour to it, whoever asks
+//!   (`identity.code_limit`). Only the code's hash is kept, with its expiry (`identity.code_ttl_seconds`).
+//! - [`Kernel::check_signup_code`]: the newest open code of the address. Every try counts; past
+//!   `identity.code_attempts_max`, expired, used, unknown or wrong, the answer is the same `identity.code_invalid`. A
+//!   right one is used up and gives a one-use proof (kept as a hash) the sign-up takes for the provider's check.
+use kernel_api::{Cause, ConfigKey, RequestCtx, TenantId};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use super::refusal;
+use crate::db::Param;
+use crate::query::Built;
+use crate::session::{CONTENDED_RETRIES, unit};
+use crate::{Kernel, KernelError};
+
+/// Seconds a code stays valid (registry: int, ceiling; a tenant may shorten it).
+const TTL: ConfigKey = ConfigKey("identity.code_ttl_seconds");
+/// Wrong codes allowed per code before it is dead.
+const ATTEMPTS: ConfigKey = ConfigKey("identity.code_attempts_max");
+/// Codes sent to one address in an hour.
+const SENDS: ConfigKey = ConfigKey("identity.code_sends_per_hour");
+
+/// Serialises the count and the insert of one address (`$1` tenant, `$2` channel, `$3` address) until commit, so
+/// parallel requests cannot all see the same count and pass `identity.code_sends_per_hour` together.
+pub(crate) const SEND_LOCK: &str = "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || '/signup_codes/' \
+     || $2::text || '/' || $3::text, 0))";
+pub(crate) const RECENT_SENDS: &str = "SELECT count(*) FROM signup_codes WHERE tenant_id = $1 AND channel = $2 \
+     AND address = $3 AND sent_at > $4";
+pub(crate) const INSERT_CODE: &str = "INSERT INTO signup_codes (tenant_id, id, channel, address, code_hash, \
+     expires_at, sent_at, account) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
+pub(crate) const OPEN_CODES: &str = "SELECT id, code_hash FROM signup_codes WHERE tenant_id = $1 \
+     AND channel = $2 AND address = $3 AND used_at IS NULL AND expires_at > $4 AND account = $5 \
+     ORDER BY sent_at DESC, id";
+/// Every try counts, the right one too, before the compare: the row's lock keeps parallel tries within the limit.
+pub(crate) const COUNT_ATTEMPT: &str = "UPDATE signup_codes SET attempts = attempts + 1 WHERE tenant_id = $1 \
+     AND id = $2 AND attempts < $3 RETURNING id";
+pub(crate) const USE_CODE: &str = "UPDATE signup_codes SET used_at = $3, proof_hash = $4 WHERE tenant_id = $1 \
+     AND id = $2 AND used_at IS NULL RETURNING id";
+
+/// A code to send: the address in its kept form and the code itself (never stored, never printed: `Debug` hides it).
+#[derive(Clone, PartialEq, Eq)]
+pub struct IssuedCode {
+    pub id: Uuid,
+    pub channel: String,
+    pub address: String,
+    pub code: String,
+}
+
+impl std::fmt::Debug for IssuedCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IssuedCode")
+            .field("id", &self.id)
+            .field("channel", &self.channel)
+            .field("address", &self.address)
+            .field("code", &"******")
+            .finish()
+    }
+}
+
+/// The address in the form codes are kept under, or `identity.code_address_invalid`: an email address lowercased
+/// (the declared `email` format), a phone number as `+` and 8 to 15 digits (spaces, dots and dashes dropped).
+pub(crate) fn address_of(channel: &str, address: &str) -> Result<String, KernelError> {
+    let bad = || refusal("identity.code_address_invalid");
+    match channel {
+        "email" => {
+            let a = address.trim().to_lowercase();
+            if a.len() <= 254 && crate::query::format_ok("email", &a) {
+                Ok(a)
+            } else {
+                Err(bad())
+            }
+        }
+        "sms" => {
+            let a: String = address
+                .trim()
+                .chars()
+                .filter(|c| !matches!(c, ' ' | '.' | '-'))
+                .collect();
+            let digits = a.strip_prefix('+').unwrap_or_default();
+            let ok = (8..=15).contains(&digits.len())
+                && digits.chars().all(|c| c.is_ascii_digit())
+                && !digits.starts_with('0');
+            if ok { Ok(a) } else { Err(bad()) }
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// A hex SHA-256 of the parts (a code is hashed with its own row id, so two equal codes never share a hash).
+pub(crate) fn digest(parts: &[&str]) -> String {
+    let mut h = Sha256::new();
+    for p in parts {
+        h.update(p.as_bytes());
+        h.update([0]);
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Six random digits from the operating system's generator behind every v4 id (its version and variant bytes
+/// skipped; the modulo bias is below 0.03%).
+fn new_code() -> String {
+    let b = Uuid::new_v4().into_bytes();
+    let n = u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[7], b[9]]);
+    format!("{:06}", n % 1_000_000)
+}
+
+fn int(v: &serde_json::Value, key: ConfigKey) -> Result<i64, KernelError> {
+    v.as_i64()
+        .ok_or_else(|| KernelError::Config(format!("{} is not a number", key.0)))
+}
+
+impl Kernel {
+    /// Makes a code for `address` on `channel` in `tenant` for the signed-in `account` and returns it to send once
+    /// (the dispatcher's channel adapters; never through the outbox, which keeps its parameters).
+    pub async fn issue_signup_code(
+        &self,
+        tenant: TenantId,
+        (issuer, subject): (&str, &str),
+        channel: &str,
+        address: &str,
+    ) -> Result<IssuedCode, KernelError> {
+        let address = address_of(channel, address)?;
+        let account = digest(&[issuer, subject]);
+        let sys = RequestCtx::system(tenant, Cause::Webhook);
+        let r = async {
+            unit!(self, &sys, true, |s| {
+                async {
+                    self.takes_signups(&s.tx, tenant).await?;
+                    let now = self.clock.now(tenant);
+                    let sends = int(&self.setting_in(&s.tx, tenant, SENDS).await?, SENDS)?;
+                    let ttl = int(&self.setting_in(&s.tx, tenant, TTL).await?, TTL)?;
+                    let key = vec![
+                        Param::Uuid(tenant.0),
+                        Param::Text(channel.to_string()),
+                        Param::Text(address.clone()),
+                    ];
+                    s.tx.query(&Built {
+                        sql: SEND_LOCK.to_string(),
+                        params: key,
+                    })
+                    .await?;
+                    let recent: i64 =
+                        s.tx.query(&Built {
+                            sql: RECENT_SENDS.to_string(),
+                            params: vec![
+                                Param::Uuid(tenant.0),
+                                Param::Text(channel.to_string()),
+                                Param::Text(address.clone()),
+                                Param::Time(now - chrono::Duration::hours(1)),
+                            ],
+                        })
+                        .await?
+                        .first()
+                        .map_or(0, |r| r.get(0));
+                    if recent >= sends {
+                        return Err(refusal("identity.code_limit"));
+                    }
+                    let id = Uuid::new_v4();
+                    let code = new_code();
+                    s.tx.query(&Built {
+                        sql: INSERT_CODE.to_string(),
+                        params: vec![
+                            Param::Uuid(tenant.0),
+                            Param::Uuid(id),
+                            Param::Text(channel.to_string()),
+                            Param::Text(address.clone()),
+                            Param::Text(digest(&[&id.to_string(), &code])),
+                            Param::Time(now + chrono::Duration::seconds(ttl)),
+                            Param::Time(now),
+                            Param::Text(account.clone()),
+                        ],
+                    })
+                    .await?;
+                    Ok(IssuedCode {
+                        id,
+                        channel: channel.to_string(),
+                        address: address.clone(),
+                        code,
+                    })
+                }
+                .await
+            })
+        }
+        .await;
+        match r {
+            Err(KernelError::UnknownTenant) => Err(refusal("identity.not_member")),
+            r => r,
+        }
+    }
+
+    /// Checks `code` against the newest open code of `address` on `channel`; returns a one-use proof of the address.
+    pub async fn check_signup_code(
+        &self,
+        tenant: TenantId,
+        (issuer, subject): (&str, &str),
+        channel: &str,
+        address: &str,
+        code: &str,
+    ) -> Result<String, KernelError> {
+        let invalid = || refusal("identity.code_invalid");
+        let address = address_of(channel, address)?;
+        let account = digest(&[issuer, subject]);
+        let sys = RequestCtx::system(tenant, Cause::Webhook);
+        // A refused try commits its count (the unit answers `Ok(Err)`), then answers `invalid`.
+        let r = async {
+            unit!(self, &sys, true, |s| {
+                async {
+                    self.takes_signups(&s.tx, tenant).await?;
+                    let now = self.clock.now(tenant);
+                    let max = int(&self.setting_in(&s.tx, tenant, ATTEMPTS).await?, ATTEMPTS)?;
+                    let rows =
+                        s.tx.query(&Built {
+                            sql: OPEN_CODES.to_string(),
+                            params: vec![
+                                Param::Uuid(tenant.0),
+                                Param::Text(channel.to_string()),
+                                Param::Text(address.clone()),
+                                Param::Time(now),
+                                Param::Text(account.clone()),
+                            ],
+                        })
+                        .await?;
+                    let Some(row) = rows.first() else {
+                        return Ok(Err(invalid()));
+                    };
+                    let (id, hash): (Uuid, String) = (row.get(0), row.get(1));
+                    let counted =
+                        s.tx.query(&Built {
+                            sql: COUNT_ATTEMPT.to_string(),
+                            params: vec![Param::Uuid(tenant.0), Param::Uuid(id), Param::Int8(max)],
+                        })
+                        .await?;
+                    if counted.is_empty() {
+                        return Ok(Err(invalid()));
+                    }
+                    if digest(&[&id.to_string(), code.trim()]) != hash {
+                        return Ok(Err(invalid()));
+                    }
+                    let proof = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+                    let used =
+                        s.tx.query(&Built {
+                            sql: USE_CODE.to_string(),
+                            params: vec![
+                                Param::Uuid(tenant.0),
+                                Param::Uuid(id),
+                                Param::Time(now),
+                                Param::Text(digest(&[&proof])),
+                            ],
+                        })
+                        .await?;
+                    if used.is_empty() {
+                        return Ok(Err(invalid()));
+                    }
+                    Ok(Ok(proof))
+                }
+                .await
+            })
+        }
+        .await;
+        match r {
+            Err(KernelError::UnknownTenant) => Err(refusal("identity.not_member")),
+            r => r.and_then(|checked| checked),
+        }
+    }
+}

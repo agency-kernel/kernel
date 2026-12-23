@@ -147,6 +147,30 @@ test('overlay-in-apps: the live menu search ends at one time limit, however many
   }
 });
 
+// G-PCL-17 (1): only a query that reads a blueprint's records names an entity with screens (a directory reads one,
+// rev8 #110). An inbox or settings query is a source of its own: its live changes are never asked for (the server
+// would refuse them, entity.unknown, a console error on every page with the bell).
+test('overlay-in-apps: the live changes are read for blueprint entities only, never an inbox or settings source', async () => {
+  const { pageEntities } = await import('@s4/runtime');
+  const queries = { 'q.inbox': { entity: 'inbox', kind: 'inbox' }, 'q.settings': { entity: 'settings', kind: 'settings' }, 'q.l': { entity: 'learner', kind: 'list' }, 'q.o': { entity: 'occurrence', kind: 'one' }, 'q.people': { entity: 'individual', kind: 'directory' } };
+  const doc: any = { data: { s: { query: 'q.settings' } }, root: { type: 'stack', id: 'r', children: [{ type: 'block', id: 'b', block: 'inbox@1', props: { query: 'q.inbox' } }, { type: 'block', id: 'l', block: 'table@2', props: { query: 'q.l' } }, { type: 'block', id: 'o', block: 'detail@1', props: { query: 'q.o' } }, { type: 'block', id: 'p', block: 'directory@1', props: { query: 'q.people' } }] } };
+  assert.ok(pageEntities(doc, queries).includes('individual'), "OVERLAY LIVE READS A DIRECTORY'S BLUEPRINT");
+  assert.deepEqual(pageEntities(doc, queries), ['individual', 'learner', 'occurrence'], 'OVERLAY LIVE READS BLUEPRINT ENTITIES ONLY');
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (u: string) => {
+    asked.push(u);
+    return new Response('{"code":"entity.unknown"}', { status: 422 });
+  }) as any;
+  try {
+    const t = { tenant: 't', queries: { a: { entity: 'inbox', kind: 'inbox' }, b: { entity: 'settings', kind: 'settings' }, c: { entity: 'learner', kind: 'list' } }, commands: {} } as any;
+    assert.equal(await createRecordsApi(t, ['manager'], '', 'tok').liveMenu(), null);
+    assert.deepEqual(asked, ['/v1/screens/learner/live'], 'OVERLAY MENU READS BLUEPRINT ENTITIES ONLY');
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 // rev6 #56 NIT 1: each read races the time left. A first entity that fails late and a second that never answers end
 // at the one limit, not at the late failure plus a whole limit of the second read's own.
 test('overlay-in-apps: a read started late in the menu search gets only the time left', async () => {

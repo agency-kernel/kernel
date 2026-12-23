@@ -1,0 +1,52 @@
+# Mutation checks of G-PCL-17 (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md): the live
+# screen changes read for blueprint entities only, and the page kept across a width step. Rules:
+# docs/lessons.d/kresp-g-pcl-17.md. Browser checks run through test/e2e/serial.mjs (fixed ports).
+format: mutations/1
+mutations:
+  # A page asks the live changes of every entity its queries name, an inbox source included (refused by the server).
+  - id: kresp-pcl17-page-blueprint-only
+    rule: kresp-g-pcl-17-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "  const q = (id: unknown) => typeof id === 'string' && readsBlueprint(queries[id]) && out.add(queries[id].entity!);"
+    replace: "  const q = (id: unknown) => typeof id === 'string' && queries[id]?.entity && out.add(queries[id].entity!);"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY LIVE READS BLUEPRINT ENTITIES ONLY"
+  # The same, in the browser: the page with the bell's inbox asks /v1/screens/inbox/live.
+  - id: kresp-pcl17-page-blueprint-only-web
+    rule: kresp-g-pcl-17-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "  const q = (id: unknown) => typeof id === 'string' && readsBlueprint(queries[id]) && out.add(queries[id].entity!);"
+    replace: "  const q = (id: unknown) => typeof id === 'string' && queries[id]?.entity && out.add(queries[id].entity!);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off overlay-in-apps -g "inbox query"'
+    fails_with: "OVERLAY: NO LIVE READ FOR AN INBOX SOURCE"
+  # The menu search asks an inbox or settings source too.
+  - id: kresp-pcl17-menu-blueprint-only
+    rule: kresp-g-pcl-17-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "Object.values(t.queries).filter(readsBlueprint).map((q) => q.entity)"
+    replace: "Object.values(t.queries).filter((q) => !!q?.entity).map((q) => q.entity)"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY MENU READS BLUEPRINT ENTITIES ONLY"
+  # The page shows nothing while the live changes are read for the new width's document: it unmounts and a
+  # half-filled form is wiped.
+  - id: kresp-pcl17-keep-doc-across-step
+    rule: kresp-g-pcl-17-2
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "  return applied && applied.api === records && prev?.kind === 'screen' && prev.tenant === doc.tenant && prev.page === doc.page ? applied.out : null;"
+    replace: "  return null;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off overlay-in-apps -g "half-filled form"'
+    fails_with: "OVERLAY: A HALF-FILLED FORM KEEPS ITS TEXT ACROSS A WIDTH STEP"
+  # rev8 #110 MUST 1: a directory query is taken for a source of its own: a page that reads people only through
+  # directory@1 loses what the agency hid.
+  - id: kresp-pcl17-directory-reads-blueprint
+    rule: kresp-g-pcl-17-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "  return !!q?.entity && ['list', 'one', 'count', 'history', 'directory'].includes(q.kind ?? 'list');"
+    replace: "  return !!q?.entity && ['list', 'one', 'count', 'history'].includes(q.kind ?? 'list');"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY LIVE READS A DIRECTORY'S BLUEPRINT"

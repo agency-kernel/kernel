@@ -45,12 +45,23 @@ fn among<'a>(t: &Table, keys: impl Iterator<Item = &'a str>) -> BTreeSet<&'stati
         .collect()
 }
 
+/// The internal fields a write of `written` decides by a form rule, or that such a rule reads (ADR 033 decision 8).
+fn form_touches(t: &Table, written: &BTreeSet<&str>) -> BTreeSet<&'static str> {
+    if t.form.rules.is_empty() {
+        return BTreeSet::new();
+    }
+    let all = t.form.rules.touched(written);
+    among(t, all.iter().map(String::as_str))
+}
+
 /// What a write of `t` checks on the row: its record rules and its overlap rule. `written` is what the write names
 /// (`None` for a create, which sets every field): a rule with `on_set` runs only when the write changes one of its
 /// fields (`RecordRule::applies`), so it reads nothing on a write that names none of them. Decided on the fields
-/// named, never on the stored values: the same answer whatever the row holds.
+/// named and those a form rule may clear with them (ADR 033), never on the stored values: the same answer whatever
+/// the row holds.
 fn row_checks(t: &Table, written: Option<&BTreeSet<&str>>) -> BTreeSet<&'static str> {
-    let rules = t.record_rules.iter().filter(|r| match written {
+    let written = written.map(|w| t.form.rules.may_write(w));
+    let rules = t.record_rules.iter().filter(|r| match &written {
         Some(w) if !r.on_set.is_empty() => r.on_set.iter().any(|f| w.contains(f.as_str())),
         _ => true,
     });
@@ -71,6 +82,10 @@ pub(crate) fn create_touches(t: &Table, fields: &Record) -> BTreeSet<&'static st
     }
     let mut out = among(t, fields.keys().map(String::as_str));
     out.extend(row_checks(t, None));
+    out.extend(form_touches(
+        t,
+        &fields.keys().map(String::as_str).collect(),
+    ));
     out
 }
 
@@ -84,6 +99,7 @@ pub(crate) fn update_touches(t: &Table, fields: &Record) -> BTreeSet<&'static st
     let mut out = among(t, written.iter().copied());
     out.extend(record_reads(t, t.locks.iter().map(|l| l.when.as_str())));
     out.extend(row_checks(t, Some(&written)));
+    out.extend(form_touches(t, &written));
     out
 }
 
@@ -100,6 +116,7 @@ pub(crate) fn command_touches(
     let mut out = update_touches(t, fields);
     // The rules a command's own writes (its `set`, its lifecycle field) bring in.
     out.extend(row_checks(t, Some(&command_writes(t, c, fields))));
+    out.extend(form_touches(t, &command_writes(t, c, fields)));
     out.extend(among(t, c.set.keys().map(String::as_str)));
     // A required field is read (whether it holds a value).
     out.extend(among(t, c.requires.iter().map(String::as_str)));
@@ -132,12 +149,22 @@ pub(crate) fn actions_setting_internal(t: &Table) -> BTreeSet<&str> {
     }
     for (name, c) in &t.commands {
         let sets = c.set.keys().chain(c.fields.iter()).map(String::as_str);
-        if !among(t, sets).is_empty() {
+        // ... and the fields a form rule may clear with them.
+        let sets = t.form.rules.may_write(
+            &sets
+                .chain(t.lifecycle.iter().map(|l| l.field.as_str()))
+                .collect(),
+        );
+        if !among(t, sets.iter().map(String::as_str)).is_empty() {
             out.insert(name.as_str());
         }
     }
     let update_sets = match &t.update_fields {
-        Some(fs) => !among(t, fs.iter().map(String::as_str)).is_empty(),
+        Some(fs) => {
+            let sets = fs.iter().map(String::as_str).collect();
+            let sets = t.form.rules.may_write(&sets);
+            !among(t, sets.iter().map(String::as_str)).is_empty()
+        }
         None => true,
     };
     if update_sets {
@@ -237,7 +264,8 @@ pub(crate) fn unique_internal_columns(t: &Table) -> BTreeSet<&'static str> {
 /// The internal fields of `t` that the invariant rules of its dependents read through their relation to it, where
 /// the write sets a field those rules read there (or the relation's key): such a write has the rules checked again
 /// on the dependents' rows, answering from the internal fields. A write that changes none of what they read leaves
-/// them holding, whatever the fields hold. `written`: the fields the write sets.
+/// them holding, whatever the fields hold. `written`: the fields the write sets; those a form rule may clear with them
+/// count too (ADR 033).
 pub(crate) fn dependent_reads(
     cat: &crate::catalog::Catalog,
     t: &Table,
@@ -247,6 +275,7 @@ pub(crate) fn dependent_reads(
     if t.internal.is_empty() {
         return Ok(out);
     }
+    let written = t.form.rules.may_write(written);
     for d in &t.rule_dependents {
         let dt = cat
             .table(d.table)
@@ -266,7 +295,7 @@ pub(crate) fn dependent_reads(
                     None => whole = true,
                 }
             }
-            if !(whole || written.iter().any(|w| read.contains(w))) {
+            if !(whole || written.iter().any(|w| read.contains(w.as_str()))) {
                 continue;
             }
             out.extend(
@@ -754,6 +783,109 @@ mod tests {
             command_touches(t, hand_in, &Record::new()).contains("homework"),
             "a command's lifecycle write brings in its on_set rules"
         );
+    }
+
+    /// A form rule (ADR 033) that a command's own write decides again counts as read, and the internal field it may
+    /// clear as written: the command is refused to who may not see it, and its history is not theirs either.
+    #[test]
+    fn what_a_form_rule_may_clear_counts_as_written() {
+        const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+        const RULES: &str = "\nform_rules:\n  - { id: a, fields: [homework], visible: \"record.status != 'validated'\" }\n  - { id: b, fields: [next_steps], visible: \"record.advice_to_pupil != 'x'\" }\nrelations:\n";
+        let files: Vec<(&str, String)> = manifest::tutoring_sources()
+            .files
+            .iter()
+            .map(|(p, text)| match *p == SECTION {
+                true => (*p, text.replacen("\nrelations:\n", RULES, 1)),
+                false => (*p, text.to_string()),
+            })
+            .collect();
+        let m = manifest::Manifest::from_sources(&manifest::Sources {
+            files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+        })
+        .expect("patched pack");
+        let (cat, plain) = (Catalog::from_manifest(&m), Catalog::builtin());
+        // An update list without an internal field of its own.
+        let table = |c: &Catalog| {
+            let mut t = c.table("report_sections").unwrap().clone();
+            t.update_fields = Some(vec!["advice_to_pupil".into()]);
+            t
+        };
+        let (t, plain) = (table(&cat), table(&plain));
+        let before = actions_setting_internal(&plain);
+        assert!(!before.contains("approve") && !before.contains("update"));
+        let approve = |t: &Table| command_touches(t, &t.commands["approve"], &Record::new());
+        assert!(!approve(&plain).contains("homework"));
+        assert!(
+            approve(&t).contains("homework"),
+            "FORM MASK OF A COMMAND: a rule its state decides is not counted"
+        );
+        let after = actions_setting_internal(&t);
+        assert!(
+            after.contains("approve"),
+            "FORM HIDDEN COMMAND: it clears an internal field and its history tells"
+        );
+        assert!(
+            after.contains("update"),
+            "FORM HIDDEN UPDATE: it clears an internal field and its history tells"
+        );
+    }
+
+    /// The checks a cleared field sets off count like those of a field the write names: a record rule's (`on_set`) and
+    /// a dependent's, whichever write clears it. Without the form rule none of them runs, so none counts.
+    #[test]
+    fn the_checks_of_a_field_a_form_rule_clears_count() {
+        const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+        const SCORE: &str = "packs/tutoring/blueprints/report_score.yaml";
+        const FORM: &str = "\nform_rules:\n  - { id: a, fields: [advice_to_pupil], visible: \"record.status != 'validated' && record.message_to_pupil != 'x'\" }\nrelations:\n";
+        const RULE: &str = "  - { require: \"record.homework != 'x'\", refused: report_section.subject_invalid, on_set: [advice_to_pupil] }\n# Handed in or validated:";
+        const READS: &str =
+            "related.section.advice_to_pupil != 'x' && related.section.site_id == record.site_id";
+        let catalog = |form: bool| {
+            let files: Vec<(&str, String)> = manifest::tutoring_sources()
+                .files
+                .iter()
+                .map(|(p, text)| {
+                    let mut text = text.to_string();
+                    if *p == SECTION {
+                        text = text.replacen("# Handed in or validated:", RULE, 1);
+                        if form {
+                            text = text.replacen("\nrelations:\n", FORM, 1);
+                        }
+                    }
+                    if *p == SCORE {
+                        text = text.replacen("related.section.site_id == record.site_id", READS, 1);
+                    }
+                    (*p, text)
+                })
+                .collect();
+            let m = manifest::Manifest::from_sources(&manifest::Sources {
+                files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+            })
+            .expect("patched pack");
+            Catalog::from_manifest(&m)
+        };
+        let write = Record::from([("message_to_pupil".to_string(), Value::Null)]);
+        for form in [false, true] {
+            let cat = catalog(form);
+            let t = cat.table("report_sections").unwrap();
+            assert_eq!(
+                update_touches(t, &write).contains("homework"),
+                form,
+                "FORM MASK UPDATE RULE: a rule set off by a cleared field is not counted"
+            );
+            let approve = command_touches(t, &t.commands["approve"], &Record::new());
+            assert_eq!(
+                approve.contains("homework"),
+                form,
+                "FORM MASK COMMAND RULE: a rule set off by a command's cleared field is not counted"
+            );
+            let read = dependent_reads(&cat, t, &written(&["message_to_pupil"])).unwrap();
+            assert_eq!(
+                read.contains("author_id"),
+                form,
+                "FORM MASK DEPENDENT: a dependent's rule set off by a cleared field is not counted"
+            );
+        }
     }
 
     /// A grant naming the tenant only (the module's principal, a manager) covers every row of the tenant; a scoped

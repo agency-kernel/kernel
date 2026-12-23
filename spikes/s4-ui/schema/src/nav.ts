@@ -31,6 +31,16 @@ export const Bell = z.object({ query: QueryRef, route: RouteRef, args: Args.opti
  * `total`); `unread`, the unread messages of an inbox query. `query` is a reference, so the walk drops the badge, not
  * the item, for a role set that may not read it. */
 export const NavBadge = z.object({ query: QueryRef, count: z.enum(['total', 'unread']).optional() }).strict();
+/** G-PCC-PW10: the shell's user menu at every size. Its trigger names the signed-in person: `name_from`, a field of the
+ * first row of a list query (one reading the person's own record, `self: "true"`); its `items` are pages of their own
+ * (a profile), each a route reference, so the walk drops an item a role set may not open, and the name for a role set
+ * that may not read the query. The header's light/dark switch and sign out sit in it, after the items. */
+export const UserMenu = z
+  .object({
+    name_from: z.object({ query: QueryRef, field: z.string().regex(/^[a-z][a-z0-9_]*$/) }).strict().optional(),
+    items: z.array(z.object({ label: Label, route: RouteRef, args: Args.optional(), icon: IconName.optional() }).strict()).max(5).optional(),
+  })
+  .strict();
 export const Navigation = z
   .object({
     format: z.literal('ui/1'),
@@ -80,6 +90,9 @@ export const Navigation = z
     // a mode switch in the shell header (mode-switch@1's props: two to five modes, each an explicit route, pruned like
     // any route reference); absent: none. Drawn by a client whose manifest lists mode-switch@1.
     mode_switch: modeSwitchProps({ Label, RouteRef, Args }).optional(),
+    // G-PCC-PW10: the header's user menu at every size (absent: the header's controls fold into one at the compact
+    // size only, G-PCM2-MENU); drawn by the web shell
+    user_menu: UserMenu.optional(),
     // the inbox bell in the shell header (unread count, opens the inbox page); absent: none. Drawn by a client whose
     // manifest lists inbox@1 (it reads the inbox read model as the block does).
     bell: Bell.optional(),

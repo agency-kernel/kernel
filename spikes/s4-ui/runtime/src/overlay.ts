@@ -90,10 +90,18 @@ export function applyOverlay(doc: ScreenDoc, o: LiveOverlay | null | undefined, 
   return { ...doc, root: walk(doc.root), strings, nav: { ...doc.nav, items, more: doc.nav.more.filter((i) => !hidden.has(menuId(i))) } };
 }
 
+/** G-PCL-17: whether a query reads a blueprint's records (kinds list, one, count, history, and directory: the
+ *  compiler refuses a directory whose entity the server does not serve), the only entities with screens. An inbox or
+ *  settings query names a source of its own: asking for its live changes is refused (entity.unknown), a console error
+ *  on every page that has the bell. */
+export function readsBlueprint(q: { entity?: string; kind?: string } | undefined): q is { entity: string; kind?: string } {
+  return !!q?.entity && ['list', 'one', 'count', 'history', 'directory'].includes(q.kind ?? 'list');
+}
+
 /** The entities a page reads: those of the queries its blocks and page data name (where its live changes live). */
-export function pageEntities(doc: ScreenDoc, queries: Record<string, { entity?: string }>): string[] {
+export function pageEntities(doc: ScreenDoc, queries: Record<string, { entity?: string; kind?: string }>): string[] {
   const out = new Set<string>();
-  const q = (id: unknown) => typeof id === 'string' && queries[id]?.entity && out.add(queries[id].entity!);
+  const q = (id: unknown) => typeof id === 'string' && readsBlueprint(queries[id]) && out.add(queries[id].entity!);
   for (const d of Object.values(doc.data ?? {})) q(d.query);
   const walk = (n: DocNode) => {
     if (n.type === 'block') q(n.props?.query);

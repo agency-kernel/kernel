@@ -30,6 +30,8 @@ pub(crate) enum Param {
     Json(serde_json::Value),
     UuidArray(Vec<Uuid>),
     TextArray(Vec<String>),
+    /// A file's bytes (kernel `files`).
+    Bytes(Vec<u8>),
 }
 
 impl ToSql for Param {
@@ -51,6 +53,7 @@ impl ToSql for Param {
             Param::Json(v) => v.to_sql_checked(ty, out),
             Param::UuidArray(v) => v.to_sql_checked(ty, out),
             Param::TextArray(v) => v.to_sql_checked(ty, out),
+            Param::Bytes(v) => v.to_sql_checked(ty, out),
         }
     }
     fn accepts(_: &Type) -> bool {

@@ -1368,7 +1368,7 @@ fn check_multiple(
 }
 
 /// A value matches its declared format (patterns come from the manifest, the same ones clients use).
-fn format_ok(format: &str, s: &str) -> bool {
+pub(crate) fn format_ok(format: &str, s: &str) -> bool {
     static RES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, regex::Regex>> =
         std::sync::OnceLock::new();
     let res = RES.get_or_init(|| {

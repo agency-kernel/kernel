@@ -20,6 +20,7 @@ chrono-tz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 cel-interpreter.workspace = true
+cel-parser.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 # Database layer: private to this crate. Other crates must not depend on these (architecture test).

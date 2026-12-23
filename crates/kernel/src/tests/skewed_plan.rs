@@ -28,6 +28,7 @@ fn pg_type(p: &Param) -> &'static str {
         Param::Bool(_) => "boolean",
         Param::Json(_) => "jsonb",
         Param::Null => "text",
+        Param::Bytes(_) => "bytea",
     }
 }
 

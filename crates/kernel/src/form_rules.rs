@@ -1,0 +1,338 @@
+//! Form rules on a write (ADR 033): the blueprint's `form_rules`, applied to the record as the write leaves it, after
+//! the reference check and before the locks and the edit check. A hidden field is cleared, kept or refused for every
+//! writer; `required` and `read_only` ask a person, so they are checked for the cause `user` only. An expression that
+//! fails counts as true. The declaration, its load checks and its resolution are `manifest::form_rules`.
+use std::collections::{BTreeMap, BTreeSet};
+
+use cel_interpreter::Value as Cel;
+use kernel_api::{Cause, Reason, Record, RequestCtx, Value};
+use manifest::form_rules::{FieldForm, FormRules, WhenHidden};
+use manifest::{Blueprint, FieldType};
+
+use crate::access::Residual;
+use crate::catalog::Table;
+use crate::command::{self, Env};
+use crate::filter::Calendar;
+use crate::{Kernel, KernelError, Session, db, query};
+
+pub const HIDDEN: &str = "form.field_hidden";
+pub const REQUIRED: &str = "form.field_required";
+pub const READ_ONLY: &str = "form.field_read_only";
+
+/// An entity's form rules, and what each field with a default holds when nobody gave it a value.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Form {
+    pub rules: FormRules,
+    defaults: BTreeMap<String, (FieldType, serde_json::Value)>,
+    /// Timestamps that default to the request's time.
+    now: BTreeSet<String>,
+}
+
+/// What a form needs to evaluate its entity's rules itself (`Kernel::field_forms`).
+#[derive(Debug, Clone, Default)]
+pub struct EntityForms {
+    pub fields: BTreeMap<String, FieldForm>,
+    /// The default of each field with a rule or read by one (`"now"`: the time of the write).
+    pub defaults: BTreeMap<String, serde_json::Value>,
+    /// The tenant's time zone, which decides `today`. None without rules.
+    pub time_zone: Option<String>,
+}
+
+impl Form {
+    pub(crate) fn of(b: &Blueprint) -> Self {
+        use serde_yaml_ng::Value as Y;
+        let mut out = Form {
+            rules: FormRules::of(b),
+            ..Default::default()
+        };
+        if out.rules.is_empty() {
+            return out;
+        }
+        for f in &b.fields {
+            let v = match (f.ty, &f.default) {
+                (FieldType::Timestamp, Some(_)) => {
+                    out.now.insert(f.name.clone());
+                    continue;
+                }
+                // A JSON default is written as text (checked at load).
+                (FieldType::Json, Some(Y::String(s))) => serde_json::from_str(s).ok(),
+                (_, Some(d)) => serde_json::to_value(d).ok(),
+                (_, None) => None,
+            };
+            let Some(v) = v else { continue };
+            out.defaults.insert(f.name.clone(), (f.ty, v));
+        }
+        out
+    }
+
+    /// What `field` holds when nobody gave it a value.
+    fn empty(&self, field: &str, now: chrono::DateTime<chrono::Utc>) -> Value {
+        use serde_json::Value as J;
+        if self.now.contains(field) {
+            return Value::Time(now);
+        }
+        match self.defaults.get(field) {
+            Some((FieldType::Json, j)) => Value::Json(j.clone()),
+            Some((_, J::Bool(b))) => Value::Bool(*b),
+            Some((_, J::Number(n))) => n.as_i64().map_or(Value::Null, Value::Int),
+            Some((_, J::String(s))) => Value::Text(s.clone()),
+            _ => Value::Null,
+        }
+    }
+}
+
+/// What the conditions of one write read besides the record: the time, and each related record once.
+struct Reads<'a> {
+    k: &'a Kernel,
+    s: &'a Session,
+    ctx: &'a RequestCtx,
+    t: &'a Table,
+    cal: Calendar,
+    related: BTreeMap<String, (Vec<Option<Value>>, Cel)>,
+}
+
+impl Reads<'_> {
+    /// The single record `name` reaches from `row`, read under the caller's own view: null when there is none, when
+    /// they cannot see it (the same answer) or when its module is off.
+    async fn related(&mut self, name: &str, row: &Record) -> Result<Cel, KernelError> {
+        let (k, s, ctx, t) = (self.k, self.s, self.ctx, self.t);
+        let rel = t
+            .relations
+            .get(name)
+            .ok_or_else(|| KernelError::Config(format!("{}: no relation {name}", t.name)))?;
+        let key: Vec<Option<Value>> = std::iter::once(rel.on)
+            .chain(rel.also.iter().map(|(_, own)| *own))
+            .map(|c| row.get(c).cloned())
+            .collect();
+        if let Some((at, v)) = self.related.get(name)
+            && *at == key
+        {
+            return Ok(v.clone());
+        }
+        let target = k.internal(rel.table)?;
+        let view = match &target.access {
+            Some(_) => k.residual(s, ctx, target, "view")?,
+            None => Residual::Never,
+        };
+        let mut v = Cel::Null;
+        if view != Residual::Never
+            && k.relation_on(s, ctx, rel).await?
+            && let Some(q) = rel.lookup(row)
+        {
+            let built = query::select_list(target, ctx.tenant, &q.limit(1), &view, k.limits.list)?;
+            // A write locks the row its checks read, as guards do.
+            let built = if s.write {
+                query::for_share(built)
+            } else {
+                built
+            };
+            if let Some(r) = s.tx.query(&built).await?.first() {
+                v = command::record_cel(target, &db::decode(target, r)?);
+            }
+        }
+        self.related.insert(name.to_string(), (key, v.clone()));
+        Ok(v)
+    }
+
+    /// Does the condition hold on `row`? An error counts as true (decision 11).
+    async fn holds(&mut self, src: &str, row: &Record) -> Result<bool, KernelError> {
+        let mut related = std::collections::HashMap::new();
+        for name in manifest::cel::selected(src, "related") {
+            let v = self.related(&name, row).await?;
+            related.insert(name, v);
+        }
+        let today = self.cal.now.with_timezone(&self.cal.zone).date_naive();
+        Ok(Env::default()
+            .with("record", command::record_cel(self.t, row))
+            .with("related", related.into())
+            .with("now", Cel::Timestamp(self.cal.now.fixed_offset()))
+            .with("today", Cel::String(today.to_string().into()))
+            .form_holds(src))
+    }
+}
+
+impl Kernel {
+    /// The form rules of `table` as its forms evaluate them (`/v1/meta`): each field's conditions for the caller's own
+    /// roles, and what they read besides the values. A field the caller never sees is left out.
+    pub async fn field_forms(
+        &self,
+        ctx: &RequestCtx,
+        table: &str,
+    ) -> kernel_api::PortResult<EntityForms> {
+        let t = self.exposed(table)?;
+        if t.form.rules.is_empty() {
+            return Ok(EntityForms::default());
+        }
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let roles = s.principal.roles.iter().cloned().collect();
+            let mut fields = t.form.rules.resolve(&roles).map_err(KernelError::Config)?;
+            if !t.internal.is_empty()
+                && self.residual(&s, ctx, t, "view_internal")? == Residual::Never
+            {
+                fields.retain(|f, _| !t.internal.contains(&f.as_str()));
+            }
+            let read: BTreeSet<String> = fields
+                .iter()
+                .flat_map(|(f, form)| {
+                    std::iter::once(f.clone())
+                        .chain(form.exprs().flat_map(|e| t.form.rules.reads(e)))
+                })
+                .collect();
+            let given = t.form.defaults.iter().map(|(f, (_, v))| (f, v.clone()));
+            let now = t.form.now.iter().map(|f| (f, "now".into()));
+            Ok(EntityForms {
+                defaults: given
+                    .chain(now)
+                    .filter(|(f, _)| read.contains(*f))
+                    .map(|(f, v)| (f.clone(), v))
+                    .collect(),
+                time_zone: Some(
+                    self.calendar(&s.tx, ctx.tenant)
+                        .await?
+                        .zone
+                        .name()
+                        .to_string(),
+                ),
+                fields,
+            })
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// Applies the form rules of `t` to a write: `cur` the stored row (`None` for a create), `given` the caller's own
+    /// values, `fields` everything the write sets (copies, a command's `set` and state included), where a cleared
+    /// field is changed. The refusal comes back as a value, so a create can hold it until its field mask is decided:
+    /// every 422 at once, otherwise every 409.
+    pub(crate) async fn form_rules(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        t: &Table,
+        cur: Option<&Record>,
+        given: &Record,
+        fields: &mut Record,
+    ) -> Result<Option<KernelError>, KernelError> {
+        let rules = &t.form.rules;
+        if rules.is_empty() {
+            return Ok(None);
+        }
+        let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();
+        let forms = rules.resolve(&roles).map_err(KernelError::Config)?;
+        let cal = self.calendar(&s.tx, ctx.tenant).await?;
+        let empty = |f: &str| t.form.empty(f, cal.now);
+        // The record before the write (a create's: every field at its default), then as the write leaves it.
+        let base: Record = match cur {
+            Some(c) => c.clone(),
+            None => t
+                .columns
+                .iter()
+                .map(|c| (c.name.to_string(), empty(c.name)))
+                .collect(),
+        };
+        let mut row = base.clone();
+        row.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let mut written: BTreeSet<String> = fields.keys().cloned().collect();
+        let differs = |a: Option<&Value>, b: Option<&Value>| {
+            a.unwrap_or(&Value::Null) != b.unwrap_or(&Value::Null)
+        };
+        let mut reads = Reads {
+            k: self,
+            s,
+            ctx,
+            t,
+            cal,
+            related: BTreeMap::new(),
+        };
+        let reads_written = |src: &Option<String>, written: &BTreeSet<String>| {
+            src.as_deref()
+                .is_some_and(|e| rules.reads(e).iter().any(|f| written.contains(f)))
+        };
+        let mut invalid = vec![];
+        let refusal = |code: &str, f: &str| Reason::new(code).with("field", f);
+        // Hidden values first, each field after those its `visible` reads: what follows reads them as the write
+        // leaves them.
+        let mut hidden: BTreeMap<&str, bool> = BTreeMap::new();
+        for (f, form) in in_order(rules, &forms) {
+            let Some(visible) = &form.visible else {
+                continue;
+            };
+            if cur.is_some() && !written.contains(f) && !reads_written(&form.visible, &written) {
+                continue;
+            }
+            let shown = reads.holds(visible, &row).await?;
+            hidden.insert(f, !shown);
+            if shown {
+                continue;
+            }
+            let none = empty(f);
+            match form.when_hidden {
+                WhenHidden::Clear => {
+                    if differs(row.get(f), Some(&none)) {
+                        row.insert(f.to_string(), none.clone());
+                        fields.insert(f.to_string(), none);
+                        written.insert(f.to_string());
+                    }
+                }
+                WhenHidden::Keep => {
+                    if differs(row.get(f), base.get(f)) {
+                        invalid.push(refusal(HIDDEN, f));
+                    }
+                }
+                WhenHidden::Refuse => {
+                    if command::present(row.get(f)) && differs(row.get(f), Some(&none)) {
+                        invalid.push(refusal(HIDDEN, f));
+                    }
+                }
+            }
+        }
+        let mut refused = vec![];
+        if ctx.cause == Cause::User {
+            for (f, form) in in_order(rules, &forms) {
+                let set = cur.is_none() || written.contains(f);
+                let asked = set
+                    || reads_written(&form.visible, &written)
+                    || reads_written(&form.required, &written);
+                let changed = given.contains_key(f) && differs(given.get(f), base.get(f));
+                if !asked && !changed {
+                    continue;
+                }
+                let is_hidden = match (hidden.get(f), &form.visible) {
+                    (Some(h), _) => *h,
+                    (None, Some(v)) => !reads.holds(v, &row).await?,
+                    (None, None) => false,
+                };
+                if is_hidden {
+                    continue;
+                }
+                if let Some(req) = &form.required
+                    && asked
+                    && !command::present(row.get(f))
+                    && reads.holds(req, &row).await?
+                {
+                    invalid.push(refusal(REQUIRED, f));
+                }
+                if let Some(ro) = &form.read_only
+                    && changed
+                    && reads.holds(ro, &row).await?
+                {
+                    refused.push(refusal(READ_ONLY, f));
+                }
+            }
+        }
+        Ok(Reason::gather(invalid)
+            .map(KernelError::Invalid)
+            .or_else(|| Reason::gather(refused).map(KernelError::Refused)))
+    }
+}
+
+fn in_order<'a>(
+    rules: &'a FormRules,
+    forms: &'a BTreeMap<String, FieldForm>,
+) -> impl Iterator<Item = (&'a str, &'a FieldForm)> {
+    rules
+        .order
+        .iter()
+        .filter_map(|f| forms.get(f).map(|form| (f.as_str(), form)))
+}

@@ -24,6 +24,9 @@ export type DocNode =
  * at least two (else not sent). */
 /** The inbox bell as the document carries it: reached by this principal and drawn by this client (else not sent). */
 export type DocBell = { query: string; route: string; args?: Record<string, string>; label?: string };
+/** G-PCC-PW10: the user menu as the document carries it: labels resolved, the items and the name this principal may
+ * reach (else gone). */
+export type DocUserMenu = { name_from?: { query: string; field: string }; items: { label: string; route: string; args?: Record<string, string>; icon?: string }[] };
 export type DocModeSwitch = { label: string; options: { label: string; route: string; args?: Record<string, string>; icon?: string; id?: string }[] };
 /** A search source as the document carries it: label resolved, reached by this principal (else not sent). */
 export type DocSearchSource = { id: string; label: string; query: string; label_field: string; route: string; arg: string };
@@ -39,7 +42,7 @@ export type ScreenDoc = {
   key: { bundle: string; roles: string[]; size_class: SizeClass; client: string; caps: string; locale: string };
   /** `sizes`: the size classes with a theme file of their own (`<scheme>-<density>-<size>`); the client reads that file at those sizes. */
   theme: { scheme: string; density: string; ref: string; sizes?: SizeClass[] };
-  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; tab_labels?: false; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; icon?: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; bell?: DocBell; sign_out?: { end_session?: string } };
+  nav: { pattern: 'bottom-tabs' | 'rail' | 'sidebar'; tab_labels?: false; items: DocNavItem[]; more: DocNavItem[]; groups: { id: string; label: string; icon?: string; collapsed?: boolean }[]; quick_actions: DocAction[]; search?: { sources: DocSearchSource[] }; scheme_switch?: true; mode_switch?: DocModeSwitch; user_menu?: DocUserMenu; bell?: DocBell; sign_out?: { end_session?: string } };
   data: Record<string, { query: string; args?: Record<string, string> }>;
   root: DocNode;
   fallbacks: { node: string; from: string; to: string; reason: ReasonCode }[];

@@ -429,17 +429,29 @@ impl Kernel {
             return Err(KernelError::Forbidden);
         }
         self.check_refs(s, ctx, t, None, &fields).await?;
+        // What the caller gave, for the form rules: not what is stamped or copied below.
+        let given = fields.clone();
         // The tenant's own values the row is stamped with (`create.from_settings`), never the client's.
         self.stamp_settings(&s.tx, ctx.tenant, t, &mut fields)
             .await?;
         // Copies from the parent the creator was just shown to see (G30), for the fields the create leaves out.
         self.copy_from_parent(s, ctx, t, &mut fields).await?;
+        // Form rules (ADR 033). Where the create touches an internal field, their refusal waits for the field mask of
+        // the row as inserted, so it tells nothing to a caller who may not see that field.
+        let masked = !crate::masks::create_touches(t, &fields).is_empty();
+        let mut form = self
+            .form_rules(s, ctx, t, None, &given, &mut fields)
+            .await?;
+        if !masked {
+            form.take().map_or(Ok(()), Err)?;
+        }
         // A membership lists at most the configured number of children (any writer), and one a user creates is
         // within their reach: role rank and scope (kernel `reach`).
         self.check_children_count(t, &fields)?;
         self.check_membership_write(s, ctx, t, &fields).await?;
         // The insert, the create condition and the record rules on the row as stored (GD15, steps 3b and 4).
         let (rec, id) = self.insert_record(s, ctx, t, &fields, &r).await?;
+        form.map_or(Ok(()), Err)?;
         // A `ref_covers` reference stays in its target's branch: after the create condition, so a unit outside the
         // caller's reach answers like any create there, never with this reason (a refusal rolls the insert back).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
@@ -626,6 +638,15 @@ impl Kernel {
             ));
         }
         self.check_refs(s, ctx, t, Some(&cur), &fields).await?;
+        // Form rules (ADR 033): hidden values cleared or refused, before the locks and the edit check see the fields.
+        // They read the port's values too (no rule covers a file field), and what they clear is one of the fields
+        // every check below, the write and its event see.
+        let given = fields.clone();
+        self.form_rules(s, ctx, t, Some(&cur), &given, &mut fields_all)
+            .await?
+            .map_or(Ok(()), Err)?;
+        fields = fields_all.clone();
+        fields.retain(|k, _| !port.contains_key(k));
         let mut change = (None, None);
         if let Some(lc) = &t.lifecycle
             && let Some(v) = fields.get(&lc.field)

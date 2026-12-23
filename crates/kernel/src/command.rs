@@ -143,6 +143,44 @@ impl Env {
     pub(crate) fn may_hold(&self, src: &str) -> bool {
         !matches!(self.eval(src), Ok(Cel::Bool(false)))
     }
+    /// A form condition (ADR 033): an error counts as true. `&&` and `||` are decided here, as the renderer's engine
+    /// decides them: a half that settles the answer wins over a failed one, on either side.
+    pub(crate) fn form_holds(&self, src: &str) -> bool {
+        let mut c = Context::default();
+        for (k, v) in &self.vars {
+            c.add_variable_from_value(k.clone(), v.clone());
+        }
+        manifest::cel::parse(src)
+            .ok()
+            .and_then(|e| form_value(&e, &c))
+            .unwrap_or(true)
+    }
+}
+
+/// `None`: it fails, or gives no boolean.
+fn form_value(e: &cel_parser::ast::IdedExpr, c: &Context) -> Option<bool> {
+    if let cel_parser::ast::Expr::Call(call) = &e.expr {
+        let half = |i: usize| form_value(&call.args[i], c);
+        let settles = match (call.func_name.as_str(), call.args.len()) {
+            ("_&&_", 2) => false,
+            ("_||_", 2) => true,
+            ("!_", 1) => return half(0).map(|b| !b),
+            _ => return leaf(e, c),
+        };
+        return match (half(0), half(1)) {
+            (a, b) if a == Some(settles) || b == Some(settles) => Some(settles),
+            (Some(_), Some(_)) => Some(!settles),
+            _ => None,
+        };
+    }
+    leaf(e, c)
+}
+
+fn leaf(e: &cel_parser::ast::IdedExpr, c: &Context) -> Option<bool> {
+    match Cel::resolve(e, c) {
+        Ok(Cel::Bool(b)) => Some(b),
+        _ => None,
+    }
 }
 
 fn wrong_type(field: &str, ty: FieldType) -> KernelError {

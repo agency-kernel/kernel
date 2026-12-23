@@ -5,10 +5,15 @@
 // (so a dialog the item opens, such as search, returns focus to the button when it closes: the item is gone by then).
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '../icons.tsx';
+import type { DocUserMenu } from '@s4/schema';
+import type { BadgeApi } from './nav-badge.ts';
+import { initials, useUserName } from './user-name.ts';
 
 export type MenuItem = { id: string; label: string; icon: string; checked?: boolean; run: () => void };
 
-export function UserMenu({ label, items }: { label: string; items: MenuItem[] }) {
+/** G-PCC-PW10: with `nameFrom`, the button shows the person's initials and name (the name hidden at the compact size). */
+export function UserMenu({ label, items, nameFrom, api, tick }: { label: string; items: MenuItem[]; nameFrom?: DocUserMenu['name_from']; api?: BadgeApi; tick?: unknown }) {
+  const name = useUserName(api, nameFrom, tick);
   const [open, setOpen] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -34,8 +39,28 @@ export function UserMenu({ label, items }: { label: string; items: MenuItem[] })
   };
   return (
     <div className="user-menu" onKeyDown={open ? onKey : undefined}>
-      <button ref={button} type="button" className="btn icon-btn user-menu-open" aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
-        <Icon name="user" />
+      <button
+        ref={button}
+        type="button"
+        className={name ? 'btn user-menu-open user-menu-named' : 'btn icon-btn user-menu-open'}
+        aria-label={name ? `${name}, ${label}` : label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        {name ? (
+          <>
+            <span className="user-menu-initials" aria-hidden="true">
+              {initials(name)}
+            </span>
+            <span className="user-menu-name" aria-hidden="true">
+              {name}
+            </span>
+          </>
+        ) : (
+          <Icon name="user" />
+        )}
       </button>
       {open && (
         <ul ref={list} id={id} role="menu" aria-label={label} className="user-menu-list">

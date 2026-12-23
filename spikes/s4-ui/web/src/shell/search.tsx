@@ -6,14 +6,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { DocNavItem, DocSearchSource } from '@s4/schema';
 import { toHash } from '@s4/runtime/host';
 import { isMac, isSearchKey, moveActive, navHits, rowHits, type Hit } from './search.ts';
+import { Icon } from '../icons.tsx';
 import './search.css';
 
 type Strings = Record<string, string | undefined>;
 type QueryApi = { query(id: string, args: Record<string, string>): unknown };
 type Rows = Record<string, unknown>[];
 
-/** `trigger: false` draws no button of its own (G-PCM2-MENU: the user menu opens it through `opener`); Mod+K still works. */
-export function Search({ items, sources, api, strings, trigger = true, opener: external }: { items: DocNavItem[]; sources: DocSearchSource[]; api: QueryApi; strings: Strings; trigger?: boolean; opener?: { current: (() => void) | null } }) {
+/** `trigger: false` draws no button of its own (G-PCM2-MENU: the user menu opens it through `opener`); Mod+K still works.
+ * `icon` (G-PCC-PW10): the button is an icon, its name the label, its tooltip the label and the shortcut. */
+export function Search({ items, sources, api, strings, trigger = true, icon = false, opener: external }: { items: DocNavItem[]; sources: DocSearchSource[]; api: QueryApi; strings: Strings; trigger?: boolean; icon?: boolean; opener?: { current: (() => void) | null } }) {
   const s = (k: string) => strings[k] ?? k;
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -113,7 +115,12 @@ export function Search({ items, sources, api, strings, trigger = true, opener: e
   const optId = (h: Hit) => `${id}-${h.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
   return (
     <>
-      {trigger && (
+      {trigger && icon && (
+        <button ref={button} type="button" className="btn icon-btn search-open" aria-label={s('shell.search.open')} title={`${s('shell.search.open')} (${mac ? '⌘K' : 'Ctrl K'})`} aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} onClick={show}>
+          <Icon name="search" />
+        </button>
+      )}
+      {trigger && !icon && (
         <button ref={button} type="button" className="btn search-open" aria-haspopup="dialog" aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'} onClick={show}>
           <span aria-hidden="true">⌕</span> {s('shell.search.open')} <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
         </button>

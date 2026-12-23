@@ -75,7 +75,8 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
 8. **Place in the write path.** After the caller is known to see the record (404) and after field masks: the internal
    fields among the touched ones, and those their conditions read, count as touched by the write, so a caller without
    `view_internal` gets `field.hidden` whatever they hold (ADR 004). Which fields those are is told from the names
-   written, never from values. A create that touches one is judged by the mask of the row it inserts, so its form
+   written, never from values. A field a rule may clear counts as written there too, for every check it sets off: a
+   record rule with `on_set` and the rules of dependent records. A create that touches one is judged by the mask of the row it inserts, so its form
    refusal waits for that answer. A condition on a related record's internal field, or on an internal field for one
    that is not, is refused at load: the form would tell it. Then, in one write: the values sent, the reference check,
    a source's copies (`fill`, ADR 035), the form rules, then locks, the edit check, the write, record rules and the
@@ -94,7 +95,8 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
     fixed at creation; `clear` for a field that is in no write list of a person who may set its condition by self-edit
     (they could never save); `keep` on a command input (nothing is stored); an expression over
     `forms.expression_max_length` (500 characters) or more than `forms.rules_max` rules in one entity (100).
-    A file field takes no rule: an upload writes it, never a record write (ADR 031).
+    A file field takes no rule: an upload writes it, never a record write (ADR 031). A condition
+    may only compare it with null: a form and the server need not hold a file in one shape.
 11. **An error never opens.** An expression that fails (an order comparison with null) counts as true: the field is
     shown, required, read-only. A half of `&&` or `||` that settles the answer wins over a failed one, on either side
     (the server decides these itself: its engine did not). A rule on a related record therefore starts with
@@ -102,7 +104,8 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
     the renderer does the same.
 12. **Served, and evaluated as the person types.** `/v1/meta` carries, per field and per command input, `form: {
     visible, required, read_only, when_hidden }` already resolved for the caller's roles (no role list is sent), and
-    the relations and code columns those expressions read (`{ name, entity, on, to }`, `{ name, of, field }`). The
+    once per entity `form: { relations, defaults, time_zone }`: the relations and code columns those expressions
+    read (`{ name, entity, on, to }`, `{ name, of, field }`), the defaults a create starts from, and the zone of `today`. The
     renderer evaluates them over the form's values laid over its record, and reads the chosen related record through
     the ordinary records API, so it knows only what the caller may read. The preview stays the authority: when they
     disagree, the server's refusal is shown. Both evaluators run one shared case file

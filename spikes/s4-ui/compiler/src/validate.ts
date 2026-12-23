@@ -2,7 +2,7 @@
 // parameters (ADR 024); nothing here returns free text for clients to parse.
 import type { z } from 'zod';
 import { HOME_ROUTE, ONE_LOAD_BLOCKS } from '@s4/schema';
-import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
+import { Action, hostKey, FILTER_PANEL_OP, HISTORY_FIELDS, INT_WIDGETS, REF_FREE_KEYS, Navigation, Page, Search, Bell, UserMenu, pluginBlockSchema, Screens, SCOPE_ROOTS, SIZE_CLASSES, PackTheme, Tenant, ThemeOverlay, unwrap, walkValue, type ReasonCode } from '@s4/schema';
 import { cascade, celCheck, celRoots, COMPILE_TIME_ROOTS, DIRECTORY_FIELDS, DIRECTORY_LINK_FIELDS, directoryArg, fieldOf } from '@s4/runtime';
 import { blockSchema, compileScreen, Compiler, countBlocks, docSize, type Bundle } from './compile.ts';
 import { walk } from './overlay.ts';
@@ -212,6 +212,14 @@ export function validateBundle(b: Bundle): ReasonCode[] {
   for (const it of nav.items ?? [])
     for (const m of Array.isArray(it.contexts) ? it.contexts : [])
       if (!modeIds.includes(m)) out.push({ code: 'ui.nav.unknown_mode', params: { node: `nav.${it.id}`, mode: String(m) } });
+  // G-PCC-PW10: the user menu's name is a field of a list query
+  if (nav.user_menu) {
+    schemaChecks('nav.user_menu', UserMenu, nav.user_menu);
+    const nf = nav.user_menu.name_from;
+    const q = typeof nf?.query === 'string' ? queries[nf.query] : undefined;
+    if (q && (q.kind ?? 'list') !== 'list') out.push({ code: 'ui.query.wrong_kind', params: { node: 'nav.user_menu', query: nf.query, kind: 'list' } });
+    else if (q && !(q.fields ?? []).includes(nf.field)) out.push({ code: 'ui.query.unknown_field', params: { query: nf.query, field: String(nf.field) } });
+  }
   if (nav.bell) {
     schemaChecks('nav.bell', Bell, nav.bell);
     if (typeof nav.bell.query === 'string' && nav.bell.query in queries && queries[nav.bell.query].kind !== 'inbox')

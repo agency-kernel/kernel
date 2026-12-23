@@ -168,8 +168,8 @@ mutations:
   - id: ref-covers-after-create-condition
     rule: period-4
     file: crates/kernel/src/records.rs
-    search: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        // A membership lists at most"
-    replace: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        self.check_ref_covers(s, ctx, t, &fields, &fields).await?;\n        // A membership lists at most"
+    search: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        // Form rules"
+    replace: "        self.copy_from_parent(s, ctx, t, &mut fields).await?;\n        self.check_ref_covers(s, ctx, t, &fields, &fields).await?;\n        // Form rules"
     run: cargo test -p server --all-features --test periods a_series_site_outside_reach_tells_nothing
     fails_with: "a site outside the caller's reach must not answer the branch check"
     needs: [db]

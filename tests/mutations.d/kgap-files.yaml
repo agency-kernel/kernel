@@ -56,3 +56,49 @@ mutations:
     needs: [db]
     run: cargo test -q -p kernel --lib tests::files::a_file_field_is_written_only_by_a_port_through_the_record_update
     fails_with: "the manager's port write"
+  # A put no longer goes through the record update path: a reader without edit uploads.
+  - id: kgap-files-put-is-an-update
+    rule: kgap-files-3-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        self.s_update_as(s, ctx, &at.entity, at.id, fields, port)\n            .await?;"
+    replace: "        let _ = (fields, port);"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
+    fails_with: "ADR 031: a file written without edit"
+  # The type no longer told by the content: a PNG passes as the field's PDF.
+  - id: kgap-files-type-by-content
+    rule: kgap-files-3-1
+    file: crates/kernel/src/files/sniff.rs
+    search: "        Some(k) => allowed.contains(&k).then_some(k),"
+    replace: "        Some(_) => allowed.first().copied(),"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
+    fails_with: "ADR 031: a file of a type the field does not take was stored"
+  # The size limit no longer held: a file over the field's 10 MB is stored.
+  - id: kgap-files-size-limit
+    rule: kgap-files-3-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        if size > max {"
+    replace: "        if size > max * 2 {"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
+    fails_with: "ADR 031: a file over its size limit was stored"
+  # The field's `max_mb` no longer lowers the platform limit: a 2 MB field would take 10 MB, or 64 MB.
+  - id: kgap-files-field-limit-lowers
+    rule: kgap-files-3-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        if let Some(mb) = decl.max_mb {"
+    replace: "        if let Some(mb) = decl.max_mb.filter(|_| false) {"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
+    fails_with: "ADR 031: a file over its field's max_mb was stored"
+  # The old bytes no longer removed on a replace: the record's one row per field (its unique index) refuses the
+  # new file, so a file could never be replaced.
+  - id: kgap-files-replace-removes-old-bytes
+    rule: kgap-files-3-1
+    file: crates/kernel/src/files/mod.rs
+    search: "        s.tx.write(&del, files).await?;\n"
+    replace: "        let _ = &del;\n"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_is_put_through_its_records_access
+    fails_with: "replace"

@@ -112,6 +112,11 @@ reasons:
   # Edge limits (ADR 026): the client waits `retry_after` seconds (also the Retry-After header) and sends again.
   - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }
   - { code: edge.body_too_large, status: 413, params: [max] }
+  # Files on records (ADR 031): a file over its field's size, of a type the field does not take (told by the
+  # content), or a field that is not a file field.
+  - { code: file.too_large, status: 413, params: [max] }
+  - { code: file.type_refused, status: 422, params: [field] }
+  - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }
   # The edge sent no client address (AP_CLIENT_ADDRESS_HEADER): a deployment fault, logged; the redeem limit has no key.
   - { code: edge.client_address_missing, status: 503 }
@@ -223,6 +228,10 @@ reasons:
   - { code: identity.signup_not_pending, status: 409 }
   - { code: platform.not_operator, status: 403 }
   - { code: platform.not_allowed, status: 403 }
+
+  - { code: identity.code_address_invalid, status: 422 }
+  - { code: identity.code_invalid, status: 422 }
+  - { code: identity.code_limit, status: 429 }
   - { code: test_api.production_tenant, status: 403 }
   - { code: test_api.not_test_admin, status: 403 }
   - { code: test_api.unknown_scenario, status: 422, params: [name] }
@@ -344,6 +353,10 @@ reasons:
   - { code: period.current_taken, status: 409 }
   - { code: period.current_archived, status: 422 }
   - { code: period.in_use, status: 409 }
+  # Form rules (ADR 033): a value for a hidden field, a required answer missing, a change of a read-only field.
+  - { code: form.field_hidden, status: 422, params: [field] }
+  - { code: form.field_required, status: 422, params: [field] }
+  - { code: form.field_read_only, status: 409, params: [field] }
   # Tenant screen overlays (ADR 030, lane BO-S).
   - { code: ui.overlay.format, status: 422, params: [path] }
   - { code: ui.overlay.too_large, status: 422, params: [max] }
