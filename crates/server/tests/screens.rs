@@ -43,6 +43,12 @@ impl W {
 
     /// A tenant with a coordinator (the pack's admin role), a tutor and a parent: their tokens.
     async fn tenant(&self) -> (TenantId, String, String, String) {
+        let (t, c, tu, p, _) = self.tenant_with_admin().await;
+        (t, c, tu, p)
+    }
+
+    /// As `tenant`, with the coordinator's actor as well (to change the tenant's settings).
+    async fn tenant_with_admin(&self) -> (TenantId, String, String, String, ActorId) {
         let tenant = TenantId(Uuid::new_v4());
         self.db.add_tenant(tenant, true).await;
         let net = Uuid::new_v4();
@@ -50,6 +56,7 @@ impl W {
             .add_org_named(tenant, &[(net, None, "Network")])
             .await;
         let mut toks = vec![];
+        let mut actors = vec![];
         for (role, scope) in [
             ("coordinator", vec![net]),
             ("tutor", vec![]),
@@ -57,12 +64,13 @@ impl W {
         ] {
             let a = ActorId(Uuid::new_v4());
             self.db.bootstrap_member(tenant, a, net, role, &scope).await;
+            actors.push(a);
             toks.push(self.s.auth.issue(tenant, a, 3600).unwrap());
         }
         let p = toks.pop().unwrap();
         let t = toks.pop().unwrap();
         let c = toks.pop().unwrap();
-        (tenant, c, t, p)
+        (tenant, c, t, p, actors[0])
     }
 }
 
@@ -664,5 +672,136 @@ async fn a_glossary_word_replaces_whole_words_on_its_surfaces_and_an_override_wi
         (st, codes(&d)),
         (422, vec!["ui.overlay.unknown_term".to_string()]),
         "a term the pack does not declare is refused: {d}"
+    );
+}
+
+/// k-overlay-in-apps (ADR 030 decision 11): `GET /v1/screens/{entity}/live` answers the live changes an app applies:
+/// the node entries of the entity's pages, the changed texts in the reader's language and the menu by page. A field
+/// the caller can never read is in no entry and none of its texts; the menu is the same for every entity and names
+/// only the caller's own routes; a caller without `view` gets the answer of an unknown entity; a draft is not
+/// answered; another tenant gets nothing of A's.
+#[tokio::test]
+async fn the_live_changes_an_app_applies_are_the_published_ones_without_internal_fields() {
+    let Some(w) = world().await else { return };
+    let (a, a_admin, a_tutor, a_parent, a_coord) = w.tenant_with_admin().await;
+    let (_, b_admin, _, _) = w.tenant().await;
+    let doc = json!({
+        "format": "screen-overlays/1",
+        "labels": { "fr": { "entity.learner": "Apprenant", "field.learner.notes": "Notes secretes" } },
+        "nodes": [
+            { "page": "page.learners", "node": "detail", "hide_fields": ["email"], "field_order": ["notes", "first_name"] },
+            { "page": "page.learners", "node": "list", "hide_fields": ["mode"] },
+        ],
+        "menu": { "hidden": ["route.reports", "route.learners"], "order": ["route.learners", "route.sessions"] },
+    });
+    let v = publish_doc(&w, &a_admin, 0, doc).await;
+    // a later draft is not what the apps get
+    let later =
+        json!({ "version": v, "draft": draft(json!({ "fr": { "entity.learner": "Brouillon" } })) });
+    let (st, _) = w
+        .call("PUT", &format!("{PATH}/draft"), &a_admin, Some(later))
+        .await;
+    assert_eq!(st, 200);
+    let get = |entity: &'static str, tok: String| {
+        let w = &w;
+        async move {
+            w.call(
+                "GET",
+                &format!("/v1/screens/{entity}/live?locale=fr"),
+                &tok,
+                None,
+            )
+            .await
+        }
+    };
+    let live = |tok: String| async move {
+        let (st, d) = get("learner", tok).await;
+        assert_eq!(st, 200, "{d}");
+        d
+    };
+    let staff = live(a_admin.clone()).await;
+    assert_eq!(
+        staff["labels"]["entity.learner"],
+        json!("Apprenant"),
+        "LIVE TEXT, NOT THE DRAFT: {staff}"
+    );
+    assert_eq!(
+        staff["labels"]["field.learner.notes"],
+        json!("Notes secretes")
+    );
+    assert_eq!(
+        staff["menu"]["order"],
+        json!(["page.learners", "page.sessions"]),
+        "{staff}"
+    );
+    assert_eq!(
+        staff["menu"]["hidden"],
+        json!(["page.reports", "page.learners"]),
+        "the menu by page: {staff}"
+    );
+    let detail = |d: &J| {
+        d["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["node"] == "detail")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        detail(&staff)["field_order"],
+        json!(["notes", "first_name"]),
+        "{staff}"
+    );
+    assert_eq!(detail(&staff)["hide_fields"], json!(["email"]));
+    // a tutor never reads the learner's internal fields: no entry names them, no text of theirs is answered
+    let tutor = live(a_tutor.clone()).await;
+    assert_eq!(
+        detail(&tutor)["field_order"],
+        json!(["first_name"]),
+        "LIVE NAMES NO INTERNAL FIELD: {tutor}"
+    );
+    assert_eq!(detail(&tutor).get("hide_fields"), None, "{tutor}");
+    assert_eq!(tutor["nodes"].as_array().unwrap().len(), 2);
+    assert!(
+        !tutor.to_string().contains("Notes secretes"),
+        "LIVE NAMES NO INTERNAL TEXT: {tutor}"
+    );
+    // the menu is the same whichever entity is asked, and names only the caller's own routes
+    let (st, sess) = get("occurrence", a_admin.clone()).await;
+    assert_eq!((st, &sess["menu"]), (200, &staff["menu"]), "{sess}");
+    // without view on the entity: the answer of an unknown entity
+    let (st, d) = get("learner", a_parent.clone()).await;
+    let (ust, u) = get("no_such_entity", a_parent).await;
+    assert_eq!(
+        (st, &d["code"]),
+        (ust, &u["code"]),
+        "LIVE NO VIEW IS UNKNOWN: {d} / {u}"
+    );
+    assert_eq!(ust, 422);
+    // a route the caller cannot open is not named: with the roster module off, the learners route is nobody's
+    let ctx = kernel_api::RequestCtx::user(a, a_coord);
+    let on = json!(["scheduling", "matching", "reporting"]);
+    w.s.kernel
+        .set_tenant_setting(&ctx, "modules.enabled", on)
+        .await
+        .expect("roster off");
+    let (st, p) = get("occurrence", a_tutor.clone()).await;
+    assert_eq!(st, 200, "{p}");
+    assert_eq!(
+        p["menu"]["hidden"],
+        json!(["page.reports"]),
+        "LIVE MENU ONLY THE CALLER'S ROUTES: {p}"
+    );
+    assert_eq!(
+        p["menu"]["order"],
+        json!(["page.sessions"]),
+        "LIVE MENU ORDER ONLY THE CALLER'S ROUTES: {p}"
+    );
+    // another tenant gets its own (empty) changes
+    let b = live(b_admin).await;
+    assert!(
+        !b.to_string().contains("Apprenant") && b["nodes"].as_array().unwrap().is_empty(),
+        "A's changes read from B: {b}"
     );
 }

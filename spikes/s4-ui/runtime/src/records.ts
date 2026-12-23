@@ -2,6 +2,7 @@
 // (`/v1/records/<entity>`, `/v1/meta/<entity>`). Entity-agnostic: a query id maps to its tenant declaration
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
+import type { LiveOverlay } from './overlay.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
@@ -113,7 +114,16 @@ const LIST_KEYS = new Set(['q', 'sort', 'offset', 'limit', 'by', 'distinct', 'fi
 /** `directoryTransport`: how the people directory is read (the server's route unless a test injects its fixture).
  *  `locale`: the reader's language, asked of the metadata so labels, options and states come in it (the server
  *  answers in English where the pack has no text in that language). */
-export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string };
+export type RecordsApiOptions = { directoryTransport?: DirectoryTransport; locale?: string; liveWaitMs?: number };
+
+/** How long the apps wait for the live screen changes before they show the page as compiled (ADR 030 d11). */
+export const LIVE_WAIT_MS = 5000;
+/** `p`, or null once `ms` have passed (its timer cleared either way). */
+function within<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 export function createRecordsApi(t: RecordsTenant, roles: string[], base: string, token: string, opts: RecordsApiOptions = {}) {
   const directory = opts.directoryTransport ?? routeTransport;
@@ -121,6 +131,8 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
   // may use; every request is checked again there)
   const decide = (c: CedarFixture | undefined, r: string[], kind: 'query' | 'command' | 'call', id: string) => (c ? decideMock(c, r, kind, id) : true);
   const metas = new Map<string, Promise<EntityMeta>>();
+  const lives = new Map<string, Promise<LiveOverlay | null>>();
+  let menuRead: Promise<LiveOverlay['menu'] | null> | null = null;
   const headers = () => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' });
   const problem = async (r: Response): Promise<ReasonCode> => (await problems(r))[0];
   /** Every refusal of a problem document (`errors`, else the document's own code). */
@@ -192,6 +204,48 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
       const lang = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';
       if (!metas.has(entity)) metas.set(entity, fetch(`${base}/v1/meta/${entity}${lang}`, { headers: headers() }).then((r) => r.json()));
       return metas.get(entity)!;
+    },
+    /** k-overlay-in-apps: the caller's live screen changes for the pages of `entity` (ADR 030 decision 11), read once
+     *  per entity for this principal (this API's token); null when the read fails or takes over LIVE_WAIT_MS (the page
+     *  then shows as compiled). A failure is not kept: the next page asks again. */
+    liveOverlay(entity: string): Promise<LiveOverlay | null> {
+      const inLang = opts.locale ? `?locale=${encodeURIComponent(opts.locale)}` : '';
+      if (!lives.has(entity)) {
+        const stop = new AbortController();
+        const timer = setTimeout(() => stop.abort(), opts.liveWaitMs ?? LIVE_WAIT_MS);
+        const read = fetch(`${base}/v1/screens/${encodeURIComponent(entity)}/live${inLang}`, { headers: headers(), signal: stop.signal })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+          .then((o: LiveOverlay | null) => {
+            clearTimeout(timer);
+            if (!o) lives.delete(entity);
+            return o;
+          });
+        lives.set(entity, read);
+      }
+      return lives.get(entity)!;
+    },
+    /** The caller's live menu: the same in every entity's answer (only the routes the caller may open), so it is read
+     *  once for this principal from the first entity of the tenant's queries that answers, and shown on every page,
+     *  one that reads no records included. Null when none answers (not kept). One time limit (LIVE_WAIT_MS) holds for
+     *  the whole search, not one per entity: a server that does not answer delays a page by that limit, never by the
+     *  limit times the tenant's entities. */
+    liveMenu(): Promise<LiveOverlay['menu'] | null> {
+      if (!menuRead) {
+        const entities = [...new Set(Object.values(t.queries).map((q) => q?.entity).filter((e): e is string => !!e))];
+        const until = Date.now() + (opts.liveWaitMs ?? LIVE_WAIT_MS);
+        menuRead = (async () => {
+          for (const e of entities) {
+            const left = until - Date.now();
+            if (left <= 0) break;
+            const o = await within(this.liveOverlay(e), left);
+            if (o) return o.menu ?? {};
+          }
+          menuRead = null;
+          return null;
+        })();
+      }
+      return menuRead;
     },
     exportUrl(id: string, args: Record<string, string>, fields?: string[]): { url: string; headers: Record<string, string> } {
       const q = t.queries[id];

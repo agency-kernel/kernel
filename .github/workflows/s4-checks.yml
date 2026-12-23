@@ -128,8 +128,8 @@ jobs:
         run: npm run -s compile && npm run -s check:assets
       - name: native code uses no DOM outside its declared browser-only files (native/web-only.json)
         run: node --import tsx --test test/unit/native-no-dom.test.ts
-      - name: one set of page, node and field ids between the pack's ui/pages and every tenant's app pages (ADR 030 d11)
-        run: node --import tsx --test test/unit/overlay-ids.test.ts
+      - name: one set of page, node and field ids between the pack's ui/pages and every tenant's app pages, and the apps' applying of the live screen changes (ADR 030 d11)
+        run: node --import tsx --test test/unit/overlay-ids.test.ts test/unit/overlay-in-apps.test.ts
       - name: every web block has its native block or a listed pending entry; the native route form (x-main-ui-reds)
         run: node --import tsx --test test/unit/native-blocks.test.ts test/unit/native-route-form.test.ts
       - name: native bundles compile for iOS and Android (Metro and Hermes, as on a device)

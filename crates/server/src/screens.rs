@@ -29,6 +29,7 @@ pub fn routes() -> Router<Shared> {
         .route("/v1/screen-overlays/publish", post(publish))
         .route("/v1/screen-overlays/{route}", get(screen))
         .route("/v1/screens/{entity}", get(page))
+        .route("/v1/screens/{entity}/live", get(live))
 }
 
 fn invalid(r: Reason) -> Problem {
@@ -273,6 +274,81 @@ async fn page(
     Ok(Json(json!({
         "route": page.route, "page": page.page, "entity": page.entity,
         "root": node_json(s.manifest, &page.entity, &page.root, &over, locale, false),
+    })))
+}
+
+/// `GET /v1/screens/{entity}/live?locale=` (ADR 030 decision 11): the live changes an app applies over its own
+/// compiled pages of the entity. Node entries as stored (internal fields the caller cannot read taken out by the
+/// kernel); the texts of the entity's page keys the tenant changed, in `locale`; the menu by page (each route's
+/// default page): its order and hidden pages, only among the routes the caller may open. No menu text.
+async fn live(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Path(e): Path<String>,
+    Query(p): Query<BTreeMap<String, String>>,
+) -> Res {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let b = crate::records::bp(&s, &e)?;
+    let m = s.manifest;
+    // a caller who may not view the entity gets the answer of an unknown entity: nothing tells the two apart
+    let l = match s.kernel.screen_live(&c, m, &e).await {
+        Err(PortError::Forbidden | PortError::NotFound) => {
+            return Err(invalid(
+                Reason::new("entity.unknown").with("entity", e.as_str()),
+            ));
+        }
+        r => r?,
+    };
+    // the texts of fields the caller can never read are not answered either
+    let masked: BTreeSet<String> = b
+        .fields
+        .iter()
+        .filter(|f| l.internal.contains(&f.name))
+        .flat_map(|f| {
+            let mut keys = vec![f.label.clone()];
+            keys.extend(
+                f.rules
+                    .options
+                    .iter()
+                    .chain(&f.rules.value_labels)
+                    .map(|o| format!("option.{}.{}.{o}", b.entity, f.name)),
+            );
+            keys
+        })
+        .collect();
+    let locale = p.get("locale").map(String::as_str);
+    let pack = Texts::default();
+    let changed = |key: &str| {
+        let t = l.texts.text(m, key, locale, Surface::App)?;
+        (Some(&t) != pack.text(m, key, locale, Surface::App).as_ref()).then_some(t)
+    };
+    let mut labels = BTreeMap::new();
+    for (id, _) in m.ui.pages.iter().filter(|(_, pg)| pg.entity == e) {
+        for k in screen_keys(m, id)
+            .into_iter()
+            .filter(|k| !masked.contains(k))
+        {
+            if let Some(t) = changed(&k) {
+                labels.insert(k, t);
+            }
+        }
+    }
+    let page_of = |r: &str| {
+        m.ui.routes
+            .get(r)
+            .and_then(|x| {
+                x.variants
+                    .iter()
+                    .find(|v| v.applies_when == Default::default())
+            })
+            .map(|v| v.page.clone())
+    };
+    let order: Vec<String> = l.menu.order.iter().filter_map(|r| page_of(r)).collect();
+    let hidden: Vec<String> = l.menu.hidden.iter().filter_map(|r| page_of(r)).collect();
+    Ok(Json(json!({
+        "version": l.version, "nodes": l.nodes, "labels": labels,
+        "menu": { "order": order, "hidden": hidden },
     })))
 }
 
