@@ -9,6 +9,7 @@ import { createRecordsApi, type RecordsApi } from './records.ts';
 import { evalArgs, interpolate, sizeClassFor } from './core.ts';
 import { narrowArgs, withControls } from './filters.ts';
 import { idleEntries } from './drawers.ts';
+import { useLiveDoc } from './overlay-live.ts';
 
 /** `auto` follows the device: dark when it prefers dark, otherwise light. Any named scheme is taken as is. */
 export function resolveScheme(scheme: string, prefersDark: boolean): string {
@@ -179,7 +180,7 @@ export function useScreenHost(opts: {
   const [loc, setLoc] = useState<Loc>(() => location.get());
   const [tenantData, setTenantData] = useState<TenantData | null>(null);
   const [theme, setTheme] = useState<Record<string, string> | null>(null);
-  const [doc, setDoc] = useState<ScreenDoc | UpdateRequiredDoc | null>(null);
+  const [rawdoc, setDoc] = useState<ScreenDoc | UpdateRequiredDoc | null>(null);
   // G-PCM2-DRAWER: the page the document on screen was fetched for. Until the next page's document arrives, the page
   // on screen keeps its own route (`shown`): a route action to another page with the same param name (`id`) must not
   // make the page being left read the next page's args (its drawer re-read the record with the other id: a 404).
@@ -212,9 +213,9 @@ export function useScreenHost(opts: {
     };
   }, [docUrl, attempt]);
   const prefersDark = usePrefersDark();
-  const scheme = doc && doc.kind === 'screen' ? resolveScheme(sel.scheme ?? doc.theme.scheme, prefersDark) : null;
+  const scheme = rawdoc && rawdoc.kind === 'screen' ? resolveScheme(sel.scheme ?? rawdoc.theme.scheme, prefersDark) : null;
   // a size class the theme sets values for has its own file (G-THEME-28): `<scheme>-<density>-<size>`
-  const themeRef = doc && doc.kind === 'screen' ? `${scheme}-${sel.density ?? doc.theme.density}${doc.theme.sizes?.includes(sizeClass) ? `-${sizeClass}` : ''}` : null;
+  const themeRef = rawdoc && rawdoc.kind === 'screen' ? `${scheme}-${sel.density ?? rawdoc.theme.density}${rawdoc.theme.sizes?.includes(sizeClass) ? `-${sizeClass}` : ''}` : null;
   useEffect(() => {
     if (!themeRef) return;
     fetch(`${base}/theme/${sel.tenant}/${themeRef}.json`).then((r) => r.json()).then(setTheme, (e) => setError(String(e)));
@@ -229,6 +230,8 @@ export function useScreenHost(opts: {
           : createMockApi(tenantData, sel.roles),
     [tenantData, sel.roles.join('+'), sel.token, sel.locale],
   );
+  // k-overlay-in-apps: the agency's published screen changes over the compiled page
+  const doc = useLiveDoc(rawdoc, api);
   const [pageData, setPageData] = useState<{ key: string; data: Record<string, QueryResult> } | null>(null);
   const navigate = useCallback((page: string, args: Record<string, string> = {}) => location.set({ page, args }), [location]);
 

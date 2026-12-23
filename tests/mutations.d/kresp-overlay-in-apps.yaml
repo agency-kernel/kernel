@@ -1,0 +1,126 @@
+# Mutation checks of the live screen changes in the apps (lane K-RESP, k-overlay-in-apps; ADR 030 decision 11; format
+# and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kresp-overlay-in-apps.md.
+format: mutations/1
+mutations:
+  # The live answer names an internal field in a node entry's order for a caller who can never read it.
+  - id: kresp-overlay-live-no-internal
+    rule: kresp-overlay-in-apps-1
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "                    e.field_order.retain(|f| !hidden.contains(&f.as_str()));"
+    replace: "                    e.field_order.retain(|f| !f.is_empty());"
+    run: 'cargo test -q -p server --features testkit --test screens the_live_changes'
+    fails_with: "LIVE NAMES NO INTERNAL FIELD"
+  # The apps keep a node the agency hid.
+  - id: kresp-overlay-hidden-node
+    rule: kresp-overlay-in-apps-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "      list.filter((c) => !entries.get(c.id)?.hidden).map(walk),"
+    replace: "      list.map(walk),"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY HIDDEN NODE GONE"
+  # A form drops a field the create requires when the agency hid it.
+  - id: kresp-overlay-required-stays
+    rule: kresp-overlay-in-apps-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "    const keep = (f: string) => required(String(p.entity ?? ''), f);"
+    replace: "    const keep = (f: string) => required(String(p.entity ?? ''), f) && false;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY KEEPS A REQUIRED FIELD"
+  # A change that names a field the page lacks adds it (the order is taken as the field list).
+  - id: kresp-overlay-never-adds
+    rule: kresp-overlay-in-apps-1
+    file: spikes/s4-ui/runtime/src/overlay.ts
+    search: "  return [...listed, ...items.filter((t) => !rank.has(idOf(t)))];"
+    replace: "  return [...listed, ...items.filter((t) => !rank.has(idOf(t))), ...(order.filter((id) => !items.some((t) => idOf(t) === id)) as unknown as T[])];"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY NEVER ADDS A FIELD"
+  # The host shows the compiled page and never applies the live changes.
+  - id: kresp-overlay-host-applies
+    rule: kresp-overlay-in-apps-1
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "        done(applyOverlay(doc, o, (e, f) => req.get(e)?.has(f) ?? true));"
+    replace: "        done(doc);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off overlay-in-apps'
+    fails_with: "OVERLAY: A HIDDEN NODE IS NOT SHOWN"
+  # The live answer carries the text of a field the caller can never read.
+  - id: kresp-overlay-live-no-internal-text
+    rule: kresp-overlay-in-apps-1
+    file: crates/server/src/screens.rs
+    search: "            .filter(|k| !masked.contains(k))"
+    replace: "            .filter(|k| !k.is_empty())"
+    run: 'cargo test -q -p server --features testkit --test screens the_live_changes'
+    fails_with: "LIVE NAMES NO INTERNAL TEXT"
+  # The menu names a route the caller cannot open.
+  - id: kresp-overlay-live-menu-own-routes
+    rule: kresp-overlay-in-apps-1
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "            menu.hidden.retain(|r| routes.contains(r));"
+    replace: "            menu.hidden.retain(|r| !r.is_empty());"
+    run: 'cargo test -q -p server --features testkit --test screens the_live_changes'
+    fails_with: "LIVE MENU ONLY THE CALLER'S ROUTES"
+  # A caller without view on the entity is told it exists (403 in place of the unknown entity's answer).
+  - id: kresp-overlay-live-no-view-unknown
+    rule: kresp-overlay-in-apps-1
+    file: crates/server/src/screens.rs
+    search: "        Err(PortError::Forbidden | PortError::NotFound) => {"
+    replace: "        Err(PortError::NotFound) => {"
+    run: 'cargo test -q -p server --features testkit --test screens the_live_changes'
+    fails_with: "LIVE NO VIEW IS UNKNOWN"
+  # Two roles in one browser session share the cached live changes (the cache outlives the api of one principal).
+  - id: kresp-overlay-cache-per-principal
+    rule: kresp-overlay-in-apps-1
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "  const lives = new Map<string, Promise<LiveOverlay | null>>();"
+    replace: "  const lives = ((globalThis as any).__lives ??= new Map<string, Promise<LiveOverlay | null>>());"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY CACHE PER PRINCIPAL"
+  # The menu order names a route the caller cannot open.
+  - id: kresp-overlay-live-menu-order-own-routes
+    rule: kresp-overlay-in-apps-1
+    file: crates/kernel/src/ui_overlays/mod.rs
+    search: "            menu.order.retain(|r| routes.contains(r));"
+    replace: "            menu.order.retain(|r| !r.is_empty());"
+    run: 'cargo test -q -p server --features testkit --test screens the_live_changes'
+    fails_with: "LIVE MENU ORDER ONLY THE CALLER'S ROUTES"
+  # A page that reads no records shows the compiled menu (the menu is read only with a page entity's changes).
+  - id: kresp-overlay-menu-every-page
+    rule: kresp-overlay-in-apps-2
+    file: spikes/s4-ui/runtime/src/overlay-live.ts
+    search: "    Promise.all([Promise.all(pageEntities(doc, records.queries).map((e) => records.liveOverlay(e))), records.liveMenu()])"
+    replace: "    Promise.all([Promise.all(pageEntities(doc, records.queries).map((e) => records.liveOverlay(e))), Promise.resolve(null)])"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off overlay-in-apps'
+    fails_with: "OVERLAY: THE MENU ORDER ON A PAGE WITHOUT RECORDS"
+  # A failed read is kept for the session: one 503 shows the agency's hidden nodes until reload.
+  - id: kresp-overlay-failure-not-kept
+    rule: kresp-overlay-in-apps-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "            if (!o) lives.delete(entity);"
+    replace: "            if (!o) void entity;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY A FAILURE IS NOT KEPT"
+  # A read that never answers leaves the page blank (no time limit).
+  - id: kresp-overlay-read-time-limit
+    rule: kresp-overlay-in-apps-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        const timer = setTimeout(() => stop.abort(), opts.liveWaitMs ?? LIVE_WAIT_MS);"
+    replace: "        const timer = setTimeout(() => undefined, opts.liveWaitMs ?? LIVE_WAIT_MS);"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "a read that never answers ends at the time limit"
+  # rev6 #52 MUST 1: the menu search has a time limit per entity, not one for the whole search: a server that does not
+  # answer blanks each page for the limit times the tenant's entities.
+  - id: kresp-overlay-menu-one-limit
+    rule: kresp-overlay-in-apps-2
+    file: spikes/s4-ui/runtime/src/records.ts
+    search: "        const until = Date.now() + (opts.liveWaitMs ?? LIVE_WAIT_MS);"
+    replace: "        const until = Date.now() + 1e9;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/overlay-in-apps.test.ts'
+    fails_with: "OVERLAY MENU ONE TIME LIMIT"

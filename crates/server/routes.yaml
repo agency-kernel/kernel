@@ -311,6 +311,9 @@ generic_api:
 # bo-screens: the page a reader gets (ADR 030 decision 4, `crates/server/src/screens.rs`): the pack's page for the
 # route and targets, the fields Cedar never lets the caller read removed, the tenant's live overlay applied.
   - { method: GET, path: "/v1/screens/{entity}", action: view, entity: "{entity}" }
+  # k-overlay-in-apps (ADR 030 decision 11): the tenant's live changes an app applies over its compiled pages of the
+  # entity (node entries without fields the caller cannot read, changed texts, the menu by page).
+  - { method: GET, path: "/v1/screens/{entity}/live", action: view, entity: "{entity}" }
 # end bo-screens
 # Kernel resources that are not records: the action is checked on a kernel entity type of the Cedar schema
 # (`resource`), not on a pack entity. Agency settings (docs/ui-directory-settings-api.md §2): the tenant's

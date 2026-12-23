@@ -6,7 +6,7 @@ mutations:
   - id: kresp-remember-read
     rule: kresp-list-remember-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "  const [kept] = useState(() => (p.remember === 'session' ? (ctx.memory?.read(memKey) ?? null) : null));"
+    search: "  const [kept] = useState(() => (memKey ? (ctx.memory?.read(memKey) ?? null) : null));"
     replace: "  const [kept] = useState<Record<string, string> | null>(() => null);"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
@@ -24,8 +24,8 @@ mutations:
   - id: kresp-remember-only-when-asked
     rule: kresp-list-remember-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "    if (p.remember === 'session') ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));"
-    replace: "    ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));"
+    search: "    if (memKey) ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));"
+    replace: "    ctx.memory?.write(memKey ?? node.id, rememberOf(q, filters, sort, page, picked));"
     dir: spikes/s4-ui
     run: 'npx tsx --test test/unit/remember.test.ts && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
     fails_with: "REMEMBER: ONLY WHEN ASKED"
@@ -60,8 +60,8 @@ mutations:
   - id: kresp-remember-sort-cleared
     rule: kresp-list-remember-1
     file: spikes/s4-ui/web/src/records-blocks.tsx
-    search: "      setOwnSort('');"
-    replace: "      void setOwnSort;"
+    search: "      ctx.setState(stateKey.sort(node.id), kept.sort);\n      setOwnSort('');"
+    replace: "      ctx.setState(stateKey.sort(node.id), kept.sort);\n      void setOwnSort;"
     dir: spikes/s4-ui
     run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
     fails_with: "REMEMBER: A KEPT SORT CAN BE CLEARED"

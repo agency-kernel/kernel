@@ -17,6 +17,8 @@ pub use narrow::{
 };
 pub use terms::{Surface, TermEntry, Terms, Texts, Words, replace_words};
 
+use std::collections::BTreeSet;
+
 use kernel_api::targets::{Targets, UNKNOWN_TARGET};
 use kernel_api::{ListQuery, PortResult, Reason, Record, RequestCtx, Value};
 use manifest::Manifest;
@@ -292,6 +294,100 @@ impl Kernel {
         .await;
         Ok(self.finish(s, r).await?)
     }
+
+    /// `GET /v1/screens/{entity}/live` (ADR 030 decision 11): the tenant's live changes an app applies over its own
+    /// compiled pages of `entity`, for a caller who may `view` it: the overlay's version, the node entries of the
+    /// pack's pages of that entity, the menu and the live texts. A field the caller can never read
+    /// (`view_internal` is `Never`) is named in no entry, so nothing about it reaches the app. An entity the caller
+    /// may not view at all, or of an off module, is refused like its list.
+    pub async fn screen_live(
+        &self,
+        ctx: &RequestCtx,
+        m: &Manifest,
+        entity: &str,
+    ) -> PortResult<LiveScreens> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            let b = m.blueprint(entity).ok_or(KernelError::NotFound)?;
+            let t = self.exposed(&b.table)?;
+            // the module of the entity's table must be on, as for its list
+            let gate = self.module_gate(&s.tx, ctx.tenant, t);
+            gate.await?;
+            if self.residual(&s, ctx, t, "view")? == Residual::Never {
+                return Err(KernelError::Forbidden);
+            }
+            let hidden: Vec<&str> = if !t.internal.is_empty()
+                && self.residual(&s, ctx, t, "view_internal")? == Residual::Never
+            {
+                t.internal.clone()
+            } else {
+                vec![]
+            };
+            // the menu names only routes the caller may open: a route whose page's entity it may view (module on)
+            let mut routes = BTreeSet::new();
+            for (id, r) in &m.ui.routes {
+                let Some(pg) = r
+                    .variants
+                    .iter()
+                    .find(|v| v.applies_when == Default::default())
+                    .and_then(|v| m.ui.pages.get(&v.page))
+                else {
+                    continue;
+                };
+                let Some(rt) = m
+                    .blueprint(&pg.entity)
+                    .and_then(|rb| self.exposed(&rb.table).ok())
+                else {
+                    continue;
+                };
+                if self.module_gate(&s.tx, ctx.tenant, rt).await.is_ok()
+                    && self.residual(&s, ctx, rt, "view")? != Residual::Never
+                {
+                    routes.insert(id.clone());
+                }
+            }
+            let row = self.overlay_row(&s, ctx, false).await?.1;
+            let mut menu = row.live.menu.clone();
+            menu.order.retain(|r| routes.contains(r));
+            menu.hidden.retain(|r| routes.contains(r));
+            let nodes = row
+                .live
+                .nodes
+                .iter()
+                .filter(|e| m.ui.pages.get(&e.page).is_some_and(|p| p.entity == entity))
+                .map(|e| {
+                    let mut e = e.clone();
+                    e.hide_fields.retain(|f| !hidden.contains(&f.as_str()));
+                    e.field_order.retain(|f| !hidden.contains(&f.as_str()));
+                    e
+                })
+                .collect();
+            Ok(LiveScreens {
+                version: row.version,
+                nodes,
+                menu,
+                routes,
+                internal: hidden.iter().map(|f| f.to_string()).collect(),
+                texts: row.live.texts(),
+            })
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+}
+
+/// What `screen_live` answers: the overlay's version, the node entries of one entity's pages (internal fields the
+/// caller cannot read taken out), the live menu and texts.
+#[derive(Debug, Clone)]
+pub struct LiveScreens {
+    pub version: i64,
+    pub nodes: Vec<NodeOverlay>,
+    pub menu: MenuOverlay,
+    /// The routes the caller may open (the only ones the menu names).
+    pub routes: BTreeSet<String>,
+    /// The entity's fields the caller can never read: no answer names them or their texts.
+    pub internal: Vec<String>,
+    pub texts: Texts,
 }
 
 /// Removes `fields` from every node under `n`.

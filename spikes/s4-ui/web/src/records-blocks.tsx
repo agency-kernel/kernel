@@ -215,15 +215,32 @@ const keptPage = (kept: Record<string, string> | null) => {
   return Number.isInteger(n) && n > 0 ? n : 0;
 };
 
-export const RecordsTable = ({ node, ctx }: NodeProps) => {
+// A kept list (`remember: session`) is mounted anew for each key: going from one record to another on the same page
+// starts the list from what was kept for that record, its search and its sort, never the last record's (rev8 #57
+// NIT 3). While the page reads its record again (after a command, a refresh) the arguments are missing for a moment:
+// the last key holds, so the list the reader is using stays mounted (rev8 #82).
+export const RecordsTable = (props: NodeProps) => (props.node.props.remember === 'session' ? <KeptTable {...props} /> : <TableBody {...props} />);
+
+function KeptTable(props: NodeProps) {
+  const args = bindingArgs(props.node.props, props.ctx);
+  const last = useRef<string | null>(null);
+  const prev = last.current;
+  if (args !== null) last.current = rememberKey(props.node.id, args);
+  const memKey = last.current;
+  // mounted for another record than the one before (not on arrival, not on the same record read again)
+  const moved = prev !== null && memKey !== prev;
+  return <TableBody key={memKey ?? props.node.id} {...props} memKey={memKey} moved={moved} />;
+}
+
+const TableBody = ({ node, ctx, memKey = null, moved = false }: NodeProps & { memKey?: string | null; moved?: boolean }) => {
   const p = node.props;
   // the entity's metadata, worded as this list words its values (G-PCA-21): cells, cards and filters read it
   const entityMeta = useMeta(ctx, p.query);
   const meta = useMemo(() => relabelMeta(entityMeta, p.option_labels), [entityMeta, p.option_labels]);
   // f-bo-list-tools: a list with `remember: session` starts from what the reader left it at on this page
-  // kept per list and per the records it lists: its arguments from the route (a page's record) are in the key
-  const memKey = rememberKey(node.id, p.remember === 'session' ? bindingArgs(p, ctx) : null);
-  const [kept] = useState(() => (p.remember === 'session' ? (ctx.memory?.read(memKey) ?? null) : null));
+  // kept per list and per the records it lists: its arguments from the route (a page's record) are in the key, given
+  // by KeptTable (none until the record is read: nothing is read or written under the bare list id then)
+  const [kept] = useState(() => (memKey ? (ctx.memory?.read(memKey) ?? null) : null));
   const [q, setQ] = useState(kept?.q ?? '');
   const dq = useDebounced(q, 300);
   const [filters, setFilters] = useState<Record<string, string>>(() => keptFilters(kept));
@@ -261,13 +278,19 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   // the kept sort goes to page state where the sort lives there (a filter bar, saved views), and leaves the table's
   // own copy: a saved view or "No view" that clears the page's sort then clears it (rev8 #51)
   useEffect(() => {
+    // mounted for another record: the page's sort is that record's kept sort, or none (never the last record's)
+    if (moved && ctx.setState) {
+      ctx.setState(stateKey.sort(node.id), kept?.sort || null);
+      setOwnSort('');
+      return;
+    }
     if (kept?.sort && ctx.setState && !ctx.state?.[stateKey.sort(node.id)]) {
       ctx.setState(stateKey.sort(node.id), kept.sort);
       setOwnSort('');
     }
   }, []);
   useEffect(() => {
-    if (p.remember === 'session') ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
+    if (memKey) ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
   }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked]);
   const { res, loading } = useBinding(p, ctx, extra);
   const total = res.total ?? res.rows.length;

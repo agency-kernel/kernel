@@ -123,10 +123,9 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    Agreement around the word (articles, gender) is not rewritten: a text that reads wrong after the replacement gets a
    per-screen override. The onboarding pages and message templates are rendered by other lanes; reading the glossary
    there is their change, routed as gaps.
-
-11. **One set of page and node ids (amends decision 9; the apps' reading of the live changes follows in
-   k-overlay-in-apps).** The web app, the phone web app and native compile their pages from the tenant's pages
-   folder, not from the pack's `ui/pages`, so a published change can reach them only by id:
+11. **The apps apply the live changes (amends decision 9).** The web app, the phone web app and native compile their
+   pages from the tenant's pages folder, not from the pack's `ui/pages`, so they cannot take decision 8's built page
+   as it is. They read the live changes instead and apply them over their own page, with the same rule as `narrow`:
    - **One set of ids.** The pack's `ui/pages` ids are the authority (the console lists them, the overlay names
      them). An app page for a route has the pack page's id, and the node that shows a pack node's element has that
      node's id. An app node may hold more than its pack node (columns, form groups); a pack node's fields are fields
@@ -135,6 +134,24 @@ required field was hidden (every create is refused), and a pack upgrade that bre
      pack page against the app pages of each tenant of that pack: the page is there (or listed as left out, with
      the reason), each pack node id is a node of it, and each pack node's fields are shown by that node. Today's
      gaps are listed there and may only shrink.
+   - **The reader route.** `GET /v1/screens/{entity}/live?locale=` (`view` on the entity, like
+     `/v1/screens/{entity}`) answers the overlay's `version`, the live node entries of the pack's pages of that
+     entity, the texts of those pages' keys the tenant changed (override, else glossary, surface `app`) in the
+     locale, and the menu by page (each route's default page; order and hidden only: the pack names no text for a menu item).
+     The body is what decision 4 builds for the caller: a field the caller can never read (`view_internal` is
+     `Never`) is taken out of every entry and none of its texts (label, option labels) is answered. A caller without
+     `view` on the entity gets the answer of an unknown entity. The menu is the tenant's, the same whichever entity
+     is asked, and names only routes the caller may open (module on, `view` on the route page's entity); hiding a
+     route stays presentation, the route and the API keep their own checks. Only `live` is answered, never the draft
+     or whether one exists. It holds ids and texts, never a record value.
+   - **Applying.** At start the app reads the route once per entity its page's queries read, kept with the API of
+     that principal (tenant, token, roles, locale): a second sign-in in the same browser starts with nothing cached,
+     and shows the page only once the read is answered: hidden nodes go (never the root), `hide_fields` drop
+     columns and fields, `field_order` and `child_order` are partial orders, the texts replace the document's
+     strings, the menu is ordered and hidden. Only drop and reorder: a field or node the app page lacks is never
+     added. A field a create requires (`/v1/meta`'s `required`) stays in a form whatever the entry says. A failed read
+     shows the page as compiled. One function in the runtime (`applyOverlay`) serves web, phone web and native.
+   - The API stays the wall: the app's data is masked by the kernel whatever the page shows (decision 4).
 
 ## Alternatives considered
 
