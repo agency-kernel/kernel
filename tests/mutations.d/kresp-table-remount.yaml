@@ -1,0 +1,33 @@
+# Mutation checks of kresp/table-remount (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# Rules: docs/lessons.d/kresp-table-remount.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # A kept list is not mounted anew for another record: the last record's search carries over and is written over the
+  # other record's kept state.
+  - id: kresp-table-remount-per-key
+    rule: kresp-table-remount-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "<TableBody key={memKey ?? props.node.id} {...props} memKey={memKey} moved={moved} />"
+    replace: "<TableBody key={props.node.id} {...props} memKey={memKey} moved={moved} />"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-remount'
+    fails_with: "TABLE REMOUNT: ANOTHER RECORD STARTS WITHOUT THE LAST SEARCH"
+  # rev8 #82 MUST 1: while the page reads its record again the key falls back to the bare list id, so the list the
+  # reader is using is thrown away (focus, open details, typed letters lost).
+  - id: kresp-table-remount-holds-key
+    rule: kresp-table-remount-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  if (args !== null) last.current = rememberKey(props.node.id, args);"
+    replace: "  last.current = args === null ? null : rememberKey(props.node.id, args);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-remount -g "read again"'
+    fails_with: "TABLE REMOUNT: THE SAME RECORD KEEPS THE LIST MOUNTED"
+  # rev8 #82 MUST 2: the page's sort goes from one record to the other.
+  - id: kresp-table-remount-sort
+    rule: kresp-table-remount-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (moved && ctx.setState) {"
+    replace: "    if (moved && !ctx.setState) {"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off table-remount -g "own sort"'
+    fails_with: "TABLE REMOUNT: ANOTHER RECORD STARTS WITHOUT THE LAST SORT"
