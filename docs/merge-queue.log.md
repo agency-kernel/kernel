@@ -442,3 +442,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 00:15 | `approved/kform/popup-adr/b2ce52b8ad9c` | 1 | conflict | kform/popup-adr does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51193896640 |
 | 2026-12-23 00:16 | `approved/ksrc/lookup-adr/075daafc57d2` | 1 | conflict | ksrc/lookup-adr does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51193896640 |
 | 2026-12-23 00:16 | `approved/kgap/command-no-lifecycle/19b09c8a8628` | 1 | conflict | kgap/command-no-lifecycle does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51193896640 |
+| 2026-12-23 00:55 | `approved/kmob/bundle-2/a731ef8cf9c1` | 1 | landed | in a batch of 3; main is now 8d6ce18a95da; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51206085808 |
