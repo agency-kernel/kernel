@@ -6,7 +6,7 @@
 // win over a record arriving after them, a write answered after the user edited again does not overwrite the edit.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
+import { createPreview, evalArgs, fieldOf, formValues, formFieldMeta, formWrite, writeFields, hiddenFields, sentFields, shortenHint, formKey, interpolate, refusalParams, visibleRefusals, writeBody, type EntityMeta, type PreviewState, type RecordsApi, type WriteOutcome } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { Btn, Card, ErrorState, H, Txt, useMeta, useRecords, useT } from '../kit.tsx';
 import { Input, RefPicker } from './inputs.tsx';
@@ -106,11 +106,11 @@ function RecordForm({ node, ctx }: NodeProps) {
   };
   if (rec.error) return <Card><ErrorState ctx={ctx} error={rec.error} meta={meta} /></Card>;
   // no loading state: the form is usable while its record is on its way, and keeps edits made meanwhile (form-race)
-  return <FormView node={node} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} change={change} submit={submit} />;
+  return <FormView node={node} ctx={ctx} meta={meta} values={values} labels={labels} outcome={outcome} touched={touched} afterSubmit={submitted} state={state} enabled={enabled} zone={zone} stored={p.record ? (src ?? {}) : undefined} change={change} submit={submit} />;
 }
 
 /** The form as drawn from its state (no fetching, no writes): what the unit tests render from catalogue cases. */
-export function FormView({ node, ctx, meta, values, labels, outcome, touched, afterSubmit, state, enabled, zone, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; change(n: string, v: any, extra?: Record<string, string>): void; submit(): void }) {
+export function FormView({ node, ctx, meta, values, labels, outcome, touched, afterSubmit, state, enabled, zone, stored, change, submit }: { node: any; ctx: RenderCtx; meta: EntityMeta | null; values: Record<string, any>; labels: Record<string, string>; outcome: WriteOutcome | null; touched: ReadonlySet<string>; afterSubmit: boolean; state: PreviewState; enabled: boolean; zone?: string; stored?: Record<string, unknown>; change(n: string, v: any, extra?: Record<string, string>): void; submit(): void }) {
   const p = node.props;
   const th = useT();
   const all = p.layout.flatMap((g: any) => g.fields.map(fieldOf)) as string[];
@@ -145,6 +145,7 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
               const n = fieldOf(f);
               const id = `${node.id}-${n}`;
               const m = formFieldMeta(meta, p.command, n);
+              const hint = shortenHint(m, values, stored, hidden);
               const label = typeof f === 'object' && f.label ? f.label : (m?.label ?? labelOf(ctx.doc.strings, meta, f));
               return (
                 <View key={n} style={{ gap: th.space(1) }} testID={`ff-${n}`}>
@@ -154,6 +155,11 @@ export function FormView({ node, ctx, meta, values, labels, outcome, touched, af
                   ) : (
                     <Input m={m} f={f} id={id} label={label} value={values[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
                   )}
+                  {hint ? (
+                    <View testID={`ff-hint-${n}`}>
+                      <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{interpolate(ctx.s(hint.key, hint.text), hint.params)}</Txt>
+                    </View>
+                  ) : null}
                   {errors[n] ? (
                     <View role="alert" testID={`ff-error-${n}`}>
                       <Txt style={{ color: th.c('status.danger'), fontSize: th.small }}>{errors[n]}</Txt>

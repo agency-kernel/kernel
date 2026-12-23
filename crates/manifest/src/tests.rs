@@ -3653,6 +3653,52 @@ fn a_relation_key_is_no_internal_field() {
 /// A message step names its recipients by fields, entities and roles the pack declares, none of them internal, in
 /// one way only; a blueprint timer's step has one Party (`to`).
 #[test]
+fn no_set_of_recipients_reads_an_internal_field() {
+    let m = tutoring();
+    for (set, entity, field) in [
+        (
+            "{ guardians_of: beneficiary_id }",
+            "occurrence",
+            "beneficiary_id",
+        ),
+        (RELATED, "participation", "occurrence_id"),
+        (RELATED, "participation", "party_id"),
+        (RELATED, "participation", "role"),
+        (
+            "{ staff: { roles: [coordinator], at: site_id } }",
+            "occurrence",
+            "site_id",
+        ),
+        (THROUGH, "occurrence", "engagement_id"),
+        (THROUGH, "engagement", "referent_id"),
+    ] {
+        let step = format!(
+            "{{ id: tell, recipients: [{set}], channel: in_app, template: t, purpose: session_updates }}"
+        );
+        let n: Notify = serde_yaml_ng::from_str(&step).unwrap();
+        let on = |m: &Manifest| {
+            let t = Trigger::RecordCreated {
+                entity: "occurrence".into(),
+            };
+            crate::recipients::check(m, m.blueprint("occurrence").unwrap(), &n, Some(&t))
+        };
+        assert_eq!(on(m), Ok(()), "{set}");
+        let mut hidden = m.clone();
+        let b = hidden.blueprints.iter_mut().find(|b| b.entity == entity);
+        let access = b.unwrap().access.as_mut().unwrap();
+        access.internal.push(field.into());
+        assert_eq!(
+            on(&hidden),
+            Err(format!("recipients: {field} of {entity} is internal")),
+            "a set reads an internal field: {set}"
+        );
+    }
+}
+
+const RELATED: &str = "{ related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } } }";
+const THROUGH: &str = "{ through: { on: engagement_id, field: referent_id } }";
+
+#[test]
 fn message_recipients_resolve_in_the_pack() {
     const TO: &str = "          to: beneficiary_id\n";
     let refuse = |line: &str, needle: &str| refused(AUTO, TO, line, needle);
@@ -3673,6 +3719,49 @@ fn message_recipients_resolve_in_the_pack() {
         "occurrence has no field teacher_id",
     );
     sets("{ guardians_of: title }", "title of occurrence is Text");
+    let related = |rest: &str| format!("{{ related: {{ {rest} }} }}");
+    sets(
+        &related("entity: lesson, by: occurrence_id, party: party_id"),
+        "unknown entity lesson",
+    );
+    sets(
+        &related("entity: participation, by: party_id, party: party_id"),
+        "party_id of participation does not reference occurrence",
+    );
+    sets(
+        &related("entity: participation, by: occurrence_id, party: role"),
+        "role of participation is Text",
+    );
+    sets(
+        &related(
+            "entity: participation, by: occurrence_id, party: party_id, where: { attendance_note: [x] }",
+        ),
+        "attendance_note of participation is internal",
+    );
+    sets(
+        &related("entity: participation, by: occurrence_id, party: party_id, where: { role: [] }"),
+        "where role lists no value",
+    );
+    sets(
+        "{ staff: { roles: [headteacher], at: site_id } }",
+        "role headteacher is not in access.role_order",
+    );
+    sets(
+        "{ staff: { roles: [], at: site_id } }",
+        "staff lists no role",
+    );
+    sets(
+        "{ staff: { roles: [coordinator], at: provider_id } }",
+        "provider_id does not reference an org unit",
+    );
+    sets(
+        "{ through: { on: provider_id, field: referent_id } }",
+        "provider_id references no record",
+    );
+    sets(
+        "{ through: { on: engagement_id, field: title } }",
+        "title of engagement is Text",
+    );
     refused(
         AUTO,
         "          to: author_id\n",
@@ -3684,6 +3773,17 @@ fn message_recipients_resolve_in_the_pack() {
         "to: provider_id",
         "recipients: [{ field: provider_id }]",
         "a timer's step says to, not recipients",
+    );
+    // `except_actor` needs an act, and an answer that is known when the message is queued.
+    refuse(
+        "          to: beneficiary_id\n          except_actor: true\n",
+        "nobody acts when a time comes",
+    );
+    refused(
+        AUTO,
+        "          to: beneficiary_id\n          channel: sms\n",
+        "          to: beneficiary_id\n          except_actor: true\n          channel: sms\n",
+        "except_actor with a guardian fallback",
     );
 }
 

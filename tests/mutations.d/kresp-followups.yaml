@@ -1,0 +1,40 @@
+# Mutation checks of K-RESP's review follow-ups (lane K-RESP; spikes/s4-ui; format and rules: tests/mutations.d/README.md).
+# One file per K-RESP row branch. Rules: docs/lessons.d/kresp-followups.md. Browser checks run through test/e2e/serial.mjs.
+format: mutations/1
+mutations:
+  # A sheet unmounted by the width crossing 768 px drops its draft: the inline panel shows values never applied.
+  - id: kresp-fu-sheet-draft-applied
+    rule: kresp-followups-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "    if (wasSheet.current && !sheet) applyDraft.current();"
+    replace: "    void applyDraft;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "screen widens"'
+    fails_with: "THE DRAFT IS APPLIED WHEN THE SHEET GOES AWAY"
+  # A row whose first cell is empty names its details toggle "Details: —".
+  - id: kresp-fu-toggle-empty-name
+    rule: kresp-followups-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    return v === undefined || v === null || v === '' ? '' : display(meta, fieldOf(cols[0]), v, typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));"
+    replace: "    return display(meta, fieldOf(cols[0]), v, typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off row-detail -g "first cell is empty"'
+    fails_with: "AN EMPTY FIRST CELL NAMES THE ROW BY ITS ID"
+  # rev8 #71 MUST 1: an untouched sheet (closed, or gone with a wider screen) applies its empty draft over a saved view.
+  - id: kresp-fu-untouched-keeps-view
+    rule: kresp-followups-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "    if (!touched.current) return;"
+    replace: "    void 0;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "saved view the panel cannot show"'
+    fails_with: "AN UNTOUCHED SHEET KEEPS THE VIEW"
+  # Reset counts as a change: without it, a Reset then Escape keeps the old filter.
+  - id: kresp-fu-reset-touches
+    rule: kresp-followups-1
+    file: spikes/s4-ui/web/src/blocks/filter-panel/web.tsx
+    search: "          touched.current = true;\n          setPanel({});"
+    replace: "          setPanel({});"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off filter-sheet -g "holds the keyboard"'
+    fails_with: "RESET APPLIED ON CLOSE"

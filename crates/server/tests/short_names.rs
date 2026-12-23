@@ -522,6 +522,9 @@ async fn an_import_stores_no_longer_name_anywhere() {
         with_kind("Fay", "Nokindname", J::Null),
         with_kind("Gil", "Wrongkind", json!("Learner")),
         with_kind("Hal", "Tutorname", json!("tutor")),
+        row("Ivy", "Misspelt", json!(["remote", "in_persn"])),
+        row("Jo", "Numbered", json!(["remote", 5])),
+        row("Kim", "Barestring", json!("in_persn")),
     ] });
     let send = || async {
         let path = "/v1/bulk/individual/create";
@@ -543,6 +546,9 @@ async fn an_import_stores_no_longer_name_anywhere() {
         "Unknownmode",
         "Nokindname",
         "Wrongkind",
+        "Misspelt",
+        "Numbered",
+        "Barestring",
     ] {
         assert_eq!(
             kept(name).await,
@@ -575,7 +581,10 @@ async fn an_import_stores_no_longer_name_anywhere() {
             ("refused", Some("field.not_an_option")),
             ("refused", Some("field.missing")),
             ("refused", Some("field.not_an_option")),
-            ("ok", None)
+            ("ok", None),
+            ("refused", Some("field.not_an_option")),
+            ("refused", Some("field.wrong_type")),
+            ("refused", Some("field.wrong_type"))
         ],
         "{j}"
     );

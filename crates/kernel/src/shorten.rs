@@ -294,10 +294,15 @@ impl Kernel {
                 let another = |(f, v): &(&'static str, String)| {
                     text(&row, f).is_some_and(|x| x != v && known(f, x))
                 };
-                let mut by = held(sh, &row);
-                by.retain(|v| known(sh.by, v));
+                // One value that is no option is enough: the row is refused, and what it meant is not known.
+                let is_option = |v: &serde_json::Value| v.as_str().is_some_and(|x| known(sh.by, x));
+                let unknown = match item.get(sh.by) {
+                    None | Some(serde_json::Value::Null) => false,
+                    Some(serde_json::Value::Array(vs)) => !vs.iter().all(is_option),
+                    Some(v) => !is_option(v),
+                };
                 if !sh.when.iter().any(another)
-                    && verdict(&p, &by) != Verdict::Full
+                    && (unknown || verdict(&p, &held(sh, &row)) != Verdict::Full)
                     && let Some(sent) = text(&row, sh.field)
                 {
                     let kept = first_letters(sent, p.letters).to_string();

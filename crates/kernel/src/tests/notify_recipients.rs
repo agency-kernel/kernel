@@ -1,15 +1,17 @@
-//! Who a message step reaches (`notify.recipients`, docs/messaging.md), on a real database: named people and
-//! guardians, one row per person, and the agency's own cap.
+//! Who a message step reaches (`notify.recipients`, docs/messaging.md), on a real database: each declared set, one
+//! row per person, staff by the units they manage, the agency's own cap, and another site or agency never reached.
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use adapter_channels::CaptureChannels;
 use chrono::{DateTime, TimeDelta, Utc};
 use kernel_api::{ActorId, Clock, Record, Records, RequestCtx, TenantId, Value};
 use manifest::Manifest;
 use uuid::Uuid;
 
 use super::commands::pack_with;
-use crate::testkit::TestDb;
-use crate::{Automations, Kernel};
+use crate::testkit::{ContactPoint, OutboxEntry, TestDb};
+use crate::{Automations, Dispatcher, Kernel};
 
 const NOON: &str = "2026-12-01T12:00:00Z";
 
@@ -27,10 +29,15 @@ fn noon() -> DateTime<Utc> {
 
 /// The tutoring pack with one more automation: a new session tells `recipients`.
 fn telling(recipients: &str) -> &'static Manifest {
+    telling_on(recipients, "in_app", "")
+}
+
+/// The same on a channel, with more lines of the step.
+fn telling_on(recipients: &str, channel: &str, more: &str) -> &'static Manifest {
     let auto = format!(
         "automations:\n  - id: told\n    version: 1\n    label: automation.report_nudge\n    run_as: reminders\n    \
          trigger: {{ record_created: {{ entity: occurrence }} }}\n    actions:\n      - notify:\n          id: tell\n          \
-         recipients: {recipients}\n          channel: in_app\n          template: message.report.write_now\n          \
+         recipients: {recipients}\n          channel: {channel}\n{more}          template: message.report.write_now\n          \
          purpose: session_updates\n          payload: {{ title: title }}\n"
     );
     pack_with(&[("packs/tutoring/automations.yaml", "automations:\n", &auto)])
@@ -38,7 +45,10 @@ fn telling(recipients: &str) -> &'static Manifest {
 
 struct Agency {
     id: TenantId,
+    net: Uuid,
+    /// Two schools under `net`.
     here: Uuid,
+    there: Uuid,
     admin: ActorId,
 }
 
@@ -48,12 +58,17 @@ struct W {
 }
 
 async fn world(recipients: &str) -> Option<W> {
+    world_on(telling(recipients)).await
+}
+
+async fn world_on(m: &'static Manifest) -> Option<W> {
     let db = TestDb::new().await?;
-    let k = Arc::new(db.kernel_on(Arc::new(Fixed(noon())), telling(recipients)));
+    let k = Arc::new(db.kernel_on(Arc::new(Fixed(noon())), m));
     Some(W { db, k })
 }
 
 struct Session {
+    id: Uuid,
     provider: Uuid,
     beneficiary: Uuid,
 }
@@ -70,7 +85,21 @@ impl W {
         self.db
             .bootstrap_member(id, admin, net, "coordinator", &[net])
             .await;
-        Agency { id, here, admin }
+        Agency {
+            id,
+            net,
+            here,
+            there,
+            admin,
+        }
+    }
+
+    async fn member(&self, a: &Agency, role: &str, seat: Uuid, scope: &[Uuid]) -> Uuid {
+        let p = Uuid::new_v4();
+        self.db
+            .bootstrap_member(a.id, ActorId(p), seat, role, scope)
+            .await;
+        p
     }
 
     async fn session(&self, a: &Agency) -> Session {
@@ -90,11 +119,55 @@ impl W {
             ),
         ]);
         let ctx = RequestCtx::user(a.id, a.admin);
-        self.k.create(&ctx, "occurrences", fields).await.unwrap();
+        let r = self.k.create(&ctx, "occurrences", fields).await.unwrap();
+        let Value::Uuid(id) = r["id"] else {
+            panic!("{r:?}")
+        };
         Session {
+            id,
             provider,
             beneficiary,
         }
+    }
+
+    async fn takes_part(&self, a: &Agency, s: &Session, party: Uuid, role: &str) {
+        self.db
+            .exec(&format!(
+                "INSERT INTO participations (tenant_id, id, occurrence_id, site_id, party_id, role) \
+                 VALUES ('{}', '{}', '{}', '{}', '{party}', '{role}')",
+                a.id.0,
+                Uuid::now_v7(),
+                s.id,
+                a.here
+            ))
+            .await;
+    }
+
+    async fn phone(&self, a: &Agency, party: Uuid, value: &str, opted_out: bool) {
+        self.db
+            .add_contact_point(
+                a.id,
+                ContactPoint {
+                    party,
+                    channel: "sms",
+                    value,
+                    verified: true,
+                    purposes: &["session_updates"],
+                    preferred: false,
+                    opted_out,
+                },
+            )
+            .await;
+    }
+
+    /// Sends what is due (captured) and returns how each person's row ended: its state and reason.
+    async fn sent(&self, a: &Agency) -> BTreeMap<Uuid, (String, Option<String>)> {
+        let cap = Arc::new(CaptureChannels::new());
+        let d = Dispatcher::new(self.k.clone(), cap).unwrap();
+        d.drain(a.id).await.unwrap();
+        let rows = self.db.deliveries(a.id).await;
+        let end = |r: OutboxEntry| (r.recipient, (r.state, r.reason));
+        rows.into_iter().map(end).collect()
     }
 
     /// Runs what is due and returns the people the agency's outbox holds, sorted.
@@ -108,6 +181,68 @@ impl W {
 fn sorted(mut v: Vec<Uuid>) -> Vec<Uuid> {
     v.sort();
     v
+}
+
+/// Participants by role: every pupil who takes part, not the tutor's row, nor a row of another session.
+#[tokio::test]
+async fn participants_are_reached_by_role() {
+    let Some(w) = world(
+        "[{ related: { entity: participation, by: occurrence_id, party: party_id, where: { role: [beneficiary] } } }]",
+    )
+    .await
+    else {
+        return;
+    };
+    let a = w.agency().await;
+    let (s, other) = (w.session(&a).await, w.session(&a).await);
+    let [one, two, elsewhere] = [(); 3].map(|_| Uuid::new_v4());
+    w.takes_part(&a, &s, one, "beneficiary").await;
+    w.takes_part(&a, &s, two, "beneficiary").await;
+    w.takes_part(&a, &s, s.provider, "provider").await;
+    w.takes_part(&a, &other, elsewhere, "beneficiary").await;
+    // Rows, not a set: a pupil reached for the other session too would show twice.
+    let told = w.told(&a).await;
+    assert!(
+        !told.contains(&s.provider),
+        "a row of another role was reached"
+    );
+    let want = sorted(vec![one, two, elsewhere]);
+    assert_eq!(told, want, "each session's own pupils");
+    w.db.drop_db().await;
+}
+
+/// Staff by role and unit: those who manage the session's school or a unit above it, by the units their membership
+/// manages, or its own unit when it manages none. Never the other school's, another role's or another agency's.
+#[tokio::test]
+async fn staff_are_those_whose_membership_reaches_the_site() {
+    let Some(w) = world("[{ staff: { roles: [coordinator, referent], at: site_id } }]").await
+    else {
+        return;
+    };
+    let (a, b) = (w.agency().await, w.agency().await);
+    let here = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let seated = w.member(&a, "referent", a.here, &[]).await;
+    // Seated at the top, but managing the other school only.
+    let narrow = w.member(&a, "coordinator", a.net, &[a.there]).await;
+    let there = w.member(&a, "referent", a.there, &[]).await;
+    let tutor = w.member(&a, "tutor", a.here, &[]).await;
+    let stranger = w.member(&b, "coordinator", b.here, &[b.here]).await;
+    w.session(&a).await;
+    let told = w.told(&a).await;
+    for (p, who) in [
+        (narrow, "a coordinator of the other school only"),
+        (there, "staff of the other school"),
+        (tutor, "a tutor"),
+        (stranger, "another agency's coordinator"),
+    ] {
+        assert!(!told.contains(&p), "{who} was reached");
+    }
+    assert_eq!(told, sorted(vec![a.admin.0, here, seated]));
+    assert!(
+        w.told(&b).await.is_empty(),
+        "the other agency has no message"
+    );
+    w.db.drop_db().await;
 }
 
 /// A party's guardians always, and one row per person when several sets name them: the tutor is also a guardian.
@@ -141,6 +276,36 @@ async fn guardians_are_reached_and_nobody_twice() {
     w.db.drop_db().await;
 }
 
+/// The pair's referent, one reference away; a session without a pair, or a pair without a referent, reaches nobody.
+#[tokio::test]
+async fn the_pairs_referent_is_reached_through_the_session() {
+    let Some(w) = world("[{ through: { on: engagement_id, field: referent_id } }]").await else {
+        return;
+    };
+    let a = w.agency().await;
+    let referent = Uuid::new_v4();
+    let (with, bare) = (w.session(&a).await, w.session(&a).await);
+    w.session(&a).await;
+    for (s, r) in [(&with, format!("'{referent}'")), (&bare, "NULL".into())] {
+        let pair = Uuid::now_v7();
+        w.db.exec(&format!(
+            "INSERT INTO service_types (tenant_id, id, name, status) VALUES ('{t}', '{pair}', 'Mentoring {pair}', 'active'); \
+             INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
+             referent_id, starts_on, status) VALUES ('{t}', '{pair}', '{site}', 'Pair', '{pair}', '{p}', '{b}', {r}, \
+             '2026-12-01', 'active'); \
+             UPDATE occurrences SET engagement_id = '{pair}' WHERE tenant_id = '{t}' AND id = '{s}'",
+            t = a.id.0,
+            site = a.here,
+            p = s.provider,
+            b = s.beneficiary,
+            s = s.id,
+        ))
+        .await;
+    }
+    assert_eq!(w.told(&a).await, vec![referent]);
+    w.db.drop_db().await;
+}
+
 /// The cap is each agency's own: over it the step is refused with its reason and reaches nobody, never the first few.
 #[tokio::test]
 async fn a_step_over_the_agencys_cap_reaches_nobody() {
@@ -171,5 +336,274 @@ async fn a_step_over_the_agencys_cap_reaches_nobody() {
         3,
         "the other agency allows three"
     );
+    w.db.drop_db().await;
+}
+
+const NOT_ALLOWED: &str = "messaging.recipient_not_allowed";
+
+fn sent() -> (String, Option<String>) {
+    ("sent".into(), None)
+}
+
+fn refused(reason: &str) -> (String, Option<String>) {
+    ("refused".into(), Some(reason.into()))
+}
+
+/// Being named by a step is not being allowed: whoever it reaches must be able to view the record when it is sent.
+#[tokio::test]
+async fn a_message_reaches_only_those_who_may_see_its_record_when_it_is_sent() {
+    let Some(w) = world(
+        "[{ field: provider_id }, { field: beneficiary_id }, { staff: { roles: [coordinator, tutor], at: site_id } }]",
+    )
+    .await
+    else {
+        return;
+    };
+    let a = w.agency().await;
+    let left = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let colleague = w.member(&a, "tutor", a.here, &[]).await;
+    let s = w.session(&a).await;
+    // The session's own tutor is a member; its pupil is not (no account).
+    w.db.bootstrap_member(a.id, ActorId(s.provider), a.here, "tutor", &[])
+        .await;
+    assert_eq!(w.told(&a).await.len(), 5, "all are queued");
+    // One coordinator loses the school between the queue and the send.
+    w.db.exec(&format!(
+        "UPDATE memberships SET scope = '[\"{}\"]' WHERE tenant_id = '{}' AND actor_id = '{left}'",
+        a.there, a.id.0
+    ))
+    .await;
+    let end = w.sent(&a).await;
+    assert_eq!(end[&left], refused(NOT_ALLOWED), "a right lost since");
+    assert_eq!(end[&colleague], refused(NOT_ALLOWED), "another tutor");
+    assert_eq!(end[&s.beneficiary], refused(NOT_ALLOWED), "no membership");
+    assert_eq!(end[&s.provider], sent(), "the session's own tutor");
+    assert_eq!(end[&a.admin.0], sent(), "the coordinator who manages it");
+    w.db.drop_db().await;
+}
+
+/// Two pupils without a phone and one guardian: two rows, one message. The guardian is judged on their own access.
+#[tokio::test]
+async fn a_guardian_of_two_participants_gets_one_message() {
+    let Some(w) = world_on(telling_on(
+        "[{ related: { entity: participation, by: occurrence_id, party: party_id } }]",
+        "sms",
+        "          fallback: guardian\n",
+    ))
+    .await
+    else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    let [sibling, friend, guardian, outsider] = [(); 4].map(|_| Uuid::new_v4());
+    for p in [s.beneficiary, sibling, friend] {
+        w.takes_part(&a, &s, p, "beneficiary").await;
+    }
+    w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary, sibling])
+        .await;
+    w.db.add_guardian(a.id, ActorId(outsider), a.here, &[friend])
+        .await;
+    w.phone(&a, guardian, "+15550101", false).await;
+    w.phone(&a, outsider, "+15550102", false).await;
+    assert_eq!(w.told(&a).await.len(), 3);
+    let end = w.sent(&a).await;
+    let mut both = [end[&s.beneficiary].clone(), end[&sibling].clone()];
+    both.sort();
+    assert!(
+        both.contains(&sent()),
+        "the guardian is judged on their own access: {both:?}"
+    );
+    assert_eq!(
+        both,
+        [refused("messaging.already_reached"), sent()],
+        "one message for the guardian of both"
+    );
+    assert_eq!(
+        end[&friend],
+        refused(NOT_ALLOWED),
+        "a guardian who may not see this session"
+    );
+    w.db.drop_db().await;
+}
+
+/// The first message to a guardian of two pupils is on its way, its result not known yet: the second waits, its attempt
+/// not counted, and is not sent once the first turns out to have arrived.
+#[tokio::test]
+async fn a_message_waits_while_the_same_one_is_on_its_way() {
+    let Some(w) = world_on(telling_on(
+        "[{ related: { entity: participation, by: occurrence_id, party: party_id } }]",
+        "sms",
+        "          fallback: guardian\n",
+    ))
+    .await
+    else {
+        return;
+    };
+    for state in ["sending", "unknown", "checking"] {
+        let a = w.agency().await;
+        let s = w.session(&a).await;
+        let [sibling, guardian] = [(); 2].map(|_| Uuid::new_v4());
+        for p in [s.beneficiary, sibling] {
+            w.takes_part(&a, &s, p, "beneficiary").await;
+        }
+        w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary, sibling])
+            .await;
+        w.phone(&a, guardian, "+15550101", false).await;
+        assert_eq!(w.told(&a).await.len(), 2);
+        let set = async |who: Uuid, what: &str| {
+            w.db.exec(&format!(
+                "UPDATE deliveries SET {what} WHERE tenant_id = '{}' AND recipient_id = '{who}'",
+                a.id.0
+            ))
+            .await
+        };
+        // Another dispatcher has the first row in hand, or asks about it later: not this round's work.
+        let lease = match state {
+            "unknown" => String::new(),
+            _ => format!(", lease_owner = '{guardian}', lease_until = '2027-01-01'"),
+        };
+        let first =
+            format!("state = '{state}', reached_id = '{guardian}', next_at = '2027-01-01'{lease}");
+        set(s.beneficiary, &first).await;
+        let end = w.sent(&a).await;
+        assert_eq!(
+            end[&sibling].0, "pending",
+            "sent twice while one is {state}"
+        );
+        let rows = w.db.deliveries(a.id).await;
+        let second = rows.iter().find(|r| r.recipient == sibling).unwrap();
+        assert_eq!(second.attempts, 0, "waiting is not an attempt");
+        assert!(second.next_at > noon(), "tried again later");
+        set(
+            s.beneficiary,
+            "state = 'sent', sent_at = now(), lease_owner = NULL, lease_until = NULL",
+        )
+        .await;
+        set(sibling, "next_at = '2026-12-01'").await;
+        let end = w.sent(&a).await;
+        assert_eq!(end[&sibling], refused("messaging.already_reached"));
+    }
+    w.db.drop_db().await;
+}
+
+/// A single set over the cap is over it: it is not cut to the cap and sent.
+#[tokio::test]
+async fn one_set_over_the_cap_reaches_nobody() {
+    let Some(w) = world("[{ staff: { roles: [coordinator], at: site_id } }]").await else {
+        return;
+    };
+    let a = w.agency().await;
+    let ctx = RequestCtx::user(a.id, a.admin);
+    w.k.set_tenant_setting(&ctx, "messaging.recipients_max", serde_json::json!(2))
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        w.member(&a, "coordinator", a.here, &[a.here]).await;
+    }
+    w.session(&a).await;
+    assert!(w.told(&a).await.is_empty(), "a set cut to the cap was sent");
+    w.db.drop_db().await;
+}
+
+/// The person whose act caused the message is left out; an opt-out wins in a set as anywhere.
+#[tokio::test]
+async fn the_actor_is_left_out_and_an_opt_out_wins() {
+    let Some(w) = world_on(telling_on(
+        "[{ staff: { roles: [coordinator], at: site_id } }, { guardians_of: beneficiary_id }]",
+        "sms",
+        "          except_actor: true\n",
+    ))
+    .await
+    else {
+        return;
+    };
+    let a = w.agency().await;
+    let other = w.member(&a, "coordinator", a.here, &[a.here]).await;
+    let s = w.session(&a).await;
+    let [reached, silent] = [(); 2].map(|_| Uuid::new_v4());
+    for (g, phone, out) in [(reached, "+15550103", false), (silent, "+15550104", true)] {
+        w.db.add_guardian(a.id, ActorId(g), a.here, &[s.beneficiary])
+            .await;
+        w.phone(&a, g, phone, out).await;
+    }
+    w.phone(&a, other, "+15550105", false).await;
+    w.phone(&a, a.admin.0, "+15550106", false).await;
+    let told = w.told(&a).await;
+    assert!(!told.contains(&a.admin.0), "the person who acted was told");
+    assert_eq!(told, sorted(vec![other, reached, silent]));
+    let end = w.sent(&a).await;
+    assert_eq!(end[&other], sent());
+    assert_eq!(end[&reached], sent());
+    assert_eq!(end[&silent], refused("messaging.opted_out"));
+    w.db.drop_db().await;
+}
+
+/// Every message step the shipped pack runs today reaches people who may view its record, each with the membership
+/// such a person holds. A step on another entity or field fails here until its people are listed.
+#[tokio::test]
+async fn the_shipped_steps_reach_people_who_may_see_their_records() {
+    let Some(w) = world_on(manifest::tutoring()).await else {
+        return;
+    };
+    let a = w.agency().await;
+    let s = w.session(&a).await;
+    for (p, role) in [(s.provider, "tutor"), (s.beneficiary, "learner")] {
+        w.db.bootstrap_member(a.id, ActorId(p), a.here, role, &[])
+            .await;
+    }
+    let guardian = Uuid::new_v4();
+    w.db.add_guardian(a.id, ActorId(guardian), a.here, &[s.beneficiary])
+        .await;
+    let section = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO report_sections (tenant_id, id, report_id, occurrence_id, site_id, author_id, beneficiary_id, \
+         role, status, due_at) VALUES ('{}', '{section}', '{section}', '{}', '{}', '{}', '{}', 'provider', 'draft', '{NOON}')",
+        a.id.0, s.id, a.here, s.provider, s.beneficiary
+    ))
+    .await;
+    // The pair as it is when its end is announced: ended.
+    let pair = Uuid::now_v7();
+    w.db.exec(&format!(
+        "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, provider_id, beneficiary_id, \
+         starts_on, status) VALUES ('{}', '{pair}', '{}', 'Pair', '{pair}', '{}', '{}', '2026-09-01', 'ended')",
+        a.id.0, a.here, s.provider, s.beneficiary
+    ))
+    .await;
+    // A manager who manages no unit, the narrowest staff seat the digest goes to.
+    let (manager, seat) = (Uuid::new_v4(), Uuid::now_v7());
+    w.db.exec(&format!(
+        "INSERT INTO memberships (tenant_id, id, actor_id, org_unit_id, role) \
+         VALUES ('{}', '{seat}', '{manager}', '{}', 'manager')",
+        a.id.0, a.here
+    ))
+    .await;
+    let m = manifest::tutoring();
+    for auto in m.live_automations() {
+        for act in &auto.actions {
+            let manifest::Action::Notify(n) = act else {
+                continue;
+            };
+            let entity = auto.trigger.entity();
+            let to = n.to.as_deref().unwrap_or_default();
+            let (id, mut people) = match (entity, to) {
+                ("occurrence", "beneficiary_id") => (s.id, vec![s.beneficiary]),
+                ("occurrence", "provider_id") => (s.id, vec![s.provider]),
+                ("engagement", "beneficiary_id") => (pair, vec![s.beneficiary]),
+                ("engagement", "provider_id") => (pair, vec![s.provider]),
+                ("report_section", "author_id") => (section, vec![s.provider]),
+                ("membership", "actor_id") => (seat, vec![manager]),
+                other => panic!("{}: list who {other:?} is", auto.id),
+            };
+            if n.fallback == manifest::Fallback::Guardian {
+                people.push(guardian);
+            }
+            let table = &m.blueprint(entity).unwrap().table;
+            for p in people {
+                let ok = w.k.may_view(a.id, p, table, id).await.unwrap();
+                assert!(ok, "{} {} would be refused", auto.id, n.id);
+            }
+        }
+    }
     w.db.drop_db().await;
 }

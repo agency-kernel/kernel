@@ -18,6 +18,9 @@ pub struct Notify {
         with = "serde_yaml_ng::with::singleton_map_recursive"
     )]
     pub recipients: Vec<RecipientSet>,
+    /// Leaves out the person whose act caused the message (an automation on a record event only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub except_actor: bool,
     pub channel: String,
     /// A template declared in `messaging.yaml` (one key, variants by `applies_when`).
     pub template: String,
@@ -38,8 +41,44 @@ pub struct Notify {
 pub enum RecipientSet {
     /// The Party in this uuid field of the record.
     Field(String),
+    /// The Parties of the rows that reference the record (a session's participants).
+    Related(RelatedSet),
+    /// The members holding one of these roles over an org unit of the record.
+    Staff(StaffSet),
     /// Every guardian of the Party in this uuid field, whether or not the Party can be reached.
     GuardiansOf(String),
+    /// The Party in a field of the record this one references (a session's pair and its referent).
+    Through(ThroughSet),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelatedSet {
+    pub entity: String,
+    /// Its field that references the step's record.
+    pub by: String,
+    /// Its uuid field holding the Party.
+    pub party: String,
+    /// Text fields and the values a row must hold (`{ role: [learner] }`); empty takes every row.
+    #[serde(default, rename = "where", skip_serializing_if = "BTreeMap::is_empty")]
+    pub where_in: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaffSet {
+    pub roles: Vec<String>,
+    /// The record's field that references an org unit. Empty on a record: nobody.
+    pub at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThroughSet {
+    /// The record's field that references the other record (its entity is the field's `ref`).
+    pub on: String,
+    /// The other record's uuid field holding the Party.
+    pub field: String,
 }
 
 /// Type of a template variable.

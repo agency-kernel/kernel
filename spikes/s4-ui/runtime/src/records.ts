@@ -7,6 +7,7 @@ import { decide as decideMock, principalFor, type CedarFixture, type CommandResu
 import type { InputMeta } from './preview.ts';
 import { callPath } from './calls.ts';
 import { formatOf } from './registry/formats.ts';
+import type { Shorten } from './shorten.ts';
 import { DIRECTORY_REFUSED, peopleDirectory, presentOf, routeTransport, type DirectoryTransport } from './people.ts';
 
 export type QueryDecl = { entity: string; kind?: 'list' | 'one' | 'count' | 'history' | 'settings' | 'directory' | 'inbox'; fields: string[]; args?: Record<string, string> };
@@ -28,6 +29,8 @@ export type FieldMeta = {
   /** A reference field: the target entity, and the read-model column holding the target's label. */
   ref?: string | null;
   label_column?: string | null;
+  /** A text the agency keeps short (`shorten.ts`): the form says how many letters stay; the server cuts it. */
+  shorten?: Shorten | null;
 };
 export type EntityMeta = {
   entity: string;

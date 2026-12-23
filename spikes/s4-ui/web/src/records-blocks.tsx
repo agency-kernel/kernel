@@ -7,7 +7,7 @@ import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadg
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { decimalScale, decimalText, relabelMeta, rememberKey, toneCssVar, toneOf } from '@s4/runtime';
+import { decimalScale, decimalText, relabelMeta, rememberKey, shortenHint, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
 import { FormSection, InlinePanel } from './blocks/form-section/web.tsx';
@@ -309,7 +309,11 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const acts: DocAction[] = p.row_actions ?? [];
   const rowLink = (row: Row) => (p.row_action?.kind === 'route' ? toHash(p.row_action.route, scopeArgs(p.row_action.args, ctx, row)) : null);
   // G-UIK-2: a row's name for its details toggle: its first cell's display text (a pair or a person reads as text)
-  const rowName = (row: Row) => (cols[0] === undefined ? '' : display(meta, fieldOf(cols[0]), columnValue(row, cols[0]), typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row))));
+  // a row's name for its controls: the first cell's text; an empty first cell gives none (the caller then uses the id)
+  const rowName = (row: Row) => {
+    const v = cols[0] === undefined ? undefined : columnValue(row, cols[0]);
+    return v === undefined || v === null || v === '' ? '' : display(meta, fieldOf(cols[0]), v, typeof cols[0] === 'string' ? undefined : cols[0].format, ctx.locale, formatOptions(ctx, undefined, zoneOf(p, row)));
+  };
   const cell = (row: Row, c: any, inLink = false) => {
     const main = <Cell ctx={ctx} meta={meta} row={row} field={fieldOf(c)} col={c} format={typeof c === 'string' ? undefined : c.format} {...columnFormat(c)} zone={zoneOf(p, row)} inLink={inLink} />;
     if (typeof c === 'string' || (!c.icon && !c.secondary)) return main;
@@ -663,8 +667,8 @@ function fromLocalInput(local: string, zone?: string): string {
 /** The largest integer range drawn as a scale of choices (a 1–5 rating); a wider one is a number box. */
 const SCALE_MAX_STEPS = 11;
 
-function Input({ m, value, set, id, err, f, zone, locale }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; f: any; zone?: string; locale?: string }) {
-  const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': err ? `${id}-err` : undefined, 'aria-required': m?.required || undefined };
+function Input({ m, value, set, id, err, hint, f, zone, locale }: { m: FieldMeta | undefined; value: any; set: (v: any) => void; id: string; err?: string; hint?: boolean; f: any; zone?: string; locale?: string }) {
+  const common = { id, 'aria-invalid': err ? true : undefined, 'aria-describedby': [hint && `${id}-hint`, err && `${id}-err`].filter(Boolean).join(' ') || undefined, 'aria-required': m?.required || undefined };
   const group = { ...common, role: 'group', 'aria-labelledby': `${id}-label` };
   // Several options (`multiple`, a json list): a box per option, and the chosen ones sent as a list, in the
   // options' order (the server refuses a repeated or unknown one at the field).
@@ -886,6 +890,7 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
               const base = fm(n);
               // form@2 `required_if` (G66): marked required while the other field holds its value (the server checks).
               const m = base && requiredIf(f, values) ? { ...base, required: true, nullable: false } : base;
+              const hint = shortenHint(m, values, p.record ? (src ?? {}) : undefined, hidden);
               return (
                 <div className="ff" key={n} style={fieldSpan(typeof f === 'object' ? f.span : undefined, g.columns ?? 1) ? { gridColumn: `span ${fieldSpan(f.span, g.columns ?? 1)}` } : undefined}>
                   <label htmlFor={id} id={`${id}-label`} className="ff-label">
@@ -905,7 +910,12 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                       set={(v, l) => change(n, v, { [n]: l ?? '' })}
                     />
                   ) : (
-                    <Input m={m} f={f} id={id} value={values[n]} err={errors[n]} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
+                    <Input m={m} f={f} id={id} value={values[n]} err={errors[n]} hint={!!hint} zone={zone} locale={ctx.locale} set={(v) => change(n, v)} />
+                  )}
+                  {hint && (
+                    <span id={`${id}-hint`} className="ff-hint">
+                      {interpolate(ctx.s(hint.key, hint.text), hint.params)}
+                    </span>
                   )}
                   {errors[n] && (
                     <span id={`${id}-err`} className="ff-error" role="alert">

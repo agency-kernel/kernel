@@ -4,7 +4,7 @@
 // read. A widget whose kind does not fit the field or whose operator the server does not serve for it renders nothing;
 // so does an unknown kind. G-RESP-3: below 768 px (`presentation: auto`) the panel is a button and a bottom sheet
 // whose widgets change a draft, applied when the sheet closes.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { countText, interpolate, stateKey, type RecordsApi, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useTargetMeta } from './hooks.ts';
@@ -154,6 +154,17 @@ export function FilterPanel({ node, ctx }: NodeProps) {
   const [emitted, setEmitted] = useState('');
   const [custom, setCustom] = useState(false);
   const sheet = useSheet(p.presentation);
+  // The sheet's draft is applied only once a widget or Reset changed it (`touched`): closing an untouched sheet, or the
+  // width crossing 768 px with the sheet shut, keeps a filter set from outside (a saved view) the panel cannot show.
+  // The width crossing 768 px while a touched sheet is open (a tablet turned, a window resized) unmounts the sheet: its
+  // draft is applied then, as closing the sheet does, so the inline panel never shows values the list does not use.
+  const touched = useRef(false);
+  const applyDraft = useRef<() => void>(() => undefined);
+  const wasSheet = useRef(sheet);
+  useEffect(() => {
+    if (wasSheet.current && !sheet) applyDraft.current();
+    wasSheet.current = sheet;
+  }, [sheet]);
   // A filter set from outside (a saved view) shows in the widgets when it can; otherwise the panel says so.
   useEffect(() => {
     if (current === emitted) return;
@@ -173,7 +184,11 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     for (const t of targets) ctx.setState?.(stateKey.filter(t), json || null);
   };
   // in the sheet a widget changes the draft only; closing the sheet applies it
-  const change = (next: PanelState) => (sheet ? setPanel(next) : emit(next));
+  const change = (next: PanelState) => {
+    if (!sheet) return emit(next);
+    touched.current = true;
+    setPanel(next);
+  };
   const title: string = p.title ?? ctx.s('filter.title', 'Filters');
   const n = activeCount(fields, state, typeOf);
   // Fields past `more_after` fold behind "More filters" (open while one of them holds a value).
@@ -207,6 +222,13 @@ export function FilterPanel({ node, ctx }: NodeProps) {
     </>
   );
   const count = n > 0 ? countText(ctx, 'filter.panel.count', n, '{n} set') : '';
+  const applySheet = () => {
+    if (!touched.current) return;
+    touched.current = false;
+    const f = filterOf(fields, state, typeOf);
+    if ((f ? JSON.stringify(f) : '') !== emitted || custom) emit(state);
+  };
+  applyDraft.current = applySheet;
   if (sheet)
     return (
       <FilterSheet
@@ -215,11 +237,9 @@ export function FilterPanel({ node, ctx }: NodeProps) {
         count={count}
         filter={current || undefined}
         labels={{ apply: ctx.s('filter.apply', 'Apply'), reset: ctx.s('filter.clear', 'Clear'), dismiss: ctx.s('filter.sheet.dismiss', 'Hide filters') }}
-        apply={() => {
-          const f = filterOf(fields, state, typeOf);
-          if ((f ? JSON.stringify(f) : '') !== emitted || custom) emit(state);
-        }}
+        apply={applySheet}
         reset={() => {
+          touched.current = true;
           setPanel({});
           setCustom(false);
         }}

@@ -22,7 +22,8 @@
   position: fixed; right: var(--space-4); bottom: var(--vc-mini-bottom); width: min(20rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-3); border-radius: var(--radius-card); box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.25);
   /* never taller than the space above its bottom: "Back to the call" and Leave stay on screen, the cameras scroll */
-  display: flex; flex-direction: column; max-height: calc(100vh - var(--vc-mini-bottom) - var(--space-4));
+  /* 100dvh where known: a phone browser's 100vh counts the space under its address bar */
+  display: flex; flex-direction: column; max-height: calc(100vh - var(--vc-mini-bottom) - var(--space-4)); max-height: calc(100dvh - var(--vc-mini-bottom) - var(--space-4));
 }
 .vc-dock[data-call-dock='mini'][data-pattern='bottom-tabs'] { --vc-mini-bottom: 140px; } /* above the bottom tabs, as the toasts */
 .vc-dock[data-call-dock='mini'] .vc-live { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }

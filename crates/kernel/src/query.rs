@@ -933,6 +933,39 @@ pub(crate) fn ids_matching_where(
     Ok(b.finish(format!("SELECT {} FROM {} {w}", t.id_column, t.name)))
 }
 
+/// The distinct values of the uuid column `party` in the rows whose `by` is the given record and whose text columns
+/// hold one of the listed values, at most `limit` (a message step's `related` recipients). The columns were checked
+/// at load; an unknown one fails closed.
+pub(crate) fn related_parties(
+    t: &Table,
+    tenant: TenantId,
+    (by, record): (&str, Uuid),
+    party: &str,
+    where_in: &[(String, Vec<String>)],
+    limit: i64,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let party = readable_field(t, party)?;
+    let mut extra = vec![
+        format!(
+            "{} = {}",
+            readable_field(t, by)?,
+            b.bind(Param::Uuid(record))
+        ),
+        format!("{party} IS NOT NULL"),
+    ];
+    for (c, values) in where_in {
+        let ph = b.bind(Param::TextArray(values.clone()));
+        extra.push(format!("{} = ANY({ph})", readable_field(t, c)?));
+    }
+    let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    let limit = b.bind(Param::Int8(limit));
+    Ok(b.finish(format!(
+        "SELECT {party} FROM {} {w} GROUP BY {party} ORDER BY {party} LIMIT {limit}",
+        t.name
+    )))
+}
+
 /// Saved views of `entity` the caller may read: their own, and those shared with one of their roles.
 /// `id` narrows to one view (for a change, locked `FOR UPDATE`).
 pub(crate) fn select_views(

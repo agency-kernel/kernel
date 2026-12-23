@@ -33,7 +33,7 @@ const PANEL = {
 
 const BAR = { type: 'block', id: 'bar', block: 'filter-bar@1', props: { targets: ['list'], title: 'Search learners', fields: ['level', 'status'] } };
 
-async function setUp(page: Page, props: Record<string, unknown> = {}, bar = false) {
+async function setUp(page: Page, props: Record<string, unknown> = {}, bar = false, views: unknown[] = []) {
   const files: any = structuredClone(loadTenant(TENANT));
   files.pages['page.learners'].layout.children.unshift(bar ? structuredClone(BAR) : { ...structuredClone(PANEL), props: { ...PANEL.props, ...props } });
   const { bundle, errors } = buildBundle(core, files);
@@ -55,7 +55,7 @@ async function setUp(page: Page, props: Record<string, unknown> = {}, bar = fals
       const m: any = meta(entity);
       return json(route, 200, { ...m, list: { ...m.list, operators: core.records?.[entity]?.operators ?? {}, spans: ['today', 'this_week', 'this_month', 'last_days', 'next_days'] } });
     }
-    if (kind === 'views') return json(route, 200, { items: [] });
+    if (kind === 'views') return json(route, 200, { items: views });
     if (kind === 'records' && id === 'count') return json(route, 200, { total: 0, by: {} });
     if (kind === 'records' && entity === 'cohort' && !id) return json(route, 200, { items: COHORTS, total: COHORTS.length, can: {} });
     if (kind === 'records' && entity === 'learner' && !id) {
@@ -181,3 +181,44 @@ for (const width of [375, 768, 1440] as const)
     expect(o.scroll, 'G-RESP-3: NO SIDEWAYS SCROLL').toBe(o.client);
     expect(api.errs).toEqual([]);
   });
+
+// g-resp-3 NIT 1: the width crossing 768 px while the sheet is open (a tablet turned) applies the draft, so the
+// inline panel never shows values the list does not use.
+test('G-RESP-3 web: a sheet that goes away when the screen widens applies its draft', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const api = await setUp(page);
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  await sheet.getByRole('button', { name: 'middle' }).click();
+  await expect(sheet.getByRole('button', { name: 'middle' })).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('[data-node] button[aria-pressed="true"]', { hasText: 'middle' }).first()).toBeVisible();
+  await expect.poll(api.last, { message: 'G-RESP-3: THE DRAFT IS APPLIED WHEN THE SHEET GOES AWAY' }).toEqual({ field: 'level', op: 'in', values: ['middle'] });
+});
+
+// rev8 #71: a saved view's filter the panel cannot show (level ne high) is kept when the screen widens with the sheet
+// shut, and when the sheet is opened and closed with nothing touched.
+const NOT_HIGH = { field: 'level', op: 'ne', value: 'high' };
+const VIEW = { id: 'v1', name: 'Not high school', role: null, mine: true, definition: { filter: NOT_HIGH }, degraded: [] };
+test('G-RESP-3 web: a saved view the panel cannot show keeps its filter when the screen widens or an untouched sheet closes', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 800 });
+  const api = await setUp(page, {}, false, [VIEW]);
+  await page.locator('.saved-views select').selectOption('v1');
+  await expect.poll(api.last, { message: 'G-RESP-3: THE VIEW IS READ' }).toEqual(NOT_HIGH);
+  // opened and closed with nothing touched: the view's filter stays
+  await sheetButton(page).click();
+  const sheet = page.getByRole('dialog', { name: 'Find learners' });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await page.waitForTimeout(200);
+  expect(api.last(), 'G-RESP-3: AN UNTOUCHED SHEET KEEPS THE VIEW').toEqual(NOT_HIGH);
+  // wider with the sheet shut: the view's filter stays
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(page.getByRole('button', { name: /Find learners/ })).toHaveCount(0);
+  await page.waitForTimeout(200);
+  expect(api.last(), 'G-RESP-3: A WIDER SCREEN KEEPS THE VIEW').toEqual(NOT_HIGH);
+  await expect(page.locator('.saved-views select')).toHaveValue('v1');
+  expect(api.errs).toEqual([]);
+});
