@@ -53,6 +53,7 @@ mod self_edit;
 mod session;
 mod settings;
 mod shorten;
+mod sources;
 mod targets;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

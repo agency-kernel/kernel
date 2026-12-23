@@ -1015,6 +1015,11 @@
       "is_empty",
       "is_not_empty"
     ],
+    "modes": [
+      "contains_any",
+      "is_empty",
+      "is_not_empty"
+    ],
     "main": [
       "eq"
     ],

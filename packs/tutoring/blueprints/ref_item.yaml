@@ -76,7 +76,7 @@ read_model:
     - { name: link_label, of: link_id, label: field.ref_item.link_label }
 list:
   search: [label, code]
-  filter: [kind, status, main, cycle, parent_id, link_id, min_age, max_age]
+  filter: [kind, status, main, cycle, parent_id, link_id, min_age, max_age, modes]
   sort: [sort_order, label, code, kind, link_label, created_at]
   default_sort: sort_order
 access:

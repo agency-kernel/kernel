@@ -698,6 +698,7 @@ async fn meta(
         )
         .unwrap_or_else(|| pack(k))
     };
+    let sources = s.kernel.source_meta(&c, b).await?;
     let fields: Vec<J> = b
         .fields
         .iter()
@@ -717,6 +718,8 @@ async fn meta(
                 "ref": f.ref_to,
                 // How the tenant shortens this text, or null: `{ when, by, by_default, values, letters, mixed, with }`.
                 "shorten": short.get(&f.name),
+                // Which targets fit the rest of the record, and how a picker searches them (ADR 035).
+                "source": sources.get(&f.name),
                 "label_column": b.read_model.labels.iter().find(|l| l.of == f.name).map(|l| l.name.clone()),
             })
         })

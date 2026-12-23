@@ -1,0 +1,263 @@
+//! `source:` of a reference field (ADR 035): which records of its target may be chosen, given the record that holds it.
+//! The kernel checks it on every write (`kernel::sources`) and `/v1/meta` serves it, so a form never repeats it.
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{Blueprint, Field, FieldType, Manifest};
+
+/// `on:` of a dependency read from the caller's roles instead of a field of the record.
+pub const ROLES: &str = "$roles";
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceDecl {
+    /// States of the target that may be chosen anew. A record keeps an id it already holds, whatever its state.
+    /// Empty: any state.
+    #[serde(default)]
+    pub live: Vec<String>,
+    /// Each narrows the targets by a value of the record as stored; all must hold.
+    #[serde(default)]
+    pub depends: Vec<DependsDecl>,
+    /// The read-model label column of this reference holding the target's code, the value a condition compares. The
+    /// code is a text field of the target that no update or command writes, so it never changes.
+    pub code: Option<String>,
+    /// How a picker searches. Presentation: it changes what is offered, never what is accepted.
+    pub search: Option<SearchDecl>,
+    /// The picker chooses the only option left once the fields it depends on are set. Presentation.
+    #[serde(default)]
+    pub auto_select: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DependsDecl {
+    /// A text or uuid field of this record, or [`ROLES`].
+    pub on: String,
+    /// The field of the target compared with it: equal to it, or a list holding it.
+    #[serde(rename = "match")]
+    pub match_field: String,
+    /// The values of `match` each value of `on` allows; a value with no line allows nothing. Required for `$roles`.
+    #[serde(default)]
+    pub map: BTreeMap<String, Vec<String>>,
+    /// A target whose `match` is empty passes too ("none set: any").
+    #[serde(default)]
+    pub or_empty: bool,
+    /// What an empty `on` allows.
+    #[serde(default)]
+    pub when_empty: WhenEmpty,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhenEmpty {
+    /// No choice until it is set.
+    #[default]
+    None,
+    /// Every target the other conditions allow.
+    Any,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchDecl {
+    /// Among the target's `list.search`. Empty: all of them.
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Characters typed before the picker searches.
+    #[serde(default)]
+    pub min_length: u8,
+    /// Options read at once; the list's own maximum still applies.
+    pub page_size: Option<u16>,
+    /// Among the target's `list.sort`.
+    pub sort: Option<String>,
+    /// A template over the target's fields. Default: its display.
+    pub label: Option<String>,
+}
+
+fn internal(b: &Blueprint, f: &str) -> bool {
+    b.access
+        .as_ref()
+        .is_some_and(|a| a.internal.iter().any(|x| x == f))
+}
+
+/// Does no update and no command write `f`?
+fn fixed(b: &Blueprint, f: &str) -> bool {
+    let closed = b
+        .update
+        .as_ref()
+        .and_then(|u| u.fields.as_ref())
+        .is_some_and(|fs| !fs.iter().any(|x| x == f));
+    closed
+        && b.commands
+            .values()
+            .all(|c| !c.fields.iter().any(|x| x == f) && !c.set.contains_key(f))
+}
+
+/// Every value of `vs` is one of the field's closed list (when it has one).
+fn listed<'a>(f: &Field, mut vs: impl Iterator<Item = &'a String>) -> Option<&'a String> {
+    if f.rules.options.is_empty() {
+        return None;
+    }
+    vs.find(|v| !f.rules.options.contains(v))
+}
+
+/// Checks every `source` of `b`; the message names the field and what is wrong.
+pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
+    for f in &b.fields {
+        if let Some(s) = &f.source {
+            one(m, b, f, s).map_err(|e| format!("{}: source {e}", f.name))?;
+        }
+    }
+    loops(b)
+}
+
+fn one(m: &Manifest, b: &Blueprint, f: &Field, s: &SourceDecl) -> Result<(), String> {
+    let target = f
+        .single_ref()
+        .or(f.ref_list())
+        .ok_or("needs a reference (ref)")?;
+    let Some(tb) = m.blueprints.iter().find(|x| x.entity == target) else {
+        return Ok(()); // the ref check names an unknown target
+    };
+    if !s.live.is_empty() {
+        let lc = tb
+            .lifecycle
+            .as_ref()
+            .ok_or_else(|| format!("live: {target} has no lifecycle"))?;
+        if let Some(x) = s.live.iter().find(|x| !lc.has_state(x)) {
+            return Err(format!("live: {x} is not a state of {target}"));
+        }
+        if !tb.list.filter.contains(&lc.field) {
+            return Err(format!(
+                "live: {} is not in the list.filter of {target}",
+                lc.field
+            ));
+        }
+    }
+    for d in &s.depends {
+        depends(b, tb, f, d).map_err(|e| format!("depends on {}: {e}", d.on))?;
+    }
+    if let Some(c) = &s.code {
+        let of = b
+            .read_model
+            .labels
+            .iter()
+            .find(|l| &l.name == c && l.of == f.name)
+            .and_then(|l| l.field.as_deref())
+            .ok_or_else(|| format!("code: {c} is not a label of this field copying one field"))?;
+        if tb.field(of).is_none_or(|x| x.ty != FieldType::Text) || !fixed(tb, of) {
+            return Err(format!(
+                "code: {target}.{of} must be a text field no update or command writes"
+            ));
+        }
+    }
+    if let Some(q) = &s.search {
+        if let Some(x) = q.fields.iter().find(|x| !tb.list.search.contains(x)) {
+            return Err(format!("search: {x} is not in the list.search of {target}"));
+        }
+        if q.sort.as_ref().is_some_and(|x| !tb.list.sort.contains(x)) {
+            return Err(format!("search: sort is not in the list.sort of {target}"));
+        }
+        if q.page_size == Some(0) {
+            return Err("search: page_size is at least 1".into());
+        }
+        for x in q.label.iter().flat_map(|l| crate::template_fields(l)) {
+            if tb.field(x).is_none() || internal(tb, x) {
+                return Err(format!(
+                    "search: label {x} is not a visible field of {target}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn depends(b: &Blueprint, tb: &Blueprint, f: &Field, d: &DependsDecl) -> Result<(), String> {
+    let mf = tb
+        .field(&d.match_field)
+        .filter(|x| x.name != "id")
+        .ok_or_else(|| format!("{} is not a field of {}", d.match_field, tb.entity))?;
+    // A refusal would tell the value of a hidden field (ADR 004).
+    if internal(tb, &mf.name) {
+        return Err(format!("{} is internal", mf.name));
+    }
+    let many = mf.ty == FieldType::Json && mf.rules.multiple;
+    if !many && !matches!(mf.ty, FieldType::Text | FieldType::Uuid) {
+        return Err(format!("{} is not a text, uuid or multiple field", mf.name));
+    }
+    // The picker asks the target's list with the same filter.
+    if !tb.list.filter.contains(&mf.name) {
+        return Err(format!(
+            "{} is not in the list.filter of {}",
+            mf.name, tb.entity
+        ));
+    }
+    if d.or_empty && !mf.nullable {
+        return Err(format!("or_empty: {} is never empty", mf.name));
+    }
+    // A list of references holds ids, a multi-select its options.
+    let ids = mf.ty == FieldType::Uuid || mf.ref_list().is_some();
+    if ids && !d.map.is_empty() {
+        return Err("map gives values, not ids".into());
+    }
+    if let Some(v) = listed(mf, d.map.values().flatten()) {
+        return Err(format!("map: {v} is not an option of {}", mf.name));
+    }
+    if d.on == ROLES {
+        return if d.map.is_empty() {
+            Err("needs a map".into())
+        } else if d.when_empty != WhenEmpty::None {
+            Err("when_empty is for a field".into())
+        } else {
+            Ok(())
+        };
+    }
+    let of = b
+        .field(&d.on)
+        .filter(|x| x.name != f.name && x.name != "id")
+        .ok_or("is not another field of the record")?;
+    if internal(b, &of.name) {
+        return Err("is internal".into());
+    }
+    if !matches!(of.ty, FieldType::Text | FieldType::Uuid) {
+        return Err("is not a text or uuid field".into());
+    }
+    if let Some(v) = listed(of, d.map.keys()) {
+        return Err(format!("map: {v} is not an option of it"));
+    }
+    if d.map.is_empty() {
+        if ids != (of.ty == FieldType::Uuid) {
+            return Err(format!("{} is of another type", mf.name));
+        }
+        // Both name records: of the same entity, or the comparison never holds.
+        if let (Some(x), Some(y)) = (&of.ref_to, &mf.ref_to)
+            && x != y
+        {
+            return Err(format!("{} names a {y}, not a {x}", mf.name));
+        }
+    }
+    Ok(())
+}
+
+/// No field depends on itself through others: a form could never set the first.
+fn loops(b: &Blueprint) -> Result<(), String> {
+    let on = |f: &str| -> Vec<&str> {
+        b.field(f)
+            .and_then(|x| x.source.as_ref())
+            .map(|s| s.depends.iter().map(|d| d.on.as_str()).collect())
+            .unwrap_or_default()
+    };
+    for f in b.fields.iter().filter(|f| f.source.is_some()) {
+        let (mut seen, mut todo) = (BTreeSet::new(), on(&f.name));
+        while let Some(x) = todo.pop() {
+            if x == f.name {
+                return Err(format!("{}: source depends on itself in a loop", f.name));
+            }
+            if seen.insert(x) {
+                todo.extend(on(x));
+            }
+        }
+    }
+    Ok(())
+}
