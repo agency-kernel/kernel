@@ -32,8 +32,8 @@ mutations:
   - id: kgread-summary-children-only
     rule: G41
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: "Role::\"parent\".children.contains(resource.actor) && "
-    replace: "true && "
+    search: "action == Action::\"view_summary\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource has actor && Role::\"parent\".children.contains(resource.actor) && "
+    replace: "action == Action::\"view_summary\", resource is Individual)\nwhen { resource.tenant == principal.tenant && resource has actor && true && "
     run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
     fails_with: "another family's child is out of sight"
     needs: [db]
@@ -50,8 +50,8 @@ mutations:
   - id: kgread-summary-learners-only
     rule: G41
     file: packs/tutoring/access/policies.d/individual.cedar
-    search: " && resource.kind == \"learner\" };"
-    replace: " };"
+    search: " && resource.kind == \"learner\" };\n// ---- end: children as people (G41) ----"
+    replace: " };\n// ---- end: children as people (G41) ----"
     run: cargo test -p server --all-features --test people a_guardian_reads_each_child_as_a_summary
     fails_with: "a guardian reads only their child's learner record, not another kind"
     needs: [db]

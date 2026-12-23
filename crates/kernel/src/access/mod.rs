@@ -46,7 +46,10 @@ use crate::catalog::{AccessMap, Catalog};
 /// the self policies only, bound to `by` = the caller acting as themself by the kernel, and only for an update that
 /// sets nothing else.
 /// `view_summary`: may read a record's `access.summary` fields only (G41), where `view` is not granted.
-pub const ACTIONS: [&str; 7] = [
+/// `view_guardian`: may read the record's `access.guardian_view` fields as a guardian of its person
+/// (f-guardian-child); granted by a pack's guardian policies only, and still bound to `by` = one of the caller's
+/// children by the kernel.
+pub const ACTIONS: [&str; 8] = [
     "view",
     "edit",
     "create",
@@ -54,6 +57,7 @@ pub const ACTIONS: [&str; 7] = [
     "view_self",
     "self_update",
     "view_summary",
+    "view_guardian",
 ];
 
 /// The kernel entity type of a tenant's agency settings (not a record: the tenant-level config values).

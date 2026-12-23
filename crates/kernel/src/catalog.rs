@@ -285,6 +285,9 @@ pub struct Table {
     pub internal: Vec<&'static str>,
     /// Internal fields the row's own person reads too (`access.self_view`): the person attribute and the fields.
     pub self_view: Option<(&'static str, Vec<&'static str>)>,
+    /// Internal fields a guardian reads of their child's row too (`access.guardian_view`): the person attribute and
+    /// the fields.
+    pub guardian_view: Option<(&'static str, Vec<&'static str>)>,
     /// The fields a reader who may only `view_summary` a row reads (`access.summary`, G41): see `masks::read_view`.
     pub summary: Vec<&'static str>,
     /// Fields the row's own person may change themself (`access.self_update`): the person attribute and the fields.
@@ -632,6 +635,7 @@ fn internal(
         labels: vec![],
         internal: vec![],
         self_view: None,
+        guardian_view: None,
         summary: vec![],
         self_update: None,
         label_dependents: vec![],
@@ -1404,6 +1408,16 @@ impl Catalog {
                     .access
                     .as_ref()
                     .and_then(|a| a.self_view.as_ref())
+                    .map(|sv| {
+                        (
+                            intern(&sv.by),
+                            sv.fields.iter().map(|f| intern(f)).collect(),
+                        )
+                    }),
+                guardian_view: b
+                    .access
+                    .as_ref()
+                    .and_then(|a| a.guardian_view.as_ref())
                     .map(|sv| {
                         (
                             intern(&sv.by),
