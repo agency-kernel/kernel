@@ -1,8 +1,9 @@
 # A pupil's feedback on one session (G13): how it went, rated 1 to 5 on four points, what they liked best and an
 # optional word for their tutor. One row per beneficiary per session, so one per report (a report is unique per
 # occurrence). Written by the beneficiary only, never by a guardian (a parent never fills it in), through the
-# generic records edge (module reporting); read, once complete, by the session's provider, by staff in scope and by
-# the pupil's guardian (owner decision D21: view only; policies.cedar, session feedback block). Anyone else, a
+# generic records edge (module reporting); read, once complete, by the session's provider (the message to them only:
+# the answers are internal, below), by staff in scope and by the pupil's guardian (owner decision D21: view only;
+# policies.cedar, session feedback block). Anyone else, a
 # guardian of another pupil included, reads it like an unknown id. The pupil saves a draft, then completes it (`complete`, their own act): every answer but the
 # message is required then, and a complete row is frozen for everyone.
 #
@@ -104,3 +105,8 @@ access:
     provider: { field: provider_id, ref: User }
     beneficiary: { field: beneficiary_id, ref: User }
     status: { field: status, kind: string }
+  # The ratings and what the pupil liked best (k-feedback-tutor-message-only): read by the pupil, staff in scope and
+  # the guardian (`view_internal`), never by the session's tutor, who reads only the message addressed to them, as
+  # the product shows a tutor (on remote tutoring, the only mode with pupil feedback). Read as null without
+  # `view_internal`, and a filter or sort on them sees nulls (ADR 004 field masks).
+  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]

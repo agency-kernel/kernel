@@ -44,6 +44,7 @@ config.calendar.closed_days: "Jours fermés (vacances et fériés) de cette unit
 config.series.closed_day_policy: "Séances un jour fermé : sauter le jour ou l'autoriser"
 config.series.retro_edit_days: "Jours en arrière où une séance commencée peut encore être modifiée (jamais avant le début de sa période)"
 config.tenant.time_zone: "Fuseau horaire par défaut"
+config.tenant.show_both_times: "Montrer les deux heures aux personnes hors du fuseau"
 config.kernel.list_limit_default: "Lignes qu'une liste renvoie quand aucune limite n'est demandée"
 config.kernel.list_limit_max: "Nombre maximal de lignes d'une requête de liste"
 config.kernel.memberships_read_max: "Nombre maximal de rattachements ou délégations lus par personne et par requête"

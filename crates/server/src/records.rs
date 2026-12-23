@@ -12,7 +12,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use kernel::{Browse, record_json};
 use kernel_api::{
-    ConfigKey, Dir, PortError, Reason, Record, RecordId, Records, Uuid, Value, Write, settings,
+    ConfigKey, Dir, PortError, Reason, Record, RecordId, Records, Settings, Uuid, Value, Write,
+    settings,
 };
 use manifest::Blueprint;
 use serde_json::{Value as J, json};
@@ -23,6 +24,10 @@ type Res = Result<Json<J>, Problem>;
 
 /// The tenant's largest page (config); the kernel's declared list limits (H11) bound it again.
 const PAGE_SIZE_MAX: ConfigKey = ConfigKey("api.page_size_max");
+/// The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), given in every
+/// entity's meta: each reader of an entity's records reads its times, so needs no Settings view for these two.
+const TIME_ZONE: ConfigKey = ConfigKey("tenant.time_zone");
+const BOTH_TIMES: ConfigKey = ConfigKey("tenant.show_both_times");
 /// Set on an export cut at the declared cap (`records.export_max_rows`): the value is the number of matching rows.
 pub const EXPORT_TRUNCATED: &str = "x-export-truncated";
 
@@ -682,6 +687,10 @@ async fn meta(
     // Fields the tenant keeps short (a pupil's surname): the form shows the limit the write applies.
     let short = s.kernel.shortened_fields(&c, &b.table).await?;
     let locale = p.get(LOCALE).map(String::as_str);
+    let times = json!({
+        "zone": settings::text(s.kernel.as_ref(), &c, TIME_ZONE).await?,
+        "both": s.kernel.as_ref().setting(&c, BOTH_TIMES).await?.as_bool() == Some(true),
+    });
     // The tenant's live label overrides come first (ADR 030 decision 3).
     let over = s.kernel.screen_labels(&c).await?;
     let pack = |k: &str| {
@@ -791,6 +800,8 @@ async fn meta(
         // One-to-one children a create may carry under their entity's name (`create.with`), with the link the kernel sets.
         "create_with": b.create.iter().flat_map(|c| &c.with).map(|w| json!({ "entity": w.entity, "by": w.by })).collect::<Vec<_>>(),
         "display": b.display,
+        // The agency's zone, and whether a reader whose clock differs sees their own time too (k-timezone-badge).
+        "times": times,
         // Read-model columns (H8): returned with each row, never accepted in a write.
         "read_model": b.read_model.labels.iter().map(|l| json!({ "name": l.name, "kind": "label", "type": format!("{:?}", l.column_type()).to_lowercase(), "of": l.of, "label": label(&l.label) }))
             .chain(b.read_model.computed.iter().map(|c| json!({ "name": c.name, "kind": "computed",

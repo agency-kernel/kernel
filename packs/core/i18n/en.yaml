@@ -44,6 +44,7 @@ config.calendar.closed_days: "Closed days (holidays) of this unit, added to thos
 config.series.closed_day_policy: "Sessions on a closed day: skip the day or allow it"
 config.series.retro_edit_days: "Days back a started session may still be edited (never before its period start)"
 config.tenant.time_zone: "Default time zone"
+config.tenant.show_both_times: "Show both times to people outside the time zone"
 config.kernel.list_limit_default: "Rows a list returns when the caller asks for no limit"
 config.kernel.list_limit_max: "Most rows one list query returns"
 config.kernel.memberships_read_max: "Most memberships or delegations read per person and request"

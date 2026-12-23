@@ -1,0 +1,13 @@
+# Lane K-GAP (23 Dec), k-session-site-label (G61): a session names its school for whoever reads the session
+# (`read: kernel` on occurrence's site_label lookup), the unit's display only; the tutor still cannot open the school.
+format: mutations/1
+mutations:
+  # The lookup under the reader's view again: the tutor reads no school name on their session.
+  - id: kgap-session-site-label-read-kernel
+    rule: kgap-session-site-label-1
+    file: packs/tutoring/blueprints/occurrence.yaml
+    search: "    - { name: site_label, entity: org_unit, by: id, on: site_id, read: kernel, label: field.occurrence.site_label }"
+    replace: "    - { name: site_label, entity: org_unit, by: id, on: site_id, label: field.occurrence.site_label }"
+    run: cargo test -p server --all-features --test planning_server a_tutor_reads_the_school_name_of_the_sessions_they_deliver
+    fails_with: "G61: THE TUTOR READS THE SCHOOL OF THEIR SESSION"
+    needs: [db]

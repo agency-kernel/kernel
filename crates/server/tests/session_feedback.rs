@@ -298,8 +298,8 @@ async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
     for who in ["child", "tutor", "manager", "coord_a", "parent"] {
         let (st, j) = w.get(who, &id).await;
         assert_eq!(
-            (st, j["rating_overall"].as_i64()),
-            (StatusCode::OK, Some(5)),
+            (st, j["message_to_provider"].as_str()),
+            (StatusCode::OK, Some("Thank you")),
             "{who} reads the feedback: {j}"
         );
         assert_eq!(w.listed(who).await, vec![id.clone()], "{who} lists it");
@@ -318,6 +318,105 @@ async fn only_the_pupil_the_provider_and_staff_in_scope_read_it() {
             "{who} lists hidden feedback"
         );
     }
+}
+
+/// k-feedback-tutor-message-only: the session's tutor reads only the message addressed to them. The ratings and what
+/// the pupil liked best read as null to the tutor, as to anyone without `view_internal`, and a filter on them finds
+/// nothing for the tutor (no oracle). The pupil, the manager, the site's coordinator and the guardian read every
+/// answer.
+#[tokio::test]
+async fn the_tutor_reads_only_the_message_to_them() {
+    let Some(w) = world().await else { return };
+    let occ = w.session("tutor", "child", "2026-03-02T10:00:00Z").await;
+    let (st, row) = w
+        .create("child", w.body(occ, "tutor", "child", complete()))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    let id = row["id"].as_str().unwrap().to_string();
+    let (st, j) = w.complete("child", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    const ANSWERS: [&str; 5] = [
+        "rating_overall",
+        "rating_manner",
+        "rating_clarity",
+        "rating_exercises",
+        "appreciation",
+    ];
+    let (st, j) = w.get("tutor", &id).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(j["message_to_provider"], json!("Thank you"), "{j}");
+    for f in ANSWERS {
+        assert_eq!(j[f], J::Null, "TUTOR READS THE MESSAGE ONLY: {f} in {j}");
+    }
+    for who in ["child", "manager", "coord_a", "parent"] {
+        let (st, j) = w.get(who, &id).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(
+            (
+                j["rating_overall"].as_i64(),
+                j["rating_exercises"].as_i64(),
+                j["appreciation"].as_str()
+            ),
+            (Some(5), Some(3), Some("discussion")),
+            "STAFF, PUPIL AND GUARDIAN READ THE ANSWERS: {who}: {j}"
+        );
+    }
+    // A filter on an answer: the manager finds the row, the tutor nothing (the answer is null to them).
+    let found = |who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    "/v1/records/session_feedback?f.appreciation=discussion",
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            j["items"].as_array().unwrap().len()
+        }
+    };
+    assert_eq!(found("manager").await, 1);
+    assert_eq!(found("tutor").await, 0, "TUTOR FILTERS ON AN ANSWER");
+    // A sort on an answer: a second feedback, written later (a later id) and rated lower. The manager's order follows
+    // the ratings; the tutor's does not (they sort nulls), so the order tells the tutor nothing.
+    let occ2 = w.session("tutor", "child2", "2026-03-02T12:00:00Z").await;
+    let mut low = complete();
+    low["rating_overall"] = json!(1);
+    let (st, row) = w
+        .create("child2", w.body(occ2, "tutor", "child2", low))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{row}");
+    let id2 = row["id"].as_str().unwrap().to_string();
+    let (st, j) = w.complete("child2", &id2).await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    let order = |who: &'static str| {
+        let w = &w;
+        async move {
+            let (st, j) = w
+                .call(
+                    "GET",
+                    "/v1/records/session_feedback?sort=rating_overall",
+                    who,
+                    None,
+                )
+                .await;
+            assert_eq!(st, StatusCode::OK, "{who}: {j}");
+            j["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(order("manager").await, vec![id2.clone(), id.clone()]);
+    assert_ne!(
+        order("tutor").await,
+        vec![id2, id],
+        "TUTOR SORTS BY AN ANSWER"
+    );
 }
 
 /// D21: a guardian reads the complete feedback of the child their parent membership gives them legal authority

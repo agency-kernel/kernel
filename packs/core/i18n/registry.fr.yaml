@@ -119,6 +119,7 @@ registry.help.series.monthly_short_month: "Ce que fait une série mensuelle un j
 registry.help.series.read_max_occurrences: "Le nombre maximal de séances lues pour une série quand elle est modifiée ou recréée."
 registry.help.series.retro_edit_days: "Combien de jours en arrière une séance commencée peut encore être modifiée, jamais avant le début de sa période. Plafonné par la valeur de la plateforme."
 registry.help.tenant.time_zone: "Les heures locales des séances, des échéances et des heures calmes sont lues dans ce fuseau. Le changer déplace toutes les heures locales à venir de l'organisation."
+registry.help.tenant.show_both_times: "Une personne dont l'heure diffère de celle de l'organisation voit aussi la sienne à côté de chaque heure des pages, par exemple 16:00 (10:00 chez vous). Change seulement ce que montrent les pages."
 registry.help.tenant.week_starts_on: "Le jour où commencent les filtres relatifs comme cette semaine. Change seulement ce que montrent les listes, jamais les données enregistrées."
 registry.help.test_api.roles: "Rôles qui peuvent créer des jetons et des scénarios de test. Seules les organisations de test les acceptent."
 registry.help.screens.label_max_length: "Le plus long texte qu'un client peut donner à un libellé d'écran, en caractères."
