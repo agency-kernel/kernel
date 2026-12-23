@@ -114,8 +114,17 @@ keys:
     type: time_zone
     default: UTC
     scopes: [platform, tenant]
-    consumers: [mod-occurrences, kernel]
+    consumers: [mod-occurrences, kernel, server]
     label: config.tenant.time_zone
+  # Both times (k-timezone-badge): a reader whose clock differs from the agency's at an instant also sees their own
+  # time. The server gives it, with the zone, in every entity's meta (`times`), so every signed-in member gets it.
+  - key: tenant.show_both_times
+    owner: kernel
+    type: bool
+    default: true
+    scopes: [platform, pack, tenant]
+    consumers: [server]
+    label: config.tenant.show_both_times
   # The modules switched on (gap 4). A tenant value replaces the pack's; publishing one resolves the dependency
   # graph first (module.unknown, module.missing_dependency, module.version_conflict, module.cycle).
   - key: modules.enabled

@@ -284,3 +284,18 @@ mutations:
     replace: "\n"
     run: cargo test -p kernel --all-features --lib the_sign_up_screen_reads_a_request_of_the_same_issuer
     fails_with: "another issuer: no request"
+  # rule kmob-7 (k-timezone-badge part B): every reader's meta carries the tenant's zone and both-times switch.
+  - id: kmob-meta-both-times-switch
+    rule: kmob-7
+    file: crates/server/src/records.rs
+    search: "        \"both\": s.kernel.as_ref().setting(&c, BOTH_TIMES).await?.as_bool() == Some(true),"
+    replace: "        \"both\": s.kernel.as_ref().setting(&c, BOTH_TIMES).await?.as_bool() != Some(false) || true,"
+    run: cargo test -p server --all-features --test settings every_reader_gets_the_agency_zone
+    fails_with: "the tenant's switch reaches every reader"
+  - id: kmob-meta-agency-zone
+    rule: kmob-7
+    file: crates/server/src/records.rs
+    search: "        \"zone\": settings::text(s.kernel.as_ref(), &c, TIME_ZONE).await?,"
+    replace: "        \"zone\": settings::text(s.kernel.as_ref(), &c, TIME_ZONE).await.map(|_| \"UTC\")?,"
+    run: cargo test -p server --all-features --test settings every_reader_gets_the_agency_zone
+    fails_with: "the tenant's zone reaches every reader"

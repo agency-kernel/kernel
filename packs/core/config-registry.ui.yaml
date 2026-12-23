@@ -16,6 +16,7 @@ groups:
   - { id: workers, label: registry.group.workers }
 keys:
   tenant.time_zone: { group: organisation, order: 10, risk: high, help: registry.help.tenant.time_zone }
+  tenant.show_both_times: { group: organisation, order: 15, risk: low, help: registry.help.tenant.show_both_times }
   tenant.week_starts_on: { group: organisation, order: 20, risk: low, help: registry.help.tenant.week_starts_on }
   modules.enabled: { group: organisation, order: 30, risk: high, help: registry.help.modules.enabled }
   calendar.closed_days: { group: organisation, order: 40, risk: medium, help: registry.help.calendar.closed_days }

@@ -335,3 +335,48 @@ async fn kernel_routes_are_refused_without_the_action_and_across_tenants() {
     let (_, d) = w.call("GET", PATH, &b_admin, None).await;
     assert_eq!(zone(&d), json!("UTC"), "A's value never reaches B");
 }
+
+/// Both times (k-timezone-badge): every reader of an entity's records gets the agency's zone and the switch in its
+/// meta, though the settings themselves stay closed to them; a coordinator's change shows there at once.
+#[tokio::test]
+async fn every_reader_gets_the_agency_zone_and_the_both_times_switch_in_the_meta() {
+    let Some(w) = world().await else { return };
+    let (_, admin, tutor, parent) = w.tenant().await;
+    const META: &str = "/v1/meta/occurrence";
+    let times = |d: &J| d["times"].clone();
+    for tok in [&tutor, &parent] {
+        let (st, _) = w.call("GET", PATH, tok, None).await;
+        assert_eq!(st, 403, "the settings stay closed to a tutor and a parent");
+        let (st, d) = w.call("GET", META, tok, None).await;
+        assert_eq!(st, 200, "{d}");
+        assert_eq!(
+            times(&d),
+            json!({ "zone": "UTC", "both": true }),
+            "the declared defaults"
+        );
+    }
+    let body = json!({ "version": 0, "values": { "tenant.time_zone": "Europe/Paris", "tenant.show_both_times": false } });
+    let (st, d) = w.call("PATCH", PATH, &admin, Some(body)).await;
+    assert_eq!(st, 200, "{d}");
+    for tok in [&tutor, &parent] {
+        let (_, d) = w.call("GET", META, tok, None).await;
+        assert_eq!(
+            d["times"]["zone"],
+            json!("Europe/Paris"),
+            "the tenant's zone reaches every reader"
+        );
+        assert_eq!(
+            d["times"]["both"],
+            json!(false),
+            "the tenant's switch reaches every reader"
+        );
+    }
+    // another tenant's readers keep their own values
+    let (_, _, other_tutor, _) = w.tenant().await;
+    let (_, d) = w.call("GET", META, &other_tutor, None).await;
+    assert_eq!(
+        times(&d),
+        json!({ "zone": "UTC", "both": true }),
+        "another tenant's values are its own"
+    );
+}
