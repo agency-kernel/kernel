@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { versionsFrom } from './versions';
 
 declare const __CONSOLE_FIXTURES__: boolean;
 /** True only in the `fixtures` build (dev, tests): see vite.config.ts. */
@@ -7,17 +8,23 @@ export const FIXTURES: boolean = __CONSOLE_FIXTURES__;
 /**
  * Every endpoint the console reads. `live` is true once the endpoint has landed on kernel main: until then the
  * product build shows the page as not connected (it never falls back to the fixture), and the fixtures build reads
- * `fixtures/<fixture>.json`, which has the endpoint's planned shape.
+ * `fixtures/<fixture>.json`, which has the endpoint's planned shape. `adapt`, where set, turns the endpoint's answer
+ * (and its fixture, which has the same shape) into what the pages read.
  */
 export const RESOURCES = {
   tenants: { path: '/v1/platform/tenants', live: false, fixture: 'platform-tenants' },
+  operators: { path: '/v1/platform/operators', live: true, fixture: 'platform-operators' },
   settings: { path: '/v1/settings/explain', live: true, fixture: 'settings-explain' },
   theme: { path: '/v1/config/theme', live: false, fixture: 'config-theme' },
   modules: { path: '/v1/config/modules', live: false, fixture: 'config-modules' },
   messages: { path: '/v1/config/messages', live: false, fixture: 'config-messages' },
-  versions: { path: '/v1/config/versions', live: false, fixture: 'config-versions' },
+  versions: { path: '/v1/settings/versions', live: true, fixture: 'config-versions', adapt: versionsFrom },
 } as const;
 export type Resource = keyof typeof RESOURCES;
+const adapt = (name: Resource, j: unknown) => {
+  const r = RESOURCES[name];
+  return 'adapt' in r ? r.adapt(j) : j;
+};
 
 export type Loaded<D> =
   | { state: 'not-connected'; endpoint: string }
@@ -36,7 +43,7 @@ export async function load(name: Resource, token: string | undefined, tenant = '
     const file = fixtureFiles[`../fixtures/${r.fixture}.json`];
     if (!file) return { state: 'error', message: `no fixture ${r.fixture}` };
     try {
-      return { state: 'ok', data: await file() };
+      return { state: 'ok', data: adapt(name, await file()) };
     } catch (e) {
       return { state: 'error', message: e instanceof Error ? e.message : String(e) };
     }
@@ -51,7 +58,7 @@ export async function load(name: Resource, token: string | undefined, tenant = '
     // labels and help follow `?locale=` (English otherwise)
     const res = await fetch(locale && locale !== 'en' ? `${r.path}?locale=${encodeURIComponent(locale)}` : r.path, { headers });
     if (!res.ok) return { state: 'error', message: `${res.status}` };
-    return { state: 'ok', data: await res.json() };
+    return { state: 'ok', data: adapt(name, await res.json()) };
   } catch (e) {
     return { state: 'error', message: e instanceof Error ? e.message : String(e) };
   }

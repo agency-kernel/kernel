@@ -35,7 +35,7 @@ export function ScreensPage({ token, tenant, locale }: { token: string; tenant: 
     return (
       <div className="card note" data-state="not-connected">
         <p>{t('screens.not_connected')}</p>
-        <SupportDetails t={t} names={[`GET ${OVERLAYS}`]} />
+        <SupportDetails names={[`GET ${OVERLAYS}`]} />
       </div>
     );
   if (o.state === 'loading') return <p className="muted">{t('screens.loading')}</p>;
@@ -79,7 +79,7 @@ function Screens({ o, setO, token, tenant, locale, t }: { o: Overlays; setO: (o:
       {o.stale.length > 0 && (
         <div className="card note" role="note" data-state="stale">
           <p>{o.stale.length === 1 ? t('screens.stale_one') : t('screens.stale', { n: o.stale.length })}</p>
-          <SupportDetails t={t} names={o.stale} />
+          <SupportDetails names={o.stale} />
         </div>
       )}
       {(o.roles?.length ?? 0) > 0 && (

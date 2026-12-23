@@ -49,8 +49,7 @@ for (const locale of ['en', 'fr'] as const) {
         })), `console.draft.${T1}`);
     await open(page, FIXTURES, `#/agency/${T1}/home`, 1280, `?locale=${locale}`);
     const found: Record<string, string[]> = {};
-    // Screens and Terminology are lane BO-S's pages (their strings are theirs): not checked here
-    for (const p of TENANT_PAGES.filter((x) => x !== 'screens' && x !== 'terminology')) {
+    for (const p of TENANT_PAGES) {
       await page.evaluate((h) => (location.hash = h), `#/agency/${T1}/${p}`);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('main p.muted[role="status"]')).toHaveCount(0);

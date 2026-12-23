@@ -18,7 +18,7 @@ test('each card sums up what its page reads and links to it', async ({ page }) =
   await expect(card(page, 'home')).toContainText('Example Tutoring North');
   await expect(card(page, 'home').locator('.chip')).toHaveText('Live');
   await expect(card(page, 'publish')).toContainText('No changes waiting in settings, look, modules or messages');
-  await expect(card(page, 'publish')).toContainText('Live: version 7, published Dec 21, 2026, 2:48 PM Europe/Paris by admin@example.test');
+  await expect(card(page, 'publish')).toContainText('Live: version 7, published Dec 21, 2026, 2:48 PM Europe/Paris');
   // counted from the fixtures: 6 of the 17 settings have a tenant value, 1 of the 48 texts is the tenant's
   await expect(card(page, 'settings')).toHaveText(/6 of 17 settings set for your agency/);
   await expect(card(page, 'modules')).toContainText('4 of 4 modules on');
@@ -35,16 +35,11 @@ test('each card sums up what its page reads and links to it', async ({ page }) =
   }
 });
 
-test('the changes card counts the draft and names the next scheduled version', async ({ page }) => {
-  const versions = fixture('config-versions');
-  versions.items.unshift({ version: 8, by: 'admin@example.test', at: '2026-12-22T09:00:00Z', reason: 'Tonight', changes: 2, scheduled: '2026-12-22T22:00:00+01:00' });
-  await serve(page, 'config-versions', versions);
+test('the changes card counts the draft and names the live version', async ({ page }) => {
   await seed(page, { 'series.max_occurrences': 100, 'modules.enabled': ['core'] });
   await open(page, FIXTURES, at(), 1280);
   await expect(card(page, 'publish').locator('[data-pending]')).toHaveText('2 changes not live yet');
-  // the live version stays 7 until the scheduled one goes out
   await expect(card(page, 'publish')).toContainText('Live: version 7');
-  await expect(card(page, 'publish')).toContainText('Version 8 scheduled for Dec 22, 2026, 10:00 PM Europe/Paris');
 });
 
 test('modules on are the tenant\'s own list when it has one, else the pack\'s', async ({ page }) => {
@@ -97,7 +92,6 @@ test('product build: the live settings endpoint is summed up, every other card i
   }
   // no draft endpoint, no version history: no count and no version number
   await expect(card(page, 'publish')).toContainText('GET /v1/settings/draft');
-  await expect(card(page, 'publish')).toContainText('/v1/config/versions');
   await expect(card(page, 'publish')).not.toContainText(/version \d/);
 });
 
@@ -108,3 +102,13 @@ for (const width of WIDTHS) {
     expect(await noSidewaysScroll(page)).toBe(true);
   });
 }
+
+test('product build: after a direct change the settings version is above the newest publish; home still names the live one', async ({ page }) => {
+  // publish (version 1), then a PATCH: the settings version is 2, the newest published version still 1
+  await page.route('**/v1/settings/versions*', (r) => r.fulfill({ json: { version: 2, items: [
+      { version: 1, reason: 'First', published_by: 'u-1', published_at: '2026-12-19T10:00:00Z', restored_from: null, overlay: { 'occurrence.join_window_minutes': 20 } },
+    ] } }));
+  await open(page, LIVE, at(), 1280);
+  await expect(card(page, 'publish')).toContainText('Live: version 1, published');
+  await expect(card(page, 'publish')).not.toContainText('Nothing published yet');
+});

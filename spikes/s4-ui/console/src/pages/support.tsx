@@ -1,0 +1,84 @@
+import { useState } from 'react';
+import type { Key, T } from '../i18n';
+import type { Loaded } from '../source';
+import { NotConnected, Resourced, SupportName } from './state';
+
+/** `GET /v1/platform/operators` (crates/server/src/platform/mod.rs): the platform team, with who is asking (`you`). */
+export type OperatorList = { items: { id: string; email: string; role: string; created_at: string; you: boolean }[] };
+
+/** What each role may do, in plain words (the operator policies in crates/kernel/src/platform decide, not this). */
+const ROLE: Record<string, Key> = {
+  platform_admin: 'support.role.platform_admin',
+  support: 'support.role.support',
+  read_only: 'support.role.read_only',
+};
+const TABS = ['access', 'activity', 'team'] as const;
+type Tab = (typeof TABS)[number];
+const TAB: Record<Tab, Key> = { access: 'support.tab.access', activity: 'support.tab.activity', team: 'support.tab.team' };
+
+/**
+ * Support & team: support access to an agency's data, the platform's activity, and the team. Only the team has its
+ * endpoint so far, so the page opens on it; the other two say what they wait for.
+ */
+export function SupportPage({ team, t, locale }: { team: Loaded<OperatorList>; t: T; locale: string }) {
+  const [tab, setTab] = useState<Tab>('team');
+  return (
+    <div className="support-page">
+      <div className="pills tabs-row" role="group" aria-label={t('support.sections')}>
+        {TABS.map((x) => (
+          <button key={x} type="button" aria-pressed={x === tab} onClick={() => setTab(x)}>
+            {t(TAB[x])}
+          </button>
+        ))}
+      </div>
+      {tab === 'access' && <NotConnected t={t} />}
+      {tab === 'activity' && <NotConnected t={t} endpoint="GET /v1/platform/audit" />}
+      {tab === 'team' && <Team v={team} t={t} locale={locale} />}
+    </div>
+  );
+}
+
+function Team({ v, t, locale }: { v: Loaded<OperatorList>; t: T; locale: string }) {
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+  return (
+    <section className="card" data-section="team">
+      <div className="card-head">
+        <h2>{t('support.team.title')}</h2>
+        <button type="button" className="btn primary" disabled aria-describedby="invite-later">
+          {t('support.team.invite')}
+        </button>
+      </div>
+      <p className="muted" id="invite-later">
+        {t('support.team.invite_later')}
+      </p>
+      <Resourced v={v} t={t}>
+        {(d) => (
+          <div className="table-box">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{t('support.team.col.who')}</th>
+                  <th scope="col">{t('support.team.col.can')}</th>
+                  <th scope="col">{t('support.team.col.added')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.items.map((o) => (
+                  <tr key={o.id} data-operator={o.id} aria-current={o.you ? 'true' : undefined}>
+                    <th scope="row">
+                      {o.email}
+                      {o.you && ` ${t('support.team.you')}`}
+                    </th>
+                    <td>{ROLE[o.role] ? t(ROLE[o.role]) : <>{t('support.role.other')} <SupportName name={o.role} t={t} /></>}</td>
+                    <td>{date.format(new Date(o.created_at))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Resourced>
+      <p className="muted">{t('support.team.apart')}</p>
+    </section>
+  );
+}

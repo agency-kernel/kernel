@@ -5,7 +5,7 @@ import { agencyHash } from '../routes';
 import type { Loaded } from '../source';
 import type { MessagesConfig } from './messages';
 import type { ModulesConfig } from './modules';
-import type { Versions } from './publish';
+import { zonedTime, type Versions } from './publish';
 import type { Explain } from './settings';
 import type { TenantList } from './tenants';
 
@@ -29,9 +29,7 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
   // times read in the tenant's live zone and name it, as on Publish: the zone setting, else the tenant list's, else UTC
   const zone = (s.settings.state === 'ok' && s.settings.data.items.find((x) => x.key === 'tenant.time_zone')?.value) ||
     (s.tenants?.state === 'ok' && s.tenants.data.items.find((r) => r.id === tenant)?.time_zone) || 'UTC';
-  const shownZone = String(zone);
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: shownZone });
-  const when = (iso: string) => `${date.format(new Date(iso))} ${shownZone}`;
+  const when = zonedTime(locale, String(zone));
   const card = (page: string, label: Key, body: ReactNode) => (
     <section className="card" data-card={page}>
       {/* the agency card is this page: no link to itself */}
@@ -63,11 +61,9 @@ export function OverviewPage({ s, t, tenant, locale, edit }: { s: OverviewSource
           )}
           {summary(s.versions, t, (d) => {
             const live = d.items.find((h) => h.version === d.live);
-            const next = d.items.filter((h) => h.scheduled && h.version > d.live).sort((a, b) => a.version - b.version)[0];
             return (
               <>
-                <p>{live ? t('overview.live', { version: live.version, at: when(live.at), by: live.by }) : t('overview.never')}</p>
-                {next?.scheduled && <p>{t('overview.next', { version: next.version, at: when(next.scheduled) })}</p>}
+                <p>{live ? t('overview.live', { version: live.version, at: when(live.at) }) : t('overview.never')}</p>
               </>
             );
           })}

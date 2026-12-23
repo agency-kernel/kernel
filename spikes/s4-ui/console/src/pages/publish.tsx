@@ -11,8 +11,8 @@ import { inheritedValue, type Explain } from './settings';
 import { Resourced, SupportName } from './state';
 import { draftOverlay, schemeLabel, THEME_DRAFT } from './theme';
 
-/** `GET /v1/config/versions` (fixtures/README.md). */
-export type Versions = { live: number; items: { version: number; by: string; at: string; reason: string; changes: number; scheduled?: string; zone?: string }[] };
+export type { Versions } from '../versions';
+import type { Versions } from '../versions';
 type Edit = { connected: boolean; draft: Draft; set: (key: string, value: unknown) => void; out: readonly string[]; setOut: (keys: readonly string[]) => void };
 export type Sources = { settings: Loaded<Explain>; theme: Loaded<ThemeConfig>; modules: Loaded<ModulesConfig>; messages: Loaded<MessagesConfig> };
 
@@ -117,6 +117,12 @@ function checks(draft: Draft, s: Sources, t: T): Check[] {
   return out;
 }
 
+/** An instant as a date and time in `zone`, the zone named after it: the way the console writes every time. */
+export function zonedTime(locale: string, zone: string) {
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone });
+  return (iso: string) => `${date.format(new Date(iso))} ${zone}`;
+}
+
 export function PublishPage({ v, sources, t, tenant, locale, edit }: { v: Loaded<Versions>; sources: Sources; t: T; tenant: string; locale: string; edit: Edit }) {
   return <Resourced v={v} t={t}>{(d) => <Publish d={d} s={sources} t={t} tenant={tenant} locale={locale} edit={edit} />}</Resourced>;
 }
@@ -138,22 +144,21 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
   // one after a drafted reset, else the live one); unknown while settings have not loaded, and then no schedule
   const zone = tenantZone(included, ok(s.settings));
   const shownZone = zone ?? 'UTC';
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: shownZone });
-  const when_ = (iso: string) => `${date.format(new Date(iso))} ${shownZone}`;
+  const when_ = zonedTime(locale, shownZone);
   // a scheduled time reads in the zone it was scheduled in (the draft that held a new zone is gone once published),
   // with its offset: a wall time a clock change repeats reads the same twice without it
   const at_ = (iso: string, z = shownZone) => {
-    const wall = `${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: z }).format(new Date(iso))} ${z}`;
+    const wall = zonedTime(locale, z)(iso);
     const offset = /[+-]\d\d:\d\d$/.exec(iso)?.[0];
     return offset ? `${wall} (UTC${offset})` : wall;
   };
   const scheduled = when === 'later' && at && zone ? withOffset(at, zone) : null;
   const atProblem = when !== 'later' ? null : !zone ? t('publish.zone_unknown') : at && !scheduled ? t('publish.no_such_time', { zone }) : null;
   const blocked = !diff.length || results.some((c) => !c.ok) || !reason.trim() || (when === 'later' && !scheduled) || !edit.connected;
-  const next = history.items.length ? Math.max(...history.items.map((h) => h.version)) + 1 : 1;
+  const next = Math.max(history.current, ...history.items.map((h) => h.version)) + 1;
   const add = (reasonText: string, changes: number, scheduled?: string) => {
     const z = scheduled ? (zone ?? undefined) : undefined;
-    setHistory((h) => ({ live: scheduled ? h.live : next, items: [{ version: next, by: t('publish.you'), at: new Date().toISOString(), reason: reasonText, changes, scheduled, zone: z }, ...h.items] }));
+    setHistory((h) => ({ live: scheduled ? h.live : next, current: next, items: [{ version: next, by: t('publish.you'), at: new Date().toISOString(), reason: reasonText, changes, scheduled, zone: z }, ...h.items] }));
     setDone({ version: next, previous: history.live, scheduled, zone: z });
   };
   const publish = () => {
@@ -283,10 +288,12 @@ function Publish({ d, s, t, tenant, locale, edit }: { d: Versions; s: Sources; t
               <span className="who">
                 <b>{t('publish.version', { version: h.version })}</b>
                 <span className="range">
-                  {h.by} · {when_(h.at)}
+                  {h.by ? `${h.by} · ` : ''}
+                  {when_(h.at)}
                 </span>
               </span>
-              <span className="what" data-typed>{t('publish.summary', { n: h.changes, reason: h.reason })}</span>
+              <span className="what" data-typed>{t(h.changes === 0 ? 'publish.summary_none' : new Intl.PluralRules(locale).select(h.changes) === 'one' ? 'publish.summary_one' : 'publish.summary', { n: h.changes, reason: h.reason })}</span>
+              {h.byId && <SupportName name={h.byId} t={t} />}
               {h.scheduled ? (
                 <span className="chip" data-at={h.scheduled}>{t('publish.scheduled', { at: at_(h.scheduled, h.zone) })}</span>
               ) : h.version === history.live ? (

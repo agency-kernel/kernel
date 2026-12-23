@@ -26,7 +26,7 @@ export function TerminologyPage({ token, tenant, locale }: { token: string; tena
     return (
       <div className="card note" data-state="not-connected">
         <p>{t('screens.not_connected')}</p>
-        <SupportDetails t={t} names={[`GET ${OVERLAYS}`]} />
+        <SupportDetails names={[`GET ${OVERLAYS}`]} />
       </div>
     );
   if (o.state === 'loading') return <p className="muted">{t('screens.loading')}</p>;
@@ -36,7 +36,7 @@ export function TerminologyPage({ token, tenant, locale }: { token: string; tena
     return (
       <div className="card note" data-state="not-connected">
         <p>{t('screens.not_connected')}</p>
-        <SupportDetails t={t} names={[`GET ${OVERLAYS} (terms)`]} />
+        <SupportDetails names={[`GET ${OVERLAYS} (terms)`]} />
       </div>
     );
   return <Glossary o={o.data} setO={(d) => setO({ state: 'ok', data: d })} token={token} tenant={tenant} locale={locale} t={t} />;
