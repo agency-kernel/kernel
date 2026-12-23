@@ -1,0 +1,76 @@
+# Mutation checks of lists kept for the session (lane K-RESP, f-bo-list-tools part 1: table@2 `remember: session`;
+# format and rules: tests/mutations.d/README.md). Rules: docs/lessons.d/kresp-f-bo-list-tools.md.
+format: mutations/1
+mutations:
+  # A remembered list starts empty on the way back (nothing is read from the memory).
+  - id: kresp-remember-read
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "  const [kept] = useState(() => (p.remember === 'session' ? (ctx.memory?.read(memKey) ?? null) : null));"
+    replace: "  const [kept] = useState<Record<string, string> | null>(() => null);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
+    fails_with: "REMEMBER: THE SEARCH IS KEPT"
+  # The kept page is lost: the list arriving counts as a change of its controls and goes back to the first page.
+  - id: kresp-remember-page-on-arrival
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (arrived.current) setPage(0);"
+    replace: "    setPage(0);"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
+    fails_with: "REMEMBER: THE PAGE IS KEPT AND READ AGAIN"
+  # A list without `remember` keeps its controls too.
+  - id: kresp-remember-only-when-asked
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (p.remember === 'session') ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));"
+    replace: "    ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/remember.test.ts && npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
+    fails_with: "REMEMBER: ONLY WHEN ASKED"
+  # The key leaves out the person: another person in the tab finds the previous one's list.
+  - id: kresp-remember-per-person
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/runtime/src/remember.ts
+    search: "  REMEMBER_PREFIX + [tenant, who, page, list].map(encodeURIComponent).join('.');"
+    replace: "  REMEMBER_PREFIX + [tenant, page, list].map(encodeURIComponent).join('.');"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/remember.test.ts'
+    fails_with: "REMEMBER KEPT PER TENANT PERSON PAGE LIST"
+  # Sign-out leaves the kept lists in the tab.
+  - id: kresp-remember-forgotten-at-sign-out
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/runtime/src/host.tsx
+    search: "  forgetRemembered(w.sessionStorage);"
+    replace: "  void forgetRemembered;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/remember.test.ts'
+    fails_with: "REMEMBER FORGOTTEN AT SIGN-OUT"
+  # rev8 #51 MUST 1: a kept page past the end of a list that shrank stays there: no rows and no way back.
+  - id: kresp-remember-past-the-end
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "    if (!loading && !res.error && known !== undefined && page > 0 && page * size >= known) setPage(Math.max(0, Math.ceil(known / size) - 1));"
+    replace: "    void known;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
+    fails_with: "REMEMBER: A PAGE PAST THE END GOES TO THE LAST PAGE"
+  # rev8 #51 MUST 2: the table keeps its own copy of the kept sort, so clearing the page's sort brings it back.
+  - id: kresp-remember-sort-cleared
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/web/src/records-blocks.tsx
+    search: "      setOwnSort('');"
+    replace: "      void setOwnSort;"
+    dir: spikes/s4-ui
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off list-remember'
+    fails_with: "REMEMBER: A KEPT SORT CAN BE CLEARED"
+  # rev8 #51 NIT 3: one key for a list whatever record the page shows.
+  - id: kresp-remember-per-record
+    rule: kresp-list-remember-1
+    file: spikes/s4-ui/runtime/src/remember.ts
+    search: "  return named.length ? `${id}?${named.map(([k, v]) => `${k}=${v}`).join('&')}` : id;"
+    replace: "  return named.length ? id : id;"
+    dir: spikes/s4-ui
+    run: 'npx tsx --test test/unit/remember.test.ts'
+    fails_with: "REMEMBER KEPT PER RECORD"

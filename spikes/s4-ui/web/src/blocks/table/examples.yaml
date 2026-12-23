@@ -82,3 +82,10 @@ cases:
           - { field: status, format: pill, tone_map: { paid: success, overdue: danger }, secondary: stage, secondary_as: { format: pill, tone_map: { late: warning } } }
           - { field: paid_count, format: counter, range: { to: due_count } }
           - { field: starts_on, format: date_range, range: { to: ends_on } }
+  - id: remember-session
+    title: A list kept for the session (f-bo-list-tools); back on the page, its search, filters, sort, page and view are as left
+    node:
+      type: block
+      id: list
+      block: table@2
+      props: { query: q.invoices.list, remember: session, search: {}, filters: [{ field: status }], page_size: 5, columns: [number, payer, { field: status, format: pill }] }

@@ -65,7 +65,7 @@ pub const KERNEL_TABLES: [&str; 17] = [
     "ui_overlays",
 ];
 
-fn ident(s: &str) -> bool {
+pub(crate) fn ident(s: &str) -> bool {
     !s.is_empty()
         && s.len() < 64
         && s.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
@@ -1377,6 +1377,7 @@ fn blueprint(
             .map_err(|e| err(f, format!("{what}: {e}")))?;
         conflict_code(m, f, &what, lk.refused.as_deref().unwrap_or(LOCKED))?;
     }
+    crate::form_rules::check(m, b).map_err(|e| err(f, format!("form_rules: {e}")))?;
     for r in &b.rules {
         let what = format!("rule `{}`", r.require);
         if let Some(fd) = r.on_set.iter().find(|fd| b.field(fd).is_none()) {

@@ -1,0 +1,77 @@
+# Mutation checks of form rules (lane K-FORM, ADR 033; format and rules:
+# tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A field hidden for one role is cleared by that role's write.
+  - id: kform-load-role-keep
+    rule: ADR-033-5
+    file: crates/manifest/src/form_rules.rs
+    search: "        if by_role && hidden_policy(rules, f) != WhenHidden::Keep {"
+    replace: "        if false && by_role {"
+    run: cargo test -p manifest --lib form_rules_are_checked_at_load
+    fails_with: "FORM LOAD: no refusal: hidden by role"
+  # A rule applies by a target the client names: a client picks its way out.
+  - id: kform-load-client-target
+    rule: ADR-033-2
+    file: crates/manifest/src/form_rules.rs
+    search: ".find(|(d, _)| *d != Dimension::Audience)"
+    replace: ".find(|_| false)"
+    run: cargo test -p manifest --lib form_rules_are_checked_at_load
+    fails_with: "FORM LOAD: no refusal: the client's word"
+  # A shown field follows an internal field: the form tells what it holds.
+  - id: kform-load-internal
+    rule: ADR-033-8
+    file: crates/manifest/src/form_rules.rs
+    search: "                && let Some(f) = r.fields.iter().find(|f| !internal(b, f))"
+    replace: "                && let Some(f) = r.fields.iter().find(|_| false)"
+    run: cargo test -p manifest --lib form_rules_are_checked_at_load
+    fails_with: "FORM LOAD: no refusal: follows internal field"
+  # A condition reads a related record's internal field.
+  - id: kform-load-related-internal
+    rule: ADR-033-8
+    file: crates/manifest/src/form_rules.rs
+    search: "                    && internal(t, f)\n"
+    replace: "                    && false\n"
+    run: cargo test -p manifest --lib form_rules_are_checked_at_load
+    fails_with: "FORM LOAD: no refusal: reads internal field"
+  # A condition compares a label: a rename changes who is asked.
+  - id: kform-load-label
+    rule: ADR-033-4
+    file: crates/manifest/src/form_rules.rs
+    search: "} else if related && f.ty == FieldType::Text && changes(of, name) {"
+    replace: "} else if false && related {"
+    run: cargo test -p manifest --lib form_rules_are_checked_at_load
+    fails_with: "FORM LOAD: no refusal: a label, not a code"
+  # A relation read with the kernel's rights: the refusal tells what the caller cannot see.
+  - id: kform-load-kernel-read
+    rule: ADR-033-10
+    file: crates/manifest/src/form_rules.rs
+    search: "r.through.is_some() || r.read == RelationRead::Kernel {"
+    replace: "r.through.is_some() || (false && r.read == RelationRead::Kernel) {"
+    run: cargo test -p manifest --lib form_rules_follow_what
+    fails_with: "FORM LOAD: no refusal: relation occurrence"
+  # A shown field follows whether a related record is found: it tells that an internal field is set.
+  - id: kform-load-relation-field
+    rule: ADR-033-8
+    file: crates/manifest/src/form_rules.rs
+    search: "            out.insert(r.on.clone());\n"
+    replace: "            // the relation's own field\n"
+    run: cargo test -p manifest --lib form_rules_follow_what
+    fails_with: "FORM LOAD: no refusal: follows internal field programme_id"
+  # What follows a cleared field is not counted as touched: a field mask misses it.
+  - id: kform-touched-chain
+    rule: ADR-033-7
+    file: crates/manifest/src/form_rules.rs
+    search: "                    seen.insert(f.to_string());\n"
+    replace: "                    // not followed\n"
+    run: cargo test -p manifest --lib a_write_touches_what_follows
+    fails_with: "FORM TOUCHED"
+
+  # A rule clears or asks for a file, which no record write holds (ADR 031).
+  - id: kform-load-file
+    rule: ADR-033-3
+    file: crates/manifest/src/form_rules.rs
+    search: "                        && fd.ty != FieldType::File\n"
+    replace: "\n"
+    run: cargo test -p manifest --all-features --lib a_form_rule_covers_no_file_field
+    fails_with: "FORM LOAD FILE"

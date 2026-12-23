@@ -43,6 +43,8 @@ registry.help.edge.tenant_read_per_minute: "Lectures que toute l'organisation pe
 registry.help.edge.tenant_write_per_minute: "Écritures et actions que toute l'organisation peut envoyer par minute."
 registry.help.edge.write_burst: "Écritures et actions qu'une personne peut envoyer d'un coup."
 registry.help.edge.write_per_minute: "Écritures et actions qu'une personne peut envoyer par minute. Plafonné par la valeur de la plateforme."
+registry.help.forms.expression_max_length: "La plus longue condition d'une règle de formulaire, en caractères. Vérifiée au chargement d'un pack."
+registry.help.forms.rules_max: "Le nombre maximal de règles de formulaire qu'une entité peut déclarer. Vérifié au chargement d'un pack."
 registry.help.identity.jwks_cache_seconds: "Secondes pendant lesquelles les clés de connexion du fournisseur d'identité servent avant d'être relues. Une clé révoquée reste acceptée au plus ce temps."
 registry.help.identity.jwks_fetch_timeout_seconds: "Secondes d'attente du jeu de clés du fournisseur avant que les connexions avec une nouvelle clé échouent."
 registry.help.identity.jwks_max_bytes: "Le plus grand jeu de clés accepté du fournisseur d'identité, en octets."

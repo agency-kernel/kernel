@@ -1,0 +1,620 @@
+//! Form rules (ADR 033): when a field of an entity is shown, required or read-only, declared once in the blueprint
+//! (`form_rules`), enforced by the kernel on every write and served to forms by the entity metadata.
+//!
+//! This module holds the declaration, its load checks, the resolution of the rules for one role set (each property
+//! of a field is a slot of ADR 011) and the order in which fields are decided. It evaluates nothing.
+use std::collections::{BTreeMap, BTreeSet};
+
+use cel_parser::ast::{Expr, IdedExpr};
+use cel_parser::reference::Val;
+use kernel_api::ConfigKey;
+use serde::{Deserialize, Serialize};
+
+use crate::cel;
+use crate::model::{Blueprint, Field, FieldType, Manifest, RelationDecl, RelationRead};
+use crate::targets::{self, AppliesWhen, Audiences, Dimension, Entry, Targets};
+
+/// What a write does with the value of a field its rule hides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhenHidden {
+    /// The write stores the field's empty value: null, or its default when it is not nullable.
+    #[default]
+    Clear,
+    /// The stored value stays; a write that changes it is refused.
+    Keep,
+    /// A write that would leave the field hidden with a value is refused.
+    Refuse,
+}
+
+/// One entry of a blueprint's `form_rules`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FormRule {
+    pub id: String,
+    pub fields: Vec<String>,
+    /// The caller's roles only (`audience`): every other target is the client's word.
+    #[serde(default)]
+    pub applies_when: AppliesWhen,
+    pub visible: Option<String>,
+    pub required: Option<String>,
+    pub read_only: Option<String>,
+    /// With `visible` only.
+    pub when_hidden: Option<WhenHidden>,
+}
+
+/// The conditions of one field for one role set, as the entity metadata serves them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct FieldForm {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub required: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<String>,
+    pub when_hidden: WhenHidden,
+}
+
+impl FieldForm {
+    pub fn exprs(&self) -> impl Iterator<Item = &str> {
+        [&self.visible, &self.required, &self.read_only]
+            .into_iter()
+            .filter_map(|e| e.as_deref())
+    }
+}
+
+type Get = fn(&FormRule) -> Option<&String>;
+const PROPERTIES: [(&str, Get); 3] = [
+    ("visible", |r| r.visible.as_ref()),
+    ("required", |r| r.required.as_ref()),
+    ("read_only", |r| r.read_only.as_ref()),
+];
+
+fn slot<'a>(rules: &'a [FormRule], field: &str, get: Get) -> Vec<Entry<'a, String>> {
+    rules
+        .iter()
+        .filter(|r| r.fields.iter().any(|f| f == field))
+        .filter_map(|r| {
+            get(r).map(|value| Entry {
+                when: &r.applies_when,
+                value,
+            })
+        })
+        .collect()
+}
+
+fn covered(rules: &[FormRule]) -> BTreeSet<&str> {
+    rules
+        .iter()
+        .flat_map(|r| r.fields.iter().map(String::as_str))
+        .collect()
+}
+
+/// What the write does with `field` when hidden (one answer for every role, checked at load).
+fn hidden_policy(rules: &[FormRule], field: &str) -> WhenHidden {
+    rules
+        .iter()
+        .filter(|r| r.visible.is_some() && r.fields.iter().any(|f| f == field))
+        .find_map(|r| r.when_hidden)
+        .unwrap_or_default()
+}
+
+/// The conditions of each covered field for a principal holding `roles`. `Err` when two equally specific rules give
+/// one property different values (refused at load; again here, never decided by order).
+pub fn resolve(
+    rules: &[FormRule],
+    roles: &BTreeSet<String>,
+) -> Result<BTreeMap<String, FieldForm>, String> {
+    let t = Targets {
+        audience: roles.clone(),
+        ..Default::default()
+    };
+    let mut out = BTreeMap::new();
+    for f in covered(rules) {
+        let mut one = [None, None, None];
+        for (i, (_, get)) in PROPERTIES.iter().enumerate() {
+            one[i] = targets::resolve(&slot(rules, f, *get), &t)?.cloned();
+        }
+        let [visible, required, read_only] = one;
+        if visible.is_some() || required.is_some() || read_only.is_some() {
+            out.insert(
+                f.to_string(),
+                FieldForm {
+                    visible,
+                    required,
+                    read_only,
+                    when_hidden: hidden_policy(rules, f),
+                },
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// The fields of the record an expression reads: `record.<field>`, and the record's own side of each relation it
+/// reads (which record it finds follows those fields).
+pub fn reads(relations: &BTreeMap<String, RelationDecl>, src: &str) -> BTreeSet<String> {
+    let mut out = cel::selected(src, "record");
+    for rel in cel::selected(src, "related") {
+        if let Some(r) = relations.get(&rel) {
+            out.insert(r.on.clone());
+            out.extend(r.also.values().cloned());
+        }
+    }
+    out
+}
+
+/// The rules of one entity as the kernel holds them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FormRules {
+    pub rules: Vec<FormRule>,
+    /// The covered fields, each after every field its `visible` reads.
+    pub order: Vec<String>,
+    relations: BTreeMap<String, RelationDecl>,
+}
+
+impl FormRules {
+    /// Of a blueprint that passed [`check`] (an order that does not exist is refused there).
+    pub fn of(b: &Blueprint) -> Self {
+        FormRules {
+            rules: b.form_rules.clone(),
+            order: order(&b.form_rules, &b.relations).unwrap_or_default(),
+            relations: b.relations.clone(),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+    pub fn resolve(&self, roles: &BTreeSet<String>) -> Result<BTreeMap<String, FieldForm>, String> {
+        resolve(&self.rules, roles)
+    }
+    /// See [`reads`].
+    pub fn reads(&self, src: &str) -> BTreeSet<String> {
+        reads(&self.relations, src)
+    }
+    /// The fields a write of `written` may decide again, and every field their conditions read: what field masks
+    /// count as touched by the write.
+    pub fn touched(&self, written: &BTreeSet<&str>) -> BTreeSet<String> {
+        let decided = touched(&self.rules, &self.relations, written);
+        let read: Vec<String> = self
+            .rules
+            .iter()
+            .filter(|r| r.fields.iter().any(|f| decided.contains(f)))
+            .flat_map(|r| PROPERTIES.iter().filter_map(|(_, get)| get(r)))
+            .flat_map(|src| self.reads(src))
+            .collect();
+        decided.into_iter().chain(read).collect()
+    }
+    /// `written`, and every field such a write may clear.
+    pub fn may_write<'a>(&'a self, written: &BTreeSet<&'a str>) -> BTreeSet<String> {
+        let mut out = touched(&self.rules, &self.relations, written);
+        out.retain(|f| hidden_policy(&self.rules, f) == WhenHidden::Clear);
+        out.extend(written.iter().map(|w| w.to_string()));
+        out
+    }
+}
+
+/// The covered fields a write of `written` decides again: each one it sets, and each one whose conditions read a
+/// field it sets or may clear. Told from the names alone, for every role, so it says nothing of what a row holds.
+pub fn touched(
+    rules: &[FormRule],
+    relations: &BTreeMap<String, RelationDecl>,
+    written: &BTreeSet<&str>,
+) -> BTreeSet<String> {
+    let mut seen: BTreeSet<String> = written.iter().map(|w| w.to_string()).collect();
+    let mut out = BTreeSet::new();
+    let fields = covered(rules);
+    loop {
+        let before = out.len();
+        for f in &fields {
+            if out.contains(*f) {
+                continue;
+            }
+            let hit = seen.contains(*f)
+                || PROPERTIES.iter().any(|(_, get)| {
+                    slot(rules, f, *get)
+                        .iter()
+                        .any(|e| reads(relations, e.value).iter().any(|x| seen.contains(x)))
+                });
+            if hit {
+                out.insert(f.to_string());
+                if hidden_policy(rules, f) == WhenHidden::Clear {
+                    seen.insert(f.to_string());
+                }
+            }
+        }
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// The covered fields in the order they are decided: a field after every field its `visible` reads. `Err` names a
+/// field whose visibility depends on itself.
+pub fn order(
+    rules: &[FormRule],
+    relations: &BTreeMap<String, RelationDecl>,
+) -> Result<Vec<String>, String> {
+    let needs: BTreeMap<&str, BTreeSet<String>> = covered(rules)
+        .into_iter()
+        .map(|f| {
+            let r = slot(rules, f, PROPERTIES[0].1)
+                .iter()
+                .flat_map(|e| reads(relations, e.value))
+                .collect();
+            (f, r)
+        })
+        .collect();
+    let mut out: Vec<String> = vec![];
+    while out.len() < needs.len() {
+        let next = needs.iter().find(|(f, r)| {
+            !out.iter().any(|o| o == *f)
+                && r.iter()
+                    .all(|x| !needs.contains_key(x.as_str()) || out.contains(x))
+        });
+        match next {
+            Some((f, _)) => out.push(f.to_string()),
+            None => {
+                let stuck = needs.keys().find(|f| !out.iter().any(|o| o == *f));
+                return Err(format!(
+                    "the visibility of {} depends on itself",
+                    stuck.copied().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Variables of a form rule: the record as the write leaves it, single relations, `now` and `today`.
+fn env(m: &Manifest, b: &Blueprint) -> cel::Env {
+    let mut e = cel::lock_env(m, b);
+    e.remove("actor");
+    e.remove("subject");
+    e.insert("today".into(), cel::Ty::String);
+    e
+}
+
+/// A value an expression reads, and the blueprint that declares it.
+fn field_read<'a>(
+    m: &'a Manifest,
+    b: &'a Blueprint,
+    e: &IdedExpr,
+) -> Option<(&'a Blueprint, &'a Field, bool)> {
+    let Expr::Select(s) = &e.expr else {
+        return None;
+    };
+    match &s.operand.expr {
+        Expr::Ident(n) if n == "record" => Some((b, b.field(&s.field)?, false)),
+        Expr::Select(rel) => match &rel.operand.expr {
+            Expr::Ident(n) if n == "related" => {
+                let t = m.blueprint(&b.relations.get(&rel.field)?.entity)?;
+                Some((t, t.field(&s.field)?, true))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// May a field of `b` change after its record is created?
+fn changes(b: &Blueprint, f: &str) -> bool {
+    let updates = match b.update.as_ref().and_then(|u| u.fields.as_ref()) {
+        Some(list) => list.iter().any(|x| x == f),
+        None => true,
+    };
+    updates
+        || b.commands
+            .values()
+            .any(|c| c.fields.iter().any(|x| x == f) || c.set.contains_key(f))
+}
+
+/// The text literals of a comparison's other side.
+fn literals(e: &IdedExpr) -> Vec<&str> {
+    match &e.expr {
+        Expr::Literal(Val::String(s)) => vec![s.as_str()],
+        Expr::List(l) => l.elements.iter().flat_map(literals).collect(),
+        _ => vec![],
+    }
+}
+
+/// Decision 4: a condition compares an id or a stable code, never a label.
+fn codes_only(m: &Manifest, b: &Blueprint, l: &IdedExpr, r: &IdedExpr) -> Result<(), String> {
+    for (read, other) in [(l, r), (r, l)] {
+        let Some((of, f, related)) = field_read(m, b, read) else {
+            continue;
+        };
+        let lits = literals(other);
+        if lits.is_empty() {
+            continue;
+        }
+        let name = &f.name;
+        if f.ty == FieldType::Uuid || f.ref_to.is_some() {
+            return Err(format!(
+                "{name} holds an id: compare the target's code, not a literal"
+            ));
+        }
+        let states: Vec<&str> = match &of.lifecycle {
+            Some(lc) if lc.field == *name => lc.states.iter().map(|s| s.id.as_str()).collect(),
+            _ => f.rules.options.iter().map(String::as_str).collect(),
+        };
+        if !states.is_empty() {
+            if let Some(x) = lits.iter().find(|x| !states.contains(*x)) {
+                return Err(format!("{x} is not a value of {name}"));
+            }
+        } else if related && f.ty == FieldType::Text && changes(of, name) {
+            return Err(format!(
+                "{name} of {} can change after creation: a label, not a code",
+                of.entity
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The relation `e` names, when it is `related.<relation>` itself.
+fn related_whole(e: &IdedExpr) -> Option<&str> {
+    match &e.expr {
+        Expr::Select(s) if matches!(&s.operand.expr, Expr::Ident(n) if n == "related") => {
+            Some(&s.field)
+        }
+        _ => None,
+    }
+}
+
+/// A value, not a condition.
+fn plain(e: &IdedExpr) -> bool {
+    !matches!(&e.expr, Expr::Call(c) if c.func_name != "size")
+}
+
+/// `record` or `related` itself.
+fn is_record(e: &IdedExpr) -> bool {
+    matches!(&e.expr, Expr::Ident(n) if n == "record" || n == "related")
+}
+
+fn is_null(e: &IdedExpr) -> bool {
+    matches!(&e.expr, Expr::Literal(Val::Null))
+}
+
+/// The closed list both evaluators implement alike (decision 10), and the comparisons of decision 4.
+fn closed(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> Result<(), String> {
+    match &e.expr {
+        Expr::Literal(
+            Val::String(_) | Val::Boolean(_) | Val::Int(_) | Val::Double(_) | Val::Null,
+        )
+        | Expr::Ident(_)
+            if !is_record(e) =>
+        {
+            Ok(())
+        }
+        Expr::Ident(n) => Err(format!("reads {n} whole, name a field")),
+        // A field of the record or of a related record; a related record itself is only compared with null (below).
+        Expr::Select(s) if !s.test => match related_whole(e) {
+            Some(rel) => Err(format!("reads {rel} whole, name a field")),
+            None if related_whole(&s.operand).is_some() || is_record(&s.operand) => Ok(()),
+            None => closed(m, b, &s.operand),
+        },
+        // A field in a list would pass the comparisons below unseen.
+        Expr::List(l)
+            if l.elements
+                .iter()
+                .all(|x| matches!(x.expr, Expr::Literal(_))) =>
+        {
+            l.elements.iter().try_for_each(|x| closed(m, b, x))
+        }
+        Expr::List(_) => Err("a list holds literals only".into()),
+        Expr::Call(c) if c.target.is_none() => {
+            match (c.func_name.as_str(), c.args.as_slice()) {
+                ("_&&_" | "_||_" | "!_", _) => {}
+                // The engines count a text differently: lists only.
+                ("size", [a]) => {
+                    if field_read(m, b, a).is_none_or(|(_, f, _)| f.ty != FieldType::Json) {
+                        return Err("size() counts a list field only".into());
+                    }
+                }
+                ("_==_" | "_!=_", [l, r])
+                    if [(l, r), (r, l)]
+                        .iter()
+                        .any(|(x, n)| related_whole(x).is_some() && is_null(n)) =>
+                {
+                    return Ok(());
+                }
+                ("_==_" | "_!=_" | "_<_" | "_<=_" | "_>_" | "_>=_" | "@in", [l, r]) => {
+                    // ... and settle a failed half inside a comparison differently: plain values only.
+                    if [l, r].iter().any(|x| !plain(x)) {
+                        return Err("a comparison takes fields, literals and size() only".into());
+                    }
+                    codes_only(m, b, l, r)?;
+                }
+                (f, _) => return Err(format!("`{f}` is not usable in a form rule")),
+            }
+            c.args.iter().try_for_each(|x| closed(m, b, x))
+        }
+        _ => Err(
+            "only fields, literals, comparisons, `&& || !`, `in` and `size()` are usable".into(),
+        ),
+    }
+}
+
+fn check_expr(m: &Manifest, b: &Blueprint, env: &cel::Env, src: &str) -> Result<(), String> {
+    let max = m.limit(ConfigKey("forms.expression_max_length"))?;
+    if src.chars().count() > max {
+        return Err(format!("longer than {max} characters"));
+    }
+    cel::check_bool(src, env)?;
+    for rel in cel::selected(src, "related") {
+        let r = &b.relations[&rel]; // declared: `check_bool` refused any other
+        if r.many || r.through.is_some() || r.read == RelationRead::Kernel {
+            return Err(format!(
+                "relation {rel} is not a single record read with the caller's rights"
+            ));
+        }
+    }
+    closed(m, b, &cel::parse(src)?)
+}
+
+/// Can `visible` hide this field? Not one the entity needs or fixes.
+fn hideable(b: &Blueprint, f: &Field, policy: WhenHidden) -> Result<(), String> {
+    let name = &f.name;
+    if !f.nullable && f.default.is_none() {
+        return Err(format!("{name} is always required, it cannot be hidden"));
+    }
+    let subject = b
+        .commands
+        .values()
+        .any(|c| c.subject_field.as_ref() == Some(name));
+    let caller = b
+        .create
+        .as_ref()
+        .is_some_and(|c| c.as_caller.contains(name));
+    if subject || caller || b.fixes_variant(name) {
+        return Err(format!("{name} is fixed at creation, it cannot be hidden"));
+    }
+    if policy == WhenHidden::Clear && !changes(b, name) {
+        return Err(format!(
+            "{name} never changes after creation, `clear` would change it (use keep or refuse)"
+        ));
+    }
+    Ok(())
+}
+
+/// Checks the `form_rules` of `b` (ADR 033 decisions 3, 4, 5 and 10). The message names what is wrong.
+pub(crate) fn check(m: &Manifest, b: &Blueprint) -> Result<(), String> {
+    let rules = &b.form_rules;
+    if rules.is_empty() {
+        return Ok(());
+    }
+    let max = m.limit(ConfigKey("forms.rules_max"))?;
+    if rules.len() > max {
+        return Err(format!("more than {max} rules"));
+    }
+    let env = env(m, b);
+    let mut ids = BTreeSet::new();
+    for r in rules {
+        let at = |e: String| format!("{}: {e}", r.id);
+        if !crate::validate::ident(&r.id) {
+            return Err(at("an id is lowercase letters, digits and _".into()));
+        }
+        if !ids.insert(&r.id) {
+            return Err(at("declared twice".into()));
+        }
+        if r.fields.is_empty() || PROPERTIES.iter().all(|(_, get)| get(r).is_none()) {
+            return Err(at(
+                "names a field and one of visible, required, read_only".into()
+            ));
+        }
+        if r.when_hidden.is_some() && r.visible.is_none() {
+            return Err(at("when_hidden goes with visible".into()));
+        }
+        if let Some((d, _)) = r
+            .applies_when
+            .conditions()
+            .find(|(d, _)| *d != Dimension::Audience)
+        {
+            return Err(at(format!(
+                "{} is the client's word, a form rule applies by audience only",
+                d.as_str()
+            )));
+        }
+        for (what, get) in PROPERTIES {
+            if let Some(src) = get(r) {
+                check_expr(m, b, &env, src).map_err(|e| at(format!("{what}: {e}")))?;
+            }
+        }
+        for f in &r.fields {
+            let fd = b
+                .field(f)
+                .filter(|fd| {
+                    f != "id"
+                        && !fd.kernel_owned()
+                        && fd.ty != FieldType::File
+                        && b.lifecycle.as_ref().is_none_or(|l| &l.field != f)
+                })
+                .ok_or_else(|| at(format!("{f} is not a field a form asks")))?;
+            if r.visible.is_some() {
+                let policy = r.when_hidden.unwrap_or_default();
+                hideable(b, fd, policy).map_err(at)?;
+                if policy != hidden_policy(rules, f) {
+                    return Err(at(format!(
+                        "{f}: every rule hiding it says the same when_hidden"
+                    )));
+                }
+            }
+        }
+    }
+    for f in covered(rules) {
+        let mut by_role = false;
+        for (what, get) in PROPERTIES {
+            let entries = slot(rules, f, get);
+            by_role |= what == "visible" && entries.iter().any(|e| !e.when.is_empty());
+            targets::check_slot(
+                &m.targets,
+                Audiences::Roles,
+                &format!("{what} of {f}"),
+                &entries,
+            )?;
+        }
+        if by_role && hidden_policy(rules, f) != WhenHidden::Keep {
+            return Err(format!(
+                "{f} is hidden by role: only `when_hidden: keep` (who writes never erases)"
+            ));
+        }
+    }
+    order(rules, &b.relations)?;
+    masks(m, b)?;
+    self_edit(b)
+}
+
+/// ADR 004: a condition tells what it reads to whoever sees the form. An internal field may only decide internal
+/// fields, and a related record's internal field decides nothing.
+fn masks(m: &Manifest, b: &Blueprint) -> Result<(), String> {
+    let internal = |x: &Blueprint, f: &str| {
+        x.access
+            .as_ref()
+            .is_some_and(|a| a.internal.iter().any(|i| i == f))
+    };
+    for r in &b.form_rules {
+        for src in PROPERTIES.iter().filter_map(|(_, get)| get(r)) {
+            for (rel, f) in cel::selected_paths(src, "related") {
+                let t = m.blueprint(&b.relations[&rel].entity);
+                if let (Some(t), Some(f)) = (t, &f)
+                    && internal(t, f)
+                {
+                    return Err(format!("{}: reads internal field {rel}.{f}", r.id));
+                }
+            }
+            let hidden = reads(&b.relations, src)
+                .into_iter()
+                .find(|x| internal(b, x));
+            if let Some(x) = hidden
+                && let Some(f) = r.fields.iter().find(|f| !internal(b, f))
+            {
+                return Err(format!(
+                    "{}: {f} is shown to every reader but follows internal field {x}",
+                    r.id
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A self edit (`access.self_update`) may only set its own fields: one that would clear another could never be saved.
+fn self_edit(b: &Blueprint) -> Result<(), String> {
+    let Some(su) = b.access.as_ref().and_then(|a| a.self_update.as_ref()) else {
+        return Ok(());
+    };
+    for f in &su.fields {
+        let hit = touched(&b.form_rules, &b.relations, &BTreeSet::from([f.as_str()]));
+        if let Some(x) = hit.iter().find(|x| {
+            !su.fields.contains(x)
+                && hidden_policy(&b.form_rules, x) == WhenHidden::Clear
+                && !slot(&b.form_rules, x, PROPERTIES[0].1).is_empty()
+        }) {
+            return Err(format!(
+                "a self edit of {f} would clear {x}, which is no self_update field"
+            ));
+        }
+    }
+    Ok(())
+}

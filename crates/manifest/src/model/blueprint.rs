@@ -676,6 +676,9 @@ pub struct Blueprint {
     pub relations: BTreeMap<String, RelationDecl>,
     #[serde(default)]
     pub locks: Vec<LockDecl>,
+    /// When a field is shown, required or read-only (ADR 033): enforced on every write, served by the metadata.
+    #[serde(default)]
+    pub form_rules: Vec<crate::form_rules::FormRule>,
     /// What a write does to the records a relation links (planning step 8): commands run on them, fields copied
     /// to them, their derived status computed again. In the write's unit of work (`CascadeDecl`).
     #[serde(default)]

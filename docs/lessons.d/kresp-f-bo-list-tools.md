@@ -1,0 +1,7 @@
+# Findings: kresp/f-bo-list-tools
+
+Same columns as [lessons.md](../lessons.md). Lane K-RESP, f-bo-list-tools part 1 (table@2 `remember: session`).
+
+| # | What happened | Rule | Check | ADR | Status |
+|---|---|---|---|---|---|
+| kresp-list-remember-1 | A back-office list lost its search, filters, sort, page and view each time the reader left the page, and the existing platform kept that state on each screen. A first version also lost the kept page, because the list arriving counted as a change of its controls. Review (rev8) found a kept page past the end of a list that shrank since (no rows, no way back), a kept sort the page could no longer clear, and one key for a list whatever record the page showed | A list with `remember: session` keeps its controls in the tab's sessionStorage, keyed by tenant, person (token subject, else roles), page and list, and forgotten at sign-out. Only control values are kept, never a record, and the rows are read again. A list arriving is not a change of its controls. A kept page past the end goes to the last page (where the server gives the total). A kept sort that moves to the page state leaves no copy in the table. The key has the list's own route arguments (its record), not the others. A list without `remember` writes nothing | unit remember.test.ts, e2e list-remember.spec.ts (375, 768 and 1440 px, no overflow, keyboard, another person, without remember); mutations kresp-remember-* (past-the-end, sort-cleared, per-record among them) | - | enforced |

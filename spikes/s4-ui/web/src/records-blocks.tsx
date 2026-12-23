@@ -7,7 +7,7 @@ import { actionOffered, activeFilters, breaksAnywhere, cardBadgeFormat, cardBadg
 import { NumberedPager } from './pager.tsx';
 import { bindingArgs, bindingQuery, toHash, useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { cardAccent, cardTones, CellFrame, columnFormat, Formatted, formatOptions, secondLine, tileAccent, tileTone } from './formats.tsx';
-import { decimalScale, decimalText, relabelMeta, toneCssVar, toneOf } from '@s4/runtime';
+import { decimalScale, decimalText, relabelMeta, rememberKey, toneCssVar, toneOf } from '@s4/runtime';
 import { targetNode } from './blocks/filter-panel/logic.ts';
 import { Icon } from './icons.tsx';
 import { FormSection, InlinePanel } from './blocks/form-section/web.tsx';
@@ -202,25 +202,42 @@ export function RowAction({ a, ctx, row, meta }: { a: any; ctx: RenderCtx; row: 
   );
 }
 
+/** f-bo-list-tools: the controls a remembered list keeps, as flat strings (`f.<field>` for a filter). */
+function rememberOf(q: string, filters: Record<string, string>, sort: string, page: number, view: string | null): Record<string, string> {
+  const v: Record<string, string> = { q, sort, page: page ? String(page) : '', view: view ?? '' };
+  for (const [k, x] of Object.entries(filters)) if (x) v[`f.${k}`] = x;
+  return v;
+}
+const keptFilters = (kept: Record<string, string> | null) =>
+  Object.fromEntries(Object.entries(kept ?? {}).filter(([k]) => k.startsWith('f.')).map(([k, v]) => [k.slice(2), v]));
+const keptPage = (kept: Record<string, string> | null) => {
+  const n = Number(kept?.page ?? 0);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+};
+
 export const RecordsTable = ({ node, ctx }: NodeProps) => {
   const p = node.props;
   // the entity's metadata, worded as this list words its values (G-PCA-21): cells, cards and filters read it
   const entityMeta = useMeta(ctx, p.query);
   const meta = useMemo(() => relabelMeta(entityMeta, p.option_labels), [entityMeta, p.option_labels]);
-  const [q, setQ] = useState('');
+  // f-bo-list-tools: a list with `remember: session` starts from what the reader left it at on this page
+  // kept per list and per the records it lists: its arguments from the route (a page's record) are in the key
+  const memKey = rememberKey(node.id, p.remember === 'session' ? bindingArgs(p, ctx) : null);
+  const [kept] = useState(() => (p.remember === 'session' ? (ctx.memory?.read(memKey) ?? null) : null));
+  const [q, setQ] = useState(kept?.q ?? '');
   const dq = useDebounced(q, 300);
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<Record<string, string>>(() => keptFilters(kept));
   // Sort, visible columns and the typed filter may come from page state (filter bar, saved views on this table).
-  const [ownSort, setOwnSort] = useState('');
+  const [ownSort, setOwnSort] = useState(kept?.sort ?? '');
   const sort = ctx.state?.[stateKey.sort(node.id)] ?? ownSort;
   const setSort = (v: string) => (ctx.setState ? ctx.setState(stateKey.sort(node.id), v) : setOwnSort(v));
   // a preset tab's filter (G64) ANDed with the controls'
   const filter = tableFilter(ctx.state, node.id);
   const viewCols = ctx.state?.[stateKey.columns(node.id)];
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(() => keptPage(kept));
   // A list declared `collapse: cards` shows cards at the compact size class (a phone; G36), card title from `card`
   // or the first column; the reader's own pick on the view toggle wins. Derived, so a resize needs no remount.
-  const [picked, setView] = useState<'table' | 'cards' | null>(null);
+  const [picked, setView] = useState<'table' | 'cards' | null>(kept?.view === 'table' || kept?.view === 'cards' ? kept.view : null);
   const view = picked ?? (cardsAt(p.collapse, p.collapse_at, ctx.doc.key.size_class) ? 'cards' : (p.default_view ?? 'table'));
   const size = p.page_size ?? 25;
   // G-PCC-PW5: a compact toolbar folds the filters behind one button that shows how many are set
@@ -235,9 +252,31 @@ export const RecordsTable = ({ node, ctx }: NodeProps) => {
     for (const [k, v] of Object.entries(filters)) if (v) e[`f.${k}`] = v;
     return e;
   }, [dq, sort, page, size, filters, filter]);
-  useEffect(() => setPage(0), [dq, sort, filter, JSON.stringify(filters)]);
+  // a change of the controls goes back to the first page; the first run is the list arriving, not a change
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (arrived.current) setPage(0);
+    arrived.current = true;
+  }, [dq, sort, filter, JSON.stringify(filters)]);
+  // the kept sort goes to page state where the sort lives there (a filter bar, saved views), and leaves the table's
+  // own copy: a saved view or "No view" that clears the page's sort then clears it (rev8 #51)
+  useEffect(() => {
+    if (kept?.sort && ctx.setState && !ctx.state?.[stateKey.sort(node.id)]) {
+      ctx.setState(stateKey.sort(node.id), kept.sort);
+      setOwnSort('');
+    }
+  }, []);
+  useEffect(() => {
+    if (p.remember === 'session') ctx.memory?.write(memKey, rememberOf(q, filters, sort, page, picked));
+  }, [p.remember, memKey, q, JSON.stringify(filters), sort, page, picked]);
   const { res, loading } = useBinding(p, ctx, extra);
   const total = res.total ?? res.rows.length;
+  // a page past the end (a kept page on a list that shrank since) goes to the last page there is (rev8 #51); only
+  // where the server gives the total: a list paged by "more" does not know where it ends
+  const known = res.total;
+  useEffect(() => {
+    if (!loading && !res.error && known !== undefined && page > 0 && page * size >= known) setPage(Math.max(0, Math.ceil(known / size) - 1));
+  }, [loading, res, page, size, known]);
   // G47: each row's position, from the list's offset, ties on the ranked field sharing one
   const rankOf = useMemo(() => {
     if (!p.rank) return null;

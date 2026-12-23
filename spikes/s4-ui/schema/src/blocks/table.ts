@@ -86,6 +86,10 @@ export const TableProps = z
     search: z.object({ label: Label.optional() }).strict().optional(),
     filters: z.array(z.object({ field: z.string(), label: Label.optional(), query: QueryRef.optional(), value: z.string().optional(), option_label: z.string().optional() }).strict()).max(20).optional(),
     page_size: z.number().int().min(5).max(100).optional(),
+    /** f-bo-list-tools: `session` keeps this list's search, filters, sort, page and view for the reader's session in
+     *  this tab, per tenant, person, page and list: back on the page they find the list as they left it. Forgotten at
+     *  sign-out. Only the control values are kept; the rows are read again. Records API lists only. */
+    remember: z.enum(['session']).optional(),
     /** The pager (G-PCC-PW5): `simple` (default) shows Previous and Next; `numbered` a footer with "Showing x–y of n",
      *  Previous, the page numbers (first, last, around the current one), Next and a "Go to" page entry. */
     pager: z.enum(['simple', 'numbered']).optional(),

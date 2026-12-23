@@ -1,6 +1,8 @@
 # Libellés français du cœur : codes de raison, clés de réglage, champs communs (même ordre que en.yaml).
 config.admin.roles: "Rôles qui peuvent changer les réglages et les règles d'accès"
 config.access.role_order: "Rôles du plus bas au plus haut : qui peut donner quel rôle"
+config.forms.expression_max_length: "Plus longue condition d'une règle de formulaire"
+config.forms.rules_max: "Nombre maximal de règles de formulaire par entité"
 config.test_api.roles: "Rôles qui peuvent créer des jetons de test et des scénarios de test (comptes de test seulement)"
 config.api.page_size_max: "Plus grande page qu'une liste renvoie"
 config.edge.read_per_minute: "Lectures qu'une personne peut envoyer par minute"

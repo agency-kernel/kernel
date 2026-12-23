@@ -67,31 +67,39 @@ So a hidden answer stays stored, a condition is written twice and drifts, and an
    conditional requirement must not block an expiry. `read_only` is judged on the record as written, so unticking
    "same address" and typing the new one is one save. It is not an integrity rule: a field that must not change once
    something is true is a `locks` entry, judged on the record before the write.
-7. **When a rule is checked.** A create checks every field. An update or a command checks the fields it touches: each
-   one it sets (its `set` and state included), and each one whose conditions read a field it sets or clears. So an
-   unrelated edit of an old record is not refused by a rule a pack upgrade added, and a change in a related record or
-   the passing of a date changes nothing until the next write that touches the field.
+7. **When a rule is checked.** A create checks every field. An update or a command checks a property of a field when
+   it sets the field (its `set` and state included), or a field that the property's condition reads, a cleared one
+   included; `required` also when its `visible` is checked again. So an unrelated edit of an old record is not refused
+   by a rule a pack upgrade added, and a change in a related record or the passing of a date changes nothing until the
+   next write that touches the field. A value sent again unchanged is not a change of a kept or a read-only field.
 8. **Place in the write path.** After the caller is known to see the record (404) and after field masks: the internal
    fields among the touched ones, and those their conditions read, count as touched by the write, so a caller without
-   `view_internal` gets `field.hidden` whatever they hold (ADR 004). A condition on a related record's internal field,
-   or on an internal field for one that is not, is refused at load: the form would tell it. Then, in one write: the
-   values sent, the reference check, a source's copies (`fill`, ADR 035), the form rules, then locks, the edit check,
-   the write, record rules and the source check, which all see the cleared fields as fields of the write. Every form
-   refusal of a write is answered at once. A preview (`dry_run`) runs the same code.
+   `view_internal` gets `field.hidden` whatever they hold (ADR 004). Which fields those are is told from the names
+   written, never from values. A create that touches one is judged by the mask of the row it inserts, so its form
+   refusal waits for that answer. A condition on a related record's internal field, or on an internal field for one
+   that is not, is refused at load: the form would tell it. Then, in one write: the values sent, the reference check,
+   a source's copies (`fill`, ADR 035), the form rules, then locks, the edit check, the write, record rules and the
+   source check, which all see the cleared fields as fields of the write. Every form refusal of a write is answered at
+   once. A preview (`dry_run`) runs the same code.
 9. **Rules never widen access.** Cedar decides who may read and write; a visible, editable field is still refused by
    Cedar, masks, the closed field lists and self-edit lists. A rule hides a question, not data: a value that a role
    may not read is an internal field (ADR 004), and `/v1/records` keeps answering a stored `keep` value to whoever may
    read it.
 10. **Load checks.** CEL is type-checked against the blueprint (`manifest::cel`) and limited to what both engines
-    implement alike: literals, the variables above, `== != < <= > >=`, `&& || !`, `in` and `size()`. Refused as well:
-    an unknown field or relation, a `many` relation or one with `read: kernel` (the form could not know it, and the
-    refusal would tell), `visible` on a field a create always requires, on the id, the lifecycle field, a
-    kernel-owned field or one fixed at creation; `clear` for a field that is in no write list of a
-    person who may set its condition by self-edit (they could never save); `keep` on a command input (nothing is
-    stored); an expression over 500 characters or more than 100 rules in one entity (declared limits, with the pack
-    loader's others).
+    implement alike: literals, the variables above, `== != < <= > >=`, `&& || !`, `in`, and `size()` of a list field
+    (the engines count a text differently). A comparison takes values, not conditions, and a list holds literals only
+    (a field in one would escape the check of decision 4). Refused as well: the record read whole, an unknown
+    field or relation, a `many` relation or one with `read: kernel` (the form could not know it, and the refusal would
+    tell), `visible` on a field a create always requires, on the id, the lifecycle field, a kernel-owned field or one
+    fixed at creation; `clear` for a field that is in no write list of a person who may set its condition by self-edit
+    (they could never save); `keep` on a command input (nothing is stored); an expression over
+    `forms.expression_max_length` (500 characters) or more than `forms.rules_max` rules in one entity (100).
+    A file field takes no rule: an upload writes it, never a record write (ADR 031).
 11. **An error never opens.** An expression that fails (an order comparison with null) counts as true: the field is
-    shown, required, read-only. It is the reading of `required_when` and locks today, and the renderer does the same.
+    shown, required, read-only. A half of `&&` or `||` that settles the answer wins over a failed one, on either side
+    (the server decides these itself: its engine did not). A rule on a related record therefore starts with
+    `related.<relation> != null &&` when no record means no. It is the reading of `required_when` and locks today, and
+    the renderer does the same.
 12. **Served, and evaluated as the person types.** `/v1/meta` carries, per field and per command input, `form: {
     visible, required, read_only, when_hidden }` already resolved for the caller's roles (no role list is sent), and
     the relations and code columns those expressions read (`{ name, entity, on, to }`, `{ name, of, field }`). The
