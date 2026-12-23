@@ -37,3 +37,4 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [031](031-files.md) | Files: bytes in Postgres under RLS behind a port, a `file` field type with declared limits and sniffed types, read through the owning record, no public URL | proposed |
 | [032](032-onboarding-steps.md) | Onboarding steps: declared per audience, status derived, done only by the right person | proposed |
 | [033](033-form-rules.md) | Form rules: visible, required and read-only declared once on the entity, checked by the server, read by the form; a hidden value is cleared, kept or refused | proposed |
+| [035](035-field-choice-sources.md) | Field choices: one declared source per field (fixed list, records, connector), id saved with a fixed code beside it, server-checked dependent filters, copies through a closed list of operations | proposed |
