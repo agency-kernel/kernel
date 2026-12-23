@@ -184,6 +184,18 @@ impl TestDb {
         now: i64,
         m: &manifest::Manifest,
     ) -> Kernel {
+        let policies = AccessEngine::builtin().expect("policies");
+        self.kernel_under(dir, now, m, policies)
+    }
+
+    /// The same under another policy set (a test's own pack policies).
+    pub(crate) fn kernel_under(
+        &self,
+        dir: Arc<dyn Directory>,
+        now: i64,
+        m: &manifest::Manifest,
+        policies: AccessEngine,
+    ) -> Kernel {
         let cfg = KernelConfig {
             shared_url: self.app_url(&self.name),
             databases: BTreeMap::new(),
@@ -193,7 +205,7 @@ impl TestDb {
         Kernel::new(
             cfg,
             Catalog::from_manifest(m),
-            AccessEngine::builtin().expect("policies"),
+            policies,
             dir,
             Arc::new(FixedClock(now)),
         )

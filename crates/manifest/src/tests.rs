@@ -4116,6 +4116,93 @@ fn automations_follow_no_internal_field() {
     }
 }
 
+/// ... and so is a write a form rule (ADR 033) clears an internal field with, and whatever else it clears.
+#[test]
+fn a_run_follows_no_write_that_a_form_rule_hides() {
+    const AUTO: &str = "packs/tutoring/automations.yaml";
+    const SECTION: &str = "packs/tutoring/blueprints/report_section.yaml";
+    const REPORT: &str = "packs/tutoring/blueprints/report.yaml";
+    let run = "    trigger: { relative_time: { entity: report_section, field: due_at, offset: { minutes: 0 } } }\n    when: \"record.status == 'draft'\"\n";
+    let on = |t: &str| format!("    trigger: {{ {t} }}\n");
+    let rule = |field: &str, cel: &str| {
+        format!(
+            "\nform_rules:\n  - {{ id: a, fields: [{field}], visible: \"{cel}\" }}\nrelations:\n"
+        )
+    };
+    let source = tutoring_sources();
+    let section = source.files.iter().find(|(p, _)| *p == SECTION).unwrap().1;
+    let list = section
+        .lines()
+        .find(|l| l.starts_with("  fields: [summary"))
+        .unwrap();
+    let approve = on("command_run: { entity: report_section, commands: [approve] }");
+    let sent = on("record_changed: { entity: report_section, fields: [submitted_at] }");
+    let advice = on("record_changed: { entity: report_section, fields: [advice_to_pupil] }");
+    let probe = "  probe:\n    label: command.report_section.observe\n    from: [submitted]\n    to: submitted\n    by: [user]\n  observe:\n";
+    let sections =
+        "\nrelations:\n  sections: { entity: report_section, on: id, to: report_id, many: true }\n";
+    let cascade = "\ncascades:\n  - { relation: sections, command: sign, run: probe }\ncommands:\n";
+    let own = [(SECTION, list, "  fields: [advice_to_pupil]")];
+    let child = [
+        (SECTION, "  observe:\n", probe),
+        (REPORT, "\nrelations:\n", sections),
+        (REPORT, "\ncommands:\n", cascade),
+    ];
+    for (edits, trigger, rule, needle) in [
+        (
+            &[][..],
+            &approve,
+            rule("homework", "record.status != 'validated'"),
+            Some("command_run on approve, which may set an internal field"),
+        ),
+        (
+            &[],
+            &approve,
+            rule("submitted_at", "record.status != 'validated'"),
+            None,
+        ),
+        // Reopen is hidden already; what a rule clears with it is as hidden.
+        (&[], &sent, String::new(), None),
+        (
+            &[],
+            &sent,
+            rule("submitted_at", "record.status != 'draft'"),
+            Some("record_changed on submitted_at, written by"),
+        ),
+        (&own, &advice, String::new(), None),
+        (
+            &own,
+            &advice,
+            rule("returned_reason", "record.advice_to_pupil != 'x'"),
+            Some("record_changed on advice_to_pupil, written by an update"),
+        ),
+        // A related record's rule would refuse the source's write, or clear unseen.
+        (
+            &child,
+            &sent,
+            rule("homework", "record.status != 'submitted'"),
+            Some("probe sets or checks internal field homework"),
+        ),
+    ] {
+        let mut all = edits.to_vec();
+        all.push((AUTO, run, trigger));
+        if !rule.is_empty() {
+            all.push((SECTION, "\nrelations:\n", &rule));
+        }
+        match (tutoring_with_all(&all), needle) {
+            (Ok(_), None) => {}
+            (Ok(_), Some(n)) => panic!("FORM HIDDEN WRITE: no refusal: {n}"),
+            (Err(e), None) => panic!("a rule that hides nothing is refused: {e}"),
+            (Err(e), Some(n)) => {
+                assert!(
+                    e.to_string().contains(n),
+                    "FORM HIDDEN WRITE: no refusal: {n}, but {e}"
+                )
+            }
+        }
+    }
+}
+
 /// ADR 004 field masks: an update whose list names an internal field is a hidden write, so a run fired by a field
 /// that update may write would tell when it happened; a field no hidden write sets fires runs as before.
 #[test]
@@ -7274,6 +7361,22 @@ fn a_form_rule_covers_no_file_field() {
         );
     }
     load("fields: [notes], visible: \"record.rule_scan != null\"").expect("follows a file");
+    for cel in [
+        "record.rule_scan.name == 'x.pdf'",
+        "record.rule_scan.nope == 1",
+        "record.rule_scan == true",
+        "record.rule_scan > 3",
+        "record.rule_scan in ['x']",
+        "record.rule_scan",
+        "record.rule_scan == record.notes",
+    ] {
+        let e = load(&format!("fields: [notes], visible: \"{cel}\""))
+            .expect_err(&format!("FORM LOAD FILE READ: {cel}"));
+        assert!(
+            e.to_string().contains("rule_scan is a file"),
+            "FORM LOAD FILE READ: {e}"
+        );
+    }
 }
 const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
 

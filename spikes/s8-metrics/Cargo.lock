@@ -887,6 +887,7 @@ dependencies = [
  "bytes",
  "cedar-policy",
  "cel-interpreter",
+ "cel-parser",
  "chrono",
  "chrono-tz",
  "deadpool-postgres",

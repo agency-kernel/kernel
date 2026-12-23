@@ -1,0 +1,117 @@
+//! Form rules in `/v1/meta/{entity}` (ADR 033 decision 12): each field's conditions as the caller's own roles resolve
+//! them, and the relations those conditions read. The write path itself is tested in the kernel (`tests::form_rules`).
+#![cfg(feature = "testkit")]
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use manifest::{Manifest, Sources, tutoring_sources};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, app};
+use tower::ServiceExt;
+
+const RULES: &str = "form_rules:
+  - { id: support, fields: [support_kind], visible: \"record.kind == 'learner' && record.status != 'archived'\" }
+  - { id: entry, fields: [entered_on], required: \"related.manager.kind == 'staff'\" }
+  - { id: months, fields: [engagement_months], applies_when: { audience: [coordinator] }, read_only: \"true\" }
+  - { id: note, fields: [notes], required: \"record.last_name == 'x'\" }
+relations:
+";
+
+fn pack() -> &'static Manifest {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    let mut files = tutoring_sources().files;
+    for (p, text) in &mut files {
+        if *p == PERSON {
+            *text = Box::leak(text.replacen("relations:\n", RULES, 1).into_boxed_str());
+        }
+    }
+    Box::leak(Box::new(
+        Manifest::from_sources(&Sources { files }).expect("the pack with form rules"),
+    ))
+}
+
+#[tokio::test]
+async fn meta_serves_the_conditions_of_the_callers_roles() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let net = Uuid::new_v4();
+    db.add_org(tenant, &[(net, None)]).await;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let m = pack();
+    let s = Arc::new(AppState {
+        kernel: Arc::new(db.kernel_on(clock.clone(), m)),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let mut seen = vec![];
+    for role in ["manager", "coordinator", "tutor"] {
+        let who = ActorId(Uuid::new_v4());
+        db.bootstrap_member(tenant, who, net, role, &[]).await;
+        let token = s.auth.issue(tenant, who, 3600).unwrap();
+        let req = Request::builder()
+            .uri("/v1/meta/individual")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let r = app(s.clone()).oneshot(req).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = r.into_body().collect().await.unwrap().to_bytes();
+        seen.push(serde_json::from_slice::<J>(&body).unwrap());
+    }
+    let form = |j: &J, f: &str| {
+        let all = j["fields"].as_array().unwrap();
+        all.iter().find(|x| x["name"] == f).unwrap()["form"].clone()
+    };
+    // What decides a field they never see is theirs to know no more than the field.
+    assert_eq!(
+        form(&seen[0], "notes")["required"],
+        "record.last_name == 'x'"
+    );
+    assert_eq!(
+        form(&seen[2], "notes"),
+        J::Null,
+        "FORM META INTERNAL: the rule of a field they may not see is served"
+    );
+    for j in &seen {
+        assert_eq!(
+            form(j, "support_kind"),
+            json!({ "visible": "record.kind == 'learner' && record.status != 'archived'", "when_hidden": "clear" })
+        );
+        assert_eq!(form(j, "city"), J::Null, "a field without a rule has none");
+        assert_eq!(
+            j["form"]["relations"],
+            json!([{ "name": "manager", "entity": "individual", "on": "managed_by", "to": "id", "where": {}, "also": {} }])
+        );
+        assert!(j["form"]["time_zone"].is_string());
+        assert_eq!(
+            j["form"]["defaults"],
+            json!({ "status": "active" }),
+            "a create form starts from the defaults its conditions read"
+        );
+        assert!(
+            !j["fields"].to_string().contains("audience\":"),
+            "no role list is sent"
+        );
+    }
+    assert_eq!(form(&seen[0], "engagement_months"), J::Null);
+    assert_eq!(
+        form(&seen[1], "engagement_months")["read_only"],
+        "true",
+        "FORM META ROLE: the rule of the caller's own role is served"
+    );
+}

@@ -24,6 +24,7 @@ mod db;
 mod error;
 mod files;
 pub mod filter;
+pub mod form_rules;
 pub mod guardrails;
 mod history;
 mod host;

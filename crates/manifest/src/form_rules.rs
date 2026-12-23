@@ -372,6 +372,11 @@ fn is_record(e: &IdedExpr) -> bool {
     matches!(&e.expr, Expr::Ident(n) if n == "record" || n == "related")
 }
 
+/// A file field, of the record or of a related one.
+fn is_file(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> bool {
+    field_read(m, b, e).is_some_and(|(_, f, _)| f.ty == FieldType::File)
+}
+
 fn is_null(e: &IdedExpr) -> bool {
     matches!(&e.expr, Expr::Literal(Val::Null))
 }
@@ -388,6 +393,10 @@ fn closed(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> Result<(), String> {
             Ok(())
         }
         Expr::Ident(n) => Err(format!("reads {n} whole, name a field")),
+        // A form and the server need not hold a file in one shape: a condition asks only whether it is there.
+        Expr::Select(s) if is_file(m, b, e) => {
+            Err(format!("{} is a file, compare it with null only", s.field))
+        }
         // A field of the record or of a related record; a related record itself is only compared with null (below).
         Expr::Select(s) if !s.test => match related_whole(e) {
             Some(rel) => Err(format!("reads {rel} whole, name a field")),
@@ -413,9 +422,9 @@ fn closed(m: &Manifest, b: &Blueprint, e: &IdedExpr) -> Result<(), String> {
                     }
                 }
                 ("_==_" | "_!=_", [l, r])
-                    if [(l, r), (r, l)]
-                        .iter()
-                        .any(|(x, n)| related_whole(x).is_some() && is_null(n)) =>
+                    if [(l, r), (r, l)].iter().any(|(x, n)| {
+                        is_null(n) && (related_whole(x).is_some() || is_file(m, b, x))
+                    }) =>
                 {
                     return Ok(());
                 }

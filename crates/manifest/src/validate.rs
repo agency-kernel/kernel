@@ -2837,6 +2837,11 @@ fn requires_when(b: &Blueprint, c: &CommandDecl) -> Result<(), String> {
 /// rules read (a field, a relation keyed by one, a related record's internal field).
 fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<String> {
     let internal = internal_of(t);
+    // The form rules (ADR 033) its own writes decide again: what they read, clear or refuse.
+    let decided = crate::form_rules::FormRules::of(t).touched(&command_writes(t, c));
+    if let Some(f) = decided.iter().find(|f| internal.contains(f)) {
+        return Some(f.clone());
+    }
     if let Some(f) = c
         .set
         .keys()
@@ -2863,22 +2868,31 @@ fn command_touches(m: &Manifest, t: &Blueprint, c: &CommandDecl) -> Option<Strin
     srcs.into_iter().find_map(|src| record_internal(m, t, src))
 }
 
-/// ADR 004 field masks: may command `c` of `b` set an internal field (its `set` or the caller's `fields`)?
+/// The fields a run of `c` writes: its `set`, the caller's `fields`, the state.
+fn command_writes<'a>(b: &'a Blueprint, c: &'a CommandDecl) -> BTreeSet<&'a str> {
+    let state = b.lifecycle.iter().map(|l| l.field.as_str());
+    let given = c.set.keys().chain(c.fields.iter()).map(String::as_str);
+    given.chain(state).collect()
+}
+
+/// ... and the fields a form rule may clear with them.
+fn may_write(b: &Blueprint, writes: &BTreeSet<&str>) -> BTreeSet<String> {
+    let rules = crate::form_rules::FormRules::of(b);
+    rules.may_write(&writes.iter().copied().collect())
+}
+
+/// ADR 004 field masks: may command `c` of `b` set an internal field (its `set` or the caller's `fields`), or clear
+/// one by a form rule?
 fn sets_internal(b: &Blueprint, c: &CommandDecl) -> bool {
-    let internal = b
-        .access
-        .as_ref()
-        .map(|x| x.internal.as_slice())
-        .unwrap_or_default();
-    c.set
-        .keys()
-        .chain(c.fields.iter())
-        .any(|n| internal.contains(n))
+    let internal = internal_of(b);
+    let writes = may_write(b, &command_writes(b, c));
+    internal.iter().any(|f| writes.contains(f))
 }
 
 /// Who writes field `n` of `b` in a write that may also set an internal field (a hidden write, left out of a
 /// reader's history): a command that may set one writes its `set`, its `fields` and the lifecycle field; an update
-/// whose list names one, or is open, writes its list. `None` when no hidden write writes `n`.
+/// whose list names one, or is open, writes its list; each also what a form rule clears with them. `None` when no
+/// hidden write writes `n`.
 fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
     let internal = b
         .access
@@ -2888,15 +2902,16 @@ fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
     if internal.is_empty() {
         return None;
     }
-    let state = b.lifecycle.as_ref().map(|l| l.field.as_str());
     for (name, c) in b.commands.iter().filter(|(_, c)| sets_internal(b, c)) {
-        if c.set.contains_key(n) || c.fields.iter().any(|x| x == n) || Some(n) == state {
+        if may_write(b, &command_writes(b, c)).contains(n) {
             return Some(name.clone());
         }
     }
     let update = b.update.as_ref().and_then(|u| u.fields.as_ref());
+    let update = update.map(|fs| may_write(b, &fs.iter().map(String::as_str).collect()));
+    let update = update.as_ref();
     let hidden_update = update.is_none_or(|fs| fs.iter().any(|f| internal.contains(f)));
-    if hidden_update && update.is_none_or(|fs| fs.iter().any(|f| f == n)) {
+    if hidden_update && update.is_none_or(|fs| fs.contains(n)) {
         return Some("an update".into());
     }
     None

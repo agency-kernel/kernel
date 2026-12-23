@@ -262,6 +262,8 @@ pub struct Table {
     pub cascades: Vec<manifest::CascadeDecl>,
     /// Field locks (blueprint), enforced on every update and command.
     pub locks: Vec<LockDecl>,
+    /// Form rules (blueprint `form_rules`, ADR 033), applied by [`crate::form_rules`] on every write.
+    pub form: crate::form_rules::Form,
     /// Value rules per field (blueprint), checked on every write.
     pub rules: BTreeMap<&'static str, manifest::FieldRules>,
     /// Record rules (blueprint `rules`), checked on the written row of every create, update and command.
@@ -646,6 +648,7 @@ fn internal(
         cascades: vec![],
         locks: vec![],
         shorten: vec![],
+        form: Default::default(),
         record_rules: vec![],
         rule_dependents: vec![],
         conflicts: None,
@@ -1416,6 +1419,7 @@ impl Catalog {
                         refused: x.refused.clone(),
                     })
                     .collect(),
+                form: crate::form_rules::Form::of(b),
                 record_rules: b
                     .rules
                     .iter()

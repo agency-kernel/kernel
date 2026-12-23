@@ -75,3 +75,290 @@ mutations:
     replace: "\n"
     run: cargo test -p manifest --all-features --lib a_form_rule_covers_no_file_field
     fails_with: "FORM LOAD FILE"
+  # A condition reads inside a file, which the form and the server may hold in two shapes.
+  - id: kform-load-file-read
+    rule: ADR-033-10
+    file: crates/manifest/src/form_rules.rs
+    search: "is_some_and(|(_, f, _)| f.ty == FieldType::File)"
+    replace: "is_some_and(|_| false)"
+    run: cargo test -p manifest --all-features --lib a_form_rule_covers_no_file_field
+    fails_with: "FORM LOAD FILE READ"
+  # A hidden field's sent value is stored on create.
+  - id: kform-clear-create
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "                WhenHidden::Clear => {\n                    if differs(row.get(f), Some(&none)) {"
+    replace: "                WhenHidden::Clear => {\n                    if cur.is_some() && differs(row.get(f), Some(&none)) {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_is_cleared
+    fails_with: "FORM CLEAR ON CREATE"
+    needs: [db]
+  # A cleared field no longer has the fields that follow it checked: they keep a hidden value.
+  - id: kform-clear-chain
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "                        written.insert(f.to_string());\n"
+    replace: "                        let _ = &mut written;\n"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_is_cleared
+    fails_with: "FORM CLEAR CHAIN"
+    needs: [db]
+  # A change of a kept hidden field is let through.
+  - id: kform-keep-change
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "                    if differs(row.get(f), base.get(f)) {"
+    replace: "                    if false {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_is_kept
+    fails_with: "FORM KEEP CHANGE"
+    needs: [db]
+  # A field is hidden while it holds a value it was declared to refuse.
+  - id: kform-refuse
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "                    if command::present(row.get(f)) && differs(row.get(f), Some(&none)) {"
+    replace: "                    if false {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_is_kept
+    fails_with: "FORM REFUSE:"
+    needs: [db]
+  # The kernel stops checking required fields: only the form asks.
+  - id: kform-required
+    rule: ADR-033-6
+    file: crates/kernel/src/form_rules.rs
+    search: "                    && !command::present(row.get(f))\n"
+    replace: "                    && false\n"
+    run: cargo test -p kernel --lib --all-features form_rules::required_and_read_only
+    fails_with: "FORM REQUIRED:"
+    needs: [db]
+  # A condition that fails to evaluate counts as false: the field opens.
+  - id: kform-error-counts-true
+    rule: ADR-033-11
+    file: crates/kernel/src/command.rs
+    search: "            .unwrap_or(true)\n    }\n}\n\n/// `None`"
+    replace: "            .unwrap_or(false)\n    }\n}\n\n/// `None`"
+    run: cargo test -p kernel --lib --all-features form_rules::required_and_read_only
+    fails_with: "FORM ERROR:"
+    needs: [db]
+  # A read-only field changes.
+  - id: kform-read-only
+    rule: ADR-033-6
+    file: crates/kernel/src/form_rules.rs
+    search: "                    && changed\n                    && reads.holds(ro, &row).await?"
+    replace: "                    && false"
+    run: cargo test -p kernel --lib --all-features form_rules::required_and_read_only
+    fails_with: "FORM READ ONLY:"
+    needs: [db]
+  # A condition reads a related record out of the caller's reach: the refusal tells what it holds.
+  - id: kform-related-own-view
+    rule: ADR-033-2
+    file: crates/kernel/src/form_rules.rs
+    search: "            let built = query::select_list(target, ctx.tenant, &q.limit(1), &view, k.limits.list)?;"
+    replace: "            let all = Residual::Always;\n            let built = query::select_list(target, ctx.tenant, &q.limit(1), &all, k.limits.list)?;"
+    run: cargo test -p kernel --lib --all-features form_rules::a_condition_reads_a_related
+    fails_with: "FORM RELATED HIDDEN"
+    needs: [db]
+  # The caller's roles are not read: a rule of their role is skipped.
+  - id: kform-role
+    rule: ADR-033-3
+    file: crates/kernel/src/form_rules.rs
+    search: "        let roles: BTreeSet<String> = s.principal.roles.iter().cloned().collect();"
+    replace: "        let roles: BTreeSet<String> = BTreeSet::new();"
+    run: cargo test -p kernel --lib --all-features form_rules::a_role_is_asked
+    fails_with: "FORM ROLE:"
+    needs: [db]
+  # A rule on an internal field answers a caller who may not see the field.
+  - id: kform-mask
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(row_checks(t, Some(&written)));\n    out.extend(form_touches(t, &written));\n    out\n"
+    replace: "    out.extend(row_checks(t, Some(&written)));\n    out\n"
+    run: cargo test -p kernel --lib --all-features form_rules::a_rule_on_an_internal
+    fails_with: "FORM MASK:"
+    needs: [db]
+  # On a create the form answers from an internal field before its mask is decided.
+  - id: kform-mask-create
+    rule: ADR-033-8
+    file: crates/kernel/src/records.rs
+    search: "        if !masked {"
+    replace: "        if !masked || true {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_create_answers_the_field_mask
+    fails_with: "FORM MASK ON CREATE"
+    needs: [db]
+  # A command skips the form rules.
+  - id: kform-command
+    rule: ADR-033-8
+    file: crates/kernel/src/lifecycle.rs
+    search: "        self.form_rules(s, ctx, t, Some(&cur), &caller, &mut fields)\n            .await?\n            .map_or(Ok(()), Err)?;"
+    replace: "        let _ = caller;"
+    run: cargo test -p kernel --lib --all-features form_rules::a_command_and_a_timer
+    fails_with: "FORM COMMAND:"
+    needs: [db]
+  # A timer is asked for a required answer: an expiry never lands.
+  - id: kform-timer
+    rule: ADR-033-6
+    file: crates/kernel/src/form_rules.rs
+    search: "        if ctx.cause == Cause::User {"
+    replace: "        if ctx.cause == Cause::User || ctx.cause == Cause::Timer {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_command_and_a_timer
+    fails_with: "FORM TIMER:"
+    needs: [db]
+  # A command runs for someone who may not see the internal field a rule clears with it.
+  - id: kform-mask-command
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(form_touches(t, &command_writes(t, c, fields)));\n"
+    replace: "    // not counted\n"
+    run: cargo test -p kernel --lib --all-features masks::tests::what_a_form_rule
+    fails_with: "FORM MASK OF A COMMAND"
+  # The history shows a command that cleared an internal field to who may not see it.
+  - id: kform-history-command
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "                .chain(t.lifecycle.iter().map(|l| l.field.as_str()))\n"
+    replace: "                .chain(std::iter::empty::<&str>())\n"
+    run: cargo test -p kernel --lib --all-features masks::tests::what_a_form_rule
+    fails_with: "FORM HIDDEN COMMAND"
+  # ... and an update.
+  - id: kform-history-update
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "            let sets = t.form.rules.may_write(&sets);\n            !among(t, sets.iter().map(String::as_str)).is_empty()"
+    replace: "            let sets: BTreeSet<&str> = sets;\n            !among(t, sets.into_iter()).is_empty()"
+    run: cargo test -p kernel --lib --all-features masks::tests::what_a_form_rule
+    fails_with: "FORM HIDDEN UPDATE"
+  # An automation may follow a command that clears an internal field: its run tells when.
+  - id: kform-load-hidden-command
+    rule: ADR-033-8
+    file: crates/manifest/src/validate.rs
+    search: "    internal.iter().any(|f| writes.contains(f))\n"
+    replace: "    internal.iter().any(|f| writes.contains(f) && c.set.contains_key(f))\n"
+    run: cargo test -p manifest --lib a_run_follows_no_write
+    fails_with: "FORM HIDDEN WRITE: no refusal: command_run on approve"
+  # ... or a field cleared by a hidden command.
+  - id: kform-load-hidden-clear
+    rule: ADR-033-8
+    file: crates/manifest/src/validate.rs
+    search: "        if may_write(b, &command_writes(b, c)).contains(n) {"
+    replace: "        if command_writes(b, c).contains(n) {"
+    run: cargo test -p manifest --lib a_run_follows_no_write
+    fails_with: "FORM HIDDEN WRITE: no refusal: record_changed on submitted_at"
+  # ... or an update that clears an internal field.
+  - id: kform-load-hidden-update
+    rule: ADR-033-8
+    file: crates/manifest/src/validate.rs
+    search: "    let update = update.map(|fs| may_write(b, &fs.iter().map(String::as_str).collect()));"
+    replace: "    let update = update.map(|fs| fs.iter().cloned().collect::<BTreeSet<String>>());"
+    run: cargo test -p manifest --lib a_run_follows_no_write
+    fails_with: "FORM HIDDEN WRITE: no refusal: record_changed on advice_to_pupil"
+  # A cascade runs a command whose form rule reads or clears a related record's internal field.
+  - id: kform-load-hidden-cascade
+    rule: ADR-033-8
+    file: crates/manifest/src/validate.rs
+    search: "    if let Some(f) = decided.iter().find(|f| internal.contains(f)) {"
+    replace: "    if let Some(f) = decided.iter().find(|_| false) {"
+    run: cargo test -p manifest --lib a_run_follows_no_write
+    fails_with: "FORM HIDDEN WRITE: no refusal: probe sets"
+  # A field a form rule clears sets off a record rule on an internal field, and nobody counts it: the answer tells.
+  - id: kform-mask-cleared-update
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "    let written = written.map(|w| t.form.rules.may_write(w));"
+    replace: "    let written = written.map(|w| w.iter().map(|f| f.to_string()).collect::<BTreeSet<String>>());"
+    run: cargo test -p kernel --lib --all-features form_rules::a_cleared_field_sets_off
+    fails_with: "FORM MASK OF A CLEARED FIELD"
+    needs: [db]
+  # The same through a command.
+  - id: kform-mask-cleared-command
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "    out.extend(row_checks(t, Some(&command_writes(t, c, fields))));"
+    replace: "    out.extend(row_checks(&Table { form: Default::default(), ..t.clone() }, Some(&command_writes(t, c, fields))));"
+    run: cargo test -p kernel --lib --all-features masks::tests::the_checks_of_a_field
+    fails_with: "FORM MASK COMMAND RULE"
+  # The same through the rules of the records that depend on this one.
+  - id: kform-mask-cleared-dependent
+    rule: ADR-033-8
+    file: crates/kernel/src/masks.rs
+    search: "    let written = t.form.rules.may_write(written);"
+    replace: "    let written: BTreeSet<String> = written.iter().map(|f| f.to_string()).collect();"
+    run: cargo test -p kernel --lib --all-features masks::tests::the_checks_of_a_field
+    fails_with: "FORM MASK DEPENDENT"
+  # Any edit clears the hidden values an old record holds.
+  - id: kform-untouched-value
+    rule: ADR-033-7
+    file: crates/kernel/src/form_rules.rs
+    search: "            if cur.is_some() && !written.contains(f) && !reads_written(&form.visible, &written) {"
+    replace: "            if false {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_asks_nothing
+    fails_with: "FORM UNTOUCHED VALUE"
+    needs: [db]
+  # A cleared field takes null instead of its declared default.
+  - id: kform-clear-default
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "            Some((_, J::String(s))) => Value::Text(s.clone()),"
+    replace: "            Some((_, J::String(_))) => Value::Null,"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_asks_nothing
+    fails_with: "FORM CLEAR DEFAULT"
+    needs: [db]
+  # A hidden field is still required or read-only: nobody can answer what the form does not show.
+  - id: kform-hidden-asks
+    rule: ADR-033-5
+    file: crates/kernel/src/form_rules.rs
+    search: "                if is_hidden {"
+    replace: "                if false && is_hidden {"
+    run: cargo test -p kernel --lib --all-features form_rules::a_hidden_field_asks_nothing
+    fails_with: "FORM HIDDEN ASKS"
+    needs: [db]
+  # A condition reads a record of a module that is off.
+  - id: kform-related-module
+    rule: ADR-033-2
+    file: crates/kernel/src/form_rules.rs
+    search: "            && k.relation_on(s, ctx, rel).await?"
+    replace: "            && (k.relation_on(s, ctx, rel).await? || true)"
+    run: cargo test -p kernel --lib --all-features form_rules::a_related_record_of_an_off_module
+    fails_with: "FORM RELATED MODULE"
+    needs: [db]
+  # The locks see only what the caller sent: a form rule is a way round them.
+  - id: kform-cleared-lock
+    rule: ADR-033-5
+    file: crates/kernel/src/records.rs
+    search: "        let changed = command::changed(&cur, &fields_all);"
+    replace: "        let changed = command::changed(&cur, &given);"
+    run: cargo test -p kernel --lib --all-features form_rules::a_cleared_field_is_a_changed_field
+    fails_with: "FORM CLEARED LOCK"
+    needs: [db]
+  # The event names only what the caller sent: no automation starts on a cleared field.
+  - id: kform-cleared-event
+    rule: ADR-033-5
+    file: crates/kernel/src/records.rs
+    search: "            fields: fields_all.keys().cloned().collect(),"
+    replace: "            fields: given.keys().cloned().collect(),"
+    run: cargo test -p kernel --lib --all-features form_rules::a_cleared_field_is_a_changed_field
+    fails_with: "FORM CLEARED EVENT"
+    needs: [db]
+  # The rules judge a file on the record before the port's write.
+  - id: kform-port-value
+    rule: ADR-033-5
+    file: crates/kernel/src/records.rs
+    search: "        self.form_rules(s, ctx, t, Some(&cur), &given, &mut fields_all)"
+    replace: "        self.form_rules(s, ctx, t, Some(&cur), &given, &mut fields)"
+    run: cargo test -p kernel --lib --all-features form_rules::a_condition_reads_the_file_a_port_writes
+    fails_with: "FORM PORT VALUE"
+    needs: [db]
+  # The metadata serves the rules of another role: what they are asked.
+  - id: kform-meta-role
+    rule: ADR-033-12
+    file: crates/kernel/src/form_rules.rs
+    search: "s.principal.roles.iter().cloned().collect();\n            let mut fields"
+    replace: "s.principal.roles.iter().take(0).cloned().collect();\n            let mut fields"
+    run: cargo test -p server --all-features --test form_rules
+    fails_with: "FORM META ROLE"
+    needs: [db]
+  # ... and the condition of a field the caller may never see.
+  - id: kform-meta-internal
+    rule: ADR-033-8
+    file: crates/kernel/src/form_rules.rs
+    search: "                fields.retain(|f, _| !t.internal.contains(&f.as_str()));"
+    replace: "                fields.retain(|_, _| true);"
+    run: cargo test -p server --all-features --test form_rules
+    fails_with: "FORM META INTERNAL"
+    needs: [db]

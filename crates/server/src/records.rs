@@ -707,12 +707,28 @@ async fn meta(
         )
         .unwrap_or_else(|| pack(k))
     };
+    // Form rules (ADR 033) for the caller's own roles, and the single relations their conditions read.
+    let forms = s.kernel.field_forms(&c, &b.table).await.map_err(Problem)?;
+    let form_relations: Vec<J> = forms
+        .fields
+        .values()
+        .flat_map(|f| f.exprs())
+        .flat_map(|e| manifest::cel::selected(e, "related"))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|name| {
+            let r = b.relations.get(&name)?;
+            let entity = counted(&r.entity)?;
+            Some(json!({ "name": name, "entity": entity, "on": r.on, "to": r.to, "where": r.where_eq, "also": r.also }))
+        })
+        .collect();
     let sources = s.kernel.source_meta(&c, b).await?;
     let fields: Vec<J> = b
         .fields
         .iter()
         .map(|f| {
             json!({
+                "form": forms.fields.get(&f.name),
                 "name": f.name, "type": format!("{:?}", f.ty).to_lowercase(), "nullable": f.nullable,
                 "required": !f.nullable && f.default.is_none() && f.name != "id"
                     && b.lifecycle.as_ref().is_none_or(|l| l.field != f.name),
@@ -795,6 +811,7 @@ async fn meta(
             }).collect::<Vec<_>>(),
         },
         "commands": commands,
+        "form": forms.time_zone.as_ref().map(|z| json!({ "relations": form_relations, "defaults": forms.defaults, "time_zone": z })),
         "update_fields": b.update.as_ref().and_then(|u| u.edge_list().cloned()),
         "create_fields": b.create.as_ref().and_then(|u| u.fields.clone()),
         // One-to-one children a create may carry under their entity's name (`create.with`), with the link the kernel sets.

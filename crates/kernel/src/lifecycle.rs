@@ -565,12 +565,17 @@ impl Kernel {
         given.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         command::check_requires(name, cmd, &given)?;
         command::check_guards(name, cmd, &env)?;
+        let caller = fields.clone();
         fields.extend(command::set_fields(t, cmd, &env)?);
         // Every value written, the caller's and the command's own, points at a record the caller may see.
         self.check_refs(s, ctx, t, Some(&cur), &fields).await?;
         if let (Some(f), Some(to)) = (state_field, &cmd.to) {
             fields.insert(f.to_string(), Value::Text(to.clone()));
         }
+        // Form rules (ADR 033), on the record as the command leaves it.
+        self.form_rules(s, ctx, t, Some(&cur), &caller, &mut fields)
+            .await?
+            .map_or(Ok(()), Err)?;
         command::check_locks(
             &t.locks,
             &command::changed(&cur, &fields),

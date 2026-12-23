@@ -342,6 +342,10 @@ reasons:
   - { code: period.current_taken, status: 409 }
   - { code: period.current_archived, status: 422 }
   - { code: period.in_use, status: 409 }
+  # Form rules (ADR 033): a value for a hidden field, a required answer missing, a change of a read-only field.
+  - { code: form.field_hidden, status: 422, params: [field] }
+  - { code: form.field_required, status: 422, params: [field] }
+  - { code: form.field_read_only, status: 409, params: [field] }
   # Tenant screen overlays (ADR 030, lane BO-S).
   - { code: ui.overlay.format, status: 422, params: [path] }
   - { code: ui.overlay.too_large, status: 422, params: [max] }

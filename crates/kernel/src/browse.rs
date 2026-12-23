@@ -521,7 +521,7 @@ const WEEK_STARTS_ON: ConfigKey = ConfigKey("tenant.week_starts_on");
 
 impl Kernel {
     /// The tenant's calendar now (zone and week start, both validated when set).
-    async fn calendar(
+    pub(crate) async fn calendar(
         &self,
         tx: &TenantTx,
         tenant: TenantId,
