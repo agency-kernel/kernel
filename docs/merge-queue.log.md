@@ -483,3 +483,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 10:06 | `approved/kppl/learner-surname-limit/c02d2ec2b021` | 1 | conflict | kppl/learner-surname-limit does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51299241701 |
 | 2026-12-23 10:06 | `approved/kppl/learner-surname-form/6519e7610145` | 1 | conflict | kppl/learner-surname-form does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51301142437 |
 | 2026-12-23 10:51 | `approved/kmod/mask-related-whole/79e31d0e725a` | 1 | landed | main is now c8753d429113; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51305994007 |
+| 2026-12-23 12:03 | `approved/krpt/metric-decl/9e04933c9174` | 1 | landed | in a batch of 2; main is now 7a2406f5e744; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51309651938 |
