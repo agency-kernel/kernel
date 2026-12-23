@@ -265,6 +265,8 @@ fn redeem_limited(scope: &str, retry_after: u64) -> PortError {
 /// The identity provider: token verification and the userinfo endpoint for invitations.
 pub struct SignIn {
     pub verifier: OidcVerifier,
+    /// The platform operators' verifier, its own audience (ADR 029); `None`: this deployment has no operator door.
+    pub(crate) operators: Option<OidcVerifier>,
     userinfo_url: String,
     http: reqwest::Client,
     limits: RedeemLimits,
@@ -330,6 +332,7 @@ impl SignIn {
             .map_err(|e| format!("http client: {e}"))?;
         Ok(Self {
             verifier: OidcVerifier::new(cfg)?,
+            operators: None,
             userinfo_url,
             http,
             limits,
@@ -365,12 +368,16 @@ impl SignIn {
             keys_max: n(REDEEM_KEYS_MAX)? as usize,
         };
         let address_header = address_header_from_env()?;
-        Self::new(
+        let s = Self::new(
             OidcConfig::from_env(setting)?,
             userinfo,
             limits,
             Some(address_header.as_str()),
-        )
+        )?;
+        match crate::platform::audience_from_env() {
+            Some(a) => s.with_operators(&a),
+            None => Ok(s),
+        }
     }
 
     /// The provider's verified email of the token's subject, if it has one; `authorization` is the header sent to the

@@ -42,6 +42,7 @@ fn problems(mounted: &BTreeSet<(String, String)>) -> Vec<String> {
 
 fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>) -> Vec<String> {
     let cedar = read(&root().join("packs/tutoring/access/schema.cedarschema"));
+    let operator_schema = read(&root().join("crates/kernel/src/platform/operators.cedarschema"));
     let actions: BTreeSet<String> = regex::Regex::new(r#"action\s+((?:"\w+"\s*,?\s*)+)"#)
         .unwrap()
         .captures_iter(&cedar)
@@ -101,6 +102,7 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
         "generic_api",
         "health",
         "kernel",
+        "platform",
         "ui",
     ] {
         for r in reg[section].as_sequence().into_iter().flatten() {
@@ -131,6 +133,20 @@ fn problems_in(reg: &serde_yaml_ng::Value, mounted: &BTreeSet<(String, String)>)
                         && r["guard"].is_null()
                         && r["entity"].is_null()
                 }
+                // The platform operator's routes (ADR 029): a declared action on an area of the operators' own schema,
+                // under /v1/platform/ and nowhere else.
+                _ if section == "platform" => {
+                    key.1.starts_with("/v1/platform/")
+                        && r["entity"].is_null()
+                        && r["command"].is_null()
+                        && r["guard"].is_null()
+                        && r["action"]
+                            .as_str()
+                            .is_some_and(|a| operator_schema.contains(&format!("action \"{a}\" ")))
+                        && operator_schema.contains(&format!("entity {};", s("resource")))
+                }
+                // And no other section holds a platform route.
+                _ if key.1.starts_with("/v1/platform") => false,
                 // Kernel resources: a declared action on a kernel entity type, no entity, command or guard.
                 _ if section == "kernel" => {
                     r["entity"].is_null()

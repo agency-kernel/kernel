@@ -1,0 +1,13 @@
+// The platform operator's own access model (ADR 029 item 1): operator roles are platform data, never tenant roles, and
+// nothing here names a tenant record. A new platform area adds its resource and its actions here.
+entity OperatorRole enum ["platform_admin", "support", "read_only"];
+entity Operator {
+  role: OperatorRole,
+};
+// The operator accounts themselves.
+entity Operators;
+
+action "view" appliesTo {
+  principal: [Operator],
+  resource: [Operators],
+};

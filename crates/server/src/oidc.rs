@@ -136,6 +136,15 @@ struct Claims {
     rest: serde_json::Map<String, serde_json::Value>,
 }
 
+/// Whether a token names `audience`: `aud` is one text or a list of them (RFC 7519, 4.1.3).
+fn names_audience(c: &Claims, audience: &str) -> bool {
+    match c.rest.get("aud") {
+        Some(serde_json::Value::String(a)) => a == audience,
+        Some(serde_json::Value::Array(l)) => l.iter().any(|a| a.as_str() == Some(audience)),
+        _ => false,
+    }
+}
+
 #[derive(Default)]
 struct Keys {
     by_kid: HashMap<String, DecodingKey>,
@@ -154,6 +163,9 @@ enum Lookup {
 
 pub struct OidcVerifier {
     cfg: OidcConfig,
+    /// An audience whose tokens are never accepted, even when they also name this verifier's own (ADR 029: an
+    /// operator token and a tenant token are never one token).
+    refused: Option<String>,
     http: reqwest::Client,
     keys: RwLock<Keys>,
     /// One fetch at a time; the others wait for its result.
@@ -214,10 +226,17 @@ impl OidcVerifier {
             .map_err(|e| format!("http client: {e}"))?;
         Ok(Self {
             cfg,
+            refused: None,
             http,
             keys: RwLock::new(Keys::default()),
             fetching: Mutex::new(()),
         })
+    }
+
+    /// Refuses every token that names `audience`, whatever else it names.
+    pub(crate) fn refusing(mut self, audience: &str) -> Self {
+        self.refused = Some(audience.to_string());
+        self
     }
 
     pub fn config(&self) -> &OidcConfig {
@@ -248,6 +267,13 @@ impl OidcVerifier {
         let c = jsonwebtoken::decode::<Claims>(token, &key, &v)
             .map_err(|_| invalid())?
             .claims;
+        if self
+            .refused
+            .as_deref()
+            .is_some_and(|a| names_audience(&c, a))
+        {
+            return Err(invalid());
+        }
         Self::identity_of(c)
     }
 

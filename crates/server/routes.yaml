@@ -353,6 +353,13 @@ kernel:
   - { method: GET, path: "/v1/inbox", action: view, resource: Inbox, kind: list }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }
+# bo-platform (lane BO-P, ADR 029): the platform operator's routes (`crates/server/src/platform/`), under /v1/platform/
+# only, for operator tokens only (their own audience). The action is checked on a platform area of the operators' own
+# Cedar schema (`crates/kernel/src/platform/operators.cedarschema`), never on a pack entity.
+platform:
+  - { method: GET, path: "/v1/platform/me", action: view, resource: Operators, kind: detail }
+  - { method: GET, path: "/v1/platform/operators", action: view, resource: Operators, kind: list }
+# end bo-platform
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate
 # (`crates/server/src/health.rs`). Only `kind: health` entries go here, and they answer no tenant data.
 health:

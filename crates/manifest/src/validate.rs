@@ -47,6 +47,7 @@ pub const VERSION: &str = "version";
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
 pub const KERNEL_TABLES: [&str; 17] = [
     "accounts",
+    "platform_operators",
     "account_links",
     "tenants",
     "org_closure",

@@ -91,13 +91,33 @@ fn ts_options(ts: &str) -> (Lists, BTreeMap<String, String>) {
     (lists, labels)
 }
 
+/// The operator roles, from their one source: the enum of the platform's own Cedar schema (ADR 029). No blueprint
+/// declares a platform table, so its closed list is checked against that schema.
+fn operator_roles() -> Vec<String> {
+    let schema = read(&root().join("crates/kernel/src/platform/operators.cedarschema"));
+    regex::Regex::new(r"entity OperatorRole enum \[([^\]]*)\]")
+        .unwrap()
+        .captures(&schema)
+        .map(|c| c[1].replace('"', "'"))
+        .map(|l| quoted(&l))
+        .unwrap_or_default()
+}
+
 /// Differences between the declared lists and the three artefacts.
 fn drift(pack: &std::path::Path, sql: &str, ts: &str, i18n: &[String]) -> Vec<String> {
     let (want, want_labels) = declared(pack);
     let (opts, opt_labels) = ts_options(ts);
     let mut out = vec![];
+    let mut checks = sql_checks(sql);
+    let (roles, key) = (operator_roles(), "platform_operators.role");
+    match checks.remove(key) {
+        Some(h) if h == roles && !roles.is_empty() => {}
+        h => out.push(format!(
+            "database CHECK {key}: {h:?}, operator schema {roles:?}"
+        )),
+    }
     for (what, have) in [
-        ("database CHECK", sql_checks(sql)),
+        ("database CHECK", checks),
         ("API type", ts_types(ts)),
         ("UI options", opts),
     ] {
@@ -158,7 +178,11 @@ fn h7_drift_is_reported_on_broken_artefacts() {
     let sql = read(&root().join("crates/kernel/generated/tenant_tables.sql"));
     let ts = read(&pack.join("generated/closed-values.ts"));
     // The database constraint lost a value, the API type gained one, an option label points nowhere.
-    let sql_bad = sql.replacen("'draft', 'signed'", "'draft'", 1);
+    let sql_bad = sql.replacen("'draft', 'signed'", "'draft'", 1).replacen(
+        "'support', 'read_only'",
+        "'support'",
+        1,
+    );
     let ts_bad = ts
         .replacen("'active' | 'ended'", "'active' | 'ended' | 'paused'", 1)
         .replacen(
@@ -169,6 +193,7 @@ fn h7_drift_is_reported_on_broken_artefacts() {
     let d = drift(&pack, &sql_bad, &ts_bad, &i18n());
     for want in [
         "database CHECK reports.status",
+        "database CHECK platform_operators.role",
         "API type series.status",
         "label state.report.sealed",
     ] {
