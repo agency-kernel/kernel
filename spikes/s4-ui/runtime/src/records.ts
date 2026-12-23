@@ -46,7 +46,58 @@ export type EntityMeta = {
   display?: string | null;
   /** The list contract; `operators` (per field) and `spans` when the server serves them. */
   list?: { search: string[]; filter: string[]; sort: string[]; default_sort?: string | null; operators?: Record<string, string[]>; spans?: string[] };
+  /** The agency's zone and whether its pages show a reader their own time too (k-timezone-badge), the same in
+   *  every entity's meta. */
+  times?: AgencyTimes;
 };
+/** The agency's time zone (`tenant.time_zone`) and its both-times switch (`tenant.show_both_times`). */
+export type AgencyTimes = { zone: string; both: boolean };
+
+/** The agency's times for a page: the `times` of the meta of the first entity it reads (the records api caches metas,
+ *  so this asks nothing new). Null when the page reads no entity, the meta has none or cannot be read: times then
+ *  show as before. */
+export async function agencyTimes(api: { meta(entity: string): Promise<EntityMeta | null> }, t: RecordsTenant, data: Record<string, { query: string }>, root?: unknown): Promise<AgencyTimes | null> {
+  const e = timesEntity(t, data, root);
+  if (!e) return null;
+  try {
+    const z = (await api.meta(e))?.times;
+    return z && typeof z.zone === 'string' ? { zone: z.zone, both: z.both === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads that are no entity's records, so have no meta: the agency's settings, the people directory and the
+ *  signed-in member's inbox (kernel reads with shapes of their own; `/v1/meta/inbox` is refused). */
+const NO_META = new Set(['settings', 'directory', 'inbox']);
+
+/** The entity a page reads first, whose meta (cached) gives the agency's times: its data entries', else the query a
+ *  block of its tree names in its own props (a history, a form's list), in document order. A read with no meta is
+ *  passed over (rev8 kmob #136: a page whose first block is the inbox took no times at all). */
+export function timesEntity(t: RecordsTenant, data: Record<string, { query: string }>, root?: unknown): string | undefined {
+  const entityOf = (q: string) => {
+    const d = t.queries[q];
+    return d && !NO_META.has(d.kind ?? '') ? d.entity : undefined;
+  };
+  for (const b of Object.values(data)) {
+    const e = entityOf(b.query);
+    if (e) return e;
+  }
+  const walk = (n: unknown): string | undefined => {
+    if (!n || typeof n !== 'object') return undefined;
+    if (Array.isArray(n)) {
+      for (const x of n) {
+        const e = walk(x);
+        if (e) return e;
+      }
+      return undefined;
+    }
+    const q = (n as { props?: { query?: unknown } }).props?.query;
+    const e = typeof q === 'string' ? entityOf(q) : undefined;
+    return e ?? walk(Object.values(n as Record<string, unknown>));
+  };
+  return walk(root);
+}
 
 /**
  * The entity's metadata with a list's own wording of option and state values (G-PCA-21: `option_labels`, by field then

@@ -477,7 +477,7 @@ function Detail({ node, ctx }: NodeProps) {
     return (
       <Card style={{ gap: 6 }}>
         <H level={2}>{v(p.title)}</H>
-        {p.subtitle && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale)).join(' · ')}</Txt>}
+        {p.subtitle && <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>{p.subtitle.map((s: string) => formatValue(getPath(row, s), s === 'start' ? 'datetime-short' : undefined, ctx.locale, bothTimes(ctx.doc))).join(' · ')}</Txt>}
         {(p.badges ?? []).map((b: any) => <Pill key={b.field} v={getPath(row, b.field)} ctx={ctx} tones={b.tone_map} />)}
         {actions}
       </Card>

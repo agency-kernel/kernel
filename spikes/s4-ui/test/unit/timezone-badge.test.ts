@@ -83,3 +83,42 @@ test('web and both native format options carry both times from the document (rev
   const logic = await import('../../native/src/blocks/records/logic.ts');
   assert.deepEqual(pick(logic.formatOptions(doc)), want, 'native records formatOptions');
 });
+
+test('the agency times from the meta reach the document, and the formats through it (part B2)', async () => {
+  const { bothTimes, withTimes, timesEntity } = await import('@s4/runtime');
+  const strings = { 'runtime.your_time': '{time} your time' };
+  const doc = { kind: 'screen', strings, settings: { currency: 'EUR' } };
+  const on = withTimes(doc, { zone: PARIS, both: true });
+  assert.deepEqual(on.settings, { currency: 'EUR', time_zone: PARIS, dual_time: true }, 'the document keeps its own settings');
+  assert.deepEqual(bothTimes(on), { agency: PARIS, yourTime: '{time} your time' });
+  assert.deepEqual(bothTimes(withTimes(doc, { zone: PARIS, both: false })), {}, 'the tenant switched both times off');
+  assert.equal(withTimes(doc, null), doc, 'no times yet: the same document');
+  assert.equal(withTimes(doc, { both: true }), doc, 'times without a zone are ignored');
+  const t = { tenant: 'x', commands: [], queries: { q1: { entity: 'occurrence' }, q2: { entity: 'series' } } } as any;
+  assert.equal(timesEntity(t, { a: { query: 'nope' }, b: { query: 'q2' } }), 'series', 'the first entry whose query is known');
+  assert.equal(timesEntity(t, {}), undefined);
+  // a page whose blocks name their own queries (a history in a tab) and has no data entries
+  const root = { type: 'stack', id: 'root', children: [{ type: 'region', id: 'tabs', children: [{ type: 'block', id: 'trail', block: 'history@1', props: { query: 'q2' } }] }] };
+  assert.equal(timesEntity(t, {}, root), 'series', 'a block\'s own query, when the page has no data entries');
+  assert.equal(timesEntity(t, { a: { query: 'q1' } }, root), 'occurrence', 'the data entries first');
+  // the sessions page: the inbox first, then the list. The inbox is a kernel read with no meta: the list's entity
+  // gives the times (rev8 kmob #136); so with the settings and the people directory
+  const k = { ...t, queries: { ...t.queries, inbox: { entity: 'inbox', kind: 'inbox' }, settings: { entity: 'settings', kind: 'settings' }, people: { entity: 'people', kind: 'directory' } } };
+  const page = { type: 'stack', id: 'root', children: [{ type: 'block', id: 'inbox', block: 'inbox@1', props: { query: 'inbox' } }, { type: 'block', id: 'list', block: 'table@2', props: { query: 'q1' } }] };
+  assert.equal(timesEntity(k, {}, page), 'occurrence', 'A READ WITH NO META IS PASSED OVER: the inbox first, then the list');
+  assert.equal(timesEntity(k, { s: { query: 'settings' }, p: { query: 'people' }, l: { query: 'q2' } }), 'series', 'A DATA ENTRY WITH NO META IS PASSED OVER');
+});
+
+test('a page asks the agency times of the first entity it reads, and shows as before without them', async () => {
+  const { agencyTimes } = await import('@s4/runtime');
+  const t = { tenant: 'x', commands: [], queries: { q1: { entity: 'occurrence' } } } as any;
+  const asked: string[] = [];
+  const api = (meta: unknown) => ({ meta: async (e: string) => (asked.push(e), meta as any) });
+  assert.deepEqual(await agencyTimes(api({ times: { zone: PARIS, both: true } }), t, { a: { query: 'q1' } }), { zone: PARIS, both: true });
+  assert.deepEqual(asked, ['occurrence'], 'the meta of the entity the page reads');
+  assert.deepEqual(await agencyTimes(api({ times: { zone: PARIS } }), t, { a: { query: 'q1' } }), { zone: PARIS, both: false }, 'a switch not given is off');
+  assert.equal(await agencyTimes(api({}), t, { a: { query: 'q1' } }), null, 'an older server gives none');
+  assert.equal(await agencyTimes(api({ times: { zone: PARIS, both: true } }), t, {}), null, 'a page reading no entity');
+  const refused = { meta: async () => { throw new Error('403'); } };
+  assert.equal(await agencyTimes(refused, t, { a: { query: 'q1' } }), null, 'a meta the reader cannot read');
+});

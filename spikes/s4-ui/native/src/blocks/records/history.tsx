@@ -2,7 +2,7 @@
 // label comes from the entity metadata (command, input, option and state labels) or the platform strings (plain
 // writes, causes), as the web history block (web/src/history-block.tsx); the block names no entity, command or state.
 import { View } from 'react-native';
-import { formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
+import { bothTimes, formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
 import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Card, ErrorState, H, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 
@@ -43,7 +43,7 @@ export function HistoryView({ node, ctx, meta, data }: { node: any; ctx: RenderC
             <View key={e.id} role="listitem" testID={`entry-${e.id}`} style={{ gap: 2 }}>
               <Txt style={{ fontWeight: '700' }}>{actionLabel(e.action)}</Txt>
               <Txt style={{ color: th.c('text.muted'), fontSize: th.small }}>
-                {`${formatValue(e.at, 'datetime', ctx.locale)} · ${e.by_me ? ctx.s('history.by_me', 'You') : ctx.s(`history.cause.${e.cause}`, e.cause)}`}
+                {`${formatValue(e.at, 'datetime', ctx.locale, bothTimes(ctx.doc))} · ${e.by_me ? ctx.s('history.by_me', 'You') : ctx.s(`history.cause.${e.cause}`, e.cause)}`}
               </Txt>
               {changed ? <Txt>{interpolate(ctx.s('history.state', '{before} → {after}'), { before: stateLabel(meta, e.from_state), after: stateLabel(meta, e.to_state) })}</Txt> : null}
               {keys.map((k) => (

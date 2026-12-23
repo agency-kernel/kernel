@@ -1,7 +1,7 @@
 // The history block: the trail of one record (newest first) as the records API serves it, for any entity. Every
 // label comes from the entity metadata (command and input labels, option and state labels) or the platform strings
 // (plain writes, causes); the block names no entity, command, input or state.
-import { formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
+import { bothTimes, formatValue, interpolate, type EntityMeta, type Row } from '@s4/runtime';
 import { useBinding, type NodeProps, type RenderCtx } from '@s4/runtime/host';
 import { useMeta } from './records-blocks.tsx';
 import { BlockState, ErrorState } from './block-state.tsx';
@@ -45,7 +45,7 @@ export const HistoryBlock = ({ node, ctx }: NodeProps) => {
                 <strong>{actionLabel(ctx, meta, e.action)}</strong>
                 <span className="meta">
                   {' · '}
-                  <time dateTime={e.at}>{formatValue(e.at, 'datetime', ctx.locale)}</time>
+                  <time dateTime={e.at}>{formatValue(e.at, 'datetime', ctx.locale, bothTimes(ctx.doc))}</time>
                   {' · '}
                   <span data-actor={e.by_me ? 'me' : e.cause}>{e.by_me ? ctx.s('history.by_me', 'You') : ctx.s(`history.cause.${e.cause}`, e.cause)}</span>
                 </span>
