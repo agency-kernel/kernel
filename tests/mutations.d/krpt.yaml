@@ -1,0 +1,169 @@
+# Mutation checks of the measures (ADR 025; format and rules: tests/mutations.d/README.md).
+format: mutations/1
+mutations:
+  # A measure's rows are the reader's own: without their view, a site's coordinator counts every site.
+  - id: metrics-readers-view
+    rule: GR5
+    file: crates/kernel/src/query.rs
+    search: |2
+          let n = m.select(t, masks, part, &mut b)?;
+          let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+          let w = where_clause(t, &mut b, extra, access)?;
+    replace: |2
+          let n = m.select(t, masks, part, &mut b)?;
+          let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+          let _ = access;
+          let w = where_clause(t, &mut b, extra, &Residual::Always)?;
+    run: cargo test -p server --all-features --test metrics each_measure_equals_a_hand_count_under_the_readers_view
+    fails_with: "is not the hand count of the sessions they may see"
+    needs: [db]
+
+  # A measured field is read through the reader's masks: raw, a parent reads the average of ratings hidden from them.
+  - id: metrics-field-mask
+    rule: S66
+    file: crates/kernel/src/metrics.rs
+    search: "            Some(Of::Column(c, _)) => cond_col(t, c, masks, b)?,\n"
+    replace: "            Some(Of::Column(c, _)) => c.to_string(),\n"
+    run: cargo test -p server --all-features --test metrics a_measure_reads_a_field_through_the_readers_mask
+    fails_with: "a measure shows a parent the average of ratings hidden from them"
+    needs: [db]
+
+  # The definition's filter holds beside the request's: dropped, a request reads hours that were never delivered.
+  - id: metrics-definition-filter
+    rule: GR1
+    file: crates/kernel/src/browse.rs
+    search: "        parts.extend(b.measure.as_ref().and_then(|m| m.filter.clone()));\n"
+    replace: "        parts.extend(b.measure.as_ref().and_then(|m| m.part.clone()));\n"
+    run: cargo test -p server --all-features --test metrics a_request_narrows_a_measure_and_cannot_widen_it
+    fails_with: "the definition's filter still holds"
+    needs: [db]
+
+  # A reader who sees no record of the entity gets the answer of a measure that does not exist.
+  - id: metrics-unseen-is-unknown
+    rule: GK5
+    file: crates/kernel/src/metrics.rs
+    search: "            if v.full == Residual::Never && !v.summary_only {\n"
+    replace: "            if v.full == Residual::Never && v.summary_only {\n"
+    run: cargo test -p server --all-features --test metrics an_unseen_measure_answers_like_an_unknown_one
+    fails_with: "a measure the reader may not see is told apart from an unknown one"
+    needs: [db]
+
+  # Only the declared fields cut a measure.
+  - id: metrics-declared-dimensions
+    rule: GR2
+    file: crates/kernel/src/metrics.rs
+    search: "        if let Some(f) = b.group_by.iter().find(|f| !d.by.contains(f)) {\n"
+    replace: "        if let Some(f) = b.group_by.iter().find(|f| f.is_empty()) {\n"
+    run: cargo test -p server --all-features --test metrics a_measure_is_cut_by_its_declared_fields_only
+    fails_with: "a measure is cut by a field it does not declare"
+    needs: [db]
+
+  # A field a measure is cut by is read through the masks too: raw, a parent reads the categories hidden from them.
+  - id: metrics-cut-mask
+    rule: S66
+    file: crates/kernel/src/query.rs
+    search: "                format!(\"({})::text\", cond_col(t, col, masks, &mut b)?),\n"
+    replace: "                format!(\"({col})::text\"),\n"
+    run: cargo test -p server --all-features --test metrics a_measure_reads_a_field_through_the_readers_mask
+    fails_with: "shows a parent categories hidden from them"
+    needs: [db]
+
+  # Delivered work leaves a joint session's parent out.
+  - id: metrics-joint-once-per-tutor
+    rule: GR1
+    file: packs/tutoring/metrics.yaml
+    search: "    filter: { and: [{ field: status, op: eq, value: done }, { field: kind, op: not_in, values: [joint] }] }\n    time: starts_at\n    by: [site_id, kind, delivery_mode]\n"
+    replace: "    filter: { field: status, op: eq, value: done }\n    time: starts_at\n    by: [site_id, kind, delivery_mode]\n"
+    run: cargo test -p server --all-features --test metrics a_joint_session_counts_once_per_tutor_or_once
+    fails_with: "counts a joint session more often than its reading says"
+    needs: [db]
+
+  # A reader of summaries measures summary fields only.
+  - id: metrics-summary-fields
+    rule: G41
+    file: crates/kernel/src/browse.rs
+    search: "                        .chain(b.measure.iter().flat_map(|m| m.fields())),\n"
+    replace: "                        .chain(std::iter::empty()),\n"
+    run: cargo test -p server --all-features --test metrics a_reader_of_summaries_measures_summary_fields_only
+    fails_with: "supports tells a reader of summaries a field"
+    needs: [db]
+
+  # ... and splits a share on summary fields only: else the share tells them the hidden value.
+  - id: metrics-summary-part
+    rule: G41
+    file: crates/kernel/src/browse.rs
+    search: "                crate::masks::summary_terms(t, &part, std::iter::empty())?;\n"
+    replace: "            let _ = ();\n"
+    run: cargo test -p server --all-features --test metrics a_reader_of_summaries_measures_summary_fields_only
+    fails_with: "in_groups tells a reader of summaries a field"
+    needs: [db]
+
+  # The field a count takes once is read through the masks: raw, a parent reads how many hidden values there are.
+  - id: metrics-once-per-mask
+    rule: S66
+    file: crates/kernel/src/metrics.rs
+    search: "                cond_col(t, f, masks, b)?,\n"
+    replace: "                f,\n"
+    run: cargo test -p server --all-features --test metrics once_per_and_spans_read_through_the_readers_masks
+    fails_with: "tells a parent how many modes there are"
+    needs: [db]
+
+  # Both ends of a span are read through the masks.
+  - id: metrics-span-mask
+    rule: S66
+    file: crates/kernel/src/metrics.rs
+    search: "                let d = format!(\n                    \"({} - {})\",\n                    cond_col(t, to, masks, b)?,\n                    cond_col(t, from, masks, b)?\n                );\n"
+    replace: "                let d = format!(\"({to} - {from})\");\n"
+    run: cargo test -p server --all-features --test metrics once_per_and_spans_read_through_the_readers_masks
+    fails_with: "tells a parent when a section was sent back"
+    needs: [db]
+
+  # A pack whose measure does not fit its table stops start-up.
+  - id: metrics-start-up
+    rule: GR2
+    file: crates/kernel/src/metrics.rs
+    search: "        for (table, d) in self.pack_metrics() {\n"
+    replace: "        for (table, d) in self.pack_metrics().iter().take(0) {\n"
+    run: cargo test -p server --all-features --test metrics a_measure_that_does_not_fit_stops_start_up
+    fails_with: "the host starts with a measure that does not fit its table"
+    needs: [db]
+
+  # A module that is off has no catalogue of measures.
+  - id: metrics-module-off
+    rule: GK5
+    file: crates/kernel/src/metrics.rs
+    search: "            self.module_gate(&s.tx, ctx.tenant, t).await?;\n"
+    replace: "            let _ = ();\n"
+    run: cargo test -p server --all-features --test metrics a_module_that_is_off_has_no_measures
+    fails_with: "the kernel lists the measures of a module that is off"
+    needs: [db]
+
+  # A count of no record is zero, not unknown.
+  - id: metrics-no-record
+    rule: GR1
+    file: crates/kernel/src/metrics.rs
+    search: "                Count | Distinct => Value::Int(0),\n"
+    replace: "                Count | Distinct => Value::Null,\n"
+    run: cargo test -p server --all-features --test metrics no_record_is_zero_and_no_share
+    fails_with: "of no record"
+    needs: [db]
+
+  # An agency's own measure is checked before it is stored.
+  - id: metrics-own-must-fit
+    rule: GR2
+    file: crates/kernel/src/settings.rs
+    search: "            KeyType::MetricSet => self.check_own_metrics(v),\n"
+    replace: "            KeyType::MetricSet => Ok(()),\n"
+    run: cargo test -p server --all-features --test metrics an_agencys_own_measure_must_fit
+    fails_with: "an own measure that does not fit is stored"
+    needs: [db]
+
+  # A stored own measure is checked again when it is read: a pack measure keeps its id.
+  - id: metrics-own-checked-at-read
+    rule: GR2
+    file: crates/kernel/src/metrics.rs
+    search: ".filter(|d| self.own_metric(d).is_ok_and(|of| of == table)),"
+    replace: ".filter(|d| self.own_metric(d).map_or(true, |of| of == table)),"
+    run: cargo test -p server --all-features --test metrics an_agencys_own_measure_must_fit
+    fails_with: "an own measure that no longer fits is offered"
+    needs: [db]

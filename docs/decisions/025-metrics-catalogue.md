@@ -159,6 +159,18 @@ list query instead of by a second compiler, so section 1 changes as follows for 
 Not built yet: versions and the lock, day, week and month grains, the synthetic flag, and the analytics views. Sections
 2 to 5 stand for them, and they read this catalogue when they come.
 
+How the kernel computes one (`Browse.measure`): its records are the reader's list, and every column is read through the
+reader's masks; there is no other path to a figure. `GET /v1/metrics/{entity}` lists the measures and
+`GET /v1/metrics/{entity}/{id}` answers one, narrowed by the list's own parameters and cut by its declared fields. A
+field hidden from the reader has one empty category, never its values. Start-up refuses a pack whose measure does not fit
+its table.
+
+An agency adds its own in the setting `metrics.own` (type `metric_set`, tenant scope, at most 50): the same entries, with
+`labels` (a text per language, English at least) for `label`. Each is checked against its entity before it is stored: a
+pack measure's id, an entity the lists do not serve and a field its list does not offer are refused (`metric.invalid`, or
+the filter's own refusal). It is checked again when read, so one that a pack update broke is left out of the catalogue
+and never computed. The entity's metadata lists what may be measured (`list.measure`).
+
 A joint session is one parent occurrence with a child per tutor. A figure of delivered work leaves the parent out; a
 figure of meetings leaves the children out. The pack says which one each figure takes.
 

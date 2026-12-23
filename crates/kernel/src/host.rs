@@ -110,6 +110,17 @@ impl Kernel {
             messaging: messaging::Declarations::from_manifest(m),
             modules: modules::Modules::from_manifest(m),
             automations: automations::Declarations::from_manifest(m),
+            metrics: m
+                .metrics
+                .iter()
+                .filter_map(|d| Some((m.blueprint(&d.entity)?.table.clone(), d.clone())))
+                .collect(),
+            listed: m
+                .blueprints
+                .iter()
+                .filter(|b| b.generic_api)
+                .map(|b| (b.entity.clone(), b.table.clone()))
+                .collect(),
         });
         self
     }

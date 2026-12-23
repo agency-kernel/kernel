@@ -170,6 +170,7 @@ impl Kernel {
         let deep = match d.ty {
             KeyType::ModuleSet => self.check_module_set(v),
             KeyType::FlowSet => self.check_flow_set(key, v),
+            KeyType::MetricSet => self.check_own_metrics(v),
             _ => Ok(()),
         };
         match deep {

@@ -201,7 +201,7 @@ fn projection(t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, 
 }
 
 /// A readable column inside a condition: a label or an internal field is its masked expression.
-fn cond_col(
+pub(crate) fn cond_col(
     t: &Table,
     col: &str,
     masks: &[LabelMask],
@@ -891,6 +891,37 @@ pub(crate) fn count_grouped_of(
     let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
     let w = where_clause(t, &mut b, extra, access)?;
     Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w} GROUP BY 1", t.name)))
+}
+
+/// A measure over the rows `count_list_of` counts, one row per value of `by` (its text first; null without `by`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn measured(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    by: Option<&str>,
+    counts: &[Count],
+    masks: &[LabelMask],
+    m: &crate::metrics::Measure,
+    part: Option<&Compiled>,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let (g, group) = match by {
+        Some(f) => {
+            let col = readable_field(t, f)?;
+            (
+                format!("({})::text", cond_col(t, col, masks, &mut b)?),
+                " GROUP BY 1",
+            )
+        }
+        None => ("NULL::text".to_string(), ""),
+    };
+    let n = m.select(t, masks, part, &mut b)?;
+    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let w = where_clause(t, &mut b, extra, access)?;
+    Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w}{group}", t.name)))
 }
 
 /// Ids among `ids` that satisfy an access condition (per-row action flags).
