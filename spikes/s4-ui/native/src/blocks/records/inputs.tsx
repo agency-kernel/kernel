@@ -6,9 +6,12 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { SEGMENTED_WIDGET } from '@s4/schema';
-import { decimalInput, decimalInputText, decimalOf, decimalScale, displayOf, interpolate, type FieldMeta, type Row } from '@s4/runtime';
+import { decimalInput, decimalInputText, decimalOf, decimalScale, displayOf, interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import type { RenderCtx } from '@s4/runtime/host';
 import { segmentedFits } from '../../../../web/src/blocks/segmented/logic.ts';
+import { pickerArgs, sourceOf } from '../../../../web/src/blocks/picker/logic.ts';
+import { useOnlyOption } from '../../../../web/src/blocks/picker/hooks.ts';
+import { pickerHint } from '../../../../web/src/blocks/picker/hint.ts';
 import { NativeSegmented } from '../../../../web/src/blocks/segmented/native.tsx';
 import { Btn, useMeta, useRecords, useT } from '../kit.tsx';
 import { fromLocalInput, intOf, localInput, scaleOf, toggled } from './logic.ts';
@@ -130,7 +133,7 @@ function WallTime({ th, err, a11y, value, zone, set }: { th: any; err?: string; 
  * caller's view to the search), each record shown by the target's display; the value is the chosen id. A people
  * picker (`send`) searches a directory query and sends the person's link field, never offering one without it.
  */
-export function RefPicker({ m, f, value, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; label: string; shown?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
+export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, shown, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; label: string; shown?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
   const th = useT();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -141,7 +144,12 @@ export function RefPicker({ m, f, value, label, shown, set, id, err, ctx }: { m:
     const t = setTimeout(() => setDq(q), 300);
     return () => clearTimeout(t);
   }, [q]);
-  const rows = useRecords({}, ctx, dq ? { q: dq } : {}, open ? f.picker.query : undefined).res.rows;
+  // A declared source (ADR 035): only what fits the form's values, once its parents are set.
+  const args = pickerArgs(sourceOf(m), values, target, dq);
+  const rows = useRecords({}, ctx, args ?? {}, open && args ? f.picker.query : undefined).res.rows;
+  const template = sourceOf(m)?.search?.label ?? target?.display;
+  const hint = pickerHint(m, meta, values, q, ctx);
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling }, value, (r) => set(String(r.id), displayOf(template, r as any)));
   const placeholder = f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'));
   return (
     <View style={{ gap: th.space(1) }}>
@@ -155,6 +163,8 @@ export function RefPicker({ m, f, value, label, shown, set, id, err, ctx }: { m:
         aria-invalid={err ? true : undefined}
         aria-required={m?.required || undefined}
         placeholder={placeholder}
+        editable={!hint?.waiting}
+        aria-disabled={hint?.waiting || undefined}
         value={open ? q : (shown ?? (value ? String(value) : ''))}
         onFocus={() => setOpen(true)}
         onChangeText={(t: string) => (setOpen(true), setQ(t))}
@@ -164,7 +174,7 @@ export function RefPicker({ m, f, value, label, shown, set, id, err, ctx }: { m:
           {rows.flatMap((r: Row) => {
             const sent = send ? r[send] : r.id;
             if (send && (typeof sent !== 'string' || sent === '')) return [];
-            const text = send ? String(r.display_name ?? '') : displayOf(target?.display, r as any);
+            const text = send ? String(r.display_name ?? '') : displayOf(template, r as any);
             return [
               <Pressable key={String(r.id)} role="option" aria-selected={String(sent) === String(value)} onPress={() => (set(String(sent), text), setOpen(false), setQ(''))} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: th.space(2) }}>
                 <Text style={{ fontSize: th.font, fontFamily: th.family, color: th.c('text.default') }}>{text}</Text>
@@ -173,6 +183,7 @@ export function RefPicker({ m, f, value, label, shown, set, id, err, ctx }: { m:
           })}
         </View>
       ) : null}
+      {hint && (hint.waiting || open) ? <Text style={{ fontSize: th.small, fontFamily: th.family, color: th.c('text.muted') }}>{hint.text}</Text> : null}
     </View>
   );
 }

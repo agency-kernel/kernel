@@ -27,6 +27,9 @@ import { MultiPicker } from './multi-picker.tsx';
 import { cardsAt, hideOrder, podiumOf, rankField, ranks } from './blocks/table/logic.ts';
 import { useColumnFit } from './blocks/table/fit.ts';
 import { RowDetail, RowDetailToggle } from './blocks/row-detail/web.tsx';
+import { clearedBy, clearedValues, pickerArgs, sourceOf } from './blocks/picker/logic.ts';
+import { useOnlyOption } from './blocks/picker/hooks.ts';
+import { pickerHint } from './blocks/picker/hint.ts';
 import { BlockState, ErrorState } from './block-state.tsx';
 import { RowActionsMenu } from './blocks/table-limits/web.tsx';
 import { splitActions } from './blocks/table-limits/overflow.ts';
@@ -608,17 +611,24 @@ export const RecordsDetail = ({ node, ctx }: NodeProps) => {
  *  target, so the server applies the caller's view to the search) and shows each record by the target's display.
  *  The value is the chosen id; the current choice is shown by the record's stored label.
  *  A people picker (`picker.send`, G16) searches a directory query instead: it shows each person by name and sends
- *  their link field (`actor_id`), never the directory's own id; a person without one is never offered. */
-export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
+ *  their link field (`actor_id`), never the directory's own id; a person without one is never offered.
+ *  A field with a declared source (ADR 035) offers only what fits the form's `values`, and waits for its parents. */
+export function RefPicker({ m, f, value, values = {}, filling = false, meta, label, set, id, err, ctx }: { values?: Record<string, any>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: any; label?: string; set: (v: any, label?: string) => void; id: string; err?: string; ctx: RenderCtx }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const send: string | undefined = f.picker.send;
   const target = useMeta(ctx, send ? undefined : f.picker.query);
   const dq = useDebounced(q, 300);
-  const rows = useBinding({}, ctx, dq ? { q: dq } : {}, open && !f.picker.multiple ? f.picker.query : undefined).res.rows;
+  const args = pickerArgs(sourceOf(m), values, target, dq);
+  const read = useBinding({}, ctx, args ?? {}, open && args && !f.picker.multiple ? f.picker.query : undefined);
+  // While a source's list loads, the rows held are the old parent's: none is offered.
+  const rows = sourceOf(m) && read.loading ? [] : read.res.rows;
+  const template = sourceOf(m)?.search?.label ?? target?.display;
+  const hint = pickerHint(m, meta, values, q, ctx);
+  useOnlyOption({ m, query: f.picker.query, target, values, ctx, filling: filling && !f.picker.multiple }, value, (r) => set(String(r.id), displayOf(template, r as any)));
   const list = `${id}-options`;
   // Several references in one field (G79): a list of ids, chosen as chips.
-  if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} display={target?.display} set={(v) => set(v)} />;
+  if (f.picker.multiple) return <MultiPicker m={m} f={f} id={id} ctx={ctx} value={value} err={err} display={template} set={(v) => set(v)} target={target} values={values} filling={filling} meta={meta} />;
   return (
     <div className="ref-picker" data-ref={m?.ref ?? undefined}>
       <input
@@ -631,6 +641,7 @@ export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldM
         aria-describedby={err ? `${id}-err` : undefined}
         aria-required={m?.required || undefined}
         placeholder={f.picker.placeholder ?? (m?.label ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: m.label }) : ctx.s('picker.search_plain', 'Search…'))}
+        disabled={hint?.waiting || undefined}
         value={open ? q : (label ?? (value ? String(value) : ''))}
         onFocus={() => setOpen(true)}
         onChange={(e) => (setOpen(true), setQ(e.target.value))}
@@ -640,7 +651,7 @@ export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldM
           {rows.flatMap((r) => {
             const sent = send ? (r as any)[send] : r.id;
             if (send && (typeof sent !== 'string' || sent === '')) return [];
-            const text = send ? String((r as any).display_name ?? '') : displayOf(target?.display, r as any);
+            const text = send ? String((r as any).display_name ?? '') : displayOf(template, r as any);
             return (
               <li key={String(r.id)} role="option" aria-selected={String(sent) === String(value)}>
                 <button type="button" onClick={() => (set(String(sent), text), setOpen(false), setQ(''))}>
@@ -651,6 +662,7 @@ export function RefPicker({ m, f, value, label, set, id, err, ctx }: { m: FieldM
           })}
         </ul>
       )}
+      {hint && (hint.waiting || open) && <span className="ff-hint">{hint.text}</span>}
     </div>
   );
 }
@@ -849,9 +861,11 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
   }, [enabled, meta, loadedFor]);
   const change = (n: string, v: any, extra: Record<string, any> = {}) => {
     const cur = latest.current;
-    cur.values = { ...cur.values, [n]: v };
-    cur.labels = { ...cur.labels, ...extra };
-    cur.touched = new Set([...cur.touched, n]);
+    // A choice that depends on this field is cleared with it, and sent so (ADR 035: the server never clears one).
+    const cleared = v === cur.values[n] ? [] : clearedBy(meta, n, all);
+    cur.values = { ...cur.values, [n]: v, ...clearedValues(meta, cleared) };
+    cur.labels = { ...cur.labels, ...extra, ...Object.fromEntries(cleared.map((k) => [k, ''])) };
+    cur.touched = new Set([...cur.touched, n, ...cleared]);
     setValues(cur.values);
     setLabels(cur.labels);
     setTouched(cur.touched);
@@ -928,6 +942,9 @@ const RecordForm = ({ node, ctx }: NodeProps) => {
                       id={id}
                       ctx={ctx}
                       value={values[n]}
+                      values={values}
+                      meta={meta}
+                      filling={p.mode === 'create' || (sourceOf(m)?.depends.some((d) => d.on !== undefined && touched.has(d.on)) ?? false)}
                       label={labels[n] || (m?.label_column ? values[m.label_column] : undefined)}
                       err={errors[n]}
                       set={(v, l) => change(n, v, { [n]: l ?? '' })}

@@ -4,8 +4,11 @@
 // server checks each one again (visible to the writer, of the field's kind, not repeated). Generic: no entity, kind
 // or field is named here.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { displayOf, interpolate, type FieldMeta, type Row } from '@s4/runtime';
+import { displayOf, interpolate, type EntityMeta, type FieldMeta, type Row } from '@s4/runtime';
 import { useBinding, type RenderCtx } from '@s4/runtime/host';
+import { pickerArgs, sourceOf } from './blocks/picker/logic.ts';
+import { pickerHint } from './blocks/picker/hint.ts';
+import { usePruned } from './blocks/picker/hooks.ts';
 
 /** The ids a value holds: a json list of strings (as the server answers it), else none. */
 export function idsOf(v: unknown): string[] {
@@ -25,16 +28,25 @@ function safeParse(s: string): unknown {
 export const added = (ids: string[], id: string) => (ids.includes(id) ? ids : [...ids, id]);
 export const removed = (ids: string[], id: string) => ids.filter((x) => x !== id);
 
-export function MultiPicker({ m, f, value, set, id, err, ctx, display }: { m: FieldMeta | undefined; f: any; value: unknown; set: (v: string[]) => void; id: string; err?: string; ctx: RenderCtx; display?: string | null }) {
+export function MultiPicker({ m, f, value, set, id, err, ctx, display, target = null, values = {}, filling = false, meta }: { target?: EntityMeta | null; values?: Record<string, unknown>; filling?: boolean; meta?: EntityMeta | null; m: FieldMeta | undefined; f: any; value: unknown; set: (v: string[]) => void; id: string; err?: string; ctx: RenderCtx; display?: string | null }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const chosen = idsOf(value);
   // Every row of the picker query read so far names its item: the chips keep their labels while the list is searched.
   const known = useRef(new Map<string, string>());
-  const all = useBinding({}, ctx, {}, f.picker.query).res.rows as Row[];
-  const searched = useBinding({}, ctx, q ? { q } : {}, open && q ? f.picker.query : undefined).res.rows as Row[];
+  // With a declared source (ADR 035) the list is read as it fits the form's values, and the chosen ids are named by a
+  // read of their own: one kept from before may no longer be offered.
+  const source = sourceOf(m);
+  const [first, some] = [pickerArgs(source, values, target, ''), pickerArgs(source, values, target, q)];
+  const hint = pickerHint(m, meta, values, q, ctx);
+  // While a source's list loads, the rows held are the old parent's: none is offered.
+  const held = (b: { res: { rows: unknown[] }; loading: boolean }) => (source && b.loading ? [] : b.res.rows) as Row[];
+  const all = held(useBinding({}, ctx, first ?? {}, first ? f.picker.query : undefined));
+  const searched = held(useBinding({}, ctx, some ?? {}, open && q && some ? f.picker.query : undefined));
+  const named = useBinding({}, ctx, { filter: JSON.stringify({ field: 'id', op: 'in', values: chosen }) }, source && chosen.length ? f.picker.query : undefined).res.rows as Row[];
+  usePruned({ m, query: f.picker.query, target, values, ctx, filling }, chosen, set);
   const text = (r: Row) => displayOf(display, r as Record<string, unknown>);
-  for (const r of [...all, ...searched]) if (r.id !== undefined && r.id !== null) known.current.set(String(r.id), text(r));
+  for (const r of [...all, ...searched, ...named]) if (r.id !== undefined && r.id !== null) known.current.set(String(r.id), text(r));
   const offered = useMemo(() => (q ? searched : all).filter((r) => !chosen.includes(String(r.id))), [q, searched, all, chosen.join(',')]);
   const list = `${id}-options`;
   const box = useRef<HTMLDivElement>(null);
@@ -70,6 +82,7 @@ export function MultiPicker({ m, f, value, set, id, err, ctx, display }: { m: Fi
         aria-describedby={err ? `${id}-err` : undefined}
         aria-required={m?.required || undefined}
         placeholder={f.picker.placeholder ?? (name ? interpolate(ctx.s('picker.search', 'Search: {label}'), { label: name }) : ctx.s('picker.search_plain', 'Search…'))}
+        disabled={hint?.waiting || undefined}
         value={q}
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
@@ -87,6 +100,7 @@ export function MultiPicker({ m, f, value, set, id, err, ctx, display }: { m: Fi
           ))}
         </ul>
       )}
+      {hint && (hint.waiting || open) && <span className="ff-hint">{hint.text}</span>}
     </div>
   );
 }
