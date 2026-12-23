@@ -486,3 +486,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 12:03 | `approved/krpt/metric-decl/9e04933c9174` | 1 | landed | in a batch of 2; main is now 7a2406f5e744; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51309651938 |
 | 2026-12-23 12:03 | `approved/kid/guardian-view-3/f2da4eeed604` | 1 | landed | in a batch of 2; main is now 7a2406f5e744; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51309651938 |
 | 2026-12-23 12:18 | `approved/kid/guardian-view-2/149d1b8ef9f3` | 1 | conflict | kid/guardian-view-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51309651938 |
+| 2026-12-23 12:52 | `approved/kresp/g-uik-4/7424333df268` | 1 | landed | in a batch of 8; main is now 0d094c5f97f4; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51329851776 |
