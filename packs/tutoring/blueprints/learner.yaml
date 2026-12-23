@@ -29,6 +29,10 @@ indexes:
   - { name: learners_tenant_name, columns: [tenant_id, last_name, first_name] }
   - { name: learners_tenant_site, columns: [tenant_id, site_id] }
   - { name: learners_person, columns: [tenant_id, person_id] }
+# A pupil's surname is stored short for the delivery modes the agency lists (`person.surname_*`): pupils only, on every
+# create and update. Two pupils the writer sees under one name may take a letter more.
+shorten:
+  - { field: last_name, with: [first_name], by: mode, values: person.surname_short_modes, letters: person.surname_letters, refused: individual.mode_required }
 lifecycle:
   field: status
   initial: active

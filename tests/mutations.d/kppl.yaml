@@ -65,3 +65,168 @@ mutations:
     replace: "c.fields.contains(&self.field)"
     run: cargo test -p manifest --lib shorten_is_checked
     fails_with: "A COMMAND SETTING THE NAME loads"
+
+  - id: kppl-short-create
+    rule: ADR-011
+    file: crates/kernel/src/integrity.rs
+    search: "let fields = &*self.shortened(s, ctx, t, None, fields).await?;"
+    replace: "let _ = t;"
+    run: cargo test -p server --all-features --test short_names the_three_settings_decide_what_a_create_stores
+    fails_with: "CREATE SHORTENS an in-person pupil's surname"
+    needs: [db]
+
+  - id: kppl-short-edit
+    rule: ADR-011
+    file: crates/kernel/src/integrity.rs
+    search: "let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;"
+    replace: "let _ = t;"
+    run: cargo test -p server --all-features --test short_names an_edit_shortens_a_new_surname_and_leaves_a_stored_one
+    fails_with: "EDIT SHORTENS a new surname"
+    needs: [db]
+
+  # The import's record is cut by the create path; its job row, which is kept, by this call.
+  - id: kppl-short-import-job-row
+    rule: ADR-011
+    file: crates/kernel/src/bulk/mod.rs
+    search: "self.shorten_items(&s.tx, ctx.tenant, t, &mut items).await?;"
+    replace: "let _ = &mut items;"
+    run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
+    fails_with: "THE JOB ROW holds no longer name"
+    needs: [db]
+
+  # A create skipped for an import only: the row's own surname.
+  - id: kppl-short-import-row
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "None => true,"
+    replace: "None => false,"
+    run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
+    fails_with: 'Some\("individual.mode_required"\)\)'
+    needs: [db]
+
+  - id: kppl-short-pupils-only
+    rule: ADR-011
+    file: packs/tutoring/blueprints/individual.yaml
+    search: "with: [first_name], when: { kind: learner }, by: modes"
+    replace: "with: [first_name], by: modes"
+    run: cargo test -p server --all-features --test short_names the_three_settings_decide_what_a_create_stores
+    fails_with: "ONLY PUPILS are shortened"
+    needs: [db]
+
+  - id: kppl-short-mixed
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "(n, l) if n == l || p.mixed => Verdict::Short,"
+    replace: "(n, l) if n == l => Verdict::Short,"
+    run: cargo test -p server --all-features --test short_names the_three_settings_decide_what_a_create_stores
+    fails_with: "IN BOTH MODES shortened when the agency says so"
+    needs: [db]
+
+  - id: kppl-short-mixed-default
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "(n, l) if n == l || p.mixed => Verdict::Short,"
+    replace: "(_, _) => Verdict::Short,"
+    run: cargo test -p server --all-features --test short_names the_three_settings_decide_what_a_create_stores
+    fails_with: "IN BOTH MODES the surname is whole by default"
+    needs: [db]
+
+  - id: kppl-short-mode-required
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "(0, _) => Verdict::Undecided,"
+    replace: "(0, _) => Verdict::Full,"
+    run: cargo test -p server --all-features --test short_names an_edit_shortens_a_new_surname_and_leaves_a_stored_one
+    fails_with: "A PUPIL NEEDS A MODE: create"
+    needs: [db]
+
+  - id: kppl-short-learner-record
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "None => sh.by_default.iter().cloned().collect(),"
+    replace: "None => vec![],"
+    run: cargo test -p server --all-features --test short_names a_learner_record_follows_the_same_settings
+    fails_with: "A LEARNER RECORD in None"
+    needs: [db]
+
+  # A homonym the writer cannot see would tell them, by the letter it lends, that it exists.
+  - id: kppl-short-hidden-homonym
+    rule: ADR-004
+    file: crates/kernel/src/shorten.rs
+    search: 'let view = self.residual(s, ctx, t, "view")?;'
+    replace: "let view = Residual::Always;"
+    run: cargo test -p server --all-features --test short_names two_pupils_with_one_name_may_take_a_letter_more
+    fails_with: "A HIDDEN PUPIL lends no letter"
+    needs: [db]
+
+  - id: kppl-short-letter-only-when-shared
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "if db::decode(t, r)?.get(t.id_column) != row.get(t.id_column) {"
+    replace: "if true {"
+    run: cargo test -p server --all-features --test short_names two_pupils_with_one_name_may_take_a_letter_more
+    fails_with: "NO LETTER MORE for a name nobody shares"
+    needs: [db]
+
+  - id: kppl-short-added-letters-stay
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "Some(x) if sent.starts_with(x) && (n..=may).contains(&letters(x)) => x,"
+    replace: "Some(x) if x.is_empty() => x,"
+    run: cargo test -p server --all-features --test short_names two_pupils_with_one_name_may_take_a_letter_more
+    fails_with: "ADDED LETTERS STAY when more are sent"
+    needs: [db]
+
+  - id: kppl-short-served-default
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: '"by_default": sh.by_default,'
+    replace: '"by_default": null,'
+    run: cargo test -p server --all-features --test short_names a_learner_record_follows_the_same_settings
+    fails_with: "THE FORM KNOWS THE DEFAULT MODE"
+    needs: [db]
+
+  - id: kppl-short-becomes-pupil
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: " && !sh.when.iter().any(|(f, _)| set(f))"
+    replace: " "
+    run: cargo test -p server --all-features --test short_names an_edit_shortens_a_new_surname_and_leaves_a_stored_one
+    fails_with: "A PUPIL NEEDS A MODE: a tutor becomes a pupil"
+    needs: [db]
+
+  - id: kppl-short-mark-after
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "first_letters(sent, len.max(1))"
+    replace: "sent"
+    run: cargo test -p server --all-features --test short_names the_three_settings_decide_what_a_create_stores
+    fails_with: "A MARK AFTER THE LAST LETTER is not kept"
+    needs: [db]
+
+  - id: kppl-short-import-no-kind
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "text(&row, f).is_some_and(|x| x != v && known(f, x))"
+    replace: "text(&row, f).is_none_or(|x| x != v && known(f, x))"
+    run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
+    fails_with: "THE JOB ROW holds no longer name \\(Nokindname\\)"
+    needs: [db]
+
+  - id: kppl-short-import-wrong-kind
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "is_some_and(|x| x != v && known(f, x))"
+    replace: "is_some_and(|x| x != v)"
+    run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
+    fails_with: "THE JOB ROW holds no longer name \\(Wrongkind\\)"
+    needs: [db]
+
+  - id: kppl-short-import-unknown-mode
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "by.retain(|v| known(sh.by, v));"
+    replace: "by.retain(|_| true);"
+    run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
+    fails_with: "THE JOB ROW holds no longer name \\(Unknownmode\\)"
+    needs: [db]

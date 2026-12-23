@@ -1032,3 +1032,31 @@ keys:
     scopes: [platform, pack]
     consumers: [mod-reports]
     label: config.report.period_batch_max
+  # A pupil's surname (blueprint `shorten`, kernel `shorten`): the delivery modes it is stored short for (none: every
+  # surname is kept whole), the letters kept, and what a pupil in a listed mode and another one does. Read on each
+  # write: a name already stored stays as it is. At least two letters: a name takes two (`individual.name_too_short`).
+  - key: person.surname_short_modes
+    owner: kernel
+    type: text_list
+    default: []
+    allowed: [in_person, remote]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.surname_short_modes
+  - key: person.surname_letters
+    owner: kernel
+    type: int
+    default: 2
+    min: 2
+    max: 20
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.surname_letters
+  - key: person.surname_mixed
+    owner: kernel
+    type: text
+    default: full
+    allowed: [full, shorten]
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.person.surname_mixed

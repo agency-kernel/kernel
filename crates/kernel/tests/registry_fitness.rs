@@ -105,6 +105,15 @@ fn config_keys_are_declared_and_consumed() {
         .flat_map(|c| &c.inputs)
         .filter_map(|i| i.choices.as_ref().map(|ch| ch.setting.as_str()))
         .collect();
+    // Named by a blueprint's `shorten`, read by the kernel's write path through `setting_in_str`.
+    let shorten_keys: BTreeSet<&str> = m
+        .blueprints
+        .iter()
+        .flat_map(|b| &b.shorten)
+        .flat_map(|sh| [Some(&sh.values), Some(&sh.letters), sh.mixed.as_ref()])
+        .flatten()
+        .map(String::as_str)
+        .collect();
     for k in &m.registry {
         for consumer in &k.consumers {
             let src = crate_src(consumer);
@@ -118,8 +127,9 @@ fn config_keys_are_declared_and_consumed() {
             let via_timer = offset_keys.contains(k.key.as_str()) && src.contains("offset_key");
             let via_weight = weight_keys.contains(k.key.as_str()) && src.contains("weight_key");
             let via_choices = choice_keys.contains(k.key.as_str()) && src.contains("ch.setting");
+            let via_shorten = shorten_keys.contains(k.key.as_str()) && src.contains("&sh.values");
             assert!(
-                literal || via_timer || via_weight || via_choices,
+                literal || via_timer || via_weight || via_choices || via_shorten,
                 "{} is declared with consumer {consumer}, which never reads it",
                 k.key
             );
@@ -172,6 +182,7 @@ fn reason_codes_are_declared_used_and_labelled() {
         }
         from_blueprints.extend(b.rules.iter().map(|r| r.refused.as_str()));
         from_blueprints.extend(b.conflicts.iter().map(|c| c.refused.as_str()));
+        from_blueprints.extend(b.shorten.iter().map(|sh| sh.refused.as_str()));
         // A partial unique index answers its own code when the database refuses a write (`TenantTx::write`).
         from_blueprints.extend(b.indexes.iter().filter_map(|i| i.refused.as_deref()));
     }

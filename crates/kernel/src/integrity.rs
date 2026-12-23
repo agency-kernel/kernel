@@ -149,6 +149,8 @@ impl Kernel {
         fields: &Record,
         create: &Residual,
     ) -> Result<(Record, Uuid), KernelError> {
+        // Fields the tenant keeps short are cut before anything is written (kernel `shorten`).
+        let fields = &*self.shortened(s, ctx, t, None, fields).await?;
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // A `default: now` timestamp is the request's time (the tenant's clock), as a command's `set: now` (G33).
         let now = self.clock.now(ctx.tenant);
@@ -220,6 +222,8 @@ impl Kernel {
                 )));
             }
         };
+        // As on a create: what the tenant keeps short is cut before anything is written (kernel `shorten`).
+        let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
         let view = self.residual(s, ctx, t, "view")?;
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
         // A change is stamped with the request's time, as its create was: `updated_at` never goes before

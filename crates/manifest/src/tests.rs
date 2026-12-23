@@ -4927,82 +4927,23 @@ fn a_guardian_view_names_a_person_and_unlisted_internal_fields() {
     }
 }
 
-/// The tutoring pack with its shortened surnames declared (keys, reason, both blueprints), `from` read as `to` there.
+/// The tutoring pack with `from` read as `to` in the first file that declares it for its shortened surnames, and `also`.
 fn with_shorten(
     from: &str,
     to: &str,
     also: &[(&str, &str, &str)],
 ) -> Result<Manifest, ManifestError> {
-    const KEYS: &str = r#"  - key: person.surname_short_modes
-    owner: kernel
-    type: text_list
-    default: []
-    allowed: [in_person, remote]
-    scopes: [platform, pack, tenant]
-    consumers: [kernel]
-    label: config.tenant.week_starts_on
-  - key: person.surname_letters
-    owner: kernel
-    type: int
-    default: 2
-    min: 2
-    max: 20
-    scopes: [platform, pack, tenant]
-    consumers: [kernel]
-    label: config.tenant.week_starts_on
-  - key: person.surname_mixed
-    owner: kernel
-    type: text
-    default: full
-    allowed: [full, shorten]
-    scopes: [platform, pack, tenant]
-    consumers: [kernel]
-    label: config.tenant.week_starts_on
-"#;
-    const REASON: &str = r#"  - { code: individual.mode_required, status: 422, params: [field] }
-"#;
-    const INDIVIDUAL: &str = r#"shorten:
-  - { field: last_name, with: [first_name], when: { kind: learner }, by: modes, values: person.surname_short_modes, letters: person.surname_letters, mixed: person.surname_mixed, refused: individual.mode_required }
-"#;
-    const LEARNER: &str = r#"shorten:
-  - { field: last_name, with: [first_name], by: mode, values: person.surname_short_modes, letters: person.surname_letters, refused: individual.mode_required }
-"#;
-    // The edit is made in the first text that has `from`, so a case is about one declaration.
-    let mut texts = [INDIVIDUAL, LEARNER, KEYS, REASON].map(str::to_string);
-    let hit = texts.iter_mut().find(|t| t.contains(from));
-    let hit = hit.unwrap_or_else(|| panic!("{from:?} is not declared"));
-    *hit = hit.replacen(from, to, 1);
-    let [individual, learner, keys, reason] = texts;
+    let src = tutoring_sources();
+    let file = [
+        "packs/tutoring/blueprints/individual.yaml",
+        "packs/tutoring/blueprints/learner.yaml",
+        "packs/core/config-registry.yaml",
+    ]
+    .into_iter()
+    .find(|f| src.files.iter().any(|(p, t)| p == f && t.contains(from)))
+    .unwrap_or_else(|| panic!("{from:?} is not declared"));
     let mut edits = also.to_vec();
-    let own = [
-        (
-            "packs/core/config-registry.yaml",
-            "keys:\n",
-            format!("keys:\n{keys}"),
-        ),
-        (
-            "packs/core/reasons.yaml",
-            "reasons:\n",
-            format!("reasons:\n{reason}"),
-        ),
-        (
-            "packs/tutoring/blueprints/individual.yaml",
-            "indexes:\n",
-            format!("{individual}indexes:\n"),
-        ),
-        (
-            "packs/tutoring/blueprints/learner.yaml",
-            "indexes:\n",
-            format!("{learner}indexes:\n"),
-        ),
-        (
-            "packs/core/i18n/en.yaml",
-            "config.identity.self_signup:",
-            "reason.individual.mode_required: \"Choose a mode\"\nconfig.identity.self_signup:"
-                .to_string(),
-        ),
-    ];
-    edits.extend(own.iter().map(|(p, a, t)| (*p, *a, t.as_str())));
+    edits.push((file, from, to));
     tutoring_with_all(&edits)
 }
 
