@@ -24,6 +24,8 @@ provides:
     - { method: POST, path: "/v1/series" }
     - { method: GET, path: "/v1/series/{id}" }
     - { method: POST, path: "/v1/series/{id}/extend" }
+    - { method: POST, path: "/v1/pairs/{id}/extend" }
+    - { method: POST, path: "/v1/pairs/extend" }
     - { method: GET, path: "/v1/periods" }
     - { method: POST, path: "/v1/periods" }
     - { method: POST, path: "/v1/reports/{id}/sign" }
@@ -40,6 +42,7 @@ provides:
     - series.group_kinds
     - occurrence.organiser_required_for
     - series.retro_edit_days
+    - series.extend_max_pairs
     - calendar.closed_days
     - period.list_max
   reasons:
@@ -58,6 +61,7 @@ provides:
     - series.after_period_end
     - series.before_period_start
     - series.not_in_series
+    - series.none_for_pair
     - series.scope_this_only
     - series.edit_past
     - series.edit_scope

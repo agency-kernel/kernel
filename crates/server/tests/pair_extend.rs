@@ -1,0 +1,646 @@
+//! Extending the sessions of a pair (f-pair-extend): one pair or several, active or paused; only a clash on the same slot
+//! blocks a date. Real database, real HTTP router, controlled clock.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::Request;
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+/// An agency with one school, its coordinator and a school year.
+struct Agency {
+    tenant: TenantId,
+    site: Uuid,
+    staff: String,
+    period: Uuid,
+}
+
+struct W {
+    db: TestDb,
+    s: Shared,
+    a: Agency,
+    b: Agency,
+}
+
+/// A pair and its weekly series: Mondays 4, 11, 18 and 25 January 2027 at 17:00 in Paris.
+struct Pair {
+    id: Uuid,
+    tutor: Uuid,
+    child: Uuid,
+    series: Uuid,
+}
+
+async fn world() -> Option<W> {
+    let m = manifest::tutoring();
+    let db = TestDb::new().await?;
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let s: Shared = Arc::new(AppState {
+        kernel: Arc::new(
+            server::edge::widest_rates(m)
+                .into_iter()
+                .fold(db.kernel_on(clock.clone(), m), |k, (key, v)| {
+                    k.with_platform_setting(key, v).unwrap()
+                }),
+        ),
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: m,
+        occurrence_blueprint: Arc::new(m.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let a = agency(&db, &s).await;
+    let b = agency(&db, &s).await;
+    Some(W { db, s, a, b })
+}
+
+async fn agency(db: &TestDb, s: &Shared) -> Agency {
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site, staff) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(tenant, &[(net, None), (site, Some(net))]).await;
+    for role in ["coordinator", "test_admin"] {
+        db.bootstrap_member(tenant, ActorId(staff), net, role, &[net])
+            .await;
+    }
+    let staff = s.auth.issue(tenant, ActorId(staff), 3600).unwrap();
+    let post = |path, b| send(s, "POST", path, &staff, Some(b));
+    let (st, j) = post("/test/clock", json!({ "set": "2027-01-02T10:00:00Z" })).await;
+    assert_eq!(st, 200, "{j}");
+    let (st, j) = post(
+        "/v1/periods",
+        json!({ "org_unit_id": site, "kind": "school_year", "name": "2026-2027", "starts_on": "2026-09-01",
+            "ends_on": "2027-06-30", "time_zone": "Europe/Paris", "closed_days": [] }),
+    )
+    .await;
+    assert_eq!(st, 201, "{j}");
+    Agency {
+        tenant,
+        site,
+        period: id(&j["id"]),
+        staff,
+    }
+}
+
+async fn send(s: &Shared, method: &str, path: &str, tok: &str, body: Option<J>) -> (u16, J) {
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Bearer {tok}"))
+        .header("content-type", "application/json")
+        .body(body.map_or(Body::empty(), |j| Body::from(j.to_string())))
+        .unwrap();
+    let resp = app(s.clone()).oneshot(req).await.unwrap();
+    let st = resp.status().as_u16();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+}
+
+fn id(j: &J) -> Uuid {
+    Uuid::parse_str(j.as_str().unwrap_or_else(|| panic!("not a uuid: {j}"))).unwrap()
+}
+
+/// The start days of the listed sessions or blocked dates.
+fn days(j: &J) -> Vec<String> {
+    let mut d: Vec<String> = j
+        .as_array()
+        .unwrap_or_else(|| panic!("no list: {j}"))
+        .iter()
+        .map(|o| o["starts_at"].as_str().unwrap()[..10].to_string())
+        .collect();
+    d.sort();
+    d
+}
+
+impl W {
+    async fn ok(&self, a: &Agency, method: &str, path: &str, body: Option<J>) -> J {
+        let (st, j) = send(&self.s, method, path, &a.staff, body).await;
+        assert!((200..300).contains(&st), "{method} {path}: {st} {j}");
+        j
+    }
+
+    async fn people(&self, a: &Agency) -> (Uuid, Uuid) {
+        let at = Some(json!({ "site": a.site }));
+        let t = self
+            .ok(a, "POST", "/test/scenarios/provider_ready", at.clone())
+            .await;
+        let f = self
+            .ok(a, "POST", "/test/scenarios/family_with_child", at)
+            .await;
+        (id(&t["tutor"]), id(&f["child"]))
+    }
+
+    async fn pair(&self, a: &Agency, status: &str) -> Pair {
+        let (tutor, child) = self.people(a).await;
+        let p = Uuid::now_v7();
+        self.db
+            .exec(&format!(
+                "INSERT INTO engagements (tenant_id, id, site_id, title, service_type_id, delivery_mode, provider_id,
+                   beneficiary_id, starts_on, commitment_ends_on, status)
+                 VALUES ('{}', '{p}', '{}', 'Pair', '{}', 'in_person', '{tutor}', '{child}', '2027-01-01',
+                   '2027-01-31', 'active')",
+                a.tenant.0,
+                a.site,
+                Uuid::now_v7()
+            ))
+            .await;
+        let j = self
+            .ok(
+                a,
+                "POST",
+                "/v1/series",
+                Some(json!({
+                    "site_id": a.site, "provider_id": tutor, "beneficiary_id": child, "period_id": a.period,
+                    "engagement_id": p, "title": "Maths", "starts_at": "2027-01-04T16:00:00Z",
+                    "time_zone": "Europe/Paris", "rrule": "FREQ=WEEKLY;BYDAY=MO", "duration_minutes": 60,
+                    "until_on": "2027-01-31",
+                    "roster": [{ "party_id": tutor, "role": "provider" }, { "party_id": child, "role": "beneficiary" }],
+                })),
+            )
+            .await;
+        assert_eq!(j["occurrences"].as_array().unwrap().len(), 4, "{j}");
+        self.db
+            .exec(&format!(
+                "UPDATE engagements SET status = '{status}' WHERE id = '{p}'"
+            ))
+            .await;
+        Pair {
+            id: p,
+            tutor,
+            child,
+            series: id(&j["series"]["id"]),
+        }
+    }
+
+    /// Another session of the tutor (with another pupil) at the pair's hour on `day`.
+    async fn busy(&self, a: &Agency, tutor: Uuid, day: &str) -> Uuid {
+        let (_, other) = self.people(a).await;
+        let j = self
+            .ok(
+                a,
+                "POST",
+                "/v1/occurrences",
+                Some(json!({
+                    "site_id": a.site, "provider_id": tutor, "beneficiary_id": other, "title": "Other",
+                    "starts_at": format!("{day}T16:30:00Z"), "ends_at": format!("{day}T17:30:00Z"),
+                    "delivery_mode": "in_person",
+                })),
+            )
+            .await;
+        id(&j["id"])
+    }
+
+    async fn extend(&self, a: &Agency, pair: Uuid, until: &str, query: &str) -> (u16, J) {
+        let path = format!("/v1/pairs/{pair}/extend{query}");
+        let b = json!({ "until_on": until });
+        send(&self.s, "POST", &path, &a.staff, Some(b)).await
+    }
+
+    async fn sessions(&self, p: &Pair) -> i64 {
+        self.db
+            .scalar(&format!(
+                "SELECT count(*) FROM occurrences WHERE series_id = '{}'",
+                p.series
+            ))
+            .await
+    }
+
+    async fn ends_on(&self, a: &Agency, p: &Pair) -> J {
+        let path = format!("/v1/records/engagement/{}", p.id);
+        self.ok(a, "GET", &path, None).await["commitment_ends_on"].clone()
+    }
+
+    async fn done(self) {
+        let W { db, s, .. } = self;
+        drop(s);
+        db.drop_db().await;
+    }
+}
+
+const FEBRUARY: [&str; 4] = ["2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"];
+
+/// A date whose slot is taken is left out and reported; every other date is planned, with its roster, and the pair's
+/// end follows. The preview answers the same and keeps nothing; a freed slot is planned by the next extension.
+#[tokio::test]
+async fn only_a_clash_on_the_same_slot_blocks_a_date() {
+    let Some(w) = world().await else { return };
+    for status in ["active", "paused"] {
+        let p = w.pair(&w.a, status).await;
+        let first = w.busy(&w.a, p.tutor, "2027-02-08").await;
+        let second = w.busy(&w.a, p.tutor, "2027-02-22").await;
+        // The same day at another hour takes no slot of the pair.
+        let (_, other) = w.people(&w.a).await;
+        w.ok(
+            &w.a,
+            "POST",
+            "/v1/occurrences",
+            Some(json!({
+                "site_id": w.a.site, "provider_id": p.tutor, "beneficiary_id": other, "title": "Earlier",
+                "starts_at": "2027-02-15T10:00:00Z", "ends_at": "2027-02-15T11:00:00Z",
+                "delivery_mode": "in_person",
+            })),
+        )
+        .await;
+
+        let (st, preview) = w.extend(&w.a, p.id, "2027-02-28", "?dry_run=true").await;
+        assert_eq!(
+            (st, &preview["dry_run"]),
+            (200, &json!(true)),
+            "a {status} pair's preview extends around a clash: {preview}"
+        );
+        assert_eq!(w.sessions(&p).await, 4, "a preview keeps no session");
+        assert_eq!(
+            w.ends_on(&w.a, &p).await,
+            json!("2027-01-31"),
+            "a preview moves no end"
+        );
+
+        let (st, j) = w.extend(&w.a, p.id, "2027-02-28", "").await;
+        assert_eq!(st, 200, "a {status} pair extends around a clash: {j}");
+        assert_eq!(days(&j["items"]), [FEBRUARY[0], FEBRUARY[2]], "{j}");
+        assert_eq!(days(&j["blocked"]), [FEBRUARY[1], FEBRUARY[3]], "{j}");
+        assert_eq!(
+            (days(&preview["items"]), &preview["blocked"]),
+            (days(&j["items"]), &j["blocked"]),
+            "the preview is the write"
+        );
+        let clashes: Vec<(&J, Uuid)> = j["blocked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| (&b["code"], id(&b["params"]["conflicts"][0]["id"])))
+            .collect();
+        let code = json!("occurrence.conflict");
+        assert_eq!(clashes, [(&code, first), (&code, second)], "{j}");
+        assert_eq!(id(&j["blocked"][0]["series_id"]), p.series);
+        assert_eq!(
+            w.ends_on(&w.a, &p).await,
+            json!("2027-02-28"),
+            "the pair's end follows its sessions"
+        );
+        let on_roster =
+            w.db.scalar(&format!(
+                "SELECT count(*) FROM participations WHERE party_id = '{}'",
+                p.child
+            ))
+            .await;
+        assert_eq!(on_roster, 6, "each new session has its roster");
+
+        // Again: only what is still missing. The slot freed meanwhile is planned.
+        w.ok(
+            &w.a,
+            "POST",
+            &format!("/v1/commands/occurrences/{first}/cancel"),
+            Some(json!({ "inputs": { "reason": "provider_unavailable" } })),
+        )
+        .await;
+        let (_, j) = w.extend(&w.a, p.id, "2027-02-28", "").await;
+        assert_eq!(days(&j["items"]), [FEBRUARY[1]], "{j}");
+        assert_eq!(days(&j["blocked"]), [FEBRUARY[3]], "{j}");
+        assert_eq!(w.sessions(&p).await, 7);
+    }
+    w.done().await;
+}
+
+/// A series split by an edit goes on from its last part only, and requests sent at once plan each date once.
+#[tokio::test]
+async fn a_split_series_and_two_requests_at_once_plan_each_date_once() {
+    let Some(w) = world().await else { return };
+    let p = w.pair(&w.a, "active").await;
+    let j = w.ok(&w.a, "GET", "/v1/occurrences?limit=200", None).await;
+    let from = j["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["starts_at"].as_str().unwrap().starts_with("2027-01-18"))
+        .unwrap()["id"]
+        .clone();
+    let edit = format!("/v1/occurrences/{}/edit", id(&from));
+    let b = json!({ "scope": "following", "local_time": "18:00:00" });
+    w.ok(&w.a, "POST", &edit, Some(b)).await;
+
+    let (one, two) = tokio::join!(
+        w.extend(&w.a, p.id, "2027-02-28", ""),
+        w.extend(&w.a, p.id, "2027-02-28", "")
+    );
+    assert_eq!(
+        (one.0, two.0),
+        (200, 200),
+        "both requests are answered: {} {}",
+        one.1,
+        two.1
+    );
+    let mut added = days(&one.1["items"]);
+    added.extend(days(&two.1["items"]));
+    added.sort();
+    assert_eq!(added, FEBRUARY, "each date once: {} {}", one.1, two.1);
+    for j in [&one.1, &two.1] {
+        assert_eq!(j["blocked"], json!([]), "none blocks itself: {j}");
+        for o in j["items"].as_array().unwrap() {
+            let at = o["starts_at"].as_str().unwrap();
+            assert!(at.ends_with("T17:00:00Z"), "at the new hour: {j}");
+        }
+    }
+    w.done().await;
+}
+
+/// What refuses the whole extension writes nothing: a pair that ended, one without a series, an unknown one, another
+/// agency's, a reader who may not change it. An earlier day shortens nothing.
+#[tokio::test]
+async fn a_refused_extension_changes_nothing() {
+    let Some(w) = world().await else { return };
+    let ended = w.pair(&w.a, "ended").await;
+    // Its commitment ran past the day asked: nothing of the pair itself would change.
+    w.db.exec(&format!(
+        "UPDATE engagements SET commitment_ends_on = '2027-06-30' WHERE id = '{}'",
+        ended.id
+    ))
+    .await;
+    let (st, j) = w.extend(&w.a, ended.id, "2027-02-28", "").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("lifecycle.read_only")),
+        "an ended pair gains no session: {j}"
+    );
+    assert_eq!(w.sessions(&ended).await, 4);
+
+    let bare = w.pair(&w.a, "active").await;
+    w.db.exec(&format!(
+        "UPDATE series SET engagement_id = NULL WHERE id = '{}'",
+        bare.series
+    ))
+    .await;
+    let (st, j) = w.extend(&w.a, bare.id, "2027-02-28", "").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("series.none_for_pair")),
+        "a pair without a series has nothing to extend: {j}"
+    );
+    assert_eq!(w.ends_on(&w.a, &bare).await, json!("2027-01-31"));
+
+    let p = w.pair(&w.a, "active").await;
+    let unknown = w.extend(&w.a, Uuid::now_v7(), "2027-02-28", "").await;
+    let theirs = w.extend(&w.b, p.id, "2027-02-28", "").await;
+    assert_eq!((unknown.0, &unknown), (404, &theirs), "told alike");
+    // Who may not change it, on both routes: its tutor and its pupil read it (403); a tutor of other pairs and the
+    // coordinator of another school do not know it (404).
+    let other = w.pair(&w.a, "active").await;
+    let (next_door, away) = (Uuid::new_v4(), Uuid::new_v4());
+    w.db.add_org(w.a.tenant, &[(next_door, None)]).await;
+    w.db.bootstrap_member(
+        w.a.tenant,
+        ActorId(away),
+        next_door,
+        "coordinator",
+        &[next_door],
+    )
+    .await;
+    for (who, actor, want, code) in [
+        ("its tutor", p.tutor, 403, "access.forbidden"),
+        ("its pupil", p.child, 403, "access.forbidden"),
+        ("another tutor", other.tutor, 404, "record.not_found"),
+        (
+            "another school's coordinator",
+            away,
+            404,
+            "record.not_found",
+        ),
+    ] {
+        let tok = w.s.auth.issue(w.a.tenant, ActorId(actor), 3600).unwrap();
+        let path = format!("/v1/pairs/{}/extend", p.id);
+        let b = json!({ "until_on": "2027-02-28" });
+        let (st, j) = send(&w.s, "POST", &path, &tok, Some(b)).await;
+        assert_eq!((st, &j["code"]), (want, &json!(code)), "{who}: {j}");
+        let b = json!({ "ids": [p.id], "until_on": "2027-02-28" });
+        let (st, j) = send(&w.s, "POST", "/v1/pairs/extend", &tok, Some(b)).await;
+        let r = &j["results"][0];
+        assert_eq!(
+            (st, &r["outcome"], &r["code"]),
+            (200, &json!("refused"), &json!(code)),
+            "{who}, in bulk: {j}"
+        );
+    }
+    assert_eq!(w.sessions(&p).await, 4);
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-01-31"));
+
+    let (st, j) = w.extend(&w.a, p.id, "2027-01-15", "").await;
+    assert_eq!((st, &j["items"]), (200, &json!([])), "{j}");
+    assert_eq!(
+        w.ends_on(&w.a, &p).await,
+        json!("2027-01-31"),
+        "an earlier day shortens nothing"
+    );
+    let until = w
+        .ok(&w.a, "GET", &format!("/v1/series/{}", p.series), None)
+        .await["until_on"]
+        .clone();
+    assert_eq!(until, json!("2027-01-31"), "nor the series");
+    w.done().await;
+}
+
+/// Dates left out for another reason than a taken slot are never dropped in silence: past the series maximum, or refused
+/// by another rule, the pair is refused and nothing moves; past the period's end the answer names the last day.
+#[tokio::test]
+async fn what_is_not_a_clash_is_told() {
+    let Some(w) = world().await else { return };
+    let untouched = |p: Pair| {
+        let w = &w;
+        async move {
+            assert_eq!(w.sessions(&p).await, 4);
+            assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-01-31"));
+        }
+    };
+    // A session of no length: a rule of the session refuses it, not its slot.
+    let p = w.pair(&w.a, "active").await;
+    w.db.exec(&format!(
+        "UPDATE series SET duration_minutes = 0 WHERE id = '{}'",
+        p.series
+    ))
+    .await;
+    let (st, j) = w.extend(&w.a, p.id, "2027-02-28", "").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (422, &json!("occurrence.ends_before_start")),
+        "a rule of the session does not refuse the extension: {j}"
+    );
+    untouched(p).await;
+    // The session of 1 February exists at a school the caller does not see, on another day: a duplicate, no clash.
+    let p = w.pair(&w.a, "active").await;
+    let (st, j) = w.extend(&w.a, p.id, "2027-02-01", "").await;
+    assert_eq!((st, days(&j["items"]).len()), (200, 1), "{j}");
+    let far = Uuid::new_v4();
+    w.db.add_org(w.a.tenant, &[(far, None)]).await;
+    w.db.exec(&format!(
+        "UPDATE occurrences SET site_id = '{far}', starts_at = '2027-02-03T05:00:00Z', ends_at = '2027-02-03T06:00:00Z'
+         WHERE series_id = '{}' AND starts_at >= '2027-02-01'",
+        p.series
+    ))
+    .await;
+    let (st, j) = w.extend(&w.a, p.id, "2027-02-02", "").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("record.duplicate")),
+        "another refusal is told as a taken slot: {j}"
+    );
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-02-01"));
+    // A series no longer generating is not extended.
+    let p = w.pair(&w.a, "active").await;
+    w.db.exec(&format!(
+        "UPDATE series SET status = 'ended' WHERE id = '{}'",
+        p.series
+    ))
+    .await;
+    let (st, j) = w.extend(&w.a, p.id, "2027-02-28", "").await;
+    assert_eq!(
+        (st, &j["code"]),
+        (409, &json!("series.none_for_pair")),
+        "an ended series runs on: {j}"
+    );
+    untouched(p).await;
+    // Past the period's end, and at the calendar's own last day.
+    for until in ["2027-12-31", "+262142-12-31"] {
+        let p = w.pair(&w.a, "active").await;
+        let (st, j) = w.extend(&w.a, p.id, until, "").await;
+        assert_eq!(st, 200, "{until}: {j}");
+        assert_eq!(days(&j["items"]).last().unwrap(), "2027-06-28");
+        assert_eq!(
+            j["stopped"],
+            json!([{ "series_id": p.series, "ends_on": "2027-06-30" }]),
+            "sessions stop before the day asked in silence"
+        );
+    }
+    // The maximum: six sessions fit exactly, a seventh refuses the extension.
+    let p = w.pair(&w.a, "active").await;
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value)
+         VALUES ('{}', '{}', 'series.max_occurrences', '6')",
+        w.a.tenant.0,
+        Uuid::now_v7()
+    ))
+    .await;
+    let (st, j) = w.extend(&w.a, p.id, "2027-02-15", "").await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["max"]),
+        (409, &json!("series.too_long"), &json!(6)),
+        "dates past the maximum are dropped in silence: {j}"
+    );
+    assert_eq!(w.sessions(&p).await, 4);
+    assert_eq!(w.ends_on(&w.a, &p).await, json!("2027-01-31"));
+    let (st, j) = w.extend(&w.a, p.id, "2027-02-14", "").await;
+    assert_eq!((st, &j["stopped"]), (200, &json!([])), "{j}");
+    assert_eq!(days(&j["items"]), FEBRUARY[..2]);
+    w.done().await;
+}
+
+/// Two pairs of one tutor at one hour, extended at once: whoever comes second finds the slots taken and says so.
+#[tokio::test]
+async fn a_slot_taken_meanwhile_is_reported() {
+    let Some(w) = world().await else { return };
+    let (p, q) = (w.pair(&w.a, "active").await, w.pair(&w.a, "active").await);
+    for t in ["series", "engagements"] {
+        w.db.exec(&format!(
+            "UPDATE {t} SET provider_id = '{}' WHERE id IN ('{}', '{}')",
+            p.tutor, q.id, q.series
+        ))
+        .await;
+    }
+    let (one, two) = tokio::join!(
+        w.extend(&w.a, p.id, "2027-02-28", ""),
+        w.extend(&w.a, q.id, "2027-02-28", "")
+    );
+    assert_eq!((one.0, two.0), (200, 200), "{} {}", one.1, two.1);
+    let mut added = days(&one.1["items"]);
+    added.extend(days(&two.1["items"]));
+    added.sort();
+    let mut blocked = days(&one.1["blocked"]);
+    blocked.extend(days(&two.1["blocked"]));
+    blocked.sort();
+    assert_eq!(
+        (added, blocked),
+        (
+            FEBRUARY.map(String::from).into(),
+            FEBRUARY.map(String::from).into()
+        )
+    );
+    w.done().await;
+}
+
+/// Several pairs in one request: each is extended on its own and answered in the order sent, and how many one request
+/// takes is each agency's setting.
+#[tokio::test]
+async fn several_pairs_extend_each_on_its_own() {
+    let Some(w) = world().await else { return };
+    let (p, ended, q) = (
+        w.pair(&w.a, "active").await,
+        w.pair(&w.a, "ended").await,
+        w.pair(&w.a, "paused").await,
+    );
+    let theirs = w.pair(&w.b, "active").await;
+    let send_all = |a: &Agency, ids: Vec<Uuid>| {
+        let (s, tok) = (w.s.clone(), a.staff.clone());
+        async move {
+            let b = json!({ "ids": ids, "until_on": "2027-02-28" });
+            send(&s, "POST", "/v1/pairs/extend", &tok, Some(b)).await
+        }
+    };
+    let (st, j) = send_all(&w.a, vec![p.id, ended.id, theirs.id, q.id]).await;
+    assert_eq!(st, 200, "{j}");
+    let got: Vec<(Uuid, &str, usize, &str)> = j["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                id(&r["id"]),
+                r["outcome"].as_str().unwrap(),
+                r["items"].as_array().map_or(0, Vec::len),
+                r["code"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got[..2],
+        [
+            (p.id, "ok", 4, ""),
+            (ended.id, "refused", 0, "lifecycle.read_only")
+        ],
+        "{j}"
+    );
+    assert_eq!((got[2].0, got[2].1, got[2].2), (theirs.id, "refused", 0));
+    assert_eq!(got[3], (q.id, "ok", 4, ""), "a refusal keeps no other back");
+    assert_eq!(w.sessions(&theirs).await, 4, "another agency's pair");
+
+    // Agency A takes one pair a request, agency B two.
+    for (a, max) in [(&w.a, 1), (&w.b, 2)] {
+        w.db.exec(&format!(
+            "INSERT INTO config_values (tenant_id, id, key, value)
+             VALUES ('{}', '{}', 'series.extend_max_pairs', '{max}')",
+            a.tenant.0,
+            Uuid::now_v7()
+        ))
+        .await;
+    }
+    let two = vec![theirs.id, Uuid::now_v7()];
+    let (st, j) = send_all(&w.a, two.clone()).await;
+    assert_eq!(
+        (st, &j["code"], &j["params"]["max"]),
+        (422, &json!("bulk.item_count"), &json!(1)),
+        "one pair a request in agency A: {j}"
+    );
+    let (st, j) = send_all(&w.b, two).await;
+    assert_eq!(st, 200, "two in agency B: {j}");
+    assert_eq!(w.sessions(&theirs).await, 8);
+    let (st, _) = send_all(&w.b, vec![]).await;
+    assert_eq!(st, 422, "none is no request");
+    w.done().await;
+}

@@ -205,9 +205,11 @@ impl Series {
 
     /// The first instant after `until_on`, in the series' zone.
     /// The start of the local day after `until_on`, in the series' zone (gap-tolerant: never refused).
+    /// A day beyond year 9999 is read as that year's end: the calendar's own last day has no day after it.
     fn until_end(&self, tz: chrono_tz::Tz) -> Option<DateTime<Utc>> {
+        let last = NaiveDate::from_ymd_opt(9999, 12, 30).unwrap_or_default();
         self.until_on
-            .map(|d| recurrence::day_start(d + TimeDelta::days(1), tz))
+            .map(|d| recurrence::day_start(d.min(last) + TimeDelta::days(1), tz))
     }
 }
 
@@ -385,10 +387,10 @@ pub struct SeriesChange {
 }
 
 pub struct Planner<R, S> {
-    records: R,
-    settings: S,
+    pub(crate) records: R,
+    pub(crate) settings: S,
     clock: Arc<dyn Clock>,
-    manifest: &'static Manifest,
+    pub(crate) manifest: &'static Manifest,
     /// The command bound to the module's `void_one` slot ("this" cancellations).
     void_one: crate::Bound,
     /// The command bound to the module's `move_one` slot (an occurrence with children changing slot).
@@ -459,7 +461,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         Self { run, ..self }
     }
 
-    fn periods(&self) -> Periods<&R, &S> {
+    pub(crate) fn periods(&self) -> Periods<&R, &S> {
         Periods::new(&self.records, &self.settings)
     }
 
@@ -598,7 +600,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
     }
 
     /// Occurrences held by the parts this series was split from (the maximum covers the whole series).
-    async fn lineage_count(&self, ctx: &RequestCtx, s: &Series) -> PortResult<usize> {
+    pub(crate) async fn lineage_count(&self, ctx: &RequestCtx, s: &Series) -> PortResult<usize> {
         let mut n = 0;
         let mut seen = BTreeSet::from([s.id.0]);
         let mut next = s.split_from;
@@ -613,7 +615,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
     }
 
     /// The occurrences `s` is missing after `now` (computed only, nothing is written). `have`: keys it already
-    /// holds; `used`: occurrences already counted against the series maximum.
+    /// holds; `used`: occurrences already counted against the series maximum, which cuts the list.
     async fn fresh(
         &self,
         ctx: &RequestCtx,
@@ -621,25 +623,42 @@ impl<R: Records, S: Settings> Planner<R, S> {
         have: &BTreeSet<DateTime<Utc>>,
         used: usize,
     ) -> PortResult<Vec<Record>> {
+        Ok(self.fresh_within(ctx, s, have, used).await?.0)
+    }
+
+    /// [`Self::fresh`], with the series maximum when it left dates out.
+    pub(crate) async fn fresh_within(
+        &self,
+        ctx: &RequestCtx,
+        s: &Series,
+        have: &BTreeSet<DateTime<Utc>>,
+        used: usize,
+    ) -> PortResult<(Vec<Record>, Option<usize>)> {
         let active = self
             .blueprint_series_initial()
             .is_none_or(|initial| s.status == initial);
         if !active {
-            return Ok(vec![]);
+            return Ok((vec![], None));
         }
         let period = self.periods().get(ctx, RecordId(s.period_id)).await?;
         let max = usize::try_from(settings::int(&self.settings, ctx, MAX_OCCURRENCES).await?)
             .unwrap_or(0);
         let short = ShortMonth::parse(&settings::text(&self.settings, ctx, SHORT_MONTH).await?);
         let closed = self.closed_days(ctx, s, &period).await?;
-        let starts = set_starts(s, short, self.horizon(s, &period)?, &closed, max)?;
-        let allowed = s.closed_days == ClosedDays::Allow;
         let now = self.clock.now(ctx.tenant);
+        let missing = |st: &DateTime<Utc>| *st > now && !have.contains(st);
+        // Read far enough past the maximum to meet a missing date there, if there is one.
+        let far = max.saturating_add(have.len()).saturating_add(1);
+        let mut starts = set_starts(s, short, self.horizon(s, &period)?, &closed, far)?;
+        let beyond = starts.split_off(starts.len().min(max));
+        starts.retain(missing);
+        let room = max.saturating_sub(used);
+        let cut = starts.len() > room || beyond.iter().any(missing);
+        let allowed = s.closed_days == ClosedDays::Allow;
         let dur = TimeDelta::minutes(s.duration_minutes);
-        Ok(starts
+        let fresh = starts
             .into_iter()
-            .filter(|st| *st > now && !have.contains(st))
-            .take(max.saturating_sub(used))
+            .take(room)
             .map(|st| {
                 Record::from([
                     ("id".to_string(), Value::Uuid(Uuid::now_v7())),
@@ -673,13 +692,18 @@ impl<R: Records, S: Settings> Planner<R, S> {
                 }
                 r
             })
-            .collect())
+            .collect();
+        Ok((fresh, cut.then_some(max)))
     }
 
     /// Runs the writes as one unit of work. The kernel plans the timers of the occurrences it creates or moves in
     /// the same transaction (blueprint `derived.at` and `timers`), so nothing is planned for a change that was
     /// undone and nothing is lost to a restart. Returns the occurrences written.
-    async fn commit(&self, ctx: &RequestCtx, writes: Vec<Write>) -> PortResult<Vec<Occurrence>> {
+    pub(crate) async fn commit(
+        &self,
+        ctx: &RequestCtx,
+        writes: Vec<Write>,
+    ) -> PortResult<Vec<Occurrence>> {
         Ok(self.commit_all(ctx, writes).await?.1)
     }
 
@@ -855,7 +879,7 @@ impl<R: Records, S: Settings> Planner<R, S> {
         }
     }
 
-    fn blueprint_series_initial(&self) -> Option<&'static str> {
+    pub(crate) fn blueprint_series_initial(&self) -> Option<&'static str> {
         self.manifest
             .blueprint(BLUEPRINT)
             .and_then(|b| b.lifecycle.as_ref())
@@ -1339,7 +1363,7 @@ fn without_follow_ups(e: PortError, records: &BTreeMap<usize, Uuid>) -> PortErro
 }
 
 /// An update computed from the row at `version` (the kernel refuses it as `record.stale` if the row moved on).
-fn update(entity: &str, id: RecordId, version: i64, fields: Record) -> Write {
+pub(crate) fn update(entity: &str, id: RecordId, version: i64, fields: Record) -> Write {
     Write::Update {
         entity: entity.into(),
         id,
@@ -1353,7 +1377,7 @@ fn versioned(mut fields: Record, version: i64) -> Record {
 }
 
 /// The occurrence creations, each followed by its participations from the series' roster (same unit of work).
-fn with_roster(s: &Series, occurrences: Vec<Record>) -> Vec<Write> {
+pub(crate) fn with_roster(s: &Series, occurrences: Vec<Record>) -> Vec<Write> {
     let mut out = vec![];
     for o in occurrences {
         let id = o.get("id").cloned().unwrap_or(Value::Null);
@@ -1391,7 +1415,7 @@ fn set_fields(r: &mut Record, s: &Series) {
     r.insert("roster".into(), roster_json(&s.roster));
 }
 
-fn create_occurrence(fields: Record) -> Write {
+pub(crate) fn create_occurrence(fields: Record) -> Write {
     Write::Create {
         entity: crate::ENTITY.into(),
         fields,

@@ -53,13 +53,13 @@ fn bad(code: &str, field: &str) -> Problem {
     Problem(PortError::Invalid(Reason::new(code).with("field", field)))
 }
 
-fn id(s: &str) -> Result<RecordId, Problem> {
+pub(crate) fn id(s: &str) -> Result<RecordId, Problem> {
     Uuid::parse_str(s)
         .map(RecordId)
         .map_err(|_| bad("field.wrong_type", "id"))
 }
 
-fn rfc(t: DateTime<Utc>) -> String {
+pub(crate) fn rfc(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 

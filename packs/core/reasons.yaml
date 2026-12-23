@@ -180,6 +180,8 @@ reasons:
   - { code: series.before_period_start, status: 422, params: [period_start] }
   - { code: series.not_in_series, status: 409 }
   - { code: series.scope_this_only, status: 409 }
+  - { code: series.none_for_pair, status: 409 }
+  - { code: series.too_long, status: 409, params: [max] }
   - { code: series.edit_past, status: 409, params: [earliest] }
   - { code: series.no_occurrence, status: 422 }
   - { code: series.frequency_unsupported, status: 422, params: [freq] }

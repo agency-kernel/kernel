@@ -271,9 +271,11 @@ Rule sets: extra rules each from their own first day (A/B weeks) and explicit da
 of a "this and following" edit without duplicates. An occurrence may be edited on its own back to
 `series.retro_edit_days` site-local days at its site (a ceiling key), never before its period's start. A series has its own last day (`until_on`,
 a commitment's end); `POST /v1/series/{id}/extend` moves it and adds only the missing occurrences (replay and
-concurrent runs add each once). A series' `roster` gives every generated occurrence its participations. Left
+concurrent runs add each once). `POST /v1/pairs/{id}/extend` does it for every series of a pair, active or paused, and
+`POST /v1/pairs/extend` for several pairs, each on its own (at most `series.extend_max_pairs`): a date whose slot is
+taken is left out and reported, the others are planned, and the pair's commitment end follows; past the series maximum the pair is refused, and a series whose period ends first is reported. A series' `roster` gives every generated occurrence its participations. Left
 (lesson series-cal-6): the commitment entity (step 1) and calling `extend` from a flow when its end changes
-(automations cannot run module code yet); skipping and reporting conflicts while extending (step 4); removing
+(automations cannot run module code yet); removing
 occurrences after a shortened last day (cascades, step 8); a scoped right for site managers to edit their own
 calendar.
 **Step 8 status (built, branch `feat/occurrence-parent-child`, lessons opc-1 to opc-5).** A joint session is an

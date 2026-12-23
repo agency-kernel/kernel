@@ -622,7 +622,7 @@ async fn same_tenant_scope_probes() {
         ));
     }
     // Routes whose records this world does not create (reports exist only after a delivery is done).
-    const UNPROBED: [(&str, &str); 58] = [
+    const UNPROBED: [(&str, &str); 60] = [
         (
             "/v1/sign-up",
             "no record id and no member: the caller's own sign-up state under the provider's token (dev-token builds answer auth.idp_unavailable); covered by signin.rs the_sign_up_screen_reads_the_terms_version_and_the_callers_own_open_request (another subject, another agency)",
@@ -798,6 +798,14 @@ async fn same_tenant_scope_probes() {
         (
             "/v1/commands/proposals/{id}/decline",
             "matching records are not in this world: covered by matching.rs matching_records_follow_the_role_families",
+        ),
+        (
+            "/v1/pairs/{id}/extend",
+            "no pair in this world: covered by pair_extend.rs a_refused_extension_changes_nothing (another school's coordinator and another tutor get 404)",
+        ),
+        (
+            "/v1/pairs/extend",
+            "answers per pair, and no pair in this world: covered by pair_extend.rs a_refused_extension_changes_nothing",
         ),
         (
             "/v1/occurrences/{id}/report",
