@@ -438,7 +438,7 @@ when { resource.tenant == principal.tenant };
 
 // ---- Session feedback (blueprints/session_feedback.yaml, feat/session-feedback) ----
 // A pupil writes and reads their own feedback on a session, draft included. Once it is complete, the session's
-// provider reads the feedback on the sessions they deliver, managers every feedback of the agency, coordinators
+// provider reads the feedback on the sessions they deliver (the message to them only, below), managers every feedback of the agency, coordinators
 // those of the sites under the org units they manage, and a guardian the feedback of the children their parent
 // memberships give them legal authority for (owner decision D21, 22 Dec: view only, never a draft, never another
 // pupil's); a draft reads to all of them like an unknown id.
@@ -464,6 +464,25 @@ when { resource.tenant == principal.tenant && resource.site in Role::"coordinato
 @id("guardian-child-feedback")
 permit (principal in Role::"parent", action == Action::"view", resource is SessionFeedback)
 when { resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) && resource.status == "complete" };
+
+// The answers (ratings, what the pupil liked best) are internal fields of the blueprint (k-feedback-tutor-message-only):
+// each reader above reads them on the rows they read, but the session's tutor, who reads only the message addressed
+// to them (no `view_internal` for the tutor role here). Each condition is its view permit's, written status first.
+@id("learner-own-feedback-internal")
+permit (principal in Role::"learner", action == Action::"view_internal", resource is SessionFeedback)
+when { resource.beneficiary == principal && resource.tenant == principal.tenant };
+
+@id("manager-feedback-internal")
+permit (principal in Role::"manager", action == Action::"view_internal", resource is SessionFeedback)
+when { resource.status == "complete" && resource.tenant == principal.tenant };
+
+@id("coordinator-feedback-internal")
+permit (principal in Role::"coordinator", action == Action::"view_internal", resource is SessionFeedback)
+when { resource.status == "complete" && resource.tenant == principal.tenant && resource.site in Role::"coordinator".scope };
+
+@id("guardian-child-feedback-internal")
+permit (principal in Role::"parent", action == Action::"view_internal", resource is SessionFeedback)
+when { resource.status == "complete" && resource.tenant == principal.tenant && Role::"parent".children.contains(resource.beneficiary) };
 // ---- end of session feedback ----
 
 // ---- begin: participation internal fields (demo lane A1, U8 follow-ups) ----

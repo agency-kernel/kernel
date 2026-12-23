@@ -1,0 +1,42 @@
+# Lane K-GAP (23 Dec), k-feedback-tutor-message-only: a session's tutor reads only the message a pupil addressed to
+# them. The answers (ratings, what the pupil liked best) are internal fields of blueprints/session_feedback.yaml, read
+# with `view_internal` (policies.cedar: pupil, manager, coordinator in scope, guardian), never by the tutor.
+format: mutations/1
+mutations:
+  # The answers no longer internal: the tutor reads the ratings again.
+  - id: kgap-feedback-tutor-internal
+    rule: kgap-feedback-tutor-message-only-1
+    file: packs/tutoring/blueprints/session_feedback.yaml
+    search: "  internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]\n"
+    replace: "  # internal: [rating_overall, rating_manner, rating_clarity, rating_exercises, appreciation]\n"
+    run: cargo test -p server --all-features --test session_feedback the_tutor_reads_only_the_message_to_them
+    fails_with: "TUTOR READS THE MESSAGE ONLY"
+    needs: [db]
+  # A filter term on an internal field matching every row: the tutor finds the pupil's answer by filtering on it.
+  - id: kgap-feedback-tutor-filter-oracle
+    rule: kgap-feedback-tutor-message-only-1
+    file: crates/kernel/src/filter.rs
+    search: "        internal: t.internal.contains(&o.sql()),"
+    replace: "        internal: t.internal.contains(&o.sql()) && false,"
+    run: cargo test -p server --all-features --test session_feedback the_tutor_reads_only_the_message_to_them
+    fails_with: "TUTOR FILTERS ON AN ANSWER"
+    needs: [db]
+  # Without its view_internal permit the manager reads the answers as null: the staff side of the rule holds too.
+  - id: kgap-feedback-manager-internal
+    rule: kgap-feedback-tutor-message-only-1
+    file: packs/tutoring/access/policies.cedar
+    search: "@id(\"manager-feedback-internal\")\npermit (principal in Role::\"manager\", action == Action::\"view_internal\""
+    replace: "@id(\"manager-feedback-internal\")\nforbid (principal in Role::\"manager\", action == Action::\"view_internal\""
+    run: cargo test -p server --all-features --test session_feedback the_tutor_reads_only_the_message_to_them
+    fails_with: "STAFF, PUPIL AND GUARDIAN READ THE ANSWERS"
+    needs: [db]
+  # A sort on an internal field reading the table's column, not the masked output: the tutor's order follows the
+  # pupil's ratings.
+  - id: kgap-feedback-tutor-sort-oracle
+    rule: kgap-feedback-tutor-message-only-1
+    file: crates/kernel/src/query.rs
+    search: "                None => readable_field(t, f)?,\n            },\n            if *d == Dir::Desc { \"DESC\" } else { \"ASC\" }"
+    replace: "                None => &*Box::leak(format!(\"{}.{}\", t.name, readable_field(t, f)?).into_boxed_str()),\n            },\n            if *d == Dir::Desc { \"DESC\" } else { \"ASC\" }"
+    run: cargo test -p server --all-features --test session_feedback the_tutor_reads_only_the_message_to_them
+    fails_with: "TUTOR SORTS BY AN ANSWER"
+    needs: [db]
