@@ -619,7 +619,8 @@ fn automations(
                             format!("{what}: notify {} malformed or repeated", n.id),
                         ));
                     }
-                    field(&n.to, Some(FieldType::Uuid))?;
+                    crate::recipients::check(b, n, true)
+                        .map_err(|e| err(f, format!("{what}: notify {}: {e}", n.id)))?;
                     notify_step(m, b, &format!("{}/{}", a.flow(), a.step(&n.id)), n)?;
                 }
             }
@@ -1429,7 +1430,8 @@ fn blueprint(
                     format!("timer {}: notify id {} malformed or repeated", t.id, n.id),
                 ));
             }
-            field_of(&n.to, FieldType::Uuid, "notify.to")?;
+            crate::recipients::check(b, n, false)
+                .map_err(|e| err(f, format!("timer {}: notify {}: {e}", t.id, n.id)))?;
             notify_step(m, b, &format!("{}.{}", t.id, n.id), n)?;
         }
     }
@@ -2148,10 +2150,16 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
         .fields
         .iter()
         .filter_map(|fd| fd.ref_to.as_deref().map(|t| (fd.name.as_str(), t, false)));
-    // A relation to many, not a cascade's, is gated at read time like a count (G78): the kernel reads no record
-    // through it for a tenant with the target's module off (`Kernel::related_one`), so a rule sees an empty list.
+    // A relation to many is gated at read time like a count (G78): the kernel reads no record through it for a
+    // tenant with the target's module off (`Kernel::related_one`), so a rule sees an empty list. A cascade over it
+    // is gated the same way (`Kernel::cascade` skips it) when it runs as a declared principal; one that runs as the
+    // caller is not, so it stays inside its modules.
     let relations = b.relations.iter().map(|(n, r)| {
-        let gated = r.many && !b.cascades.iter().any(|c| &c.relation == n);
+        let gated = r.many
+            && !b
+                .cascades
+                .iter()
+                .any(|c| &c.relation == n && c.run_as.is_none());
         (n.as_str(), r.entity.as_str(), gated)
     });
     // A relation through a list reaches the list's entity too, gated alike (a relation through is many).
@@ -2181,6 +2189,13 @@ fn reaches(b: &Blueprint) -> Vec<(&str, &str, bool)> {
     refs.chain(relations).chain(counts).collect()
 }
 
+/// Is `relation` written through by a cascade that runs as a declared principal?
+fn handed_over(b: &Blueprint, relation: &str) -> bool {
+    b.cascades
+        .iter()
+        .any(|c| c.relation == relation && c.run_as.is_some())
+}
+
 /// A declaration that reaches a module's entity is gated by that module: it belongs to an entity the same module
 /// provides, or to one of a module that needs it (resolution then keeps the target's module on whenever the
 /// declaring one is). A platform entity is always on, so it may reach no module's entity by a reference or a
@@ -2200,6 +2215,9 @@ fn module_reach(m: &Manifest) -> Result<(), ManifestError> {
                 // A platform entity's count into a module's entity: the kernel counts nothing for a tenant with that
                 // module off (`browse`, the count's view is then never), so no record that is not there is read.
                 None if count => {}
+                // A cascade handed to a declared principal is skipped for a tenant with the target's module off
+                // (`Kernel::cascade`), so ending a pair needs no matching module.
+                Some(_) if count && handed_over(b, name) => {}
                 Some(md) => {
                     return Err(err(
                         &md.id,
@@ -2740,7 +2758,8 @@ fn hidden_writer(b: &Blueprint, n: &str) -> Option<String> {
 ///   sets, a rederive where a command may set an internal field;
 /// - on the target side, one that writes a hidden field there: a command cascade whose `run` may set an internal
 ///   field of the target (the source's history shows the inputs it passes and when), a fields cascade onto a field
-///   internal on the target (a copy of a visible value) or written there by a hidden write.
+///   internal on the target (a copy of a visible value) or written there by a hidden write;
+/// - and one whose `when` reads an internal field of the target: which records it writes would tell that field.
 fn hidden_cascade(
     m: &Manifest,
     b: &Blueprint,
@@ -2771,6 +2790,28 @@ fn hidden_cascade(
                 "{what}: {run} sets or checks internal field {f} of {}",
                 target.entity
             ));
+        }
+        // A cleared field carries no value over, so only a field hidden on the target itself is refused: its trail
+        // would show when it was set.
+        if let Some(n) = c.clear.iter().find(|n| theirs.contains(n)) {
+            return Err(format!("{what}: {n} is internal on {}", target.entity));
+        }
+        // A condition decides which records are written, and its answer shows in the visible field, state or trail it
+        // leaves there: reading a hidden field, it would tell that field to every reader of the record.
+        if let Some(w) = &c.when {
+            for f in crate::cel::fields_of(w, "record") {
+                // The record used whole may read any of them.
+                let hit = match &f {
+                    Some(f) => theirs.iter().find(|n| *n == f),
+                    None => theirs.first(),
+                };
+                if let Some(n) = hit {
+                    return Err(format!(
+                        "{what}: when reads internal field {n} of {}",
+                        target.entity
+                    ));
+                }
+            }
         }
         for n in &c.fields {
             if theirs.contains(n) {

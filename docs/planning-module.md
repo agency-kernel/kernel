@@ -328,6 +328,14 @@ transaction, per actor). Participants: a pair's provider must hold the tutor rol
 cmd-6): the cascade on dissociation (an automation action over related records, step 8), the one-off in a pair
 (the occurrence routes do not write `engagement_id` yet), and conflict refusals of a move (step 4).
 
+**T7 status (built, lessons `pec-*`).** Ending a pair finishes the job in the command's unit of work, declared as
+`cascades` in `blueprints/engagement.yaml` and run as the principal `pair_end`: its planned sessions that start after
+now are cancelled (reason `other`, detail `pair_ended`), the past ones and the one under way stay, and so does a joint
+session, which other pairs share; the provider gets one place back in every ledger they keep (never past the places
+less the pairs still live); neither person has a follow-up manager until staff name one; the pupil and the tutor are
+told once in the app (`pair_ended`), and the staff tell the family. A tenant without matching has no ledger to give
+back to. A second end is refused.
+
 **Step 12 status (built, branch `feat/matching`, ADR 022).** A new module crate `mod-matching`, module `matching`
 (needs `scheduling`), on two new entities of the tutoring pack: `capacity` (the ledger: places and places left per
 provider, changed only by commands, so the trail is the ledger) and `proposal` (a provider proposed for a

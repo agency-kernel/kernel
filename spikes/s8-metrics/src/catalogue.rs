@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use kernel::Catalog;
+use kernel::access::AccessEngine;
 use kernel::catalog::{AccessMap, AttrKind, SqlType};
 use manifest::Manifest;
 
@@ -97,7 +98,9 @@ pub struct Catalogue {
     pub zone_key: &'static str,
     pub kernel: Catalog,
     /// The pack's Cedar policies: a fingerprint covers the `view` residual of each metric's roles.
-    pub access: kernel::access::AccessEngine,
+    pub access: AccessEngine,
+    /// The pack is the shipped one, whose policies never change within a process (see `fingerprint::access_read`).
+    pub shipped: bool,
 }
 
 fn ty(t: SqlType) -> Ty {
@@ -107,8 +110,23 @@ fn ty(t: SqlType) -> Ty {
         SqlType::Int8 => Ty::Int,
         SqlType::Bool => Ty::Bool,
         SqlType::Timestamptz => Ty::Ts,
-        SqlType::Date | SqlType::Jsonb => Ty::Other,
+        // A decimal is no measure yet (`Ty::Int` counts only): refused wherever a typed value is needed.
+        SqlType::Date | SqlType::Jsonb | SqlType::Numeric(_) => Ty::Other,
     }
+}
+
+/// The pack's policies, validated. The shipped pack's are validated once per process: that is most of a load, and the
+/// refusal tests load it over a thousand times.
+fn access_engine(m: &Manifest) -> Result<AccessEngine, kernel::KernelError> {
+    static SHIPPED: std::sync::OnceLock<AccessEngine> = std::sync::OnceLock::new();
+    if !std::ptr::eq(m, manifest::tutoring()) {
+        return AccessEngine::from_manifest(m);
+    }
+    if let Some(e) = SHIPPED.get() {
+        return Ok(e.clone());
+    }
+    let e = AccessEngine::from_manifest(m)?;
+    Ok(SHIPPED.get_or_init(|| e).clone())
 }
 
 pub const ZONE_KEY: &str = "tenant.time_zone";
@@ -250,7 +268,8 @@ impl Catalogue {
             zone_default,
             zone_key: ZONE_KEY,
             kernel,
-            access: kernel::access::AccessEngine::from_manifest(m)
+            shipped: std::ptr::eq(m, manifest::tutoring()),
+            access: access_engine(m)
                 .map_err(|e| refuse("metric.bad_policies", format!("{e:?}")))?,
         };
         let lock = crate::fingerprint::parse_lock(lock)?;

@@ -361,7 +361,7 @@ mutations:
   - id: cel-comprehension-list-whole
     rule: a1-3
     file: crates/manifest/src/cel.rs
-    search: "            Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),"
+    search: "        Expr::List(l) => l.elements.iter().for_each(|x| var_fields(x, var, out)),"
     replace: "            Expr::List(_) => {}"
     run: cargo test -p manifest --lib tests::selected_paths_never_undercount_a_comprehension
     fails_with: "a filter keeps its element whole"

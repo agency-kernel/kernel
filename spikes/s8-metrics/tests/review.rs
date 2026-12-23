@@ -820,6 +820,28 @@ fn access_rules_are_fingerprinted_whatever_the_caller() {
     );
 }
 
+/// fp-6, for the caller sets added since (`units`, `paired`): a rule that reads the resource only once the caller
+/// holds one of them is an input too.
+#[test]
+fn rules_on_units_and_pairs_are_fingerprinted() {
+    let defs = with_probe_metric("tutors_sessions", "[tutor]");
+    for (set, attr) in [("units", "site"), ("paired", "beneficiary")] {
+        // Both rules see nothing for a caller whose set is empty, so only a probe holding it tells them apart.
+        let print = |and: &str| {
+            let m = with_policies(
+                "resource.provider == principal };",
+                &format!("Role::\"tutor\".{set}.contains(resource.{attr}){and} }};"),
+            );
+            fingerprint_of(&m, &defs, "tutors_sessions")
+        };
+        assert_ne!(
+            print(""),
+            print(" && resource.provider == principal"),
+            "a rule on the caller's {set} changed without a fingerprint change"
+        );
+    }
+}
+
 /// fp-5: the canonical residual does not depend on the order of its parts or the numbering of its placeholders,
 /// and still tells different conditions apart.
 #[test]

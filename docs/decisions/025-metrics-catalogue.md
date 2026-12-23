@@ -40,8 +40,8 @@ nothing else: the type, nullability and closed list (lifecycle states, participa
 (filter, numerator, measure, `per`, time basis, dimensions, scope and attribute-mapped columns, ref keys, the party
 fields of every row it joins, the lifecycle field when it excludes states), the refs and relations it follows, the
 access rules it reads (the policy entity, its hierarchy, and the pack's `view` residual for the metric's roles,
-probed with every combination of empty and non-empty caller sets (`scope`, `children`) and hashed in a canonical
-form: placeholders replaced by their values, AND/OR operands and `=` sides sorted), the synthetic declaration, the
+probed with every combination of empty and non-empty caller sets (`scope`, `children`, and `units` and `paired`
+where the result differs) and hashed in a canonical form: placeholders replaced by their values, AND/OR operands and `=` sides sorted), the synthetic declaration, the
 default zone and the compiler version. The policy condition is a fingerprint input: flipping or retargeting a rule
 the metric's roles get needs a new version. A metric its roles can never see is refused
 (`metric.roles_see_nothing`). So a pack change that changes what a definition means (a new lifecycle state, a

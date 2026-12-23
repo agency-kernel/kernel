@@ -1,6 +1,6 @@
 # 030. Tenant screen overlays: texts, show/hide and order
 
-- **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology)
+- **Status:** accepted (decisions 1-9 landed with bo-screen-texts and bo-screen-overlays, decision 10 with bo-screen-terminology, decision 11 with kresp/overlay-ids and k-overlay-in-apps)
 - **Date:** 2026-12-21
 
 ## Context
@@ -123,6 +123,18 @@ required field was hidden (every create is refused), and a pack upgrade that bre
    Agreement around the word (articles, gender) is not rewritten: a text that reads wrong after the replacement gets a
    per-screen override. The onboarding pages and message templates are rendered by other lanes; reading the glossary
    there is their change, routed as gaps.
+
+11. **One set of page and node ids (amends decision 9; the apps' reading of the live changes follows in
+   k-overlay-in-apps).** The web app, the phone web app and native compile their pages from the tenant's pages
+   folder, not from the pack's `ui/pages`, so a published change can reach them only by id:
+   - **One set of ids.** The pack's `ui/pages` ids are the authority (the console lists them, the overlay names
+     them). An app page for a route has the pack page's id, and the node that shows a pack node's element has that
+     node's id. An app node may hold more than its pack node (columns, form groups); a pack node's fields are fields
+     of the app node (table columns, form fields, detail fields, filter fields). An entry naming an id the app page
+     lacks is skipped, as a stale id is (decision 7). `test/unit/overlay-ids.test.ts` (CI, s4-checks) checks every
+     pack page against the app pages of each tenant of that pack: the page is there (or listed as left out, with
+     the reason), each pack node id is a node of it, and each pack node's fields are shown by that node. Today's
+     gaps are listed there and may only shrink.
 
 ## Alternatives considered
 

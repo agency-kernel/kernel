@@ -328,7 +328,7 @@ async fn crash_mid_run_leaves_nothing_and_runs_once() {
         w.runs(id).await,
         [
             "automation.requested_cancellation@v2",
-            "automation.session_cancelled@v3"
+            "automation.session_cancelled@v4"
         ],
         "each ran once"
     );
@@ -610,7 +610,7 @@ async fn chain_depth_is_bounded_by_config() {
         [
             "automation.requested_cancellation@v2",
             "automation.cancelled_note@v1",
-            "automation.session_cancelled@v3"
+            "automation.session_cancelled@v4"
         ]
     );
     w.done().await;

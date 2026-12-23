@@ -21,6 +21,7 @@ mod migration_lock;
 mod migration_schema;
 mod module_e2e;
 mod module_wall;
+mod notify_recipients;
 mod org_scope;
 mod placement_routing;
 mod pool_leak;

@@ -126,7 +126,8 @@ is refused as untranslatable; only a concrete decision (the settings check) erro
     such a write) or whose condition or
     fan-out filter reads one (or whose condition reads the changed fields) is refused at load, and so is a cascade that
     follows such a write onto related records (a command cascade, a copied field, a rederive) or writes a hidden field
-    of its target (a `run` that sets or checks one there, a copy onto one). What the kernel computes and shows every
+    of its target (a `run` that sets or checks one there, a copy onto one) or whose `when` reads one there, by name or
+    by using the record whole (which records it writes would tell it). What the kernel computes and shows every
     reader reads none either: a derived state's rule or `at`, an instant, a timer, a participation; nor does a
     command's `set` copy one into a visible field.
   - *Policies.* A policy whose condition reads a resource attribute mapped to an internal field is refused, at load

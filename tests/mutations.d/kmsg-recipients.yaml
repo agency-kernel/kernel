@@ -1,0 +1,28 @@
+# Mutation checks of lane K-MSG: who a message step reaches (`notify.recipients`). Format and rules: tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-recipients-once
+    rule: kmsg-notify-recipients-2
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "if !out.contains(&p) {"
+    replace: "if true {"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::guardians_are_reached_and_nobody_twice
+    fails_with: "each once, and no other guardian"
+    needs: [db]
+
+  - id: kmsg-recipients-cap
+    rule: kmsg-notify-recipients-3
+    file: crates/kernel/src/messaging/recipient_sets.rs
+    search: "if out.len() > max {"
+    replace: "if false && out.len() > max {"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_step_over_the_agencys_cap_reaches_nobody
+    fails_with: "nobody, not the first two"
+    needs: [db]
+
+  - id: kmsg-recipients-no-internal
+    rule: kmsg-notify-recipients-4
+    file: crates/manifest/src/recipients.rs
+    search: ".any(|i| i == name) {"
+    replace: ".any(|i| i == name) && false {"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "author_id of report_section is internal"

@@ -39,12 +39,15 @@ automations:
 - **Mode** (`mode`, optional): `live` (default) or `shadow`. Part of the version, so going live is a new version.
 - **Condition** (`when`, optional): CEL over `record` (the record's fields), `event` (`kind`, `fields`, `from`,
   `to`, `at`, and for record events `actor`: who made the write, so `event.actor == record.provider_id` tells a
-  provider's cancel from a staff one) and `now` (the tenant's clock). It is evaluated when the job runs, on the record as it is then. A
+  provider's cancel from a staff one; and, for a write made by a command's cascade, `cascade`: that command as
+  `<entity>.<command>`, absent otherwise, so `has(event.cascade)` lets a pack tell people once of an ended pair and
+  not once per session it cancelled) and `now` (the tenant's clock). It is evaluated when the job runs, on the record as it is then. A
   result that is not a boolean, an unknown field or an interpreter panic dead-letters the job with
   `automation.condition_error`; it is never a silent false.
 - **Actions**: `command: { name, inputs }` (a blueprint command whose `by` includes `flow`, with the inputs it
   declares: required ones given, each value of its type and options) and `notify: {...}` (a message
-  step, same shape and checks as a blueprint timer's `notify`; outbox flow `automation.<id>`, step
+  step, same shape and checks as a blueprint timer's `notify`, and `recipients` for several people
+  ([messaging.md](messaging.md)); outbox flow `automation.<id>`, step
   `v<version>.<notify id>`).
 - **Principal** (`run_as`): a declared system principal. It acts through the kernel's one door with the cause
   `flow` and the Cedar role `system_<id>`, and only that role: its rights are the policies naming

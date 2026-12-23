@@ -36,6 +36,10 @@ templates:
     variants:
       - { id: for_guardian, applies_when: { audience: guardian }, text: message.occurrence.moved_guardian_text }
       - { id: default, text: message.occurrence.moved }
+  - key: message.engagement.ended
+    variables: { title: text }
+    variants:
+      - { id: default, text: message.engagement.ended }
   - key: message.report.section_overdue
     variables: { due_at: time }
     variants:

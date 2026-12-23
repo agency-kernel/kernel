@@ -8,6 +8,8 @@ format: automations/1
 principals:
   - { id: reminders, label: principal.reminders }
   - { id: planning, label: principal.planning }
+  # Finishes what ending a pair starts (blueprints/engagement.yaml `cascades`).
+  - { id: pair_end, label: principal.pair_end }
 automations:
   # The day before a session, at the same local time (calendar day in the tenant's zone, DST included).
   - id: session_reminder
@@ -303,3 +305,47 @@ automations:
           purpose: session_updates
           fallback: guardian
           payload: { title: title, starts_at: starts_at }
+  # Planning T7: the sessions a pair's end cancels are not announced one by one; `pair_ended` tells each party once.
+  - id: session_cancelled
+    version: 4
+    label: automation.session_cancelled
+    run_as: reminders
+    trigger: { state_entered: { entity: occurrence, states: [cancelled] } }
+    when: "record.kind != 'joint' && !(has(event.cascade) && event.cascade == 'engagement.end_pair')"
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.occurrence.cancelled
+          purpose: session_updates
+          payload: { title: title, starts_at: starts_at }
+  # An ended pair: the pupil and the tutor are told once each, however many sessions it cancelled. As for a staff
+  # cancellation (F18), the staff tell the family themselves.
+  - id: pair_ended
+    version: 1
+    label: automation.pair_ended
+    run_as: reminders
+    trigger: { command_run: { entity: engagement, commands: [end_pair] } }
+    actions:
+      - notify:
+          id: tell_beneficiary
+          to: beneficiary_id
+          channel: in_app
+          template: message.engagement.ended
+          purpose: session_updates
+          payload: { title: title }
+      - notify:
+          id: tell_provider
+          to: provider_id
+          channel: in_app
+          template: message.engagement.ended
+          purpose: session_updates
+          payload: { title: title }

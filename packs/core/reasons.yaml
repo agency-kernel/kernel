@@ -207,6 +207,7 @@ reasons:
   - { code: test_api.unknown_scenario, status: 422, params: [name] }
   - { code: messaging.no_contact_point, status: 409, params: [party, channel, purpose] }
   - { code: messaging.opted_out, status: 409, params: [party, channel] }
+  - { code: messaging.too_many_recipients, status: 409, params: [max] }
   - { code: messaging.unknown_step, status: 422, params: [flow, step] }
   - { code: messaging.payload_invalid, status: 422, params: [variable] }
   - { code: messaging.idempotency_key_missing, status: 422 }

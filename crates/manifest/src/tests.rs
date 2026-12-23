@@ -680,6 +680,10 @@ fn flow_steps_and_template_variants() {
             "automation.session_cancelled/v3.tell_beneficiary",
             "automation.session_cancelled/v3.tell_provider",
             "automation.session_cancelled_family/v2.tell_family",
+            "automation.session_cancelled/v4.tell_beneficiary",
+            "automation.session_cancelled/v4.tell_provider",
+            "automation.pair_ended/v1.tell_beneficiary",
+            "automation.pair_ended/v1.tell_provider",
         ]
     );
     let t = m.template("message.occurrence.provider_late").unwrap();
@@ -1693,7 +1697,7 @@ const AUTO: &str = "packs/tutoring/automations.yaml";
 #[test]
 fn automations_resolve_in_the_pack() {
     let m = tutoring();
-    assert_eq!(m.live_automations().len(), 9);
+    assert_eq!(m.live_automations().len(), 10);
     assert_eq!(m.principal("planning").unwrap().role(), "system_planning");
     refused(
         AUTO,
@@ -3565,6 +3569,43 @@ fn a_relation_key_is_no_internal_field() {
     );
 }
 
+/// A message step names its recipients by fields, entities and roles the pack declares, none of them internal, in
+/// one way only; a blueprint timer's step has one Party (`to`).
+#[test]
+fn message_recipients_resolve_in_the_pack() {
+    const TO: &str = "          to: beneficiary_id\n";
+    let refuse = |line: &str, needle: &str| refused(AUTO, TO, line, needle);
+    let sets = |sets: &str, needle: &str| {
+        refuse(&format!("          recipients: [{sets}]\n"), needle);
+    };
+    refuse("", "names nobody");
+    refuse(
+        "          to: title\n",
+        "title of occurrence is Text, not Uuid",
+    );
+    refuse(
+        "          to: beneficiary_id\n          recipients: [{ field: provider_id }]\n",
+        "gives both to and recipients",
+    );
+    sets(
+        "{ field: teacher_id }",
+        "occurrence has no field teacher_id",
+    );
+    sets("{ guardians_of: title }", "title of occurrence is Text");
+    refused(
+        AUTO,
+        "          to: author_id\n",
+        "          recipients: [{ guardians_of: author_id }]\n",
+        "author_id of report_section is internal",
+    );
+    refused(
+        "packs/tutoring/blueprints/occurrence.yaml",
+        "to: provider_id",
+        "recipients: [{ field: provider_id }]",
+        "a timer's step says to, not recipients",
+    );
+}
+
 /// ADR 004 field masks: an automation's run entry is on its record's trail, read by anyone who sees the record. A
 /// run that follows an internal field is refused at load; the pack's overdue reminder, keyed by the section's
 /// `due_at` (not internal) and reading only its status, loads.
@@ -3661,6 +3702,106 @@ fn record_changed_follows_no_hidden_update() {
         ),
         "{e} does not refuse a run after a hidden update"
     );
+}
+
+/// Planning T7: a command's cascade hands its writes only to a declared principal the run command admits, gives it
+/// inputs of the declared types, reads a boolean `when`, and clears only what a plain update may empty and no mask
+/// hides.
+#[test]
+fn a_handed_over_cascade_is_checked_at_load() {
+    const PAIR: &str = "packs/tutoring/blueprints/engagement.yaml";
+    let inputs = "    inputs: { reason: other, detail: pair_ended }\n";
+    let when = "    when: \"record.status == 'planned' && record.starts_at > now && record.kind != 'joint'\"\n";
+    let release = "    run: release_places\n    inputs: { count: \"1\" }\n    run_as: pair_end\n";
+    let person = "{ relation: provider_person, command: end_pair, clear: [managed_by],";
+    let person_when =
+        "command: end_pair, clear: [managed_by], when: \"record.status != 'archived'\",";
+    for (from, to, needle) in [
+        (
+            "    run_as: pair_end\n",
+            "    run_as: nobody\n",
+            "run_as nobody is not a declared principal",
+        ),
+        (
+            inputs,
+            "    inputs: { reason: whim }\n",
+            "input reason: \"whim\" is not one of its options",
+        ),
+        (
+            inputs,
+            "    inputs: { why: other }\n",
+            "input why is not declared by the command",
+        ),
+        (
+            inputs,
+            "",
+            "cancel requires input reason that end_pair lacks",
+        ),
+        (
+            when,
+            "    when: \"record.nope == 1\"\n",
+            "cascade over sessions: when:",
+        ),
+        (
+            when,
+            "    when: \"record.title\"\n",
+            "cascade over sessions: when:",
+        ),
+        (
+            release,
+            "    run: set_places\n    inputs: { slots: \"1\" }\n    run_as: pair_end\n",
+            "set_places cannot be run by a flow",
+        ),
+        // As the caller it would reach a module that can be off.
+        (
+            release,
+            "    run: release_places\n    inputs: { count: \"1\" }\n",
+            "refers to module matching",
+        ),
+        (
+            person,
+            "{ relation: provider_person, command: end_pair, clear: [last_name],",
+            "last_name is not a nullable field an update of individual may set",
+        ),
+        (
+            person,
+            "{ relation: provider_person, command: end_pair, clear: [notes],",
+            "notes is internal on individual",
+        ),
+        // The visible field it clears (or leaves) would tell the hidden one, however the condition spells it.
+        (
+            person_when,
+            "command: end_pair, clear: [managed_by], when: \"record.notes != null\",",
+            "when reads internal field notes of individual",
+        ),
+        (
+            person_when,
+            "command: end_pair, clear: [managed_by], when: \"record.status != 'archived' && has(record.notes)\",",
+            "when reads internal field notes of individual",
+        ),
+        (
+            person_when,
+            "command: end_pair, clear: [managed_by], when: \"record['notes'] != null\",",
+            "cascade over provider_person: when reads internal field",
+        ),
+        (
+            person_when,
+            "command: end_pair, clear: [managed_by], when: \"[record].exists(r, r.notes != null)\",",
+            "cascade over provider_person: when reads internal field",
+        ),
+        (
+            person,
+            "{ relation: provider_person, command: gone, clear: [managed_by],",
+            "no command gone",
+        ),
+        (
+            person,
+            "{ relation: provider_person, clear: [managed_by],",
+            "when and run_as go with command",
+        ),
+    ] {
+        refused(PAIR, from, to, needle);
+    }
 }
 
 /// ADR 004 field masks: a cascade writes the records its relation links, whose histories other readers see; one that

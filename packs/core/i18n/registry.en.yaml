@@ -74,6 +74,7 @@ registry.help.messaging.quiet_hours_channels: "Channels held back during quiet h
 registry.help.messaging.quiet_hours_end: "End of quiet hours in the organisation's time zone."
 registry.help.messaging.quiet_hours_start: "Start of quiet hours in the organisation's time zone. Messages on held channels wait until quiet hours end."
 registry.help.messaging.rate_limit_per_hour: "Messages one person may get per channel in a rolling hour. Further messages wait; none are dropped."
+registry.help.messaging.recipients_max: "The most people one automatic message may reach for one record. A message that would reach more is not sent to anyone, and the refusal is recorded."
 registry.help.messaging.retry_base_seconds: "Delay before the first retry of a failed send; it doubles on each attempt."
 registry.help.messaging.retry_max_seconds: "The longest delay between two send attempts."
 registry.help.messaging.test_recipients: "The only addresses or people a staging organisation may reach through a sandbox adapter. Anything else is refused."

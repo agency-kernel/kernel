@@ -71,6 +71,7 @@ impl Caller {
             scopes: self.scopes.clone(),
             children: Default::default(),
             units: Default::default(),
+            paired: Default::default(),
         }
     }
 }
@@ -102,14 +103,10 @@ impl Env {
             .expect("create db");
         let env = Env { db, admin };
         let o = env.owner().await;
-        let root = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../crates/kernel/migrations/"
-        );
-        for f in ["0001_kernel.sql", "0002_tenant_tables.sql"] {
-            let s = std::fs::read_to_string(format!("{root}{f}")).expect("kernel migration");
-            o.batch_execute(&s).await.expect("kernel migration runs");
-        }
+        // Every migration, as a deployed database has: the kernel reads the columns the blueprints declare now.
+        o.batch_execute(&kernel::migrate::migration_sql())
+            .await
+            .expect("kernel migrations run");
         o.batch_execute(include_str!("../sql/spike_local.sql"))
             .await
             .expect("spike-local tables");

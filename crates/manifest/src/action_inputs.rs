@@ -22,8 +22,9 @@ pub fn input_reads_as(ty: FieldType, v: &str) -> bool {
     }
 }
 
-/// The first problem with `given` for `cmd`, if any.
-pub fn check(cmd: &CommandDecl, given: &BTreeMap<String, String>) -> Result<(), String> {
+/// The first problem with the values of `given` for `cmd`, if any; an input left out is not one (a cascade's fixed
+/// inputs are only part of what its command gets).
+pub fn check_given(cmd: &CommandDecl, given: &BTreeMap<String, String>) -> Result<(), String> {
     for (name, v) in given {
         let Some(i) = cmd.inputs.iter().find(|i| &i.name == name) else {
             return Err(format!("input {name} is not declared by the command"));
@@ -35,6 +36,12 @@ pub fn check(cmd: &CommandDecl, given: &BTreeMap<String, String>) -> Result<(), 
             return Err(format!("input {name}: {v:?} is not one of its options"));
         }
     }
+    Ok(())
+}
+
+/// The first problem with `given` for `cmd`, if any.
+pub fn check(cmd: &CommandDecl, given: &BTreeMap<String, String>) -> Result<(), String> {
+    check_given(cmd, given)?;
     if let Some(i) = cmd
         .inputs
         .iter()

@@ -8,8 +8,16 @@ use super::*;
 pub struct Notify {
     /// Step id, unique within the timer (the outbox step is `<timer>.<id>`).
     pub id: String,
-    /// Uuid field holding the recipient Party.
-    pub to: String,
+    /// Uuid field holding the recipient Party: the short form of one `field` set. A step has `to` or `recipients`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// The people the step reaches, each once whatever number of sets name them (automations only).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "serde_yaml_ng::with::singleton_map_recursive"
+    )]
+    pub recipients: Vec<RecipientSet>,
     pub channel: String,
     /// A template declared in `messaging.yaml` (one key, variants by `applies_when`).
     pub template: String,
@@ -21,6 +29,17 @@ pub struct Notify {
     /// template's declared variables (publish check, GM6).
     #[serde(default)]
     pub payload: BTreeMap<String, String>,
+}
+
+/// One set of people a message step reaches, worked out from its record when the message is queued. The pack names
+/// the entities, fields and roles; the kernel knows none of them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum RecipientSet {
+    /// The Party in this uuid field of the record.
+    Field(String),
+    /// Every guardian of the Party in this uuid field, whether or not the Party can be reached.
+    GuardiansOf(String),
 }
 
 /// Type of a template variable.

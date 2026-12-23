@@ -101,8 +101,15 @@ scripts/mutate.sh --changed origin/main --jobs 2     # what a branch runs before
 
 Exit codes are unchanged (0 all caught, 1 not caught or skipped, 2 invalid list or missing database, 64 bad option).
 
-CI runs every entry but S9 profile-scope nightly on main and on demand (`nightly` workflow; a red opens the
-`nightly-red` issue); profile-scope runs manually on the
+- `--shard K/N` runs part K (from 0) of N. The parts are cut by cost and grouped by what they build
+  (`tools/mutations/shards.py`; `python3 tools/mutations/shards.py N` on the entries' JSON lines shows them).
+
+All baselines run first, each distinct command once, on the untouched copy; then each entry is one rebuild and one run,
+with its time printed (`time: 9 s, 6 s of it building`). `CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=0` makes those
+rebuilds about five times shorter (the nightly sets both).
+
+CI runs every entry but S9 profile-scope nightly on main and on demand (`nightly` workflow, 14 shards, at most 4 at a
+time; a red opens the `nightly-red` issue); profile-scope runs manually on the
 runner. Each entry needs `fails_with`, the assertion that guards the wall; a build or load error never counts as caught.
 Reusing `MUTATE_SCRATCH` and `MUTATE_TARGET_DIR` across runs is safe: the copy changes only files whose content
 differs and gives them the current time, so cargo rebuilds what the last run mutated.

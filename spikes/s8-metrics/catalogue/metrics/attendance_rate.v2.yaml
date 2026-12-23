@@ -1,5 +1,5 @@
 id: attendance_rate
-version: 1
+version: 2
 owner: pack.tutoring
 label: metric.attendance_rate
 description: Learner participations present over learner participations expected, in sessions the provider delivered.

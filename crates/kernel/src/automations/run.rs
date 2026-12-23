@@ -289,12 +289,16 @@ async fn listed(
 }
 
 /// What one action does (or, in shadow mode, would do), for the trail and the job's reason.
-fn would(a: &Action, rec: &Record) -> serde_json::Value {
+/// A step with `recipients` lists the people it reaches; one with `to` names its one Party, or null.
+fn would(a: &Action, reached: &[Uuid]) -> serde_json::Value {
     match a {
         Action::Command(c) => serde_json::json!({ "command": c.name, "inputs": c.inputs }),
         Action::Notify(n) => serde_json::json!({
             "notify": n.id,
-            "to": cel::param(rec.get(&n.to).unwrap_or(&Value::Null)),
+            "to": match n.to {
+                Some(_) => serde_json::json!(reached.first()),
+                None => serde_json::json!(reached),
+            },
             "channel": n.channel,
         }),
     }
@@ -576,7 +580,9 @@ impl<H: TimerHandler> Automations<H> {
         if shadow {
             s.tx.savepoint().await?;
         }
+        let mut done: Vec<serde_json::Value> = vec![];
         for a in &spec.actions {
+            let mut reached = vec![];
             match a {
                 Action::Command(c) => {
                     let inputs = super::command_inputs(t, c)?;
@@ -592,9 +598,8 @@ impl<H: TimerHandler> Automations<H> {
                     .await?;
                 }
                 Action::Notify(n) => {
-                    let Some(Value::Uuid(to)) = rec.get(&n.to) else {
-                        continue;
-                    };
+                    let key = (spec.flow(), spec.step(&n.id));
+                    reached = k.step_recipients(&s.tx, ctx.tenant, key, &rec).await?;
                     let params: serde_json::Map<String, serde_json::Value> = n
                         .payload
                         .iter()
@@ -602,27 +607,29 @@ impl<H: TimerHandler> Automations<H> {
                             (var.clone(), cel::param(rec.get(f).unwrap_or(&Value::Null)))
                         })
                         .collect();
-                    k.s_deliver(
-                        s,
-                        ctx,
-                        DeliveryIntent {
-                            flow: spec.flow(),
-                            step: spec.step(&n.id),
-                            recipient: *to,
-                            record: RecordId(id),
-                            occurrence: job.key.clone(),
-                            params: serde_json::Value::Object(params),
-                            targets: Targets::default(),
-                        },
-                    )
-                    .await?;
+                    for to in &reached {
+                        k.s_deliver(
+                            s,
+                            ctx,
+                            DeliveryIntent {
+                                flow: spec.flow(),
+                                step: spec.step(&n.id),
+                                recipient: *to,
+                                record: RecordId(id),
+                                occurrence: job.key.clone(),
+                                params: serde_json::Value::Object(params.clone()),
+                                targets: Targets::default(),
+                            },
+                        )
+                        .await?;
+                    }
                 }
             }
+            done.push(would(a, &reached));
         }
         if shadow {
             s.tx.rollback_to_savepoint().await?;
-            let would: Vec<serde_json::Value> =
-                spec.actions.iter().map(|a| would(a, &rec)).collect();
+            let would = done;
             let action = format!("{}@v{}.shadow", spec.flow(), spec.version);
             let log = Record::from([("would".to_string(), Value::Json(would.clone().into()))]);
             k.trail(&s.tx, ctx, t, id, &action, None, None, Some(&log))

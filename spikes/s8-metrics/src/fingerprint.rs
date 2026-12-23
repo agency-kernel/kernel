@@ -10,6 +10,7 @@
 //! (`metric.lock_scheme_changed`) until `emit --relock` rewrites it, and the relock first checks every entry against
 //! the scheme it was written under, so a scheme change can never carry a definition change.
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
 
 use kernel::KernelError;
 use kernel::access::{PrincipalInfo, Residual, SqlColumn, SqlTarget};
@@ -208,17 +209,39 @@ impl Reads {
 
 /// The access rules a metric reads: the pack's `view` policies on its policy entity for callers holding exactly the
 /// metric's roles. They are probed with one caller per combination of empty and non-empty set-valued principal
-/// attributes (`scope`, `children`; fixed ids), so a rule that reads the resource only once a set has a member
+/// attributes (`scope`, `children`, `units`, `paired`; fixed ids), so a rule that reads the resource only once a set has a member
 /// (`Role::"parent".children.contains(resource.beneficiary)`) is seen. Each probe contributes its residual in a canonical
 /// rendering ([`canonical_residual`]), so the conditions themselves are inputs, and the policy attributes
 /// (`Attr::column` on the policy table) it reads. Policies of other roles, and attributes only they read, are not.
+#[derive(Clone)]
 pub struct AccessRead {
-    /// One canonical residual per probe, in probe order.
+    /// One canonical residual per `scope` and `children` probe, in probe order, each followed by that of the same
+    /// caller also holding `units` and `paired` where it differs.
     pub canonical: Vec<String>,
     pub attrs: BTreeSet<&'static str>,
 }
 
+///
+/// For the shipped pack the answer depends only on the policy map and the roles, and is kept for the process: the
+/// refusal tests load the catalogue over a thousand times, and the probes were nearly all of each load.
 pub fn access_read(cat: &Catalogue, m: &Metric) -> Result<AccessRead, Refusal> {
+    static SHIPPED: Mutex<BTreeMap<String, AccessRead>> = Mutex::new(BTreeMap::new());
+    if !cat.shipped {
+        return probe_access(cat, m);
+    }
+    let key = format!("{:?} {:?}", m.policy_map, m.def.access.roles);
+    if let Some(a) = SHIPPED.lock().expect("no panic while held").get(&key) {
+        return Ok(a.clone());
+    }
+    let a = probe_access(cat, m)?;
+    SHIPPED
+        .lock()
+        .expect("no panic while held")
+        .insert(key, a.clone());
+    Ok(a)
+}
+
+fn probe_access(cat: &Catalogue, m: &Metric) -> Result<AccessRead, Refusal> {
     let id = |n: u128| Uuid::from_u128(n);
     let untranslatable = |e: KernelError| refuse("metric.scope_untranslatable", format!("{e:?}"));
     let scope_sets = [vec![], vec![id(1)]];
@@ -242,32 +265,44 @@ pub fn access_read(cat: &Catalogue, m: &Metric) -> Result<AccessRead, Refusal> {
     let mut sees_rows = false;
     for scope in &scope_sets {
         for children in &children_sets {
-            // Each role the metric lists holds the probe's scope and children as its own (a scope and children
-            // belong to their role): every role's policies see a non-empty set in some probe.
+            // Each role the metric lists holds the probe's sets as its own (they belong to their role): every role's
+            // policies see a non-empty set in some probe.
             let roles = &m.def.access.roles;
-            let p = PrincipalInfo {
-                roles: roles.clone(),
-                scopes: roles.iter().map(|r| (r.clone(), scope.clone())).collect(),
-                children: roles
-                    .iter()
-                    .map(|r| (r.clone(), children.clone()))
-                    .collect(),
-                units: BTreeMap::new(),
+            let held = |ids: &[Uuid]| -> BTreeMap<String, Vec<Uuid>> {
+                roles.iter().map(|r| (r.clone(), ids.to_vec())).collect()
             };
-            let r = cat
-                .access
-                .residual(
-                    &m.policy_map,
-                    TenantId(id(2)),
-                    ActorId(id(3)),
-                    &p,
-                    "view",
-                    0,
-                )
-                .map_err(untranslatable)?;
-            sees_rows |= r != Residual::Never;
-            let out = r.to_sql(&target).map_err(untranslatable)?;
-            canonical.push(canonical_residual(&out.sql, &out.params)?);
+            let mut probe = |units: &[Uuid], paired: &[Uuid]| -> Result<String, Refusal> {
+                let p = PrincipalInfo {
+                    roles: roles.clone(),
+                    scopes: held(scope),
+                    children: held(children),
+                    units: held(units),
+                    paired: held(paired),
+                };
+                let r = cat
+                    .access
+                    .residual(
+                        &m.policy_map,
+                        TenantId(id(2)),
+                        ActorId(id(3)),
+                        &p,
+                        "view",
+                        0,
+                    )
+                    .map_err(untranslatable)?;
+                sees_rows |= r != Residual::Never;
+                let out = r.to_sql(&target).map_err(untranslatable)?;
+                canonical_residual(&out.sql, &out.params)
+            };
+            let base = probe(&[], &[])?;
+            // `units` and `paired` came after the locks were written: the probe holding them is an input only where
+            // a rule reads one of them (its residual differs), so every other metric keeps its fingerprint.
+            let more = probe(&[id(5)], &[id(6)])?;
+            let differs = more != base;
+            canonical.push(base);
+            if differs {
+                canonical.push(format!("units, paired: {more}"));
+            }
         }
     }
     // A metric its roles can never see rows of: the probes saw no rule to fingerprint (and the tile is always empty).
@@ -370,7 +405,10 @@ pub fn canonical_residual(
 }
 
 pub fn reads(cat: &Catalogue, m: &Metric) -> Result<Reads, Refusal> {
-    let access = access_read(cat, m)?;
+    read_set(cat, m, &access_read(cat, m)?)
+}
+
+fn read_set(cat: &Catalogue, m: &Metric, access: &AccessRead) -> Result<Reads, Refusal> {
     let mut r = Reads::default();
     let ent = cat.entity(&m.entity);
     r.row(cat, &ent.name);
@@ -446,7 +484,7 @@ pub fn fingerprint(cat: &Catalogue, m: &Metric, scheme: u32) -> Result<String, R
             h.update(format!("{:?}", m.policy_map).as_bytes());
         }
         (2, Some(access)) => {
-            let r = reads(cat, m)?;
+            let r = read_set(cat, m, access)?;
             for (name, cols) in &r.columns {
                 let e = cat.entity(name);
                 h.update(format!("entity {name} {} {:?}\n", e.table, e.party_fields).as_bytes());

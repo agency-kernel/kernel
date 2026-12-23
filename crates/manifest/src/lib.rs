@@ -17,6 +17,7 @@ pub mod onboarding;
 mod pack_files;
 pub mod packs;
 mod read_model;
+mod recipients;
 pub mod registry_ui;
 pub mod targets;
 mod tree;
