@@ -532,3 +532,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 20:28 | `approved/kgap/pcc-pw11/6e899a060146` | 1 | landed | in a batch of 2; main is now 439778fb220c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51426492887 |
 | 2026-12-23 20:28 | `approved/kppl/person-profile/46fbdc0f35ec` | 1 | landed | in a batch of 2; main is now 439778fb220c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51426492887 |
 | 2026-12-23 20:29 | `approved/kgap/pcc-pw10/cab11ad8ba12` | 1 | conflict | kgap/pcc-pw10 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51426492887 |
+| 2026-12-23 20:43 | `approved/kgap/files-2-5b/0e0f4530f17a` | 1 | landed | main is now 7e2e84265a1d; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51428825545 |
