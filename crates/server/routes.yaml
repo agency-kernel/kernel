@@ -317,11 +317,14 @@ generic_api:
 # `crates/server/tests/settings.rs` probes every entry here for a role without the action and from another tenant.
 kernel:
   # bo-settings drafts (lane BO-K, ADR 029 decision 6, crates/server/src/settings_drafts.rs): the tenant's config
-  # draft: read, save, discard. Same access as the settings document. Save then discard leaves the version at 0
-  # for the probes below.
+  # draft, publish with a reason, published versions, restore. Same access as the settings document. Probe order
+  # keeps the version at 0 for the GET probes below: save, discard, then publish (no draft) and restore (no version).
   - { method: GET, path: "/v1/settings/draft", action: view, resource: Settings, kind: detail }
+  - { method: GET, path: "/v1/settings/versions", action: view, resource: Settings, kind: detail }
   - { method: PUT, path: "/v1/settings/draft", action: edit, resource: Settings, kind: write, probe_body: { base_version: 0, changes: { tenant.week_starts_on: sunday } } }
   - { method: DELETE, path: "/v1/settings/draft", action: edit, resource: Settings, kind: write, probe_body: {} }
+  - { method: POST, path: "/v1/settings/draft/publish", action: edit, resource: Settings, kind: write, probe_body: { reason: probe } }
+  - { method: POST, path: "/v1/settings/restore", action: edit, resource: Settings, kind: write, probe_body: { version: 1, reason: probe } }
   # end bo-settings drafts
   - { method: GET, path: "/v1/settings", action: view, resource: Settings, kind: detail }
   # bo-settings (lane BO-K, ADR 029): the settings document explained (crates/server/src/settings_explain.rs), each

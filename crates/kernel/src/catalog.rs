@@ -760,6 +760,29 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
                 partial: None,
             }],
         ),
+        // Published tenant config (ADR 029 decision 6): the whole tenant overlay at each version a publish or a
+        // restore wrote, with its reason. Written once, never updated: a restore is a new row.
+        internal(
+            "config_snapshots",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("version", Int8, false),
+                col("overlay", Jsonb, false),
+                col("reason", Text, false),
+                col("published_by", Uuid, false),
+                col("published_at", Timestamptz, false),
+                col("restored_from", Int8, true),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "config_snapshots_version",
+                columns: vec!["tenant_id", "version"],
+                unique: true,
+                partial: None,
+            }],
+        ),
         // Org-unit level of declared config keys (ADR 011): one value per unit and key, read along the unit's
         // branch of the org closure (`org_scope`). Its own table, so the tenant level's one-row-per-key read and
         // index are unchanged.

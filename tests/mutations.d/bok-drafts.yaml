@@ -1,15 +1,55 @@
-# Mutation checks of lane BO-K's config drafts (ADR 029 decision 6, crates/kernel/src/config_versions; format and
-# rules: tests/mutations.d/README.md). One per refusal and per hidden secret.
+# Mutation checks of lane BO-K's config drafts and versions (ADR 029 decision 6, crates/kernel/src/config_versions;
+# format and rules: tests/mutations.d/README.md). One per refusal and per hidden secret.
 format: mutations/1
 mutations:
+  # A stale draft (another change landed since it was started) is never published.
+  - id: bok-drafts-publish-stale
+    rule: GT13
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                    .ok_or_else(|| KernelError::Refused(refused(\"config.no_draft\")))?;\n                self.lock_version(s, ctx, draft.base_version).await?;"
+    replace: "                    .ok_or_else(|| KernelError::Refused(refused(\"config.no_draft\")))?;"
+    run: cargo test -p server --all-features --test settings_drafts a_stale_draft_is_refused_at_save_and_at_publish
+    fails_with: "STALE DRAFT PUBLISHED"
+    needs: [db]
+
   # A draft is saved only on the current version.
   - id: bok-drafts-save-stale
     rule: GT13
     file: crates/kernel/src/config_versions/mod.rs
     search: "                self.change_refusals(&draft.changes)?;\n                self.lock_version(s, ctx, draft.base_version).await?;"
     replace: "                self.change_refusals(&draft.changes)?;\n                self.settings_version(&s.tx, ctx.tenant, true).await?;"
-    run: cargo test -p server --all-features --test settings_drafts a_stale_draft_is_refused_at_save
+    run: cargo test -p server --all-features --test settings_drafts a_stale_draft_is_refused_at_save_and_at_publish
     fails_with: "STALE DRAFT SAVED"
+    needs: [db]
+
+  # Publish and restore need a reason (ADR 029 decision 4).
+  - id: bok-drafts-reason-required
+    rule: ADR029
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "    if r.is_empty() {"
+    replace: "    if r.is_empty() && false {"
+    run: cargo test -p server --all-features --test settings_drafts a_draft_publishes_as_one_version_and_a_version_restores_as_a_new_one
+    fails_with: "PUBLISH WITHOUT A REASON"
+    needs: [db]
+
+  # C47: a ceiling lowered since the save holds at publish.
+  - id: bok-drafts-publish-recheck
+    rule: C47
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                // Checked again: bounds and ceilings are today's, not the save's.\n                self.change_refusals(&draft.changes)?;"
+    replace: "                // Checked again: bounds and ceilings are today's, not the save's."
+    run: cargo test -p server --all-features --test settings_drafts publish_and_restore_check_todays_ceiling
+    fails_with: "DRAFT PUBLISHED ABOVE TODAY'S CEILING"
+    needs: [db]
+
+  # C47: an old version above today's ceiling is not restored.
+  - id: bok-drafts-restore-recheck
+    rule: C47
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                self.change_refusals(&changes)?;"
+    replace: "                let _ = &changes;"
+    run: cargo test -p server --all-features --test settings_drafts publish_and_restore_check_todays_ceiling
+    fails_with: "VERSION RESTORED ABOVE TODAY'S CEILING"
     needs: [db]
 
   # Writes need the settings `edit` decision.
@@ -18,18 +58,27 @@ mutations:
     file: crates/kernel/src/config_versions/mod.rs
     search: "        if !self.settings_allowed(s, ctx, \"edit\")? {"
     replace: "        if false {"
-    run: cargo test -p server --all-features --test settings_drafts drafts_have_the_settings_access
+    run: cargo test -p server --all-features --test settings_drafts drafts_and_versions_have_the_settings_access
     fails_with: "not the settings document's 403"
     needs: [db]
 
-  # GA6: a secret is never returned by the draft.
+  # GA6: a secret is never returned, by the draft or the history.
   - id: bok-drafts-secret-in-draft
     rule: GA6
     file: crates/kernel/src/config_versions/mod.rs
     search: "            if v.is_some() && self.is_secret(k) {"
     replace: "            if v.is_some() && self.is_secret(k) && false {"
-    run: cargo test -p server --all-features --test settings_drafts a_secret_value_never_reaches_a_draft
+    run: cargo test -p server --all-features --test settings_drafts a_secret_value_never_reaches_a_draft_or_a_version
     fails_with: "SECRET VALUE IN THE SAVED DRAFT"
+    needs: [db]
+
+  - id: bok-drafts-secret-in-history
+    rule: GA6
+    file: crates/kernel/src/config_versions/mod.rs
+    search: "                    if self.is_secret(k) {"
+    replace: "                    if self.is_secret(k) && false {"
+    run: cargo test -p server --all-features --test settings_drafts a_secret_value_never_reaches_a_draft_or_a_version
+    fails_with: "SECRET VALUE IN THE HISTORY"
     needs: [db]
 
   # Writes need a tenant-wide admin: a site's coordinator (Cedar `edit` on one site) never writes the tenant draft.
