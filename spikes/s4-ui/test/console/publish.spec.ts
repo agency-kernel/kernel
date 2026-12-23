@@ -40,7 +40,7 @@ test('publish needs a reason and passing checks; success banner, history, restor
   await publish.click();
   await expect(page.getByRole('status')).toContainText('Version 8 is live.');
   await expect(page.locator('[data-version="8"]')).toContainText('Live');
-  await expect(page.locator('[data-version="8"]')).toContainText('1 changes · reason: Families asked for more time to join');
+  await expect(page.locator('[data-version="8"]')).toContainText('1 change · reason: Families asked for more time to join');
   await expect(page.getByRole('heading', { name: 'Not live yet · 0 changes' })).toBeVisible();
   await page.getByRole('status').getByRole('button', { name: 'Restore version 7' }).click();
   await expect(page.locator('[data-version="9"]')).toContainText('Restore of version 7');
@@ -97,7 +97,7 @@ test('a check whose data has not loaded does not pass: publish stays blocked', a
 });
 
 test('a tenant with no version yet publishes version 1', async ({ page }) => {
-  await page.route('**/assets/config-versions-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export default { live: 0, items: [] };' }));
+  await page.route('**/assets/config-versions-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: 'export default { version: 0, items: [] };' }));
   await seed(page, { 'occurrence.join_window_minutes': 20 });
   await open(page, FIXTURES, at('publish'), 1280);
   await expect(page.getByRole('button', { name: 'Publish version 1' })).toBeVisible();
@@ -111,9 +111,32 @@ test('the change bar leads here from settings', async ({ page }) => {
   await expect(page.locator('tr[data-key="occurrence.late_alert_minutes"] td.val')).toHaveText(['5', '9']);
 });
 
-test('product build: publish not connected', async ({ page }) => {
+test('the history reads the server\'s versions: counts from the overlays, the publisher under Details', async ({ page }) => {
+  await open(page, FIXTURES, at('publish'), 1280);
+  const v = (n: number) => page.locator(`.history [data-version="${n}"]`);
+  // 7 changes one value from 6, 6 three from 5, 5 five from nothing
+  await expect(v(7).locator('.what')).toHaveText('1 change · reason: Quieter evenings');
+  await expect(v(6).locator('.what')).toHaveText('3 changes · reason: Winter timetable');
+  await expect(v(5).locator('.what')).toHaveText('5 changes · reason: Pack upgrade 1.3 to 1.4');
+  await expect(v(7).locator('.chip.status-live')).toBeVisible();
+  await expect(v(7).locator('.range')).toHaveText('Dec 21, 2026, 2:48 PM Europe/Paris');
+  await expect(v(7).locator('details.support')).toContainText('00000000-0000-4000-8000-0000000000a1');
+});
+
+test('product build: the history comes from GET /v1/settings/versions; publishing waits for the draft', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('**/v1/settings/versions*', (r) => {
+    asked.push(r.request().headers()['x-tenant'] ?? '');
+    return r.fulfill({ json: { version: 2, items: [
+      { version: 2, reason: 'Later start', published_by: 'u-2', published_at: '2026-12-20T10:00:00Z', restored_from: null, overlay: { 'occurrence.join_window_minutes': 20 } },
+      { version: 1, reason: 'First', published_by: 'u-1', published_at: '2026-12-19T10:00:00Z', restored_from: null, overlay: { 'occurrence.join_window_minutes': 15, 'series.max_occurrences': 100 } },
+    ] } });
+  });
   await open(page, LIVE, at('publish'), 1280);
-  await expect(page.locator('[data-state="not-connected"]')).toContainText('GET /v1/config/versions');
+  await expect(page.locator('.history [data-version="2"] .what')).toHaveText('2 changes · reason: Later start');
+  await expect(page.locator('.history [data-version="2"] .chip.status-live')).toBeVisible();
+  expect(asked).toContain(T1);
+  await expect(page.getByText('GET /v1/settings/draft').first()).toBeVisible();
 });
 
 for (const width of WIDTHS)
@@ -221,3 +244,25 @@ for (const [zone, local, first] of [
     await expect(page.locator('[data-version="8"] [data-at]')).toContainText(`${zone} (UTC${first.slice(19)})`);
   });
 }
+
+test('product build: after a direct change the newest publish stays live and the next publish is numbered after the settings version', async ({ page }) => {
+  await page.route('**/v1/settings/versions*', (r) => r.fulfill({ json: { version: 2, items: [
+      { version: 1, reason: 'First', published_by: 'u-1', published_at: '2026-12-19T10:00:00Z', restored_from: null, overlay: { 'occurrence.join_window_minutes': 20 } },
+    ] } }));
+  await open(page, LIVE, at('publish'), 1280);
+  const v1 = page.locator('.history [data-version="1"]');
+  await expect(v1.locator('.chip.status-live')).toBeVisible();
+  await expect(v1.getByRole('button', { name: /^Restore/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Publish version/ })).toHaveText('Publish version 3');
+});
+
+test('a version that only replaced a secret reads no visible change, never "0 changes"', async ({ page }) => {
+  const secret = { secret: true };
+  const body = { version: 2, items: [
+    { version: 2, reason: 'New video key', published_by: 'u-1', published_at: '2026-12-20T10:00:00Z', restored_from: null, overlay: { 'integrations.video_api_key': secret } },
+    { version: 1, reason: 'First', published_by: 'u-1', published_at: '2026-12-19T10:00:00Z', restored_from: null, overlay: { 'integrations.video_api_key': secret } },
+  ] };
+  await page.route('**/assets/config-versions-*.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `export default ${JSON.stringify(body)};` }));
+  await open(page, FIXTURES, at('publish'), 1280);
+  await expect(page.locator('.history [data-version="2"] .what')).toHaveText('No visible change · reason: New video key');
+});

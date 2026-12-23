@@ -225,3 +225,9 @@ td.val { white-space: normal; max-width: 220px; overflow-wrap: anywhere; }
 .history .what { flex: 1 1 240px; color: #434b58; }
 .overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .overview .card p + p { margin-top: 6px; }
+
+/* Support & team */
+.support-page { display: flex; flex-direction: column; gap: 16px; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.card-head h2 { margin: 0; }
+tr[aria-current='true'] th { font-weight: 700; }

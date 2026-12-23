@@ -121,7 +121,7 @@ test('Leave out keeps a change for later: Put back returns it, and publishing le
   await page.getByRole('button', { name: 'Leave out Longest series' }).click();
   await page.getByRole('textbox', { name: /^Reason/ }).fill('Families asked for more time to join');
   await page.getByRole('button', { name: 'Publish version 8' }).click();
-  await expect(page.locator('[data-version="8"]')).toContainText('1 changes');
+  await expect(page.locator('[data-version="8"]')).toContainText('1 change ·');
   // what was left out is the next draft
   await expect(page.locator('tr[data-key]')).toHaveAttribute('data-key', 'series.max_occurrences');
   const stored = await page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? '{}'), `console.draft.${T1}`);

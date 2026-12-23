@@ -12,6 +12,7 @@ import { ModulesPage, type ModulesConfig } from './pages/modules';
 import { ThemePage } from './pages/theme';
 import type { ThemeConfig } from './theme-model';
 import { TenantsPage, type TenantList } from './pages/tenants';
+import { SupportPage, type OperatorList } from './pages/support';
 import { useDraft } from './draft';
 import { ChangeBar } from './changebar';
 import { PAGES, route, type Where } from './routes';
@@ -121,6 +122,7 @@ function PageBody({ page, endpoint, list, tenant, draft }: {
   if (page === 'modules') return <Modules tenant={tenant} draft={draft} />;
   if (page === 'messages') return <Messages tenant={tenant} draft={draft} />;
   if (page === 'versions') return <Publish tenant={tenant} draft={draft} />;
+  if (page === 'operators') return <Support />;
   return <NotConnected t={t} endpoint={endpoint} />;
 }
 
@@ -156,6 +158,13 @@ function Overview({ tenants, tenant, draft }: { tenants: Loaded<TenantList> | un
   const versions = useResource<Versions>('versions', token, tenant, locale);
   const s = useMemo(() => ({ tenants, settings, modules, messages, versions }), [tenants, settings, modules, messages, versions]);
   return <OverviewPage s={s} t={t} tenant={tenant} locale={locale} edit={draft} />;
+}
+
+function Support() {
+  const { t, locale } = useLang();
+  // the platform team's own list: no agency, so no X-Tenant
+  const v = useResource<OperatorList>('operators', token, '', locale);
+  return <SupportPage team={v} t={t} locale={locale} />;
 }
 
 function Publish({ tenant, draft }: { tenant: string; draft: ReturnType<typeof useDraft> }) {
