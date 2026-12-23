@@ -518,3 +518,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 19:09 | `approved/kppl/legacy-id/fb0666edef7f` | 1 | landed | in a batch of 4; main is now 490b319d63aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
 | 2026-12-23 19:09 | `approved/kgap/pcc-pw13-14/270feeb79bb5` | 1 | landed | in a batch of 4; main is now 490b319d63aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
 | 2026-12-23 19:09 | `approved/kmob/signup-status/f3647a6a49c0` | 1 | landed | in a batch of 4; main is now 490b319d63aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
+| 2026-12-23 19:09 | `approved/ksrc/lookup-depends/b2ca540fa74f` | 1 | landed | in a batch of 4; main is now 490b319d63aa; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51410152004 |
