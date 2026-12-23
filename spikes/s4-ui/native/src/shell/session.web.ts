@@ -3,11 +3,12 @@
 //
 // A sign-in link carries the selection in the query (`?tenant=..&roles=..&client=..&locale=..`, as the web app's) and
 // the token in the fragment (`#token=<t>&to=<route>`, takeToken: it never reaches a server and leaves the address bar
-// at once). Both are kept for the tab's life in sessionStorage and removed from the address before the router reads
-// it, so the router sees only app routes, and a reload or a deep link in the same tab signs in again from storage.
+// at once; kept only when the server's settings allow sign-in links, sessionReady). Both are kept for the tab's life
+// in sessionStorage and removed from the address before the router reads it, so the router sees only app routes, and a
+// reload or a deep link in the same tab signs in again from storage.
 // The documents are the export's own files, under its base URL; the API is the page's own origin (/v1).
-import './reset.css';
-import { parseHash, readSelection, signOut, takeToken, type Loc, type Selection } from '@s4/runtime/host';
+import { parseHash, readLink, readSelection, signOut, takeToken, TOKEN_KEY, type Loc, type Selection } from '@s4/runtime/host';
+import { linkToKeep, loadSettings, signInFirst } from '../../../web/src/signin.ts';
 import { NATIVE_CLIENT, type Session } from './session.ts';
 import { HOME, pathFor } from './routes.ts';
 
@@ -31,11 +32,17 @@ function keep(sel: Selection) {
   }
 }
 
-let started: Session | null = null;
+type Prepared = { sel: Selection; link: string | null };
+let prepared: Prepared | null = null;
+let ready: Promise<Session> | null = null;
 
-export function startSession(): Session {
-  if (started) return started;
-  const token = takeToken(window);
+/** Before the router reads the address (boot.web.ts): the selection and a sign-in link's token are read, and the
+ *  address keeps only an app route. The link's token is held here, not kept: sessionReady keeps it only when the
+ *  server's settings allow sign-in links (GA22). */
+export function prepareSession(): Prepared {
+  if (prepared) return prepared;
+  const link = readLink(window.location.hash)?.token ?? null;
+  takeToken(window, { links: false });
   const search = window.location.search;
   const params = new URLSearchParams(search);
   let sel: Selection;
@@ -51,9 +58,33 @@ export function startSession(): Session {
   const path = hash.startsWith('#/') ? `${BASE}${pathFor(parseHash(hash, HOME))}` : window.location.pathname;
   if (path !== window.location.pathname || search || hash) window.history.replaceState(null, '', path);
   installHashBridge();
-  // G105: signing out forgets the tab's token and selection, then leaves for the end-session page or the app's start
-  started = { base: BASE, sel: { ...sel, token }, signOut: (end) => signOut(window, end, [SEL_KEY], `${BASE}/`) };
-  return started;
+  prepared = { sel, link };
+  return prepared;
+}
+
+/** The session, once the browser sign-in has run (f-phone-app-signin): the server's settings (`<base>/signin.json`);
+ *  a link's token kept if they allow links; then, with no token, a sign-in at the identity provider as the web app's
+ *  (web/src/signin.ts: the provider sends the person back to the web app, which hands them on here with the token).
+ *  Never settles while the tab is on its way to the provider. */
+export function sessionReady(): Promise<Session> {
+  if (ready) return ready;
+  const { sel, link } = prepareSession();
+  ready = loadSettings(window, `${BASE}/signin.json`).then(async (s) => {
+    const kept = linkToKeep(s, link);
+    if (kept) {
+      try {
+        window.sessionStorage.setItem(TOKEN_KEY, kept);
+      } catch {
+        // storage refused (a private window): this page signs in without it
+      }
+    }
+    const boot = await signInFirst(window, s.signIn, false);
+    if (boot.kind === 'leaving') return new Promise<Session>(() => {});
+    const token = takeToken(window, { links: false }) ?? kept ?? undefined;
+    // G105: signing out forgets the tab's token and selection, then leaves for the end-session page or the app's start
+    return { base: BASE, sel: { ...sel, token }, signOut: (end?: string) => signOut(window, end, [SEL_KEY], `${BASE}/`) };
+  });
+  return ready;
 }
 
 type HashRouteFn = (l: Loc, replace: boolean) => void;
@@ -62,7 +93,7 @@ let pending: Loc | null = null;
 
 /** A hash route set another way than a click (a script, an old bookmark): taken out of the address in place, before
  *  the router sees the history move (a hash entry is not a path it can read, and it rewrites the address from it).
- *  Installed once by startSession, so ahead of the router's own listener. */
+ *  Installed once by prepareSession, so ahead of the router's own listener. */
 function installHashBridge() {
   const take = (e: Event) => {
     const h = window.location.hash;

@@ -17,6 +17,7 @@ cel-parser.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 semver.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

@@ -9,6 +9,8 @@
          react-native-web writes its rules into this linked sheet (rnw.css). The path is the export's base URL
          (app.json experiments.baseUrl, checked by scripts/build-native.ts). -->
     <link rel="stylesheet" id="react-native-stylesheet" href="/app/native/rnw.css" />
+    <!-- an icon of its own, so the browser never asks for /favicon.ico (a 404 outside the app), as web/index.html -->
+    <link rel="icon" href="/app/native/favicon.svg" />
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>

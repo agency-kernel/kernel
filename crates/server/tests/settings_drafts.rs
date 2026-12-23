@@ -1,7 +1,8 @@
-//! Tenant config drafts over HTTP (ADR 029 decision 6, `kernel::config_versions`): one draft per tenant saved with
-//! the settings checks and nothing applied, a stale draft refused, discard, the settings access (a tutor's and a
-//! parent's answers are the settings document's 403), and a secret key's value never answered by a draft.
-//! Cross-tenant and no-action probes of these routes run in `tests/settings.rs`.
+//! Tenant config drafts and versions over HTTP (ADR 029 decision 6, `kernel::config_versions`): one draft per
+//! tenant saved with the settings checks, publish with a reason as one new version (a stale draft refused, checks run
+//! again at publish against today's ceilings), history newest first, restore as a new version, the settings access
+//! (a tutor's and a parent's answers are the settings document's 403), and a secret key's value never answered by a
+//! draft or a version. Cross-tenant and no-action probes of these routes run in `tests/settings.rs`.
 #![cfg(feature = "testkit")]
 
 use std::sync::Arc;
@@ -12,12 +13,12 @@ use axum::http::Request;
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, app};
 use tower::ServiceExt;
 
-/// Marked secret in this test's pack: its value must never reach a draft answer.
+/// Marked secret in this test's pack: its value must never reach a draft or a version answer.
 const SECRET_KEY: &str = "tenant.week_starts_on";
 const SECRET_VALUE: &str = "saturday";
 
@@ -60,6 +61,7 @@ struct W {
 /// A tenant with a network and one site under it, a coordinator (the pack's admin role) over the network, one
 /// over the site only (Cedar `edit`, not tenant-wide), a tutor and a parent.
 struct T {
+    boss: RequestCtx,
     admin: String,
     site_admin: String,
     tutor: String,
@@ -107,6 +109,7 @@ impl W {
         }
         let tok = |a: ActorId| self.s.auth.issue(tenant, a, 3600).unwrap();
         T {
+            boss: RequestCtx::user(tenant, actors[0]),
             admin: tok(actors[0]),
             site_admin: tok(actors[1]),
             tutor: tok(actors[2]),
@@ -140,7 +143,7 @@ fn code(d: &J) -> Option<&str> {
 }
 
 #[tokio::test]
-async fn a_draft_is_saved_with_the_settings_checks_and_applies_nothing() {
+async fn a_draft_publishes_as_one_version_and_a_version_restores_as_a_new_one() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
     let (st, d) = w.call("GET", DRAFT, &t.admin, None).await;
@@ -161,62 +164,128 @@ async fn a_draft_is_saved_with_the_settings_checks_and_applies_nothing() {
         "{d}"
     );
     assert_eq!(d["errors"].as_array().map(Vec::len), Some(2), "{d}");
+    let v1 = json!({ "base_version": 0, "changes": { "tenant.time_zone": "Europe/Paris", "series.max_occurrences": 50 } });
+    let (st, d) = w.call("PUT", DRAFT, &t.admin, Some(v1)).await;
+    assert_eq!(st, 200, "{d}");
+    // Nothing applies before publish.
+    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
+    assert_eq!(doc["version"], json!(0));
+    // A reason is required.
     let (st, d) = w
         .call(
-            "PUT",
-            DRAFT,
+            "POST",
+            "/v1/settings/draft/publish",
             &t.admin,
-            Some(json!({ "base_version": 0, "changes": {} })),
+            Some(json!({ "reason": "  " })),
         )
         .await;
     assert_eq!(
         (st, code(&d)),
-        (422, Some("record.nothing_to_change")),
-        "{d}"
+        (422, Some("config.reason_required")),
+        "PUBLISH WITHOUT A REASON: {d}"
     );
-    let changes = json!({ "tenant.time_zone": "Europe/Paris", "series.max_occurrences": null });
     let (st, d) = w
         .call(
-            "PUT",
-            DRAFT,
+            "POST",
+            "/v1/settings/draft/publish",
             &t.admin,
-            Some(json!({ "base_version": 0, "changes": changes })),
+            Some(json!({ "reason": "new term" })),
         )
         .await;
-    assert_eq!(st, 200, "{d}");
-    let saved = json!({ "draft": { "base_version": 0, "changes": changes }, "version": 0 });
-    assert_eq!(d, saved);
-    let (_, d) = w.call("GET", DRAFT, &t.admin, None).await;
-    assert_eq!(d, saved);
-    // Nothing applies: the settings document is unchanged.
-    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
-    assert_eq!(doc["version"], json!(0));
-    // Saving again replaces the draft (one per tenant).
-    let (st, d) = w
-        .call(
-            "PUT",
-            DRAFT,
-            &t.admin,
-            Some(json!({ "base_version": 0, "changes": { "series.max_occurrences": 20 } })),
-        )
-        .await;
-    assert_eq!(st, 200, "{d}");
+    assert_eq!((st, &d), (200, &json!({ "version": 1 })), "{d}");
     let (_, d) = w.call("GET", DRAFT, &t.admin, None).await;
     assert_eq!(
-        d["draft"]["changes"],
-        json!({ "series.max_occurrences": 20 })
+        d,
+        json!({ "draft": null, "version": 1 }),
+        "the draft is gone"
     );
-    let (st, d) = w.call("DELETE", DRAFT, &t.admin, None).await;
-    assert_eq!((st, &d), (200, &json!({ "draft": null })), "{d}");
+    // Version 2: another zone, the series limit removed.
+    for (changes, reason) in [(
+        json!({ "tenant.time_zone": "Europe/London", "series.max_occurrences": null }),
+        "london",
+    )] {
+        let (st, d) = w
+            .call(
+                "PUT",
+                DRAFT,
+                &t.admin,
+                Some(json!({ "base_version": 1, "changes": changes })),
+            )
+            .await;
+        assert_eq!(st, 200, "{d}");
+        let (st, d) = w
+            .call(
+                "POST",
+                "/v1/settings/draft/publish",
+                &t.admin,
+                Some(json!({ "reason": reason })),
+            )
+            .await;
+        assert_eq!((st, &d), (200, &json!({ "version": 2 })), "{d}");
+    }
+    // Restore 1: a new version 3 whose overlay is version 1's.
+    let (st, d) = w
+        .call(
+            "POST",
+            "/v1/settings/restore",
+            &t.admin,
+            Some(json!({ "version": 1, "reason": "back" })),
+        )
+        .await;
+    assert_eq!((st, &d), (200, &json!({ "version": 3 })), "{d}");
+    let (st, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
+    assert_eq!(st, 200, "{h}");
+    let items = h["items"].as_array().unwrap();
+    let got: Vec<(J, J, J)> = items
+        .iter()
+        .map(|i| {
+            (
+                i["version"].clone(),
+                i["reason"].clone(),
+                i["restored_from"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (json!(3), json!("back"), json!(1)),
+            (json!(2), json!("london"), J::Null),
+            (json!(1), json!("new term"), J::Null),
+        ]
+    );
+    assert_eq!(
+        items[0]["overlay"], items[2]["overlay"],
+        "restore brings version 1 back"
+    );
+    assert_eq!(
+        items[2]["overlay"],
+        json!({ "tenant.time_zone": "Europe/Paris", "series.max_occurrences": 50 })
+    );
+    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
+    assert_eq!(doc["version"], json!(3));
+    // An unknown version, a discard with no draft.
+    let (st, d) = w
+        .call(
+            "POST",
+            "/v1/settings/restore",
+            &t.admin,
+            Some(json!({ "version": 9, "reason": "x" })),
+        )
+        .await;
+    assert_eq!((st, code(&d)), (404, Some("config.unknown_version")), "{d}");
     let (st, d) = w.call("DELETE", DRAFT, &t.admin, None).await;
     assert_eq!((st, code(&d)), (404, Some("config.no_draft")), "{d}");
 }
 
 #[tokio::test]
-async fn a_stale_draft_is_refused_at_save() {
+async fn a_stale_draft_is_refused_at_save_and_at_publish() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
-    // Someone changes a setting directly: version 0 is no longer the current one.
+    let body = json!({ "base_version": 0, "changes": { "tenant.time_zone": "Europe/Paris" } });
+    let (st, d) = w.call("PUT", DRAFT, &t.admin, Some(body.clone())).await;
+    assert_eq!(st, 200, "{d}");
+    // Someone changes a setting directly: the draft's version is no longer the current one.
     let (st, d) = w
         .call(
             "PATCH",
@@ -226,49 +295,106 @@ async fn a_stale_draft_is_refused_at_save() {
         )
         .await;
     assert_eq!(st, 200, "{d}");
-    let body = json!({ "base_version": 0, "changes": { "tenant.time_zone": "Europe/Paris" } });
+    let (st, d) = w
+        .call(
+            "POST",
+            "/v1/settings/draft/publish",
+            &t.admin,
+            Some(json!({ "reason": "go" })),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&d)),
+        (409, Some("record.stale")),
+        "STALE DRAFT PUBLISHED: {d}"
+    );
+    assert_eq!(
+        d["params"],
+        json!({ "entity": "settings", "expected": 0, "current": 1 })
+    );
     let (st, d) = w.call("PUT", DRAFT, &t.admin, Some(body)).await;
     assert_eq!(
         (st, code(&d)),
         (409, Some("record.stale")),
         "STALE DRAFT SAVED: {d}"
     );
-    assert_eq!(
-        d["params"],
-        json!({ "entity": "settings", "expected": 0, "current": 1 })
+    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
+    assert_eq!(doc["version"], json!(1), "nothing published");
+}
+
+/// A value saved under one platform ceiling is checked again at publish and at restore, under today's.
+#[tokio::test]
+async fn publish_and_restore_check_todays_ceiling() {
+    let Some(w) = world().await else { return };
+    let t = w.tenant().await;
+    let k = &w.s.kernel;
+    let draft = |v: i64, base| kernel::config_versions::ConfigDraft {
+        base_version: base,
+        changes: [("bulk.max_items".to_string(), Some(json!(v)))].into(),
+    };
+    k.save_config_draft(&t.boss, draft(100, 0)).await.unwrap();
+    assert_eq!(k.publish_config_draft(&t.boss, "a").await.unwrap(), 1);
+    k.save_config_draft(&t.boss, draft(200, 1)).await.unwrap();
+    // The platform lowers the ceiling to 50 (another kernel on the same database, as after a redeploy).
+    let lowered =
+        w.db.kernel(w.s.clock.clone())
+            .with_manifest(w.s.manifest)
+            .with_platform_setting("bulk.max_items", json!(50))
+            .unwrap();
+    let r = lowered.publish_config_draft(&t.boss, "b").await;
+    assert!(
+        r.as_ref()
+            .is_err_and(|e| format!("{e:?}").contains("config.out_of_range")),
+        "DRAFT PUBLISHED ABOVE TODAY'S CEILING: {r:?}"
     );
-    let (_, d) = w.call("GET", DRAFT, &t.admin, None).await;
-    assert_eq!(d, json!({ "draft": null, "version": 1 }), "nothing saved");
+    let r = lowered.restore_config_version(&t.boss, 1, "c").await;
+    assert!(
+        r.as_ref()
+            .is_err_and(|e| format!("{e:?}").contains("config.out_of_range")),
+        "VERSION RESTORED ABOVE TODAY'S CEILING: {r:?}"
+    );
 }
 
 #[tokio::test]
-async fn drafts_have_the_settings_access() {
+async fn drafts_and_versions_have_the_settings_access() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
     let denied = w.call("GET", "/v1/settings", &t.tutor, None).await;
     assert_eq!(denied.0, 403);
     for tok in [&t.tutor, &t.parent] {
-        for (m, b) in [
-            ("GET", None),
+        for (m, p, b) in [
+            ("GET", DRAFT, None),
+            ("GET", "/v1/settings/versions", None),
             (
                 "PUT",
+                DRAFT,
                 Some(
                     json!({ "base_version": 0, "changes": { "tenant.time_zone": "Europe/Paris" } }),
                 ),
             ),
-            ("DELETE", None),
+            ("DELETE", DRAFT, None),
+            (
+                "POST",
+                "/v1/settings/draft/publish",
+                Some(json!({ "reason": "x" })),
+            ),
+            (
+                "POST",
+                "/v1/settings/restore",
+                Some(json!({ "version": 1, "reason": "x" })),
+            ),
         ] {
             assert_eq!(
-                w.call(m, DRAFT, tok, b).await,
+                w.call(m, p, tok, b).await,
                 denied,
-                "{m} {DRAFT}: not the settings document's 403"
+                "{m} {p}: not the settings document's 403"
             );
         }
     }
 }
 
-/// The tenant's draft holds for every org unit: a site's coordinator (Cedar `edit`, one site) neither saves over
-/// nor discards the draft the network coordinator is preparing.
+/// The tenant's draft holds for every org unit: a site's coordinator (Cedar `edit`, one site) neither saves over,
+/// discards nor publishes the draft the network coordinator is preparing, nor restores a version.
 #[tokio::test]
 async fn only_a_tenant_wide_admin_writes_the_draft() {
     let Some(w) = world().await else { return };
@@ -278,20 +404,45 @@ async fn only_a_tenant_wide_admin_writes_the_draft() {
     assert_eq!(st, 200, "{d}");
     let (_, before) = w.call("GET", DRAFT, &t.admin, None).await;
     let theirs = json!({ "base_version": 0, "changes": { "tenant.time_zone": "Europe/London" } });
-    for (m, b) in [("PUT", Some(theirs)), ("DELETE", None)] {
-        let (st, d) = w.call(m, DRAFT, &t.site_admin, b).await;
+    for (m, p, b) in [
+        ("PUT", DRAFT, Some(theirs)),
+        ("DELETE", DRAFT, None),
+        (
+            "POST",
+            "/v1/settings/draft/publish",
+            Some(json!({ "reason": "x" })),
+        ),
+        (
+            "POST",
+            "/v1/settings/restore",
+            Some(json!({ "version": 1, "reason": "x" })),
+        ),
+    ] {
+        let (st, d) = w.call(m, p, &t.site_admin, b).await;
         assert_eq!(
             (st, code(&d)),
             (403, Some("access.not_admin")),
-            "A SITE COORDINATOR WROTE THE TENANT DRAFT: {m} {d}"
+            "A SITE COORDINATOR WROTE THE TENANT DRAFT: {m} {p} {d}"
         );
     }
     let (_, after) = w.call("GET", DRAFT, &t.admin, None).await;
     assert_eq!(after, before, "A SITE COORDINATOR WROTE THE TENANT DRAFT");
+    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
+    assert_eq!(
+        doc["version"],
+        json!(0),
+        "A SITE COORDINATOR WROTE THE TENANT DRAFT: published"
+    );
+    let (_, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
+    assert_eq!(
+        h,
+        json!({ "items": [], "version": 0 }),
+        "A SITE COORDINATOR WROTE THE TENANT DRAFT: a snapshot"
+    );
 }
 
 #[tokio::test]
-async fn a_secret_value_never_reaches_a_draft() {
+async fn a_secret_value_never_reaches_a_draft_or_a_version() {
     let Some(w) = world().await else { return };
     let t = w.tenant().await;
     let (st, d) = w
@@ -309,13 +460,30 @@ async fn a_secret_value_never_reaches_a_draft() {
         "SECRET VALUE IN THE SAVED DRAFT: {d}"
     );
     let (_, d) = w.call("GET", DRAFT, &t.admin, None).await;
-    assert_eq!(
-        d["draft"]["changes"][SECRET_KEY],
-        json!({ "secret": true }),
-        "SECRET VALUE IN THE DRAFT: {d}"
-    );
     assert!(
         !d.to_string().contains(SECRET_VALUE),
         "SECRET VALUE IN THE DRAFT: {d}"
     );
+    let (st, d) = w
+        .call(
+            "POST",
+            "/v1/settings/draft/publish",
+            &t.admin,
+            Some(json!({ "reason": "r" })),
+        )
+        .await;
+    assert_eq!(st, 200, "{d}");
+    let (_, h) = w.call("GET", "/v1/settings/versions", &t.admin, None).await;
+    assert_eq!(
+        h["items"][0]["overlay"][SECRET_KEY],
+        json!({ "secret": true }),
+        "SECRET VALUE IN THE HISTORY overlay: {h}"
+    );
+    assert!(
+        !h.to_string().contains(SECRET_VALUE),
+        "SECRET VALUE IN THE HISTORY: {h}"
+    );
+    // Stored, so a restore brings it back.
+    let (_, doc) = w.call("GET", "/v1/settings", &t.admin, None).await;
+    assert_eq!(doc["version"], json!(1));
 }

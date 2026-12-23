@@ -82,8 +82,11 @@ reasons:
   # value outside the effective bounds (a `ceiling` key's maximum is the platform value at most).
   - { code: config.not_tenant_scoped, status: 422, params: [key] }
   - { code: config.out_of_range, status: 422, params: [key, min, max] }
-  # Config drafts (ADR 029): no draft to discard (or publish).
+  # Config drafts and versions (ADR 029): publish and restore need a reason; no draft to publish or discard; no
+  # published version of that number.
+  - { code: config.reason_required, status: 422, params: [] }
   - { code: config.no_draft, status: 404, params: [] }
+  - { code: config.unknown_version, status: 404, params: [version] }
   # The closed targeting vocabulary (ADR 011, H10): unknown dimension or value, two equally specific values for one
   # context, a key that spells a target, a value targeting a dimension its key does not declare.
   - { code: config.unknown_target, status: 422, params: [dimension, value] }

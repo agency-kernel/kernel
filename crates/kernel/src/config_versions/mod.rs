@@ -1,19 +1,26 @@
-//! Tenant config drafts (ADR 029 decision 6), over the tenant overlay
+//! Tenant config drafts, publish, history and restore (ADR 029 decision 6), over the tenant overlay
 //! (`config_values`) and its version (`config_versions`, the settings document's optimistic check).
 //!
 //! - **One draft per tenant** (`config_drafts`, unique on the tenant): the settings version it was started from and
 //!   its changes by key (`null` removes the tenant value). Saving checks every change like `PATCH /v1/settings`
 //!   (`config.not_tenant_scoped`, `config.out_of_range`, `config.bad_value`, ...) and that the draft's version is
 //!   the current one.
-//! - Publish, history and restore build on it (stacked branch `bok/config-publish`).
+//! - **Publish** applies the draft in one unit of work: the version row locked `FOR UPDATE` first (the lock order of
+//!   every writer of a tenant value), the draft's version compared (409 `record.stale`: a stale draft is refused,
+//!   never merged), every change checked again against today's bounds and ceilings (a platform value may have been
+//!   lowered since the save), the values written with their trail entries, the version moved by one, the whole
+//!   overlay kept as a snapshot with the reason, and the draft removed.
+//! - **History** lists the snapshots, newest first. **Restore** publishes an old snapshot's overlay as a new version
+//!   (history is never rewritten): the same locks and checks, `restored_from` naming the version.
 //!
 //! Walls (tier 1): reads and writes run in the caller's tenant transaction through the tenant-bound builder (RLS
 //! underneath); the same access as the settings document (Cedar `view` to read, `edit` plus a tenant-wide admin to
-//! write, access checked first so a refused caller learns nothing); a secret key's value is never answered by the
-//! draft (it is stored, so publishing it writes it).
+//! write, access checked first so a refused caller learns nothing); a reason is required for publish and restore; a
+//! secret key's value is never answered by the draft or the history (it is stored, so a restore can bring it back).
 use std::collections::BTreeMap;
 
-use kernel_api::{ListQuery, PortResult, Reason, Record, RequestCtx, Value};
+use chrono::{DateTime, Utc};
+use kernel_api::{Dir, ListQuery, Op, PortResult, Reason, Record, RequestCtx, Value};
 use manifest::Scope;
 use serde_json::{Value as J, json};
 use uuid::Uuid;
@@ -25,8 +32,13 @@ use crate::settings::SETTINGS_ENTITY;
 use crate::{Kernel, KernelError, Session, db, query};
 
 const DRAFTS: &str = "config_drafts";
+const SNAPSHOTS: &str = "config_snapshots";
+const VALUES: &str = "config_values";
+/// Trail actions on the draft and snapshot rows (the value rows get `settings.set` / `settings.unset`).
+const PUBLISH: &str = "settings.publish";
+const RESTORE: &str = "settings.restore";
 
-/// What a secret key's value reads as in a draft.
+/// What a secret key's value reads as in a draft or a version.
 pub fn secret_marker() -> J {
     json!({ "secret": true })
 }
@@ -45,6 +57,19 @@ pub struct DraftDoc {
     pub version: i64,
 }
 
+/// One published version of the tenant overlay.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigVersion {
+    pub version: i64,
+    pub reason: String,
+    pub published_by: Uuid,
+    pub published_at: DateTime<Utc>,
+    /// The version a restore brought back.
+    pub restored_from: Option<i64>,
+    /// Every tenant value at this version, by key (a secret key's value as [`secret_marker`]).
+    pub overlay: BTreeMap<String, J>,
+}
+
 /// The changes as stored (`null` for a removal).
 fn changes_json(c: &BTreeMap<String, Option<J>>) -> J {
     J::Object(
@@ -60,6 +85,14 @@ fn changes_of(v: &J) -> BTreeMap<String, Option<J>> {
         .flatten()
         .map(|(k, v)| (k.clone(), (!v.is_null()).then(|| v.clone())))
         .collect()
+}
+
+fn reason_of(reason: &str) -> Result<String, KernelError> {
+    let r = reason.trim();
+    if r.is_empty() {
+        return Err(KernelError::Invalid(Reason::new("config.reason_required")));
+    }
+    Ok(r.to_string())
 }
 
 impl Kernel {
@@ -138,6 +171,89 @@ impl Kernel {
             ))),
             _ => Err(KernelError::Db(DRAFTS.into())),
         }
+    }
+
+    /// The tenant's stored values (one bounded read: only tenant-scoped keys are stored, one row each).
+    async fn overlay(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+    ) -> Result<BTreeMap<String, J>, KernelError> {
+        let t = self.internal(VALUES)?;
+        let q = ListQuery::default()
+            .order("key", Dir::Asc)
+            .limit(self.limits.list.max);
+        let rows =
+            s.tx.query(&query::select_list(
+                t,
+                ctx.tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        if rows.len() >= self.limits.list.max as usize {
+            return Err(KernelError::Config(
+                "more tenant values than one list reads".into(),
+            ));
+        }
+        let mut out = BTreeMap::new();
+        for row in rows {
+            let r = db::decode(t, &row)?;
+            if let (Some(Value::Text(k)), Some(Value::Json(v))) = (r.get("key"), r.get("value")) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    /// Writes `changes`, moves the version, keeps the overlay as a snapshot. The version row is locked and the
+    /// changes checked by the caller. The new version.
+    async fn apply_and_snapshot(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        changes: &BTreeMap<String, Option<J>>,
+        reason: &str,
+        restored_from: Option<i64>,
+    ) -> Result<i64, KernelError> {
+        for (k, v) in changes {
+            self.put_tenant_value(s, ctx, k, v.clone()).await?;
+        }
+        let version = self.bump_settings_version(&s.tx, ctx.tenant).await?;
+        let overlay = self.overlay(s, ctx).await?;
+        let t = self.internal(SNAPSHOTS)?;
+        let rec = Record::from([
+            ("version".to_string(), Value::Int(version)),
+            (
+                "overlay".to_string(),
+                Value::Json(J::Object(overlay.into_iter().collect())),
+            ),
+            ("reason".to_string(), Value::Text(reason.to_string())),
+            ("published_by".to_string(), Value::Uuid(ctx.actor.0)),
+            (
+                "published_at".to_string(),
+                Value::Time(self.clock.now(ctx.tenant)),
+            ),
+            (
+                "restored_from".to_string(),
+                restored_from.map_or(Value::Null, Value::Int),
+            ),
+        ]);
+        let (b, id) = query::insert(t, ctx.tenant, &rec)?;
+        s.tx.query(&b).await?;
+        let inputs = Record::from([
+            ("version".to_string(), Value::Int(version)),
+            ("reason".to_string(), Value::Text(reason.to_string())),
+        ]);
+        let action = if restored_from.is_some() {
+            RESTORE
+        } else {
+            PUBLISH
+        };
+        self.trail(&s.tx, ctx, t, id, action, None, None, Some(&inputs))
+            .await?;
+        Ok(version)
     }
 
     /// The version row locked, compared with `expected` (409 `record.stale`).
@@ -238,6 +354,157 @@ impl Kernel {
                 let t = self.internal(DRAFTS)?;
                 s.tx.query(&query::delete_by_id(t, ctx.tenant, id)?).await?;
                 Ok(())
+            }
+            .await
+        });
+        Ok(r?)
+    }
+
+    /// Publishes the tenant's draft as one new version with `reason`; the new version.
+    pub async fn publish_config_draft(&self, ctx: &RequestCtx, reason: &str) -> PortResult<i64> {
+        let r: Result<i64, KernelError> = unit!(self, ctx, true, |s| {
+            async {
+                self.require_edit(s, ctx).await?;
+                let reason = reason_of(reason)?;
+                // The version row first (every writer's lock order), then the draft as that lock sees it.
+                self.settings_version(&s.tx, ctx.tenant, true).await?;
+                let (id, draft) = self
+                    .draft_row(s, ctx)
+                    .await?
+                    .ok_or_else(|| KernelError::Refused(refused("config.no_draft")))?;
+                self.lock_version(s, ctx, draft.base_version).await?;
+                // Checked again: bounds and ceilings are today's, not the save's.
+                self.change_refusals(&draft.changes)?;
+                let version = self
+                    .apply_and_snapshot(s, ctx, &draft.changes, &reason, None)
+                    .await?;
+                let t = self.internal(DRAFTS)?;
+                s.tx.query(&query::delete_by_id(t, ctx.tenant, id)?).await?;
+                Ok(version)
+            }
+            .await
+        });
+        Ok(r?)
+    }
+
+    /// The published versions, newest first (at most one list's worth; Cedar `view`), and the current settings
+    /// version.
+    pub async fn config_history(&self, ctx: &RequestCtx) -> PortResult<(Vec<ConfigVersion>, i64)> {
+        let s = self.open(ctx, false).await?;
+        let r = async {
+            self.require_view(&s, ctx)?;
+            let mut out = self.snapshots(&s, ctx, None).await?;
+            for v in &mut out {
+                for (k, x) in v.overlay.iter_mut() {
+                    if self.is_secret(k) {
+                        *x = secret_marker();
+                    }
+                }
+            }
+            let (_, version) = self.settings_version(&s.tx, ctx.tenant, false).await?;
+            Ok((out, version))
+        }
+        .await;
+        Ok(self.finish(s, r).await?)
+    }
+
+    /// Snapshots newest first, or the one of `version`.
+    async fn snapshots(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        version: Option<i64>,
+    ) -> Result<Vec<ConfigVersion>, KernelError> {
+        let t = self.internal(SNAPSHOTS)?;
+        let mut q = ListQuery::default()
+            .order("version", Dir::Desc)
+            .limit(self.limits.list.max);
+        if let Some(v) = version {
+            q = q.filter("version", Op::Eq, Value::Int(v));
+        }
+        let rows =
+            s.tx.query(&query::select_list(
+                t,
+                ctx.tenant,
+                &q,
+                &Residual::Always,
+                self.limits.list,
+            )?)
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let r = db::decode(t, row)?;
+                match (
+                    r.get("version"),
+                    r.get("overlay"),
+                    r.get("reason"),
+                    r.get("published_by"),
+                    r.get("published_at"),
+                ) {
+                    (
+                        Some(Value::Int(v)),
+                        Some(Value::Json(o)),
+                        Some(Value::Text(reason)),
+                        Some(Value::Uuid(by)),
+                        Some(Value::Time(at)),
+                    ) => Ok(ConfigVersion {
+                        version: *v,
+                        reason: reason.clone(),
+                        published_by: *by,
+                        published_at: *at,
+                        restored_from: match r.get("restored_from") {
+                            Some(Value::Int(x)) => Some(*x),
+                            _ => None,
+                        },
+                        overlay: o
+                            .as_object()
+                            .into_iter()
+                            .flatten()
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect(),
+                    }),
+                    _ => Err(KernelError::Db("config snapshot".into())),
+                }
+            })
+            .collect()
+    }
+
+    /// Publishes the overlay of published `version` as a new version with `reason`; the new version. A pending
+    /// draft becomes stale (its version is no longer the current one).
+    pub async fn restore_config_version(
+        &self,
+        ctx: &RequestCtx,
+        version: i64,
+        reason: &str,
+    ) -> PortResult<i64> {
+        let r: Result<i64, KernelError> = unit!(self, ctx, true, |s| {
+            async {
+                self.require_edit(s, ctx).await?;
+                let reason = reason_of(reason)?;
+                self.settings_version(&s.tx, ctx.tenant, true).await?;
+                let old = self
+                    .snapshots(s, ctx, Some(version))
+                    .await?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| {
+                        KernelError::Refused(
+                            refused("config.unknown_version").with("version", version),
+                        )
+                    })?;
+                let now = self.overlay(s, ctx).await?;
+                let mut changes: BTreeMap<String, Option<J>> = old
+                    .overlay
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Some(v.clone())))
+                    .collect();
+                for k in now.keys().filter(|k| !old.overlay.contains_key(*k)) {
+                    changes.insert(k.clone(), None);
+                }
+                // Today's bounds and ceilings: an old value above a since-lowered ceiling is refused.
+                self.change_refusals(&changes)?;
+                self.apply_and_snapshot(s, ctx, &changes, &reason, Some(version))
+                    .await
             }
             .await
         });

@@ -1,23 +1,28 @@
-//! Tenant config drafts over HTTP (ADR 029 decision 6, `kernel::config_versions`): read, save and discard the
-//! tenant's one draft. The kernel decides access (Cedar `view` / `edit` on the tenant's `Settings`, a tenant-wide admin to write), the checks, the
+//! Tenant config drafts and versions over HTTP (ADR 029 decision 6, `kernel::config_versions`): the draft (read,
+//! save, discard), publish with a reason, the published versions, and restore of one as a new version. The kernel
+//! decides access (Cedar `view` / `edit` on the tenant's `Settings`, a tenant-wide admin to write), the checks, the
 //! version and what a secret shows; this edge only parses bodies and shapes the JSON. No key name appears here.
 use std::collections::BTreeMap;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use kernel::config_versions::{ConfigDraft, DraftDoc};
+use kernel::config_versions::{ConfigDraft, ConfigVersion, DraftDoc};
 use kernel_api::{PortError, Reason};
 use serde_json::{Map, Value as J, json};
 
 use crate::{Problem, Shared, ctx};
 
 pub fn routes() -> Router<Shared> {
-    Router::new().route(
-        "/v1/settings/draft",
-        get(read_draft).put(save).delete(discard),
-    )
+    Router::new()
+        .route(
+            "/v1/settings/draft",
+            get(read_draft).put(save).delete(discard),
+        )
+        .route("/v1/settings/draft/publish", post(publish))
+        .route("/v1/settings/versions", get(versions))
+        .route("/v1/settings/restore", post(restore))
 }
 
 fn invalid(code: &str, field: &str) -> Problem {
@@ -42,6 +47,15 @@ fn int(m: &Map<String, J>, f: &str) -> Result<i64, Problem> {
     }
 }
 
+/// `reason` as text; an absent one is the kernel's `config.reason_required`, like an empty one.
+fn reason(m: &Map<String, J>) -> Result<String, Problem> {
+    match m.get("reason") {
+        None | Some(J::Null) => Ok(String::new()),
+        Some(J::String(s)) => Ok(s.clone()),
+        Some(_) => Err(invalid("field.wrong_type", "reason")),
+    }
+}
+
 fn draft_json(d: &ConfigDraft) -> J {
     let changes: Map<String, J> = d
         .changes
@@ -53,6 +67,17 @@ fn draft_json(d: &ConfigDraft) -> J {
 
 fn doc_json(d: &DraftDoc) -> J {
     json!({ "draft": d.draft.as_ref().map(draft_json), "version": d.version })
+}
+
+fn version_json(v: &ConfigVersion) -> J {
+    json!({
+        "version": v.version,
+        "reason": v.reason,
+        "published_by": v.published_by,
+        "published_at": v.published_at.to_rfc3339(),
+        "restored_from": v.restored_from,
+        "overlay": v.overlay,
+    })
 }
 
 async fn read_draft(
@@ -105,4 +130,45 @@ async fn discard(
     let c = ctx(&s, &h, signed.as_deref()).await?;
     s.kernel.discard_config_draft(&c).await?;
     Ok(Json(json!({ "draft": null })))
+}
+
+/// `{ "reason": "..." }`: the new version.
+async fn publish(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(body): Json<J>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let m = object(body, &["reason"])?;
+    let v = s.kernel.publish_config_draft(&c, &reason(&m)?).await?;
+    Ok(Json(json!({ "version": v })))
+}
+
+async fn versions(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let (items, version) = s.kernel.config_history(&c).await?;
+    let items: Vec<J> = items.iter().map(version_json).collect();
+    Ok(Json(json!({ "items": items, "version": version })))
+}
+
+/// `{ "version": n, "reason": "..." }`: the new version.
+async fn restore(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    signed: Option<axum::Extension<crate::auth::SignedIn>>,
+    Json(body): Json<J>,
+) -> Result<Json<J>, Problem> {
+    let c = ctx(&s, &h, signed.as_deref()).await?;
+    let m = object(body, &["version", "reason"])?;
+    let from = int(&m, "version")?;
+    let v = s
+        .kernel
+        .restore_config_version(&c, from, &reason(&m)?)
+        .await?;
+    Ok(Json(json!({ "version": v })))
 }

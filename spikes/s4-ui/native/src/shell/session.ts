@@ -10,7 +10,12 @@ export type Session = { base: string; sel: Selection; signOut?: (endSession?: st
 /** The client manifest a native build declares when the address names none. */
 export const NATIVE_CLIENT = 'native-1.4';
 
-export function startSession(): Session {
+/** The session: on a device, at once (no address bar, no browser sign-in; session.web.ts has both). */
+export function sessionReady(): Promise<Session> {
+  return Promise.resolve(startSession());
+}
+
+function startSession(): Session {
   return {
     base: process.env.EXPO_PUBLIC_S4_DOCS_URL ?? 'http://localhost:47302',
     sel: { ...readSelection(''), client: NATIVE_CLIENT },

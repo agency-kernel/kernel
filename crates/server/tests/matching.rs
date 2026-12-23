@@ -1984,3 +1984,34 @@ async fn a_pupil_matched_out_of_sight_is_not_matched_again() {
     assert_eq!((pairs().await, w.remaining(provider).await), (1, left));
     assert_eq!(w.remaining(north).await, 1);
 }
+
+/// A module acts as a declared principal only (`Manifest::principal_ctx`): the context the manifest builds is the
+/// kernel's own for that principal (same actor, so the same `system_<id>` role and Cedar rights), and an id the pack
+/// does not declare gets none.
+#[test]
+fn a_module_acts_only_as_a_declared_principal() {
+    let m = manifest::tutoring();
+    let tenant = kernel_api::TenantId(uuid::Uuid::from_u128(7));
+    assert!(
+        !m.automations.principals.is_empty(),
+        "the pack declares principals"
+    );
+    for p in &m.automations.principals {
+        let ctx = m
+            .principal_ctx(tenant, &p.id)
+            .expect("a declared principal");
+        assert_eq!(
+            ctx,
+            kernel::automations::principal_ctx(tenant, &p.id),
+            "the manifest's context for {} is the kernel's",
+            p.id
+        );
+    }
+    for undeclared in ["", "flow", "system_flow", "matching_x", "timer"] {
+        assert_eq!(
+            m.principal_ctx(tenant, undeclared),
+            None,
+            "an undeclared principal {undeclared:?} gets a context"
+        );
+    }
+}
