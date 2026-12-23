@@ -435,6 +435,26 @@ keys:
     min: 1000
     max: 20000
     label: config.messaging.inbox_scan_max
+  # Days a message stays in a person's inbox; older ones are no longer shown (the record of the sending stays).
+  - key: messaging.inbox_keep_days
+    owner: kernel
+    type: int
+    default: 90
+    min: 7
+    max: 730
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.inbox_keep_days
+  # Seconds between two reads of an open inbox or its unread count: how soon a new message shows by itself.
+  - key: messaging.inbox_refresh_seconds
+    owner: kernel
+    type: int
+    default: 30
+    min: 10
+    max: 600
+    scopes: [platform, pack, tenant]
+    consumers: [kernel]
+    label: config.messaging.inbox_refresh_seconds
   # Start of quiet hours, HH:MM in the tenant's time zone.
   - key: messaging.quiet_hours_start
     owner: kernel

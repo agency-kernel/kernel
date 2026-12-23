@@ -21,7 +21,8 @@ export type CommandResult = { ok: true } | { ok: false; error: ReasonCode };
  * and its parameters (rendered in the reader's language by the client), the record it is about, when it was sent and
  * when its owner marked it read. */
 export type InboxMessage = { id: string; entity: string; record_id: string; template: string; params: Record<string, string>; sent_at: string | null; read_at: string | null; read: boolean };
-export type Inbox = { items: InboxMessage[]; more: boolean };
+/** `refresh_seconds`: when to read again (the agency's `messaging.inbox_refresh_seconds`). */
+export type Inbox = { items: InboxMessage[]; more: boolean; refresh_seconds?: number };
 export type Principal = { roles: string[]; capabilities: string[]; org_units: string[] };
 
 export function principalFor(cedar: CedarFixture, roles: string[]): Principal {
@@ -85,6 +86,13 @@ export function createMockApi(data: TenantData, roles: string[]) {
       if (!row) return { ok: false, error: { code: 'record.not_found', params: {} } };
       marks.set(msg, read ? '2026-11-26T12:00:00Z' : null);
       return { ok: true, item: mockMessage(row, marks) };
+    },
+    /** Marks every unread message sent at or before `until` read, as the kernel does. */
+    async readInbox(until?: string): Promise<{ ok: true; marked: number; more: boolean } | { ok: false; error: ReasonCode }> {
+      const rows = Object.values(data.rows).flat().filter((r) => typeof r.template === 'string' && !mockMessage(r, marks).read && (!until || String(r.sent_at) <= until));
+      const ids = new Set(rows.map((r) => String(r.id)));
+      for (const id of ids) marks.set(id, '2026-11-26T12:00:00Z');
+      return { ok: true, marked: ids.size, more: false };
     },
     command(id: string, _args: Record<string, string>): CommandResult {
       if (!can(id)) return { ok: false, error: { code: 'access.command_denied', params: { command: id } } };

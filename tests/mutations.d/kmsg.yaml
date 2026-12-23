@@ -1,0 +1,43 @@
+# Mutation checks of lane K-MSG (format and rules: tests/mutations.d/README.md): who is told what, texts, reminders and
+# the inbox.
+format: mutations/1
+mutations:
+  # "Mark all as read" stops at the newest message the reader was shown: without it, one that came since is lost.
+  - id: kmsg-read-all-until
+    rule: kmsg-1
+    file: crates/kernel/src/inbox.rs
+    search: "            let mut after = until.map(|u| (u, Uuid::max()));\n"
+    replace: "            let mut after = until.and(None);\n"
+    run: cargo test -p server --all-features --test inbox read_all_marks_what_the_reader_was_shown
+    fails_with: "a message that came after the one shown stays unread"
+    needs: [db]
+
+  # Marks go through the reader's view: without it, a mark is left on a message about a record they do not see.
+  - id: kmsg-read-all-under-view
+    rule: kmsg-1
+    file: crates/kernel/src/inbox.rs
+    search: "                let ids: Vec<Uuid> = self\n                    .under_view(&s, ctx, rows)\n                    .await?\n                    .iter()\n                    .map(|i| i.id)\n                    .collect();\n"
+    replace: "                let ids: Vec<Uuid> = rows.iter().filter_map(|r| uuid_of(r.get(\"id\"))).collect();\n"
+    run: cargo test -p server --all-features --test inbox read_all_marks_what_the_reader_was_shown
+    fails_with: "mark all leaves a message about a record the reader does not see"
+    needs: [db]
+
+  # Each agency's own keeping time: without the condition, a message past it stays in the inbox.
+  - id: kmsg-inbox-keep-days
+    rule: kmsg-1
+    file: crates/kernel/src/query.rs
+    search: "        format!(\"sent_at >= {}\", b.bind(Param::Time(since))),\n"
+    replace: "        format!(\"(sent_at >= {} OR true)\", b.bind(Param::Time(since))),\n"
+    run: cargo test -p server --all-features --test inbox each_agency_keeps_messages_for_its_own_time
+    fails_with: "the second agency keeps messages 90 days"
+    needs: [db]
+
+  # Past the scan's bound, mark all must say that messages may be left; the client asks again on it.
+  - id: kmsg-read-all-more
+    rule: kmsg-1
+    file: crates/kernel/src/inbox.rs
+    search: "return Ok(InboxMarked { marked, more: rest });"
+    replace: "return Ok(InboxMarked { marked, more: rest && false });"
+    run: cargo test -p server --all-features --test inbox the_scan_stops_at_its_bound
+    fails_with: "mark all stops at messaging.inbox_scan_max and says more"
+    needs: [db]

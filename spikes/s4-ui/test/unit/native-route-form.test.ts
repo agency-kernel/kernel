@@ -72,14 +72,14 @@ test('after a submit the saved notice replaces the preview summary', () => {
   assert.match(draw({ saving: true }), /aria-disabled="true"/, 'saving: the button waits');
 });
 
-test('a submit that never reaches the server leaves "saving" and shows the general error, never its code', async () => {
+test('a submit that never reaches the server leaves "saving" and says so in words, never its code', async () => {
   // the records API rejects when the request fails (a dropped network); the form gets a refusal it can word
   const api = { call: () => Promise.reject(new TypeError('fetch failed')) };
   const answer = await answerOf(() => api.call());
   assert.deepEqual(answer, { ok: false, errors: [{ code: 'network.unreachable', params: {} }] });
   const out = draw({ answered: answer, saving: false });
   const t = textOf(out);
-  assert.ok(t.includes('This cannot be shown right now.'), t);
+  assert.ok(t.includes('The server cannot be reached. Try again.'), t);
   assert.ok(!t.includes('network.unreachable'), 'no raw code');
   assert.doesNotMatch(out, /aria-disabled="true"/, 'the button works again');
   // the same for a refused preview

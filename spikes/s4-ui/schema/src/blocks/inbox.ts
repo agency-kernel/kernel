@@ -3,10 +3,19 @@
 // the kernel decides everything else (whose messages, which records the reader still sees, who may mark them).
 import { z } from 'zod';
 import { Label } from '../common.ts';
-import { QueryRef } from '../refs.ts';
+import { QueryRef, RouteRef } from '../refs.ts';
 
 /** At most this many messages a block shows (the kernel caps one read too: `messaging.inbox_max`). */
 export const INBOX_MAX_ITEMS = 50;
+
+/** The page that shows a record of `entity` a message is about, opened with the record's id as `arg` (default `id`). */
+export const InboxRecordPage = z
+  .object({
+    entity: z.string().regex(/^[a-z_][a-z0-9_]*$/),
+    route: RouteRef,
+    arg: z.string().regex(/^[a-z_][a-z0-9_]*$/).optional(),
+  })
+  .strict();
 
 export const InboxProps = z
   .object({
@@ -16,6 +25,9 @@ export const InboxProps = z
     unread_only: z.boolean().optional(),
     /** How many messages to show, newest first (default 10). */
     max: z.number().int().min(1).max(INBOX_MAX_ITEMS).optional(),
+    /** Where a message opens the record it is about, per entity. `route` is a reference: an entry whose page this
+     *  principal may not open is dropped, and those messages have no link. */
+    record_pages: z.array(InboxRecordPage).max(20).optional(),
   })
   .strict();
 export type InboxProps = z.infer<typeof InboxProps>;

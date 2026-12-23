@@ -351,6 +351,7 @@ kernel:
 # under their view of each message's record; `Inbox` is the caller's own (owner = principal), view to list, edit to
 # mark. `crates/server/tests/inbox.rs` probes these for another person, acting for someone and another tenant.
   - { method: GET, path: "/v1/inbox", action: view, resource: Inbox, kind: list }
+  - { method: POST, path: "/v1/inbox/read-all", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/read", action: edit, resource: Inbox, kind: write, probe_body: {} }
   - { method: POST, path: "/v1/inbox/{id}/unread", action: edit, resource: Inbox, kind: write, probe_body: {} }
 # Health probes of the api role (ADR 027): no token, no action, outside the edge limits and the module gate

@@ -201,6 +201,7 @@ call.occurrences.edit.duration_minutes: Duration (minutes)
 call.occurrences.edit.title: Title
 call.occurrences.edit.saved: "Sessions changed: {count}."
 reason.access.forbidden: "You may not do this."
+reason.network.unreachable: "The server cannot be reached. Try again."
 reason.record.not_found: "This record no longer exists."
 reason.series.not_in_series: "This session is not part of a series."
 reason.series.scope_this_only: "Only this session can be changed."
@@ -286,6 +287,8 @@ inbox.empty: No messages.
 inbox.unread: Unread
 inbox.unread_count: "{n} unread"
 inbox.mark_unread: Mark as unread
+inbox.read_all: Mark all as read
+inbox.open: Open
 inbox.more: Older messages are not shown here.
 inbox.message: A message
 # The shell (navigation, search, inbox, toasts).

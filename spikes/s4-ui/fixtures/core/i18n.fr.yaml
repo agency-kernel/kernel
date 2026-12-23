@@ -200,6 +200,7 @@ call.occurrences.edit.duration_minutes: Durée (minutes)
 call.occurrences.edit.title: Titre
 call.occurrences.edit.saved: "Séances modifiées : {count}."
 reason.access.forbidden: "Vous ne pouvez pas faire cela."
+reason.network.unreachable: "Le serveur est injoignable. Réessayez."
 reason.record.not_found: "Cet enregistrement n'existe plus."
 reason.series.not_in_series: "Cette séance ne fait pas partie d'une série."
 reason.series.scope_this_only: "Seule cette séance peut être modifiée."
@@ -296,6 +297,8 @@ inbox.unread: Non lu
 inbox.unread_count: "{n} non lus"
 inbox.unread_count.one: "{n} non lu"
 inbox.mark_unread: Marquer comme non lu
+inbox.read_all: Tout marquer comme lu
+inbox.open: Ouvrir
 inbox.more: Les messages plus anciens ne sont pas affichés ici.
 inbox.message: Un message
 # The shell (navigation, search, inbox, toasts).
