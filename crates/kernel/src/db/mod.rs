@@ -126,6 +126,8 @@ pub(crate) fn value(row: &Row, i: usize, ty: SqlType) -> Result<Value, KernelErr
             .try_get::<_, Option<serde_json::Value>>(i)
             .db()?
             .map(Value::Json),
+        // A file's bytes are never a record value (ADR 031): only `files` reads them, by name.
+        SqlType::Bytea => None,
     };
     Ok(v.unwrap_or(Value::Null))
 }

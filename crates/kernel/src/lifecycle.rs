@@ -585,7 +585,9 @@ impl Kernel {
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
-        let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
+        let rec = self
+            .apply(s, ctx, t, &cur, &fields, &Record::new(), &edit)
+            .await?;
         // A `ref_covers` reference the command writes, or the unit it moves, stays in its target's branch (after the
         // edit right and the write's reach check, as an update).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;

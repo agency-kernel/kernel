@@ -26,4 +26,23 @@ mutations:
     search: "        file_decl(m, f, fd)?;\n"
     replace: "        let _ = file_decl;\n"
     run: cargo test -q -p manifest a_file_field_declares_its_types
-    fails_with: "agreement: a file field declares its file types"
+    fails_with: "charter: a file field declares its file types"
+  # A port's values no longer checked against the update fields: a port writes a field no update may set.
+  - id: kgap-files-port-values-are-update-fields
+    rule: kgap-files-2-1
+    file: crates/kernel/src/records.rs
+    search: "                    .keys()\n                    .chain(port.keys())"
+    replace: "                    .keys()\n                    .chain(port.keys().filter(|_| false))"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_field_is_written_only_by_a_port_through_the_record_update
+    fails_with: "ADR 031: a port wrote a field outside the update fields"
+  # A file column no longer a kernel-set value: the port's write of the metadata is refused, so no file can be
+  # stored at all (the update builder takes only labels and stamps).
+  - id: kgap-files-file-column-is-kernel-set
+    rule: kgap-files-2-1
+    file: crates/kernel/src/query.rs
+    search: "                    || t.files.contains_key(c.name)) =>"
+    replace: "                    || t.files.is_empty() && t.files.contains_key(c.name)) =>"
+    needs: [db]
+    run: cargo test -q -p kernel --lib tests::files::a_file_field_is_written_only_by_a_port_through_the_record_update
+    fails_with: "the manager's port write"

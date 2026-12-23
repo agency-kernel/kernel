@@ -396,7 +396,7 @@ pub fn operators(t: &Table, field: &str) -> Vec<&'static str> {
             Kind::Plain(SqlType::Int8 | SqlType::Numeric(_)) => &["eq", "range"][..],
             Kind::Plain(SqlType::Date | SqlType::Timestamptz) => &["range", "relative"][..],
             Kind::Plain(SqlType::Bool) => &["eq"][..],
-            Kind::Plain(SqlType::Jsonb) => &[][..],
+            Kind::Plain(SqlType::Jsonb | SqlType::Bytea) => &[][..],
         });
         if o.nullable() && !ops.is_empty() {
             ops.extend(["is_empty", "is_not_empty"]);
@@ -544,6 +544,7 @@ pub(crate) fn typed_value(ty: SqlType, j: &J) -> Option<Value> {
         ),
         SqlType::Date => Value::Date(NaiveDate::parse_from_str(j.as_str()?, "%Y-%m-%d").ok()?),
         SqlType::Jsonb => Value::Json(j.clone()),
+        SqlType::Bytea => return None,
     })
 }
 

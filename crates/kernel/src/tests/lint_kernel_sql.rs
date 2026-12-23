@@ -335,6 +335,7 @@ fn builder_output_and_fixed_sql_pass_the_lint() {
                 SqlType::Timestamptz => Value::Time(chrono::Utc::now()),
                 SqlType::Date => Value::Date(chrono::Utc::now().date_naive()),
                 SqlType::Jsonb => Value::Json(serde_json::json!("x")),
+                SqlType::Bytea => unreachable!("a label never copies a file's bytes"),
             };
             derived.insert(l.column.into(), v.clone());
             set.insert(l.of.into(), Value::Uuid(id));

@@ -524,7 +524,38 @@ impl Kernel {
         ctx: &RequestCtx,
         entity: &str,
         id: RecordId,
+        fields: Record,
+    ) -> Result<Record, KernelError> {
+        self.s_update_as(s, ctx, entity, id, fields, Record::new())
+            .await
+    }
+
+    /// [`Kernel::s_update_as`] in its own unit of work, for tests of a port's writes.
+    #[cfg(test)]
+    pub(crate) async fn k_update_as(
+        &self,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
+        fields: Record,
+        port: Record,
+    ) -> Result<Record, KernelError> {
+        unit!(self, ctx, true, |s| self
+            .s_update_as(s, ctx, entity, id, fields.clone(), port.clone())
+            .await)
+    }
+
+    /// An update that also sets `port`: values of columns only a port writes (a file's metadata, kernel `files`).
+    /// They pass every check a written field does (update fields, masks, read-only state, locks, edit), are never
+    /// typed by the caller, and are written as kernel-set values.
+    pub(crate) async fn s_update_as(
+        &self,
+        s: &Session,
+        ctx: &RequestCtx,
+        entity: &str,
+        id: RecordId,
         mut fields: Record,
+        port: Record,
     ) -> Result<Record, KernelError> {
         let t = self.exposed(entity)?;
         self.module_gate(&s.tx, ctx.tenant, t).await?;
@@ -546,6 +577,7 @@ impl Kernel {
             bad.extend(
                 fields
                     .keys()
+                    .chain(port.keys())
                     .filter(|f| !allowed.contains(f))
                     .map(|f| Reason::new("field.not_updatable").with("field", f.as_str())),
             );
@@ -556,10 +588,13 @@ impl Kernel {
         }
         invalid_all(bad)?;
         let cur = self.current(s, ctx, t, id.0, expected).await?;
+        // What the write sets: the caller's fields and the port's values, checked alike from here on.
+        let mut fields_all = fields.clone();
+        fields_all.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));
         // Fields the caller may not see are neither written nor checked for them: one refusal whatever they hold,
         // before the state, locks and rules read them (ADR 004 field masks).
-        let mut touched = crate::masks::update_touches(t, &fields);
-        touched.extend(self.dependent_reads(t, &fields.keys().map(String::as_str).collect())?);
+        let mut touched = crate::masks::update_touches(t, &fields_all);
+        touched.extend(self.dependent_reads(t, &fields_all.keys().map(String::as_str).collect())?);
         // A person sees (and so may write) their own `self_view` fields (G6 self edit); anything else needs
         // `view_internal`.
         let list: Vec<&str> = touched.iter().copied().collect();
@@ -569,7 +604,7 @@ impl Kernel {
         // Internal fields of related records its locks and rules read (`related.<rel>.<field>`), on the row before
         // and as written: the same refusal, before they read them.
         let mut after = cur.clone();
-        after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        after.extend(fields_all.iter().map(|(k, v)| (k.clone(), v.clone())));
         for row in [&*cur, &after] {
             let hidden = self
                 .related_hidden(s, ctx, t, row, crate::masks::update_srcs(t))
@@ -606,24 +641,24 @@ impl Kernel {
             }
         }
         // Field locks hold for every writer (GD15): 409 before the access check, like any state refusal.
-        let changed = command::changed(&cur, &fields);
+        let changed = command::changed(&cur, &fields_all);
         if !changed.is_empty() && !t.locks.is_empty() {
             let env = self
                 .env(s, ctx, t, &cur, t.locks.iter().map(|l| l.when.as_str()))
                 .await?;
-            command::check_locks(&t.locks, &changed, &command::later(&cur, &fields), &env)?;
+            command::check_locks(&t.locks, &changed, &command::later(&cur, &fields_all), &env)?;
         }
         // A membership a user changes is within their reach before and after the change (kernel `reach`).
         self.check_membership_write(s, ctx, t, &cur).await?;
         let mut after = cur.clone();
-        after.extend(fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        after.extend(fields_all.iter().map(|(k, v)| (k.clone(), v.clone())));
         self.check_children_count(t, &after)?;
         self.check_membership_write(s, ctx, t, &after).await?;
         let edit = self.residual(s, ctx, t, "edit")?;
         // G6 self edit: the row's own person may set its `self_update` fields (and only those) without `edit`.
-        let edit = self.update_residual(s, ctx, t, &fields, edit)?;
+        let edit = self.update_residual(s, ctx, t, &fields_all, edit)?;
         self.may_edit(s, ctx, t, id.0, &edit).await?;
-        let rec = self.apply(s, ctx, t, &cur, &fields, &edit).await?;
+        let rec = self.apply(s, ctx, t, &cur, &fields, &port, &edit).await?;
         // A `ref_covers` reference stays in its target's branch: after the edit right and the write's own reach
         // check, so a unit outside the caller's reach answers like any such write (the refusal rolls it back).
         self.check_ref_covers(s, ctx, t, &rec, &fields).await?;
@@ -640,7 +675,7 @@ impl Kernel {
         .await?;
         let ev = automations::WriteEvent {
             created: false,
-            fields: fields.keys().cloned().collect(),
+            fields: fields_all.keys().cloned().collect(),
             from: change.0,
             to: change.1,
             command: None,

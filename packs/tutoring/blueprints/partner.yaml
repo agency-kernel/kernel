@@ -33,6 +33,8 @@ fields:
   # An https address only (see the rules).
   - { name: website, type: text, nullable: true, label: field.partner.website, rules: { max_len: 500 } }
   - { name: notes, type: text, nullable: true, label: field.partner.notes, rules: { max_len: 4000 } }
+  # The signed agreement (ADR 031): a PDF uploaded once the partner exists, read by staff only (internal).
+  - { name: agreement, type: file, nullable: true, label: field.partner.agreement, file: { max_mb: 10, types: [pdf] } }
   - { name: status, type: text, label: field.common.status }
 indexes:
   - { name: partners_code, columns: [tenant_id, code], unique: true }
@@ -59,7 +61,7 @@ rules:
 create:
   fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, department, contact_name, contact_email, contact_phone, website, notes]
 update:
-  fields: [kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, department, contact_name, contact_email, contact_phone, website, notes]
+  fields: [agreement, kind, name, code, description, sport_id, address_line1, address_line2, postal_code, city, country, department, contact_name, contact_email, contact_phone, website, notes]
 # The sport's label, copied on each write of `sport_id` and rewritten when the item's label changes (H8).
 read_model:
   labels:
@@ -76,4 +78,4 @@ access:
     tenant: { field: tenant_id, ref: Tenant }
     status: { field: status, kind: string }
   # Staff-only (ADR 004 field masks): read as null without `view_internal`, and never searched, filtered or sorted.
-  internal: [contact_name, contact_email, contact_phone, notes]
+  internal: [contact_name, contact_email, contact_phone, notes, agreement]
