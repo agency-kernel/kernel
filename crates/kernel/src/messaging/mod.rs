@@ -12,6 +12,8 @@
 //!   expire; the next claim sends again with the same key and the provider keeps one (at least once to the
 //!   provider, once in effect).
 mod dispatch;
+pub(crate) mod links;
+mod names;
 pub(crate) mod policy;
 mod recipient_sets;
 mod recipients;
@@ -59,6 +61,10 @@ pub(crate) struct StepDecl {
     pub recipients: Vec<recipient_sets::Source>,
     /// An automation's step: whoever it reaches must be able to view its record when it is sent.
     pub viewers_only: bool,
+    /// The page its link opens.
+    pub link: Option<manifest::AppLink>,
+    /// The people its text names, by the label of its record that holds each.
+    pub names: names::Names,
 }
 
 /// The pack's messaging declarations, compiled once per manifest.
@@ -69,6 +75,8 @@ pub(crate) struct Declarations {
     pub targets: Vocabulary,
     /// Where a reached Party's language is read (x-locale-per-person): table, party field, locale field.
     pub locale: Option<LocaleSource>,
+    /// What a message says for a person it may not name.
+    pub unnamed: names::Unnamed,
 }
 
 /// The pack's `recipient_locale`, resolved to its table.
@@ -96,6 +104,8 @@ impl Declarations {
                         entity: s.blueprint.entity.clone(),
                         table: s.blueprint.table.clone(),
                         recipients: recipient_sets::sources(m, s.blueprint, s.notify),
+                        link: s.notify.link.clone(),
+                        names: s.notify.names.clone(),
                         viewers_only: m.automations.automations.iter().any(|a| a.flow() == s.flow),
                     },
                 )
@@ -110,6 +120,7 @@ impl Declarations {
                 .map(|t| (t.key.clone(), t.clone()))
                 .collect(),
             targets: m.targets.clone(),
+            unnamed: names::Unnamed::from_manifest(m),
             locale: m.messaging.recipient_locale.as_ref().and_then(|rl| {
                 m.blueprint(&rl.entity).map(|b| LocaleSource {
                     table: b.table.clone(),

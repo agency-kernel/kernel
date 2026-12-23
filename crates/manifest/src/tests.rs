@@ -3963,6 +3963,70 @@ fn message_recipients_resolve_in_the_pack() {
         "          to: beneficiary_id\n          except_actor: true\n          channel: sms\n",
         "except_actor with a guardian fallback",
     );
+    let more = |line: &str, needle: &str| {
+        refuse(&format!("          to: beneficiary_id\n{line}"), needle);
+    };
+    more(
+        "          link: { page: page.sessions }\n",
+        "has no link variable",
+    );
+    for link in [
+        "{ page: \"evil?x\" }",
+        "{ page: page.sessions, arg: \"id=1&x\" }",
+    ] {
+        more(
+            &format!("          link: {link}\n"),
+            "is not a page or argument name",
+        );
+    }
+    // A template with a link needs its step to say where it goes, and has one.
+    for (vars, needle) in [
+        ("open: link", "needs the step's link"),
+        ("open: link, also: link", "has more than one link"),
+    ] {
+        const VARS: &str = "variables: { title: text, starts_at: time }";
+        let with = format!("variables: {{ title: text, starts_at: time, {vars} }}");
+        refused("packs/tutoring/messaging.yaml", VARS, &with, needle);
+    }
+}
+
+/// A step's `names`: each a label of its record that holds a person's display, on a text variable the payload does not
+/// fill, in a pack that says who messages name.
+#[test]
+fn names_in_a_step_are_checked_at_load() {
+    const GIVES: &str = "payload: { title: title, starts_at: starts_at }";
+    const WHO: &str =
+        "person_names: { entity: individual, unknown: message_name.unknown_person }\n";
+    let names = |line: &str, needle: &str| {
+        let with = format!("{GIVES}\n          names: {{ {line} }}");
+        refused(AUTO, GIVES, &with, needle);
+    };
+    names(
+        "title: provider_label",
+        "title is in both payload and names",
+    );
+    names(
+        "who: provider_label",
+        "names who is no text variable of template",
+    );
+    // A place, an id and nothing at all: none is a person's name.
+    for label in ["site_label", "provider_id", "nope"] {
+        let with =
+            format!("payload: {{ starts_at: starts_at }}\n          names: {{ title: {label} }}");
+        let needle = format!("names title: {label} is no label of occurrence that names a person");
+        refused(AUTO, GIVES, &with, &needle);
+    }
+    let who = |with: &str, needle: &str| {
+        refused("packs/tutoring/messaging.yaml", WHO, with, needle);
+    };
+    who(
+        "person_names: { entity: nobody, unknown: message_name.unknown_person }\n",
+        "person_names: unknown entity nobody",
+    );
+    who(
+        "person_names: { entity: individual, unknown: message_name.nope }\n",
+        "person_names: message_name.nope has no text",
+    );
 }
 
 /// ADR 004 field masks: an automation's run entry is on its record's trail, read by anyone who sees the record. A

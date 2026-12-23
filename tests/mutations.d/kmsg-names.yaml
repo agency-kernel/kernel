@@ -1,0 +1,38 @@
+# Mutation checks of lane K-MSG: names in messages (`crates/kernel/src/messaging/names.rs`). Format and rules:
+# tests/mutations.d/README.md.
+format: mutations/1
+mutations:
+  - id: kmsg-names-label-rule
+    rule: kmsg-names-2
+    file: crates/kernel/src/browse.rs
+    search: "                true => self.residual(s, ctx, target, \"view\")?,"
+    replace: "                true => Residual::Always,"
+    run: cargo test -p kernel --all-features --lib tests::message_names::a_message_names_only_whom_its_readers_screen_names
+    fails_with: "the pupil's message, tutor shown: false"
+    needs: [db]
+
+  - id: kmsg-names-inbox-now
+    rule: kmsg-names-1
+    file: crates/kernel/src/inbox.rs
+    search: "            self.put_inbox_names(&s, ctx, &mut items).await?;"
+    replace: "            self.put_inbox_names(&s, ctx, &mut items[..0]).await?;"
+    run: cargo test -p kernel --all-features --lib tests::message_names::names_are_read_when_sent_and_never_stored
+    fails_with: "a name"
+    needs: [db]
+
+  - id: kmsg-names-word-for-unknown
+    rule: kmsg-names-3
+    file: crates/kernel/src/messaging/names.rs
+    search: "Some(c) => c.messaging.unnamed.word(locale),"
+    replace: "Some(c) => c.messaging.unnamed.word(locale.filter(|_| false)),"
+    run: cargo test -p kernel --all-features --lib tests::message_names::a_message_names_only_whom_its_readers_screen_names
+    fails_with: "the guardian's message, tutor shown: false"
+    needs: [db]
+
+  - id: kmsg-names-person-only
+    rule: kmsg-names-4
+    file: crates/manifest/src/recipients.rs
+    search: "(of == person).then_some(name)"
+    replace: "(of == person || true).then_some(name)"
+    run: cargo test -p manifest --lib tests::names_in_a_step_are_checked_at_load
+    fails_with: "names title: site_label is no label of occurrence that names a person"

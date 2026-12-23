@@ -40,6 +40,7 @@ use crate::lease::{ClaimSpec, LeasedTable, Release, Stop, backoff};
 use crate::query::Binder;
 use crate::{Kernel, KernelError};
 
+/// The app's address that links in messages open (platform only: no agency sends people elsewhere).
 const TEST_RECIPIENTS: ConfigKey = ConfigKey("messaging.test_recipients");
 pub(crate) const INBOX_CHANNELS: ConfigKey = ConfigKey("messaging.inbox_channels");
 const QUIET_START: ConfigKey = ConfigKey("messaging.quiet_hours_start");
@@ -204,6 +205,8 @@ struct Round {
     now: DateTime<Utc>,
     allow: Vec<String>,
     inbox: Vec<String>,
+    /// `messaging.app_url` when it can carry a link.
+    app_url: Option<String>,
     quiet: Option<(chrono::NaiveTime, chrono::NaiveTime, Tz)>,
     quiet_channels: Vec<String>,
     rate: i64,
@@ -366,6 +369,7 @@ impl Dispatcher {
             now: k.clock.now(tenant),
             allow: text_list(&k.k_setting(&ctx, TEST_RECIPIENTS).await?),
             inbox: text_list(&k.k_setting(&ctx, INBOX_CHANNELS).await?),
+            app_url: super::links::base(&settings::text(k, &ctx, super::links::APP_URL).await?),
             quiet: start.zip(end).map(|(s, e)| (s, e, tz)),
             quiet_channels: text_list(&k.k_setting(&ctx, QUIET_CHANNELS).await?),
             rate: settings::int(k, &ctx, RATE_PER_HOUR).await?,
@@ -431,6 +435,8 @@ impl Dispatcher {
             fallback,
             table,
             viewers_only,
+            link,
+            names,
             ..
         }) = decl.steps.get(&(flow.clone(), step.clone()))
         else {
@@ -530,6 +536,21 @@ impl Dispatcher {
                 Reason::new("messaging.no_variant").with("template", template),
             )));
         };
+        let mut params = c.json("params");
+        if let (Some(l), Some(t)) = (link, decl.templates.get(&template)) {
+            let Some(base) = &r.app_url else {
+                return Ok(Err(Hold::Dead(
+                    Reason::new("messaging.no_app_url").with("template", template),
+                )));
+            };
+            super::links::put(&mut params, t, l, Some(base), c.uuid("record_id"));
+        }
+        if !names.is_empty() {
+            let of = (table.as_str(), c.uuid("record_id"));
+            let to = (tenant, reached);
+            k.put_names_for(to, of, names, locale.as_deref(), &mut params)
+                .await?;
+        }
         Ok(Ok(Prepared {
             msg: Message {
                 delivery: c.id,
@@ -541,7 +562,7 @@ impl Dispatcher {
                 audience,
                 locale,
                 record: RecordId(c.uuid("record_id")),
-                params: c.json("params"),
+                params,
                 idempotency_key: c.key(tenant),
                 environment: r.env,
             },

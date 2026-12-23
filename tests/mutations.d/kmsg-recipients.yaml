@@ -149,3 +149,45 @@ mutations:
     run: cargo test -p kernel --all-features --lib tests::notify_recipients::one_set_over_the_cap_reaches_nobody
     fails_with: "a set cut to the cap was sent"
     needs: [db]
+
+  - id: kmsg-link-apps-address
+    rule: kmsg-notify-recipients-8
+    file: crates/kernel/src/messaging/links.rs
+    search: "(rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && rest.chars().all(plain))"
+    replace: "(rest.starts_with(|c: char| c.is_ascii_alphanumeric()) && (rest.chars().all(plain) || true))"
+    run: cargo test -p kernel --all-features --lib messaging::links::tests::only_the_apps_own_https_address_carries_links
+    fails_with: "would carry links"
+
+  - id: kmsg-link-own-page
+    rule: kmsg-notify-recipients-8
+    file: crates/kernel/src/messaging/links.rs
+    search: "l.page, l.arg)"
+    replace: "l.page, \"id\")"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_staff_copy_has_its_own_link
+    fails_with: "the staff copy opens the session"
+    needs: [db]
+
+  - id: kmsg-link-in-inbox
+    rule: kmsg-notify-recipients-10
+    file: crates/kernel/src/inbox.rs
+    search: "(&step.link, decl.templates.get(&template))"
+    replace: "(&step.link.clone().filter(|_| false), decl.templates.get(&template))"
+    run: cargo test -p kernel --all-features --lib tests::notify_recipients::a_staff_copy_has_its_own_link
+    fails_with: "the inbox link"
+    needs: [db]
+
+  - id: kmsg-link-needed
+    rule: kmsg-notify-recipients-8
+    file: crates/manifest/src/recipients.rs
+    search: "(1, None) => Err(format!(\"template {} needs the step's link\", t.key)),"
+    replace: "(1, None) => Ok(()),"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "no refusal: needs the step's link"
+
+  - id: kmsg-link-plain-names
+    rule: kmsg-notify-recipients-8
+    file: crates/manifest/src/recipients.rs
+    search: "names.into_iter().find(|s| !plain(s))"
+    replace: "names.into_iter().find(|s| !plain(s) && false)"
+    run: cargo test -p manifest --lib tests::message_recipients_resolve_in_the_pack
+    fails_with: "does not mention is not a page or argument name"

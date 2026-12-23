@@ -7,6 +7,8 @@ channels: [in_app, sms, email]
 purposes: [session_updates, billing, emergency]
 # A reached Party's language (x-locale-per-person): the `locale` of the individual whose `actor_id` is that Party.
 recipient_locale: { entity: individual, party: actor_id, field: locale }
+# Whose display a step's `names` show, and the word for someone the reader may not see named.
+person_names: { entity: individual, unknown: message_name.unknown_person }
 templates:
   - key: message.occurrence.provider_late
     variables: { title: text, starts_at: time }
