@@ -468,3 +468,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 07:06 | `approved/kform/popup-adr/66aa5c807500` | 1 | landed | in a batch of 3; main is now 48e8af2fe9e0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51258220587 |
 | 2026-12-23 07:06 | `approved/kresp/f-bo-list-tools/e163909ffa88` | 1 | landed | in a batch of 3; main is now 48e8af2fe9e0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51258220587 |
 | 2026-12-23 07:06 | `approved/kform/form-rules-load/a4f27baeb1a2` | 1 | landed | in a batch of 3; main is now 48e8af2fe9e0; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51258220587 |
+| 2026-12-23 07:06 | `approved/kid/guardian-view-2/46019b3b6aa6` | 1 | conflict | kid/guardian-view-2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51258220587 |
