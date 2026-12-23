@@ -1,6 +1,8 @@
 # English labels for the core: reason codes, config keys, common fields.
 config.admin.roles: "Roles that may change settings and policies"
 config.access.role_order: "Roles from lowest to highest: who may give which role"
+config.forms.expression_max_length: "Longest condition of a form rule"
+config.forms.rules_max: "Most form rules of one entity"
 config.test_api.roles: "Roles that may mint test tokens and build test scenarios (test tenants only)"
 config.api.page_size_max: "Largest page a list returns"
 config.edge.read_per_minute: "Reads one person may send per minute"

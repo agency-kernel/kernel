@@ -93,6 +93,8 @@ keys:
   screens.overlay_max_labels: { group: lists, order: 180, risk: low, help: registry.help.screens.overlay_max_labels }
   screens.label_max_length: { group: lists, order: 190, risk: low, help: registry.help.screens.label_max_length }
   screens.overlay_max_nodes: { group: lists, order: 200, risk: low, help: registry.help.screens.overlay_max_nodes }
+  forms.expression_max_length: { group: lists, order: 210, risk: low, help: registry.help.forms.expression_max_length }
+  forms.rules_max: { group: lists, order: 220, risk: low, help: registry.help.forms.rules_max }
   edge.read_per_minute: { group: edge, order: 10, risk: medium, help: registry.help.edge.read_per_minute }
   edge.read_burst: { group: edge, order: 20, risk: medium, help: registry.help.edge.read_burst }
   edge.write_per_minute: { group: edge, order: 30, risk: medium, help: registry.help.edge.write_per_minute }

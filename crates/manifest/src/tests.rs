@@ -6281,3 +6281,265 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
         "{e}"
     );
 }
+
+/// Form rules (ADR 033): what a load refuses. Each case is one rule put in place of a good one.
+#[test]
+fn form_rules_are_checked_at_load() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    let load = |rules: &str| {
+        let to = format!("form_rules:\n{rules}relations:\n");
+        tutoring_with(PERSON, "relations:\n", &to)
+    };
+    let good = "  - { id: a, fields: [support_kind], visible: \"record.kind == 'learner'\" }\n";
+    let m = load(good).expect("a good rule loads");
+    let rules = &m.blueprint("individual").unwrap().form_rules;
+    let form = &crate::form_rules::resolve(rules, &Default::default()).unwrap()["support_kind"];
+    assert_eq!(form.visible.as_deref(), Some("record.kind == 'learner'"));
+    assert_eq!(form.when_hidden, crate::form_rules::WhenHidden::Clear);
+
+    load(&good.replace(
+        "record.kind ==",
+        "related.manager != null && record.kind ==",
+    ))
+    .expect("a related record compared with null");
+
+    let long = format!("record.kind == 'learner'{}", " ".repeat(500));
+    let rule =
+        |id: &str, f: &str, rest: &str| format!("  - {{ id: {id}, fields: [{f}], {rest} }}\n");
+    let shown = |cel: &str| rule("a", "support_kind", &format!("visible: \"{cel}\""));
+    let many: String = (0..101)
+        .map(|i| rule(&format!("r{i}"), "city", "required: \"true\""))
+        .collect();
+    let cases: Vec<(String, &str)> = vec![
+        (shown("record.nonsense == 1"), "nonsense"),
+        (
+            shown("record.kind == 'pupil'"),
+            "pupil is not a value of kind",
+        ),
+        (
+            shown("record.programme_id == 'x'"),
+            "programme_id holds an id",
+        ),
+        (
+            shown("related.manager.last_name == 'x'"),
+            "a label, not a code",
+        ),
+        (
+            shown("related.manager.email == null"),
+            "reads internal field manager.email",
+        ),
+        (
+            shown("related.manager == related.manager"),
+            "reads manager whole",
+        ),
+        (
+            shown("related.site_memberships_seen.size() > 0"),
+            "site_memberships_seen",
+        ),
+        (shown("record.modes.exists(m, m == 'remote')"), "are usable"),
+        (
+            shown("[related.manager.last_name] == ['X']"),
+            "a list holds literals only",
+        ),
+        (shown("record == null"), "reads record whole"),
+        (shown("record.kind.startsWith('l')"), "are usable"),
+        (shown("(record.hours_target + 1) > 2"), "a comparison takes"),
+        (
+            shown("(record.kind == 'learner' && true) == false"),
+            "a comparison takes",
+        ),
+        (shown("size(record.kind) > 1"), "counts a list field only"),
+        (
+            shown("record.notes == null"),
+            "follows internal field notes",
+        ),
+        (shown("actor == 'x'"), "actor"),
+        (shown(&long), "longer than 500"),
+        (shown("record.support_kind == null"), "depends on itself"),
+        (
+            shown("record.locale == null")
+                + &rule("b", "locale", "visible: \"record.support_kind == null\""),
+            "depends on itself",
+        ),
+        (
+            rule("a", "nonsense", "required: \"true\""),
+            "not a field a form asks",
+        ),
+        (
+            rule("a", "id", "required: \"true\""),
+            "not a field a form asks",
+        ),
+        (
+            rule("a", "last_name", "visible: \"true\""),
+            "always required",
+        ),
+        (
+            rule("a", "city", "when_hidden: keep"),
+            "names a field and one of",
+        ),
+        (
+            rule("a", "city", "required: \"true\", when_hidden: keep"),
+            "goes with visible",
+        ),
+        (good.repeat(2), "declared twice"),
+        (rule("A b", "city", "required: \"true\""), "an id is"),
+        (many, "more than 100 rules"),
+        (
+            rule("a", "city", "required: \"true\"") + &rule("b", "city", "required: \"false\""),
+            "both apply",
+        ),
+        (
+            rule("a", "locale", "visible: \"true\", when_hidden: keep")
+                + &rule("b", "locale", "visible: \"true\", when_hidden: refuse"),
+            "says the same when_hidden",
+        ),
+        (
+            rule(
+                "a",
+                "locale",
+                "applies_when: { platform: mobile }, required: \"true\"",
+            ),
+            "the client's word",
+        ),
+        (
+            rule(
+                "a",
+                "locale",
+                "applies_when: { audience: [nobody] }, required: \"true\"",
+            ),
+            "is not a role declared",
+        ),
+        (
+            rule(
+                "a",
+                "locale",
+                "applies_when: { audience: [tutor] }, visible: \"false\"",
+            ),
+            "hidden by role",
+        ),
+        (
+            rule("a", "notes", "visible: \"record.first_name != 'x'\""),
+            "a self edit of first_name would clear notes",
+        ),
+    ];
+    for (rules, needle) in cases {
+        let e = load(&rules).expect_err(&format!("FORM LOAD: no refusal: {needle}"));
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
+/// Form rules (ADR 033): refusals that need another blueprint text than the pack's own.
+#[test]
+fn form_rules_follow_what_the_blueprint_says() {
+    const PERSON: &str = "packs/tutoring/blueprints/individual.yaml";
+    const SESSION: &str = "packs/tutoring/blueprints/occurrence.yaml";
+    const FEEDBACK: &str = "packs/tutoring/blueprints/session_feedback.yaml";
+    let rule = |field: &str, cel: &str| {
+        format!("form_rules:\n  - {{ id: a, fields: [{field}], visible: \"{cel}\" }}\nrelations:\n")
+    };
+    let course = rule("support_kind", "related.course != null")
+        + "  course: { entity: programme, on: programme_id }\n";
+    let session = rule("message_to_provider", "related.occurrence != null");
+    let programme = rule("programme_id", "record.kind == 'learner'");
+    let mode = rule("delivery_mode", "record.title != 'x'");
+    let load = |path: &str, rules: &str, from: &str, to: &str| {
+        tutoring_with_all(&[
+            (path, "\nrelations:\n", &format!("\n{rules}")),
+            (path, from, to),
+        ])
+    };
+    load(PERSON, &course, "", "").expect("the programme is no internal field");
+    load(PERSON, &programme, "", "").expect("the programme changes by an update");
+    for (path, rules, from, to, needle) in [
+        // The refusal would tell what the caller cannot see.
+        (
+            FEEDBACK,
+            &session,
+            "",
+            "",
+            "relation occurrence is not a single record",
+        ),
+        // Whether the relation finds a record tells whether the field it follows is set.
+        (
+            PERSON,
+            &course,
+            "internal: [email,",
+            "internal: [programme_id, email,",
+            "follows internal field programme_id",
+        ),
+        (SESSION, &mode, "", "", "delivery_mode is fixed at creation"),
+        (
+            PERSON,
+            &programme,
+            "support_kind, programme_id]\n# The linked",
+            "support_kind]\n# The linked",
+            "programme_id never changes after creation",
+        ),
+    ] {
+        let e = load(path, rules, from, to).expect_err(&format!("FORM LOAD: no refusal: {needle}"));
+        assert!(
+            e.to_string().contains(needle),
+            "{e} does not mention {needle}"
+        );
+    }
+}
+
+/// A write that clears a field also decides the fields that follow the cleared one: field masks count on it.
+#[test]
+fn a_write_touches_what_follows_a_cleared_field() {
+    use crate::form_rules::{FormRule, touched};
+    let rules = |policy: &str| -> Vec<FormRule> {
+        serde_yaml_ng::from_str(&format!(
+            "- {{ id: a, fields: [b], visible: \"record.a == 1\", when_hidden: {policy} }}\n\
+             - {{ id: b, fields: [c], required: \"record.b == 1\" }}\n\
+             - {{ id: c, fields: [d], required: \"record.x == 1\" }}\n"
+        ))
+        .unwrap()
+    };
+    let of = |policy| {
+        let t = touched(&rules(policy), &Default::default(), &["a"].into());
+        t.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(
+        of("clear"),
+        ["b", "c"],
+        "FORM TOUCHED: the chain is counted"
+    );
+    assert_eq!(of("keep"), ["b"], "a kept value does not change");
+}
+
+/// A file comes by its own upload, never by a record write (ADR 031): a rule on it could only clear or ask for what
+/// a write cannot hold. A rule may follow whether one is there.
+#[test]
+fn a_form_rule_covers_no_file_field() {
+    let load = |rule: &str| {
+        let field = "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { types: [pdf] } }";
+        tutoring_with_all(&[
+            (
+                PARTNER,
+                PARTNER_NOTES,
+                &format!("{PARTNER_NOTES}  - {field}\n"),
+            ),
+            (
+                PARTNER,
+                "\nrelations:",
+                &format!("\nform_rules:\n  - {{ id: a, {rule} }}\nrelations:"),
+            ),
+        ])
+    };
+    for rule in [
+        "fields: [agreement], visible: \"record.notes != null\"",
+        "fields: [agreement], required: \"true\"",
+    ] {
+        let e = load(rule).expect_err(&format!("FORM LOAD FILE: {rule}"));
+        assert!(
+            e.to_string()
+                .contains("agreement is not a field a form asks"),
+            "FORM LOAD FILE: {e}"
+        );
+    }
+    load("fields: [notes], visible: \"record.agreement != null\"").expect("follows a file");
+}

@@ -694,6 +694,25 @@ keys:
     min: 1
     max: 5000
     label: config.screens.overlay_max_nodes
+  # Read when a pack loads, before any platform value: a pack is the only level.
+  - key: forms.expression_max_length
+    owner: kernel
+    type: int
+    default: 500
+    scopes: [pack]
+    consumers: [manifest]
+    min: 50
+    max: 2000
+    label: config.forms.expression_max_length
+  - key: forms.rules_max
+    owner: kernel
+    type: int
+    default: 100
+    scopes: [pack]
+    consumers: [manifest]
+    min: 1
+    max: 500
+    label: config.forms.rules_max
   - key: tenant.week_starts_on
     owner: kernel
     type: text

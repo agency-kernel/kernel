@@ -9,6 +9,7 @@ pub mod action_inputs;
 pub mod cel;
 pub mod expr;
 pub mod fanout;
+pub mod form_rules;
 pub mod i18n;
 pub mod matching;
 mod model;
@@ -274,6 +275,16 @@ impl Manifest {
 
     pub fn key(&self, key: &str) -> Option<&KeyDecl> {
         self.registry.iter().find(|k| k.key == key)
+    }
+
+    /// A declared limit a load check applies: the pack's value of an int key, else its default.
+    pub(crate) fn limit(&self, key: kernel_api::ConfigKey) -> Result<usize, String> {
+        let key = key.0;
+        let decl = self.key(key).ok_or(format!("{key} is not declared"))?;
+        let v = self.pack_config.get(key).unwrap_or(&decl.default);
+        v.as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(format!("{key} is no limit"))
     }
 
     pub fn reason(&self, code: &str) -> Option<&ReasonDecl> {
