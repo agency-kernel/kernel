@@ -34,8 +34,10 @@ paused is locked: a tenant can pause more flows, never resume one the platform p
 `config-messages.json`: the pack's templates (`packs/<pack>/messaging.yaml`: key, typed `variables`) with, per channel
 and language, the pack wording (its default variant's text) and the tenant's (`null`: none), plus the channels, the
 languages, the number of test recipients (`messaging.test_recipients`) and the quiet hours.
-| `config-versions.json` | `GET /v1/config/versions` | bo-config-drafts |
+| `config-versions.json` | `GET /v1/settings/versions` | on main (`crates/server/src/settings_drafts.rs`): `live` |
 
-`config-versions.json`: the tenant's published config versions, newest first (`version`, `by`, `at`, `reason`, how
-many `changes`), and which one is `live`. Publishing (`POST /v1/config/draft/publish` with a reason and an optional
-time) and restoring (a publish of an old version) are not on main yet: the fixtures build keeps them in the page.
+`config-versions.json`: the endpoint's own shape. `version` is the live one; `items`, newest first, each with
+`version`, `reason`, `published_by` (a user id), `published_at`, `restored_from` and `overlay` (every tenant value at
+that version). `src/versions.ts` reads it for the pages: a version's change count is the keys whose value differs
+from the version before. The server has no planned publish, and publish and restore wait for the draft: the
+fixtures build keeps those in the page.
