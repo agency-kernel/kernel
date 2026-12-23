@@ -41,4 +41,5 @@ Format: context, decision, alternatives, consequences, enforcement. Decided by t
 | [035](035-field-choice-sources.md) | Field choices: one declared source per field (fixed list, records, connector), id saved with a fixed code beside it, server-checked dependent filters, copies through a closed list of operations | proposed |
 | [036](036-popups.md) | Popups declared as data: the server picks one for the caller by moment, audience and condition under their own view; closing is stored per person | proposed |
 | [037](037-provider-connections.md) | Provider connections: one row per tenant and kind with a declared provider and state, one `Connections` port for adapters, person tokens in a separate sealed store, one conformance suite | proposed |
+| [038](038-tenant-fields.md) | Fields a tenant adds: definitions as records, values in a table of their own, one `x.<code>` name everywhere, private to staff until a role is given, archived never deleted | proposed |
 | [040](040-call-shell.md) | The call shell: one call per tab, held at the root beside the app, outlives page changes; only leaving ends it | proposed |
