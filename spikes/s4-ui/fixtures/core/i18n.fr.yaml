@@ -257,6 +257,8 @@ call.occurrences.edit.classroom_id: Salle
 call.occurrences.edit.provider_id: Intervenant
 call.occurrences.edit.beneficiary_id: Élève
 form.choose: "Choisir…"
+form.shortened: "D'un nom que vous saisissez, seules les {letters} premières lettres sont conservées. Si deux personnes affichent alors le même nom, vous pouvez ajouter une lettre à la fois."
+form.shortened_before: "Il peut n'y avoir ici que les premières lettres : vérifiez que le nom est complet."
 reason.occurrence.ends_before_start: "La séance doit finir après son début."
 reason.series.rrule_invalid: "La règle de répétition n'est pas valide."
 reason.series.frequency_unsupported: "Une série se répète au plus chaque jour."

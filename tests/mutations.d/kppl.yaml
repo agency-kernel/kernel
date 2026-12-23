@@ -225,8 +225,17 @@ mutations:
   - id: kppl-short-import-unknown-mode
     rule: ADR-011
     file: crates/kernel/src/shorten.rs
-    search: "by.retain(|v| known(sh.by, v));"
-    replace: "by.retain(|_| true);"
+    search: "(unknown || verdict("
+    replace: "(false && unknown || verdict("
     run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
     fails_with: "THE JOB ROW holds no longer name \\(Unknownmode\\)"
+    needs: [db]
+
+  - id: kppl-short-import-unknown-single
+    rule: ADR-011
+    file: crates/kernel/src/shorten.rs
+    search: "Some(v) => !is_option(v),"
+    replace: "Some(_) => false,"
+    run: cargo test -p server --all-features --test short_names an_import_stores_no_longer_name_anywhere
+    fails_with: "THE JOB ROW holds no longer name \\(Barestring\\)"
     needs: [db]

@@ -258,6 +258,8 @@ call.occurrences.edit.classroom_id: Room
 call.occurrences.edit.provider_id: Tutor
 call.occurrences.edit.beneficiary_id: Learner
 form.choose: "Choose…"
+form.shortened: "Of a name you enter, only the first {letters} letters are kept. If two people then show the same name, you may add one letter at a time."
+form.shortened_before: "This may hold only the first letters: check that none is missing."
 reason.occurrence.ends_before_start: "The session must end after it starts."
 reason.series.rrule_invalid: "The repeat rule is not valid."
 reason.series.frequency_unsupported: "A series repeats at most daily."
