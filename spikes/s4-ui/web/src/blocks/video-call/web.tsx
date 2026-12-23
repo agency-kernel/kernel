@@ -34,7 +34,7 @@ function CallPage({ node, ctx }: NodeProps) {
     wasMine.current = mine;
   }, [mine]);
   useEffect(() => {
-    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, key, home: window.location.hash, s: ctx.s });
+    if (s.phase === 'in_call' && room?.live) callShell.start({ room: room.live, renew: room.renew, key, home: window.location.hash, s: ctx.s });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.phase, room?.live?.token, key]);
   const link = room && room.link;
@@ -112,7 +112,7 @@ function CallPlace() {
 
 /** The room to join: a link to open or a LiveKit room to join in the page; undefined while the join route has not
  * answered, null when it offered nothing this page may use. */
-type JoinRoom = { link: string; live?: undefined } | { link?: undefined; live: LiveRoom };
+type JoinRoom = { link: string; live?: undefined } | { link?: undefined; live: LiveRoom; renew: () => Promise<LiveRoom | null> };
 
 function useRoom(p: any, ctx: RenderCtx): JoinRoom | null | undefined {
   const [room, setRoom] = useState<JoinRoom | null | undefined>(undefined);
@@ -131,7 +131,13 @@ function useRoom(p: any, ctx: RenderCtx): JoinRoom | null | undefined {
         const body = r.ok ? r.body : null;
         const lk = liveRoom(r.ok, body, p.hosts ?? []);
         const link = lk ? null : roomLink(r.ok, body, p.join.field, p.hosts ?? []);
-        setRoom(lk ? { live: lk } : link ? { link } : null);
+        // the same join asked again, read the same way: a new token for the call under way (row k-call-reconnect)
+        const renew = () =>
+          api.call!(p.join.call, decl, args, {}).then(
+            (again) => liveRoom(again.ok, again.ok ? again.body : null, p.hosts ?? []),
+            () => null,
+          );
+        setRoom(lk ? { live: lk, renew } : link ? { link } : null);
       })
       .catch(() => live && setRoom(null));
     return () => {

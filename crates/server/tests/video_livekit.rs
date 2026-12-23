@@ -13,7 +13,7 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use kernel::SystemClock;
 use kernel::testkit::TestDb;
-use kernel_api::{ActorId, Clock, TenantId, Uuid, Value};
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid, Value};
 use serde_json::{Value as J, json};
 use server::{AppState, DevAuth, Shared, app};
 use tower::ServiceExt;
@@ -26,6 +26,7 @@ struct W {
     tenant: TenantId,
     site: Uuid,
     admin: String,
+    admin_id: Uuid,
 }
 
 impl W {
@@ -110,6 +111,7 @@ async fn world() -> Option<(TestDb, W)> {
         edge: Default::default(),
         test_clock,
     });
+    let admin_id = admin;
     let admin = s.auth.issue(tenant, ActorId(admin), 3600).unwrap();
     Some((
         db,
@@ -118,6 +120,7 @@ async fn world() -> Option<(TestDb, W)> {
             tenant,
             site,
             admin,
+            admin_id,
         },
     ))
 }
@@ -259,7 +262,30 @@ async fn a_livekit_room_is_joined_with_a_token_of_ones_own() {
             json!(closes.timestamp()),
             "JOIN TOKEN OUTLIVES THE WINDOW: {c}"
         );
+        // Row k-call-reconnect: the page renews the token before it ends, and joins again a lost line, at most the
+        // declared number of times.
+        assert_eq!(
+            j["room"]["expires_at"],
+            json!("2027-02-01T17:15:00Z"),
+            "TOKEN END NOT TOLD: {j}"
+        );
+        assert_eq!(j["room"]["reconnect"]["attempts"], json!(5), "{j}");
     }
+    // A tenant that lowers the number of attempts: the join answer follows.
+    w.s.kernel
+        .set_tenant_setting(
+            &RequestCtx::user(w.tenant, ActorId(w.admin_id)),
+            "video.reconnect_attempts",
+            json!(1),
+        )
+        .await
+        .unwrap();
+    let (_, _, j) = join(o, child).await;
+    assert_eq!(
+        j["room"]["reconnect"]["attempts"],
+        json!(1),
+        "RECONNECT ATTEMPTS NOT THE TENANT'S: {j}"
+    );
     // Not a participant, and a link of another tenant's room: as unknown.
     assert_eq!(join(o, other).await, unknown, "not a participant");
     at("2027-02-02T16:30:00Z").await;

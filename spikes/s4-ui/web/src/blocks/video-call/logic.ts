@@ -83,8 +83,13 @@ export function roomLink(ok: boolean, body: unknown, field: string, hosts: reado
 }
 
 /** A LiveKit room the page joins itself: the server to connect to, the person's own token, and whether they may share
- * their screen (the session's animator: the token's grants decide, this only shows the button). */
-export type LiveRoom = { url: string; token: string; screenShare: boolean };
+ * their screen (the session's animator: the token's grants decide, this only shows the button). Row k-call-reconnect:
+ * how many times a lost line is joined again by itself (`attempts`, 0 to 10, 0 when the answer says nothing) and
+ * when the token ends (`expiresAt`, ms since the epoch; renewed before then). */
+export type LiveRoom = { url: string; token: string; screenShare: boolean; attempts: number; expiresAt?: number };
+
+/** The most attempts a page makes, whatever the answer says (the registry's max). */
+export const MAX_ATTEMPTS = 10;
 
 /** The LiveKit room of a join answer (`room: { service: 'livekit', url, token }`, row f-video-livekit), or null: the
  * server must be `wss` (or `ws` to a loopback host only), carry no user part, path or query, and be on the block's
@@ -93,7 +98,7 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
   if (!ok || !body || typeof body !== 'object') return null;
   const room = (body as Record<string, unknown>).room;
   if (!room || typeof room !== 'object') return null;
-  const { service, url, token, screen_share } = room as Record<string, unknown>;
+  const { service, url, token, screen_share, reconnect, expires_at } = room as Record<string, unknown>;
   if (service !== 'livekit' || typeof url !== 'string' || typeof token !== 'string' || token === '') return null;
   let u: URL;
   try {
@@ -103,7 +108,17 @@ export function liveRoom(ok: boolean, body: unknown, hosts: readonly string[]): 
   }
   if (u.username || u.password || u.search || (u.pathname !== '/' && u.pathname !== '')) return null;
   const scheme = u.protocol === 'wss:' || (u.protocol === 'ws:' && LOOPBACK_HOSTS.has(u.hostname));
-  return scheme && hosts.includes(u.hostname) ? { url: `${u.protocol}//${u.host}`, token, screenShare: screen_share === true } : null;
+  if (!scheme || !hosts.includes(u.hostname)) return null;
+  const n = (reconnect as Record<string, unknown> | null | undefined)?.attempts;
+  const attempts = typeof n === 'number' && Number.isInteger(n) ? Math.max(0, Math.min(MAX_ATTEMPTS, n)) : 0;
+  const end = typeof expires_at === 'string' ? Date.parse(expires_at) : NaN;
+  return {
+    url: `${u.protocol}//${u.host}`,
+    token,
+    screenShare: screen_share === true,
+    attempts,
+    ...(Number.isFinite(end) ? { expiresAt: end } : {}),
+  };
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);

@@ -93,4 +93,20 @@ mutations:
     replace: "  # (no add_time cascade)"
     run: cargo test -p server --all-features --test joint time_added_to_a_joint_session_is_added_to_its_children
     fails_with: "JOINT SESSION SPLIT FROM ITS CHILDREN"
+  # kvr-1: the join answer tells the page how many times to rejoin a lost line, the tenant's value.
+  - id: kvr-reconnect-attempts-the-tenants
+    rule: kvr-1
+    file: crates/server/src/api.rs
+    search: "let attempts = kernel_api::settings::int(s.kernel.as_ref(), &c, RECONNECT_ATTEMPTS).await?;"
+    replace: "let attempts = 5;"
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "RECONNECT ATTEMPTS NOT THE TENANT'S"
+    needs: [db]
+  - id: kvr-token-end-told
+    rule: kvr-1
+    file: crates/server/src/api.rs
+    search: "\"expires_at\": rfc(g.expires_at), "
+    replace: "\"expires_soon\": rfc(g.expires_at), "
+    run: cargo test -p server --all-features --test video_livekit
+    fails_with: "TOKEN END NOT TOLD"
     needs: [db]
