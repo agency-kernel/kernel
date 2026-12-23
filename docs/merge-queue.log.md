@@ -500,3 +500,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 14:02 | `approved/kppl/learner-surname-form/c006819bae7c` | 1 | conflict | kppl/learner-surname-form does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51335106661 |
 | 2026-12-23 14:45 | `approved/kmsg/recipients-3/21ada9995c33` | 1 | landed | in a batch of 4; main is now db211e107c41; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51351798588 |
 | 2026-12-23 14:45 | `approved/kresp/followups/b51bcf0b4fc2` | 1 | landed | in a batch of 4; main is now db211e107c41; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51351798588 |
+| 2026-12-23 14:45 | `approved/kvid/call-window-dvh/cdd0bd050014` | 1 | landed | in a batch of 4; main is now db211e107c41; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51351798588 |
