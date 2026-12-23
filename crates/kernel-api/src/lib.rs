@@ -447,6 +447,41 @@ pub trait Records: Send + Sync {
     ) -> impl Future<Output = PortResult<Vec<Record>>> + Send;
 }
 
+/// Files on records (ADR 031): one file per record and `file` field. A put is an update of that field: the record's
+/// `edit`, the field among its update fields, not in a read-only state. A hidden or unknown record is `NotFound`.
+pub trait Files: Send + Sync {
+    /// Stores `bytes` as the field's file, replacing the one before in the same unit of work. The type is told by
+    /// the content, never by `name`, which is kept as display text only. Returns the file's metadata, which the
+    /// record's field now holds.
+    fn put_file(
+        &self,
+        ctx: &RequestCtx,
+        at: &FileAt,
+        name: &str,
+        bytes: Vec<u8>,
+    ) -> impl Future<Output = PortResult<FileMeta>> + Send;
+}
+
+/// Where a file belongs: a `file` field of one record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileAt {
+    pub entity: String,
+    pub id: RecordId,
+    pub field: String,
+}
+
+/// What a record's `file` field holds (never the bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMeta {
+    /// Display name: the client's name with path parts and control characters removed, length capped.
+    pub name: String,
+    /// The type sniffed from the content (`pdf`, `png`, `jpeg`, `webp`, or the field's text type).
+    pub kind: String,
+    pub size: i64,
+    /// Hex SHA-256 of the bytes.
+    pub sha256: String,
+}
+
 /// Capability port for video rooms (ADR 010). Adapters implement it; modules depend on the trait only.
 pub trait VideoRooms: Send + Sync {
     fn open_room(

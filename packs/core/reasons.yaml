@@ -112,6 +112,11 @@ reasons:
   # Edge limits (ADR 026): the client waits `retry_after` seconds (also the Retry-After header) and sends again.
   - { code: edge.rate_limited, status: 429, params: [class, scope, retry_after] }
   - { code: edge.body_too_large, status: 413, params: [max] }
+  # Files on records (ADR 031): a file over its field's size, of a type the field does not take (told by the
+  # content), or a field that is not a file field.
+  - { code: file.too_large, status: 413, params: [max] }
+  - { code: file.type_refused, status: 422, params: [field] }
+  - { code: field.not_a_file, status: 422, params: [field] }
   - { code: edge.origin_refused, status: 403 }
   # The edge sent no client address (AP_CLIENT_ADDRESS_HEADER): a deployment fault, logged; the redeem limit has no key.
   - { code: edge.client_address_missing, status: 503 }

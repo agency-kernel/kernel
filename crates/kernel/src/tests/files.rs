@@ -3,7 +3,7 @@
 //! fields, its read-only states. A plain record write naming it is refused.
 use std::sync::Arc;
 
-use kernel_api::{ActorId, PortError, Record, RecordId, Records, RequestCtx, Value};
+use kernel_api::{ActorId, FileAt, Files, PortError, Record, RecordId, Records, RequestCtx, Value};
 use uuid::Uuid;
 
 use super::fixtures::*;
@@ -156,6 +156,146 @@ async fn a_file_field_is_written_only_by_a_port_through_the_record_update() {
     match write(manager, file).await {
         Err(KernelError::Refused(r)) => assert_eq!(r.code, "lifecycle.read_only"),
         other => panic!("ADR 031: a port wrote a read-only record: {other:?}"),
+    }
+    db.drop_all(&[]).await;
+}
+
+const PDF: &[u8] = b"%PDF-1.7\n1 0 obj\n";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+/// The files port's put: the type is the content's, the size the field's, and the write is an update of the
+/// field (the record's edit, its read-only states); a replaced file leaves no old bytes.
+#[tokio::test]
+async fn a_file_is_put_through_its_records_access() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    let admin = db.admin().await;
+    let a = seed_tenant(&admin, "public").await;
+    let b = seed_tenant(&admin, "public").await;
+    for t in [a.id, b.id] {
+        add_tenant(&admin, t.0, "shared", None, None).await;
+    }
+    let dir = Arc::new(StaticDirectory::default());
+    let person = |tenant, role: &str| {
+        let id = Uuid::new_v4();
+        let units = if tenant == a.id {
+            vec![a.org.net]
+        } else {
+            vec![b.org.net]
+        };
+        dir.insert(
+            tenant,
+            ActorId(id),
+            PrincipalInfo::single(role, units, vec![]),
+        );
+        ctx(tenant, id)
+    };
+    let manager = person(a.id, "manager");
+    let coordinator = person(a.id, "coordinator");
+    let other_agency = person(b.id, "manager");
+    let platform = |bytes: i64| {
+        let k = db.kernel(dir.clone(), NOW, 4, &[]);
+        k.with_platform_setting("files.max_bytes", serde_json::json!(bytes))
+            .expect("files.max_bytes")
+    };
+    let k = platform(20 << 20);
+    let partner = Record::from([
+        ("kind".to_string(), Value::Text("partner".into())),
+        ("name".to_string(), Value::Text("A club".into())),
+    ]);
+    let p = k
+        .create(&manager, "partners", partner)
+        .await
+        .expect("partner");
+    let Some(Value::Uuid(id)) = p.get("id").cloned() else {
+        panic!("no id");
+    };
+    let at = FileAt {
+        entity: "partners".into(),
+        id: RecordId(id),
+        field: "agreement".into(),
+    };
+    let rows = || async {
+        let q = "SELECT count(*) FROM files WHERE record_id = $1";
+        let n: i64 = admin.query_one(q, &[&id]).await.expect("count").get(0);
+        n
+    };
+    let refusal = |r: Result<kernel_api::FileMeta, PortError>, wall: &str| match r {
+        Err(PortError::Invalid(r)) => r.code,
+        other => panic!("{wall}: {other:?}"),
+    };
+    // The type is the content's: a PNG named as a PDF is refused, and so is a file over the field's 10 MB.
+    let png = k.put_file(&manager, &at, "a.pdf", PNG.to_vec()).await;
+    let wall = "ADR 031: a file of a type the field does not take was stored";
+    assert_eq!(refusal(png, wall), "file.type_refused");
+    // The lower limit holds: the platform's 1 MB under the field's 10, then the field's 10 MB under the platform's 20.
+    let over = |mb: usize| [PDF, &vec![b' '; mb << 20]].concat();
+    let small = platform(1 << 20)
+        .put_file(&manager, &at, "a.pdf", over(1))
+        .await;
+    let wall = "ADR 031: a file over its size limit was stored";
+    assert_eq!(refusal(small, wall), "file.too_large");
+    let big = k.put_file(&manager, &at, "a.pdf", over(10)).await;
+    let wall = "ADR 031: a file over its field's max_mb was stored";
+    assert_eq!(refusal(big, wall), "file.too_large");
+    // A put is an update: a coordinator reads partners but does not change them; another agency sees none.
+    let by_coordinator = k.put_file(&coordinator, &at, "b.pdf", PDF.to_vec()).await;
+    assert!(
+        by_coordinator.is_err(),
+        "ADR 031: a file written without edit"
+    );
+    let elsewhere = k.put_file(&other_agency, &at, "b.pdf", PDF.to_vec()).await;
+    assert!(
+        matches!(elsewhere, Err(PortError::NotFound)),
+        "{elsewhere:?}"
+    );
+    assert_eq!(rows().await, 0, "a refused file leaves nothing");
+
+    let meta = k
+        .put_file(&manager, &at, "../signed/agreement.pdf", PDF.to_vec())
+        .await
+        .expect("a manager uploads");
+    assert_eq!(
+        (meta.name.as_str(), meta.kind.as_str()),
+        ("agreement.pdf", "pdf")
+    );
+    // The record holds the metadata, never the bytes.
+    let rec = Records::get(&k, &manager, "partners", RecordId(id))
+        .await
+        .expect("partner");
+    let Some(Value::Json(stored)) = rec.get("agreement") else {
+        panic!("no metadata: {rec:?}");
+    };
+    assert_eq!(stored["sha256"], serde_json::json!(meta.sha256));
+    assert!(stored.get("bytes").is_none());
+    // A replaced file leaves no old bytes.
+    let second = k
+        .put_file(&manager, &at, "b.pdf", [PDF, b"2"].concat())
+        .await;
+    assert_ne!(second.expect("replace").sha256, meta.sha256);
+    assert_eq!(
+        rows().await,
+        1,
+        "ADR 031: a replaced file kept its old bytes"
+    );
+
+    // An archived partner keeps its fields: no upload (409, as any update in a read-only state).
+    let v = version_of(&admin, "partners", id).await;
+    let archive = at_version(Record::new(), v);
+    k.command(
+        &manager,
+        "partners",
+        RecordId(id),
+        "archive",
+        Record::new(),
+        archive,
+    )
+    .await
+    .expect("archive");
+    match k.put_file(&manager, &at, "c.pdf", PDF.to_vec()).await {
+        Err(PortError::Refused(r)) => assert_eq!(r.code, "lifecycle.read_only"),
+        other => panic!("ADR 031: a file written to a read-only record: {other:?}"),
     }
     db.drop_all(&[]).await;
 }
