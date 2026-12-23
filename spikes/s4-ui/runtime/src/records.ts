@@ -2,7 +2,7 @@
 // (`/v1/records/<entity>`, `/v1/meta/<entity>`). Entity-agnostic: a query id maps to its tenant declaration
 // ({ entity, kind }), a command id `<entity>.<name>` maps to create / update / a blueprint command. Page-level
 // decisions (`decide`) still come from the compile-time answers; row flags (`can`) come from the API.
-import type { LiveOverlay } from './overlay.ts';
+import { readsBlueprint, type LiveOverlay } from './overlay.ts';
 import type { DocCall, ReasonCode } from '@s4/schema';
 import { decide as decideMock, principalFor, type CedarFixture, type CommandResult, type Inbox, type InboxMessage, type QueryResult, type Row } from './api.ts';
 import type { InputMeta } from './preview.ts';
@@ -238,7 +238,7 @@ export function createRecordsApi(t: RecordsTenant, roles: string[], base: string
      *  limit times the tenant's entities. */
     liveMenu(): Promise<LiveOverlay['menu'] | null> {
       if (!menuRead) {
-        const entities = [...new Set(Object.values(t.queries).map((q) => q?.entity).filter((e): e is string => !!e))];
+        const entities = [...new Set(Object.values(t.queries).filter(readsBlueprint).map((q) => q.entity))];
         const until = Date.now() + (opts.liveWaitMs ?? LIVE_WAIT_MS);
         menuRead = (async () => {
           for (const e of entities) {

@@ -37,5 +37,10 @@ export function useLiveDoc(doc: Doc, api: { kind: string } | null): Doc {
   }, [doc, records]);
   if (!doc || doc.kind !== 'screen' || !records) return doc;
   // what was applied for this document and this principal: another sign-in waits for its own read
-  return applied?.src === doc && applied.api === records ? applied.out : null;
+  if (applied?.src === doc && applied.api === records) return applied.out;
+  // G-PCL-17: while the changes are read for another document of the same page (the width crossed a step), the page
+  // keeps the last one shown, so it stays mounted and a half-filled form keeps its text. Never another page's,
+  // tenant's or person's (another principal is another records API).
+  const prev = applied?.src;
+  return applied && applied.api === records && prev?.kind === 'screen' && prev.tenant === doc.tenant && prev.page === doc.page ? applied.out : null;
 }
