@@ -56,8 +56,8 @@ mutations:
   - id: self-view-declared-fields
     rule: sp-1
     file: crates/kernel/src/refs.rs
-    search: "let self_field = t.self_view.as_ref().is_some_and(|(_, f)| f.contains(col));"
-    replace: "let self_field = t.self_view.is_some();"
+    search: "(Some(o), _) if has(&t.self_view, col) => o.clone(),"
+    replace: "(Some(o), _) if t.self_view.is_some() => o.clone(),"
     run: cargo test -p server --all-features --test people a_person_reads_their_own_profile_only
     fails_with: "the person reads staff fields"
     needs: [db]
@@ -123,7 +123,7 @@ mutations:
   # record lost its self view (membership ended, archived) still reads its contacts.
   - id: self-view-own-grant
     rule: sp-1
-    file: crates/kernel/src/refs.rs
+    file: crates/kernel/src/self_edit.rs
     search: "self.residual(s, ctx, t, \"view_self\")?,"
     replace: "self.residual(s, ctx, t, \"view\")?,"
     run: cargo test -p server --all-features --test people every_self_policy_matches_its_kind_and_unit

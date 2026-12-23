@@ -68,6 +68,10 @@ pub(crate) struct LabelMask<'a> {
     /// The rows that show the column at all (G41: a field outside `access.summary` shows only where the reader may
     /// `view` the row, not where they may only `view_summary` it), rendered on the row itself; `None`: every row.
     pub row: Option<Residual>,
+    /// The rows the reader reads in full (G41), the same on every mask of one read: a count or lookup outside the
+    /// summary shows on these only. Never `row`, which a `guardian_view` field widens to the reader's children
+    /// (f-guardian-child): a count is no guardian field. `None`: no summary-only reader.
+    pub full: Option<Residual>,
 }
 
 /// `CASE WHEN EXISTS (target row of `of` under the reader's view) THEN label END`. A label without a mask reads
@@ -110,7 +114,7 @@ fn row_only(
 /// The rows a summary-only reader reads in full (G41), from the masks `label_masks` built: a count or lookup outside
 /// the table's summary shows on those rows only. `None`: no summary-only reader, every row.
 fn full_rows<'a>(masks: &'a [LabelMask]) -> Option<&'a Residual> {
-    masks.iter().find_map(|m| m.row.as_ref())
+    masks.iter().find_map(|m| m.full.as_ref())
 }
 
 /// [`label_expr`] before its row mask.
@@ -1627,6 +1631,69 @@ mod where_tests {
 }
 
 #[cfg(test)]
+mod full_rows_tests {
+    use super::*;
+
+    /// f-guardian-child (review rev7 #1): a count or lookup outside the summary shows on the rows read in full only,
+    /// whatever field comes first. A guardian field's own row condition is wider (the reader's children) and is never
+    /// the rows read in full, even as the first masked column.
+    #[test]
+    fn a_lookup_outside_the_summary_ignores_a_guardian_fields_wider_rows() {
+        let cat = crate::catalog::Catalog::builtin();
+        let t = cat.table("report_sections").unwrap();
+        let mask = |column, row, full| LabelMask {
+            column,
+            of: t.id_column,
+            target: t,
+            view: Residual::Always,
+            internal: true,
+            row,
+            full,
+        };
+        let lookup = Lookup {
+            name: "probe",
+            table: t,
+            by: t.id_column,
+            on: None,
+            field: Some(t.id_column),
+            ty: SqlType::Text,
+            view: Residual::Always,
+            list: false,
+        };
+        let sql = |masks: &[LabelMask]| {
+            select_list_with(
+                t,
+                TenantId(Uuid::nil()),
+                &ListQuery::default(),
+                None,
+                &Residual::Always,
+                ListLimits {
+                    default: 10,
+                    max: 10,
+                },
+                &[],
+                masks,
+                std::slice::from_ref(&lookup),
+            )
+            .unwrap()
+            .sql
+        };
+        // The guardian field first: its rows are every row here, the rows read in full none.
+        let first_is_guardian = [
+            mask("author_id", Some(Residual::Always), Some(Residual::Never)),
+            mask(t.id_column, Some(Residual::Never), Some(Residual::Never)),
+        ];
+        let got = sql(&first_is_guardian);
+        assert!(
+            got.contains("(CASE WHEN false THEN (SELECT _lk.id::text"),
+            "a guardian field's wider rows never show a lookup outside the summary: {got}"
+        );
+        let reader_reads_in_full = [mask("author_id", None, None)];
+        assert!(!sql(&reader_reads_in_full).contains("CASE WHEN false THEN (SELECT"));
+    }
+}
+
+#[cfg(test)]
 mod distinct_tests {
     use super::*;
 
@@ -1648,6 +1715,7 @@ mod distinct_tests {
             view,
             internal: true,
             row: None,
+            full: None,
         };
         let q = ListQuery::default();
         let tenant = TenantId(Uuid::nil());
