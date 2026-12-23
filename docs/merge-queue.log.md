@@ -530,3 +530,4 @@ One row per decision of `.github/workflows/merge-queue.yml` (tools/merge-queue/R
 | 2026-12-23 20:02 | `approved/kmob/timezone-badge-b2/5c73a42f19e5` | 1 | conflict | kmob/timezone-badge-b2 does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51421192396 |
 | 2026-12-23 20:03 | `approved/kmob/timezone-badge-c/11abebcd26f9` | 1 | conflict | kmob/timezone-badge-c does not merge cleanly into main; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51424435715 |
 | 2026-12-23 20:28 | `approved/kgap/pcc-pw11/6e899a060146` | 1 | landed | in a batch of 2; main is now 439778fb220c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51426492887 |
+| 2026-12-23 20:28 | `approved/kppl/person-profile/46fbdc0f35ec` | 1 | landed | in a batch of 2; main is now 439778fb220c; tag deleted | https://github.com/agency-kernel/kernel/actions/runs/51426492887 |
