@@ -10,7 +10,7 @@ mutations:
     search: "  const rows = (res.rows as Row[]).slice(0, l.max ?? 5);"
     replace: "  const rows = res.rows as Row[];"
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "web: "'
     fails_with: "WIDGET: AT MOST MAX ROWS"
   # A header icon link has no name: a screen reader reads an empty link.
   - id: kresp-uik4-icon-named
@@ -19,7 +19,7 @@ mutations:
     search: "href={toHash(a.route, evalArgs(a.args, ctx.scope))} aria-label={label} title={label}>"
     replace: "href={toHash(a.route, evalArgs(a.args, ctx.scope))}>"
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "web: "'
     fails_with: "WIDGET: AN ICON ACTION IS NAMED BY ITS LABEL"
   # The section header is framed as a card.
   - id: kresp-uik4-section-unframed
@@ -28,7 +28,7 @@ mutations:
     search: '      <header className="widget-section" data-node={node.id}>'
     replace: '      <header className="block widget-section" data-node={node.id}>'
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "web: "'
     fails_with: "WIDGET: A SECTION IS UNFRAMED"
   # A card is a plain div: no region named by its title for a screen reader.
   - id: kresp-uik4-card-region
@@ -37,16 +37,18 @@ mutations:
     search: '    <section className="block widget-card" data-node={node.id} aria-labelledby={`${node.id}-title`}>'
     replace: '    <section className="block widget-card" data-node={node.id}>'
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "web: "'
     fails_with: "WIDGET: A CARD IS A NAMED REGION"
   # rev6 #59 MUST 1: a failed list read is drawn as the empty line ("nothing to do").
+  # Each browser check runs its own platform's cases only: a build of the other platform left broken by an earlier
+  # mutation cannot fail this one's baseline (rev6 #68).
   - id: kresp-uik4-error-web
     rule: kresp-g-uik-4-1
     file: spikes/s4-ui/web/src/blocks/widget-card/web.tsx
     search: "  if (res.error) return <ErrorState ctx={ctx} error={res.error} meta={meta} />;"
     replace: "  void ErrorState;"
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "failed list read"'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "web: a failed list read"'
     fails_with: "WIDGET web: A FAILED READ IS AN ERROR"
   # The same on native.
   - id: kresp-uik4-error-native
@@ -55,7 +57,7 @@ mutations:
     search: "  if (error) return <ErrorState ctx={ctx} error={error} meta={meta} />;"
     replace: "  void ErrorState;"
     dir: spikes/s4-ui
-    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "failed list read"'
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "native: a failed list read"'
     fails_with: "WIDGET native: A FAILED READ IS AN ERROR"
   # Native draws the empty line while the read is still on its way.
   - id: kresp-uik4-loading-native
@@ -64,7 +66,7 @@ mutations:
     search: "  if (loading && !rows.length) return <BlockState kind=\"loading\" ctx={ctx} />;"
     replace: "  void BlockState;"
     dir: spikes/s4-ui
-    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "on its way"'
+    run: 'npm run -s build:native-web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "native: a list read on its way"'
     fails_with: "WIDGET native: NOT EMPTY WHILE LOADING"
   # rev6 #59 MUST 2: a row's values are drawn raw: a state code, a UTC ISO time.
   - id: kresp-uik4-values-formatted
@@ -73,7 +75,7 @@ mutations:
     search: "  row[field] === null || row[field] === undefined || row[field] === '' ? '' : display(meta, field, row[field], cardFieldFormat(field, undefined, meta), locale, formatOptions(doc));"
     replace: "  row[field] === null || row[field] === undefined || row[field] === '' ? '' : String(row[field]);"
     dir: spikes/s4-ui
-    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "labels and formats"'
+    run: 'npm run -s build:web && node test/e2e/serial.mjs npx playwright test -c test/playwright.config.ts --trace off widget-card -g "web: row values are drawn by their labels and formats"'
     fails_with: "A STATE BY ITS LABEL"
   # rev6 #59 NIT 3: a pruned list still draws its empty line, which may be untrue.
   - id: kresp-uik4-pruned-no-empty
