@@ -35,6 +35,12 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    kernel code opens it, no module opens a connection, and it sets **no tenant**, so `current_tenant()` is NULL and
    every forced-RLS tenant table answers no rows inside it (fail closed). Platform tables are never joined to tenant
    records. The audit table and support grants hold a `tenant_id` and are read per tenant (items 3 and 4).
+   - **Suspending a tenant (22 Dec 2026).** A platform admin suspends or reopens a tenant with a reason. The live
+     `tenants` row decides inside every tenant transaction (`tenant_ctx`, ADR 003): nobody signs in, reads, writes or
+     is sent anything from the next transaction on, whatever a server has cached, and all data is kept. Known limit: a
+     message a worker had already claimed when the tenant was suspended may still go out. The answer is
+     an unknown tenant's, so suspension is not told to a stranger. Only the platform module opens a suspended tenant:
+     to read its audit log and to reopen it. The app role may set `tenants.suspended_at` and no other column.
 3. **Support grants.** Records are reachable only through a support grant: asked by an operator with a reason,
    time-boxed, **read-only**, and stored as a row in the tenant that the tenant's admins see (and can revoke). The
    bounds are declared platform keys with `min` and `max` (ADR 024): `support.grant_max_minutes` (default and max
@@ -50,6 +56,11 @@ context) and ADR 004 (Cedar decides) must hold for the operator too.
    one row per request, with the grant id and the route. No update or delete path exists for it, in code or in
    grants. The tenant's own trail keeps its entries; the audit table is what the operator and the tenant admin read
    for config history.
+   - **Reason (revised 22 Dec 2026).** Never empty. A person types it for every operator action and for publishing
+     screens. A tenant's `PATCH /v1/settings` may leave it out: the server then writes one that names the changed keys,
+     marked in its own field (`reason_generated`). **Temporary gap:** a change of a `high` risk key is meant to need a
+     typed reason too, and is not refused without one yet; that refusal lands with the publish-reason rule, once the
+     settings page sends the reason.
    - **Scope.** The table has forced RLS on `tenant_id` like every tenant table. A tenant admin reads it only
      through the tenant door, so they see their own tenant's rows and never another tenant's nor the platform's own
      (a NULL `tenant_id` matches no tenant). Operators read it through the platform door's own reader, which names

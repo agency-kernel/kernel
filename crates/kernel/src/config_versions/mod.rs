@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::access::Residual;
 use crate::error::refused;
+use crate::platform::audit::Why;
 use crate::session::{CONTENDED_RETRIES, unit};
 use crate::settings::SETTINGS_ENTITY;
 use crate::{Kernel, KernelError, Session, db, query};
@@ -217,8 +218,9 @@ impl Kernel {
         reason: &str,
         restored_from: Option<i64>,
     ) -> Result<i64, KernelError> {
+        let why = Why::typed(reason)?;
         for (k, v) in changes {
-            self.put_tenant_value(s, ctx, k, v.clone()).await?;
+            self.put_tenant_value(s, ctx, k, v.clone(), &why).await?;
         }
         let version = self.bump_settings_version(&s.tx, ctx.tenant).await?;
         let overlay = self.overlay(s, ctx).await?;

@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::access::{PrincipalInfo, Residual};
 use crate::db::tx::TenantTx;
 use crate::error::refused;
+use crate::platform::audit::Why;
 use crate::{Kernel, KernelError, Session, automations, db, messaging, modules, query};
 
 /// Declared config (ADR 024) with the pack overlay (ADR 011). The tenant overlay is read from `config_values`.
@@ -232,7 +233,10 @@ impl Kernel {
             self.settings_version(&s.tx, ctx.tenant, true).await?;
             // The same write as the settings document's (trail entry, dependents brought up to the value), and
             // the tenant's settings version moves, so a settings form opened before is stale.
-            if self.put_tenant_value(&s, ctx, key, Some(value)).await? {
+            if self
+                .put_tenant_value(&s, ctx, key, Some(value), &Why::generated(&[key]))
+                .await?
+            {
                 self.bump_settings_version(&s.tx, ctx.tenant).await?;
             }
             Ok(())

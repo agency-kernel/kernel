@@ -89,6 +89,7 @@ reason.identity.signup_email_unverified: "Votre connexion n'a pas d'adresse e-ma
 reason.identity.signup_not_pending: "Cette demande d'inscription a déjà été acceptée ou refusée"
 reason.platform.not_allowed: "Votre rôle d'opérateur ne le permet pas"
 reason.platform.not_operator: "Vous n'êtes pas opérateur de la plateforme"
+reason.platform.unknown_tenant: "Ce client n'existe pas sur cette plateforme"
 reason.identity.signup_pending: "Vous avez déjà demandé à rejoindre cette organisation ; un coordinateur vous répondra"
 reason.auth.tenant_missing: "Choisissez l'organisation à laquelle vous connecter"
 reason.auth.invalid_token: "Votre session a expiré ; reconnectez-vous"
