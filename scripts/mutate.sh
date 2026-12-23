@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Mutation runner (rule S13): for each entry of the registry tests/mutations.d/*.yaml (tools/mutations/registry.py:
 # file-name order, then position; an id in two files is refused), in a scratch copy of the repository,
-#   1. run its test unmutated (must pass: a check that fails anyway proves nothing), unless --no-baseline;
+#   1. run its test unmutated (must pass: a check that fails anyway proves nothing), unless --no-baseline. All
+#      baselines run first, on the untouched copy, and entries with the same command share one run: the tree is built
+#      once for them, not once per entry;
 #   2. apply the search/replace (the search text must occur exactly once);
 #   3. run the test again: it must fail with `fails_with` in its output, and no build or load error;
 #   4. restore the file.
-# Usage: scripts/mutate.sh [--ci] [--only id[,id…]] [--changed <base>] [--jobs N] [--no-baseline] [--list] [--check]
+# Usage: scripts/mutate.sh [--ci] [--only id[,id…]] [--changed <base>] [--shard K/N] [--jobs N] [--no-baseline] [--list] [--check]
 #   --ci   skip entries marked `ci: false` (heavy stacks that run on the shared runner only).
 #   --changed <base>  only the entries whose `file` changed between <base> and HEAD (git diff --name-only <base>...HEAD).
 #            None changed: nothing to prove, exit 0 (without --changed, no selected entry is an error).
+#   --shard K/N  only part K (from 0) of the selected entries cut in N parts of about equal cost, in build order
+#            (tools/mutations/shards.py). The N parts hold every selected entry once. An empty part lists nothing; run, it
+#            is an error like any empty selection.
 #   --jobs N  run N entries at a time (default 2, the shared runner's two job slots; --jobs 1 is serial). Each job has
 #            its own scratch copy and cargo target dir, so mutations never clash; results are the same as serial ones.
 #   --check  only check that every selected entry's file exists and its search text occurs exactly once there,
@@ -22,12 +27,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LIST="${MUTATE_LIST:-$ROOT/tests/mutations.d}"
-CI=0; ONLY=""; BASELINE=1; LIST_ONLY=0; CHECK_ONLY=0; CHANGED_BASE=""; JOBS=2
+CI=0; ONLY=""; BASELINE=1; LIST_ONLY=0; CHECK_ONLY=0; CHANGED_BASE=""; SHARD=""; JOBS=2
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --ci) CI=1 ;;
     --only) ONLY="$2"; shift ;;
     --changed) CHANGED_BASE="${2:?--changed needs a base}"; shift ;;
+    --shard) SHARD="${2:?--shard needs K/N}"; shift ;;
     --jobs) JOBS="${2:?--jobs needs a number}"; shift ;;
     --no-baseline) BASELINE=0 ;;
     --list) LIST_ONLY=1 ;;
@@ -37,6 +43,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "--jobs needs a positive number, got '$JOBS'" >&2; exit 64; }
+[[ -z "$SHARD" || ( "$SHARD" =~ ^([0-9]+)/([0-9]+)$ && 10#${BASH_REMATCH[1]} -lt 10#${BASH_REMATCH[2]} ) ]] \
+  || { echo "--shard needs K/N with K from 0 to N-1, got '$SHARD'" >&2; exit 64; }
 
 # Files changed between the base and HEAD (three dots: this branch's own changes, not what main gained since).
 CHANGED_FILES=""
@@ -48,7 +56,7 @@ export CHANGED_ON="$([[ -n "$CHANGED_BASE" ]] && echo 1 || echo 0)" CHANGED_FILE
 
 # Entries as JSON lines (python3 with PyYAML: present on the CI image and the shared runner).
 entries() {
-  python3 - "$LIST" "$CI" "$ONLY" "$ROOT/tools/mutations" <<'PY'
+  python3 - "$LIST" "$CI" "$ONLY" "$ROOT/tools/mutations" "$SHARD" <<'PY'
 import json, os, sys
 sys.path.insert(0, sys.argv[4])
 import registry
@@ -58,7 +66,7 @@ except registry.RegistryError as e:
     sys.exit(f"[mutate] {e}")
 ci, only = sys.argv[2] == "1", [x for x in sys.argv[3].split(",") if x]
 changed_on, changed = os.environ["CHANGED_ON"] == "1", set(os.environ["CHANGED_FILES"].split("\n"))
-ids = set()
+ids, chosen = set(), []
 for m in entries:
     for k in ("id", "rule", "file", "search", "replace", "run", "fails_with"):
         assert m.get(k), f"mutation {m.get('id')}: {k} is required"
@@ -69,9 +77,15 @@ for m in entries:
         continue
     if changed_on and m["file"] not in changed:
         continue
-    print(json.dumps(m))
+    chosen.append(m)
 missing = set(only) - ids
 assert not missing, f"unknown mutation ids: {missing}"
+if sys.argv[5]:
+    import shards
+    k, n = map(int, sys.argv[5].split("/"))
+    chosen = shards.split(chosen, n)[k]
+for m in chosen:
+    print(json.dumps(m))
 PY
 }
 
@@ -194,8 +208,30 @@ run_in() { # dir command log; no stdin and no fd 3, so a test cannot read (and s
 # A failure for one of these reasons says nothing about the wall: never counted as caught.
 BUILD_ERRORS='error\[E[0-9]{4}\]|error: could not compile|ERR_MODULE_NOT_FOUND|Cannot find module|SyntaxError: |TransformError'
 
+# Seconds cargo spent building, from its own "Finished ... in 1m 02.34s" lines (0 for a test that builds nothing).
+build_seconds() {
+  sed -nE 's/.*target\(s\) in (([0-9]+)m )?([0-9]+)(\.[0-9]+)?s.*/\2 \3/p' "$1" | awk '{ s += NF == 2 ? $1 * 60 + $2 : $1 } END { print s + 0 }'
+}
+
+# Where the baseline of an entry's command is kept: this path plus .ok or .failed, and .log.
+baseline_of() { echo "$BASE/$(printf '%s\n%s' "$(field "$1" dir)" "$(field "$1" run)" | cksum | tr ' ' '-')"; }
+
+run_baselines() { # entry-json...: each distinct command once, on the unmutated copy $REPO
+  local m b dir n=0 t0=$SECONDS t1
+  rm -rf "$BASE"; mkdir -p "$BASE"
+  echo "[mutate] baselines of $# entries"
+  for m in "$@"; do
+    b="$(baseline_of "$m")"
+    [[ -e "$b.ok" || -e "$b.failed" ]] && continue
+    dir=$(field "$m" dir); n=$((n + 1)); t1=$SECONDS
+    if run_in "${dir:-.}" "$(field "$m" run)" "$b.log"; then : >"$b.ok"; else : >"$b.failed"; fi
+    (( SECONDS - t1 >= 60 )) && echo "  slow: $((SECONDS - t1)) s, $(field "$m" run)"
+  done
+  echo "[mutate] baselines: $n commands for $# entries in $((SECONDS - t0)) s"
+}
+
 run_entry() { # index entry-json: runs one entry in $REPO, prints its report, records "<id> <rule> <outcome>" in res/<index>
-  local idx="$1" m="$2" id rule file search replace cmd dir fails_with log rc outcome
+  local idx="$1" m="$2" id rule file search replace cmd dir fails_with log rc outcome base t0
   id=$(field "$m" id); rule=$(field "$m" rule); file=$(field "$m" file)
   search=$(field "$m" search); replace=$(field "$m" replace); cmd=$(field "$m" run)
   dir=$(field "$m" dir); fails_with=$(field "$m" fails_with)
@@ -203,9 +239,10 @@ run_entry() { # index entry-json: runs one entry in $REPO, prints its report, re
   log="$SCRATCH/$id"
   echo "[mutate] $id ($rule): $file"
   if [[ $BASELINE -eq 1 ]]; then
-    if ! run_in "$dir" "$cmd" "$log.baseline.log"; then
-      echo "  baseline FAILED (the test fails without the mutation): $log.baseline.log"
-      tail -n 20 "$log.baseline.log" | sed 's/^/    /'
+    base="$(baseline_of "$m")"
+    if [[ ! -e "$base.ok" ]]; then
+      echo "  baseline FAILED (the test fails without the mutation): $base.log"
+      tail -n 20 "$base.log" | sed 's/^/    /'
       echo "$id $rule baseline-failed" >"$SCRATCH/res/$idx"; return
     fi
   fi
@@ -217,6 +254,7 @@ run_entry() { # index entry-json: runs one entry in $REPO, prints its report, re
   if ! apply "$file" "$search" "$replace"; then
     echo "$id $rule stale(search-text)" >"$SCRATCH/res/$idx"; return
   fi
+  t0=$SECONDS
   set +e
   run_in "$dir" "$cmd" "$log.mutated.log"; rc=$?
   set -e
@@ -236,6 +274,7 @@ run_entry() { # index entry-json: runs one entry in $REPO, prints its report, re
     echo "  caught (exit $rc)"
     outcome=caught
   fi
+  echo "  time: $((SECONDS - t0)) s, $(build_seconds "$log.mutated.log") s of it building"
   echo "$id $rule $outcome" >"$SCRATCH/res/$idx"
 }
 
@@ -244,6 +283,8 @@ if [[ $JOBS -eq 1 ]]; then
   REPO="$SCRATCH/repo"
   prepare_copy "$REPO"
   export CARGO_TARGET_DIR="${MUTATE_TARGET_DIR:-$SCRATCH/target}"
+  BASE="$SCRATCH/base"
+  if [[ $BASELINE -eq 1 ]]; then run_baselines "${ENTRIES[@]}"; fi
   for i in "${!ENTRIES[@]}"; do run_entry "$i" "${ENTRIES[$i]}"; done
 else
   # Parallel: worker k owns a copy at <scratch>/jk/repo and its own cargo target dir, and runs entries k, k+N, ...
@@ -256,11 +297,18 @@ else
       prepare_copy "$REPO"
       export CARGO_TARGET_DIR="${MUTATE_TARGET_DIR:+$MUTATE_TARGET_DIR/j$k}"
       CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SCRATCH/j$k/target}"
+      BASE="$SCRATCH/j$k/base"
+      if [[ $BASELINE -eq 1 ]]; then
+        mine=()
+        for ((i = k; i < expected; i += JOBS)); do mine+=("${ENTRIES[$i]}"); done
+        run_baselines "${mine[@]}" >"$SCRATCH/out/baselines-$k.txt" 2>&1
+      fi
       for ((i = k; i < expected; i += JOBS)); do run_entry "$i" "${ENTRIES[$i]}" >"$SCRATCH/out/$i.txt" 2>&1; done
     ) &
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p" || true; done  # a worker that died leaves its entries without a result: caught below
+  cat "$SCRATCH"/out/baselines-*.txt 2>/dev/null || true
   for ((i = 0; i < expected; i++)); do cat "$SCRATCH/out/$i.txt" 2>/dev/null || true; done
 fi
 

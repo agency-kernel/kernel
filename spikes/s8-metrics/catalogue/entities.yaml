@@ -10,7 +10,7 @@ entities:
       participations: { entity: participation, fk: occurrence_id }
   participation:
     table: participations
-    party_fields: [party_id]
+    party_fields: [party_id, provider_id]
     # `role` holds a participation role: its closed list is the occurrence blueprint's `participants` keys.
     closed: { role: { participants_of: occurrence } }
     refs:

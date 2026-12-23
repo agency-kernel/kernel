@@ -34,4 +34,5 @@ file. That way branches in different areas never touch the same file. The area f
 Every file starts with `format: mutations/1` and a non-empty `mutations:` list. Only `*.yaml` files and this README
 belong here (anything else fails the load, so no file is silently skipped). An id must be unique across all files:
 `scripts/mutate.sh --check` refuses a duplicate and names both files. Entries run in file-name order, then in their
-order within the file; the nightly shards split that order.
+order within the file; the nightly's shards (`scripts/mutate.sh --shard K/N`, `tools/mutations/shards.py`) regroup them
+by what they build.

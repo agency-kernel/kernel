@@ -7,7 +7,8 @@ mutations:
     search: "    return this.opts.unsafeMutation === 'allow_all';"
     replace: "    return true;"
     dir: spikes/s4-ui
-    run: node --import tsx --test test/unit/security.test.ts
+    # The part that holds the assertion, every tenant: the whole file takes over an hour (s4-checks.yml shards it).
+    run: S4_SECURITY_PART=oracle node --import tsx --test test/unit/security.test.ts
     # Node prints the spec reporter (`✖`) on a terminal and TAP (`not ok N -`) otherwise: match both.
     fails_with: "(✖|not ok [0-9]+ -) .*every reference in every document is allowed by the oracle"
 
@@ -18,8 +19,9 @@ mutations:
     search: "    return entity !== undefined && this.off.entities.has(entity) && this.opts.unsafeMutation !== 'ignore_modules';"
     replace: "    return false;"
     dir: spikes/s4-ui
-    run: node --import tsx --test test/unit/security.test.ts
-    fails_with: "(✖|not ok [0-9]+ -) .*with a module switched off, nothing it provides reaches any document"
+    # The part that holds the assertion, for the smallest tenant with a module (as above: the whole file is too long).
+    run: S4_SECURITY_PART=modules S4_SECURITY_TENANT=lumen-learning node --import tsx --test test/unit/security.test.ts
+    fails_with: "(✖|not ok [0-9]+ -) .*with module [a-z_-]+ switched off, nothing it provides reaches any document"
 
   # ref-labels: org reach on references, create allow-list, counts under the related view, label cascade.
   - id: ui-ref-needs-picker

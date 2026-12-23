@@ -4,7 +4,8 @@
 # reused scratch and target dir never test the previous run's mutant (entry `built`: an mtime-judged build cache),
 # parallel runs (--jobs) report what serial ones do, --changed selects only the entries of changed files, and a registry
 # directory (tests/mutations.d) loads in file-name order and refuses a duplicate id across files, a stray file, or a
-# mapping key repeated in one file (top level or inside an entry).
+# mapping key repeated in one file (top level or inside an entry). Baselines run once per command, and the --shard parts
+# hold every entry once.
 set -uo pipefail
 # Hermetic: a caller's (or the runner image's) scratch, target or list must not leak into the planted runs; only the
 # reuse case below sets MUTATE_SCRATCH and MUTATE_TARGET_DIR, on its own command line.
@@ -40,7 +41,7 @@ done
 # --changed: a fixture repository with three entries on two files; changing one file selects only its entries.
 fx="$(mktemp -d)"
 mkdir -p "$fx/scripts" "$fx/fx" "$fx/tools/mutations"; cp "$ROOT/scripts/mutate.sh" "$fx/scripts/"
-cp "$ROOT/tools/mutations/registry.py" "$fx/tools/mutations/"
+cp "$ROOT"/tools/mutations/{registry,shards}.py "$fx/tools/mutations/"
 for f in a b; do printf 'guard=on\n# %s\n' "$f" >"$fx/fx/$f.conf"; done
 { echo "format: mutations/1"; echo "mutations:"
   for e in "a1 a" "a2 a" "b1 b"; do set -- $e
@@ -64,6 +65,28 @@ fxm --changed base --only b1 >/dev/null 2>&1; [[ $? -eq 0 ]] || fail "--changed 
 echo "# touched" >>"$fx/fx/b.conf"; git_fx commit -qam "touch b"
 [[ "$(fxm --changed base --check | tail -1)" == "[mutate] 3 of 3 entries apply" ]] || fail "--changed --check after touching both files"
 
+# Baselines: each distinct command runs once, first, on the unmutated copy; a failing one fails every entry that shares it
+# and no other. The planted commands count their runs in a file outside the copies.
+{ echo "format: mutations/1"; echo "mutations:"
+  for e in "s1 a good" "s2 b bad" "s3 b good"; do set -- $e
+    if [[ $3 == good ]]; then run="echo good >>$fx/runs; grep -q '^guard=on\$' fx/a.conf && grep -q '^guard=on\$' fx/b.conf || { echo breached; exit 1; }"
+    else run="echo bad >>$fx/runs; echo breached; exit 1"; fi
+    echo "  - { id: $1, rule: T9, file: fx/$2.conf, search: \"guard=on\", replace: \"guard=off\", run: \"$run\", fails_with: breached }"
+  done; } >"$fx/base.yaml"
+rm -f "$fx/runs"
+out="$(MUTATE_LIST="$fx/base.yaml" "$fx/scripts/mutate.sh" --jobs 1 2>&1)" && fail "a failing baseline exited 0:\n$out"
+for want in "s1 T9 caught" "s2 T9 baseline-failed" "s3 T9 caught" "baselines: 2 commands for 3 entries"; do
+  grep -qF "$want" <<<"$out" || fail "baselines: no '$want' in:\n$out"
+done
+[[ "$(tr '\n' ' ' <"$fx/runs")" == "good bad good good " ]] || fail "baselines ran as '$(tr '\n' ' ' <"$fx/runs")', wanted each command once, then the mutants"
+
+# --shard K/N: the parts run every entry once (the whole registry's parts: tools/ci/selftest.py); a bad part is refused.
+for bad in 3/3 1 x/2 -1/2 1/0; do
+  "$ROOT/scripts/mutate.sh" --ci --list --shard "$bad" >/dev/null 2>&1; [[ $? -eq 64 ]] || fail "--shard $bad was accepted"
+done
+sharded="$(for k in 0 1 2; do MUTATE_LIST="$fx/tests.yaml" "$fx/scripts/mutate.sh" --shard "$k/3" --jobs 1 2>&1; done)" || fail "--shard run failed:\n$sharded"
+[[ "$(grep -cE '^  (a1|a2|b1) T9 caught$' <<<"$sharded")" -eq 3 ]] || fail "--shard: the 3 parts did not run the 3 entries:\n$sharded"
+
 out="$first_out"
 scratch="$(sed -n 's/^\[mutate\] scratch copy: //p' <<<"$out")"
 [[ -n "$scratch" && ! -e "$scratch" ]] || fail "temporary scratch copy $scratch was not removed"
@@ -84,7 +107,7 @@ out="$(MUTATE_LIST="$D/mutations.yaml" "$ROOT/scripts/mutate.sh" --ci --only cau
 sed 's/run: tests/ci: false, run: tests/; s/run: "/ci: false, run: "/' "$D/mutations.yaml" >"$tmp"
 out="$(MUTATE_LIST="$tmp" "$ROOT/scripts/mutate.sh" --ci 2>&1)" && fail "zero selected entries exited 0"
 grep -q "no entries selected" <<<"$out" || fail "no 'no entries selected' message:\n$out"
-# A registry directory: entries in file-name order, then their order in the file (the nightly shards rely on it); an id
+# A registry directory: entries in file-name order, then their order in the file; an id
 # in two files, a file that is not *.yaml, a file without entries and a missing directory are refused.
 rd="$fx/registry.d"; mkdir -p "$rd"
 reg_entry() { echo "  - { id: $1, rule: T9, file: fx/$2.conf, search: \"guard=on\", replace: \"guard=off\", run: \"true\", fails_with: breached }"; }

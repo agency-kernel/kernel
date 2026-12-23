@@ -16,7 +16,7 @@ A first customer's whole app is to be rebuilt as a pack (config and data, no new
   - contract frozen at v1 and now at v6 (`contracts/`, `docs/contract-v*.md`);
   - pilot gates (ADR 027): api, worker and migrate roles, migration ledger, `/livez` and `/readyz`, origin secret,
     PgBouncer transaction pooling, worker drain; OpenTofu modules and a manual, switched-off deploy workflow;
-  - fitness checks, licence gate, leak check, mutation checks (nightly, 4 shards), smoke gate on pull requests, the
+  - fitness checks, licence gate, leak check, mutation checks (nightly, in shards), smoke gate on pull requests, the
     merge queue and a self-hosted runner.
 - ADRs 001–028 are in `docs/decisions/`. Spikes S1–S5 and S7–S10 have results in `spikes/*/RESULTS.md`.
 - In flight, each on its own branch from main (some paused as work in progress):

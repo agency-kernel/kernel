@@ -8,7 +8,7 @@ tools/ci/changes.py and tools/ci/selftest.py; crates/fitness/tests/mutations_cit
 `load(path)` takes the directory or one file (the self-tests' planted lists). A directory holds only `*.yaml` files
 and `README.md`: any other entry (a `.yml`, a subdirectory) is refused, so no file of entries is silently skipped.
 Every file needs `format: mutations/1` and a non-empty `mutations` list. Entries come in file-name order, then in
-their order within the file (the nightly shards split that order). An id in two places is refused, naming both.
+their order within the file (the nightly's shards regroup them: shards.py). An id in two places is refused, naming both.
 A repeated mapping key at any depth (two top-level `mutations:` keys, or a field given twice in one entry) is refused
 with its file, key and line: plain `yaml.safe_load` keeps only the last one, silently dropping the first.
 

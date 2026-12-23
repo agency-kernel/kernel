@@ -1,6 +1,6 @@
 # Nightly on main (ADR 028): what the pull-request smoke gate leaves out.
 # - tests: the full workspace suite with Postgres (`cargo test --workspace --all-features`);
-# - mutate: every CI entry of tests/mutations.d/*.yaml (rule S13; file-name order, so the shards are stable; `ci: false` entries run on the shared runner only);
+# - mutate: every CI entry of tests/mutations.d/*.yaml (rule S13; `ci: false` entries run on the shared runner only), in shards;
 # - s8: spike S8's suite (s8-metrics.yml);
 # - report: one summary file (artifact `nightly-summary`); any red opens or updates the one `nightly-red` issue.
 # Also on demand (workflow_dispatch, optionally a few mutation ids). Never on a pull request.
@@ -8,7 +8,9 @@ name: nightly
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    # GitHub starts it late: 6 to 7.5 h on 17-22 Dec 2026, up to 20 h before. 21:17 so that it runs from about 04:00 UTC,
+    # when the merge queue is quietest (04:00 to 11:00). `max-parallel` below holds whenever it really starts.
+    - cron: "17 21 * * *"
   workflow_dispatch:
     inputs:
       only:
@@ -29,15 +31,19 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  # Four shards in parallel: shard k runs the CI entries whose position in
-  # `mutate.sh --ci --list` is k mod 4. One serial run of every entry took over 60 min.
+  # Each shard runs one part of `mutate.sh --ci --list`, cut by cost (`--shard`, tools/mutations/shards.py). Sized on
+  # 22 Dec 2026 for 1732 entries: an estimated 10 h of machine time, so 14 shards of about 45 min, at most 4 at a time
+  # (the merge queue shares the account's 20 slots), about 3 h in all. The timeout holds a cold build (8 min) and a
+  # night where no rebuild is incremental (about 80 min a shard). When the shards near it, add one to the list:
+  # nothing else changes.
   mutate:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy: &mutate_shards
+    timeout-minutes: 90
+    strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     services:
       postgres:
         image: postgres:17
@@ -46,13 +52,15 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env: &mutate_env
+    env:
       KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
       KERNEL_REQUIRE_DB: "1"
-    steps: &mutate_steps
+      # Each entry rebuilds the crates above one changed line: incremental and without debug info, that takes a fifth of
+      # a full rebuild (measured: server test after a kernel change 39 s -> 5 s).
+      CARGO_INCREMENTAL: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2 # a pull request's merge ref and its parents, to diff
       # Self-hosted runner only: mold when the image has it, else nothing changes (docs/runner.md#speed).
       - name: runner speed (mold when installed, sccache reported; self-hosted only)
         if: runner.environment == 'self-hosted'
@@ -63,25 +71,31 @@ jobs:
         id: pick
         env:
           ONLY: ${{ inputs.only }}
-          SHARD: ${{ matrix.shard }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
-          # Every CI entry, or the dispatched ids; this shard takes positions SHARD, SHARD+4, ...
-          if [ -n "$ONLY" ]; then all=$(echo "$ONLY" | tr ',' '\n'); else all=$(scripts/mutate.sh --ci --list | awk '{print $1}'); fi
-          ids=$(echo "$all" | awk -v k="$SHARD" 'NF && (NR - 1) % 4 == k' | paste -sd, -)
-          echo "shard $SHARD: ${ids:-none}"
-          echo "ids=$ids" >> "$GITHUB_OUTPUT"
-          echo "args=${ids:+--only $ids}" >> "$GITHUB_OUTPUT"
-          echo "dirs=spikes/s4-ui spikes/s9-login" >> "$GITHUB_OUTPUT"
-      - if: steps.pick.outputs.ids != ''
+          # Every CI entry, or the dispatched ids; this shard takes its part of them.
+          # A dispatched id that is not a CI entry (`ci: false`) fails here, not green with nothing run.
+          if [ -n "$ONLY" ]; then
+            asked=$(tr ', ' '\n\n' <<<"$ONLY" | sed '/^$/d' | sort -u | wc -l)
+            found=$(scripts/mutate.sh --ci --only "$ONLY" --list | sed '/^$/d' | wc -l)
+            if [ "$asked" -ne "$found" ]; then echo "::error::$asked ids asked, $found are CI entries: $ONLY"; exit 1; fi
+          fi
+          args=(--shard "$SHARD"); if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          list=$(scripts/mutate.sh --ci "${args[@]}" --list)
+          echo "shard $SHARD:"; echo "${list:-none}"
+          { echo "any=${list:+1}"; echo "args=${args[*]}"
+            echo "server=$(grep -qF 'cargo test -p server' <<<"$list" && echo 1 || true)"
+            echo "browser=$(grep -qF 'playwright' <<<"$list" && echo 1 || true)"; } >> "$GITHUB_OUTPUT"
+      - if: steps.pick.outputs.any != ''
         id: toolchain
         uses: ./.github/actions/toolchain # rust-toolchain.toml; skipped where the image has that version
-      - if: steps.pick.outputs.ids != ''
+      - if: steps.pick.outputs.any != ''
         id: cache
         uses: ./.github/actions/rust-cache
         with:
           name: mutations
           toolchain: ${{ steps.toolchain.outputs.cachekey }}
-      - if: steps.pick.outputs.dirs != ''
+      - if: steps.pick.outputs.any != ''
         uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -89,18 +103,22 @@ jobs:
           cache-dependency-path: |
             spikes/s4-ui/package-lock.json
             spikes/s9-login/package-lock.json
-      # npm ci in every entry directory with a lockfile (spikes/s4-ui, spikes/s9-login); a pull request installs only
-      # the directories of its entries (none for a Rust-only change).
-      - name: npm ci
-        if: steps.pick.outputs.dirs != ''
-        env:
-          DIRS: ${{ steps.pick.outputs.dirs }}
-        run: for d in $DIRS; do (cd "$d" && npm ci --no-audit --no-fund); done
+      - name: npm ci (the entry directories with a lockfile)
+        if: steps.pick.outputs.any != ''
+        run: for d in spikes/s4-ui spikes/s9-login; do (cd "$d" && npm ci --no-audit --no-fund); done
+      # What the Playwright entries expect in place: the pinned Playwright's browser, and the compiled documents and both
+      # renderers' builds in out/ (each entry then rebuilds only the renderer it changes; mutate.sh copies out/).
+      - name: browser and UI builds
+        if: steps.pick.outputs.browser != ''
+        working-directory: spikes/s4-ui
+        run: |
+          npx playwright install --with-deps chromium
+          npm run -s compile > /dev/null && npm run -s build:web && npm run -s build:native-web
       - name: mutations
-        if: steps.pick.outputs.ids != ''
+        if: steps.pick.outputs.any != ''
         env:
           ARGS: ${{ steps.pick.outputs.args }}
-        # --jobs 1: a worker of --jobs N > 1 builds in its own target/jN, outside the restored cache (2-core runner).
+        # --jobs 1: a worker of --jobs N > 1 builds in its own target/jN, outside the restored cache.
         # The self-hosted runner's image sets MUTATE_SCRATCH and MUTATE_TARGET_DIR (per slot, kept: warm builds); a
         # step `env:` would override them, so the GitHub-hosted default (the restored target) is set here only if unset.
         run: |
@@ -108,18 +126,22 @@ jobs:
           set -o pipefail
           scripts/mutate.sh --ci --jobs 1 $ARGS 2>&1 | tee "$RUNNER_TEMP/mutate.log"
       - name: summary part
-        if: always() && steps.pick.outputs.ids != ''
+        if: always() && steps.pick.outputs.any != ''
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          { echo "## mutate (shard $SHARD)"; sed -n '/^\[mutate\] results/,$p' "$RUNNER_TEMP/mutate.log" | grep -Ev ' caught$' || true; } \
+          # A shard stopped by its timeout prints no results: the count shows how far it got.
+          { echo "## mutate (shard $SHARD)"; echo "entries started: $(grep -cE '^\[mutate\] \S+ \(' "$RUNNER_TEMP/mutate.log" || true)"
+            grep -E '^\[mutate\] baselines:' "$RUNNER_TEMP/mutate.log" || true
+            sed -n '/^\[mutate\] results/,$p' "$RUNNER_TEMP/mutate.log" | grep -Ev ' caught$' || true; } \
             > "$RUNNER_TEMP/part-mutate-$SHARD.md"
-      - if: always() && steps.pick.outputs.ids != ''
+      - if: always() && steps.pick.outputs.any != ''
         uses: actions/upload-artifact@v4
         with:
           name: part-mutate-${{ matrix.shard }}
           path: ${{ runner.temp }}/part-mutate-${{ matrix.shard }}.md
-      - if: steps.pick.outputs.ids != ''
+      # Saved by the shards that build the whole server (one is enough: the first saves the key), on a red night too.
+      - if: ${{ !cancelled() && steps.pick.outputs.server != '' }}
         uses: ./.github/actions/rust-cache
         with:
           mode: save
@@ -139,8 +161,10 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
-    env: *mutate_env
-    steps: &tests_steps
+    env:
+      KERNEL_TEST_DB: postgres://postgres:postgres@localhost:5432/postgres
+      KERNEL_REQUIRE_DB: "1"
+    steps:
       - uses: actions/checkout@v4
       - name: runner speed (mold when installed, sccache reported; self-hosted only)
         if: runner.environment == 'self-hosted'

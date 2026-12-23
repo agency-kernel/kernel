@@ -50,6 +50,7 @@ import changes  # noqa: E402
 import concurrency  # noqa: E402
 import prune  # noqa: E402
 import registry  # noqa: E402  (tools/mutations: the union of tests/mutations.d/*.yaml)
+import shards  # noqa: E402  (tools/mutations: the nightly's parts)
 
 FAILS: list[str] = []
 GATE = "steps.changes.outputs.rust == 'true'"
@@ -196,10 +197,24 @@ def wiring() -> None:
     runs = " ".join(str(st.get("run", "")) for st in rep["steps"])
     expect(not re.search(r"(^|[\s;|(])gh\s", runs) and "curl" in runs and rep["permissions"].get("issues") == "write",
            "nightly.yml report: the issue goes through the REST API with the job token, not the gh CLI")
-    shards = [jobs[j].get("strategy", {}).get("matrix", {}).get("shard") for j in ("mutate",)]
-    pick = next(st for st in jobs["mutate"]["steps"] if st.get("id") == "pick")
-    expect(shards == [[0, 1, 2, 3]] and "% 4 == k" in pick["run"] and "--only" in pick["run"],
-           "nightly.yml mutate: 4 shards, each taking every 4th CI entry")
+    # The shards run every CI entry once: numbered 0 to N-1, each asks for its part of N, and the parts are the registry.
+    strategy, steps = jobs["mutate"]["strategy"], jobs["mutate"]["steps"]
+    n = len(strategy["matrix"]["shard"])
+    pick = next(st for st in steps if st.get("id") == "pick")
+    expect(strategy["matrix"] == {"shard": list(range(n))} and strategy["fail-fast"] is False
+           and pick["env"]["SHARD"] == "${{ matrix.shard }}/${{ strategy.job-total }}"
+           and 'args=(--shard "$SHARD")' in pick["run"] and "args=${args[*]}" in pick["run"],
+           "nightly.yml mutate: shard K of N runs part K of N of the CI entries")
+    expect(strategy.get("max-parallel", n) <= 4, "nightly.yml mutate: at most 4 shards at a time (slots shared with the merge queue)")
+    entries = [m for m in registry.load(ROOT / "tests/mutations.d") if m.get("ci", True) is not False]
+    parts = shards.split(entries, n)
+    expect(len(parts) == n and all(parts) and sorted(m["id"] for p in parts for m in p) == sorted(m["id"] for m in entries),
+           f"tools/mutations/shards.py: the {n} parts hold every CI entry once, none is empty")
+    few = shards.split(entries[:2], 5)
+    expect(sorted(m["id"] for p in few for m in p) == sorted(m["id"] for m in entries[:2]), "shards.py: more parts than entries loses none")
+    ui = " ".join(str(st.get("run", "")) for st in steps if "browser" in str(st.get("if", "")))
+    expect(all(x in ui for x in ("playwright install", "run -s compile", "build:web", "build:native-web")),
+           "nightly.yml mutate: the Playwright entries find their browser, documents and builds")
     others = [f.name for f in (ROOT / ".github/workflows").glob("*.yml")
               if "scripts/mutate.sh --ci" in f.read_text() and f.name != "nightly.yml"]
     expect(not others, f"no pull-request workflow runs the mutation catalogue ({others})")
