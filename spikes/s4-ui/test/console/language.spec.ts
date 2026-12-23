@@ -128,7 +128,7 @@ test('signed out: the language can be chosen there too', async ({ page }) => {
 });
 
 // Texts French writes the same way; any other French text equal to its English one is English left in the French file.
-const SAME_IN_FRENCH = ['AA', 'Console', 'Messages', 'Pack', 'SMS', 'Version {version}', 'Versions', '{domain} · pack {pack} · {zone}', '{min} – {max}'];
+const SAME_IN_FRENCH = ['AA', 'Console', 'Messages', 'Pack', 'SMS', 'Standard', 'Version {version}', 'Versions', '{domain} · {pack} · {zone}', '{min} – {max}'];
 
 test('every French text of the console and the screen editor is French, not a copy of the English', () => {
   const en = bundle('en');

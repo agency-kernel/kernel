@@ -26,7 +26,7 @@ test('one bar on every agency page: the same count of changes not live yet, and 
   await expect(bar(page)).toContainText('3 changes not live yet');
   await bar(page).getByRole('link', { name: 'Review and publish' }).click();
   await expect(page).toHaveURL(new RegExp(`#/agency/${T1}/publish$`));
-  await expect(page.getByRole('heading', { name: 'Draft · 3 changes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not live yet · 3 changes' })).toBeVisible();
   // the review page is where the bar leads: it does not show there
   await expect(bar(page)).toHaveCount(0);
 });
@@ -58,9 +58,25 @@ test('a change left out stays left out on the way back to the review page', asyn
   await open(page, FIXTURES, at('publish'), 1280);
   await page.getByRole('button', { name: /^Leave out Longest series/ }).click();
   await page.evaluate((h) => (location.hash = h), at('settings'));
+  // kept with the draft in the tab, not only in the page: a reload keeps it
+  await page.reload();
   await bar(page).getByRole('link', { name: 'Review and publish' }).click();
   await expect(page.locator('tr[data-key]')).toHaveCount(1);
   await expect(page.locator('.left-out')).toContainText('1 change left out');
+});
+
+test('a change undone takes its left-out mark with it: a new change to the same setting is listed', async ({ page }) => {
+  await seed(page, { 'occurrence.late_alert_minutes': 9, 'series.max_occurrences': 100 });
+  await open(page, FIXTURES, at('publish'), 1280);
+  await page.getByRole('button', { name: /^Leave out Late alert after/ }).click();
+  await page.evaluate((h) => (location.hash = h), at('settings'));
+  await page.locator('nav.areas').getByRole('button', { name: /^Sessions/ }).click();
+  const late = page.locator('article[data-key="occurrence.late_alert_minutes"]');
+  await late.getByRole('button', { name: 'Back to the built-in value' }).click();
+  await late.getByRole('spinbutton').fill('12');
+  await bar(page).getByRole('link', { name: 'Review and publish' }).click();
+  await expect(page.locator('tr[data-key="occurrence.late_alert_minutes"]')).toHaveCount(1);
+  await expect(page.locator('.left-out')).toHaveCount(0);
 });
 
 test('one change reads in the singular, in French too', async ({ page }) => {

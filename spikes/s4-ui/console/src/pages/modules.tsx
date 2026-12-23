@@ -1,7 +1,7 @@
 import type { Key, T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import type { Loaded } from '../source';
-import { Resourced } from './state';
+import { Resourced, SupportName } from './state';
 
 /** `GET /v1/config/modules` (fixtures/README.md). */
 export type ModulesConfig = {
@@ -66,9 +66,7 @@ function Modules({ d, t, edit }: { d: ModulesConfig; t: T; edit: Edit }) {
                   <h2>
                     {m.label} {ENABLED in edit.draft && on !== live.enabled.includes(m.id) && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
                   </h2>
-                  <code className="key">
-                    {m.id} {m.version}
-                  </code>
+                  <SupportName name={`${m.id} ${m.version}`} t={t} />
                 </div>
                 <button type="button" role="switch" className="switch" aria-checked={on} aria-label={m.label} disabled={disabled} onClick={() => toggle(m.id)} />
               </div>
@@ -93,9 +91,8 @@ function Modules({ d, t, edit }: { d: ModulesConfig; t: T; edit: Edit }) {
                   <b>
                     {a.label} {drafted && <span className="tag draft-tag">{t('settings.draft_badge')}</span>}
                   </b>
-                  <span className="range">
-                    {a.description} · <code className="key">{a.id}</code>
-                  </span>
+                  <span className="range">{a.description}</span>
+                  <SupportName name={a.id} t={t} />
                 </div>
                 {locked ? (
                   <span className="chip locked">{t(locked as Key)}</span>

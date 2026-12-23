@@ -24,6 +24,8 @@ test('contrast recomputes live; a pair below AA blocks publish in either scheme'
   // text as light as the background
   await page.getByLabel('Text', { exact: true }).fill('#fff0e0');
   await expect(page.locator('.checks li[data-ok="false"]').first()).toContainText('Too low');
+  // a failing pair is shown, not folded away under Details
+  await expect(page.locator('.checks li[data-ok="false"]').first()).toBeVisible();
   await expect(publish).toHaveText('Fix contrast to publish');
   await expect(publish).toHaveAttribute('aria-disabled', 'true');
   await expect(publish).not.toHaveAttribute('href');
@@ -31,9 +33,9 @@ test('contrast recomputes live; a pair below AA blocks publish in either scheme'
   await page.getByLabel('Text', { exact: true }).fill('#2b211b');
   await expect(publish).toHaveText('No theme changes');
   await page.getByLabel('Primary', { exact: true }).fill('#7a2a10');
-  await expect(publish).toHaveText('1 token changes · Review');
+  await expect(publish).toHaveText('1 colour changes · Review');
   await expect(publish).toHaveAttribute('href', `#/agency/${T1}/publish`);
-  await expect(page.locator('[data-token="color.brand.primary"]')).toContainText('Draft');
+  await expect(page.locator('[data-token="color.brand.primary"]')).toContainText('Not live yet');
 });
 
 test('publish is gated by the compiler\'s own check: every declared scheme, clear grounds included', async ({ page }) => {
@@ -65,9 +67,9 @@ test('the preview draws the web app\'s own blocks with the edited theme', async 
 
 test('back to pack theme removes the tenant overlay in the draft', async ({ page }) => {
   await open(page, FIXTURES, THEME, 1280);
-  await page.getByRole('button', { name: 'Back to pack theme' }).click();
+  await page.getByRole('button', { name: 'Back to the standard look' }).click();
   await expect(page.locator('[data-token="color.brand.primary"]')).toContainText('#b4441f');
-  await expect(page.getByTestId('theme-publish')).toHaveText('1 token changes · Review');
+  await expect(page.getByTestId('theme-publish')).toHaveText('1 colour changes · Review');
 });
 
 test('product build: theme not connected', async ({ page }) => {

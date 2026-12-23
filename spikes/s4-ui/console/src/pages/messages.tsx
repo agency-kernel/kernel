@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { Key, T } from '../i18n';
 import { DRAFT_ENDPOINT, type Draft } from '../draft';
 import type { Loaded } from '../source';
-import { Resourced } from './state';
+import { Resourced, SupportName } from './state';
 
 /** `GET /v1/config/messages` (fixtures/README.md). */
 export type MessagesConfig = {
@@ -64,7 +64,6 @@ function Messages({ d, t, edit }: { d: MessagesConfig; t: T; edit: Edit }) {
                 <span>{x.label}</span>
                 <span className={`tpl-tag ${tag(x)}`}>{t(`messages.tag.${tag(x)}` as Key)}</span>
               </span>
-              <code className="key">{x.key}</code>
             </button>
           ))}
         </nav>
@@ -113,7 +112,10 @@ function Editor({ d, tpl, channel, locale, setChannel, setLocale, t, edit }: {
     <section className="editor">
       <div className="card editor-card">
         <div className="editor-head">
-          <h2>{tpl.label}</h2>
+          <div>
+            <h2>{tpl.label}</h2>
+            <SupportName name={tpl.key} t={t} />
+          </div>
           <div className="pills" role="group" aria-label={t('messages.channel')}>
             {d.channels.map((c) => (
               <button key={c} type="button" aria-pressed={c === channel} onClick={() => setChannel(c)}>

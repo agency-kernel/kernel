@@ -16,15 +16,15 @@ test('the draft as a diff: now → after for settings, theme, messages and modul
     'automations.paused': ['session_moved'],
   });
   await open(page, FIXTURES, at('publish'), 1280);
-  await expect(page.getByRole('heading', { name: 'Draft · 5 changes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not live yet · 5 changes' })).toBeVisible();
   const row = (k: string) => page.locator(`tr[data-key="${k}"]`);
   await expect(row('occurrence.join_window_minutes').locator('td.val')).toHaveText(['15', '20']);
   await expect(row('matching.proposals_max').locator('td.val')).toHaveText(['3', 'Inherited value (4)']);
   await expect(row('theme:ref.color.primary.600').locator('td.val')).toHaveText(['#9c3a1a', '#7a2a10']);
-  await expect(row('message:message.occurrence.moved:sms:en').locator('td.val')).toHaveText(['Pack wording', 'New wording']);
-  await expect(row('automations.paused').locator('td.val')).toHaveText(['—', 'session_moved']);
+  await expect(row('message:message.occurrence.moved:sms:en').locator('td.val')).toHaveText(['Standard wording', 'New wording']);
+  await expect(row('automations.paused').locator('td.val')).toHaveText(['—', 'Session moved']);
   await row('matching.proposals_max').getByRole('button', { name: 'Leave out Proposals shown' }).click();
-  await expect(page.getByRole('heading', { name: 'Draft · 4 changes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not live yet · 4 changes' })).toBeVisible();
   await expect(page.locator('.left-out')).toHaveText('1 change left out, kept for later. Put back');
   await expect(page.locator('[data-check]')).toHaveCount(3);
   await expect(page.locator('[data-check][data-ok="false"]')).toHaveCount(0);
@@ -41,7 +41,7 @@ test('publish needs a reason and passing checks; success banner, history, restor
   await expect(page.getByRole('status')).toContainText('Version 8 is live.');
   await expect(page.locator('[data-version="8"]')).toContainText('Live');
   await expect(page.locator('[data-version="8"]')).toContainText('1 changes · reason: Families asked for more time to join');
-  await expect(page.getByRole('heading', { name: 'Draft · 0 changes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Not live yet · 0 changes' })).toBeVisible();
   await page.getByRole('status').getByRole('button', { name: 'Restore version 7' }).click();
   await expect(page.locator('[data-version="9"]')).toContainText('Restore of version 7');
   await expect(page.locator('[data-version="9"]')).toContainText('Live');
@@ -51,6 +51,9 @@ test('a failing check blocks publish: theme contrast', async ({ page }) => {
   await seed(page, { 'theme:ref.color.neutral.900': '#fff0e0' });
   await open(page, FIXTURES, at('publish'), 1280);
   await expect(page.locator('[data-check="contrast"]')).toHaveAttribute('data-ok', 'false');
+  // the schemes by their names, not their ids
+  await expect(page.locator('[data-check="contrast"]')).toContainText(/Theme contrast too low in: .*Light/);
+  await expect(page.locator('[data-check="contrast"]')).not.toContainText(/\blight\b|high-contrast/);
   await page.getByRole('textbox', { name: /^Reason/ }).fill('Lighter text');
   await expect(page.getByRole('button', { name: 'Publish version 8' })).toBeDisabled();
 });

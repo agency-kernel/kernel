@@ -14,25 +14,25 @@ test('one switch per module; turning one off warns the modules that need it', as
   await expect(scheduling).toHaveAttribute('aria-checked', 'false');
   await expect(page.locator('[data-module="scheduling"]')).toContainText('Off: screens hidden, automations stopped, data kept.');
   await expect(page.locator('[data-module="matching"] .warn')).toHaveText('Needs Scheduling: it stays hidden until that is on.');
-  await expect(page.locator('[data-module="scheduling"]')).toContainText('Draft');
+  await expect(page.locator('[data-module="scheduling"]')).toContainText('Not live yet');
   // its automations stop
   await expect(page.locator('[data-automation="evening_reminder"]')).toContainText('Stopped: Scheduling is off');
   // on again: back to the live value, nothing in the draft
   await scheduling.click();
-  await expect(page.locator('[data-module="scheduling"]')).not.toContainText('Draft');
+  await expect(page.locator('[data-module="scheduling"]')).not.toContainText('Not live yet');
   expect(await page.evaluate(() => sessionStorage.getItem(`console.draft.00000000-0000-4000-8000-00000000a001`))).toBe('{}');
 });
 
-test('automations: On / Shadow / Paused, and a flow paused by the platform is locked', async ({ page }) => {
+test('automations: On / Test mode / Paused, and a flow paused by the platform is locked', async ({ page }) => {
   await open(page, FIXTURES, MODULES, 1280);
-  await expect(page.locator('[data-automation="session_reminder"]')).toContainText('Paused by the platform');
+  await expect(page.locator('[data-automation="session_reminder"]')).toContainText('Emergency stop by the platform');
   await expect(page.locator('[data-automation="session_reminder"] button')).toHaveCount(0);
   const nudge = page.getByRole('group', { name: 'Report nudge: state' });
-  await expect(nudge.getByRole('button', { name: 'Shadow' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(nudge.getByRole('button', { name: 'Test mode' })).toHaveAttribute('aria-pressed', 'true');
   const moved = page.getByRole('group', { name: 'Session moved: state' });
   await moved.getByRole('button', { name: 'Paused' }).click();
   await expect(moved.getByRole('button', { name: 'Paused' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-automation="session_moved"]')).toContainText('Draft');
+  await expect(page.locator('[data-automation="session_moved"]')).toContainText('Not live yet');
   const draft = JSON.parse((await page.evaluate(() => sessionStorage.getItem(`console.draft.00000000-0000-4000-8000-00000000a001`)))!);
   expect(draft['automations.paused']).toEqual(['session_moved']);
   // the platform-paused flow is never written by the tenant
