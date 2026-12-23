@@ -3425,12 +3425,13 @@ async fn flags_and_writes_agree_where_checks_read_a_hidden_field() {
     w.done().await;
 }
 
-/// Field masks through a relation (ADR 004): a command whose guard reads related records' internal fields (here a
-/// probe: score comments internal, read by the section's `reopen`) is refused `field.hidden` for a caller who may
-/// see the section's internal fields but not the score rows', and its flag is off; a coordinator who may see both
-/// runs it, and its flag is on (GQ1).
-#[tokio::test]
-async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
+/// The probe of the two tests below: score comments internal, viewable by coordinators and tutors but not the
+/// manager, and the section's `reopen` guarded by `require` over its related scores; a section handed in and
+/// approved, ready to reopen. `None` without a database.
+async fn related_hidden_probe(require: &str) -> Option<(W, J)> {
+    let guards = format!(
+        "      - {{ name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }}\n    guards:\n      - {{ require: \"{require}\", refused: report_section.incomplete }}\n"
+    );
     let man = without_conflicts(&[
         (
             "packs/tutoring/access/policies.cedar",
@@ -3465,10 +3466,10 @@ async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
         (
             "packs/tutoring/blueprints/report_section.yaml",
             "      - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }\n    guards:\n",
-            "      - { name: detail, type: text, required: true, min: 3, max: 500, label: input.report_section.reopen.detail }\n    guards:\n      - { require: \"related.scores.all(s, s.comment == null || s.comment != '')\", refused: report_section.incomplete }\n",
+            guards.as_str(),
         ),
     ]);
-    let Some(w) = world_on(man).await else { return };
+    let w = world_on(man).await?;
     w.clock(at("2026-11-04T17:00:00Z")).await;
     let (_, rep) = w
         .session(
@@ -3486,6 +3487,20 @@ async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
         let (st, j) = w.command(&s["id"], cmd, who, json!({})).await;
         assert_eq!(st, StatusCode::OK, "{cmd}: {j}");
     }
+    Some((w, s))
+}
+
+/// Field masks through a relation (ADR 004): a command whose guard reads related records' internal fields (here a
+/// probe: score comments internal, read by the section's `reopen`) is refused `field.hidden` for a caller who may
+/// see the section's internal fields but not the score rows', and its flag is off; a coordinator who may see both
+/// runs it, and its flag is on (GQ1).
+#[tokio::test]
+async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
+    let Some((w, s)) =
+        related_hidden_probe("related.scores.all(s, s.comment == null || s.comment != '')").await
+    else {
+        return;
+    };
     let can = |who: &'static str| {
         let w = &w;
         let id = s["id"].clone();
@@ -3555,6 +3570,49 @@ async fn a_command_reading_a_related_hidden_field_is_refused_and_off() {
         (st, code(&j), &j["params"]["field"]),
         (StatusCode::FORBIDDEN, "field.hidden", &json!("comment")),
         "manager creates a row setting a hidden field: {j}"
+    );
+    w.done().await;
+}
+
+/// The same probe, the guard using each related score whole (`s != null`, not one named field): every internal
+/// field of the score rows may be read through it, so the manager's flag is off and the command is refused on the
+/// score comment (ADR 004 field masks; a related record used whole counts all its internal fields).
+#[tokio::test]
+async fn a_command_using_a_related_record_whole_is_refused_and_off() {
+    let Some((w, s)) = related_hidden_probe("related.scores.all(s, s != null)").await else {
+        return;
+    };
+    let can = |who: &'static str| {
+        let w = &w;
+        let id = s["id"].clone();
+        async move {
+            let (st, j) = w.get("report_section", &id, who).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+            j["_can"]["reopen"].clone()
+        }
+    };
+    assert_eq!(can("coord_a").await, true, "coordinator's reopen flag");
+    assert_eq!(
+        can("manager").await,
+        false,
+        "manager's reopen flag where the guard uses a related record whole"
+    );
+    let (st, j) = w
+        .command(
+            &s["id"],
+            "reopen",
+            "manager",
+            json!({ "detail": "Fix the dates" }),
+        )
+        .await;
+    assert_eq!(
+        (st, code(&j), &j["params"]["field"]),
+        (
+            StatusCode::FORBIDDEN,
+            "field.hidden",
+            &json!("scores.comment")
+        ),
+        "manager runs a command whose guard uses a related record whole: {j}"
     );
     w.done().await;
 }
