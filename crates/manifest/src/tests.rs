@@ -6621,11 +6621,11 @@ fn partner_with_field(field: &str) -> Result<Manifest, ManifestError> {
 
 #[test]
 fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload() {
-    let agreement = "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 10, types: [pdf] } }";
-    let m = partner_with_field(agreement).expect("a file field loads");
+    let charter = "{ name: charter, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 10, types: [pdf] } }";
+    let m = partner_with_field(charter).expect("a file field loads");
     let fd = m
         .blueprint("partner")
-        .and_then(|b| b.field("agreement"))
+        .and_then(|b| b.field("charter"))
         .expect("field");
     assert_eq!(fd.ty, FieldType::File);
     assert_eq!(
@@ -6636,52 +6636,52 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
         })
     );
     // Listed as an update field: an upload is an update of the field (ADR 031).
-    let upd = "update:\n  fields: [kind,";
+    let upd = "update:\n  fields: [agreement,";
     tutoring_with_all(&[
         (
             PARTNER,
             PARTNER_NOTES,
-            &format!("{PARTNER_NOTES}  - {agreement}\n"),
+            &format!("{PARTNER_NOTES}  - {charter}\n"),
         ),
-        (PARTNER, upd, "update:\n  fields: [agreement, kind,"),
+        (PARTNER, upd, "update:\n  fields: [charter, agreement,"),
     ])
     .expect("a file field may be an update field");
     for (field, needle) in [
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes }",
-            "agreement: a file field declares its file types",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes }",
+            "charter: a file field declares its file types",
         ),
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { types: [] } }",
-            "agreement: a file field takes at least one file type",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes, file: { types: [] } }",
+            "charter: a file field takes at least one file type",
         ),
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 0, types: [pdf] } }",
-            "agreement: file.max_mb is between 1 and 64",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 0, types: [pdf] } }",
+            "charter: file.max_mb is between 1 and 64",
         ),
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 65, types: [pdf] } }",
-            "agreement: file.max_mb is between 1 and 64",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes, file: { max_mb: 65, types: [pdf] } }",
+            "charter: file.max_mb is between 1 and 64",
         ),
         (
-            "{ name: agreement, type: file, label: field.partner.notes, file: { types: [pdf] } }",
-            "agreement: a file field is nullable",
+            "{ name: charter, type: file, label: field.partner.notes, file: { types: [pdf] } }",
+            "charter: a file field is nullable",
         ),
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, ref: ref_item, file: { types: [pdf] } }",
-            "agreement: a file field takes no default, ref or rules",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes, ref: ref_item, file: { types: [pdf] } }",
+            "charter: a file field takes no default, ref or rules",
         ),
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, rules: { max_len: 9 }, file: { types: [pdf] } }",
-            "agreement: a file field takes no default, ref or rules",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes, rules: { max_len: 9 }, file: { types: [pdf] } }",
+            "charter: a file field takes no default, ref or rules",
         ),
         (
-            "{ name: agreement, type: text, nullable: true, label: field.partner.notes, file: { types: [pdf] } }",
-            "agreement: only file fields take a file declaration",
+            "{ name: charter, type: text, nullable: true, label: field.partner.notes, file: { types: [pdf] } }",
+            "charter: only file fields take a file declaration",
         ),
         // An active type is not in the kernel's list at all.
         (
-            "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { types: [svg] } }",
+            "{ name: charter, type: file, nullable: true, label: field.partner.notes, file: { types: [svg] } }",
             "unknown variant `svg`",
         ),
     ] {
@@ -6696,18 +6696,18 @@ fn a_file_field_declares_its_types_and_size_and_holds_nothing_before_its_upload(
         (
             PARTNER,
             PARTNER_NOTES,
-            &format!("{PARTNER_NOTES}  - {agreement}\n"),
+            &format!("{PARTNER_NOTES}  - {charter}\n"),
         ),
         (
             PARTNER,
             "create:\n  fields: [kind,",
-            "create:\n  fields: [agreement, kind,",
+            "create:\n  fields: [charter, kind,",
         ),
     ])
     .expect_err("a file field in create");
     assert!(
         e.to_string()
-            .contains("create: agreement is a file, uploaded once the record exists"),
+            .contains("create: charter is a file, uploaded once the record exists"),
         "{e}"
     );
 }
@@ -6946,7 +6946,7 @@ fn a_write_touches_what_follows_a_cleared_field() {
 #[test]
 fn a_form_rule_covers_no_file_field() {
     let load = |rule: &str| {
-        let field = "{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: { types: [pdf] } }";
+        let field = "{ name: rule_scan, type: file, nullable: true, label: field.partner.notes, file: { types: [pdf] } }";
         tutoring_with_all(&[
             (
                 PARTNER,
@@ -6961,17 +6961,17 @@ fn a_form_rule_covers_no_file_field() {
         ])
     };
     for rule in [
-        "fields: [agreement], visible: \"record.notes != null\"",
-        "fields: [agreement], required: \"true\"",
+        "fields: [rule_scan], visible: \"record.notes != null\"",
+        "fields: [rule_scan], required: \"true\"",
     ] {
         let e = load(rule).expect_err(&format!("FORM LOAD FILE: {rule}"));
         assert!(
             e.to_string()
-                .contains("agreement is not a field a form asks"),
+                .contains("rule_scan is not a field a form asks"),
             "FORM LOAD FILE: {e}"
         );
     }
-    load("fields: [notes], visible: \"record.agreement != null\"").expect("follows a file");
+    load("fields: [notes], visible: \"record.rule_scan != null\"").expect("follows a file");
 }
 const INDIVIDUAL: &str = "packs/tutoring/blueprints/individual.yaml";
 

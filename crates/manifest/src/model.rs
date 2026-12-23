@@ -1,6 +1,6 @@
 //! Manifest file formats. Unknown keys are errors everywhere (`deny_unknown_fields`): a typo never passes silently.
 // Imports shared by the submodules (`use super::*`); this file is wiring only.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 

@@ -89,7 +89,7 @@ mutations:
   - id: partners-contacts-internal
     rule: partners-1
     file: packs/tutoring/blueprints/partner.yaml
-    search: "  internal: [contact_name, contact_email, contact_phone, notes]"
+    search: "  internal: [contact_name, contact_email, contact_phone, notes, agreement]"
     replace: "  internal: []"
     run: cargo test -p server --all-features --test partners partner_contacts_are_declared_internal
     fails_with: "INTERNAL: contact_name is not declared internal"
@@ -127,9 +127,9 @@ mutations:
   # A count grouped by any text field, not only a declared filter: the groups would list the contacts.
   - id: partners-contacts-not-grouped
     rule: partners-1
-    file: crates/kernel/src/browse.rs
-    search: "if !l.filter.contains(g) || !text {"
-    replace: "if !text {"
+    file: crates/kernel/src/metrics.rs
+    search: "    filterable(t, f, id_or_text).is_some_and(|c| {"
+    replace: "    Some(f).is_some_and(|c| {"
     run: cargo test -p server --all-features --test partners partner_contacts_are_staff_only
     fails_with: "GROUP: (manager|coord|remote) counts by a contact"
     needs: [db]

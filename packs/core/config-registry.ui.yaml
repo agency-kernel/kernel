@@ -39,6 +39,7 @@ keys:
   report.sections_read_max: { group: reports, order: 40, risk: low, help: registry.help.report.sections_read_max }
   report.digest_read_max: { group: reports, order: 50, risk: low, help: registry.help.report.digest_read_max }
   report.period_batch_max: { group: reports, order: 60, risk: low, help: registry.help.report.period_batch_max }
+  metrics.own: { group: reports, order: 70, risk: low, help: registry.help.metrics.own }
   matching.candidates_max: { group: matching, order: 10, risk: low, help: registry.help.matching.candidates_max }
   matching.proposals_max: { group: matching, order: 20, risk: low, help: registry.help.matching.proposals_max }
   matching.proposal_ttl_hours: { group: matching, order: 30, risk: low, help: registry.help.matching.proposal_ttl_hours }

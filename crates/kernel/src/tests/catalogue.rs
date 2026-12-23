@@ -184,22 +184,22 @@ fn a_file_field_is_never_written_by_a_record_write() {
             "packs/tutoring/blueprints/partner.yaml",
             notes,
             &format!(
-                "{notes}  - {{ name: agreement, type: file, nullable: true, label: field.partner.notes, file: {{ types: [pdf] }} }}\n"
+                "{notes}  - {{ name: charter, type: file, nullable: true, label: field.partner.notes, file: {{ types: [pdf] }} }}\n"
             ),
         ),
         (
             "packs/tutoring/blueprints/partner.yaml",
-            "update:\n  fields: [kind,",
-            "update:\n  fields: [agreement, kind,",
+            "update:\n  fields: [agreement,",
+            "update:\n  fields: [charter, agreement,",
         ),
     ]);
     let cat = crate::catalog::Catalog::from_manifest(m);
     let t = cat.table("partners").expect("partners");
-    let c = t.column("agreement").expect("column");
+    let c = t.column("charter").expect("column");
     assert_eq!(c.ty, crate::catalog::SqlType::Jsonb);
     let mut fields = Record::new();
     fields.insert(
-        "agreement".into(),
+        "charter".into(),
         Value::Json(serde_json::json!({ "name": "a.pdf" })),
     );
     let tenant = kernel_api::TenantId(Uuid::nil());

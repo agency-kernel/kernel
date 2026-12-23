@@ -1,0 +1,949 @@
+//! Measures (ADR 025, `packs/tutoring/metrics.yaml`): each equals a hand count of the records its reader may see, and
+//! never counts one they may not, nor a value a list would hide from them.
+#![cfg(feature = "testkit")]
+
+use std::sync::Arc;
+
+use adapter_channels::CaptureChannels;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use kernel::SystemClock;
+use kernel::testkit::TestDb;
+use kernel_api::{ActorId, Clock, RequestCtx, TenantId, Uuid};
+use serde_json::{Value as J, json};
+use server::{AppState, DevAuth, Shared, app};
+use tower::ServiceExt;
+
+struct W {
+    s: Shared,
+    db: TestDb,
+    tenant: TenantId,
+    site_a: Uuid,
+    site_b: Uuid,
+    child: Uuid,
+    manager: String,
+    manager_id: ActorId,
+    parent: String,
+    outsider: String,
+    coord_a: String,
+    remote: String,
+    other_manager: String,
+    admin: String,
+    other_admin: String,
+}
+
+async fn world() -> Option<W> {
+    world_on(manifest::tutoring()).await
+}
+
+/// The tutoring pack with more measures, and two more spans a report section offers: between its deadline and the day it
+/// was sent back, which is an internal field, in each direction.
+fn pack_with(measures: &str) -> &'static manifest::Manifest {
+    let src = manifest::tutoring_sources();
+    let edits = [
+        ("packs/tutoring/metrics.yaml", "\nmetrics:\n", format!("\nmetrics:\n{measures}")),
+        (
+            "packs/tutoring/blueprints/report_section.yaml",
+            "  measure: [rating_overall]\n",
+            "  measure:
+    - rating_overall
+    - { name: after_deadline, from: due_at, to: returned_at, unit: hours, label: measure.occurrence.duration_hours }
+    - { name: before_deadline, from: returned_at, to: due_at, unit: hours, label: measure.occurrence.duration_hours }
+"
+                .to_string(),
+        ),
+    ];
+    let files: Vec<(&str, String)> = src
+        .files
+        .iter()
+        .map(|(p, t)| match edits.iter().find(|(path, _, _)| p == path) {
+            Some((_, from, to)) => {
+                assert!(t.contains(from), "{p} has no {from:?}");
+                (*p, t.replacen(from, to, 1))
+            }
+            None => (*p, t.to_string()),
+        })
+        .collect();
+    let m = manifest::Manifest::from_sources(&manifest::Sources {
+        files: files.iter().map(|(p, t)| (*p, t.as_str())).collect(),
+    })
+    .expect("patched pack");
+    Box::leak(Box::new(m))
+}
+
+async fn world_on(man: &'static manifest::Manifest) -> Option<W> {
+    let db = TestDb::new().await?;
+    let tenant = TenantId(Uuid::new_v4());
+    db.add_tenant(tenant, true).await;
+    let (net, site_a, site_b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.add_org_named(
+        tenant,
+        &[
+            (net, None, "Network"),
+            (site_a, Some(net), "North site"),
+            (site_b, Some(net), "South site"),
+        ],
+    )
+    .await;
+    let (m, c, rc) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.bootstrap_member(tenant, ActorId(m), net, "manager", &[])
+        .await;
+    db.bootstrap_member(tenant, ActorId(c), site_a, "coordinator", &[site_a])
+        .await;
+    db.bootstrap_member(tenant, ActorId(rc), net, "remote_coordinator", &[net])
+        .await;
+    let (par, out, child) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    db.bootstrap_member(tenant, ActorId(par), site_a, "parent", &[])
+        .await;
+    db.exec(&format!(
+        "UPDATE memberships SET children = '[\"{child}\"]' WHERE actor_id = '{par}';"
+    ))
+    .await;
+    // a role no rule lets view a session
+    db.bootstrap_member(tenant, ActorId(out), net, "test_admin", &[])
+        .await;
+    let other = TenantId(Uuid::new_v4());
+    db.add_tenant(other, true).await;
+    let (other_site, om) = (Uuid::new_v4(), Uuid::new_v4());
+    db.add_org(other, &[(other_site, None)]).await;
+    db.bootstrap_member(other, ActorId(om), other_site, "manager", &[])
+        .await;
+    // the settings are for the roles of `admin.roles`: the pack's coordinators
+    let (adm, other_adm) = (Uuid::new_v4(), Uuid::new_v4());
+    for (t, a, unit) in [(tenant, adm, net), (other, other_adm, other_site)] {
+        db.bootstrap_member(t, ActorId(a), unit, "coordinator", &[unit])
+            .await;
+    }
+    let test_clock = Arc::new(testkit::ControlledClock::new(Arc::new(SystemClock)));
+    let clock: Arc<dyn Clock> = test_clock.clone();
+    let kernel = Arc::new(
+        server::edge::widest_rates(man)
+            .into_iter()
+            .fold(db.kernel_on(clock.clone(), man), |k, (key, v)| {
+                k.with_platform_setting(key, v).unwrap()
+            }),
+    );
+    let s = Arc::new(AppState {
+        kernel,
+        channels: Arc::new(CaptureChannels::new()),
+        clock,
+        manifest: man,
+        occurrence_blueprint: Arc::new(man.blueprint("occurrence").cloned().unwrap()),
+        auth: DevAuth::generate().into(),
+        edge: Default::default(),
+        test_clock,
+    });
+    let tok = |t: TenantId, a: Uuid| s.auth.issue(t, ActorId(a), 3600).unwrap();
+    let (manager, coord_a, remote, other_manager) = (
+        tok(tenant, m),
+        tok(tenant, c),
+        tok(tenant, rc),
+        tok(other, om),
+    );
+    let (admin, other_admin) = (tok(tenant, adm), tok(other, other_adm));
+    let (parent, outsider) = (tok(tenant, par), tok(tenant, out));
+    Some(W {
+        s,
+        db,
+        tenant,
+        child,
+        parent,
+        outsider,
+        site_a,
+        site_b,
+        manager,
+        manager_id: ActorId(m),
+        coord_a,
+        remote,
+        other_manager,
+        admin,
+        other_admin,
+    })
+}
+
+impl W {
+    async fn call(&self, path: &str, tok: &str) -> (StatusCode, J) {
+        let req = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header("authorization", format!("Bearer {tok}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    /// The agency's own measures, set through its settings: the answer.
+    async fn set_own(&self, tok: &str, version: i64, own: J) -> (StatusCode, J) {
+        let body = json!({ "version": version, "values": { "metrics.own": own } });
+        let req = Request::builder()
+            .method("PATCH")
+            .uri("/v1/settings")
+            .header("authorization", format!("Bearer {tok}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let resp = app(self.s.clone()).oneshot(req).await.unwrap();
+        let st = resp.status();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice(&bytes).unwrap_or(J::Null))
+    }
+
+    async fn figure(&self, tok: &str, path: &str) -> J {
+        let (st, j) = self.call(&format!("/v1/metrics/{path}"), tok).await;
+        assert_eq!(st, StatusCode::OK, "{path}: {j}");
+        j
+    }
+
+    /// `(value, by site_id)` of a session measure.
+    async fn by_site(&self, tok: &str, id: &str) -> (J, J, J) {
+        let j = self
+            .figure(tok, &format!("occurrence/{id}?by=site_id"))
+            .await;
+        let at = |s: Uuid| j["by"]["site_id"][s.to_string()]["value"].clone();
+        (j["value"].clone(), at(self.site_a), at(self.site_b))
+    }
+
+    /// Eight sessions, five at North and three at South; S and T are series.
+    async fn sessions(&self) {
+        let (p1, p2, p3) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let (s, t) = (Some(Uuid::new_v4()), Some(Uuid::new_v4()));
+        let (a, b) = (self.site_a, self.site_b);
+        for (site, status, mode, minutes, pupil, series) in [
+            (a, "done", "in_person", 60, p1, s),
+            (a, "done", "in_person", 90, p1, s),
+            (a, "done", "remote", 30, p2, None),
+            (a, "planned", "in_person", 40, p3, None),
+            (a, "missed", "in_person", 50, p3, s),
+            (b, "done", "remote", 120, p1, t),
+            (b, "beneficiary_absent", "remote", 60, p3, t),
+            (b, "cancelled", "in_person", 10, p2, None),
+        ] {
+            let series = series.map_or("NULL".to_string(), |x| format!("'{x}'"));
+            self.db
+                .exec(&format!(
+                    "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, status, \
+                     delivery_mode, title, starts_at, ends_at, series_id) VALUES ('{}', '{}', '{site}', '{}', \
+                     '{pupil}', '{status}', '{mode}', 'Session', now(), now() + interval '{minutes} minutes', {series});",
+                    self.tenant.0,
+                    Uuid::new_v4(),
+                    Uuid::new_v4(),
+                ))
+                .await;
+        }
+    }
+
+    /// A validated report section about the parent's child.
+    async fn section(&self, rating: Option<i64>) {
+        let rating = rating.map_or("NULL".to_string(), |r| r.to_string());
+        let id = Uuid::new_v4;
+        self.db
+            .exec(&format!(
+                "INSERT INTO report_sections (tenant_id, id, report_id, occurrence_id, site_id, author_id, \
+                 beneficiary_id, role, status, due_at, validated_at, occurrence_kind, occurrence_mode, \
+                 rating_overall) VALUES ('{}', '{}', '{}', '{}', \
+                 '{}', '{}', '{}', 'provider', 'validated', now(), now(), 'tutorial', 'remote', {rating});",
+                self.tenant.0,
+                id(),
+                id(),
+                id(),
+                self.site_a,
+                id(),
+                self.child,
+            ))
+            .await;
+    }
+}
+
+/// Every measure equals a hand count of the eight sessions, for four readers: the manager (all of them), the North
+/// coordinator (five), the remote coordinator (the three remote ones) and another agency's manager (none).
+#[tokio::test]
+async fn each_measure_equals_a_hand_count_under_the_readers_view() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    let none = J::Null;
+    // (measure, reader, all, North, South)
+    for (id, who, tok, all, north, south) in [
+        (
+            "sessions",
+            "manager",
+            &w.manager,
+            json!(8),
+            json!(5),
+            json!(3),
+        ),
+        (
+            "sessions",
+            "coordinator",
+            &w.coord_a,
+            json!(5),
+            json!(5),
+            none.clone(),
+        ),
+        (
+            "sessions",
+            "remote",
+            &w.remote,
+            json!(3),
+            json!(1),
+            json!(2),
+        ),
+        (
+            "sessions",
+            "other agency",
+            &w.other_manager,
+            json!(0),
+            none.clone(),
+            none.clone(),
+        ),
+        // S, T and the three sessions outside a series
+        (
+            "sessions_series_once",
+            "manager",
+            &w.manager,
+            json!(5),
+            json!(3),
+            json!(2),
+        ),
+        (
+            "sessions_series_once",
+            "coordinator",
+            &w.coord_a,
+            json!(3),
+            json!(3),
+            none.clone(),
+        ),
+        (
+            "sessions_series_once",
+            "remote",
+            &w.remote,
+            json!(2),
+            json!(1),
+            json!(1),
+        ),
+        // 60 + 90 + 30 + 120 minutes done
+        (
+            "hours_done",
+            "manager",
+            &w.manager,
+            json!("5.00"),
+            json!("3.00"),
+            json!("2.00"),
+        ),
+        (
+            "hours_done",
+            "coordinator",
+            &w.coord_a,
+            json!("3.00"),
+            json!("3.00"),
+            none.clone(),
+        ),
+        (
+            "hours_done",
+            "remote",
+            &w.remote,
+            json!("2.50"),
+            json!("0.50"),
+            json!("2.00"),
+        ),
+        (
+            "hours_done",
+            "other agency",
+            &w.other_manager,
+            json!("0.00"),
+            none.clone(),
+            none.clone(),
+        ),
+        // 10 30 40 50 | 60 60 90 120
+        (
+            "session_length",
+            "manager",
+            &w.manager,
+            json!("55.00"),
+            json!("50.00"),
+            json!("60.00"),
+        ),
+        (
+            "session_length",
+            "coordinator",
+            &w.coord_a,
+            json!("50.00"),
+            json!("50.00"),
+            none.clone(),
+        ),
+        (
+            "session_length",
+            "other agency",
+            &w.other_manager,
+            none.clone(),
+            none.clone(),
+            none.clone(),
+        ),
+        (
+            "learners_met",
+            "manager",
+            &w.manager,
+            json!(2),
+            json!(2),
+            json!(1),
+        ),
+        (
+            "learners_met",
+            "remote",
+            &w.remote,
+            json!(2),
+            json!(1),
+            json!(1),
+        ),
+        // done over done, absent and missed: 4 of 6, 3 of 4, 1 of 2
+        (
+            "sessions_held_share",
+            "manager",
+            &w.manager,
+            json!("0.6667"),
+            json!("0.7500"),
+            json!("0.5000"),
+        ),
+        (
+            "sessions_held_share",
+            "coordinator",
+            &w.coord_a,
+            json!("0.7500"),
+            json!("0.7500"),
+            none.clone(),
+        ),
+        (
+            "sessions_held_share",
+            "other agency",
+            &w.other_manager,
+            none.clone(),
+            none.clone(),
+            none.clone(),
+        ),
+    ] {
+        assert_eq!(
+            w.by_site(tok, id).await,
+            (all, north, south),
+            "measure {id} as {who} is not the hand count of the sessions they may see"
+        );
+    }
+    // a share keeps both its counts
+    let j = w.figure(&w.manager, "occurrence/sessions_held_share").await;
+    assert_eq!((&j["part"], &j["whole"]), (&json!(4), &json!(6)), "{j}");
+}
+
+/// The list's own filters narrow a measure, beside the definition's filter and never in its place.
+#[tokio::test]
+async fn a_request_narrows_a_measure_and_cannot_widen_it() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    for (q, value) in [
+        ("f.delivery_mode=remote", "2.50"),
+        ("f.status=planned", "0.00"),
+        // the two filters both hold: hours of done sessions, whatever the request adds
+        (
+            "filter=%7B%22field%22%3A%22status%22%2C%22op%22%3A%22in%22%2C%22values%22%3A%5B%22done%22%2C%22missed%22%5D%7D",
+            "5.00",
+        ),
+    ] {
+        let j = w
+            .figure(&w.manager, &format!("occurrence/hours_done?{q}"))
+            .await;
+        assert_eq!(
+            j["value"],
+            json!(value),
+            "the definition's filter still holds ({q})"
+        );
+    }
+}
+
+/// A field the reader may not see in a list adds nothing to a measure: a parent reads their child's validated section
+/// without its ratings, so their average is empty, while the coordinator's is the hand-made one.
+#[tokio::test]
+async fn a_measure_reads_a_field_through_the_readers_mask() {
+    let Some(w) = world().await else { return };
+    for r in [Some(4), Some(5), None] {
+        w.section(r).await;
+    }
+    let (st, j) = w.call("/v1/records/report_section/count", &w.parent).await;
+    assert_eq!(
+        (st, &j["total"]),
+        (StatusCode::OK, &json!(3)),
+        "the parent sees the sections: {j}"
+    );
+    let path = "report_section/report_rating";
+    assert_eq!(
+        w.figure(&w.coord_a, path).await["value"],
+        json!("4.50"),
+        "4 and 5; no rating adds nothing"
+    );
+    assert_eq!(
+        w.figure(&w.parent, path).await["value"],
+        J::Null,
+        "a measure shows a parent the average of ratings hidden from them"
+    );
+    // the fields it is cut by are internal too: staff get the categories, a parent one empty category without a figure
+    let cut = format!("{path}?by=occurrence_kind,occurrence_mode");
+    let by = w.figure(&w.coord_a, &cut).await["by"].clone();
+    assert_eq!(by["occurrence_kind"]["tutorial"]["value"], json!("4.50"));
+    assert_eq!(by["occurrence_mode"]["remote"]["value"], json!("4.50"));
+    let by = w.figure(&w.parent, &cut).await["by"].clone();
+    for f in ["occurrence_kind", "occurrence_mode"] {
+        assert_eq!(
+            by[f],
+            json!({ "": { "value": null } }),
+            "a measure cut by {f} shows a parent categories hidden from them: {by}"
+        );
+    }
+    // nor do they tell them apart by filtering on one
+    for q in ["f.occurrence_mode=remote", "f.occurrence_mode=in_person"] {
+        let j = w.figure(&w.parent, &format!("{path}?{q}")).await;
+        assert_eq!(j["value"], J::Null, "{q}: {j}");
+    }
+}
+
+/// A joint session is a parent occurrence with one child per tutor. Two weeks of a one-hour joint session with two
+/// tutors, in one series, are four sessions and four hours of delivered work, and one series. Beside them, four
+/// sessions of one learner.
+#[tokio::test]
+async fn a_joint_session_counts_once_per_tutor_or_once() {
+    let Some(w) = world().await else { return };
+    let (series, solo, p1, p2) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let add = async |kind: &str,
+                     status: &str,
+                     minutes: i64,
+                     pupil: Option<Uuid>,
+                     parent: Option<Uuid>,
+                     series: Option<Uuid>| {
+        let id = Uuid::new_v4();
+        let sql = |x: Option<Uuid>| x.map_or("NULL".to_string(), |x| format!("'{x}'"));
+        w.db.exec(&format!(
+            "INSERT INTO occurrences (tenant_id, id, site_id, provider_id, beneficiary_id, kind, status, \
+             delivery_mode, title, starts_at, ends_at, parent_id, series_id) VALUES ('{}', '{id}', '{}', '{}', {}, \
+             '{kind}', '{status}', 'in_person', 'Session', now(), now() + interval '{minutes} minutes', {}, {});",
+            w.tenant.0,
+            w.site_a,
+            Uuid::new_v4(),
+            sql(pupil),
+            sql(parent),
+            sql(series),
+        ))
+        .await;
+        id
+    };
+    for _ in 0..2 {
+        let j = add("joint", "done", 60, Some(p1), None, Some(series)).await;
+        for p in [p1, p2] {
+            add("tutorial", "done", 60, Some(p), Some(j), None).await;
+        }
+    }
+    for (minutes, status) in [(10, "done"), (20, "done"), (30, "missed"), (40, "done")] {
+        add("tutorial", status, minutes, Some(solo), None, None).await;
+    }
+    for (id, hand) in [
+        ("sessions", json!(8)),
+        // four hours, and 10 + 20 + 40 minutes
+        ("hours_done", json!("5.17")),
+        // 10 20 30 40 | 60 60 60 60
+        ("session_length", json!("50.00")),
+        // 7 of 8
+        ("sessions_held_share", json!("0.8750")),
+        ("learners_met", json!(3)),
+        // the series, and the four sessions outside one
+        ("sessions_series_once", json!(5)),
+    ] {
+        assert_eq!(
+            w.figure(&w.manager, &format!("occurrence/{id}")).await["value"],
+            hand,
+            "{id} counts a joint session more often than its reading says"
+        );
+    }
+}
+
+/// An unknown measure, another entity's and one over records the reader may never see answer the same, and the
+/// catalogue lists none of the last.
+#[tokio::test]
+async fn an_unseen_measure_answers_like_an_unknown_one() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    for (tok, path, id) in [
+        (&w.manager, "occurrence/nope", "nope"),
+        (&w.manager, "occurrence/report_rating", "report_rating"),
+        (&w.outsider, "occurrence/sessions", "sessions"),
+    ] {
+        let (st, j) = w.call(&format!("/v1/metrics/{path}"), tok).await;
+        assert_eq!(
+            (st, j["code"].as_str(), j["params"]["metric"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("metric.unknown"),
+                Some(id)
+            ),
+            "a measure the reader may not see is told apart from an unknown one ({path}): {j}"
+        );
+    }
+    let ids = |j: J| -> Vec<String> {
+        j["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().into())
+            .collect()
+    };
+    assert!(ids(w.figure(&w.outsider, "occurrence").await).is_empty());
+    let j = w.figure(&w.manager, "occurrence?locale=fr").await;
+    assert_eq!(j["items"][2]["label"], json!("Heures réalisées"), "{j}");
+    assert_eq!(j["items"][2]["unit"], json!("hours"));
+    assert_eq!(ids(j).len(), 6);
+}
+
+/// A measure is cut by its declared fields only.
+#[tokio::test]
+async fn a_measure_is_cut_by_its_declared_fields_only() {
+    let Some(w) = world().await else { return };
+    // filterable, so a count takes it; not declared by the measure
+    let (st, j) = w
+        .call(
+            "/v1/metrics/occurrence/sessions?by=site_id,beneficiary_id",
+            &w.manager,
+        )
+        .await;
+    assert_eq!(
+        (st, j["code"].as_str(), j["params"]["field"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("metric.not_a_dimension"),
+            Some("beneficiary_id")
+        ),
+        "a measure is cut by a field it does not declare: {j}"
+    );
+}
+
+/// A reader who has some records as a summary only measures and splits nothing on a field outside it: the figure would
+/// tell them the hidden value.
+#[tokio::test]
+async fn a_reader_of_summaries_measures_summary_fields_only() {
+    let Some(w) = world_on(pack_with(
+        "  - { id: people, label: metric.sessions, entity: individual, measure: count }
+  - { id: in_groups, label: metric.sessions, entity: individual, measure: share, part: { field: support_kind, op: eq, value: collective } }
+  - { id: supports, label: metric.sessions, entity: individual, measure: distinct, of: support_kind }
+  - { id: per_support, label: metric.sessions, entity: individual, measure: count, once_per: support_kind }
+",
+    ))
+    .await
+    else {
+        return;
+    };
+    w.db.exec(&format!(
+        "INSERT INTO individuals (tenant_id, id, site_id, first_name, last_name, kind, actor_id, support_kind) \
+         VALUES ('{}', '{}', '{}', 'Lea', 'Home', 'learner', '{}', 'collective');",
+        w.tenant.0,
+        Uuid::new_v4(),
+        w.site_a,
+        w.child
+    ))
+    .await;
+    assert_eq!(
+        w.figure(&w.parent, "individual/people").await["value"],
+        json!(1),
+        "the parent has their child's summary"
+    );
+    for (id, staff) in [
+        ("in_groups", json!("1.0000")),
+        ("supports", json!(1)),
+        ("per_support", json!(1)),
+    ] {
+        let path = format!("individual/{id}");
+        assert_eq!(w.figure(&w.coord_a, &path).await["value"], staff, "{id}");
+        let (st, j) = w.call(&format!("/v1/metrics/{path}"), &w.parent).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("list.summary_only")),
+            "{id} tells a reader of summaries a field outside the summary: {j}"
+        );
+    }
+}
+
+/// The field a count takes once, and both ends of a span, are read through the reader's masks like every other.
+#[tokio::test]
+async fn once_per_and_spans_read_through_the_readers_masks() {
+    let Some(w) = world_on(pack_with(
+        "  - { id: per_mode, label: metric.sessions, entity: report_section, measure: count, once_per: occurrence_mode }
+  - { id: sent_back, label: metric.sessions, entity: report_section, measure: average, of: after_deadline }
+  - { id: sent_back_from, label: metric.sessions, entity: report_section, measure: average, of: before_deadline }
+",
+    ))
+    .await
+    else {
+        return;
+    };
+    for _ in 0..3 {
+        w.section(None).await;
+    }
+    w.db.exec("UPDATE report_sections SET returned_at = due_at + interval '6 hours';")
+        .await;
+    for (id, staff, parent, what) in [
+        // one mode for staff; for the parent each section counts for itself
+        ("per_mode", json!(1), json!(3), "how many modes there are"),
+        (
+            "sent_back",
+            json!("6.00"),
+            J::Null,
+            "when a section was sent back",
+        ),
+        (
+            "sent_back_from",
+            json!("-6.00"),
+            J::Null,
+            "when a section was sent back",
+        ),
+    ] {
+        let path = format!("report_section/{id}");
+        assert_eq!(w.figure(&w.coord_a, &path).await["value"], staff, "{id}");
+        assert_eq!(
+            w.figure(&w.parent, &path).await["value"],
+            parent,
+            "{id} tells a parent {what}, hidden from them"
+        );
+    }
+}
+
+/// A pack whose measure does not fit its table stops the host at start.
+#[tokio::test]
+async fn a_measure_that_does_not_fit_stops_start_up() {
+    let Some(w) = world().await else { return };
+    w.s.kernel
+        .check_metrics()
+        .expect("the pack's measures check");
+    let head = "id: misfit, label: metric.sessions, entity: occurrence";
+    for part in [
+        "measure: count, time: title",
+        "measure: count, by: [title]",
+        "measure: count, once_per: title",
+        "measure: distinct, of: title",
+        "measure: sum, of: title",
+        "measure: sum, of: nope",
+        "measure: count, filter: { field: title, op: eq, value: x }",
+        "measure: count, filter: { field: status, op: eq, value: someday }",
+    ] {
+        let Some(w) = world_on(pack_with(&format!("  - {{ {head}, {part} }}\n"))).await else {
+            return;
+        };
+        let e = w.s.kernel.check_metrics();
+        assert!(
+            e.as_ref()
+                .is_err_and(|e| e.to_string().contains("metric misfit")),
+            "the host starts with a measure that does not fit its table ({part}): {e:?}"
+        );
+    }
+}
+
+/// A request that reads nothing gets the figure of no record: zero for a count or a sum, nothing for a share.
+#[tokio::test]
+async fn no_record_is_zero_and_no_share() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    for (id, value, part) in [
+        ("sessions", json!(0), J::Null),
+        ("hours_done", json!("0.00"), J::Null),
+        ("session_length", J::Null, J::Null),
+        ("sessions_held_share", J::Null, json!(0)),
+    ] {
+        let j = w
+            .figure(&w.manager, &format!("occurrence/{id}?f.site_id="))
+            .await;
+        assert_eq!(
+            (&j["value"], &j["part"]),
+            (&value, &part),
+            "{id} of no record: {j}"
+        );
+    }
+}
+
+/// With the module of its entity off, an agency has neither the figure nor the catalogue.
+#[tokio::test]
+async fn a_module_that_is_off_has_no_measures() {
+    let Some(w) = world().await else { return };
+    let (st, on) = w.call("/v1/records/occurrence/count", &w.manager).await;
+    assert_eq!(st, StatusCode::OK, "{on}");
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'modules.enabled', '[]'::jsonb);",
+        w.tenant.0,
+        Uuid::new_v4(),
+    ))
+    .await;
+    let list = w.call("/v1/records/occurrence/count", &w.manager).await;
+    assert_ne!(list.0, StatusCode::OK, "{}", list.1);
+    for path in ["occurrence", "occurrence/sessions"] {
+        let (st, j) = w.call(&format!("/v1/metrics/{path}"), &w.manager).await;
+        assert_eq!(
+            (st, &j["code"]),
+            (list.0, &list.1["code"]),
+            "a measure of a module that is off is served ({path}): {j}"
+        );
+    }
+    // the kernel refuses by itself, before any route does
+    let ctx = RequestCtx::user(w.tenant, w.manager_id);
+    let r = w.s.kernel.metrics(&ctx, "occurrences").await;
+    assert!(
+        r.is_err(),
+        "the kernel lists the measures of a module that is off: {} of them",
+        r.unwrap().len()
+    );
+}
+
+fn own(over: J) -> J {
+    let mut d = json!({ "id": "own_missed", "labels": { "en": "Missed", "fr": "Manquées" }, "entity": "occurrence",
+        "measure": "count", "filter": { "field": "status", "op": "eq", "value": "missed" }, "by": ["site_id"] });
+    for (k, v) in over.as_object().unwrap() {
+        d[k] = v.clone();
+    }
+    d
+}
+
+/// Two agencies add different measures: each reads its own beside the pack's, under each reader's own view, and never
+/// the other's.
+#[tokio::test]
+async fn an_agency_adds_its_own_measures() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    let median = json!({ "id": "own_median", "labels": { "en": "Usual length" }, "entity": "occurrence",
+        "measure": "median", "of": "duration_minutes" });
+    for (tok, set) in [
+        (&w.admin, json!([own(json!({}))])),
+        (&w.other_admin, json!([median])),
+    ] {
+        let (st, j) = w.set_own(tok, 0, set).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+    }
+    assert_eq!(
+        w.by_site(&w.manager, "own_missed").await,
+        (json!(1), json!(1), J::Null)
+    );
+    assert_eq!(
+        w.by_site(&w.remote, "own_missed").await.0,
+        json!(0),
+        "an agency's own measure counts a session its reader may not see"
+    );
+    assert_eq!(
+        w.figure(&w.other_manager, "occurrence/own_median").await["value"],
+        J::Null
+    );
+    for (tok, id) in [(&w.manager, "own_median"), (&w.other_manager, "own_missed")] {
+        let (st, j) = w.call(&format!("/v1/metrics/occurrence/{id}"), tok).await;
+        assert_eq!(
+            (st, j["code"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("metric.unknown")),
+            "{j}"
+        );
+    }
+    let j = w.figure(&w.manager, "occurrence?locale=fr-CA").await;
+    let last = j["items"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (&last["id"], &last["label"], &last["own"]),
+        (&json!("own_missed"), &json!("Manquées"), &json!(true)),
+        "{j}"
+    );
+    assert_eq!(j["items"][0]["own"], json!(false));
+    // what the settings form offers to measure
+    let (_, meta) = w.call("/v1/meta/occurrence", &w.manager).await;
+    assert_eq!(
+        meta["list"]["measure"][1],
+        json!({ "name": "duration_hours", "label": meta["list"]["measure"][1]["label"], "unit": "hours" })
+    );
+}
+
+/// An own measure reads only what its entity's list offers and never takes a pack measure's id; a refused set
+/// changes nothing.
+#[tokio::test]
+async fn an_agencys_own_measure_must_fit() {
+    let Some(w) = world().await else { return };
+    w.sessions().await;
+    let many: Vec<J> = (0..51)
+        .map(|i| own(json!({ "id": format!("own_{i}") })))
+        .collect();
+    let hidden = json!({ "field": "no_such_field", "op": "eq", "value": "x" });
+    for (set, code, at) in [
+        (
+            json!([own(json!({ "id": "sessions" }))]),
+            "metric.invalid",
+            "id",
+        ),
+        (
+            json!([own(json!({ "entity": "nope" }))]),
+            "metric.invalid",
+            "entity",
+        ),
+        (
+            json!([own(json!({ "measure": "sum", "of": "budget_other" }))]),
+            "metric.invalid",
+            "of",
+        ),
+        (
+            json!([own(json!({ "by": ["title"] }))]),
+            "metric.invalid",
+            "by",
+        ),
+        (
+            json!([own(json!({ "filter": hidden }))]),
+            "list.not_filterable",
+            "",
+        ),
+        (
+            // one character over the declared limit of a screen's label
+            json!([own(json!({ "labels": { "en": "x".repeat(121) } }))]),
+            "metric.invalid",
+            "labels",
+        ),
+        (
+            json!([own(json!({ "labels": { "fr": "Manquées" } }))]),
+            "config.bad_value",
+            "",
+        ),
+        (
+            json!([own(json!({})), own(json!({}))]),
+            "config.bad_value",
+            "",
+        ),
+        (json!(many), "config.bad_value", ""),
+    ] {
+        let (st, j) = w.set_own(&w.admin, 0, set.clone()).await;
+        let text = j.to_string();
+        assert!(
+            st == StatusCode::UNPROCESSABLE_ENTITY && text.contains(&format!("\"{code}\"")),
+            "an own measure that does not fit is stored ({code} {at}): {st} {j}"
+        );
+        assert!(
+            at.is_empty() || text.contains(&format!("\"at\":\"{at}\"")),
+            "{at}: {j}"
+        );
+    }
+    let j = w.figure(&w.manager, "occurrence").await;
+    assert_eq!(j["items"].as_array().unwrap().len(), 6);
+    // one stored by an older build, whose id the pack has taken since: left out, the pack's answers
+    w.db.exec(&format!(
+        "INSERT INTO config_values (tenant_id, id, key, value) VALUES ('{}', '{}', 'metrics.own', '{}'::jsonb);",
+        w.tenant.0,
+        Uuid::new_v4(),
+        json!([own(json!({ "id": "sessions" })), own(json!({}))]),
+    ))
+    .await;
+    let j = w.figure(&w.manager, "occurrence").await;
+    assert_eq!(
+        j["items"].as_array().unwrap().len(),
+        7,
+        "an own measure that no longer fits is offered: {j}"
+    );
+    assert_eq!(
+        w.figure(&w.manager, "occurrence/sessions").await["value"],
+        json!(8)
+    );
+}

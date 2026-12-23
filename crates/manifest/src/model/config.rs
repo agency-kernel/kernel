@@ -21,6 +21,9 @@ pub enum KeyType {
     FlowSet,
     /// A list of local dates (`YYYY-MM-DD`), at most `max` of them (a calendar's closed days).
     DateList,
+    /// An agency's own measures (ADR 025), at most `max` of them, written like a pack's `metrics.yaml` entries with
+    /// `labels` for `label`. Each must fit its entity when it is set.
+    MetricSet,
 }
 
 impl KeyType {
@@ -36,6 +39,7 @@ impl KeyType {
             KeyType::ModuleSet => "module_set",
             KeyType::FlowSet => "flow_set",
             KeyType::DateList => "date_list",
+            KeyType::MetricSet => "metric_set",
         }
     }
 }
@@ -93,8 +97,8 @@ pub struct KeyDecl {
     #[serde(default)]
     pub secret: bool,
     /// Bounds of an `int` key (H11, lesson C47): every int key declares both; a value outside them is refused
-    /// at load (default, pack value) and at write (platform, tenant value). A `date_list` key declares `max`,
-    /// the most dates a value may hold.
+    /// at load (default, pack value) and at write (platform, tenant value). A `date_list` or `metric_set` key
+    /// declares `max`, the most entries a value may hold.
     pub min: Option<i64>,
     pub max: Option<i64>,
     /// The platform value (or the default) is a ceiling: a pack or tenant value can lower it, never raise it.
@@ -152,6 +156,10 @@ impl KeyDecl {
                         x.as_str()
                             .is_some_and(|s| s.parse::<chrono::NaiveDate>().is_ok())
                     })
+            }),
+            KeyType::MetricSet => MetricDecl::own_set(v).is_some_and(|a| {
+                self.max
+                    .is_some_and(|m| i64::try_from(a.len()).is_ok_and(|n| n <= m))
             }),
             KeyType::ModuleSet | KeyType::FlowSet => v.as_array().is_some_and(|a| {
                 a.iter().all(|x| x.is_string())

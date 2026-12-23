@@ -43,8 +43,12 @@ impl MeasureKind {
 pub struct MetricDecl {
     /// Stable id: a figure whose meaning changes gets a new one.
     pub id: String,
-    /// i18n key of its name.
+    /// i18n key of its name (a pack's measure).
+    #[serde(default)]
     pub label: String,
+    /// Its name per language, English at least (an agency's own measure, which has no `label`).
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
     /// The blueprint it counts, one the generic list serves.
     pub entity: String,
     pub measure: MeasureKind,
@@ -83,6 +87,38 @@ impl MetricDecl {
         } else {
             None
         }
+    }
+
+    /// The measures of a `metric_set` value, or nothing when its shape is wrong: each complete, under an id of its own,
+    /// and named in English at least. How long a name may be and whether each
+    /// fits its entity are the kernel's checks.
+    pub fn own_set(v: &Json) -> Option<Vec<MetricDecl>> {
+        let set: Vec<MetricDecl> = Vec::deserialize(v).ok()?;
+        let mut ids = BTreeSet::new();
+        set.iter()
+            .all(|d| {
+                crate::validate::ident(&d.id)
+                    && ids.insert(d.id.as_str())
+                    && d.label.is_empty()
+                    && d.labels.contains_key("en")
+                    && d.labels.iter().all(|(lang, name)| {
+                        crate::i18n::canonical_tag(lang).as_ref() == Some(lang)
+                            && !name.trim().is_empty()
+                    })
+            })
+            .then_some(set)
+    }
+
+    /// An agency's own name for it in `locale`, by the fallback of the pack's labels: `fr-CA`, `fr`, English.
+    pub fn own_label(&self, locale: Option<&str>) -> Option<&str> {
+        let mut tag = locale.and_then(crate::i18n::canonical_tag);
+        while let Some(t) = tag {
+            if let Some(v) = self.labels.get(&t) {
+                return Some(v);
+            }
+            tag = t.rsplit_once('-').map(|(rest, _)| rest.to_string());
+        }
+        self.labels.get("en").map(String::as_str)
     }
 }
 

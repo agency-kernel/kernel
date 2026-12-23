@@ -201,7 +201,7 @@ fn projection(t: &Table, masks: &[LabelMask], b: &mut Binder) -> Result<String, 
 }
 
 /// A readable column inside a condition: a label or an internal field is its masked expression.
-fn cond_col(
+pub(crate) fn cond_col(
     t: &Table,
     col: &str,
     masks: &[LabelMask],
@@ -893,6 +893,37 @@ pub(crate) fn count_grouped_of(
     Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w} GROUP BY 1", t.name)))
 }
 
+/// A measure over the rows `count_list_of` counts, one row per value of `by` (its text first; null without `by`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn measured(
+    t: &Table,
+    tenant: TenantId,
+    q: &ListQuery,
+    filter: Option<&Compiled>,
+    access: &Residual,
+    by: Option<&str>,
+    counts: &[Count],
+    masks: &[LabelMask],
+    m: &crate::metrics::Measure,
+    part: Option<&Compiled>,
+) -> Result<Built, KernelError> {
+    let mut b = Binder::new(tenant);
+    let (g, group) = match by {
+        Some(f) => {
+            let col = readable_field(t, f)?;
+            (
+                format!("({})::text", cond_col(t, col, masks, &mut b)?),
+                " GROUP BY 1",
+            )
+        }
+        None => ("NULL::text".to_string(), ""),
+    };
+    let n = m.select(t, masks, part, &mut b)?;
+    let extra = list_conditions(t, &mut b, q, counts, masks, filter)?;
+    let w = where_clause(t, &mut b, extra, access)?;
+    Ok(b.finish(format!("SELECT {g}, {n} FROM {} {w}{group}", t.name)))
+}
+
 /// Ids among `ids` that satisfy an access condition (per-row action flags).
 pub(crate) fn ids_matching(
     t: &Table,
@@ -1446,14 +1477,16 @@ pub(crate) fn insert(
     insert_sql(t, tenant, fields, &Record::new(), &[])
 }
 
-/// A value the kernel itself sets (a read-model label, or a `default: now` timestamp stamped with the request's
-/// clock): a stored kernel-owned column, never a generated one.
+/// A value the kernel itself sets (a read-model label, a `default: now` timestamp stamped with the request's
+/// clock, or a file's metadata the files port writes): a stored kernel-owned column, never a generated one.
 fn derived_field<'a>(t: &'a Table, f: &str) -> Result<&'a str, KernelError> {
     match t.column(f) {
         Some(c)
             if c.kernel_owned
                 && c.generated.is_none()
-                && (c.stamped_now() || t.labels.iter().any(|l| l.column == c.name)) =>
+                && (c.stamped_now()
+                    || t.labels.iter().any(|l| l.column == c.name)
+                    || t.files.contains_key(c.name)) =>
         {
             Ok(c.name)
         }
@@ -1576,7 +1609,8 @@ fn update_sql(
     access: &Residual,
     masks: &[LabelMask],
 ) -> Result<Built, KernelError> {
-    if fields.is_empty() {
+    // A file's metadata (the files port's own write) is a change; a label or a stamp alone is not.
+    if fields.is_empty() && !derived.keys().any(|f| t.files.contains_key(f.as_str())) {
         return Err(KernelError::Invalid(Reason::new(
             "record.nothing_to_change",
         )));

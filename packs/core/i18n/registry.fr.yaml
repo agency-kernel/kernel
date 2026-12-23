@@ -83,6 +83,7 @@ registry.help.messaging.recipients_max: "Le nombre maximal de personnes qu'un me
 registry.help.messaging.retry_base_seconds: "Délai avant le premier nouvel essai d'un envoi échoué ; il double à chaque essai."
 registry.help.messaging.retry_max_seconds: "Le plus long délai entre deux essais d'envoi."
 registry.help.messaging.test_recipients: "Les seules adresses ou personnes qu'une organisation de test peut joindre par un adaptateur bac à sable. Tout le reste est refusé."
+registry.help.metrics.own: "Chiffres que l'organisation ajoute à ceux de la plateforme : ce qui est compté, sur quels enregistrements, et son nom, pas plus long que ne peut l'être un libellé d'écran. Chacun voit un chiffre sur les enregistrements qu'il peut voir."
 registry.help.modules.enabled: "Désactiver un module masque ses pages et refuse ses actions ; ses données restent et reviennent quand il est réactivé."
 registry.help.occurrence.join_window_minutes: "Combien de temps avant le début on peut rejoindre une séance."
 registry.help.occurrence.late_alert_minutes: "Délai après le début au-delà duquel un intervenant absent est signalé en retard. Une valeur plus basse signale plus tôt et plus souvent."

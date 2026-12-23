@@ -1072,3 +1072,13 @@ keys:
     scopes: [platform, pack, tenant]
     consumers: [kernel]
     label: config.person.surname_mixed
+  # The agency's own measures (ADR 025), beside the pack's: the entries of a pack's metrics.yaml, named by `labels` (a
+  # text per language, English at least). Each reads only what its entity's list offers, under each reader's own access.
+  - key: metrics.own
+    owner: kernel
+    type: metric_set
+    default: []
+    max: 50
+    scopes: [tenant]
+    consumers: [kernel]
+    label: config.metrics.own

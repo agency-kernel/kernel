@@ -202,8 +202,10 @@ impl Kernel {
     /// The one update of a blueprint record (plain updates and commands, for every writer): after the caller's
     /// checks, on the row `current` locked and checked against the write's version; the new state must stay
     /// visible to the editor, and the record rules (its own and its dependents') must hold on the row as written.
+    /// `port` holds the values a port writes in a column no caller may name (a file's metadata).
     /// It makes the [`RecordWrite`] the record builder needs, so no other code can update a blueprint row through
     /// the builders (lesson cw-1).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn apply(
         &self,
         s: &Session,
@@ -211,6 +213,7 @@ impl Kernel {
         t: &Table,
         cur: &Current,
         fields: &Record,
+        port: &Record,
         edit: &Residual,
     ) -> Result<Record, KernelError> {
         let id = match cur.get(t.id_column) {
@@ -226,6 +229,8 @@ impl Kernel {
         let fields = &*self.shortened(s, ctx, t, Some(cur), fields).await?;
         let view = self.residual(s, ctx, t, "view")?;
         let mut derived = self.labels_for(s, ctx, t, fields).await?;
+        // Values only a port writes (a file's metadata, kernel `files`): kernel-set, after the caller's checks.
+        derived.extend(port.iter().map(|(k, v)| (k.clone(), v.clone())));
         // A change is stamped with the request's time, as its create was: `updated_at` never goes before
         // `created_at` when the tenant's clock is not the database's (G33).
         if let Some(c) = t.column("updated_at").filter(|c| c.stamped_now()) {

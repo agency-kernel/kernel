@@ -40,7 +40,12 @@ fn declared_json() -> BTreeSet<String> {
                     .as_sequence()
                     .is_some_and(|o| !o.is_empty())
                     || fd["ref"].as_str().is_some());
-            if fd["type"].as_str() == Some("json") && (fd["schema"].as_str().is_some() || multi) {
+            // A file field (ADR 031) holds the metadata the files port builds (name, type, size, digest): no caller
+            // writes it (`field.kernel_owned`).
+            let file = fd["type"].as_str() == Some("file");
+            if file
+                || fd["type"].as_str() == Some("json") && (fd["schema"].as_str().is_some() || multi)
+            {
                 out.insert(format!(
                     "{}.{}",
                     b["table"].as_str().unwrap(),

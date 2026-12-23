@@ -45,7 +45,7 @@ pub const VERSION: &str = "version";
 /// The kernel's own tables (its tenant tables and the control plane's `tenants`). No pack may declare an entity or
 /// a table with one of these names: it would override a kernel entity. The kernel's catalogue test
 /// `kernel_tables_are_the_ones_packs_may_not_declare` keeps this list equal to the tables the kernel creates.
-pub const KERNEL_TABLES: [&str; 18] = [
+pub const KERNEL_TABLES: [&str; 19] = [
     "accounts",
     "platform_operators",
     "account_links",
@@ -64,6 +64,7 @@ pub const KERNEL_TABLES: [&str; 18] = [
     "command_replays",
     "access_policies",
     "ui_overlays",
+    "files",
 ];
 
 pub(crate) fn ident(s: &str) -> bool {
@@ -380,13 +381,18 @@ pub(crate) fn manifest(m: &Manifest) -> Result<(), ManifestError> {
         if k.ty == KeyType::Int && (k.min.is_none() || k.max.is_none() || k.min > k.max) {
             return Err(err(f, format!("{}: an int key declares min <= max", k.key)));
         }
-        if k.ty == KeyType::DateList && (k.min.is_some() || k.max.is_none_or(|m| m < 1)) {
+        let counted = matches!(k.ty, KeyType::DateList | KeyType::MetricSet);
+        if counted && (k.min.is_some() || k.max.is_none_or(|m| m < 1)) {
             return Err(err(
                 f,
-                format!("{}: a date_list key declares max >= 1 (and no min)", k.key),
+                format!(
+                    "{}: a {} key declares max >= 1 (and no min)",
+                    k.key,
+                    k.ty.as_str()
+                ),
             ));
         }
-        let bounded = matches!(k.ty, KeyType::Int | KeyType::DateList);
+        let bounded = counted || k.ty == KeyType::Int;
         if (!bounded && (k.min.is_some() || k.max.is_some())) || (k.ty != KeyType::Int && k.ceiling)
         {
             return Err(err(
@@ -544,6 +550,9 @@ fn metrics(
     for d in &m.metrics {
         if !ident(&d.id) || !ids.insert(d.id.as_str()) {
             return Err(err(f, format!("{}: not a new lower-case id", d.id)));
+        }
+        if !d.labels.is_empty() {
+            return Err(err(f, format!("{}: labels go in i18n, by its label", d.id)));
         }
         label(f, &d.label)?;
         if let Some(at) = d.misfit() {

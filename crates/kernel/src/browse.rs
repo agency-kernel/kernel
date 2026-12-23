@@ -45,6 +45,8 @@ pub struct Browse {
     /// Only the rows meant for the reader (G108, blueprint `list.audience`): `Some(mode)`, the mode asked or none.
     /// `list.no_audience` for an entity without one.
     pub audience: Option<Option<String>>,
+    /// Compute this measure over the rows, in all and per `group_by` value (`Page.measured`), with `count_only`.
+    pub measure: Option<crate::metrics::Measure>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -58,6 +60,8 @@ pub struct Page {
     pub can_create: bool,
     /// Per `group_by` field: value → visible rows with that value (KPI cards in one request).
     pub groups: BTreeMap<String, BTreeMap<String, i64>>,
+    /// The figures of `Browse.measure` (`None`: not asked, or nothing the caller may read).
+    pub measured: Option<crate::metrics::Measured>,
 }
 
 impl Kernel {
@@ -145,6 +149,7 @@ impl Kernel {
             })
             .collect();
         parts.extend(b.filter.clone());
+        parts.extend(b.measure.as_ref().and_then(|m| m.filter.clone()));
         if let Some(s) = b.search.filter(|s| !s.trim().is_empty()) {
             if l.search.is_empty() {
                 return Err(KernelError::Invalid(
@@ -178,10 +183,7 @@ impl Kernel {
         }
         for g in &b.group_by {
             // A text field, or a reference field (G-PCA2-9: a chart counts by school), whose category is its id.
-            let text = t.column(g).is_some_and(|c| {
-                c.ty == SqlType::Text || (c.ty == SqlType::Uuid && t.refs.contains_key(c.name))
-            });
-            if !l.filter.contains(g) || !text {
+            if !crate::metrics::groupable(t, g) {
                 return Err(KernelError::Invalid(
                     Reason::new("list.not_filterable").with("field", g.as_str()),
                 ));
@@ -204,6 +206,8 @@ impl Kernel {
         }
         // Checked before any read: a refused filter costs no transaction.
         let plan = filter::check_all(t, &parts, &self.limits.filter)?;
+        let part: Vec<Filter> = b.measure.iter().filter_map(|m| m.part.clone()).collect();
+        let part_plan = filter::check_all(t, &part, &self.limits.filter)?;
         let s = self.open(ctx, false).await?;
         let r = async {
             // The reader's audience (G108): their own roles, read in this session, and the mode asked.
@@ -230,8 +234,10 @@ impl Kernel {
                         .iter()
                         .flat_map(|(fs, _)| fs.iter().map(String::as_str))
                         .chain(q.order_by.iter().map(|(f, _)| f.as_str()))
-                        .chain(b.group_by.iter().map(String::as_str)),
+                        .chain(b.group_by.iter().map(String::as_str))
+                        .chain(b.measure.iter().flat_map(|m| m.fields())),
                 )?;
+                crate::masks::summary_terms(t, &part, std::iter::empty())?;
             }
             let view = self.summary_rows(&s, ctx, t, view)?;
             let view = if b.self_only {
@@ -260,6 +266,45 @@ impl Kernel {
                 None => None,
             };
             let f = compiled.as_ref();
+            if let Some(m) = &b.measure {
+                let part = match part_plan {
+                    Some(p) => Some(self.compile_filter(&s, ctx, t, p).await?),
+                    None => None,
+                };
+                let run = async |by: Option<&str>| {
+                    let built = query::measured(
+                        t,
+                        ctx.tenant,
+                        &q,
+                        f,
+                        &view,
+                        by,
+                        &counts,
+                        &masks,
+                        m,
+                        part.as_ref(),
+                    )?;
+                    s.tx.query(&built).await
+                };
+                let total = m.figure(&run(None).await?[0], 1);
+                let mut groups = BTreeMap::new();
+                for g in &b.group_by {
+                    let by = run(Some(g))
+                        .await?
+                        .iter()
+                        .map(|r| {
+                            let key = r.get::<_, Option<String>>(0).unwrap_or_default();
+                            (key, m.figure(r, 1))
+                        })
+                        .collect();
+                    groups.insert(g.clone(), by);
+                }
+                return Ok(Page {
+                    can_create,
+                    measured: Some(crate::metrics::Measured { total, groups }),
+                    ..Page::default()
+                });
+            }
             let total: i64 =
                 s.tx.query(&query::count_list_of(
                     t,

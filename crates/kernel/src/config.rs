@@ -28,6 +28,10 @@ pub(crate) struct ConfigSource {
     /// The pack's modules (gap 4): which are on is the `modules.enabled` value.
     pub(crate) modules: modules::Modules,
     pub(crate) automations: automations::Declarations,
+    /// The pack's measures (`metrics.yaml`), each with its entity's table.
+    pub(crate) metrics: Vec<(String, manifest::MetricDecl)>,
+    /// The table of each entity the generic list serves: what an agency's own measure may count.
+    pub(crate) listed: BTreeMap<String, String>,
 }
 
 /// Admin roles may publish policies and set tenant config.
@@ -210,6 +214,9 @@ impl Kernel {
         }
         if d.ty == manifest::KeyType::FlowSet {
             self.check_flow_set(key, &value)?;
+        }
+        if d.ty == manifest::KeyType::MetricSet {
+            self.check_own_metrics(&value)?;
         }
         let s = self.open(ctx, true).await?;
         let r = async {

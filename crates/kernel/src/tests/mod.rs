@@ -6,6 +6,7 @@ mod automations;
 mod catalogue;
 mod cedar_property;
 mod commands;
+mod files;
 mod filters;
 pub(crate) mod fixtures;
 mod flags_followups;

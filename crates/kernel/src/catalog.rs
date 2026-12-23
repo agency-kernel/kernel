@@ -20,6 +20,9 @@ pub enum SqlType {
     Timestamptz,
     Date,
     Jsonb,
+    /// The bytes of a file (kernel `files`, ADR 031): written and read by that module only, never decoded into a
+    /// record value.
+    Bytea,
 }
 
 impl SqlType {
@@ -43,6 +46,7 @@ impl SqlType {
             SqlType::Timestamptz => "timestamptz",
             SqlType::Date => "date",
             SqlType::Jsonb => "jsonb",
+            SqlType::Bytea => "bytea",
         }
     }
 }
@@ -321,6 +325,8 @@ pub struct Table {
     pub lookups: Vec<LookupCol>,
     /// The nodes of a kernel closure (blueprint `tree`): a create adds the node's closure rows (kernel `tree`).
     pub tree: Option<Tree>,
+    /// The `file` fields and what each takes (ADR 031): written by the files port only (kernel `files`).
+    pub files: BTreeMap<&'static str, manifest::FileDecl>,
 }
 
 /// Records that are the nodes of a closure: `parent` names the parent node, fixed once created.
@@ -663,6 +669,7 @@ fn internal(
         counts: vec![],
         lookups: vec![],
         tree: None,
+        files: BTreeMap::new(),
     }
 }
 
@@ -804,6 +811,29 @@ pub(crate) fn kernel_tables() -> Vec<Table> {
             vec![Index {
                 name: "config_snapshots_version",
                 columns: vec!["tenant_id", "version"],
+                unique: true,
+                partial: None,
+            }],
+        ),
+        // Files on records (ADR 031, kernel `files`): the bytes of one record's `file` field, its metadata in the
+        // record. One row per record and field; the bytes are never decoded into a record value.
+        internal(
+            "files",
+            "id",
+            vec![
+                t(),
+                col("id", Uuid, false),
+                col("entity", Text, false),
+                col("record_id", Uuid, false),
+                col("field", Text, false),
+                col("size", Int8, false),
+                col("sha256", Text, false),
+                col("bytes", Bytea, false),
+            ],
+            vec!["tenant_id", "id"],
+            vec![Index {
+                name: "files_record_field",
+                columns: vec!["tenant_id", "entity", "record_id", "field"],
                 unique: true,
                 partial: None,
             }],
@@ -1619,6 +1649,12 @@ impl Catalog {
                             kernel: false,
                         })
                     }))
+                    .collect(),
+                files: b
+                    .fields
+                    .iter()
+                    .filter(|f| f.ty == FieldType::File)
+                    .filter_map(|f| Some((intern(&f.name), f.file.clone()?)))
                     .collect(),
                 tree: b.tree.as_ref().map(|x| Tree {
                     closure: intern(&x.closure),

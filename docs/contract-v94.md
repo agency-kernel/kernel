@@ -11,7 +11,10 @@ Frozen by the merge queue from v92 or later (it numbers it when the branch lands
   of these, and refuses a `file:` declaration on any other type.
 - The record's column holds the file's metadata as JSON. A record create or update naming the field is refused
   `field.kernel_owned`, even when the field is an update field.
-- Nothing writes the field yet: the files port and its routes follow.
+- The kernel table `files` (migration `0050_files.sql`) will hold a file's bytes, one row per record and field,
+  under RLS. Nothing writes it yet: the files port and its routes follow.
+- The tutoring pack's partner gets `agreement`: a PDF up to 10 MB, internal, an update field (column `agreement`
+  jsonb, in the same migration).
 - New config key `files.max_bytes` (int, platform and tenant, a ceiling). Nothing reads its value yet; the files
   port does.
 - New manifest types: `FileDecl`, `FileKind`, `Field.file`, `FieldType::File`.
