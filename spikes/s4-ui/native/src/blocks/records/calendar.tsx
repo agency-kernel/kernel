@@ -10,7 +10,7 @@ import type { NodeProps, RenderCtx } from '@s4/runtime/host';
 import { BlockState, Btn, Card, ErrorState, H, Link, Txt, useMeta, useRecords, useT, type Records } from '../kit.tsx';
 import { daysOf, entryText, MAIN, onDay, place, shifted, validDay, viewsOf, type Layer, type Placed } from './calendar-logic.ts';
 import { reasonText } from './logic.ts';
-import { layerParams } from '../../../../web/src/calendar-views.ts';
+import { endFilterable, layerParams } from '../../../../web/src/calendar-views.ts';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -35,6 +35,9 @@ export function NativeRecordsCalendar({ node, ctx }: NodeProps) {
   const reads = layers.map((l, i) => {
     // The range and the zone pick as the web block reads them (`or_empty` keeps the items of no zone, G-PCB-7).
     const range = readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.start));
+    // G-PCC-PW16: a layer with an end is read by overlap with the window, its end bound typed as its end field takes it;
+    // by its start as before when its list cannot filter on that end (the kernel would refuse the whole read)
+    if (l.id !== MAIN && l.event.end && endFilterable(metas[i], l.event.end)) Object.assign(range, { end: { field: l.event.end, from: readWindow(days[0], days[days.length - 1], startTypeOf(metas[i], l.event.end)).from } });
     const props = !metas[i] && records ? {} : l.id === MAIN ? p : { query: l.query, args: l.args };
     return useRecords(props, ctx, { ...layerParams(l.event.start, range, l.choose, picks[l.id]), sort: l.event.start, limit: '200' });
   });
