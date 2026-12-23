@@ -88,6 +88,17 @@ occurrences.add_participant:
   at:
     occurrence.participant_not_a_member: party_id
     occurrence.participant_role: role
+# Self sign-up: a coordinator answers an open request by picking the existing person of their reach the requester
+# becomes (`actor_id`, a person as `party_id` above); the requester signs in as that person from then on.
+signups.approve:
+  method: POST
+  path: /v1/signups/{id}/approve
+  input:
+    - { name: actor_id, type: ref, required: true }
+  at:
+    field.wrong_type: actor_id
+    identity.invitee_out_of_scope: actor_id
+    identity.already_linked: actor_id
 # G11: a session's join link, answered only to a participant inside the join window (`link_from` actions read it).
 occurrences.join:
   method: GET

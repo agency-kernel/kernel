@@ -43,7 +43,7 @@ export function loadCalls(file = join(FIXTURES, 'core', 'calls.yaml'), routes = 
   const out: Record<string, CallDecl> = {};
   for (const [id, d] of Object.entries(decls)) {
     const r = reg.find((x) => x.method === d.method && x.path === d.path);
-    out[id] = { method: String(d.method), path: String(d.path), input: d.input ?? [], at: d.at ?? {}, preview: r?.preview === true, ...(d.affects ? { affects: String(d.affects) } : {}), ...(d.conflicts ? { conflicts: String(d.conflicts) } : {}), action: r?.action ?? null, entity: r?.entity ?? null, declared: !!r && !!r.action && !!r.entity };
+    out[id] = { method: String(d.method), path: String(d.path), input: d.input ?? [], at: d.at ?? {}, preview: r?.preview === true, ...(d.affects ? { affects: String(d.affects) } : {}), ...(d.conflicts ? { conflicts: String(d.conflicts) } : {}), action: r?.action ?? r?.command ?? null, entity: r?.entity ?? null, declared: !!r && !!(r.action ?? r.command) && !!r.entity };
   }
   return out;
 }
